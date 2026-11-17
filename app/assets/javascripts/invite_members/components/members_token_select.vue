@@ -55,6 +55,16 @@ export default {
       required: false,
       default: '',
     },
+    allowEmails: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
+    noMatchesText: {
+      type: String,
+      required: false,
+      default: NO_MATCHES_FOUND_TEXT,
+    },
   },
   emits: ['clear', 'input', 'invite-cap-reached', 'token-remove', 'tokenization-state-change'],
   data() {
@@ -68,7 +78,7 @@ export default {
   },
   computed: {
     emailIsValid() {
-      return isUserEmail(this.originalInput);
+      return this.allowEmails && isUserEmail(this.originalInput);
     },
     placeholderText() {
       if (this.selectedTokens.length === 0) {
@@ -97,6 +107,8 @@ export default {
       if (this.hasReachedInviteCap) {
         return true;
       }
+      if (!this.allowEmails) return this.query.length < MIN_SEARCH_LENGTH;
+
       return !this.emailIsValid && this.users.length === 0 && !this.loading;
     },
   },
@@ -203,7 +215,6 @@ export default {
   },
   i18n: {
     inviteTextMessage: __('Invite "%{email}" by email'),
-    noMatchesFound: NO_MATCHES_FOUND_TEXT,
   },
 };
 </script>
@@ -262,7 +273,7 @@ export default {
     </template>
 
     <template #no-results-content>
-      {{ $options.i18n.noMatchesFound }}
+      {{ noMatchesText }}
     </template>
 
     <template #user-defined-token-content="{ inputText: email }">

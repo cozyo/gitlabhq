@@ -22,7 +22,7 @@ module Groups
 
       def show
         @entity = :group
-        @variable_limit = ::Plan.default.actual_limits.group_ci_variables
+        @variable_limit = ::GitlabSubscriptions::SystemDefined::Plan.default.actual_limits.group_ci_variables
 
         audit_group_cicd_settings_access
       end
@@ -77,7 +77,7 @@ module Groups
         return if can_any?(current_user, [
           :admin_cicd_variables,
           :admin_protected_environments,
-          :admin_runners
+          :update_runners_setting
         ], group)
 
         access_denied!

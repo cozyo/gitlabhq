@@ -3,7 +3,6 @@
 class ContainerExpirationPolicy < ApplicationRecord
   include Schedulable
   include UsageStatistics
-  include EachBatch
 
   POLICY_PARAMS = %w[
     older_than

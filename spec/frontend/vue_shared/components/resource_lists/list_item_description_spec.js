@@ -157,6 +157,31 @@ describe('ListItemDescription', () => {
     });
   });
 
+  describe('when resource deletion is in progress', () => {
+    beforeEach(() => {
+      createComponent({
+        props: {
+          resource: {
+            ...project,
+            markedForDeletion: true,
+            isSelfDeletionInProgress: true,
+            permanentDeletionDate: '2024-12-31',
+            description,
+          },
+        },
+      });
+    });
+
+    it('does not render scheduled for deletion information', () => {
+      expect(findGlIcon().exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Scheduled for deletion');
+    });
+
+    it('renders the description', () => {
+      expect(findDescription().text()).toBe(description);
+    });
+  });
+
   describe('when group is pending deletion', () => {
     it('renders correct icon and scheduled for deletion information', () => {
       createComponent({

@@ -115,14 +115,6 @@ module ProjectsHelper
     push_to_schema_breadcrumb(project.name, project_path(project), project.try(:avatar_url))
   end
 
-  def remove_project_message
-    format(
-      _("Deleting a project places it into a read-only state until %{date}, " \
-        "at which point the project will be permanently deleted. Are you ABSOLUTELY sure?"),
-      date: permanent_deletion_date_formatted(Date.current)
-    )
-  end
-
   def link_to_namespace_change_doc
     link_to _('project\'s path'),
       help_page_path('user/group/manage.md', anchor: 'change-a-groups-path'),
@@ -654,7 +646,7 @@ module ProjectsHelper
   end
 
   def can_push_code?
-    current_user&.can?(:push_code, @project)
+    Ability.allowed?(current_user, :push_code, @project)
   end
 
   def can_admin_associated_clusters?(project)
@@ -738,6 +730,22 @@ module ProjectsHelper
 
   def show_archived_badge?(project)
     project.self_or_ancestors_archived?
+  end
+
+  def show_no_code_access_info?(project)
+    return false unless current_user
+    return false if project.repository_access_level == ProjectFeature::DISABLED
+    return false if project.empty_repo?
+
+    !can?(current_user, :read_code, project)
+  end
+
+  def show_no_wiki_access_info?(project)
+    return false unless current_user
+    return false if project.wiki_access_level == ProjectFeature::DISABLED
+    return false if can?(current_user, :read_wiki, project)
+
+    project.wiki_repository_exists?
   end
 
   private
@@ -1016,6 +1024,11 @@ module ProjectsHelper
       ),
       duo_foundational_flows_cascading_settings: project_cascading_namespace_settings_popover_data(
         :duo_foundational_flows_enabled,
+        project,
+        method(:edit_group_path)
+      ),
+      duo_scheduled_triggers_cascading_settings: project_cascading_namespace_settings_popover_data(
+        :duo_scheduled_triggers_enabled,
         project,
         method(:edit_group_path)
       ),

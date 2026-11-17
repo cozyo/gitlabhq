@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Utilisez les extraits de code pour stocker et partager du code, du texte et des fichiers depuis votre navigateur. Les extraits de code prennent en charge le contrôle de version, les commentaires et l'intégration."
 title: les snippets ;
 ---

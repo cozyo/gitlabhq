@@ -116,6 +116,29 @@ const mockCommitThird = {
   tags: [],
 };
 
+export const mockSshSignature = {
+  __typename: 'SshSignature',
+  verificationStatus: 'VERIFIED',
+  keyFingerprintSha256: 'SHA256:abc123',
+};
+
+export const mockX509Signature = {
+  __typename: 'X509Signature',
+  verificationStatus: 'VERIFIED',
+  x509Certificate: {
+    __typename: 'X509Certificate',
+    id: 'gid://gitlab/X509Certificate/1',
+    subject: 'CN=gitlab@example.org,OU=Example,O=World',
+    subjectKeyIdentifier: 'BC:BC:BC:BC:BC:BC:BC:BC',
+    x509Issuer: {
+      __typename: 'X509Issuer',
+      id: 'gid://gitlab/X509Issuer/1',
+      subject: 'CN=PKI,OU=Example,O=World',
+      subjectKeyIdentifier: 'AB:AB:AB:AB:AB:AB:AB:AB',
+    },
+  },
+};
+
 // Flat array of commits as returned by GraphQL
 export const mockCommitsNodes = [mockCommit, mockCommitSecond, mockCommitThird];
 
@@ -144,6 +167,12 @@ const createMockResponse = (nodes, pageInfo = {}) => ({
 });
 
 export const mockCommitsQueryResponse = createMockResponse(mockCommitsNodes);
+
+export const mockCommitsWithSignaturesQueryResponse = createMockResponse([
+  mockCommit, // GPG
+  { ...mockCommitSecond, signature: mockSshSignature },
+  { ...mockCommitThird, signature: mockX509Signature },
+]);
 
 export const mockEmptyCommitsQueryResponse = createMockResponse([]);
 

@@ -47,7 +47,9 @@ update-tests-metadata:
       optional: true
     - job: rspec:artifact-collector part-b
       optional: true
-    - job: rspec:artifact-collector ee unit
+    - job: rspec:artifact-collector ee unit-a
+      optional: true
+    - job: rspec:artifact-collector ee unit-b
       optional: true
     - job: rspec:artifact-collector ee remainder
       optional: true
@@ -80,12 +82,20 @@ export-predictive-test-metrics:
   stage: post-test
   when: always
   extends:
-    - .yarn-cache
     - .with-ci-node-image
     - .test-metadata:rules:export-predictive-test-metrics
+  cache:
+    - !reference [.node-modules-cache]
+    - !reference [.tooling-inline-gems-cache]
   variables:
     GLCI_PREDICTIVE_TEST_METRICS_OUTPUT_DIR: "tmp/predictive_tests"
+    GEM_HOME: "${CI_PROJECT_DIR}/vendor/tooling-gems"
+    # The variables of .repo-from-artifacts without its needs, which would start this job
+    # before the tests it reports on.
+    GIT_STRATEGY: "${CI_FETCH_REPO_GIT_STRATEGY}"
+    GIT_DEPTH: "2"
   dependencies:
+    - clone-gitlab-repo
     # required to generate predictive jest test list
     - graphql-schema-dump
     # required to fetch knapsack report and get the projected test runtime metric
@@ -118,6 +128,11 @@ export-diff-stats:
     - .test-metadata:rules:export-diff-stats
   image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}ruby:${RUBY_VERSION}
   needs: []
+  variables:
+    # DiffStatsExporter diffs base_sha..source_sha, fetching only base_sha itself
+    # (--depth=1). In a merged results pipeline source_sha is HEAD's second parent, so the
+    # default of 1 leaves it out of the clone and the revision range is invalid.
+    GIT_DEPTH: "2"
   script:
     - tooling/bin/export_diff_stats
   allow_failure: true

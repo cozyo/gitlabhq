@@ -24,9 +24,13 @@ export default {
 </script>
 
 <template>
+  <!--
+    Takes its rows from the chunk's grid, so each skeleton line stays as tall
+    as its line of code, including under a user line-height override.
+  -->
   <div
     data-testid="blame-skeleton-loader"
-    class="gl-overflow-hidden"
+    class="gl-grid gl-grid-rows-subgrid gl-overflow-hidden"
     role="status"
     aria-busy="true"
     :aria-label="__('Loading blame information')"
@@ -34,7 +38,6 @@ export default {
     <div
       v-for="line in totalLines"
       :key="line"
-      style="height: var(--source-line-height)"
       class="gl-flex gl-items-center gl-gap-3"
       aria-hidden="true"
     >

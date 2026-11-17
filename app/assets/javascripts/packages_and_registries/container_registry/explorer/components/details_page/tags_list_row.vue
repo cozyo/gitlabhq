@@ -84,6 +84,11 @@ export default {
       default: false,
       required: false,
     },
+    disabledTooltip: {
+      type: String,
+      default: '',
+      required: false,
+    },
   },
   emits: ['delete', 'select'],
   i18n: {
@@ -195,13 +200,15 @@ export default {
 <template>
   <list-item v-bind="$attrs" :selected="selected">
     <template v-if="canDelete" #left-action>
-      <gl-form-checkbox
-        :aria-label="s__('ContainerRegistry|Select tag')"
-        :disabled="disabled || !selectable"
-        class="gl-m-0"
-        :checked="selected"
-        @change="$emit('select')"
-      />
+      <span v-gl-tooltip="disabledTooltip" data-testid="select-tag-wrapper">
+        <gl-form-checkbox
+          :aria-label="s__('ContainerRegistry|Select tag')"
+          :disabled="disabled || !selectable"
+          class="gl-m-0"
+          :checked="selected"
+          @change="$emit('select')"
+        />
+      </span>
     </template>
     <template #left-primary>
       <div class="gl-flex gl-items-center">
@@ -301,18 +308,20 @@ export default {
       </span>
     </template>
     <template v-if="canDelete" #right-action>
-      <gl-disclosure-dropdown
-        :disabled="disabled || !selectable"
-        icon="ellipsis_v"
-        :toggle-text="$options.i18n.MORE_ACTIONS_TEXT"
-        :text-sr-only="true"
-        category="tertiary"
-        no-caret
-        placement="bottom-end"
-        :class="{ 'gl-pointer-events-none gl-opacity-0': disabled }"
-        data-testid="additional-actions"
-        :items="items"
-      />
+      <span v-gl-tooltip="disabledTooltip" data-testid="additional-actions-wrapper">
+        <gl-disclosure-dropdown
+          :disabled="disabled || !selectable"
+          icon="ellipsis_v"
+          :toggle-text="$options.i18n.MORE_ACTIONS_TEXT"
+          :text-sr-only="true"
+          category="tertiary"
+          no-caret
+          placement="bottom-end"
+          :class="{ 'gl-pointer-events-none gl-opacity-0': disabled }"
+          data-testid="additional-actions"
+          :items="items"
+        />
+      </span>
     </template>
 
     <template v-if="!isInvalidTag" #details-published>

@@ -9,6 +9,8 @@ module Ci
     belongs_to :namespace
     has_many :project_mirrors, primary_key: :namespace_id, foreign_key: :namespace_id, inverse_of: :namespace_mirror
 
+    validates :organization_id, presence: true
+
     # Resolves a single group and its descendants using the
     # `index_ci_namespace_mirrors_on_traversal_ids_unnest` covering index via the
     # `(traversal_ids[1..N]) IN (...)` form built by `contains_traversal_ids`, which

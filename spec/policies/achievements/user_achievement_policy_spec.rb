@@ -18,6 +18,10 @@ RSpec.describe Achievements::UserAchievementPolicy, feature_category: :user_prof
 
   subject { described_class.new(current_user, user_achievement) }
 
+  it { is_expected.to delegate_to(Achievements::AchievementPolicy) }
+  it { is_expected.to delegate_to(GroupPolicy) }
+  it { is_expected.to delegate_to(UserPolicy) }
+
   it 'is readable to everyone when user has public profile' do
     is_expected.to be_allowed(:read_user_achievement)
   end

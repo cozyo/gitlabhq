@@ -2,7 +2,6 @@
 import { defineAsyncComponent } from 'vue';
 import { GlIcon, GlTooltip, GlPopover } from '@gitlab/ui';
 import { s__ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.graphql';
 import { i18n } from '../../constants';
 import { findHealthStatusWidget, findWeightWidget } from '../../utils';
@@ -18,7 +17,6 @@ export default {
         import('ee_component/work_items/components/work_item_links/work_item_rolled_up_health_status.vue'),
     ),
   },
-  mixins: [glFeatureFlagsMixin()],
   i18n: {
     progressLabel: s__('WorkItem|Progress'),
   },
@@ -47,7 +45,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       update(data) {

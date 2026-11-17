@@ -5,7 +5,7 @@ import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import { handleLocationHash } from '~/lib/utils/common_utils';
 import eventHub from '~/issues/show/event_hub';
-import { taskListSortableOptions } from '~/issues/show/utils';
+import { listSortableOptions } from '~/issues/show/utils';
 import CreateWorkItemModal from '~/work_items/components/create_work_item_modal.vue';
 import WorkItemDescriptionRendered from '~/work_items/components/work_item_description_rendered.vue';
 import {
@@ -38,7 +38,6 @@ describe('WorkItemDescriptionRendered', () => {
     canEdit = false,
     isGroup = false,
     workItemType = 'ISSUE',
-    withoutHeadingAnchors = false,
     enableTruncation = true,
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemDescriptionRendered, {
@@ -49,7 +48,6 @@ describe('WorkItemDescriptionRendered', () => {
         canEdit,
         isGroup,
         workItemType,
-        withoutHeadingAnchors,
         enableTruncation,
       },
       stubs: {
@@ -172,43 +170,6 @@ describe('WorkItemDescriptionRendered', () => {
     });
   });
 
-  describe('`withoutHeadingAnchors` prop', () => {
-    const hiddenAnchorsClass = '[&_a.anchor]:gl-hidden';
-    // Matches the heading markup our Markdown pipeline emits today.
-    const headingAnchorHtml =
-      '<a href="#this-is-an-anchor" aria-label="Link to heading \'This is an anchor\'" data-heading-content="This is an anchor" class="anchor"></a>';
-    const headingHtml = `<h1 id="user-content-this-is-an-anchor" data-sourcepos="1:1-1:19" dir="auto">This is an anchor${headingAnchorHtml}</h1>`;
-
-    const createAnchorComponent = (withoutHeadingAnchors) =>
-      createComponent({
-        withoutHeadingAnchors,
-        workItemDescription: {
-          description: 'This is an anchor',
-          descriptionHtml: headingHtml,
-        },
-      });
-
-    describe('when `false`', () => {
-      beforeEach(() => createAnchorComponent(false));
-
-      it('does not hide the heading anchors', () => {
-        expect(findDescription().classes()).not.toContain(hiddenAnchorsClass);
-      });
-    });
-
-    describe('when `true`', () => {
-      beforeEach(() => createAnchorComponent(true));
-
-      it('hides the heading anchors', () => {
-        expect(findDescription().classes()).toContain(hiddenAnchorsClass);
-      });
-
-      it('renders the description HTML unchanged', () => {
-        expect(findDescription().html()).toContain(headingAnchorHtml);
-      });
-    });
-  });
-
   describe('with checkboxes', () => {
     beforeEach(() => {
       createComponent({
@@ -309,10 +270,10 @@ describe('WorkItemDescriptionRendered', () => {
         });
       });
 
-      it('passes the shared task list drag callbacks to Sortable', () => {
+      it('passes the shared list drag callbacks to Sortable', () => {
         const options = Sortable.create.mock.calls[0][1];
 
-        expect(options).toMatchObject(taskListSortableOptions);
+        expect(options).toMatchObject(listSortableOptions);
       });
 
       it('creates Sortable with revertOnEscape enabled', () => {
@@ -421,6 +382,7 @@ describe('WorkItemDescriptionRendered', () => {
 
         expect(findCreateWorkItemModal().props()).toEqual({
           asDropdownItem: false,
+          buttonSize: 'medium',
           confidential: false,
           createSource: null,
           creationContext: CREATION_CONTEXT_DESCRIPTION_CHECKLIST,

@@ -1,6 +1,7 @@
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
 import initMrNotes from 'ee_else_ce/mr_notes';
+import { createMergeRequestRapidDiffsApp } from 'ee_else_ce/rapid_diffs/merge_request_app';
 import { initMrPage } from '~/pages/projects/merge_requests/page';
 import diffsEventHub from '~/diffs/event_hub';
 import { EVT_MR_DIFF_GENERATED, EVT_MR_PREPARED } from '~/diffs/constants';
@@ -9,6 +10,9 @@ jest.mock('ee_else_ce/mr_notes', () => jest.fn());
 jest.mock('~/pages/projects/merge_requests/init_merge_request_show', () => jest.fn());
 jest.mock('~/code_review/signals', () => ({ start: jest.fn() }));
 jest.mock('~/sidebar/sidebar_bundle', () => jest.fn());
+jest.mock('ee_else_ce/rapid_diffs/merge_request_app', () => ({
+  createMergeRequestRapidDiffsApp: jest.fn(),
+}));
 
 describe('pages/projects/merge_requests/page', () => {
   useMockLocationHelper();
@@ -26,9 +30,30 @@ describe('pages/projects/merge_requests/page', () => {
     diffsEventHub.$off(EVT_MR_PREPARED);
   });
 
+  describe('Rapid Diffs app factory', () => {
+    it('passes the given factory to the notes app', () => {
+      const createRapidDiffsApp = jest.fn();
+
+      initMrPage(createRapidDiffsApp);
+
+      expect(initMrNotes).toHaveBeenCalledWith(createRapidDiffsApp);
+    });
+
+    it('defaults to a factory that loads the merge request app on demand', async () => {
+      const app = {};
+      createMergeRequestRapidDiffsApp.mockReturnValue(app);
+
+      initMrPage();
+      const [factory] = initMrNotes.mock.calls.at(-1);
+
+      expect(createMergeRequestRapidDiffsApp).not.toHaveBeenCalled();
+      expect(await factory()).toBe(app);
+    });
+  });
+
   describe('EVT_MR_DIFF_GENERATED handler', () => {
     beforeEach(() => {
-      initMrPage(false);
+      initMrPage();
     });
 
     it('updates the commits count badge from - to the real count', () => {
@@ -112,14 +137,6 @@ describe('pages/projects/merge_requests/page', () => {
     it('does not reload the page from another tab', () => {
       getCurrentAction.mockReturnValue('show');
       initMrPage(createRapidDiffsApp);
-
-      diffsEventHub.$emit(EVT_MR_PREPARED);
-
-      expect(window.location.reload).not.toHaveBeenCalled();
-    });
-
-    it('does not reload the page without Rapid Diffs', () => {
-      initMrPage(false);
 
       diffsEventHub.$emit(EVT_MR_PREPARED);
 

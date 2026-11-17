@@ -31,6 +31,7 @@ class MigrationSchemaValidator
   MIGRATION_METHODS_REGEX = /(#{MIGRATION_METHODS.join('|')})[(\s]/
   TABLE_AND_COLUMN_NAME_REGEX = /(?:#{MIGRATION_METHODS.join('|')})\s+:(\w+),\s+:(\w+)/
   UP_OR_CHANGE_METHOD_REGEX = /def (?:up|change)(.*?)end/m
+  IGNORE_DIRECTIVE_REGEX = /^[ \t]*ignore_columns?[ \t(]+(?:%i)?(\[[^\]]*\]|:\w+(?:\s*,\s*:\w+)*)/
 
   PERMITTED_YAML_CLASSES = [String, Array, Hash].freeze
 
@@ -110,10 +111,14 @@ class MigrationSchemaValidator
       next unless File.exist?(model_file_path)
 
       model_content = File.read(model_file_path)
-      next if model_content.match?(/\s(ignore_column|ignore_columns)\s(:|%i\[).*?#{column}\b/m)
+      next if ignored_columns(model_content).include?(column)
 
       @models_missing_ignore[model_name.to_s] << column
     end
+  end
+
+  def ignored_columns(model_content)
+    model_content.scan(IGNORE_DIRECTIVE_REGEX).flatten.flat_map { |names| names.scan(/\w+/) }
   end
 
   def model(table_name)
@@ -210,7 +215,9 @@ class MigrationSchemaValidator
   end
 
   def diff_target
-    @diff_target ||= pipeline_for_merged_results? ? target_branch : merge_base
+    # In MR pipelines, set_migrations_diff_base points the target branch at the diff base, so a
+    # merge base is not needed. It would need history that the shallow CI clone may not have.
+    @diff_target ||= ENV['CI_MERGE_REQUEST_TARGET_BRANCH_NAME'] ? target_branch : merge_base
   end
 
   def merge_base
@@ -223,10 +230,6 @@ class MigrationSchemaValidator
 
   def source_ref
     ENV['CI_COMMIT_SHA'] || 'HEAD'
-  end
-
-  def pipeline_for_merged_results?
-    ENV.key?('CI_MERGE_REQUEST_SOURCE_BRANCH_SHA')
   end
 
   def find_migration_version(filename)

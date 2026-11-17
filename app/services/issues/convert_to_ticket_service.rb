@@ -15,11 +15,14 @@ module Issues
 
     def execute
       return error_service_desk_disabled unless ::ServiceDesk.enabled?(project)
-      return error_underprivileged unless current_user.can?(:"admin_#{target.to_ability_name}", target)
+      return error_underprivileged unless Ability.allowed?(current_user, :"admin_#{target.to_ability_name}", target)
       return error_already_ticket if ticket?
       return error_invalid_email unless valid_email?
 
-      update_target
+      update_result = update_target
+      return error(Array.wrap(update_result[:message]).to_sentence) unless update_result[:status] == :success
+
+      add_email_participant
       add_note
 
       ServiceResponse.success(message: success_message)
@@ -40,7 +43,9 @@ module Issues
           service_desk_reply_to: email
         }
       ).execute(target)
+    end
 
+    def add_email_participant
       # Migrate to IssueEmailParticipants::CreateService
       # https://gitlab.com/gitlab-org/gitlab/-/issues/440456
       return if email_participant_exists?

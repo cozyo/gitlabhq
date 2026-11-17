@@ -6,5 +6,5 @@ rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/600680
 milestone: '19.1'
 description: 'Controls whether the SAST Vulnerability Resolution setting can be enforced by Security managers'
 type: beta
-group: group::security insights
+group: group::agentic security flows
 default_enabled: true

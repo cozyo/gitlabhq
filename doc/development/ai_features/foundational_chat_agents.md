@@ -23,18 +23,21 @@ more flexibility for complex cases.
 1. Create your agent on the [AI Catalog](https://gitlab.com/explore/ai-catalog/agents/), and note its ID. Make sure the agent is set to
    public. Example: [Planner Agent](https://gitlab.com/explore/ai-catalog/agents/348/) has ID 348.
 1. Agents created on the AI Catalog need to be bundled into GitLab Duo Workflow Service, so they can be available to self-hosted
-   setups that do not have access to our SaaS. To achieve this, open an MR to GitLab Duo Workflow Service adding the ID of the
-   agent:
+   setups that do not have access to our SaaS. To achieve this, open an MR to GitLab Duo Workflow Service adding the agent to
+   [`config/ai-catalog-agents.yml`](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/main/config/ai-catalog-agents.yml):
 
-   ```diff
-   # https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/main/Dockerfile
-   - RUN poetry run fetch-foundational-agents "https://gitlab.com" "$GITLAB_TOKEN" "348" \
-   + RUN poetry run fetch-foundational-agents "https://gitlab.com" "$GITLAB_TOKEN" "duo_planner:348,<agent-reference>:<agent-catalog-id>" \
+   ```yaml
+   agents:
+     - reference: duo_planner
+       catalog_id: 348
+     - reference: <agent-reference>
+       catalog_id: <agent-catalog-id>
    ```
 
-   The command above can also be executed locally for testing purposes. Agent reference must be lowercase without spaces (example: 'test_agent').
+   The Docker images run `fetch-foundational-agents` at build time, which fetches every agent in this file. Agent reference must
+   be lowercase without spaces (example: `test_agent`).
 1. To make the agent be selectable, add it to the [`FoundationalChatAgentsDefinitions.rb`](https://gitlab.com/gitlab-org/gitlab/blob/master/ee/lib/ai/foundational_chat_agents_definitions.rb).
-   Use the reference used in the Dockerfile:
+   Use the reference used in `ai-catalog-agents.yml`:
 
    ```ruby
    {
@@ -227,10 +230,10 @@ This also allows making a foundational agent available to a specific tier.
 
 Not every agent is useful in every area. For example, some agents operate in projects, while others are more useful or have more capabilities in groups. Scoping is not supported. See [issue 577395](https://gitlab.com/gitlab-org/gitlab/-/issues/577395).
 
-## Triggers
+## Automations
 
-Triggers are not supported for foundational chat agents. However, if they are defined on AI Catalog, users can
-still add them to their project at which point they can be used through triggers.
+Automations are not supported for foundational chat agents. However, if they are defined on AI Catalog, users can
+still add them to their project at which point they can be used through automations.
 
 ## Versioning
 
@@ -515,97 +518,33 @@ if msg['additional_context'].is_a?(Array)
 end
 ```
 
-## Let an agent edit a UI form
-
-Foundational agents can read the state of a form on a page and write changes back to it.
-
-The pattern has two halves:
-
-- Read: pass the form state to the agent in a `form_context` context variable.
-- Write: the agent calls a form-editing tool, and the consumer applies the returned changes.
-
-The read half builds on [context variables](#context-variables). The sections below cover what the
-form-editing pattern adds for the consumer.
-
-### Pass the form state to the agent
-
-Send the current form state to the agent as a `form_context` [context variable](#context-variables).
-Use the `buildFormContext` helper from `ee/app/assets/javascripts/ai/shared/utils/form_context_utils.js`
-to wrap the form identity and contents in the envelope. The consumer passes only `formId` and
-`formContent`, so it does not carry the envelope shape (`category`, JSON-encoded content, and
-`metadata`):
-
-```javascript
-import { buildFormContext } from 'ee/ai/shared/utils/form_context_utils';
-
-// In the consumer component:
-computed: {
-  additionalContext() {
-    return buildFormContext({ formId: 'my-form', formContent: this.formContent });
-  },
-}
-```
-
-`formId` identifies the form so the agent only edits this form. `formContent` is the current form
-state, which the agent treats as ground truth. Pass the result through the `additional-context` prop
-of `open_agentic_chat_button.vue`. For the underlying envelope shape, see
-[Wire context variables from the GitLab monolith](#wire-context-variables-from-the-gitlab-monolith).
-
-### Apply the agent's changes
-
-The agent applies changes by calling a form-editing tool that returns the fields to change. The
-reference tool is
-[`update_form_fields`](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/main/duo_workflow_service/tools/update_form_fields.py),
-with this contract:
-
-```plaintext
-form_id: str        # echoed from the system prompt; identifies the target form
-select: list[str]   # field or option names to select or enable
-clear:  list[str]   # field or option names to clear or disable
-```
-
-The system prompt pins `form_id` from the `form_context` envelope, so the agent echoes the correct
-value back instead of inventing one.
-
-In the consumer, handle the `tool-completed` event. Act only on tool calls whose `form_id` matches
-the form, so multiple form-editing buttons on the same page do not cross-fire:
-
-```javascript
-handleToolCompleted({ name, args } = {}) {
-  if (name !== 'update_form_fields' || args?.form_id !== 'my-form') return;
-
-  // Apply args.select and args.clear to the form.
-}
-```
-
-The `select` and `clear` contract covers any form control whose value is a set of named options:
-checkbox groups, multi-select dropdowns, token fields, and boolean toggles. Enable a toggle with
-`select` and disable it with `clear`. It does not yet support text fields.
-
 ## Developing foundational agents locally
 
   For AI catalog created agents, you need to sync the agents locally. To do so, either create the agent in the local AI Catalog or on GitLab.com AI Catalog.
 
 1. **Fetch agents from GitLab.com**
 
-   On `$GDK/gitlab-ai-gateway`, run the following command:
+   On `$GDK/gitlab-ai-gateway`, run the following command. It fetches every agent listed in
+   `config/ai-catalog-agents.yml`, the same file the Docker images use:
 
    ```shell
-   poetry run fetch-foundational-agents "http://gdk.test:3000 or https://gitlab.com" "<token-to-your-local-gdk>" \
-    "<agent-reference>:<agent-id-in-local-catalog>" --flow-registry-version v1
+   poetry run fetch-foundational-agents "https://gitlab.com" "<gitlab-com-token>" --flow-registry-version v1
    ```
 
-   An example pulling `duo_planner` and `security_analyst_agent` from GitLab.com would look like this:
+   To fetch agents from your local AI Catalog instead, write a YAML file with the local references and catalog IDs
+   and pass it with `--agents-file`:
+
+   ```yaml
+   # my_agents.yml
+   agents:
+     - reference: <agent-reference>
+       catalog_id: <agent-id-in-local-catalog>
+   ```
 
    ```shell
-   poetry run fetch-foundational-agents "https://gitlab.com" "<token-to-your-local-gdk>" \
-    "duo_planner:348,security_analyst_agent:356" --flow-registry-version v1
+   poetry run fetch-foundational-agents "http://gdk.test:3000" "<token-to-your-local-gdk>" \
+     --flow-registry-version v1 --agents-file my_agents.yml
    ```
-
-   Where:
-
-   - `348` is the GitLab Duo Planner catalog ID on GitLab.com
-   - `356` is the Security Analyst Agent catalog ID on GitLab.com
 
    After fetching the configurations, restart the service:
 
@@ -734,22 +673,28 @@ Note the numeric IDs from the responses (for example, `10` and `11`).
 
 ### Step 4: Fetch foundational agent configurations
 
-In your `gitlab-ai-gateway` directory, fetch the agent configurations using the local IDs:
+In your `gitlab-ai-gateway` directory, write an agents file with the local IDs:
+
+```yaml
+# local_agents.yml
+agents:
+  - reference: duo_planner
+    catalog_id: 10
+  - reference: security_analyst_agent
+    catalog_id: 11
+```
+
+Replace `10` and `11` with the actual agent IDs from step 3. Then fetch the agent configurations:
 
 ```shell
 # For v1 flow registry (recommended)
 poetry run fetch-foundational-agents "http://gdk.test:3000" "$GDK_PAT_WITH_API_SCOPE" \
-  "duo_planner:10,security_analyst_agent:11" \
-  --flow-registry-version v1
+  --flow-registry-version v1 --agents-file local_agents.yml
 
 # For experimental flow registry (alternative)
 poetry run fetch-foundational-agents "http://gdk.test:3000" "$GDK_PAT_WITH_API_SCOPE" \
-  "duo_planner:10,security_analyst_agent:11" \
-  --flow-registry-version experimental \
-  --output-path duo_workflow_service/agent_platform/experimental/flows/configs
+  --flow-registry-version experimental --agents-file local_agents.yml
 ```
-
-Replace `10` and `11` with the actual agent IDs from step 3.
 
 ### Step 5: Restart GitLab Duo Workflow Service
 
@@ -895,7 +840,7 @@ but that comes with
 the downside of not being able to quickly ship fixes to cloud-connected GitLab Self-Managed instances.
 
 Eventually, if labels are implemented on AI Catalog,
-teams wouldn't need to add their entries to the Dockerfile. Versions
+teams wouldn't need to add their entries to `ai-catalog-agents.yml`. Versions
 could be fetched by the correct labels.
 
 ### Creation flow
@@ -912,7 +857,7 @@ sequenceDiagram
     participant Monolith
 
     Team->>AI Catalog: Create foundational agent
-    Team->>DWS Repo: Add agent ID to Dockerfile
+    Team->>DWS Repo: Add agent to ai-catalog-agents.yml
     DWS Repo->>CI: Trigger build
     CI->>AI Catalog: Pull agent definitions
     AI Catalog->>CI: Returns all required versions

@@ -18,16 +18,17 @@ class GraphqlChannel < ApplicationCable::Channel # rubocop:disable Gitlab/Namesp
       operation_name: operation_name
     )
 
-    payload = {
-      result: result.to_h,
-      more: result.subscription?
-    }
-
     # Track the subscription here so we can remove it
     # on unsubscribe.
     @subscription_ids << result.context[:subscription_id] if result.context[:subscription_id]
 
-    transmit(payload)
+    result_hash = result.to_h
+
+    # A subscription without initial data yields a null field. The client
+    # would treat that empty result as a subscription event.
+    return if result.subscription? && result_hash['errors'].blank? && result_hash['data']&.values&.all?(&:nil?)
+
+    transmit({ result: result_hash, more: result.subscription? })
   end
 
   def unsubscribed
@@ -44,11 +45,8 @@ class GraphqlChannel < ApplicationCable::Channel # rubocop:disable Gitlab/Namesp
 
   private
 
-  # When modifying the context, also update GraphqlController#context if needed
-  # so that we have similar context when executing queries, mutations, and subscriptions
-  #
-  # Objects added to the context may also need to be reloaded in
-  # `Subscriptions::BaseSubscription` so that they are not stale
+  # Keep in sync with GraphqlController#context so subscriptions get the same context.
+  # New objects may also need reloading in `Subscriptions::BaseSubscription` so they are not stale.
   def context
     request_authenticator = Gitlab::Auth::RequestAuthenticator.new(request)
     scope_validator = ::Gitlab::Auth::ScopeValidator.new(current_user, request_authenticator)

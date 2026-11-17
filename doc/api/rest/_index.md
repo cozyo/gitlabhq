@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Use the GitLab REST API for programmatic interaction with GitLab. Includes requests, rate limits, pagination, encoding, versioning, and response handling."
 title: REST API
 ---
@@ -86,7 +86,8 @@ send the payload body:
   ```shell
   curl --request POST \
     --header "Content-Type: application/json" \
-    --data '{"name":"<example-name>", "description":"<example-description>"}' "https://gitlab.example.com/api/v4/projects"
+    --data '{"name":"<example-name>", "description":"<example-description>"}' \
+    --url "https://gitlab.example.com/api/v4/projects"
   ```
 
 URL-encoded query strings have a length limitation. Requests that are too large
@@ -186,8 +187,8 @@ You can request the API with `array` and `hash` types parameters:
 ```shell
 curl --request POST \
   --header "PRIVATE-TOKEN: <your_access_token>" \
-  -d "import_sources[]=github" \
-  -d "import_sources[]=bitbucket" \
+  --data "import_sources[]=github" \
+  --data "import_sources[]=bitbucket" \
   --url "https://gitlab.example.com/api/v4/some_endpoint"
 ```
 

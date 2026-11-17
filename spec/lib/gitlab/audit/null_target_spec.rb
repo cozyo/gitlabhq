@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Audit::NullTarget do
+RSpec.describe Gitlab::Audit::NullTarget, feature_category: :audit_events do
   subject { described_class.new }
 
   describe '#id' do

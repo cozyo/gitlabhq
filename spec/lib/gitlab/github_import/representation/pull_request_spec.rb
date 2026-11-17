@@ -111,7 +111,7 @@ RSpec.describe Gitlab::GithubImport::Representation::PullRequest, feature_catego
         },
         milestone: { number: 4 },
         user: { id: 4, login: 'alice' },
-        assignee: { id: 4, login: 'alice' },
+        assignees: [{ id: 4, login: 'alice' }],
         merged_by: { id: 4, login: 'alice' },
         created_at: created_at,
         updated_at: updated_at,
@@ -129,6 +129,22 @@ RSpec.describe Gitlab::GithubImport::Representation::PullRequest, feature_catego
       pr = described_class.from_api_response(response)
 
       expect(pr.author).to be_nil
+    end
+
+    it 'imports the first of several assignees' do
+      response[:assignees] = [{ id: 5, login: 'bob' }, { id: 4, login: 'alice' }]
+
+      pr = described_class.from_api_response(response)
+
+      expect(pr.assignee.login).to eq('bob')
+    end
+
+    it 'does not set an assignee when there are no assignees' do
+      response[:assignees] = []
+
+      pr = described_class.from_api_response(response)
+
+      expect(pr.assignee).to be_nil
     end
   end
 

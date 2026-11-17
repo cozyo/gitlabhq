@@ -3,8 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestService, feature_category: :mcp_server do
-  let(:create_tool) { instance_double(Mcp::Tools::Base::ApiTool, name: :create_merge_request) }
-  let(:update_tool) { instance_double(Mcp::Tools::Base::ApiTool, name: :update_merge_request) }
+  let(:create_tool) do
+    instance_double(Mcp::Tools::Base::ApiTool, name: :create_merge_request, settings: { resource_name: 'project' })
+  end
+
+  let(:update_tool) do
+    instance_double(Mcp::Tools::Base::ApiTool, name: :update_merge_request,
+      settings: { resource_name: 'merge request' })
+  end
+
   let(:tools) { [create_tool, update_tool] }
   let(:service) { described_class.new(tools: tools) }
 
@@ -21,8 +28,14 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestService, feature_categ
   end
 
   describe '#annotations' do
-    it 'is a non-destructive write tool' do
-      expect(service.annotations).to eq({ readOnlyHint: false, destructiveHint: false })
+    it 'is a destructive write tool' do
+      expect(service.annotations).to eq({
+        title: 'Create or update merge request',
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true
+      })
     end
   end
 
@@ -59,7 +72,7 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestService, feature_categ
             },
             target_project_id: {
               type: 'integer',
-              description: 'Target project ID. Defaults to the source project. Applies when creating.'
+              description: 'Target project ID for cross-project merge requests. Applies when creating.'
             },
             labels: {
               type: 'array',
@@ -100,7 +113,7 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestService, feature_categ
             },
             milestone_id: {
               type: 'integer',
-              description: 'Milestone ID to assign.'
+              description: 'Milestone ID to assign. On update, 0 removes the milestone.'
             },
             milestone: {
               type: 'string',
@@ -177,6 +190,7 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestService, feature_categ
           aggregator: 'save_merge_request'
         })
         expect(result[:content].first[:text]).to include('Merge request created successfully via save_merge_request')
+        expect(result[:dispatch]).to eq(tool_name: 'create_merge_request')
       end
 
       it 'passes project_id to the REST route as id', :aggregate_failures do
@@ -204,6 +218,19 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestService, feature_categ
           aggregator: 'save_merge_request'
         })
         expect(result[:content].first[:text]).to include('Merge request updated successfully via save_merge_request')
+        expect(result[:dispatch]).to eq(tool_name: 'update_merge_request')
+      end
+    end
+
+    context 'when an update sets milestone_id to 0' do
+      let(:arguments) { { project_id: 'group/project', merge_request_iid: 42, milestone_id: 0 } }
+
+      it 'forwards it, because the REST API removes the milestone for 0' do
+        allow(update_tool).to receive(:execute).and_return(mock_response)
+
+        service.execute(request: request, params: params)
+
+        expect(params[:arguments]).to include(milestone_id: 0)
       end
     end
 
@@ -447,13 +474,19 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestService, feature_categ
         .to contain_exactly(source_project, target_project)
     end
 
-    it 'names the target even when it resolves to nothing', :aggregate_failures do
+    it 'governs by the source alone when the target resolves to nothing' do
       arguments = { project_id: source_project.full_path, target_project_id: non_existing_record_id }
         .with_indifferent_access
-      resolved = service.governed_containers(arguments)
 
-      expect(resolved.named).to eq(2)
-      expect(resolved.containers).to eq([source_project])
+      expect(service.governed_containers(arguments).containers).to eq([source_project])
+    end
+
+    it 'governs a hidden target project, which the merge request build service still finds' do
+      hidden_target = create(:project, :hidden)
+      arguments = { project_id: source_project.full_path, target_project_id: hidden_target.id }
+        .with_indifferent_access
+
+      expect(service.governed_containers(arguments).containers).to contain_exactly(source_project, hidden_target)
     end
 
     it 'governs by the source project alone when no target is given' do

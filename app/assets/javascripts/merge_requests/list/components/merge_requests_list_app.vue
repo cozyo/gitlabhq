@@ -16,6 +16,8 @@ import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import IssuableList from '~/vue_shared/issuable/list/components/issuable_list_root.vue';
 import IssuableMilestone from '~/vue_shared/issuable/list/components/issuable_milestone.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
 import { DEFAULT_PAGE_SIZE, mergeRequestListTabs } from '~/vue_shared/issuable/list/constants';
 import {
   OPERATORS_IS,
@@ -121,7 +123,9 @@ export default {
     GlButton,
     GlLink,
     GlIcon,
+    IndexLayout,
     IssuableList,
+    PanelActionsPortal,
     CiIcon,
     MergeRequestStatistics,
     MergeRequestMoreActionsDropdown,
@@ -263,6 +267,14 @@ export default {
         ...this.pageParams,
         ...this.apiFilterParams,
         maxCount: MAX_COUNT,
+        search: this.searchQuery,
+      };
+    },
+    csvExportVariables() {
+      return {
+        fullPath: this.fullPath,
+        state: this.state,
+        ...this.apiFilterParams,
         search: this.searchQuery,
       };
     },
@@ -609,11 +621,23 @@ export default {
   },
   mounted() {
     issuableEventHub.$on('toggle-bulk-edit', this.toggleBulkEditSidebar);
+    window.addEventListener('pageshow', this.onPageShow);
   },
   beforeDestroy() {
     issuableEventHub.$off('toggle-bulk-edit', this.toggleBulkEditSidebar);
+    window.removeEventListener('pageshow', this.onPageShow);
   },
   methods: {
+    // A back/forward cache restore re-renders the list with stale data.
+    onPageShow(event) {
+      if (!event.persisted) {
+        return;
+      }
+
+      this.$apollo.queries.mergeRequests.refetch();
+      this.$apollo.queries.mergeRequestApprovals.refetch();
+      this.$apollo.queries.mergeRequestCounts.refetch();
+    },
     getBranchPath(branchType = 'other') {
       const typeUrls = {
         source: this.mergeRequestSourceBranchesPath,
@@ -840,7 +864,43 @@ export default {
 </script>
 
 <template>
-  <div>
+  <index-layout :heading="__('Merge requests')" page-heading-sr-only>
+    <panel-actions-portal v-if="hasAnyMergeRequests">
+      <gl-button
+        v-if="newMergeRequestPath"
+        variant="confirm"
+        size="small"
+        :href="newMergeRequestPath"
+        data-testid="new-merge-request-button"
+        data-event-tracking="click_new_merge_request_list"
+      >
+        {{ $options.i18n.newMergeRequest }}
+      </gl-button>
+
+      <new-resource-dropdown
+        v-if="showNewResourceDropdown"
+        resource-type="merge-request"
+        :group-id="namespaceId"
+        :query-variables="resourceDropdownQueryVariables"
+        size="small"
+        with-local-storage
+      />
+
+      <gl-button
+        v-if="mergeTrainsPath"
+        :href="mergeTrainsPath"
+        data-testid="merge-trains"
+        category="tertiary"
+        size="small"
+      >
+        {{ __('Merge trains') }}
+      </gl-button>
+
+      <merge-request-more-actions-dropdown
+        :count="currentTabCount"
+        :export-variables="csvExportVariables"
+      />
+    </panel-actions-portal>
     <issuable-list
       v-if="hasAnyMergeRequests"
       :namespace="fullPath"
@@ -881,16 +941,8 @@ export default {
       <template #nav-actions>
         <div class="gl-flex gl-gap-3">
           <gl-button
-            v-if="mergeTrainsPath"
-            :href="mergeTrainsPath"
-            data-testid="merge-trains"
-            variant="link"
-            class="gl-mr-3"
-          >
-            {{ __('Merge trains') }}
-          </gl-button>
-          <gl-button
             v-if="canBulkUpdate"
+            size="small"
             class="gl-grow"
             :disabled="isBulkEditButtonDisabled"
             data-testid="bulk-edit"
@@ -898,26 +950,6 @@ export default {
           >
             {{ __('Bulk edit') }}
           </gl-button>
-
-          <gl-button
-            v-if="newMergeRequestPath"
-            variant="confirm"
-            :href="newMergeRequestPath"
-            data-testid="new-merge-request-button"
-            data-event-tracking="click_new_merge_request_list"
-          >
-            {{ $options.i18n.newMergeRequest }}
-          </gl-button>
-
-          <new-resource-dropdown
-            v-if="showNewResourceDropdown"
-            resource-type="merge-request"
-            :group-id="namespaceId"
-            :query-variables="resourceDropdownQueryVariables"
-            with-local-storage
-          />
-
-          <merge-request-more-actions-dropdown :count="currentTabCount" />
         </div>
       </template>
 
@@ -1017,5 +1049,5 @@ export default {
       v-if="initialEmail && hasAnyMergeRequests"
       class="gl-pb-7 gl-pt-5 gl-text-center"
     />
-  </div>
+  </index-layout>
 </template>

@@ -6,7 +6,7 @@ require 'open3'
 # `case/in` pattern matching generate implicit `:else` branches in Ruby's Coverage API for
 # the NoMatchingPatternError path. SimpleCov 0.22 reports these as uncovered with no way to
 # suppress them (https://github.com/simplecov-ruby/simplecov/issues/1033). All reachable
-# branches are tested; `:nocov:` excludes only the unreachable implicit else paths.
+# branches are tested; `simplecov:disable` excludes only the unreachable implicit else paths.
 
 module AiHarness
   module Doctor
@@ -21,9 +21,9 @@ module AiHarness
           # @param context [Hash] the ROP chain context
           # @return [Hash]
           def self.check(context)
-            # :nocov:
+            # simplecov:disable
             context => { repo_root: String => repo_root, results: Array => results }
-            # :nocov:
+            # simplecov:enable
 
             missing = find_missing_references(repo_root: repo_root)
 

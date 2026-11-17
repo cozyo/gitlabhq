@@ -295,7 +295,7 @@ module SystemNotes
     def change_task_status(new_task)
       item_kind = new_task.task_table_item? ? 'task table item' : 'checklist item'
       status_label = new_task.complete? ? Taskable::COMPLETED : Taskable::INCOMPLETE
-      body = "marked the #{item_kind} **#{::GLFMMarkdown.escape_commonmark_inline(new_task.text)}** as #{status_label}"
+      body = "marked the #{item_kind} **#{escape_task_text(new_task.text)}** as #{status_label}"
 
       track_issue_event(:track_issue_description_changed_action)
 
@@ -616,6 +616,12 @@ module SystemNotes
       else
         reference.to_reference(noteable.resource_parent)
       end
+    end
+
+    # Task text is plain text, so a mention escaped in the description (like `@user`) is unescaped here.
+    # escape_commonmark_inline doesn't escape @, %, $ or ^, so escape them to stop new mentions or references.
+    def escape_task_text(text)
+      ::GLFMMarkdown.escape_commonmark_inline(text).gsub(/[@%$^]/) { |char| "\\#{char}" }
     end
   end
 end

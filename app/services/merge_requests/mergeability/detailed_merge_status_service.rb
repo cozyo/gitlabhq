@@ -5,9 +5,12 @@ module MergeRequests
     class DetailedMergeStatusService
       include ::Gitlab::Utils::StrongMemoize
 
-      def initialize(merge_request:, precomputed_results: nil)
+      # @param batched_branch_heads [Boolean] let checks read branch heads from the request's
+      #   batched ListRefs call. Only for responses that write no refs.
+      def initialize(merge_request:, precomputed_results: nil, batched_branch_heads: false)
         @merge_request = merge_request
-        @passed_results = precomputed_results
+        @precomputed_results = precomputed_results
+        @batched_branch_heads = batched_branch_heads
       end
 
       def execute
@@ -24,7 +27,7 @@ module MergeRequests
 
       private
 
-      attr_reader :merge_request, :passed_results
+      attr_reader :merge_request, :precomputed_results
 
       def preparing?
         merge_request.preparing?
@@ -37,16 +40,6 @@ module MergeRequests
       def unchecked?
         merge_request.unchecked?
       end
-
-      # Passed by GraphQL when it resolves `mergeabilityChecks` alongside this
-      # field, so the suite is not executed twice in the same request.
-      def precomputed_results
-        return unless Feature.enabled?(:reuse_mergeability_check_results, merge_request.project,
-          type: :gitlab_com_derisk)
-
-        passed_results
-      end
-      strong_memoize_attr :precomputed_results
 
       def unsuccessful_check
         results =
@@ -79,7 +72,9 @@ module MergeRequests
       strong_memoize_attr :check_results
 
       def check_params
-        { skip_ci_check: true }
+        params = { skip_ci_check: true }
+        params[:batched_branch_heads] = true if @batched_branch_heads
+        params
       end
 
       def ci_check_result

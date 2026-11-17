@@ -14,7 +14,7 @@ const config = {
     'storybook-dark-mode',
   ],
   framework: {
-    name: '@storybook/vue-webpack5',
+    name: '@storybook/vue3-webpack5',
     options: {
       builder: {
         disableTelemetry: Boolean(process.env.CI),
@@ -28,6 +28,10 @@ const config = {
     {
       from: path.resolve(__dirname, '../../app/assets/images'),
       to: '/assets/images',
+    },
+    {
+      from: path.resolve(__dirname, '../../node_modules/@gitlab/svgs/dist/file_icons'),
+      to: '/assets/file_icons',
     },
   ],
 };

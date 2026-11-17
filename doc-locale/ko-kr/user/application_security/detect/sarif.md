@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SARIF 보고서
 description: 타사 SARIF 스캐너의 결과를 GitLab 취약성 관리에 추가합니다.
 ---

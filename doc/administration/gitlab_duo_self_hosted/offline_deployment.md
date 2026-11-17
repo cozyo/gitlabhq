@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Deploy GitLab Duo Agent Platform Self-Hosted in an offline environment
 description: Transfer container images and LLM model weights to your internal infrastructure to run GitLab Duo Self-Hosted without internet access
 ---
@@ -297,8 +297,8 @@ to your GitLab instance URL to ensure the following:
   which is not available to offline environments.
 - A 20-second delay does not occur on each request.
 
-For TLS termination and additional configuration options, see
-[Install the GitLab AI Gateway](../../install/install_ai_gateway.md).
+For TLS termination and additional configuration options,
+see [self-hosted AI Gateway](../../install/install_ai_gateway.md).
 
 ## Start vLLM
 
@@ -386,7 +386,7 @@ If your GitLab version requests one of those tags, or if you need a different
 1. On a connected machine, download the `duo-cli` binary:
 
    ```shell
-   curl --location "https://gitlab.com/api/v4/projects/46519181/packages/generic/duo-cli/9.27.0/duo-linux-x64" \
+   curl --location "https://gitlab.com/api/v4/projects/46519181/packages/generic/duo-cli/10.3.0/duo-linux-x64" \
      --output duo-linux-x64
    ```
 
@@ -397,19 +397,19 @@ If your GitLab version requests one of those tags, or if you need a different
 1. Build the custom image with the binary included:
 
    ```dockerfile
-   FROM registry.gitlab.com/gitlab-org/duo-workflow/default-docker-image/workflow-generic-image:v0.0.21
+   FROM registry.gitlab.com/gitlab-org/duo-workflow/default-docker-image/workflow-generic-image:v0.1.1
    COPY duo-linux-x64 /usr/local/bin/duo
    RUN chmod +x /usr/local/bin/duo
    ```
 
-   Replace `v0.0.21` with the tag your GitLab version requests.
+   Replace `v0.1.1` with the tag your GitLab version requests.
 
 1. Transfer the image to your internal registry using the same
    `skopeo copy` procedure described above, then reference it
    in your project's `agent-config.yml`:
 
    ```yaml
-   image: registry.internal.example.com/duo/duo-executor:v0.0.21
+   image: registry.internal.example.com/duo/duo-executor:v0.1.1
    ```
 
 If the image is in a project's container registry on this GitLab instance,
@@ -538,7 +538,10 @@ If you run `cloud_connector:keys:rotate` before you restart the AI Gateway, the 
 rejects tokens signed with the new key with `Forbidden by auth provider`.
 Puma and Sidekiq processes sign with the new key after they restart,
 and their GitLab Duo requests then fail.
-For example, flows fail to start with `Could not obtain Duo Workflow token`.
+For example:
+
+- A request for a workflow token returns `400 Bad request` with `16:Forbidden by auth provider`.
+- A flow that GitLab starts itself, such as a code review, fails to start.
 
 To resolve this issue, restart the AI Gateway
 after you create the new key and before GitLab signs tokens with it.

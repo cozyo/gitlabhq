@@ -6,6 +6,7 @@ import {
   GlLink,
   GlTooltipDirective,
   GlAnimatedChevronLgDownUpIcon,
+  GlAnimatedChevronLgRightDownIcon,
 } from '@gitlab/ui';
 import { __ } from '~/locale';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
@@ -18,6 +19,7 @@ export default {
     GlSkeletonLoader,
     GlLink,
     GlAnimatedChevronLgDownUpIcon,
+    GlAnimatedChevronLgRightDownIcon,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -114,6 +116,12 @@ export default {
       type: [String, Array, Object],
       required: false,
       default: null,
+    },
+    // Shows a right/down chevron instead of down/up and removes the divider before it.
+    plainToggle: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
     persistCollapsedState: {
       type: Boolean,
@@ -307,7 +315,8 @@ export default {
         >
         <div
           v-if="isCollapsible"
-          class="gl-border-l gl-absolute gl-right-3 gl-top-1/2 gl-flex gl-h-5 -gl-translate-y-1/2 gl-items-center gl-border-strong gl-pl-3"
+          class="gl-absolute gl-right-3 gl-top-1/2 gl-flex gl-h-5 -gl-translate-y-1/2 gl-items-center"
+          :class="{ 'gl-border-l gl-border-strong gl-pl-3': !plainToggle }"
         >
           <gl-button
             v-gl-tooltip
@@ -321,7 +330,12 @@ export default {
             data-testid="crud-collapse-toggle"
             @click="toggleCollapse"
           >
-            <gl-animated-chevron-lg-down-up-icon :is-on="!isCollapsed" variant="default" />
+            <gl-animated-chevron-lg-right-down-icon
+              v-if="plainToggle"
+              :is-on="!isCollapsed"
+              variant="default"
+            />
+            <gl-animated-chevron-lg-down-up-icon v-else :is-on="!isCollapsed" variant="default" />
           </gl-button>
         </div>
       </div>

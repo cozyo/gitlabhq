@@ -49,7 +49,8 @@ module API
 
       desc 'Create a group import' do
         detail 'Creates a group import. The maximum import file size can be set by the Administrator on GitLab ' \
-          'Self-Managed (defaults to `0` (unlimited)).'
+          'Self-Managed (defaults to `0` (unlimited)). Administrators can set it in the Admin area or with the ' \
+          '`max_import_size` application setting.'
         success code: 202
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -66,7 +67,10 @@ module API
         requires :name, type: String, desc: 'Group name'
         requires :file, type: ::API::Validations::Types::WorkhorseFile, desc: 'The group export file to be imported', documentation: { type: 'file' }
         optional :parent_id, type: Integer, desc: "The ID of the parent group that the group will be imported into. Defaults to the current user's namespace."
-        optional :organization_id, type: Integer, default: -> { Current.organization.id }, desc: "The ID of the organization that the group will be part of. "
+        optional :organization_id,
+          type: Integer,
+          desc: "The ID of the organization that the group will be part of. Defaults to the organization of the " \
+            "parent group if `parent_id` is provided, otherwise the current organization."
       end
       route_setting :authorization, permissions: :create_group_import, boundary_type: :instance
       post 'import' do
@@ -74,6 +78,8 @@ module API
         require_gitlab_workhorse!
         check_rate_limit! :group_import, scope: { user: current_user }
         validate_file!
+
+        params[:organization_id] ||= Current.organization.id if params[:parent_id].blank?
 
         group_params = {
           path: params[:path],

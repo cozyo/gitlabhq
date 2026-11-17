@@ -18,7 +18,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::Renamed, :clean_gitlab_re
 
   let(:issuable) { create(:issue, project: project) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issue_event) do
     Gitlab::GithubImport::Representation::IssueEvent.from_json_hash(
       'id' => 6501124486,

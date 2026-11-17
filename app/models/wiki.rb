@@ -194,10 +194,15 @@ class Wiki
   end
 
   def has_home_page?
-    !!find_page(HOMEPAGE)
+    return false unless repository_exists?
+
+    find_matched_file(HOMEPAGE, default_branch).present?
   rescue StandardError
     false
   end
+
+  # Cleared by after_page_change; anything else that changes wiki pages must clear this too.
+  strong_memoize_attr :has_home_page?
 
   def empty?
     capture_git_error(:empty, response_on_error: true) do
@@ -373,7 +378,7 @@ class Wiki
         repository.commit_files(user, **options.merge({ actions: actions }))
 
         repository.expire_status_cache if repository.empty?
-        after_wiki_activity
+        after_page_change
 
         true
       rescue Gitlab::Git::Index::IndexError
@@ -404,7 +409,7 @@ class Wiki
 
         repository.commit_files(user, **options.merge(actions: actions))
 
-        after_wiki_activity
+        after_page_change
 
         true
       rescue Gitlab::Git::Index::IndexError
@@ -420,7 +425,7 @@ class Wiki
       create_wiki_repository unless repository_exists?
       repository.delete_file(user, page.path, **multi_commit_options(:deleted, message, page.title))
 
-      after_wiki_activity
+      after_page_change
 
       true
     end
@@ -495,6 +500,11 @@ class Wiki
   end
 
   private
+
+  def after_page_change
+    clear_memoization(:has_home_page?)
+    after_wiki_activity
+  end
 
   def capture_git_error(action, response_on_error: false, &block)
     wrapped_gitaly_errors(&block)
@@ -610,8 +620,11 @@ class Wiki
     # is aliased to has_local_branches?, which returns false on empty Wiki repositories.
     return unless repository.has_visible_content?
 
-    find_file_by_title(title, version) ||
-      find_file_by_title(sluggified_title(title), version)
+    path = find_file_by_title(title, version)
+    return path if path
+
+    slug = sluggified_title(title)
+    find_file_by_title(slug, version) unless slug == title
   end
 
   def find_file_by_title(title, version)

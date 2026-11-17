@@ -29,10 +29,22 @@ module Gitlab
         #   get the whole-table ANALYZE. Only PartitionManagementWorker enables it, so the db:migrate
         #   path does not ANALYZE every never-analyzed default table synchronously.
         def sync_partitions(analyze: true, analyze_tables_with_default_interval: false)
+          created_partitions = create_and_detach_partitions
+          return unless analyze && created_partitions
+
+          analyze_partitions(
+            created_partitions, analyze_tables_with_default_interval: analyze_tables_with_default_interval
+          )
+        end
+
+        def create_and_detach_partitions
           partitions_to_create = []
           partitions_to_detach = []
 
-          return skip_syncing_partitions unless table_partitioned?
+          unless table_partitioned?
+            skip_syncing_partitions
+            return
+          end
 
           Gitlab::AppLogger.info(log_payload(
             message: 'Checking state of dynamic postgres partitions',
@@ -48,10 +60,11 @@ module Gitlab
             create(partitions_to_create) unless partitions_to_create.empty?
             detach(partitions_to_detach) unless partitions_to_detach.empty?
 
-            run_analyze(partitions_to_create, analyze_tables_with_default_interval) if analyze
+            partitions_to_create
           end
         rescue ArgumentError => e
           Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e)
+          nil
         rescue StandardError => e
           Gitlab::AppLogger.error(
             log_payload(
@@ -62,6 +75,13 @@ module Gitlab
               partitions_to_detach: partitions_to_detach.map(&:partition_name)
             )
           )
+          nil
+        end
+
+        def analyze_partitions(created_partitions, analyze_tables_with_default_interval: false)
+          only_with_exclusive_lease(model, lease_key: MANAGEMENT_LEASE_KEY) do
+            run_analyze(created_partitions, analyze_tables_with_default_interval)
+          end
         end
 
         private
@@ -93,8 +113,24 @@ module Gitlab
 
         def missing_partitions
           return [] unless connection.table_exists?(model.table_name)
+          return model.partitioning_strategy.missing_partitions_for_replica if logical_replication_subscriber?
 
-          model.partitioning_strategy.missing_partitions
+          model.partitioning_strategy.missing_partitions.reject { |partition| cleanup_scheduled?(partition) }
+        end
+
+        def cleanup_scheduled?(partition)
+          detached_partition = Gitlab::Database::SharedModel.using_connection(connection) do
+            Postgresql::DetachedPartition.find_by(table_name: partition.partition_name)
+          end
+
+          return false unless detached_partition && connection.table_exists?(identifier(partition))
+
+          Gitlab::AppLogger.warn(log_payload(
+            message: 'Deferred creating partition until its detached table is dropped',
+            partition_name: partition.partition_name,
+            drop_after: detached_partition.drop_after
+          ))
+          true
         end
 
         def extra_partitions

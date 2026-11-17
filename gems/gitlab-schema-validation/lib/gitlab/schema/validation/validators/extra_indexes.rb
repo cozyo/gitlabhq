@@ -13,8 +13,10 @@ module Gitlab
           UNIQUE_SCHEMA_MIGRATIONS =
             'CREATE UNIQUE INDEX unique_schema_migrations ON public.schema_migrations USING btree (version)'
 
+          # The other validators treat an invalid index as absent. One that structure.sql lacks is extra, because it
+          # can still cost writes and disk space.
           def execute
-            database.indexes.filter_map do |database_index|
+            (database.indexes + database.invalid_indexes).filter_map do |database_index|
               next unless index_extra?(database_index)
 
               build_inconsistency(self.class, nil, database_index)

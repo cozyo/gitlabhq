@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
-group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Entitlements
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Seat assignment, GitLab Duo subscription add-on.
 title: GitLab Duo trials
 ---
@@ -54,16 +54,9 @@ Prerequisites:
 
 - You must have the Owner role for a top-level group that has an active paid Premium subscription. Indirect ownership through group membership is not sufficient.
 
-To start a GitLab Duo Pro trial on GitLab.com:
+To start a GitLab Duo Pro trial on GitLab.com, reach out to your Sales contact.
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **Billing**.
-1. Select **Start a free GitLab Duo Pro trial**.
-1. Complete the fields.
-1. Select **Continue**.
-1. If prompted, select the group that the trial should be applied to.
-1. Select **Activate my trial**.
-1. [Assign seats](subscription-add-ons.md#assign-gitlab-duo-seats) to the users who need access.
+After the trial starts, [assign seats](subscription-add-ons.md#assign-gitlab-duo-seats) to the users who need access.
 
 {{< /tab >}}
 
@@ -105,16 +98,9 @@ Prerequisites:
 
 - You must have the Owner role for a top-level group that has an active paid Ultimate subscription.
 
-To start a GitLab Duo Enterprise trial on GitLab.com:
+To start a GitLab Duo Enterprise trial on GitLab.com, reach out to your Sales contact.
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **Billing**.
-1. Select **Start a free GitLab Duo Enterprise trial**.
-1. Complete the fields.
-1. Select **Continue**.
-1. If prompted, select the group that the trial should be applied to.
-1. Select **Activate my trial**.
-1. [Assign seats](subscription-add-ons.md#assign-gitlab-duo-seats) to the users who need access.
+After the trial starts, [assign seats](subscription-add-ons.md#assign-gitlab-duo-seats) to the users who need access.
 
 {{< /tab >}}
 
@@ -123,7 +109,7 @@ To start a GitLab Duo Enterprise trial on GitLab.com:
 Prerequisites:
 
 - You must have an active paid Ultimate subscription.
-- You must have GitLab 17.3 or later and your instance must be able to [synchronize your subscription data](manage_subscription.md#subscription-data-synchronization) with GitLab.
+- You must have GitLab 17.3 or later and your instance must [synchronize your subscription data](manage_subscription.md#subscription-data-synchronization) with GitLab.
 
 To start a GitLab Duo Enterprise trial on GitLab Self-Managed or GitLab Dedicated, reach out to your Sales contact.
 

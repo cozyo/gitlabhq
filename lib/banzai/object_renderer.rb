@@ -80,7 +80,8 @@ module Banzai
     # Returns a Banzai context for the given object and attribute.
     def context_for(document, object, attribute)
       @redaction_context.merge(object.banzai_render_context(attribute)).merge(
-        project: context.project_for_node(document)
+        project: context.project_for_node(document),
+        reference_resolver: context.reference_resolver
       )
     end
 

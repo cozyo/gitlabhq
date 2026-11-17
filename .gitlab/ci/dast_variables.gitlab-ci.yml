@@ -1,14 +1,15 @@
 dast-variables-check-docs:
   variables:
     SETUP_DB: "false"
-    GIT_DEPTH: "1"
   extends:
     - .default-retry
     - .ruby-cache
     - .default-before_script
     - .dast_variables:rules:dast-variables-check-docs
+    - .repo-from-artifacts
   stage: test
   needs:
+    - !reference [.repo-from-artifacts, needs]
     - job: cache:ruby-gems
       optional: true
   script:

@@ -38,6 +38,15 @@ RSpec.describe Banzai::ObjectRenderer, feature_category: :markdown do
         renderer.render([object], :note)
       end
 
+      it 'passes its resolver to PostProcessPipeline so the whole batch resolves through one object' do
+        expect(Banzai::Pipeline::PostProcessPipeline).to receive(:to_document).with(
+          anything,
+          hash_including(reference_resolver: renderer.context.reference_resolver)
+        ).and_call_original
+
+        renderer.render([object], :note)
+      end
+
       it 'passes context to PostProcessPipeline' do
         another_user = create(:user)
         another_project = create(:project)

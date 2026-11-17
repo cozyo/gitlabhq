@@ -78,7 +78,7 @@ export default {
       default: false,
     },
   },
-  emits: ['appear', 'disappear'],
+  emits: ['appear', 'disappear', 'highlighted'],
   data() {
     return {
       hasAppeared: false,
@@ -98,8 +98,12 @@ export default {
     // The chunk's rows have to be explicit: `row-span-full` is `1 / -1`, and
     // `-1` resolves against the explicit grid, so with rows left implicit the
     // full-height layers (gutter background, skeleton, code) collapse to line 1.
+    // Rows grow with their line number, so a user line-height override that
+    // grows the code grows the rows with it.
     chunkGridStyling() {
-      return { gridTemplateRows: `repeat(${this.totalLines}, var(--source-line-height))` };
+      return {
+        gridTemplateRows: `repeat(${this.totalLines}, minmax(var(--source-line-height), auto))`,
+      };
     },
     showBlameSkeleton() {
       return this.isBlameActive && this.isBlameLoading && !this.blameGroups.length;
@@ -111,6 +115,9 @@ export default {
   watch: {
     shouldHighlight: {
       handler(newVal) {
+        // Highlighting can finish before the code-navigation blobs are available.
+        if (newVal) this.$nextTick(() => this.$emit('highlighted'));
+
         if (!this.blobs?.length) return;
 
         if (newVal) {
@@ -341,7 +348,7 @@ export default {
     >
       <pre
         class="code highlight gl-relative gl-m-0 gl-w-full !gl-overflow-visible !gl-border-none !gl-p-0 gl-leading-0"
-      ><code v-once class="line gl-relative gl-z-1 !gl-whitespace-pre !gl-bg-transparent !gl-text-transparent" :style="rawCodeStyling" data-testid="content" @click="forwardEventToHighlight" @mouseover="forwardEventToHighlight" @mouseout="forwardEventToHighlight" @mousemove="handleCodeHover" @mouseleave="clearHoveredGutter" v-text="rawContent"></code><code v-if="shouldHighlight" ref="highlightOverlay" v-safe-html="highlightedContent" class="gl-absolute gl-left-0" data-gfm-ignore inert></code></pre>
+      ><code v-once class="line gl-relative gl-z-1 gl-opacity-5 !gl-whitespace-pre !gl-bg-transparent !gl-text-transparent" :style="rawCodeStyling" data-testid="content" @click="forwardEventToHighlight" @mouseover="forwardEventToHighlight" @mouseout="forwardEventToHighlight" @mousemove="handleCodeHover" @mouseleave="clearHoveredGutter" v-text="rawContent"></code><code v-if="shouldHighlight" ref="highlightOverlay" v-safe-html="highlightedContent" class="gl-absolute gl-left-0" data-gfm-ignore inert></code></pre>
     </gl-intersection-observer>
   </div>
 </template>

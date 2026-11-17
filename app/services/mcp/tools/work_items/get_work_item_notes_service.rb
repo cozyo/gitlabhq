@@ -48,7 +48,10 @@ module Mcp
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get work item notes',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

@@ -1,9 +1,17 @@
 <script>
 import { GlModal } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
+import { buildApiUrl } from '~/api/api_utils';
 import { refreshCurrentPage, visitUrl } from '~/lib/utils/url_utility';
 import { __ } from '~/locale';
-import { BROADCAST_CHANNEL_SESSION_EXPIRE_MODAL_SHOWN, INTERVAL_SESSION_MODAL } from '../constants';
+import {
+  BROADCAST_CHANNEL_SESSION_EXPIRE_MODAL_SHOWN,
+  INTERVAL_SESSION_MODAL,
+  KEEP_ALIVE_LEAD,
+  KEEP_ALIVE_PATH,
+  SESSION_EXPIRES_AT_HEADER,
+} from '../constants';
+import { broadcastSessionExpiry } from '../session_expiry';
 
 export default {
   name: 'SessionExpireModal',
@@ -27,6 +35,14 @@ export default {
       type: String,
       required: true,
     },
+    // When the remember me cookie stops signing the user back in. While it outlasts the
+    // session deadline, a reload would sign the user straight back in, so the session is
+    // kept alive instead of warning.
+    rememberMeExpiresAt: {
+      type: Number,
+      required: false,
+      default: null,
+    },
     sessionTimeout: {
       type: Number,
       required: true,
@@ -46,6 +62,7 @@ export default {
       broadcastChannelInstance: null,
       shownChannelInstance: null,
       intervalId: null,
+      keptAliveFor: null,
       modalId: uniqueId('expire-session-modal-'),
       showModal: false,
       timeout: this.sessionTimeout,
@@ -86,10 +103,37 @@ export default {
       this.shownChannelInstance?.postMessage(shown);
     },
     checkStatus() {
-      if (Date.now() >= this.timeout) {
+      const now = Date.now();
+
+      if (now >= this.timeout) {
         this.showModal = true;
         this.announceShownState(true);
         this.clearEvents();
+      } else if (this.shouldKeepAlive(now)) {
+        this.keepAlive();
+      }
+    },
+    shouldKeepAlive(now) {
+      return (
+        this.rememberMeExpiresAt > this.timeout &&
+        now >= this.timeout - KEEP_ALIVE_LEAD &&
+        this.keptAliveFor !== this.timeout
+      );
+    },
+    // A plain fetch, never tagged as background by idle tracking and uncached, so it always
+    // reaches the server and saves the session. It bypasses the axios interceptor, so it
+    // rebroadcasts the header itself.
+    async keepAlive() {
+      this.keptAliveFor = this.timeout;
+
+      try {
+        const response = await fetch(buildApiUrl(KEEP_ALIVE_PATH), { cache: 'no-store' });
+
+        broadcastSessionExpiry(response.headers.get(SESSION_EXPIRES_AT_HEADER));
+      } catch {
+        // Let a later check retry, for example once the network is back after a wake from
+        // sleep. The modal still fires at the current deadline.
+        this.keptAliveFor = null;
       }
     },
     goTo() {

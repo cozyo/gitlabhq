@@ -23,6 +23,11 @@ class Projects::DeploymentsController < Projects::ApplicationController
     # IID is defined at the project level, looking up via project is a more
     # efficient query as it can use the unique index on (project_id, iid).
     @deployment = project.deployments.find_by_iid!(id_param)
+
+    # The IID lookup above ignores the environment in the URL.
+    return if @deployment.environment_id == environment.id
+
+    redirect_to project_environment_deployment_path(project, @deployment.environment_id, @deployment)
   end
 
   private

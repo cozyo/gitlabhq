@@ -119,7 +119,7 @@ module Groups
       end
 
       def valid_user_permissions?
-        if current_user.can?(:admin_group, group)
+        if Ability.allowed?(current_user, :admin_group, group)
           true
         else
           shared.error(::Gitlab::ImportExport::Error.permission_error(current_user, group))

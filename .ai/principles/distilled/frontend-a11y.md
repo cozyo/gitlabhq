@@ -1,6 +1,6 @@
 ---
-source_checksum: 5e24cc33256118d3
-distilled_at_sha: 33763b32d1455eacf9cc5a98ba9392e97f853838
+source_checksum: 4abf9687c004005d
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -17,16 +17,19 @@ distilled_at_sha: 33763b32d1455eacf9cc5a98ba9392e97f853838
 - Replace `div`/`span` elements with semantic equivalents like `p`, `button`, `time`, `article`, `ol`/`ul`, `table`, etc.
 - Ensure heading levels are not skipped and are nested correctly
 - Ensure only one `h1` element exists per page
+- Make the `h1` express the page's primary purpose and `h2` headings support it. An `h2` may precede the primary `h1` for navigation, alerts, or banners, but must not be visually more prominent.
 
 ### Accessible Names
 
 - Ensure every form input (`text`, `textarea`, `select`, `checkbox`, `radio`, `file`, `toggle`) has an associated `<label>`
 - Ensure every button and link has visible text or an `aria-label` when no visible text is present
+- Give each button and link a unique, descriptive accessible name that does not repeat.
 - Ensure every `<img>` has an `alt` attribute (empty `alt=""` for decorative images)
 - Keep `alt` attribute text under approximately 150 characters
 - Ensure `<fieldset>` has `<legend>` as its first child
 - Ensure `<figure>` has `<figcaption>` as its first child
 - Ensure `<table>` has `<caption>` as its first child
+- Provide a row header for every table row.
 - Ensure every chart has both a short and a long description (per W3C complex image guidance)
 - Ensure buttons and links have accessible names descriptive enough to be understood in isolation (e.g., "Submit review" not "Submit")
 - Use `gl-sr-only` class to visually hide labels that must remain accessible to screen readers
@@ -50,7 +53,8 @@ distilled_at_sha: 33763b32d1455eacf9cc5a98ba9392e97f853838
 
 - Ensure all interactive elements are reachable via <kbd>Tab</kbd> and have a visible focus state
 - Ensure elements with tooltips are focusable via <kbd>Tab</kbd>
-- When adding `:hover` styles, add matching `:focus` styles for keyboard users
+- Move focus into a modal dialog when it opens and back to the trigger when the dialog or drawer closes; choose a fallback focus target when the previously focused element is removed.
+- When adding `:hover` styles, add matching `:focus-visible` styles for keyboard users (prefer `:focus-visible` over `:focus`, which also applies styles when a mouse click focuses the element)
 - DO NOT remove an element's `outline` without providing an alternative visible focus indicator (e.g., `box-shadow`)
 - Ensure <kbd>Tab</kbd> and <kbd>Shift-Tab</kbd> move only between interactive elements, not static content
 
@@ -58,6 +62,7 @@ distilled_at_sha: 33763b32d1455eacf9cc5a98ba9392e97f853838
 
 - DO NOT use `tabindex="0"` on interactive elements (`<gl-link>`, `<gl-button>`) — they are already tab-accessible
 - DO NOT use `tabindex="0"` on static/non-interactive elements just to make them readable by screen readers
+- Add `tabindex="0"` to a container whose content exceeds its calculated height and whose CSS permits scrolling (`overflow: auto` or `scroll`), so keyboard users can focus and scroll it.
 - DO NOT use positive `tabindex` values (`tabindex="1"` or greater)
 - DO NOT use `tabindex="0"` to make a `div`/`span` interactive — use a semantic interactive element instead
 
@@ -71,12 +76,15 @@ distilled_at_sha: 33763b32d1455eacf9cc5a98ba9392e97f853838
 - For HAML files: apply feature tests + browser extension (linting not supported)
 - Place accessibility feature specs under `spec/features/accessibility/<stage>/<feature>/`, named after the E2E test case they follow (e.g., `add_new_branch_rule_spec.rb`)
 - Use the `be_axe_clean` matcher for accessibility assertions; scope to `#content-body` for full-page tests or to a specific section selector for partial-page tests
+- DO NOT include elements that appear on every view (breadcrumbs, main navigation) in feature spec scans — they have their own feature specs
 - DO NOT use `wait_for_requests` before an axe scan — wait for a page-specific element that represents the rendered state instead
 - Activate hidden regions (inactive menus, dialogs) before running `be_axe_clean` — axe does not scan hidden regions automatically
 - Add `be_axe_clean` assertions for both the empty state and the default view when a view has an empty state
+- Add the first `be_axe_clean` assertion early in a user-journey test, before any user interactions are simulated
 - Add `be_axe_clean` assertions after significant page structure changes (e.g., a dialog opens or a new section renders)
 - Use `with_minimum_impact` (with a required non-blank `because:` argument linking a tracking issue) only when bootstrapping coverage on an existing area; remove or tighten the threshold once critical violations are resolved
 - Use `.skipping :'link-in-text-block'` to suppress the known `link-in-text-block` violation until the design system fixes it in `GlLink` (tracked in design.gitlab.com issue 1444)
+- Create a follow-up issue labeled `accessibility` and `accessibility::intake` when fixing an accessibility test error requires global changes
 
 ## Authoritative sources
 

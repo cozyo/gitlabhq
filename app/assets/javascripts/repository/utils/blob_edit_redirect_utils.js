@@ -5,6 +5,20 @@ import { saveAlertToLocalStorage } from '~/lib/utils/local_storage_alert';
 const MR_SOURCE_BRANCH = 'merge_request[source_branch]';
 
 /**
+ * Saves the commit success alert so the next page shows it
+ * @param {Object} options - Alert options
+ * @param {string} options.message - The message, with a %{changesLinkStart} placeholder
+ * @param {string} options.changesLink - The URL the "changes" link points to
+ */
+export const saveCommitSuccessAlert = ({ message, changesLink }) => {
+  saveAlertToLocalStorage({
+    message,
+    messageLinks: { changesLink },
+    variant: VARIANT_INFO,
+  });
+};
+
+/**
  * Builds the URL path for viewing a blob
  * @param {string} baseUrl - The base URL to modify
  * @param {Object} options - Options for building the path
@@ -135,11 +149,7 @@ export const redirectToBlobWithAlert = ({
 
   const message = successMessageFn(isNewBranch, createMergeRequestNotChosen);
 
-  saveAlertToLocalStorage({
-    message,
-    messageLinks: { changesLink: successPath },
-    variant: VARIANT_INFO,
-  });
+  saveCommitSuccessAlert({ message, changesLink: successPath });
 
   visitUrl(successPath);
 };

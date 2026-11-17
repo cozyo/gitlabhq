@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 기본 Docker 이미지를 사용자 지정하거나 강화된 오프라인 이미지로 대체하여 CI/CD에서 GitLab Duo Agent Platform 플로우를 실행합니다.
 title: 플로우 실행을 위한 이미지 구성
 ---

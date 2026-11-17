@@ -33,12 +33,19 @@ module Mcp
             required: %w[project_id merge_request_iid]
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get merge request conflicts',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 
         def auth_ability
           :read_merge_request
+        end
+
+        def granular_permissions
+          [:read_merge_request]
         end
 
         def auth_target(params)

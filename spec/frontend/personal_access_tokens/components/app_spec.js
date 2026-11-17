@@ -6,6 +6,8 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import { setUrlParams, updateHistory } from '~/lib/utils/url_utility';
+import BaseLayout from '~/vue_shared/components/base_layout.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import PersonalAccessTokensApp from '~/personal_access_tokens/components/app.vue';
 import PersonalAccessTokensTable from '~/personal_access_tokens/components/personal_access_tokens_table.vue';
@@ -43,6 +45,8 @@ describe('PersonalAccessTokensApp', () => {
     wrapper = shallowMountExtended(PersonalAccessTokensApp, {
       apolloProvider: mockApollo,
       stubs: {
+        BaseLayout,
+        IndexLayout,
         CrudComponent,
       },
     });

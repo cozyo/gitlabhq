@@ -5,7 +5,7 @@ module Projects
     class ProjectsController < Projects::ApplicationController
       respond_to :json
 
-      before_action :authorize_admin_sentry!
+      before_action :authorize_update_error_tracking_setting!
 
       feature_category :observability
       urgency :low

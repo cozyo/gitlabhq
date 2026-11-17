@@ -11,9 +11,6 @@ streaming to display code changes on merge request, commit, and compare pages.
 See [Deferred by default](#deferred-by-default) for the reasoning behind this
 approach.
 
-> [!NOTE]
-> The merge request page requires the `rapid_diffs_on_mr_show` feature flag.
-
 ## Server and client architecture
 
 The main focus of Rapid Diffs is perceived performance: minimizing the time

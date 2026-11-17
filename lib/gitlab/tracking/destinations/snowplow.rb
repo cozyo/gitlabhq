@@ -17,6 +17,10 @@ module Gitlab
 
         attr_reader :destination_configuration
 
+        def self.dedicated?
+          false
+        end
+
         def initialize(destination_configuration = DestinationConfiguration.snowplow_configuration)
           @destination_configuration = destination_configuration
           @event_eligibility_checker = Gitlab::Tracking::EventEligibilityChecker.new
@@ -92,7 +96,7 @@ module Gitlab
         end
 
         def product_usage_event_app_id
-          base_app_id = if ::Gitlab::CurrentSettings.gitlab_dedicated_instance?
+          base_app_id = if self.class.dedicated?
                           DEDICATED_APP_ID
                         else
                           SELF_MANAGED_APP_ID
@@ -141,7 +145,7 @@ module Gitlab
 
         def emitter_class
           # Use test emitter in test environment to prevent HTTP requests
-          return SnowplowTestEmitter if Rails.env.test?
+          return ::Gitlab::Testing::SnowplowTestEmitter if Rails.env.test?
 
           return ::Gitlab::Tracking::BillingAuthEmitter if billing_auth?
 
@@ -196,3 +200,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::Tracking::Destinations::Snowplow.prepend_mod

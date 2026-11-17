@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Analytics Instrumentation
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Service Ping API
 ---
 
@@ -64,7 +64,18 @@ For more information, see [issue 467544](https://gitlab.com/gitlab-org/gitlab/-/
 
 ## Export metric definitions
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270522) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `rate_limit_metric_definitions`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Exports all metric definitions as a single YAML file, similar to the [Metrics Dictionary](https://metrics.gitlab.com/), for easier importing.
+
+This endpoint has a [rate limit](../rate_limits/non_configurable.md) for each IP address.
 
 ```plaintext
 GET /usage_data/metric_definitions
@@ -228,7 +239,24 @@ Sample response:
 
 ## Track internal events
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264988) in GitLab 19.6 [with a flag](../administration/feature_flags/_index.md) named `rate_limit_track_internal_events`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag.
+> For more information, see the history.
+
 Tracks internal events in the GitLab instance.
+
+The `/track_event` and `/track_events` endpoints share a single rate limit for each user.
+The limit is 200 events every minute.
+Each event counts toward the limit individually,
+so a `/track_events` request counts one unit for each event in the array.
+When you exceed the limit, the endpoint returns
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 Prerequisites:
 

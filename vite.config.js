@@ -11,6 +11,7 @@ import {
   IS_JH,
   SOURCEGRAPH_PUBLIC_PATH,
   GITLAB_WEB_IDE_PUBLIC_PATH,
+  MFE_DUO_CHAT_PUBLIC_PATH,
   copyFilesPatterns,
 } from './config/webpack.constants';
 import { PDF_JS_WORKER_PUBLIC_PATH, PDF_JS_CMAPS_PUBLIC_PATH } from './config/pdfjs.constants';
@@ -24,26 +25,12 @@ import { StylePlugin } from './config/helpers/vite_plugin_style.mjs';
 import { IconsPlugin } from './config/helpers/vite_plugin_icons.mjs';
 import { ImagesPlugin } from './config/helpers/vite_plugin_images.mjs';
 import { CrossOriginWorkerPlugin } from './config/helpers/vite_plugin_cross_origin_worker';
-import { PrebuildDuoNext } from './config/helpers/vite_plugin_prebuild_duo_next';
 import { Vue3InfectionPlugin } from './config/vue3migration/plugins/vite.mjs';
 import * as vue3SfcCompiler from './config/vue3migration/compilers/vue3_sfc.mjs';
 import vue2Compiler from './config/vue3migration/compilers/vue2_template';
+import vueVersion from './config/vue3migration/version';
 
-const { VUE_VERSION = '2', VUE_COMPILER_VERSION = '2' } = process.env;
-
-if (!['2', '3'].includes(VUE_VERSION)) {
-  throw new Error(`Invalid VUE_VERSION value: ${VUE_VERSION}. Only '2' or '3' are supported`);
-}
-if (!['2', '3'].includes(VUE_COMPILER_VERSION)) {
-  throw new Error(
-    `Invalid VUE_COMPILER_VERSION value: ${VUE_COMPILER_VERSION}. Only '2' or '3' are supported`,
-  );
-}
-
-const USE_VUE3 = VUE_VERSION === '3';
-const USE_VUE3_COMPILER = USE_VUE3 && VUE_COMPILER_VERSION === '3';
-
-console.log(`[V] Using Vue.js ${VUE_VERSION} (compiler ${VUE_COMPILER_VERSION})`);
+const { VUE_VERSION, VUE_COMPILER_VERSION, USE_VUE3, USE_VUE3_COMPILER } = vueVersion;
 
 const vue = USE_VUE3_COMPILER ? vue3 : vue2;
 
@@ -150,7 +137,6 @@ export default defineConfig({
     }),
     graphql(),
     CrossOriginWorkerPlugin(),
-    PrebuildDuoNext(),
   ],
   define: {
     // window can be undefined in a Web Worker
@@ -164,6 +150,7 @@ export default defineConfig({
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV),
     'process.env.SOURCEGRAPH_PUBLIC_PATH': JSON.stringify(SOURCEGRAPH_PUBLIC_PATH),
     'process.env.GITLAB_WEB_IDE_PUBLIC_PATH': JSON.stringify(GITLAB_WEB_IDE_PUBLIC_PATH),
+    'process.env.MFE_DUO_CHAT_PUBLIC_PATH': JSON.stringify(MFE_DUO_CHAT_PUBLIC_PATH),
     'window.IS_VITE': JSON.stringify(true),
     'window.VUE_DEVTOOLS_CONFIG.openInEditorHost': JSON.stringify(
       `${viteGDKConfig.https?.enabled ? 'https' : 'http'}://${viteGDKConfig.public_host}:${viteGDKConfig.port}/assets/vite/`,

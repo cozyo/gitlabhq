@@ -5,6 +5,12 @@ module Types
     class Project < BasePermissionType
       graphql_name 'ProjectPermissions'
 
+      # Only reachable through userPermissions on Project (read_project) and
+      # ProjectMember (read_member), which authorize the token first.
+      # ProjectMinimalAccess exposes it too, but has no directive yet, so it
+      # still refuses fine-grained tokens.
+      authorize_granular_token skip_reason: :parent_authorizes
+
       abilities :change_namespace, :change_visibility_level, :rename_project,
         :remove_project, :archive_project, :remove_fork_project,
         :remove_pages, :read_project, :create_merge_request_in,
@@ -35,7 +41,9 @@ module Types
       def can_leave
         return false unless current_user
 
-        current_user.can_leave_project?(object)
+        # ProjectMemberType and ProjectInvitationType expose these permissions on a ProjectMember.
+        member = object.is_a?(ProjectMember) ? object : object.member(current_user)
+        Ability.allowed?(current_user, :destroy_project_member, member)
       end
 
       def admin_all_resources

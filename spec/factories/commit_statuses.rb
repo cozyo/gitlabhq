@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative '../support/helpers/ci/job_factory_helpers'
+
 FactoryBot.define do
   factory :commit_status, class: 'CommitStatus' do
     name { 'default' }
@@ -11,26 +13,9 @@ FactoryBot.define do
     finished_at { 'Tue, 26 Jan 2016 08:23:42 +0100' }
     partition_id { pipeline&.partition_id }
 
-    transient do
-      stage { 'test' }
-    end
-
     before(:create) do |commit_status, evaluator|
-      next if commit_status.ci_stage
-
-      ci_stage = commit_status.pipeline.stages.find_by(name: evaluator.stage)
-
-      commit_status.ci_stage =
-        # rubocop: disable RSpec/FactoryBot/StrategyInCallback -- we need to create ci_stages if there aren't any
-        (ci_stage.presence || create(
-          :ci_stage,
-          pipeline: commit_status.pipeline,
-          project: commit_status.project || evaluator.project,
-          name: evaluator.stage,
-          position: evaluator.stage_idx,
-          status: 'created'
-        ))
-      # rubocop: enable RSpec/FactoryBot/StrategyInCallback
+      Ci::JobFactoryHelpers.assign_default_stage(
+        commit_status, project: commit_status.project || evaluator.project, position: evaluator.stage_idx)
     end
 
     trait :success do

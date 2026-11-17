@@ -109,6 +109,6 @@ RSpec.describe RepositoryLanguage, feature_category: :source_code_management do
     it { is_expected.to allow_value(100.0).for(:share) }
     it { is_expected.not_to allow_value(100.1).for(:share) }
     it { is_expected.to validate_uniqueness_of(:programming_language).scoped_to(:project_id) }
-    it { is_expected.to validate_uniqueness_of(:language_id).scoped_to(:project_id).allow_nil }
+    it { is_expected.to validate_uniqueness_of(:language_id).scoped_to(:project_id) }
   end
 end

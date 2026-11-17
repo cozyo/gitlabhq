@@ -1,8 +1,6 @@
 <script>
 import { GlModal, GlTabs, GlTab, GlSprintf, GlBadge, GlFilteredSearch } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions } from 'vuex';
-import { markRaw } from 'vue';
+import { mapState, mapActions } from 'pinia';
 import ReviewTabContainer from '~/add_context_commits_modal/components/review_tab_container.vue';
 import { createAlert } from '~/alert';
 import { BV_SHOW_MODAL } from '~/lib/utils/constants';
@@ -19,6 +17,7 @@ import {
   removeIfReadyToBeRemoved,
   removeIfPresent,
 } from '../utils';
+import { useAddContextCommits } from '../store';
 import Token from './token.vue';
 import DateOption from './date_option.vue';
 
@@ -53,7 +52,7 @@ export default {
   },
   data() {
     return {
-      availableTokens: markRaw([
+      availableTokens: [
         {
           icon: 'pencil',
           title: __('Author'),
@@ -93,11 +92,11 @@ export default {
           unique: true,
           optionComponent: DateOption,
         },
-      ]),
+      ],
     };
   },
   computed: {
-    ...mapState([
+    ...mapState(useAddContextCommits, [
       'tabIndex',
       'isLoadingCommits',
       'commits',
@@ -106,8 +105,6 @@ export default {
       'contextCommits',
       'contextCommitsLoadingError',
       'selectedCommits',
-      // eslint-disable-next-line vue/no-unused-properties -- searchText is mapped from Vuex and used in handleSearchCommits(),
-      'searchText',
       'toRemoveCommits',
     ]),
     currentTabIndex: {
@@ -156,7 +153,7 @@ export default {
     eventHub.$off('open-modal', this.openModal);
   },
   methods: {
-    ...mapActions([
+    ...mapActions(useAddContextCommits, [
       'setBaseConfig',
       'setTabIndex',
       'searchCommits',
@@ -165,7 +162,6 @@ export default {
       'fetchContextCommits',
       'removeContextCommits',
       'setSelectedCommits',
-      'setSearchText',
       'setToRemoveCommits',
       'resetModalState',
       'fetchAuthors',
@@ -213,7 +209,6 @@ export default {
 
       this.searchCommits(searchValues);
       this.blurSearchInput();
-      this.setSearchText(searchValues.searchText);
     },
     handleCommitRowSelect(event) {
       const index = event[0];

@@ -87,6 +87,14 @@ RSpec.describe BulkImports::Groups::Transformers::GroupAttributesTransformer, fe
       end
     end
 
+    context 'when the source share_with_group_lock is NULL' do
+      let(:data) { super().merge('share_with_group_lock' => nil) }
+
+      it 'keeps the group locked' do
+        expect(Group.new(transformed_data.slice('share_with_group_lock')).share_with_group_lock).to be(true)
+      end
+    end
+
     context 'when the destination_slug has invalid characters' do
       let(:entity) do
         build_stubbed(

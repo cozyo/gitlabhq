@@ -11,7 +11,6 @@ import { __, s__ } from '~/locale';
 import EditedAt from '~/issues/show/components/edited.vue';
 import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue';
 import { trackSavedUsingEditor } from '~/vue_shared/components/markdown/tracking';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   findDescriptionWidget,
   findLinkedItemsWidget,
@@ -58,7 +57,6 @@ export default {
     WorkItemDescriptionRendered,
     WorkItemDescriptionTemplateListbox,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     description: {
       type: String,
@@ -108,11 +106,6 @@ export default {
       type: String,
       required: false,
       default: '',
-    },
-    withoutHeadingAnchors: {
-      type: Boolean,
-      required: false,
-      default: false,
     },
     isCreateFlow: {
       type: Boolean,
@@ -184,7 +177,7 @@ export default {
         return {
           fullPath: this.workItemFullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: this.useWorkItemFeaturesField,
+          useWorkItemFeatures: true,
         };
       },
       update(data) {
@@ -291,7 +284,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -316,6 +309,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -350,13 +344,8 @@ export default {
     hasConflicts() {
       return Boolean(this.conflictedDescription);
     },
-    useWorkItemFeaturesField() {
-      return Boolean(this.glFeatures.workItemFeaturesField);
-    },
     workItemDescription() {
-      const descriptionWidget = this.useWorkItemFeaturesField
-        ? this.workItem?.features?.description
-        : findDescriptionWidget(this.workItem);
+      const descriptionWidget = findDescriptionWidget(this.workItem);
       return {
         ...descriptionWidget,
         description: descriptionWidget?.description || this.description || '',
@@ -801,7 +790,6 @@ export default {
       :enable-truncation="enableTruncation"
       :is-group="isGroup"
       :is-updating="isSubmitting"
-      :without-heading-anchors="withoutHeadingAnchors"
       @description-updated="handleDescriptionTextUpdated"
       @task-item-toggled="$emit('task-item-toggled', $event)"
     />

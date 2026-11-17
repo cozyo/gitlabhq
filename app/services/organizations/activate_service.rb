@@ -19,32 +19,9 @@ module Organizations
 
       track_transfer_started
 
-      response = nil
+      response = perform_activation
 
-      ApplicationRecord.transaction do
-        transfer_result = transfer_group_descendants
-
-        if transfer_result.error?
-          response = transfer_result
-          raise ActiveRecord::Rollback
-        end
-
-        create_organization_users
-
-        organization.activate
-
-        if organization.active?
-          response = ServiceResponse.success(payload: { organization: organization })
-        else
-          response = error(
-            organization.errors.full_messages.to_sentence.presence || _('Organization could not be activated'),
-            reason: :activation
-          )
-          raise ActiveRecord::Rollback
-        end
-      end
-
-      if response&.success?
+      if response.success?
         publish_activated_event
         grant_organization_admin_roles
       end
@@ -55,6 +32,21 @@ module Organizations
     end
 
     private
+
+    def perform_activation
+      transfer_result = transfer_group_descendants
+      return transfer_result if transfer_result.error?
+
+      create_organization_users
+
+      organization.activate
+      return ServiceResponse.success(payload: { organization: organization }) if organization.active?
+
+      error(
+        organization.errors.full_messages.to_sentence.presence || _('Organization could not be activated'),
+        reason: :activation
+      )
+    end
 
     # Tracked inline rather than through Gitlab::InternalEvents::ServiceTracking
     # because that concern only fires after `execute` returns, which cannot
@@ -131,8 +123,8 @@ module Organizations
         ).execute
 
         next if result.success?
-        # The group and all of its descendants are already in the target
-        # organization, so there is nothing to do for this group.
+        # already_transferred means nothing is left on the source; a half-transferred
+        # group returns a different error and is retried.
         next if already_transferred_error?(result)
 
         aggregated_errors << result
@@ -164,7 +156,7 @@ module Organizations
     end
 
     def allowed?
-      current_user&.can?(:update_organization, organization)
+      Ability.allowed?(current_user, :update_organization, organization)
     end
 
     def error(message, reason: nil)

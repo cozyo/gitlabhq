@@ -291,6 +291,28 @@ module UsersHelper
     }
   end
 
+  def show_user_readme?(user)
+    return false unless can?(current_user, :read_cross_project)
+    return false unless user.user_readme&.rich_viewer
+
+    can?(current_user, :read_code, user.user_project)
+  end
+
+  def user_readme_data(user)
+    project = user.user_project
+    readme = user.user_readme
+    ref = project.default_branch
+
+    {
+      project_path: project.full_path,
+      ref: ref,
+      escaped_ref: ActionDispatch::Journey::Router::Utils.escape_path(ref),
+      name: readme.name,
+      path: readme.path,
+      web_path: project_blob_path(project, File.join(ref, readme.path))
+    }
+  end
+
   def email_verification_token_expired?(email_sent_at:)
     return false unless email_sent_at
 

@@ -62,17 +62,25 @@ describe('TodosFilterBar', () => {
       .props('availableTokens')
       .find((token) => token.type === 'author');
 
-  const createComponent = () => {
+  const createComponent = ({ slots = {}, reviewDecisionTodoActions = true } = {}) => {
+    window.gon = { features: { reviewDecisionTodoActions } };
+
     wrapper = shallowMountExtended(TodosFilterBar, {
       propsData: {
         todosStatus: ['pending'],
       },
+      slots,
     });
     trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
   };
 
   afterEach(() => {
     unmockTracking();
+  });
+
+  it('renders the view-toggle slot', () => {
+    createComponent({ slots: { 'view-toggle': '<div data-testid="view-toggle-slot"></div>' } });
+    expect(wrapper.findByTestId('view-toggle-slot').exists()).toBe(true);
   });
 
   it('passes the correct props to the `GlFilteredSearch` component', () => {
@@ -261,6 +269,29 @@ describe('TodosFilterBar', () => {
     );
     await nextTick();
     expect(trackingSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends every review action for the "Review submitted" reason', () => {
+    createComponent();
+
+    findGlFilteredSearch().vm.$emit('input', generateFilterTokens({ action: 'review_submitted' }));
+    findGlFilteredSearch().vm.$emit('submit');
+
+    expect(wrapper.emitted('filters-changed')[0][0].action).toEqual([
+      'review_submitted',
+      'review_approved',
+      'review_changes_requested',
+    ]);
+    expect(window.location.search).toBe('?action_id=11');
+  });
+
+  it('sends only review_submitted for the "Review submitted" reason while the review_decision_todo_actions flag is off', () => {
+    createComponent({ reviewDecisionTodoActions: false });
+
+    findGlFilteredSearch().vm.$emit('input', generateFilterTokens({ action: 'review_submitted' }));
+    findGlFilteredSearch().vm.$emit('submit');
+
+    expect(wrapper.emitted('filters-changed')[0][0].action).toEqual(['review_submitted']);
   });
 
   it('handles combined action types with semicolon delimiter', () => {

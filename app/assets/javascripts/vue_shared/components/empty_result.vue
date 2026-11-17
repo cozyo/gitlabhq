@@ -42,6 +42,11 @@ export default {
       required: false,
       default: '',
     },
+    svgHeight: {
+      type: Number,
+      required: false,
+      default: 144,
+    },
   },
   computed: {
     title() {
@@ -71,6 +76,7 @@ export default {
 <template>
   <gl-empty-state
     :svg-path="$options.emptyStateSvgPath"
+    :svg-height="svgHeight"
     :title="title"
     :description="description"
   />

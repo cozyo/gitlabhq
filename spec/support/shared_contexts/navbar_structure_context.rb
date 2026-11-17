@@ -38,6 +38,7 @@ RSpec.shared_context 'project navbar structure' do
           nav_item: s_('DuoAgentsPlatform|AI'),
           nav_sub_items: [
             s_('AICatalog|Agents'),
+            s_('AICatalog|Skills'),
             s_('DuoAgentsPlatform|Sessions')
           ]
         }
@@ -138,6 +139,15 @@ RSpec.shared_context 'project navbar structure' do
       _('Monitor'),
       s_('UsageQuota|Usage quotas')
     ].compact
+
+    if Gitlab.ee?
+      insert_after_sub_nav_item(
+        s_('DuoAgentsPlatform|Sessions'),
+        within: s_('DuoAgentsPlatform|AI'),
+        new_sub_nav_item_name: _('Governance')
+      )
+    end
+
     structure
   end
 end
@@ -200,7 +210,7 @@ RSpec.shared_context 'group navbar structure' do
   let(:duo_agents_nav_item) do
     {
       nav_item: s_('DuoAgentsPlatform|AI'),
-      nav_sub_items: [s_('AICatalog|Agents')]
+      nav_sub_items: [s_('AICatalog|Agents'), _('Governance')]
     }
   end
 
@@ -310,7 +320,7 @@ RSpec.shared_context '"Explore" navbar structure' do
 
       if Gitlab.ee?
         {
-          nav_item: _("Analytics dashboards"),
+          nav_item: s_("Analytics|GitLab Intelligence"),
           nav_sub_items: []
         }
       end,

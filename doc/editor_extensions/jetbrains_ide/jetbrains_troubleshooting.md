@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Developer Clients
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Connect and use GitLab Duo in JetBrains IDEs.
 title: Troubleshooting JetBrains
 ---
@@ -190,12 +190,12 @@ To do this:
 1. In the left sidebar, select **Tools** > **GitLab Duo**.
 1. Confirm your default browser trusts the **URL to GitLab instance** you're using.
 1. Enable the **Ignore certificate errors** option.
-1. Select **Verify setup**.
+1. Select **Verify Setup**.
 1. Select **OK** or **Save**.
 
 ### Authentication fails in PyCharm
 
-If you encounter problems during the **Verify setup** phase of GitLab authentication, confirm you
+If you encounter problems during the **Verify Setup** phase of GitLab authentication, confirm you
 are running a supported version of PyCharm:
 
 1. Go to the [plugin compatibility](https://plugins.jetbrains.com/plugin/22325-gitlab-duo/versions) page.

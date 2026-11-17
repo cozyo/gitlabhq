@@ -3,7 +3,11 @@ import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import {
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_NO_CONTENT,
+  HTTP_STATUS_OK,
+} from '~/lib/utils/http_status';
 import Poll from '~/lib/utils/poll';
 import Widget from '~/vue_merge_request_widget/components/widget/widget.vue';
 import terraformExtension from '~/vue_merge_request_widget/widgets/terraform/index.vue';
@@ -61,6 +65,15 @@ describe('Terraform extension', () => {
     await waitForPromises();
 
     expect(wrapper.emitted('loaded')[0]).toContain(2);
+  });
+
+  it('does not emit loaded while the report is parsing', async () => {
+    mockPollingApi(HTTP_STATUS_NO_CONTENT, '', { 'poll-interval': 3000 });
+    createComponent();
+
+    await waitForPromises();
+
+    expect(wrapper.emitted('loaded')).toBeUndefined();
   });
 
   describe('summary', () => {

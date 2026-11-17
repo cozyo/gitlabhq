@@ -1,4 +1,3 @@
-import { GlLoadingIcon } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -64,8 +63,12 @@ const mockResolvers = {
 };
 
 const findEditButton = () => wrapper.findByTestId('edit-readme-button');
+const findSkeletonLoader = () => wrapper.findByTestId('readme-skeleton-loader');
 
-function createComponent(blobEditHandler = jest.fn().mockResolvedValue(blobEditResponse())) {
+function createComponent(
+  blobEditHandler = jest.fn().mockResolvedValue(blobEditResponse()),
+  props = {},
+) {
   mockApollo = createMockApollo([[blobEditQuery, blobEditHandler]], mockResolvers);
 
   mockApollo.clients.defaultClient.cache.writeQuery({
@@ -79,7 +82,7 @@ function createComponent(blobEditHandler = jest.fn().mockResolvedValue(blobEditR
   });
 
   return shallowMountExtended(Preview, {
-    propsData: PROPS_DATA,
+    propsData: { ...PROPS_DATA, ...props },
     apolloProvider: mockApollo,
   });
 }
@@ -98,10 +101,28 @@ describe('Repository file preview component', () => {
     expect(handleLocationHash).toHaveBeenCalled();
   });
 
-  it('renders loading icon', () => {
+  it('emits rendered after the readme is rendered', async () => {
     wrapper = createComponent();
 
-    expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+    await waitForPromises();
+
+    expect(wrapper.emitted('rendered')).toHaveLength(1);
+  });
+
+  describe('while the readme is loading', () => {
+    beforeEach(() => {
+      wrapper = createComponent();
+    });
+
+    it('renders a skeleton loader', () => {
+      expect(findSkeletonLoader().exists()).toBe(true);
+    });
+
+    it('removes the skeleton loader once the readme has loaded', async () => {
+      await waitForPromises();
+
+      expect(findSkeletonLoader().exists()).toBe(false);
+    });
   });
 
   describe('edit file button', () => {

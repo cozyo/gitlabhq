@@ -13,6 +13,7 @@ RSpec.describe Projects::Ml::ExperimentFinder, feature_category: :mlops do
   let_it_be(:model_experiment) { create(:ml_models, project: project) }
   let_it_be(:experiment4) { model_experiment.default_experiment }
   let_it_be(:other_experiment) { create(:ml_experiments) }
+  let_it_be(:deleted_experiment) { create(:ml_experiments, project: project, deleted_on: Time.current) }
   let_it_be(:project_experiments) { [experiment1, experiment2, experiment3, experiment4] }
 
   let(:params) { {} }
@@ -38,6 +39,10 @@ RSpec.describe Projects::Ml::ExperimentFinder, feature_category: :mlops do
 
     it 'does not return an experiment that belongs to a model' do
       is_expected.not_to include(model_experiment)
+    end
+
+    it 'does not return experiments marked for deletion' do
+      is_expected.not_to include(deleted_experiment)
     end
   end
 

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting LDAP
 ---
 
@@ -846,6 +846,19 @@ If a user has been added to a group during group sync, and removed at the next s
 multiple or redundant LDAP identities.
 
 If one of those identities was added for an older LDAP provider that is no longer in use, [remove the `identity` records that relate to the removed LDAP server](#remove-the-identity-records-that-relate-to-the-removed-ldap-server).
+
+## Group sync fails with an LDAP search error
+
+When an LDAP search fails during group sync, [`application_json.log`](../../logs/_index.md#application_jsonlog) contains the following message:
+
+```plaintext
+LDAP search error code: <code>, message: <message>
+```
+
+To identify the cause, look up the result code in your LDAP server's documentation.
+
+GitLab stops group sync for the affected group and leaves group memberships unchanged. For more
+information, see [Failed LDAP searches](ldap_synchronization.md#failed-ldap-searches).
 
 ## Debugging Tools
 

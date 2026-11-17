@@ -29,7 +29,8 @@ RSpec.describe Authz::ReverifyProjectAuthorizationsCronWorker, feature_category:
     subject(:perform) { worker.perform }
 
     let_it_be(:user) { create(:user) }
-    let_it_be(:project) { create(:project, developers: user) }
+    # Older than the window in which safety-net refreshes skip new projects
+    let_it_be(:project) { create(:project, developers: user, created_at: 1.day.ago) }
 
     before do
       ProjectAuthorization.where(user: user.id, project: project.id).delete_all
@@ -77,6 +78,22 @@ RSpec.describe Authz::ReverifyProjectAuthorizationsCronWorker, feature_category:
       end
     end
 
+    context 'when a queued user has an authorization for a deleted project' do
+      let_it_be_with_reload(:reverification) do
+        create(:project_authorization_reverification, :to_be_processed, user: user)
+      end
+
+      before do
+        ProjectAuthorization.new(user: user, project_id: non_existing_record_id, access_level: Gitlab::Access::DEVELOPER)
+          .save!(validate: false)
+      end
+
+      it 'leaves the row to loose-foreign-key cleanup' do
+        expect { perform }
+          .not_to change { ProjectAuthorization.where(user: user, project_id: non_existing_record_id).count }.from(1)
+      end
+    end
+
     context 'when a queued user was added less than MIN_AGE ago' do
       let_it_be(:reverification) { create(:project_authorization_reverification, user: user) }
 
@@ -84,6 +101,23 @@ RSpec.describe Authz::ReverifyProjectAuthorizationsCronWorker, feature_category:
         expect { perform }
           .to not_change { authorized? }.from(false)
           .and not_change { reverification.reload.status }.from('pending')
+      end
+    end
+
+    context 'when a queued user is blocked' do
+      let_it_be(:user) { create(:user, :blocked) }
+      let_it_be_with_reload(:reverification) do
+        create(:project_authorization_reverification, :to_be_processed, user: user)
+      end
+
+      before_all do
+        project.add_developer(user)
+      end
+
+      it 'removes the queued record without restoring the project authorization' do
+        expect { perform }
+          .to not_change { authorized? }.from(false)
+          .and change { queued? }.from(true).to(false)
       end
     end
 
@@ -211,6 +245,26 @@ RSpec.describe Authz::ReverifyProjectAuthorizationsCronWorker, feature_category:
         expect { perform }
           .to change { reverification.reload.status }.from('pending').to('requeued')
           .and not_change { queued? }.from(true)
+      end
+    end
+
+    context 'when another job holds the per-user refresh lock', :clean_gitlab_redis_shared_state do
+      include ExclusiveLeaseHelpers
+
+      let_it_be(:reverification) do
+        create(:project_authorization_reverification, :to_be_processed, user: user)
+      end
+
+      before do
+        stub_exclusive_lease_taken("project_authorizations:user_refresh:#{user.id}", timeout: 5.minutes)
+      end
+
+      it 'requeues the record without refreshing the user' do
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        expect { perform }
+          .to not_change { authorized? }.from(false)
+          .and change { reverification.reload.status }.from('pending').to('requeued')
       end
     end
 

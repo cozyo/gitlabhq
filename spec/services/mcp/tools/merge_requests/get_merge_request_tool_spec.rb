@@ -18,7 +18,7 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestTool, :request_store, f
   end
 
   let(:params) { { project_id: project.id.to_s, merge_request_iid: merge_request.iid } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -196,6 +196,30 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestTool, :request_store, f
 
       it 'raises an ArgumentError' do
         expect { tool.build_variables }.to raise_error(ArgumentError, /not both directions/)
+      end
+    end
+
+    context 'when detail is full_patch and include has other facets' do
+      let(:params) { super().merge(include: %w[diffs notes], detail: 'full_patch') }
+
+      it 'raises an ArgumentError' do
+        expect { tool.build_variables }.to raise_error(ArgumentError, /cannot be combined/)
+      end
+    end
+
+    context 'when detail is full_patch and include has only diffs' do
+      let(:params) { super().merge(include: %w[diffs], detail: 'full_patch') }
+
+      it 'does not raise' do
+        expect { tool.build_variables }.not_to raise_error
+      end
+    end
+
+    context 'when detail is stats and include has other facets' do
+      let(:params) { super().merge(include: %w[diffs notes], detail: 'stats') }
+
+      it 'does not raise' do
+        expect { tool.build_variables }.not_to raise_error
       end
     end
 
@@ -420,11 +444,23 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestTool, :request_store, f
         { url: Gitlab::UrlBuilder.build(merge_request).sub(project.full_path, 'no-such-group/no-such-project') }
       end
 
-      it 'returns a project-not-found error', :aggregate_failures do
-        result = tool.execute
+      it 'raises before executing GraphQL' do
+        expect(GitlabSchema).not_to receive(:execute)
 
-        expect(result[:isError]).to be(true)
-        expect(result[:content].first[:text]).to include('Project not found')
+        expect { tool.execute }.to raise_error(StandardError, /not found or inaccessible/)
+      end
+    end
+
+    context 'when the project in the URL is hidden' do
+      let_it_be(:hidden_project) { create(:project, :public, :hidden) }
+      let_it_be(:hidden_merge_request) { create(:merge_request, source_project: hidden_project) }
+
+      let(:params) { { url: Gitlab::UrlBuilder.build(hidden_merge_request) } }
+
+      it 'refuses it the same way governance does, without asking GraphQL' do
+        expect(GitlabSchema).not_to receive(:execute)
+
+        expect { tool.execute }.to raise_error(StandardError, /not found or inaccessible/)
       end
     end
 

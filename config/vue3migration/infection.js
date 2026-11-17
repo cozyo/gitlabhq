@@ -1,7 +1,10 @@
 const path = require('path');
 const { readFileSync, existsSync } = require('fs');
 const { spawnSync } = require('child_process');
+const { debuglog } = require('util');
 const { INFECTABLE_RE, INFECTION_BLOCKLIST } = require('./aliases');
+
+const debug = debuglog('vue3_infection');
 
 const ROOT_PATH = path.resolve(__dirname, '..', '..');
 const SCANNER_JSON_PATH = path.join(ROOT_PATH, 'tmp', 'infection_scanner.json');
@@ -102,7 +105,7 @@ function loadScannerData() {
       imports,
     });
   }
-  console.log(
+  debug(
     `[vue3-infection] Loaded scanner data: ${graph.size} files, ` +
       `${[...graph.values()].filter((e) => e.exposedToVue).length} exposed to Vue`,
   );
@@ -121,7 +124,7 @@ function runInfectionScanner() {
     ROOT_PATH,
     'scripts/frontend/infection_scanner/infection_scanner.mjs',
   );
-  console.log('[vue3-infection] Running infection scanner...');
+  debug('[vue3-infection] Running infection scanner...');
   const res = spawnSync(process.execPath, [scriptPath], {
     cwd: ROOT_PATH,
     stdio: 'inherit',
@@ -146,9 +149,6 @@ function runInfectionScanner() {
  * @param {function(string): boolean} [options.shouldExclude] - Optional callback that returns
  *   true for clean paths that should always be considered NOT infectable, regardless of the
  *   scanner graph (e.g. Vite pre-bundled deps in `/tmp/cache/vite/`).
- * @param {function(string): boolean} [options.shouldBypass] - Optional callback that returns
- *   true for clean paths that should bypass the scanner graph lookup and be considered
- *   infectable (e.g. loader-injected packages in Webpack like core-js).
  * @returns {function(string): boolean}
  */
 /**
@@ -175,14 +175,20 @@ const applyAliasList = (specifier, aliasEntries) => {
   return specifier;
 };
 
-const createIsInfectable = (scannerGraph, { shouldExclude, shouldBypass } = {}) => {
+// Loaders inject these packages, for example Babel adds core-js, so the scanner never sees them.
+// None of them reaches Vue, so every lane shares the clean copy.
+const LOADER_INJECTED_PACKAGES = ['core-js', 'webpack', 'css-loader', 'vue-hot-reload-api'];
+
+const isLoaderInjected = (clean) =>
+  LOADER_INJECTED_PACKAGES.some((pkg) => clean.includes(`/node_modules/${pkg}/`));
+
+const createIsInfectable = (scannerGraph, { shouldExclude } = {}) => {
   return (id) => {
     const clean = stripQuery(id);
     if (!INFECTABLE_RE.test(clean)) return false;
     if (INFECTION_BLOCKLIST.some((blocked) => clean.includes(blocked))) return false;
     if (!scannerGraph) return true;
     if (shouldExclude && shouldExclude(clean)) return false;
-    if (shouldBypass && shouldBypass(clean)) return true;
     const entry = scannerGraph.get(clean);
     if (!entry) {
       throw new Error(
@@ -222,6 +228,7 @@ module.exports = {
   loadScannerData,
   runInfectionScanner,
   createIsInfectable,
+  isLoaderInjected,
   logInfectionStats,
   applyAliasList,
 };

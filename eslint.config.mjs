@@ -10,6 +10,7 @@ import confusingBrowserGlobals from 'confusing-browser-globals';
 import { conditionalIgnores } from './tooling/eslint-config/conditional_ignores.js';
 import * as todoLists from './.eslint_todo/index.mjs';
 import { eslintLocalRules } from './tooling/eslint-config/eslint-local-rules/index.mjs';
+import vue3MigrationAliases from './config/vue3migration/aliases.js';
 
 // Follows the legacy `extends` chain, since no-jquery doesn't ship flat configs.
 function resolveNoJQueryConfigRules(configName) {
@@ -121,6 +122,8 @@ const restrictedGlobals = [
 
 const restrictedImportsPaths = [
   { name: 'axios', message: 'Import axios from ~/lib/utils/axios_utils instead.' },
+  { name: 'js-cookie', message: 'Import Cookies from ~/lib/utils/cookies instead.' },
+  { name: 'js-yaml', message: 'Use the `yaml` package instead.' },
   {
     name: '@sentry/browser',
     message: 'Use "import * as Sentry from \'~/sentry/sentry_browser_wrapper\';" instead',
@@ -153,6 +156,25 @@ const restrictedImportsPatterns = [
       'Import { Mousetrap } from ~/lib/mousetrap instead, and add any plugin behaviour there.',
   },
 ];
+
+const eeAliasRestrictedImportPattern = {
+  group: ['ee/**/*'],
+  message:
+    'The `ee` import alias is only allowed in the `ee` directory. See https://docs.gitlab.com/development/ee_features/#separation-of-ee-code-in-the-frontend.',
+};
+
+// The Explore analytics dashboards own the dashboard framework. The legacy group and
+// project dashboards app imports from Explore, never the other way round, so the legacy
+// app can be deleted without touching Explore.
+const legacyAnalyticsDashboardsRestrictedImportPattern = {
+  group: [
+    '~/analytics/analytics_dashboards',
+    'ee/analytics/analytics_dashboards',
+    'ee_else_ce/analytics/analytics_dashboards',
+  ],
+  message:
+    'Explore analytics dashboards must not import from the legacy group and project analytics dashboards app. Move the shared code under `explore/analytics_dashboards/` instead.',
+};
 
 const specRestrictedImportsPaths = [
   ...restrictedImportsPaths,
@@ -241,7 +263,6 @@ export default [
       'fixtures/**/*.graphql',
       'storybook/public',
       'spec/fixtures/**/*.graphql',
-      'ee/frontend_islands/',
       '{,ee/}app/assets/javascripts/lib/utils/path_helpers/*.js',
       'spec/frontend/scripts/infection_scanner/fixtures/**',
 
@@ -312,12 +333,19 @@ export default [
           config: './config/webpack.config.js',
         },
       },
+      // `*_worker.js` gets its default export from the worker loader and the Jest transformer.
+      // `node_modules` repeats the shared config's value, which this array replaces.
+      'import-x/ignore': ['node_modules', '_worker\\.js$'],
+      // Fixtures are generated, so a missing one resolves as `external` and changes the import order.
+      'import-x/internal-regex': '^test_fixtures(_static)?/',
     },
 
     rules: {
       // Import rules
       'import-x/no-commonjs': 'error',
       'import-x/no-default-export': 'off',
+      // Only flag packages missing from package.json: a devDependency is fine anywhere.
+      'import-x/no-extraneous-dependencies': ['error', { devDependencies: true }],
       // Dependency rules are enfoced by `config/dependency_cruiser.mjs`
       // It is more accurate and faster than the ESLint rule.
       'import-x/no-cycle': 'off',
@@ -334,7 +362,7 @@ export default [
       'import-x/no-unresolved': [
         'error',
         {
-          ignore: ['^(ee|jh)_component/', '^jh_else_ee/', '^fe_islands/'],
+          ignore: ['^(ee|jh)_component/', '^jh_else_ee/'],
         },
       ],
 
@@ -359,6 +387,7 @@ export default [
       ],
 
       '@gitlab/vue-no-undef-apollo-properties': 'error',
+      '@gitlab/vue-no-interactive-content-in-tooltip': 'error',
       'vue/no-deprecated-delete-set': 'error',
       // Covers new Vue(), Vue.extend(), defineComponent() and createApp() too.
       // The name is stamped on Vue 3 app roots as data-gitlab-vue3-app.
@@ -389,6 +418,11 @@ export default [
           groups: ['builtin', 'external', 'internal', 'parent', 'sibling', 'index'],
 
           pathGroups: [
+            // With VUE_VERSION=3, the webpack resolver maps these packages to files in the repo.
+            {
+              pattern: `{${Object.keys(vue3MigrationAliases.CONTEXT_ALIASES).join(',')}}`,
+              group: 'external',
+            },
             {
               pattern: '~/**',
               group: 'internal',
@@ -508,18 +542,14 @@ export default [
         'error',
         {
           paths: restrictedImportsPaths,
-          patterns: [
-            ...restrictedImportsPatterns,
-            {
-              group: ['ee/**/*'],
-              message:
-                'The `ee` import alias is only allowed in the `ee` directory. See https://docs.gitlab.com/development/ee_features/#separation-of-ee-code-in-the-frontend.',
-            },
-          ],
+          patterns: [...restrictedImportsPatterns, eeAliasRestrictedImportPattern],
         },
       ],
 
       'unicorn/prefer-dom-node-dataset': ['error'],
+      // eslint-plugin-unicorn 78 also checks directory names by default, which flags
+      // Jest's `__mocks__` and `__helpers__` conventions. Keep checking file names only.
+      'unicorn/filename-case': ['error', { case: 'snakeCase', checkDirectories: false }],
 
       // Sanitization rules
       'no-unsanitized/method': [
@@ -539,13 +569,14 @@ export default [
           },
         },
       ],
-      'unicorn/no-array-callback-reference': 'off',
+      'unicorn/no-array-callback-reference': 'error',
 
       // Local rules
       'local-rules/require-valid-help-page-path': 'error',
       'local-rules/vue-require-valid-help-page-link-component': 'error',
       'local-rules/no-orphaned-feature-flag-references': 'error',
       'local-rules/no-root-toast': 'error',
+      'local-rules/no-async-component-with-model': 'error',
       'local-rules/no-web-url': 'error',
       'local-rules/vue-no-web-url': 'error',
     },
@@ -562,12 +593,53 @@ export default [
     },
   },
 
+  // One-way dependency between the two analytics dashboards apps
+  {
+    files: [`app/assets/javascripts/explore/analytics_dashboards/${scriptAndVueFiles}`],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: restrictedImportsPaths,
+          patterns: [
+            ...restrictedImportsPatterns,
+            eeAliasRestrictedImportPattern,
+            legacyAnalyticsDashboardsRestrictedImportPattern,
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [`ee/app/assets/javascripts/explore/analytics_dashboards/${scriptAndVueFiles}`],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: restrictedImportsPaths,
+          patterns: [
+            ...restrictedImportsPatterns,
+            legacyAnalyticsDashboardsRestrictedImportPattern,
+          ],
+        },
+      ],
+    },
+  },
+
   // Page entrypoints must be top-level execution scripts and must not export anything.
   // See `scripts/frontend/find_pages_without_top_level_execution.mjs`.
   {
     files: ['{,ee/,jh/}app/assets/javascripts/pages/**/index.js'],
     rules: {
       'local-rules/page-entrypoint-must-execute': 'error',
+    },
+  },
+
+  // `$mount(target)` replaces `target` on Vue 2 but renders inside it on Vue 3.
+  {
+    files: [`{,ee/,jh/}app/assets/javascripts/${scriptAndVueFiles}`],
+    rules: {
+      'local-rules/vue3-init-vue-app': ['error', { newVueRoots: false }],
     },
   },
 
@@ -589,12 +661,14 @@ export default [
       'vue/no-undef-components': [
         'error',
         {
-          ignorePatterns: ['^router-link$', '^router-view$', '^gl-emoji$', 'fe-island-duo-next'],
+          ignorePatterns: ['^router-link$', '^router-view$', '^gl-emoji$'],
         },
       ],
       // Under Vue 3, apps share no global directive registrations, so an
       // unregistered `v-x` silently renders nothing.
       'vue/no-undef-directives': 'error',
+      'local-rules/vue-no-unused-directives': 'error',
+      'local-rules/vue-no-single-use-i18n-keys': 'error',
 
       // Vue 3 essentials that the Vue 2 preset leaves off
       'vue/no-lifecycle-after-await': 'error',
@@ -625,6 +699,14 @@ export default [
       'vue/no-deprecated-v-bind-sync': 'error',
       'vue/no-deprecated-v-is': 'error',
       'vue/no-deprecated-v-on-native-modifier': 'error',
+      'vue/no-restricted-v-on': [
+        'error',
+        {
+          argument: '/^hook:/',
+          message:
+            'Lifecycle hook events are removed in Vue 3, and INSTANCE_EVENT_HOOKS is disabled in vue3compat/compat_config.js. Emit a regular event from the child instead.',
+        },
+      ],
 
       // Vue 3 components with render()
       'no-restricted-syntax': [
@@ -640,8 +722,6 @@ export default [
       // A mixin registration and a usage of what it supplies must appear in
       // the same file, both ways. Mixins are identified by import, so local
       // aliases (glFeatureFlagMixin, TimeagoMixin) resolve to the same entry.
-      // `reportUnused: false` marks entries whose existing unused
-      // registrations are still being removed; the missing half stays on.
       'local-rules/vue-mixin-pairing': [
         'error',
         {
@@ -683,14 +763,12 @@ export default [
               imported: 'default',
               localName: 'timeagoMixin',
               members: ['timeFormatted', 'tooltipTitle'],
-              reportUnused: false,
             },
             {
               source: '~/tracking',
               imported: 'InternalEvents',
               factory: 'mixin',
               members: ['trackEvent'],
-              reportUnused: false,
             },
             {
               source: '~/tracking/internal_events',
@@ -698,7 +776,6 @@ export default [
               localName: 'InternalEvents',
               factory: 'mixin',
               members: ['trackEvent'],
-              reportUnused: false,
             },
             {
               source: '~/tracking',
@@ -734,7 +811,11 @@ export default [
     settings: {
       // We have to teach eslint-plugin-import-x what node modules we use
       // otherwise there is an error when it tries to resolve them
-      'import-x/core-modules': ['events', 'fs', 'path'],
+      // @gitlab-mfe/context is the MFE data-contract package, provided as a
+      // Module Federation shared dependency at runtime (and webpack-aliased for
+      // the build). It is not statically resolvable by the jest import resolver,
+      // so treat it as an external module here to avoid false import-x/no-unresolved.
+      'import-x/core-modules': ['events', 'fs', 'path', '@gitlab-mfe/context'],
       'import-x/resolver': {
         jest: {
           jestConfigFile: 'jest.config.js',
@@ -752,7 +833,6 @@ export default [
       'vue/require-name-property': 'off',
       'local-rules/vue3-no-unconditional-slot-forwarding': 'off',
       'require-await': 'error',
-      'import-x/no-extraneous-dependencies': 'off',
       'import-x/no-dynamic-require': 'off',
       'import-x/no-unresolved': noUnresolvedGeneratedFiles,
       'no-import-assign': 'off',
@@ -787,6 +867,7 @@ export default [
       'local-rules/require-valid-help-page-path': 'off',
       'local-rules/vue-require-valid-help-page-link-component': 'off',
       'local-rules/no-apollo-mock': 'error',
+      'local-rules/no-unsupplied-factory-param': 'error',
 
       'no-restricted-imports': [
         'error',
@@ -805,6 +886,7 @@ export default [
     rules: {
       ...relaxedUrlAndI18nRules,
       'import-x/no-unresolved': noUnresolvedGeneratedFiles,
+      'local-rules/storybook-title-matches-path': 'error',
     },
   },
 
@@ -834,7 +916,12 @@ export default [
       '@graphql-eslint/no-unused-variables': 'error',
       '@graphql-eslint/no-unused-fragments': 'error',
       '@graphql-eslint/no-duplicate-fields': 'error',
+      '@graphql-eslint/selection-set-depth': ['error', { maxDepth: 8 }],
       'local-rules/graphql-require-feature-category': 'error',
+      'local-rules/graphql-no-unbounded-nested-connection': [
+        'error',
+        { allow: ['assignees', 'labels'] },
+      ],
       'local-rules/graphql-require-valid-urgency': 'error',
     },
   },
@@ -866,7 +953,6 @@ export default [
       '{,spec/}tooling/**/*',
       'jest_resolver.js',
       'eslint.config.mjs',
-      'doc/.markdownlint/**',
       'doc-locale/.markdownlint/**',
     ],
 
@@ -880,7 +966,6 @@ export default [
       'import-x/extensions': 'off',
       'no-console': 'off',
       'import-x/no-commonjs': 'off',
-      'import-x/no-extraneous-dependencies': 'off',
     },
   },
 
@@ -896,30 +981,6 @@ export default [
   // Frontend integration tests (EE-only)
   {
     files: ['ee/spec/frontend/integration/**/*_spec.js'],
-    languageOptions: {
-      globals: {
-        waitForElement: 'readonly',
-        getText: 'readonly',
-        findInDrawer: 'readonly',
-        findButtonByText: 'readonly',
-        findByGraphQLId: 'readonly',
-        setInputValue: 'readonly',
-        waitAndSetValue: 'readonly',
-        waitAndClick: 'readonly',
-        waitForModalConfirm: 'readonly',
-        waitForElementToBeNull: 'readonly',
-        waitForAssertion: 'readonly',
-        createPortalElement: 'readonly',
-        assignRouter: 'readonly',
-        fullMount: 'readonly',
-        capturedRequests: 'readonly',
-        resetCapturedRequests: 'readonly',
-        captureRequest: 'readonly',
-        screen: 'readonly',
-        within: 'readonly',
-      },
-    },
-
     rules: {
       'jest/no-standalone-expect': 'off',
       'no-restricted-imports': [
@@ -1040,7 +1101,7 @@ export default [
 
   // k6 performance test configuration
   {
-    files: ['qa/performance_test/k6_test/**/*.js'],
+    files: ['qa/performance_test/k6_test/**/*.{js,mjs}'],
 
     languageOptions: {
       globals: {

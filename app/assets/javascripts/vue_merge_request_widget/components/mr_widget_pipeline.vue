@@ -15,7 +15,7 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { reportToSentry } from '~/ci/utils';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { TYPENAME_MERGE_REQUEST } from '~/graphql_shared/constants';
-import { convertToGraphQLId } from '~/graphql_shared/utils';
+import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { s__, n__ } from '~/locale';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import { keepLatestDownstreamPipelines } from '~/ci/pipeline_details/utils/parsing_utils';
@@ -29,6 +29,7 @@ import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import mergeRequestEventTypeQuery from '../queries/merge_request_event_type.query.graphql';
 import mrPipelineCreationRequestUpdated from '../subscriptions/mr_pipeline_creation_request_updated.subscription.graphql';
 import runPipelineMixin from '../mixins/run_pipeline';
+import eventHub from '../event_hub';
 import {
   PIPELINE_EVENT_TYPE_MERGE_REQUEST,
   PIPELINE_EVENT_TYPE_MERGE_TRAIN,
@@ -46,6 +47,7 @@ export default {
   apollo: {
     mergeRequestEventType: {
       query: mergeRequestEventTypeQuery,
+      context: { batchKey: 'MRWidgetData' },
       variables() {
         return {
           projectPath: this.targetProjectFullPath,
@@ -75,6 +77,8 @@ export default {
         result({ data }) {
           const { ciPipelineCreationRequestsUpdated } = data;
 
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (!ciPipelineCreationRequestsUpdated) return;
 
           const requests = ciPipelineCreationRequestsUpdated.pipelineCreationRequests;
@@ -86,6 +90,17 @@ export default {
 
           if (hasInProgress) {
             this.creationState = CREATING;
+          }
+
+          // The new pipeline only reaches this component through the widget's REST data,
+          // so ask for a refresh instead of waiting on the backed-off poll.
+          const hasNewerPipeline = requests.some(
+            (r) =>
+              r.pipelineId && getIdFromGraphQLId(r.pipelineId) > Number(this.pipeline?.id || 0),
+          );
+
+          if (hasNewerPipeline) {
+            eventHub.$emit('mr-widget-check-status');
           }
         },
         error(err) {

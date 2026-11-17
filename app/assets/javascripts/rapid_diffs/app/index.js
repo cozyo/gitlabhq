@@ -46,7 +46,7 @@ export class RapidDiffsFacade {
     this.#delegateEvents();
     this.#registerCustomElements();
     this.#initHeader();
-    this.#initSidebar()
+    this.initSidebar()
       .then(() => {
         if (useDiffsView(pinia).singleFileMode) {
           if (this.#initialFile) {
@@ -73,6 +73,11 @@ export class RapidDiffsFacade {
 
   unobserve(instance) {
     this.intersectionObserver.unobserve(instance);
+  }
+
+  // eslint-disable-next-line class-methods-use-this
+  setCurrentFile(fileHash) {
+    useDiffsView(pinia).setCurrentFile(fileHash);
   }
 
   // eslint-disable-next-line class-methods-use-this
@@ -147,11 +152,12 @@ export class RapidDiffsFacade {
     });
   }
 
-  #initSidebar() {
+  initSidebar(options) {
     return initFileBrowser({
       toggleTarget: this.root.querySelector('[data-file-browser-toggle]'),
       browserTarget: this.root.querySelector('[data-file-browser]'),
       appData: this.appData,
+      ...options,
     }).catch((error) => {
       createAlert({
         message: __('Failed to load file browser. Try reloading the page.'),

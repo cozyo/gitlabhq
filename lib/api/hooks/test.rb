@@ -15,6 +15,8 @@ module API
       end
       route_setting :authorization, permissions: :test_webhook, boundary_type: :instance, assignable_when: [:admin]
       post ":hook_id" do
+        authorize! :test_webhook, :global
+
         hook = find_hook
         data = configuration[:data].dup
         hook.execute(data, configuration[:kind])

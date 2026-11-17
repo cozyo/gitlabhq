@@ -15,12 +15,14 @@ module Ci
       # Params:
       # +job_artifacts+:: A relation of job artifacts to destroy (fewer than MAX_JOB_ARTIFACT_BATCH_SIZE)
       # +pick_up_at+:: When to pick up for deletion of files
+      # +jobs_destroyed+:: Whether the caller also destroys the jobs of the artifacts
       # Returns:
       # +Hash+:: A hash with status and destroyed_artifacts_count keys
-      def initialize(job_artifacts, pick_up_at: nil, skip_projects_on_refresh: false)
+      def initialize(job_artifacts, pick_up_at: nil, skip_projects_on_refresh: false, jobs_destroyed: false)
         @job_artifacts = job_artifacts.with_destroy_preloads.to_a
         @pick_up_at = pick_up_at
         @skip_projects_on_refresh = skip_projects_on_refresh
+        @jobs_destroyed = jobs_destroyed
         @destroyed_ids = []
       end
 
@@ -62,12 +64,14 @@ module Ci
 
       private
 
+      attr_reader :jobs_destroyed
+
       # Overridden in EE
-      # :nocov:
+      # simplecov:disable
       def destroy_around_hook(artifacts)
         yield
       end
-      # :nocov:
+      # simplecov:enable
 
       # Overridden in EE
       def destroy_related_records(artifacts); end

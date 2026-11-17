@@ -2,7 +2,12 @@
 import { GlButton, GlCollapsibleListbox } from '@gitlab/ui';
 import { debounce, uniq, xor } from 'lodash-es';
 import { n__, s__, sprintf } from '~/locale';
-import { TYPENAME_GROUP, TYPENAME_PROJECT } from '~/graphql_shared/constants';
+import {
+  TYPENAME_GROUP,
+  TYPENAME_ORGANIZATION,
+  TYPENAME_PROJECT,
+} from '~/graphql_shared/constants';
+import { parseGid } from '~/graphql_shared/utils';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import { MAX_SCOPES } from '~/glql/constants';
@@ -13,30 +18,38 @@ import {
   EXPLORE_DASHBOARD_MEASURE_SCOPE_GROUPS,
   EXPLORE_DASHBOARD_MEASURE_SCOPE_RESOLVED,
 } from '~/performance/constants';
+import getDuoAgentPlatformGroupsQuery from 'ee_else_ce/explore/analytics_dashboards/graphql/get_duo_agent_platform_groups.query.graphql';
+import getDuoAgentPlatformTopLevelGroupsQuery from 'ee_else_ce/explore/analytics_dashboards/graphql/get_duo_agent_platform_top_level_groups.query.graphql';
 import getFrecentGroupsQuery from '../graphql/get_frecent_groups.query.graphql';
-import getOrganizationGroupQuery from '../graphql/get_organization_group.query.graphql';
 import getSubgroupProjectsQuery from '../graphql/get_subgroup_projects.query.graphql';
 import getTopLevelGroupsQuery from '../graphql/get_top_level_groups.query.graphql';
 import searchNamespacesGlobalQuery from '../graphql/search_namespaces_global.query.graphql';
 import getScopeNamespaceQuery from '../graphql/get_scope_namespace.query.graphql';
 import { markLoadStep } from '../load_performance';
 import {
+  ORGANIZATION_SCOPE_PATH,
   SCOPE_PICKER_ITEM_TYPE_GROUP,
   SCOPE_PICKER_ITEM_TYPE_PROJECT,
   SCOPE_PICKER_ITEM_TYPE_LOAD_MORE,
+  SCOPE_PICKER_ITEM_TYPE_ORGANIZATION,
   SCOPE_PICKER_SELECTED_ITEM_SUFFIX,
 } from './constants';
+import { scopePickerIndentClass } from './utils';
 import ScopePickerItem from './scope_picker_item.vue';
 
 // The rows are typed in the picker's own terms, so a namespace's typename maps onto one.
 const ITEM_TYPE_BY_TYPENAME = {
   [TYPENAME_GROUP]: SCOPE_PICKER_ITEM_TYPE_GROUP,
   [TYPENAME_PROJECT]: SCOPE_PICKER_ITEM_TYPE_PROJECT,
+  [TYPENAME_ORGANIZATION]: SCOPE_PICKER_ITEM_TYPE_ORGANIZATION,
 };
 
 // Keeps a placeholder row's value from colliding with a real namespace path.
 const EMPTY_ITEM_SUFFIX = '::empty';
 const LOAD_MORE_ITEM_SUFFIX = '::load-more';
+
+// Groups and projects combined, split evenly between the two kinds.
+const SEARCH_PAGE_SIZE = 20;
 
 const SCOPE_NAMESPACE_BATCH_KEY = 'analyticsDashboardScopeNamespace';
 
@@ -48,7 +61,8 @@ export default {
     ScopePickerItem,
   },
   inject: {
-    isLoadTimed: { default: null },
+    // The page provides a computed ref; inject unwraps it, so this is a plain boolean.
+    isLoadTimed: { default: false },
   },
   props: {
     // Namespace paths to preselect, read by the page from the `scope` URL param on load.
@@ -72,12 +86,29 @@ export default {
       required: false,
       default: () => [],
     },
+    // Lists only groups whose top-level group has Duo Agent Platform turned on, and hides the
+    // ones missing `requirePermissions` rather than disabling them.
+    // Set by `filters.scope.requireDuoAgentPlatform` in the dashboard config.
+    requireDuoAgentPlatform: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    // Offers the whole organization as the default choice, with all groups and projects
+    // nested within it.
+    showOrganization: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
-  emits: ['change', 'error', 'ready'],
+  emits: ['change', 'error', 'ready', 'no-qualifying-groups'],
   data() {
     return {
       topLevelGroups: [],
       topLevelGroupsPageInfo: null,
+      // The current organization's name, which the Organization row is labelled with.
+      organizationName: null,
       isLoadingTopLevelGroups: false,
       // Picks are held as namespace objects, not paths, because resolving a path would mean matching
       // it against the loaded namespaces on every read -- and a search replaces those results, so
@@ -86,74 +117,59 @@ export default {
       // The paths last emitted. In multi-select, picks stay local until the listbox closes, so
       // building a selection refreshes the dashboard once rather than on every click.
       committedPaths: [],
-      expandedPaths: [],
+      // The organization starts open, so its groups are listed.
+      expandedPaths: this.showOrganization ? [ORGANIZATION_SCOPE_PATH] : [],
       // Each expanded group's projects, flattened across the subgroups below it, keyed by path.
       // Alongside them, the group's loading state and the cursor the next page starts from.
       subgroupProjects: {},
       searchTerm: '',
+      // Each page lists its groups, then its projects, and later pages are appended after
+      // earlier ones, so the list alternates between the two kinds.
       searchResults: null,
-      frecentGroup: null,
-      validatedFrecentGroup: null,
+      isSearching: false,
+      isLoadingMoreSearchResults: false,
+      frecentGroups: [],
+      // Whether Duo Agent Platform is on for a group's top-level group, keyed by group ID.
+      // Only filled when `requireDuoAgentPlatform` is set.
+      duoAgentPlatformGroups: {},
       // A default is only derived for a load that named no scope, and only until the user picks
       // something: deriving it again would put a group back after they cleared it.
-      skipDefaultScope: this.initialPaths.length > 0,
+      skipDefaultScope: this.initialPaths.length > 0 || this.showOrganization,
       isReady: false,
     };
   },
   apollo: {
-    searchResults: {
-      query: searchNamespacesGlobalQuery,
-      variables() {
-        // Trimmed, because `hasSearch` decides whether to run on the trimmed value.
-        return { search: this.searchTerm.trim() };
-      },
-      update: ({ groups, projects }) => ({
-        groups: groups?.nodes ?? [],
-        projects: projects?.nodes ?? [],
-      }),
-      skip() {
-        return !this.hasSearch;
-      },
-      error(error) {
-        this.$emit('error', error);
-        captureException(error);
-      },
-    },
-    frecentGroup: {
+    frecentGroups: {
       query: getFrecentGroupsQuery,
-      update: ({ frecentGroups }) => frecentGroups?.[0] ?? null,
-      result() {
-        if (!this.frecentGroup) this.completeInitialLoad();
+      update: ({ frecentGroups }) => frecentGroups ?? [],
+      async result() {
+        try {
+          if (this.requireDuoAgentPlatform) {
+            await this.selectDuoAgentPlatformDefault();
+          } else {
+            const [frecentGroup] = this.frecentGroups;
+
+            // A default the dashboard cannot read would only fill every panel with errors.
+            if (frecentGroup && !this.isRestricted(frecentGroup)) {
+              this.selectResolvedNamespace(frecentGroup);
+            }
+          }
+        } finally {
+          this.completeInitialLoad();
+        }
       },
       skip() {
         return this.skipDefaultScope;
       },
-      error(error) {
+      async error(error) {
         captureException(error);
-        this.completeInitialLoad();
-      },
-    },
-    validatedFrecentGroup: {
-      query: getOrganizationGroupQuery,
-      variables() {
-        return { ids: this.frecentGroup ? [this.frecentGroup.id] : [] };
-      },
-      update({ organization }) {
-        const group = organization?.groups?.nodes?.[0];
 
-        // A default the dashboard cannot read would only fill every panel with errors.
-        return group && !this.isRestricted(group) ? group : null;
-      },
-      result() {
-        this.selectResolvedNamespace(this.validatedFrecentGroup);
-        this.completeInitialLoad();
-      },
-      skip() {
-        return !this.frecentGroup;
-      },
-      error(error) {
-        captureException(error);
-        this.completeInitialLoad();
+        try {
+          // The fallback to the first qualifying group needs no visit history.
+          if (this.requireDuoAgentPlatform) await this.selectDuoAgentPlatformDefault();
+        } finally {
+          this.completeInitialLoad();
+        }
       },
     },
   },
@@ -163,9 +179,6 @@ export default {
     },
     hasSearch() {
       return this.searchTerm.trim().length > 0;
-    },
-    isSearching() {
-      return this.$apollo.queries.searchResults.loading;
     },
     // Replaces the listbox's own count, which would include the pinned picks and status rows.
     // Silent while searching, as the listbox announces that itself.
@@ -188,14 +201,15 @@ export default {
         ({ projects }) => projects ?? [],
       );
 
-      return [
+      const namespaces = [
         ...this.topLevelGroups,
         ...subgroupProjects,
-        ...(this.searchResults?.groups ?? []),
-        ...(this.searchResults?.projects ?? []),
+        ...(this.searchResults?.namespaces ?? []),
       ]
         .filter(Boolean)
         .map((namespace) => this.asNamespace(namespace));
+
+      return this.showOrganization ? [this.organizationNamespace, ...namespaces] : namespaces;
     },
     selectedPaths() {
       return this.selectedNamespaces.map(({ fullPath }) => fullPath);
@@ -205,6 +219,22 @@ export default {
     },
     isAtMaxSelections() {
       return this.selectedNamespaces.length >= this.maxSelections;
+    },
+    isOrganizationSelected() {
+      return this.isSelected(ORGANIZATION_SCOPE_PATH);
+    },
+    organizationLabel() {
+      return this.organizationName || s__('AnalyticsDashboards|Organization');
+    },
+    organizationNamespace() {
+      return {
+        id: null,
+        name: this.organizationLabel,
+        fullName: this.organizationLabel,
+        fullPath: ORGANIZATION_SCOPE_PATH,
+        type: TYPENAME_ORGANIZATION,
+        restricted: false,
+      };
     },
     slotsLeft() {
       return sprintf(s__('AnalyticsDashboards|%{remaining} of %{max} slots left'), {
@@ -216,6 +246,8 @@ export default {
       const [first] = this.selectedNamespaces;
 
       if (!first) return s__('AnalyticsDashboards|Select a group or project');
+      // The name arrives with the group list, possibly after the organization was selected.
+      if (this.isOrganizationSelected) return this.organizationLabel;
       if (this.selectedNamespaces.length === 1) return first.name;
 
       return n__(
@@ -227,8 +259,12 @@ export default {
     items() {
       if (this.hasSearch) return this.searchItems;
 
-      // Just show the groups/projects list when nothing is selected.
-      if (!this.selectedItems.length) return this.groupItems;
+      // Just show the groups/projects list when nothing is selected. A single pick is named on the
+      // toggle, and the organization is always listed at the top, so pinning either would only
+      // repeat it.
+      if (!this.multiSelect || !this.selectedItems.length || this.isOrganizationSelected) {
+        return this.groupItems;
+      }
 
       return [
         {
@@ -259,27 +295,56 @@ export default {
     // cannot actually rank against each other; the row icons already say which is which. Every
     // row names its parent, since a match can come from any depth.
     searchItems() {
-      const { groups = [], projects = [] } = this.searchResults ?? {};
+      const { namespaces = [], groupsPageInfo, projectsPageInfo } = this.searchResults ?? {};
+      const items = namespaces.filter(this.isListed).map(this.asResultItem);
 
-      return [...groups, ...projects].map(this.asResultItem);
+      if (groupsPageInfo?.hasNextPage || projectsPageInfo?.hasNextPage) {
+        items.push(
+          this.asLoadMoreItem({
+            text: s__('AnalyticsDashboards|Load more results'),
+            isLoading: this.isLoadingMoreSearchResults,
+          }),
+        );
+      }
+
+      return items;
+    },
+    // The server already drops groups without Duo Agent Platform, so only permissions are left.
+    visibleTopLevelGroups() {
+      if (!this.requireDuoAgentPlatform) return this.topLevelGroups;
+
+      return this.topLevelGroups.filter((group) => !this.isRestricted(group));
     },
     // Each top-level group is a row of its own, opening into every project beneath it. Both
     // counts are direct-only, so this is as close as the API gets to "has content" without an
     // unbatched per-row query. See the No projects row below.
     groupItems() {
-      const items = this.topLevelGroups.flatMap((group) => [
+      const items = this.visibleTopLevelGroups.flatMap((group) => [
         {
           ...this.asItem(this.asNamespace(group)),
+          level: this.groupLevel,
           expandable: group.projectsCount > 0 || group.descendantGroupsCount > 0,
         },
         ...this.subgroupItems(group),
       ]);
 
       if (this.topLevelGroupsPageInfo?.hasNextPage) {
-        items.push(this.asLoadMoreItem({ isLoading: this.isLoadingTopLevelGroups }));
+        items.push(
+          this.asLoadMoreItem({ isLoading: this.isLoadingTopLevelGroups, level: this.groupLevel }),
+        );
       }
 
-      return items;
+      if (!this.showOrganization) return items;
+
+      // The organization is the root every group sits under.
+      return [
+        { ...this.asItem(this.organizationNamespace), expandable: true },
+        ...(this.isExpanded(ORGANIZATION_SCOPE_PATH) ? items : []),
+      ];
+    },
+    // The organization, when listed, puts everything beneath it one level in.
+    groupLevel() {
+      return this.showOrganization ? 1 : 0;
     },
     // Rows locked by a selected ancestor render checked, so the options behind them must count as
     // selected too or they lose aria-selected. Picks count even while a search hides their rows,
@@ -292,6 +357,24 @@ export default {
       );
     },
   },
+  watch: {
+    searchTerm(searchTerm, previousTerm) {
+      if (searchTerm.trim() === previousTerm.trim()) return;
+
+      // Whatever search is still in flight no longer belongs, even if the term later comes back.
+      this.searchCounter += 1;
+
+      if (this.hasSearch) {
+        this.loadSearchResults();
+        return;
+      }
+
+      // Clearing the search returns to the browse view, so nothing of it is kept.
+      this.searchResults = null;
+      this.isSearching = false;
+      this.isLoadingMoreSearchResults = false;
+    },
+  },
   beforeDestroy() {
     this.onSearch.cancel();
   },
@@ -299,14 +382,24 @@ export default {
     // Vue re-binds everything in `methods`, and that drops lodash's `cancel`, so the debounced
     // handler has to be built per instance, so cancelling it cancels only this one's.
     this.onSearch = debounce(this.setSearchTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+    this.searchCounter = 0;
 
     this.markTimedLoadStep({ mark: EXPLORE_DASHBOARD_MARK_SCOPE_PICKER_START });
-    this.loadTopLevelGroups();
+    this.topLevelGroupsRequest = this.loadTopLevelGroups().then((loaded) => {
+      if (
+        loaded &&
+        this.requireDuoAgentPlatform &&
+        !this.visibleTopLevelGroups.length &&
+        !this.topLevelGroupsPageInfo?.hasNextPage
+      ) {
+        this.$emit('no-qualifying-groups');
+      }
+    });
     this.loadInitialScope();
   },
   methods: {
     markTimedLoadStep(step) {
-      if (this.isLoadTimed?.value) markLoadStep(step);
+      if (this.isLoadTimed) markLoadStep(step);
     },
     // A namespace a query resolved rather than the user clicking it: the derived default.
     // Applied like a click, so the page treats it as an ordinary filter change. Anything the
@@ -370,19 +463,22 @@ export default {
     },
     // A row of its own at the end of the list it extends, rather than a single footer control,
     // because every expanded group carries one of its own.
-    asLoadMoreItem({ fullPath = null, name = null, isLoading }) {
+    asLoadMoreItem({ fullPath = null, name = null, isLoading, text = null, level = 0 }) {
+      // Names the list it extends, every one of these rows otherwise reading alike. Not escaped
+      // by sprintf: Vue escapes the interpolation, so escaping here as well would render a group
+      // called "Sales & Marketing" as `Sales &amp; Marketing`.
+      const defaultText = name
+        ? sprintf(s__('AnalyticsDashboards|Load more projects in %{name}'), { name }, false)
+        : s__('AnalyticsDashboards|Load more groups');
+
       return {
         value: `${fullPath ?? ''}${LOAD_MORE_ITEM_SUFFIX}`,
-        // Names the list it extends, every one of these rows otherwise reading alike. Not escaped
-        // by sprintf: Vue escapes the interpolation, so escaping here as well would render a group
-        // called "Sales & Marketing" as `Sales &amp; Marketing`.
-        text: name
-          ? sprintf(s__('AnalyticsDashboards|Load more projects in %{name}'), { name }, false)
-          : s__('AnalyticsDashboards|Load more groups'),
+        text: text ?? defaultText,
         itemType: SCOPE_PICKER_ITEM_TYPE_LOAD_MORE,
         // The row only carries the button, so there is nothing about it to select.
         disabled: true,
         nested: Boolean(fullPath),
+        level,
         loading: Boolean(isLoading),
       };
     },
@@ -402,6 +498,7 @@ export default {
             value: `${fullPath}${EMPTY_ITEM_SUFFIX}`,
             text: s__('AnalyticsDashboards|No projects'),
             placeholder: true,
+            level: this.groupLevel,
             disabled: true,
           },
         ];
@@ -412,18 +509,74 @@ export default {
       const items = projects.map((project) => ({
         ...this.asItem(this.asNamespace(project)),
         nested: true,
+        level: this.groupLevel,
         parentName: project.namespace?.fullPath === fullPath ? null : project.namespace?.name,
       }));
 
       if (pageInfo?.hasNextPage) {
-        items.push(this.asLoadMoreItem({ fullPath, name, isLoading }));
+        items.push(this.asLoadMoreItem({ fullPath, name, isLoading, level: this.groupLevel }));
       }
 
       return items;
     },
+    // A placeholder stands in for the projects of a group, so it sits where they would.
+    placeholderIndentClass({ level }) {
+      return scopePickerIndentClass({ level, nested: true });
+    },
     isRestricted({ userPermissions }) {
       // Only an explicit `false` restricts: a field is null on a backend that predates it.
       return this.requirePermissions.some((permission) => userPermissions?.[permission] === false);
+    },
+    // A group answers for itself and a project for the group it sits in. A project in a personal
+    // namespace has no group, so it never qualifies.
+    duoAgentPlatformGroupId({ __typename, id, namespace }) {
+      const groupId = __typename === TYPENAME_PROJECT ? namespace?.id : id;
+
+      return parseGid(groupId).type === TYPENAME_GROUP ? groupId : null;
+    },
+    async loadDuoAgentPlatformGroups(namespaces) {
+      const ids = uniq(namespaces.map(this.duoAgentPlatformGroupId)).filter(
+        (id) => id && !(id in this.duoAgentPlatformGroups),
+      );
+      if (!ids.length) return;
+
+      const { data } = await this.$apollo.query({
+        query: getDuoAgentPlatformGroupsQuery,
+        variables: { ids },
+      });
+      const enabledIds = (data.groups?.nodes ?? []).map(({ id }) => id);
+
+      this.duoAgentPlatformGroups = {
+        ...this.duoAgentPlatformGroups,
+        ...Object.fromEntries(ids.map((id) => [id, enabledIds.includes(id)])),
+      };
+    },
+    // Whether a namespace a query returned may be listed. Only `requireDuoAgentPlatform` hides
+    // any: otherwise a missing permission just disables the row.
+    isListed(namespace) {
+      if (!this.requireDuoAgentPlatform) return true;
+      if (this.isRestricted(namespace)) return false;
+
+      return this.duoAgentPlatformGroups[this.duoAgentPlatformGroupId(namespace)] === true;
+    },
+    // The user's most visited group that qualifies, else the first qualifying group listed.
+    async selectDuoAgentPlatformDefault() {
+      const candidates = this.frecentGroups.filter((group) => !this.isRestricted(group));
+
+      try {
+        await this.loadDuoAgentPlatformGroups(candidates);
+      } catch (error) {
+        captureException(error);
+      }
+
+      const frecentGroup = candidates.find(this.isListed);
+      if (frecentGroup) {
+        this.selectResolvedNamespace(frecentGroup);
+        return;
+      }
+
+      await this.topLevelGroupsRequest;
+      this.selectResolvedNamespace(this.visibleTopLevelGroups[0]);
     },
     isExpanded(fullPath) {
       return this.expandedPaths.includes(fullPath);
@@ -431,10 +584,17 @@ export default {
     isSelected(fullPath) {
       return this.selectedPaths.includes(fullPath);
     },
+    // The organization is the ancestor of everything else, so selecting it covers every row.
     hasSelectedAncestor(fullPath) {
+      if (fullPath !== ORGANIZATION_SCOPE_PATH && this.isOrganizationSelected) return true;
+
       return this.selectedPaths.some((path) => fullPath.startsWith(`${path}/`));
     },
     hasSelectedDescendant(fullPath) {
+      if (fullPath === ORGANIZATION_SCOPE_PATH) {
+        return this.selectedPaths.some((path) => path !== ORGANIZATION_SCOPE_PATH);
+      }
+
       return this.selectedPaths.some((path) => path.startsWith(`${fullPath}/`));
     },
     isSelectable(fullPath) {
@@ -444,6 +604,14 @@ export default {
       return this.isSelected(fullPath) || this.hasSelectedDescendant(fullPath);
     },
     async toggleExpanded(fullPath) {
+      // Its groups are already loaded, so opening it fetches nothing.
+      if (fullPath === ORGANIZATION_SCOPE_PATH) {
+        this.expandedPaths = this.isExpanded(fullPath)
+          ? this.expandedPaths.filter((path) => path !== fullPath)
+          : [...this.expandedPaths, fullPath];
+        return;
+      }
+
       if (this.isExpanded(fullPath)) {
         this.expandedPaths = this.expandedPaths.filter((path) => path !== fullPath);
         return;
@@ -505,12 +673,15 @@ export default {
 
       try {
         const { data } = await this.$apollo.query({
-          query: getTopLevelGroupsQuery,
+          query: this.requireDuoAgentPlatform
+            ? getDuoAgentPlatformTopLevelGroupsQuery
+            : getTopLevelGroupsQuery,
           variables: { after },
         });
 
-        const { nodes, pageInfo } = data.groups ?? {};
+        const { nodes, pageInfo } = data.organization?.groups ?? {};
 
+        this.organizationName = data.organization?.name ?? this.organizationName;
         this.topLevelGroups = [...this.topLevelGroups, ...(nodes ?? [])];
         this.topLevelGroupsPageInfo = pageInfo ?? null;
 
@@ -525,13 +696,27 @@ export default {
         // The pages already listed still stand, so keep them and let the button retry.
         this.$emit('error', error);
         captureException(error);
+        return false;
       } finally {
         this.isLoadingTopLevelGroups = false;
       }
+
+      // A page can be all hidden groups, which would leave the list looking empty when it is not.
+      if (!this.visibleTopLevelGroups.length && this.topLevelGroupsPageInfo?.hasNextPage) {
+        return this.loadTopLevelGroups(this.topLevelGroupsPageInfo.endCursor);
+      }
+
+      return true;
     },
     // The row's value is the only thing that says which list it extends, so read the group back
     // out of it. Empty for the row that extends the top-level list.
     onLoadMore(value) {
+      // Search replaces the browse list, so its one Load more row shares the top-level row's value.
+      if (this.hasSearch) {
+        this.loadSearchResults(true);
+        return;
+      }
+
       const fullPath = value.slice(0, -LOAD_MORE_ITEM_SUFFIX.length);
 
       if (fullPath) {
@@ -540,6 +725,73 @@ export default {
       }
 
       this.loadTopLevelGroups(this.topLevelGroupsPageInfo?.endCursor);
+    },
+    // Fetches the first page of a search, or the next one when asked to load more. The two
+    // connections page independently, so each keeps its own cursor.
+    async loadSearchResults(loadMore = false) {
+      const search = this.searchTerm.trim();
+      const {
+        namespaces = [],
+        groupsPageInfo,
+        projectsPageInfo,
+      } = loadMore ? (this.searchResults ?? {}) : {};
+      // A kind with nothing left is left out of the request rather than asked for again.
+      const searchGroups = !loadMore || Boolean(groupsPageInfo?.hasNextPage);
+      const searchProjects = !loadMore || Boolean(projectsPageInfo?.hasNextPage);
+
+      if (loadMore && this.isLoadingMoreSearchResults) return;
+
+      // A lone kind takes the whole page, so the page stays the same size once the other runs out.
+      const first = searchGroups && searchProjects ? SEARCH_PAGE_SIZE / 2 : SEARCH_PAGE_SIZE;
+      const counter = this.searchCounter;
+      const isStale = () => counter !== this.searchCounter;
+
+      this.isSearching = !loadMore;
+      this.isLoadingMoreSearchResults = loadMore;
+
+      try {
+        const { data } = await this.$apollo.query({
+          query: searchNamespacesGlobalQuery,
+          variables: {
+            search,
+            groupsAfter: groupsPageInfo?.endCursor,
+            projectsAfter: projectsPageInfo?.endCursor,
+            searchGroups,
+            searchProjects,
+            first,
+          },
+        });
+
+        if (isStale()) return;
+
+        const nodes = [
+          ...(data.organization?.groups?.nodes ?? []),
+          ...(data.organization?.projects?.nodes ?? []),
+        ];
+
+        if (this.requireDuoAgentPlatform) {
+          await this.loadDuoAgentPlatformGroups(nodes);
+          if (isStale()) return;
+        }
+
+        this.searchResults = {
+          namespaces: [...namespaces, ...nodes],
+          groupsPageInfo: searchGroups
+            ? (data.organization?.groups?.pageInfo ?? null)
+            : groupsPageInfo,
+          projectsPageInfo: searchProjects
+            ? (data.organization?.projects?.pageInfo ?? null)
+            : projectsPageInfo,
+        };
+      } catch (error) {
+        this.$emit('error', error);
+        captureException(error);
+      } finally {
+        if (!isStale()) {
+          this.isSearching = false;
+          this.isLoadingMoreSearchResults = false;
+        }
+      }
     },
     onSelect(paths) {
       this.skipDefaultScope = true;
@@ -564,6 +816,11 @@ export default {
       if (!this.multiSelect) this.commitChange(selected);
     },
     onHidden() {
+      // Closing with nothing picked falls back to the organization, as a load with no scope does.
+      if (this.showOrganization && !this.selectedNamespaces.length) {
+        this.selectedNamespaces = [this.organizationNamespace];
+      }
+
       if (xor(this.selectedPaths, this.committedPaths).length) {
         this.commitChange(this.selectedNamespaces);
       }
@@ -578,6 +835,9 @@ export default {
       // Without multi-select there is nothing to merge with and no descendants
       // to prune, so the pick just replaces it.
       if (!this.multiSelect) return [namespace];
+
+      // The organization covers everything, so it replaces whatever was picked.
+      if (namespace.fullPath === ORGANIZATION_SCOPE_PATH) return [namespace];
 
       const kept = this.selectedNamespaces.filter(
         ({ fullPath: selectedPath }) => !selectedPath.startsWith(`${fullPath}/`),
@@ -595,7 +855,16 @@ export default {
         )
         .slice(0, this.maxSelections);
 
-      if (!paths.length) return;
+      if (!paths.length) {
+        // A load that names no scope covers the whole organization, for a user who can read it.
+        if (this.showOrganization) {
+          this.selectedNamespaces = [this.organizationNamespace];
+          this.commitChange(this.selectedNamespaces);
+          this.completeInitialLoad();
+        }
+
+        return;
+      }
 
       try {
         await this.restoreScope(paths);
@@ -607,11 +876,21 @@ export default {
       const results = await Promise.allSettled(paths.map(this.fetchScopeNamespace));
       const failures = results.filter(({ status }) => status === 'rejected');
 
+      const resolved = results.filter(({ value }) => value).map(({ value }) => value);
+
+      if (this.requireDuoAgentPlatform) {
+        try {
+          await this.loadDuoAgentPlatformGroups(resolved);
+        } catch (error) {
+          failures.push({ reason: error });
+        }
+      }
+
       // Paths that resolve to nothing (deleted, or no access) are dropped, as are namespaces
       // missing a permission the dashboard requires.
-      const restored = results
-        .filter(({ value }) => value)
-        .map(({ value }) => this.asNamespace(value))
+      const restored = resolved
+        .filter(this.isListed)
+        .map((namespace) => this.asNamespace(namespace))
         .filter(({ restricted }) => !restricted);
 
       // Requests go out in batches, so one rejected lookup must not sink the paths
@@ -673,7 +952,8 @@ export default {
     <template #list-item="{ item }">
       <span
         v-if="item.placeholder"
-        class="-gl-m-2 gl-flex gl-items-center gl-gap-2 gl-pl-5 gl-text-subtle"
+        class="-gl-m-2 gl-flex gl-items-center gl-gap-2 gl-text-subtle"
+        :class="placeholderIndentClass(item)"
         data-testid="scope-picker-empty-item"
       >
         <!-- Reserve the chevron's width so the text lines up with the projects it stands in for. -->

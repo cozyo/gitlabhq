@@ -6,7 +6,8 @@ import {
   embedMinWidth,
   getIframeStyle,
 } from '~/behaviors/markdown/external_content';
-import { iframeProviderFor } from '~/behaviors/markdown/render_iframe';
+import { iframeEmbedFor } from '~/behaviors/markdown/render_iframe';
+import { UNVERIFIED_EMBED_TEXT } from '../../constants';
 import mediaResize from './media_resize';
 
 export default {
@@ -40,8 +41,14 @@ export default {
     dimensions() {
       return embedDimensions(this.explicitWidth, this.explicitHeight);
     },
-    iframeProvider() {
-      return iframeProviderFor(this.node.attrs.src, this.node.attrs.providerId);
+    iframeEmbed() {
+      return iframeEmbedFor(this.node.attrs.src, this.node.attrs.providerId);
+    },
+    showResizeHandles() {
+      return this.selected && Boolean(this.iframeEmbed);
+    },
+    fallbackText() {
+      return this.node.attrs.alt || UNVERIFIED_EMBED_TEXT;
     },
     iframeStyle() {
       return getIframeStyle(this.dimensions.width, this.dimensions.height);
@@ -109,7 +116,7 @@ export default {
     <span class="iframe-embed gl-relative gl-block">
       <span
         v-for="handle in $options.resizeHandles"
-        v-show="selected"
+        v-show="showResizeHandles"
         :key="handle"
         class="image-resize"
         :class="`image-resize-${handle}`"
@@ -125,10 +132,11 @@ export default {
         @dragstart="onEmbedDragStart"
       >
         <external-content
+          v-if="iframeEmbed"
           #default="{ title }"
           :key="node.attrs.src"
-          :provider="iframeProvider"
-          :href="node.attrs.canonicalSrc"
+          :provider="iframeEmbed.provider"
+          :href="iframeEmbed.viewUrl"
           :width="dimensions.width"
           :height="dimensions.height"
           @activated="focusIframe"
@@ -145,7 +153,7 @@ export default {
               ref="iframe"
               :src="node.attrs.src"
               :title="title"
-              :sandbox="iframeProvider.sandbox"
+              :sandbox="iframeEmbed.provider.sandbox"
               allowfullscreen="true"
               referrerpolicy="strict-origin-when-cross-origin"
               :width="dimensions.width"
@@ -155,6 +163,7 @@ export default {
             ></iframe>
           </span>
         </external-content>
+        <span v-else data-testid="iframe-fallback">{{ fallbackText }}</span>
       </span>
     </span>
   </node-view-wrapper>

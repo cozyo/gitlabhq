@@ -21,6 +21,8 @@ RSpec.describe API::WorkItems::LinkedItems, feature_category: :portfolio_managem
     stub_feature_flags(work_item_rest_api: user)
   end
 
+  it_behaves_like 'work item list routes declaring cursor pagination', 'linked_items'
+
   shared_examples 'linked items endpoint' do
     it 'returns linked items with link metadata, ordered by link id desc', :aggregate_failures do
       get api(api_request_path, user)
@@ -48,6 +50,8 @@ RSpec.describe API::WorkItems::LinkedItems, feature_category: :portfolio_managem
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
+
+    it_behaves_like 'a work item endpoint paginated by cursor'
 
     context 'with state filter' do
       it 'returns only opened linked items when state=opened' do
@@ -89,6 +93,14 @@ RSpec.describe API::WorkItems::LinkedItems, feature_category: :portfolio_managem
     end
 
     context 'with field and feature selection' do
+      it 'returns 400 for unknown fields or features values', :aggregate_failures do
+        get api(api_request_path, user), params: { fields: 'bogus', features: 'description,bogus' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error'])
+          .to eq('fields does not have a valid value: bogus, features does not have a valid value: bogus')
+      end
+
       it 'returns the requested base fields and feature payloads alongside link metadata', :aggregate_failures do
         get api(api_request_path, user), params: { fields: 'reference,namespace', features: 'description' }
 
@@ -102,6 +114,20 @@ RSpec.describe API::WorkItems::LinkedItems, feature_category: :portfolio_managem
           'features' => a_hash_including('description'),
           'link_id' => an_instance_of(Integer),
           'link_type' => 'relates_to'
+        )
+      end
+
+      it 'returns has_children per linked item when requested' do
+        linked_issue = create(:work_item, :issue, project: project)
+        create(:work_item_link, source: parent_work_item, target: linked_issue)
+        create(:parent_link, work_item: create(:work_item, :task, project: project), work_item_parent: linked_issue)
+
+        get api(api_request_path, user), params: { fields: 'has_children' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        flags = json_response.to_h { |item| [item['id'], item['has_children']] }
+        expect(flags).to eq(
+          linked_issue.id => true, linked_closed_task.id => false, linked_task_b.id => false, linked_task_a.id => false
         )
       end
     end
@@ -131,6 +157,16 @@ RSpec.describe API::WorkItems::LinkedItems, feature_category: :portfolio_managem
       let(:boundary_object) { project }
       let(:request) do
         get api(api_request_path, personal_access_token: pat)
+      end
+    end
+
+    it_behaves_like 'allows access with the ai_workflows scope' do
+      let(:api_request) { get api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'returns the linked items' do
+        api_request
+
+        expect(json_response.pluck('id')).to contain_exactly(linked_task_a.id, linked_task_b.id, linked_closed_task.id)
       end
     end
 
@@ -179,6 +215,43 @@ RSpec.describe API::WorkItems::LinkedItems, feature_category: :portfolio_managem
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response.pluck('id')).to include(extra_target.id)
+    end
+
+    # A move always lands in another namespace and Issues::DuplicateService accepts a target in
+    # any project, so each added target is in a new project the user can read. A read check on
+    # the targets that isn't batched shows up as extra queries.
+    it 'does not issue N+1 queries for moved and duplicate targets in different projects' do
+      linked_fields_params = { fields: 'moved_to_id,duplicated_to_work_item_url' }
+      add_moved_and_duplicate_linked_items
+
+      get api(api_request_path, user), params: linked_fields_params
+
+      baseline = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        get api(api_request_path, user), params: linked_fields_params
+      end
+
+      add_moved_and_duplicate_linked_items
+
+      # Settle any first-touch costs for the records created above.
+      get api(api_request_path, user), params: linked_fields_params
+
+      expect { get api(api_request_path, user), params: linked_fields_params }
+        .to issue_same_number_of_queries_as(baseline)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.filter_map { |linked_item| linked_item['moved_to_id'] }.size).to eq(2)
+      expect(json_response.filter_map { |linked_item| linked_item['duplicated_to_work_item_url'] }.size).to eq(2)
+    end
+
+    def add_moved_and_duplicate_linked_items
+      moved_item = create(:work_item, :task, project: project,
+        moved_to: create(:work_item, :task, project: create(:project, :private, reporters: user)))
+      duplicate_item = create(:work_item, :task, project: project,
+        duplicated_to: create(:work_item, :task, project: create(:project, :private, reporters: user)))
+
+      [moved_item, duplicate_item].each do |linked_item|
+        create(:work_item_link, source: parent_work_item, target: linked_item)
+      end
     end
   end
 

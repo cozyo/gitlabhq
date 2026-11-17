@@ -59,11 +59,6 @@ export default {
       required: false,
       default: __('Copy'),
     },
-    copyButtonToastMessage: {
-      type: [String, Boolean],
-      required: false,
-      default: __('Copied to clipboard.'),
-    },
     readonly: {
       type: Boolean,
       required: false,
@@ -205,7 +200,6 @@ export default {
             v-if="showCopyButton"
             :text="value"
             :title="copyButtonTitle"
-            :toast-message="copyButtonToastMessage"
             @copied="$emit('copied')"
           />
         </gl-button-group>

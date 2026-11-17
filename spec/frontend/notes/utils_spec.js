@@ -12,7 +12,7 @@ describe('note utils', () => {
   describe('updateNoteErrorMessage', () => {
     describe('with server error', () => {
       it('returns error message with server error', () => {
-        const error = 'error 1 and error 2';
+        const error = 'Error 1 and error 2';
         const errorMessage = updateNoteErrorMessage({ response: { data: { errors: error } } });
 
         expect(errorMessage).toEqual(sprintf(UPDATE_COMMENT_FORM.error, { reason: error }));
@@ -51,7 +51,7 @@ describe('note utils', () => {
       };
 
       expect(getNoteFormErrorMessages(response)).toEqual([
-        sprintf(COMMENT_FORM.error, { reason: 'something went wrong' }),
+        sprintf(COMMENT_FORM.error, { reason: 'Something went wrong' }),
       ]);
     });
 
@@ -77,7 +77,7 @@ describe('note utils', () => {
       };
 
       expect(getNoteFormErrorMessages(response, messages)).toEqual([
-        sprintf('Custom: %{reason}', { reason: 'custom error' }),
+        sprintf('Custom: %{reason}', { reason: 'Custom error' }),
       ]);
     });
 

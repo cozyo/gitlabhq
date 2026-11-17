@@ -1,12 +1,14 @@
 <script>
 import { __ } from '~/locale';
 import IndexLayout from '~/vue_shared/components/index_layout.vue';
+import { markHomepageAppMounted } from '../utils/performance';
 import GreetingHeader from './greeting_header.vue';
 import ActivityWidget from './activity_widget.vue';
 import QuickAccessWidget from './quick_access_widget.vue';
 import MergeRequestsWidget from './merge_requests_widget.vue';
 import TodosWidget from './todos_widget.vue';
 import PickUpWidget from './pick_up_widget.vue';
+import UseGitlabLocallyWidget from './use_gitlab_locally_widget.vue';
 
 export default {
   name: 'HomepageApp',
@@ -18,6 +20,7 @@ export default {
     QuickAccessWidget,
     MergeRequestsWidget,
     PickUpWidget,
+    UseGitlabLocallyWidget,
   },
   props: {
     activityPath: {
@@ -29,6 +32,11 @@ export default {
       required: false,
       default: null,
     },
+    showUseGitlabLocallyWidget: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   computed: {
     shouldShowPickUpWidget() {
@@ -37,6 +45,9 @@ export default {
       // Show widget if we have a push event and either backend says show OR we have valid data
       return Boolean(this.lastPushEvent.show_widget || this.lastPushEvent.branch_name);
     },
+  },
+  mounted() {
+    markHomepageAppMounted();
   },
   i18n: {
     pageTitle: __('Home'),
@@ -54,6 +65,7 @@ export default {
         <activity-widget :activity-path="activityPath" />
       </section>
       <aside class="gl-flex gl-flex-col gl-gap-6">
+        <use-gitlab-locally-widget v-if="showUseGitlabLocallyWidget" />
         <merge-requests-widget />
         <quick-access-widget />
       </aside>

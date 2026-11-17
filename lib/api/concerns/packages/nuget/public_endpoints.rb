@@ -19,7 +19,10 @@ module API
           included do
             # https://docs.microsoft.com/en-us/nuget/api/service-index
             desc 'The NuGet V3 Feed Service Index' do
-              detail 'This feature was introduced in GitLab 12.6'
+              detail 'Retrieves a list of available API resources. ' \
+                'This endpoint can be accessed without authentication. The URLs in the response use the same ' \
+                'route prefix as the request. With the group-level prefix, the URLs contain `/groups/:id/-`. ' \
+                'This feature was introduced in GitLab 12.6'
               success code: 200, model: ::API::Entities::Nuget::ServiceIndex
               failure [
                 { code: 404, message: 'Not Found' }
@@ -40,7 +43,8 @@ module API
             end
 
             desc 'The NuGet V2 Feed Service Index' do
-              detail 'This feature was introduced in GitLab 16.2'
+              detail 'Retrieves an XML document that represents the service index of the NuGet v2 source feed. ' \
+                'This endpoint can be accessed without authentication. This feature was introduced in GitLab 16.2'
               success code: 200
               failure [
                 { code: 404, message: 'Not Found' }
@@ -54,7 +58,9 @@ module API
               end
 
               desc 'The NuGet Symbol File Download Endpoint' do
-                detail 'This feature was introduced in GitLab 16.7'
+                detail 'Downloads a specified debugging symbol file (`.pdb`). Requires the `Symbolchecksum` header ' \
+                  'with the SHA256 checksum of the file, in the format `SHA256:<checksum>`. ' \
+                  'This feature was introduced in GitLab 16.7'
                 success code: 200
                 failure [
                   { code: 400, message: 'Bad Request' },
@@ -126,7 +132,9 @@ module API
 
               # https://www.nuget.org/api/v2/$metadata
               desc 'The NuGet V2 Feed Package $metadata endpoint' do
-                detail 'This feature was introduced in GitLab 16.3'
+                detail 'Returns metadata for the available endpoints in a NuGet v2 feed, as an OData EDMX XML ' \
+                  'document. This endpoint can be accessed without authentication. ' \
+                  'This feature was introduced in GitLab 16.3'
                 success code: 200
                 tags %w[packages_nuget]
               end

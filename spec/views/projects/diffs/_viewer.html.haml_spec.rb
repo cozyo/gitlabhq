@@ -15,11 +15,12 @@ RSpec.describe 'projects/diffs/_viewer.html.haml' do
   before do
     assign(:project, project)
 
-    controller.params[:controller] = 'projects/commit'
+    controller.params[:controller] = 'projects/compare'
     controller.params[:action] = 'show'
     controller.params[:namespace_id] = project.namespace.to_param
     controller.params[:project_id] = project.to_param
-    controller.params[:id] = commit.id
+    controller.params[:from] = commit.parent_id
+    controller.params[:to] = commit.id
   end
 
   def render_view

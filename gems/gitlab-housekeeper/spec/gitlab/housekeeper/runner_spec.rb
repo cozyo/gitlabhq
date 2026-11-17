@@ -145,6 +145,11 @@ RSpec.describe ::Gitlab::Housekeeper::Runner do
           .with(logger: anything, branch_from: 'the-target-branch')
           .and_return(git)
 
+        # Keeps get told which branch the runner targets
+        expect(fake_keep).to receive(:new)
+          .with(logger: anything, filter_identifiers: anything, target_branch: 'the-target-branch')
+          .and_return(fake_keep_instance)
+
         # Branches get shown and pushed
         expect(git).to receive(:diff)
           .with('the-identifier-for-the-first-change', ['change1.txt', 'change2.txt'])

@@ -547,7 +547,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     end
 
     shared_examples 'polymorphic membership relationship' do
-      it do
+      it 'stores the project as the polymorphic membership source' do
         expect(membership.attributes).to include(
           'source_type' => 'Project',
           'source_id' => project.id
@@ -556,7 +556,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     end
 
     shared_examples 'member_namespace membership relationship' do
-      it do
+      it 'stores the project namespace as the member namespace' do
         expect(membership.attributes).to include(
           'member_namespace_id' => project.project_namespace_id
         )
@@ -1015,7 +1015,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
         allow(relation).to receive(:reorder)
       end
 
-      it do
+      it 'reorders the relation by namespace_id ascending' do
         relation.projects_order_namespace_id_asc
         expect(relation).to have_received(:reorder).with(arel_table['namespace_id'].asc)
       end
@@ -1880,7 +1880,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
       let_it_be(:namespace_user) { create(:user) }
       let_it_be(:project) { create(:project, namespace: namespace_user.namespace) }
 
-      it 'invalidates personal_project_count cache of the the owner of the personal namespace' do
+      it 'invalidates personal_project_count cache of the owner of the personal namespace' do
         expect(Rails.cache).to receive(:delete).with(['users', namespace_user.id, 'personal_projects_count'])
 
         project.invalidate_personal_projects_count_of_owner
@@ -3061,7 +3061,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
 
       context 'when avatar file in git' do
         before do
-          allow(project).to receive(:avatar_in_git) { true }
+          allow(project).to receive(:avatar_in_git).and_return(true)
         end
 
         let(:avatar_path) { "/#{project.full_path}/-/avatar" }
@@ -3278,7 +3278,6 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     let_it_be(:python) { create(:programming_language, name: 'Python') }
     let_it_be(:backfilled_project) { create(:project) }
     let_it_be(:mismatched_ids_project) { create(:project) }
-    let_it_be(:legacy_id_project) { create(:project) }
 
     before_all do
       create(:repository_language,
@@ -3289,23 +3288,14 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
         project: mismatched_ids_project,
         programming_language: python,
         language_id: ruby.language_id)
-      create(:repository_language,
-        project: mismatched_ids_project,
-        programming_language: ruby,
-        language_id: nil)
-      create(:repository_language,
-        project: legacy_id_project,
-        programming_language: ruby,
-        language_id: nil)
     end
 
-    it 'matches the stable language ID and falls back to the legacy ID for unbackfilled rows' do
+    it 'matches the stable language ID' do
       projects = described_class.with_programming_language('rUbY')
 
       expect(projects).to contain_exactly(
         backfilled_project,
-        mismatched_ids_project,
-        legacy_id_project
+        mismatched_ids_project
       )
     end
 
@@ -4493,7 +4483,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     it 'creates the repository if it is a fork' do
       expect(project).to receive(:forked?).and_return(true)
       expect(project).to receive(:repository_exists?).and_return(false)
-      expect(project.repository).to receive(:create_repository) { true }
+      expect(project.repository).to receive(:create_repository).and_return(true)
 
       project.ensure_repository
     end
@@ -5773,7 +5763,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
       end
 
       shared_examples 'it always returns false' do
-        it do
+        it 'returns false for both the project and its namespace' do
           expect(project.lfs_enabled?).to be_falsey
           expect(project.namespace.lfs_enabled?).to be_falsey
         end
@@ -5805,6 +5795,17 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
 
     it 'reloads the default branch' do
       expect(project).to receive(:reload_default_branch)
+
+      project.after_repository_change_head
+    end
+
+    it 'publishes the event with the project in the application context' do
+      expect(Gitlab::EventStore).to receive(:publish) do
+        expect(Gitlab::ApplicationContext.current).to include(
+          'meta.project' => project.full_path,
+          'meta.root_namespace' => project.full_path_components.first
+        )
+      end
 
       project.after_repository_change_head
     end
@@ -6609,6 +6610,33 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     end
   end
 
+  describe '.visibility_levels_for_user' do
+    subject(:levels) { described_class.visibility_levels_for_user(user) }
+
+    context 'when there is no user' do
+      let(:user) { nil }
+
+      it { is_expected.to eq(Gitlab::VisibilityLevel.levels_for_user(nil)) }
+    end
+
+    context 'when the user can read admin projects' do
+      let_it_be(:user) { create(:user) }
+
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :read_admin_projects).and_return(true)
+      end
+
+      it { is_expected.to eq(Gitlab::VisibilityLevel::LEVELS_FOR_ADMINS) }
+    end
+
+    context 'when the user cannot read admin projects' do
+      let_it_be(:user) { create(:user) }
+
+      it { is_expected.to eq(Gitlab::VisibilityLevel.levels_for_user(user)) }
+    end
+  end
+
   describe '.with_feature_available_for_user' do
     let(:user) { create(:user) }
     let(:feature) { MergeRequest }
@@ -7074,7 +7102,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
 
     context 'when has .gitlab-ci.yml' do
       before do
-        expect(project).to receive(:has_ci_config_file?) { true }
+        expect(project).to receive(:has_ci_config_file?).and_return(true)
       end
 
       it "CI is available" do
@@ -7084,7 +7112,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
 
     context 'when there is no .gitlab-ci.yml' do
       before do
-        expect(project).to receive(:has_ci_config_file?) { false }
+        expect(project).to receive(:has_ci_config_file?).and_return(false)
       end
 
       it "CI is available" do
@@ -7188,7 +7216,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
         project_with_pre_defined_var.update!(ci_config_path: 'random.yml')
       end
 
-      it do
+      it 'exposes the overridden path as CI_CONFIG_PATH' do
         expect(subject).to include(
           { key: 'CI_CONFIG_PATH', value: 'random.yml', public: true, masked: false }
         )
@@ -7495,28 +7523,6 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     end
   end
 
-  describe '#latest_successful_pipeline_for_default_branch' do
-    let(:project) { build(:project) }
-
-    before do
-      allow(project).to receive(:default_branch).and_return('master')
-    end
-
-    it 'memoizes and returns the latest successful pipeline for the default branch' do
-      pipeline = double(:pipeline)
-
-      expect(project.ci_pipelines).to receive(:latest_successful_for_ref)
-        .with(project.default_branch)
-        .and_return(pipeline)
-        .once
-
-      2.times do
-        expect(project.latest_successful_pipeline_for_default_branch)
-          .to eq(pipeline)
-      end
-    end
-  end
-
   describe '#after_import' do
     let(:project) { create(:project) }
     let(:import_state) { create(:import_state, project: project) }
@@ -7539,6 +7545,16 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     end
 
     context 'project authorizations refresh' do
+      it_behaves_like 'leaves the project refresh to the refresh queue' do
+        let(:refresh_action) { project.after_import }
+        # The import's own project, member and link inserts queue the events that cover it.
+        let(:queued_refresh_event) { nil }
+
+        before do
+          create(:import_state, :started, project: project)
+        end
+      end
+
       it 'updates user authorizations' do
         create(:import_state, :started, project: project)
 
@@ -7940,18 +7956,35 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     end
 
     it 'executes the system hooks with the specified scope' do
-      expect_any_instance_of(SystemHooksService).to receive(:execute_hooks).with(data, :merge_request_hooks)
-
       project = build(:project)
+
+      expect_any_instance_of(SystemHooksService).to receive(:execute_hooks)
+        .with(data, :merge_request_hooks, organization: project.organization)
+
       project.execute_hooks(data, :merge_request_hooks)
+    end
+
+    context 'with system hooks in multiple organizations' do
+      let(:organization) { project.organization }
+
+      where(scope: %i[push_hooks tag_push_hooks merge_request_hooks])
+
+      with_them do
+        it_behaves_like 'system hook delivery scoped to the organization',
+          hook_attributes: { push_events: true, tag_push_events: true, merge_requests_events: true } do
+          def execute_system_hooks
+            project.execute_hooks(data, scope)
+          end
+        end
+      end
     end
 
     it 'executes the system hooks when inside a transaction' do
       allow_any_instance_of(WebHookService).to receive(:execute)
 
-      create(:system_hook, merge_requests_events: true)
-
       project = build(:project)
+
+      create(:system_hook, merge_requests_events: true, organization: project.organization)
 
       # Ideally, we'd test that `WebHookWorker.jobs.size` increased by 1,
       # but since the entire spec run takes place in a transaction, we never
@@ -8154,10 +8187,18 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     end
 
     it 'returns true when a matching system hook exists' do
-      create(:system_hook, push_events: true)
+      create(:system_hook, push_events: true, organization: project.organization)
 
       expect(project.has_active_hooks?(:merge_request_hooks)).to be(false)
       expect(project.has_active_hooks?).to be(true)
+    end
+
+    it_behaves_like 'system hook presence check scoped to the organization', hook_attributes: { push_events: true } do
+      let(:organization) { project.organization }
+
+      def system_hooks_active?
+        project.has_active_hooks?(:push_hooks)
+      end
     end
 
     it 'returns true when a plugin exists' do
@@ -8247,7 +8288,8 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     let(:user) { double(:user) }
 
     it "does not endlessly loop for internal projects with MRs to each other", :sidekiq_inline do
-      allow(user).to receive(:can?).and_return(true, false, true)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, any_args).and_return(true, false, true)
       allow(user).to receive(:id).and_return(1)
 
       create(
@@ -8268,7 +8310,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
         allow_collaboration: true
       )
 
-      expect(user).to receive(:can?).at_most(5).times
+      expect(Ability).to receive(:allowed?).with(user, any_args).at_most(5).times
       project.branch_allows_collaboration?(user, "merge-test")
     end
   end
@@ -9181,7 +9223,43 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     context 'when repository does not exist' do
       let(:project) { build(:project) }
 
-      it_behaves_like 'no pool repository swap'
+      before do
+        # The factory defaults to :none; the :ready trait would create real Gitaly object pools.
+        pool1.update!(state: :ready)
+        pool2.update!(state: :ready)
+        allow(ObjectPool::DestroyWorker).to receive(:perform_async)
+      end
+
+      it 'leaves the old pool and marks it obsolete without disconnecting', :aggregate_failures do
+        expect(project.repository).not_to receive(:disconnect_alternates)
+
+        swap_pool_repository!
+
+        expect(project.pool_repository_id).to be_nil
+        expect(project.reload.pool_repository).to be_nil
+        expect(pool1.reload).to be_obsolete
+        expect(pool2.reload).to be_ready
+        expect(ObjectPool::DestroyWorker).to have_received(:perform_async).with(pool1.id)
+      end
+
+      context 'when other members remain in the old pool' do
+        let!(:other_member) { create(:project, pool_repository: pool1) }
+
+        it 'leaves the old pool and keeps it ready', :aggregate_failures do
+          swap_pool_repository!
+
+          expect(project.reload.pool_repository).to be_nil
+          expect(pool1.reload).to be_ready
+          expect(pool1.member_projects).to contain_exactly(other_member)
+          expect(ObjectPool::DestroyWorker).not_to have_received(:perform_async)
+        end
+      end
+
+      context 'when project pool is on the same shard as repository' do
+        let(:project_pool) { pool2 }
+
+        it_behaves_like 'no pool repository swap'
+      end
     end
 
     context 'when project does not have a pool repository' do
@@ -9776,7 +9854,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
         expect { project.delete }.to change { LfsObjectsProject.count }.by(-2)
       end
 
-      it 'lfs_objects associations are unchanged when the assicated project is removed' do
+      it 'lfs_objects associations are unchanged when the associated project is removed' do
         expect { project.delete }.not_to change { LfsObject.count }
       end
     end
@@ -10083,7 +10161,7 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
         allow(project).to receive(:hashed_storage?).with(:repository).and_return(hashed_storage_enabled)
       end
 
-      it do
+      it 'returns true only when LFS and hashed storage are both enabled' do
         expect(project.design_management_enabled?).to be(expectation)
       end
     end
@@ -10148,6 +10226,9 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
         '   topicC  , topicD    '         | %w[topicC topicD]
         'topicE, topicF, topicE'          | %w[topicE topicF]
         'topicE  , topicF,  topicE'       | %w[topicE topicF]
+        %w[topicG TOPICG topicH]          | %w[topicG topicH]
+        'topicG, topicH, TopicG'          | %w[topicG topicH]
+        'topic1, TOPIC1'                  | %w[topic1]
       end
 
       with_them do
@@ -10171,6 +10252,12 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
         expect(project.reload.topics.map(&:name)).to eq(%w[topicB topicA])
       end
 
+      it 'does not replace the topics if the stripped list names the current ones' do
+        project.topic_list = ' topic1, topic2 , topic3'
+
+        expect { project.save! }.not_to change { Projects::ProjectTopic.where(project: project).order(:id).ids }
+      end
+
       it 'does not persist topics before project is saved' do
         project.topic_list = 'topicA, topicB'
 
@@ -10183,6 +10270,17 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
 
         expect(project.save).to be_falsy
         expect(project.reload.topics.map(&:name)).to eq(%w[topic1 topic2 topic3])
+      end
+
+      it 'does not update the project if a new topic cannot be created', :aggregate_failures do
+        create(:topic, name: 'bx::code::c', slug: 'bxcodec', organization: project.organization)
+        project.description = 'changed description'
+        project.topic_list = 'topic1, bx::code::c++'
+
+        expect(project.save).to be_falsy
+        expect(project.errors[:topics]).to eq(["'bx::code::c++' is invalid: Slug has already been taken"])
+        expect(project.reload.topics.map(&:name)).to eq(%w[topic1 topic2 topic3])
+        expect(project.description).not_to eq('changed description')
       end
 
       it 'does not add new topic if name is not unique (case insensitive)' do
@@ -10210,6 +10308,15 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
         expect(old_topic.slug).to be_nil
         expect(new_topic.slug).to eq('newtopic')
       end
+    end
+
+    it 'does not check the topics when the topic list is not assigned', :aggregate_failures do
+      loaded_project = described_class.find(project.id)
+      loaded_project.description = 'changed description'
+
+      expect(Projects::TopicList).not_to receive(:new)
+
+      expect(loaded_project).to be_valid
     end
 
     context 'public topics counter' do
@@ -10617,6 +10724,36 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
     let(:factory_name) { :project }
   end
 
+  describe 'database triggers on projects', feature_category: :permissions do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:other_group) { create(:group) }
+
+    def refresh_events_for(project)
+      Authz::ProjectAuthorizations::RefreshEvent.project.where(target_id: project.id)
+    end
+
+    it 'queues a new project' do
+      project = create(:project, group: group)
+
+      expect(refresh_events_for(project).count).to eq(1)
+    end
+
+    # update_all skips callbacks, so only the trigger can queue this.
+    it 'queues a project moved to another namespace' do
+      project = create(:project, group: group)
+
+      expect { described_class.where(id: project.id).update_all(namespace_id: other_group.id) }
+        .to change { refresh_events_for(project).count }.by(1)
+    end
+
+    it 'queues nothing when a column that does not affect access changes' do
+      project = create(:project, group: group)
+
+      expect { project.update!(name: 'Renamed') }
+        .not_to change { refresh_events_for(project).count }
+    end
+  end
+
   context 'Projects::SyncEvent' do
     let!(:project) { create(:project) }
 
@@ -10821,26 +10958,6 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
 
         expect(project.project_namespace.namespace_details.reload.state_metadata).to eq({ 'deletion_error' => 'Error message' })
       end
-    end
-  end
-
-  describe '#glql_load_on_click_feature_flag_enabled?' do
-    let_it_be(:group_project) { create(:project, :in_subgroup) }
-
-    it_behaves_like 'checks parent group and self feature flag' do
-      let(:feature_flag_method) { :glql_load_on_click_feature_flag_enabled? }
-      let(:feature_flag) { :glql_load_on_click }
-      let(:subject_project) { group_project }
-    end
-  end
-
-  describe '#use_mermaid_v12_feature_flag_enabled?' do
-    let_it_be(:group_project) { create(:project, :in_subgroup) }
-
-    it_behaves_like 'checks parent group and self feature flag' do
-      let(:feature_flag_method) { :use_mermaid_v12_feature_flag_enabled? }
-      let(:feature_flag) { :use_mermaid_v12 }
-      let(:subject_project) { group_project }
     end
   end
 
@@ -11136,6 +11253,20 @@ RSpec.describe Project, factory_default: :keep, feature_category: :groups_and_pr
 
   describe '#remove_source_branch_after_merge' do
     it { expect(subject.remove_source_branch_after_merge).to be_truthy }
+
+    context 'when the instance default is disabled' do
+      before do
+        stub_application_setting(default_remove_source_branch_after_merge: false)
+      end
+
+      it 'uses the instance default for new projects' do
+        expect(described_class.new.remove_source_branch_after_merge).to be(false)
+      end
+
+      it 'preserves an explicitly selected value' do
+        expect(described_class.new(remove_source_branch_after_merge: true).remove_source_branch_after_merge).to be(true)
+      end
+    end
 
     context 'when set explicitly' do
       subject { described_class.new(remove_source_branch_after_merge: false) }

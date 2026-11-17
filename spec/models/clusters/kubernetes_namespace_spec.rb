@@ -6,6 +6,7 @@ RSpec.describe Clusters::KubernetesNamespace do
   it { is_expected.to belong_to(:cluster_project) }
   it { is_expected.to belong_to(:project) }
   it { is_expected.to belong_to(:cluster) }
+  it { is_expected.to belong_to(:group).optional.class_name('::Group') }
   it { is_expected.to have_one(:platform_kubernetes) }
 
   describe 'has_service_account_token' do

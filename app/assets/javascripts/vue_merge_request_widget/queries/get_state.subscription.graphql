@@ -7,8 +7,8 @@ subscription getStateSubscription($issuableId: IssuableID!) {
         archived
         onlyAllowMergeIfPipelineSucceeds
       }
-      detailedMergeStatus
       commitCount
+      preparing @gl_introduced(version: "19.6.0")
       availableAutoMergeStrategies
       autoMergeEnabled
       mergeError
@@ -20,6 +20,9 @@ subscription getStateSubscription($issuableId: IssuableID!) {
       mergeabilityChecks {
         identifier
         status
+      }
+      headPipeline {
+        id
       }
     }
   }

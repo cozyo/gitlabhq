@@ -34,7 +34,7 @@ const ICON_COLORS = {
   'merge-request-close': 'system-note-icon-danger',
   merge: 'system-note-icon-info',
   'issue-close': 'system-note-icon-info',
-  issues: 'system-note-icon-success',
+  'work-item-issue': 'system-note-icon-success',
   error: 'system-note-icon-danger',
   'review-warning': 'system-note-icon-warning',
   'comment-lines': 'system-note-icon-info',
@@ -106,12 +106,12 @@ export default {
     },
     systemNoteIconName() {
       let icon = this.note.system_note_icon_name;
-      if (this.note.system_note_icon_name === 'issues') {
+      if (this.note.system_note_icon_name === 'work-item-issue') {
         // eslint-disable-next-line @gitlab/require-i18n-strings
         if (this.note.noteable_type === 'Issue') {
           icon = 'issue-open-m';
         } else if (this.note.noteable_type === 'MergeRequest') {
-          icon = 'merge-request';
+          icon = 'merge-request-open';
         }
       }
       return icon;

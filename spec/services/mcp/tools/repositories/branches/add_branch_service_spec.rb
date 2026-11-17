@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::Repositories::Branches::AddBranchService, feature_cat
 
   let(:service_name) { 'add_branch' }
   let(:service) { described_class.new(name: service_name, version: '0.1.0') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before do
     service.set_cred(current_user: user)
@@ -78,21 +78,21 @@ RSpec.describe Mcp::Tools::Repositories::Branches::AddBranchService, feature_cat
     end
   end
 
-  describe '#perform_0_1_0' do
+  describe '#perform_v0_1_0' do
     let(:arguments) { { project_id: project.full_path, branch: 'my-feature', ref: 'master' } }
 
     it 'executes graphql tool with arguments' do
       expect(service).to receive(:execute_graphql_tool).with(arguments)
 
-      service.send(:perform_0_1_0, arguments)
+      service.send(:perform_v0_1_0, arguments)
     end
   end
 
   describe '#perform_default' do
     let(:arguments) { { project_id: project.full_path, branch: 'my-feature', ref: 'master' } }
 
-    it 'delegates to perform_0_1_0' do
-      expect(service).to receive(:perform_0_1_0).with(arguments)
+    it 'delegates to perform_v0_1_0' do
+      expect(service).to receive(:perform_v0_1_0).with(arguments)
 
       service.send(:perform_default, arguments)
     end

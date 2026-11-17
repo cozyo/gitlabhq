@@ -8,6 +8,7 @@ class Projects::DeployKeysController < Projects::ApplicationController
   # Authorize
   before_action :authorize_admin_project!
   before_action :authorize_update_deploy_key!, only: [:edit, :update]
+  before_action :set_hide_search_settings
 
   layout 'project_settings'
 
@@ -146,6 +147,10 @@ class Projects::DeployKeysController < Projects::ApplicationController
   end
 
   private
+
+  def set_hide_search_settings
+    @hide_search_settings = true
+  end
 
   def redirect_to_repository
     redirect_to_repository_settings(@project, anchor: 'js-deploy-keys-settings')

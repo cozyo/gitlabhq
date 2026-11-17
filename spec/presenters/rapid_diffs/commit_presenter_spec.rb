@@ -32,7 +32,7 @@ RSpec.describe ::RapidDiffs::CommitPresenter, feature_category: :source_code_man
     let(:offset) { presenter.send(:offset) }
     let(:diff_files) { instance_double(Gitlab::Git::DiffCollection) }
     let(:diff_collection) { instance_double(Gitlab::Diff::FileCollection::Base, diff_files: diff_files) }
-    let(:expected_diff_options) { diff_options.merge(include_stats: false) }
+    let(:expected_diff_options) { diff_options.merge(include_stats: false, collapse_deleted_files: true) }
 
     it 'calls first_diffs_slice on the commit with the correct arguments' do
       allow(diff_files).to receive(:decorate!).and_return(diff_files)

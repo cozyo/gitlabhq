@@ -15,6 +15,11 @@ module Gitlab
           LOG_IPYNBDIFF_TIMEOUT = 'IPYNB_DIFF_TIMEOUT'
           LOG_IPYNBDIFF_INVALID = 'IPYNB_DIFF_INVALID'
           LOG_IPYNBDIFF_TRUNCATED = 'IPYNB_DIFF_TRUNCATED'
+          LOG_IPYNBDIFF_FAILED = 'IPYNB_DIFF_FAILED'
+          LOG_IPYNBDIFF_OVER_LIMITS = 'IPYNB_DIFF_OVER_LIMITS'
+          IPYNB_DIFF_OPTIONS = { raise_if_invalid_nb: true, diffy_opts: { include_diff_info: true } }.freeze
+          # About 6x the lines of a 512 KB notebook of ordinary code; one-character-per-line notebooks exceed it.
+          RENDERED_LIMITS = { max_lines: 100_000 }.freeze
 
           attr_reader :source_diff
 
@@ -84,18 +89,34 @@ module Gitlab
                 next
               end
 
-              Gitlab::RenderTimeout.timeout(background: RENDERED_TIMEOUT_BACKGROUND) do
-                IpynbDiff.diff(source_diff.old_blob&.data, source_diff.new_blob&.data,
-                  raise_if_invalid_nb: true,
-                  diffy_opts: { include_diff_info: true })&.tap do
-                  log_event(LOG_IPYNBDIFF_GENERATED)
-                end
+              project = repository&.project
+
+              if project
+                DiffCache.new(project: project, old_blob: source_diff.old_blob, new_blob: source_diff.new_blob)
+                  .fetch { render_notebook_diff }
+              else
+                render_notebook_diff
               end
             rescue Timeout::Error => e
               rendered_timeout.increment(source: Gitlab::Runtime.sidekiq? ? BACKGROUND_EXECUTION : FOREGROUND_EXECUTION)
               log_event(LOG_IPYNBDIFF_TIMEOUT, e)
             rescue IpynbDiff::InvalidNotebookError => e
               log_event(LOG_IPYNBDIFF_INVALID, e)
+            rescue IpynbDiff::TransformedNotebookTooLargeError => e
+              log_event(LOG_IPYNBDIFF_OVER_LIMITS, e, lines: e.lines, bytes: e.bytes)
+            rescue IpynbDiff::DiffError => e
+              log_event(LOG_IPYNBDIFF_FAILED, e)
+            end
+          end
+
+          def render_notebook_diff
+            Gitlab::RenderTimeout.timeout(background: RENDERED_TIMEOUT_BACKGROUND) do
+              IpynbDiff.diff(source_diff.old_blob&.data, source_diff.new_blob&.data,
+                **IPYNB_DIFF_OPTIONS, interruptible: true, limits: RENDERED_LIMITS)&.tap do |notebook_diff|
+                # The text diff is lazy: compute it inside the timeout, which kills its process at the limit.
+                notebook_diff.diff
+                log_event(LOG_IPYNBDIFF_GENERATED)
+              end
             end
           end
 
@@ -118,8 +139,8 @@ module Gitlab
             )
           end
 
-          def log_event(message, error = nil)
-            Gitlab::AppLogger.info({ message: message })
+          def log_event(message, error = nil, **fields)
+            Gitlab::AppLogger.info({ message: message, **fields })
             Gitlab::ErrorTracking.log_exception(error) if error
             nil
           end

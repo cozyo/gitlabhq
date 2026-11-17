@@ -52,7 +52,7 @@ RSpec.describe Gitlab::Schema::Validation::Sources::StructureSql, feature_catego
         renamed_partition_index wrong_partition_index redefined_partition_index missing_partition_index
         detached_partition_index relocated_partition_index standalone_partition_index public_partition_index_1
         public_partition_index_2 index_on_deploy_keys_id_and_type_and_public
-        index_users_on_public_email_excluding_null_and_empty]
+        index_users_on_public_email_excluding_null_and_empty invalid_index redefined_invalid_index]
     end
 
     include_examples 'structure sql schema assertions for', 'index_exists?', 'indexes', 'fetch_index_by_name'
@@ -82,7 +82,7 @@ RSpec.describe Gitlab::Schema::Validation::Sources::StructureSql, feature_catego
     let(:valid_schema_object_name) { 'test_table' }
     let(:expected_objects) do
       %w[test_table ci_project_mirrors wrong_table extra_table_columns missing_table missing_table_columns
-        operations_user_lists]
+        sliding_list_table wrong_partitioned_table operations_user_lists]
     end
 
     include_examples 'structure sql schema assertions for', 'table_exists?', 'tables', 'fetch_table_by_name'

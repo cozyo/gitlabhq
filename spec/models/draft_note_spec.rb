@@ -15,6 +15,26 @@ RSpec.describe DraftNote, feature_category: :code_review_workflow do
     it { is_expected.to belong_to(:project) }
   end
 
+  it_behaves_like 'includes Limitable concern' do
+    let_it_be(:author) { create(:user) }
+
+    subject { build(:draft_note, merge_request: merge_request, author: author) }
+  end
+
+  describe 'draft notes per merge request limit' do
+    let_it_be(:author) { create(:user) }
+
+    before_all do
+      create(:plan_limits, :default_plan, draft_notes_per_merge_request: 1)
+      create(:draft_note, merge_request: merge_request)
+      create(:draft_note, author: author)
+    end
+
+    it 'does not count drafts by other authors or on other merge requests' do
+      expect(build(:draft_note, merge_request: merge_request, author: author)).to be_valid
+    end
+  end
+
   describe 'validations' do
     describe '#for_commit?' do
       let(:draft_note) { build(:draft_note, merge_request: merge_request) }

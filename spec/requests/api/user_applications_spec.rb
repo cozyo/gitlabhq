@@ -6,6 +6,12 @@ RSpec.describe API::UserApplications, :aggregate_failures, feature_category: :sy
   let_it_be(:user) { create(:user) }
   let_it_be(:application) { create(:oauth_application, owner: user) }
   let_it_be(:other_application) { create(:oauth_application) } # owner: nil (admin application)
+  let_it_be(:group) { create(:group) }
+  let_it_be(:group_application) { create(:oauth_application, :group_owned, owner: group) }
+
+  before_all do
+    group.add_owner(user)
+  end
 
   describe 'GET /user/applications' do
     it_behaves_like 'authorizing granular token permissions', :read_oauth_application do
@@ -39,10 +45,16 @@ RSpec.describe API::UserApplications, :aggregate_failures, feature_category: :sy
       expect(json_response['id']).to eq(application.id)
     end
 
-    it 'returns 403 for an application not owned by the user' do
+    it 'returns 404 for an application not owned by the user' do
       get api("/user/applications/#{other_application.id}", user)
 
-      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for an application owned by a group the user owns' do
+      get api("/user/applications/#{group_application.id}", user)
+
+      expect(response).to have_gitlab_http_status(:not_found)
     end
   end
 
@@ -111,13 +123,22 @@ RSpec.describe API::UserApplications, :aggregate_failures, feature_category: :sy
       expect(application.reload.name).to eq('updated_app')
     end
 
-    it 'returns 403 for application not owned by user' do
+    it 'returns 404 for application not owned by user' do
       put api("/user/applications/#{other_application.id}", user), params: {
         name: 'updated_app'
       }
 
-      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(response).to have_gitlab_http_status(:not_found)
       expect(other_application.reload.name).not_to eq('updated_app')
+    end
+
+    it 'returns 404 for an application owned by a group the user owns' do
+      put api("/user/applications/#{group_application.id}", user), params: {
+        name: 'updated_app'
+      }
+
+      expect(response).to have_gitlab_http_status(:not_found)
+      expect(group_application.reload.name).not_to eq('updated_app')
     end
 
     it 'returns validation errors on invalid update' do
@@ -145,11 +166,18 @@ RSpec.describe API::UserApplications, :aggregate_failures, feature_category: :sy
       expect(Authn::OauthApplication.find_by(id: app_to_delete.id)).to be_nil
     end
 
-    it 'returns 403 for application not owned by user' do
+    it 'returns 404 for application not owned by user' do
       delete api("/user/applications/#{other_application.id}", user)
 
-      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(response).to have_gitlab_http_status(:not_found)
       expect(Authn::OauthApplication.find_by(id: other_application.id)).not_to be_nil
+    end
+
+    it 'returns 404 for an application owned by a group the user owns' do
+      delete api("/user/applications/#{group_application.id}", user)
+
+      expect(response).to have_gitlab_http_status(:not_found)
+      expect(Authn::OauthApplication.find_by(id: group_application.id)).not_to be_nil
     end
   end
 end

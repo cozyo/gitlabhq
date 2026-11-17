@@ -19,22 +19,6 @@ import { getInitialEditingMode } from './utils';
 import MarkdownField from './field.vue';
 import eventHub from './eventhub';
 
-async function sleep(t = 10) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, t);
-  });
-}
-
-async function waitFor(getEl, interval = 10, timeout = 2000) {
-  if (timeout <= 0) return null;
-
-  const el = getEl();
-  if (el) return el;
-
-  await sleep(interval);
-  return waitFor(getEl, timeout - interval);
-}
-
 export default {
   name: 'MarkdownEditor',
   components: {
@@ -91,6 +75,11 @@ export default {
       type: Object,
       required: false,
       default: () => ({}),
+    },
+    threadParticipants: {
+      type: Array,
+      required: false,
+      default: () => [],
     },
     supportsQuickActions: {
       type: Boolean,
@@ -182,6 +171,11 @@ export default {
       required: false,
       default: null,
     },
+    customAlert: {
+      type: Object,
+      required: false,
+      default: null,
+    },
   },
   emits: [
     'blur',
@@ -203,6 +197,7 @@ export default {
       markdown: initialValue || autosaveValue || '',
       editingMode,
       autofocused: false,
+      contentEditorFocusPending: false,
     };
   },
   computed: {
@@ -213,6 +208,9 @@ export default {
       // Match textarea focus behavior
       return this.autofocus && !this.autofocused ? 'end' : false;
     },
+    threadParticipantsData() {
+      return this.threadParticipants.length ? JSON.stringify(this.threadParticipants) : null;
+    },
     markdownFieldRestrictedToolBarItems() {
       const restrictAttachments = this.disableAttachments ? ['attach-file'] : [];
 
@@ -220,6 +218,28 @@ export default {
     },
     isDefaultEditorEnabled() {
       return ['plain_text_editor', 'rich_text_editor'].includes(window.gon?.text_editor);
+    },
+    // The editor's own alerts take precedence; the parent's shows again once they are cleared.
+    activeAlert() {
+      return this.alert || this.customAlert;
+    },
+    alertProps() {
+      return {
+        variant: this.activeAlert.variant,
+        primaryButtonText: this.activeAlert.primaryButtonText,
+        secondaryButtonText: this.activeAlert.secondaryButtonText,
+        dismissible: Boolean(this.activeAlert.dismiss),
+      };
+    },
+    alertListeners() {
+      const listeners = {
+        'primary-action': this.activeAlert.primaryAction,
+        'secondary-action': this.activeAlert.secondaryAction,
+        dismiss: this.activeAlert.dismiss,
+      };
+
+      // Vue 2 warns about `undefined` handlers, so only bind the ones the alert provides.
+      return Object.fromEntries(Object.entries(listeners).filter(([, handler]) => handler));
     },
   },
   watch: {
@@ -347,12 +367,19 @@ export default {
     async notifyEditingModeChange(editingMode) {
       this.$emit(EDITING_MODE_EVENTS[editingMode]);
 
-      const componentToFocus =
-        editingMode === EDITING_MODE_CONTENT_EDITOR
-          ? () => this.$refs.contentEditor
-          : () => this.$refs.textarea;
+      this.contentEditorFocusPending = editingMode === EDITING_MODE_CONTENT_EDITOR;
+      if (this.contentEditorFocusPending) return;
 
-      (await waitFor(componentToFocus)).focus();
+      await this.$nextTick();
+      this.$refs.textarea.focus();
+    },
+    onContentEditorInitialized() {
+      this.setEditorAsAutofocused();
+
+      if (!this.contentEditorFocusPending) return;
+
+      this.contentEditorFocusPending = false;
+      this.$refs.contentEditor.focus();
     },
     autofocusTextarea() {
       if (this.autofocus && this.editingMode === EDITING_MODE_MARKDOWN_FIELD) {
@@ -428,16 +455,12 @@ export default {
       @input="onEditingModeRestored"
     />
     <gl-alert
-      v-if="alert"
+      v-if="activeAlert && !immersive"
       class="gl-mb-4"
-      :variant="alert.variant"
-      :primary-button-text="alert.primaryButtonText"
-      :secondary-button-text="alert.secondaryButtonText"
-      @primary-action="alert.primaryAction"
-      @secondary-action="alert.secondaryAction"
-      @dismiss="alert.dismiss"
+      v-bind="alertProps"
+      v-on="alertListeners"
     >
-      {{ alert.message }}
+      {{ activeAlert.message }}
     </gl-alert>
     <markdown-field
       v-if="!isContentEditorActive"
@@ -470,6 +493,11 @@ export default {
         </div>
       </template>
       <template v-if="glSlots().toolbar" #toolbar><slot name="toolbar"></slot></template>
+      <template v-if="activeAlert && immersive" #before-content>
+        <gl-alert class="gl-my-4" v-bind="alertProps" v-on="alertListeners">
+          {{ activeAlert.message }}
+        </gl-alert>
+      </template>
       <template #textarea>
         <textarea
           v-bind="formFieldProps"
@@ -481,6 +509,7 @@ export default {
           :data-can-suggest="codeSuggestionsConfig.canSuggest"
           :data-noteable-type="noteableType"
           :data-supports-quick-actions="supportsQuickActions"
+          :data-thread-participants="threadParticipantsData"
           :data-testid="formFieldProps['data-testid'] || 'markdown-editor-form-field'"
           :disabled="disabled"
           @input="updateMarkdownFromMarkdownField"
@@ -508,6 +537,7 @@ export default {
         :drawio-enabled="drawioEnabled"
         :enable-autocomplete="enableAutocomplete"
         :autocomplete-data-sources="autocompleteDataSources"
+        :thread-participants="threadParticipants"
         :editable="!disabled"
         :disable-attachments="disableAttachments"
         :code-suggestions-config="codeSuggestionsConfig"
@@ -515,7 +545,7 @@ export default {
         :hide-mode-switcher="hideModeSwitcher"
         :collaboration-provider="collaborationProvider"
         :data-testid="formFieldProps['data-testid'] || 'markdown-editor-form-field'"
-        @initialized="setEditorAsAutofocused"
+        @initialized="onContentEditorInitialized"
         @change="updateMarkdownFromContentEditor"
         @keydown="onKeydown"
         @enable-markdown-editor="onEditingModeChange('markdownField')"
@@ -526,7 +556,14 @@ export default {
         <template v-if="glSlots()['header-buttons']" #header-buttons
           ><slot name="header-buttons"></slot
         ></template>
-        <template v-if="glSlots().toolbar" #toolbar><slot name="toolbar"></slot></template>
+        <template v-if="glSlots().toolbar" #toolbar>
+          <slot name="toolbar"></slot>
+        </template>
+        <template v-if="activeAlert && immersive" #before-content>
+          <gl-alert class="gl-my-4" v-bind="alertProps" v-on="alertListeners">
+            {{ activeAlert.message }}
+          </gl-alert>
+        </template>
       </content-editor>
       <input v-bind="formFieldProps" :value="markdown" type="hidden" />
     </div>

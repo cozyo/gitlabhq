@@ -109,7 +109,7 @@ export default {
       };
       const getDiffLines = () => {
         if (this.diffViewType === PARALLEL_DIFF_VIEW_TYPE) {
-          return this.diffLines(this.diffFile).reduce(combineSides, []);
+          return this.diffLines(this.diffFile).reduce((acc, line) => combineSides(acc, line), []);
         }
 
         return this.diffFile[INLINE_DIFF_LINES_KEY];

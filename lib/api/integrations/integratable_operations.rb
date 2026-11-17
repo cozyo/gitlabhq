@@ -129,12 +129,14 @@ module API
         end
         params do
           requires :slug, type: String, values: INTEGRATIONS.keys,
-            desc: 'The name of the integration'
+            desc: 'Name of the integration.'
         end
         route_setting :authorization, permissions: :delete_integration,
           boundary: -> { parent_resource },
           boundaries: [{ boundary_type: :project }, { boundary_type: :group }]
         delete("#{configuration[:path]}/:slug") do
+          authorize! :delete_integration, parent_resource
+
           integration = find_or_initialize_integration(params[:slug])
 
           not_found!('Integration') unless integration&.persisted?
@@ -175,7 +177,7 @@ module API
         end
         params do
           requires :slug, type: String, values: INTEGRATIONS.keys,
-            desc: 'The name of the integration'
+            desc: 'Name of the integration.'
         end
         route_setting :authorization, permissions: :read_integration,
           boundary: -> { parent_resource },

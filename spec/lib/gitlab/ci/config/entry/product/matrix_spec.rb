@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 require_dependency 'active_model'
 
-RSpec.describe ::Gitlab::Ci::Config::Entry::Product::Matrix do
+RSpec.describe ::Gitlab::Ci::Config::Entry::Product::Matrix, feature_category: :pipeline_composition do
   subject(:matrix) { described_class.new(config) }
 
   describe 'validations' do

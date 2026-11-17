@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlIcon } from '@gitlab/ui';
+import { GlIcon } from '@gitlab/ui';
 import { mapActions, mapState } from 'pinia';
 import DraftNote from '~/batch_comments/components/draft_note.vue';
 import { createAlert } from '~/alert';
@@ -18,6 +18,7 @@ import { useNotes } from '~/notes/store/legacy_notes';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
+import { threadParticipantUsernames } from '~/lib/utils/autocomplete_mentions';
 import eventHub from '../event_hub';
 import noteable from '../mixins/noteable';
 import resolvable from '../mixins/resolvable';
@@ -41,9 +42,6 @@ export default {
     TimelineEntryItem,
     DiscussionNotes,
     DiscussionActions,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   mixins: [noteable, resolvable, diffLineNoteFormMixin, glSlotsMixin],
   props: {
@@ -91,6 +89,9 @@ export default {
     };
   },
   computed: {
+    threadParticipants() {
+      return threadParticipantUsernames(this.discussion.notes.map((note) => note.author));
+    },
     ...mapState(useNotes, [
       'convertedDisscussionIds',
       'getNoteableData',
@@ -409,6 +410,7 @@ export default {
                     v-if="isReplying"
                     ref="noteForm"
                     :discussion="discussion"
+                    :thread-participants="threadParticipants"
                     :diff-file="diffFile"
                     :line="diffLine"
                     :lines="commentLines"

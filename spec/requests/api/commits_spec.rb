@@ -27,6 +27,193 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
   describe 'GET /projects/:id/repository/commits' do
     let(:route) { "/projects/#{project_id}/repository/commits" }
 
+    context 'with rate limiting', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      let(:future_since) { 1.year.from_now.iso8601 }
+
+      it 'rejects a client that used up the limit before listing commits' do
+        stub_application_setting(project_repository_commits_api_limit: 3)
+
+        2.times do
+          get api(route, user), params: { with_stats: true, per_page: 2 }
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        expect(Gitlab::Git::Commit).not_to receive(:where)
+
+        get api(route, user), params: { with_stats: true, per_page: 2 }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers).to include(
+          'Retry-After' => Gitlab::ApplicationRateLimiter.period_for(:project_repository_commits_api),
+          'RateLimit-Name' => 'project_repository_commits_api'
+        )
+      end
+
+      it 'serves a page larger than the limit, then rejects the client' do
+        stub_application_setting(project_repository_commits_api_limit: 1)
+
+        get api(route, user), params: { with_stats: true, per_page: 2 }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        get api(route, user), params: { with_stats: true, per_page: 2 }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'serves an all=true request that costs more than the limit from an empty counter' do
+        stub_application_setting(project_repository_commits_api_limit: 1)
+
+        get api(route, user), params: { all: true, with_stats: true, per_page: 5 }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'counts an all=true request whose commit listing fails' do
+        stub_application_setting(project_repository_commits_api_limit: 3)
+        allow(Gitlab::Git::Commit).to receive(:where).and_raise(Gitlab::Git::CommandTimedOut)
+
+        get api(route, user), params: { all: true }
+        expect(response).to have_gitlab_http_status(:internal_server_error)
+
+        get api(route, user), params: { all: true }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'does not charge with_stats requests that return an empty page' do
+        stub_application_setting(project_repository_commits_api_limit: 1)
+
+        3.times do
+          get api(route, user), params: { with_stats: true, since: future_since }
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      it 'rate limits unauthenticated all=true requests by IP address' do
+        stub_application_setting(project_repository_commits_api_limit: 3)
+        public_project = create(:project, :public, :repository)
+        public_route = "/projects/#{public_project.id}/repository/commits"
+
+        get api(public_route), params: { all: true }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        get api(public_route), params: { all: true }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'rate limits unauthenticated with_stats=true requests by IP address' do
+        stub_application_setting(project_repository_commits_api_limit: 1)
+        public_project = create(:project, :public, :repository)
+        public_route = "/projects/#{public_project.id}/repository/commits"
+
+        get api(public_route), params: { with_stats: true, per_page: 2 }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        get api(public_route), params: { with_stats: true, per_page: 2 }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'rate limits all=true requests that return an empty page' do
+        stub_application_setting(project_repository_commits_api_limit: 3)
+
+        get api(route, user), params: { all: true, with_stats: true, since: future_since }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        get api(route, user), params: { all: true, with_stats: true, since: future_since }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'tracks the limit separately for each user' do
+        stub_application_setting(project_repository_commits_api_limit: 1)
+
+        2.times { get api(route, user), params: { with_stats: true, per_page: 1 } }
+        get api(route, user), params: { with_stats: true, per_page: 1 }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+
+        get api(route, developer), params: { with_stats: true, per_page: 1 }
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when inspecting the charged cost' do
+        using RSpec::Parameterized::TableSyntax
+
+        let(:charged_costs) { [] }
+
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:project_repository_commits_api, any_args) do |_key, **kwargs|
+            charged_costs << kwargs[:cost] unless kwargs[:peek]
+            false
+          end
+        end
+
+        where(:request_params, :expected_costs) do
+          { with_stats: true, per_page: 1 }                         | [1]
+          { with_stats: true, per_page: 2 }                         | [2]
+          { with_stats: true, since: :future }                      | [0]
+          { with_stats: true, pagination: 'keyset', per_page: 2 }   | [2]
+          { with_stats: true, all: true, per_page: 5 }              | [3, 5]
+          { all: true }                                             | [3]
+        end
+
+        with_them do
+          it 'charges the expected costs' do
+            params = request_params.transform_values { |v| v == :future ? 1.year.from_now.iso8601 : v }
+
+            get api(route, user), params: params
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(charged_costs).to eq(expected_costs)
+          end
+        end
+      end
+
+      context 'when the rate limit is reached' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:project_repository_commits_api, any_args).and_return(true)
+        end
+
+        it 'rate limits all=true requests' do
+          get api(route, user), params: { all: true }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        it 'does not rate limit requests without with_stats or all' do
+          get api(route, user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(Gitlab::ApplicationRateLimiter)
+            .not_to have_received(:throttled?).with(:project_repository_commits_api, any_args)
+        end
+
+        it 'does not rate limit requests with falsy with_stats and all' do
+          get api(route, user), params: { with_stats: false, all: false }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(Gitlab::ApplicationRateLimiter)
+            .not_to have_received(:throttled?).with(:project_repository_commits_api, any_args)
+        end
+
+        context 'when the rate_limit_project_repository_commits_api feature flag is disabled' do
+          before do
+            stub_feature_flags(rate_limit_project_repository_commits_api: false)
+          end
+
+          it 'does not rate limit the request' do
+            get api(route, user), params: { with_stats: true, all: true }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(Gitlab::ApplicationRateLimiter)
+              .not_to have_received(:throttled?).with(:project_repository_commits_api, any_args)
+          end
+        end
+      end
+    end
+
     shared_examples_for 'project commits' do |schema: 'public_api/v4/commits'|
       it "returns project commits" do
         commit = project.repository.commit
@@ -1967,6 +2154,8 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
                 workhorse_body_upload(url, valid_c_params)
 
                 expect(response).to have_gitlab_http_status(:forbidden)
+                expect(json_response['message'])
+                  .to eq("Project is not included in the fork network for #{public_project.full_name}")
               end
             end
 
@@ -1995,7 +2184,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
             end
 
             context 'when the target project is not part of the fork network of start_project' do
-              let(:unrelated_project) { create(:project, :public, :repository, creator: guest) }
+              let(:unrelated_project) { create(:project, :public, :repository, maintainers: guest) }
               let(:url) { api("/projects/#{unrelated_project.id}/repository/commits", guest) }
 
               before do
@@ -2008,6 +2197,8 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
                 workhorse_body_upload(url, valid_c_params)
 
                 expect(response).to have_gitlab_http_status(:forbidden)
+                expect(json_response['message'])
+                  .to eq("Project is not included in the fork network for #{public_project.full_name}")
               end
             end
           end
@@ -2510,6 +2701,18 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
       it_behaves_like 'committing into a fork as a maintainer'
       it_behaves_like 'does not filter content type in logs', 'application/json'
 
+      it 'creates the commit without stats and logs the failure when stats time out', :aggregate_failures do
+        allow(Gitlab::Git::CommitStats).to receive(:new).and_raise(Gitlab::Git::CommandTimedOut)
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+          instance_of(Gitlab::Git::CommandTimedOut), hash_including(project_id: project.id)
+        ).once
+
+        workhorse_body_upload(url, params.merge(stats: true))
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response).not_to include('stats')
+      end
+
       it 'returns a 400 bad request with invalid json' do
         perform_workhorse_json_body_upload(url, 'not valid json {')
 
@@ -2800,7 +3003,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to include_limited_pagination_headers
         expect(json_response).to be_an Array
-        expect(json_response.map { |r| [r['type'], r['name']] }.compact).to eq(refs)
+        expect(json_response.filter_map { |r| [r['type'], r['name']] }).to eq(refs)
       end
 
       it 'returns all refs' do
@@ -2810,7 +3013,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         refs.concat(project.repository.tag_names_contains(commit_id).map { |name| ['tag', name] })
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.map { |r| [r['type'], r['name']] }.compact).to eq(refs)
+        expect(json_response.filter_map { |r| [r['type'], r['name']] }).to eq(refs)
       end
 
       it 'returns the branch refs' do
@@ -2819,7 +3022,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         refs = project.repository.branch_names_contains(commit_id).map { |name| ['branch', name] }
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.map { |r| [r['type'], r['name']] }.compact).to eq(refs)
+        expect(json_response.filter_map { |r| [r['type'], r['name']] }).to eq(refs)
       end
 
       it 'returns the tag refs' do
@@ -2828,7 +3031,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         refs = project.repository.tag_names_contains(commit_id).map { |name| ['tag', name] }
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.map { |r| [r['type'], r['name']] }.compact).to eq(refs)
+        expect(json_response.filter_map { |r| [r['type'], r['name']] }).to eq(refs)
       end
 
       it 'applies per_page limit to Gitaly calls' do
@@ -2945,7 +3148,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
 
     shared_examples_for 'ref with pipeline' do
       let!(:pipeline) do
-        create(:ci_empty_pipeline, project: project, status: :created, source: :push, ref: 'master', sha: commit.sha, protected: false)
+        create(:ci_pipeline, project: project, status: :created, source: :push, ref: 'master', sha: commit.sha, protected: false)
       end
 
       it 'includes status as "created" and a last_pipeline object' do
@@ -2977,7 +3180,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
 
     shared_examples_for 'ref with unaccessible pipeline' do
       let(:pipeline) do
-        create(:ci_empty_pipeline,
+        create(:ci_pipeline,
           project: project,
           status: :created,
           source: :push,
@@ -3017,6 +3220,62 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to include 'stats'
+      end
+
+      context 'when statistics cannot be calculated' do
+        subject(:get_commit) { get api(route, user) }
+
+        let(:error) { Gitlab::Git::CommandTimedOut.new('Commit stats unavailable') }
+
+        before do
+          allow(Gitlab::Git::CommitStats).to receive(:new).and_raise(error)
+        end
+
+        context 'when Gitaly raises a command error' do
+          using RSpec::Parameterized::TableSyntax
+
+          where(:error_class) do
+            [Gitlab::Git::CommandTimedOut, Gitlab::Git::CommandError]
+          end
+
+          with_them do
+            let(:error) { error_class.new('Commit stats unavailable') }
+
+            it 'omits stats and logs the failure once', :aggregate_failures do
+              expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+                instance_of(error_class), hash_including(project_id: project.id, commit_id: commit_id)
+              ).once
+
+              get_commit
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response).to match_response_schema('public_api/v4/commit/detail')
+              expect(json_response).not_to include('stats')
+            end
+          end
+        end
+
+        context 'when Gitaly resources are exhausted' do
+          let(:error) { Gitlab::Git::ResourceExhaustedError.new('Gitaly resources exhausted') }
+
+          it 'returns service unavailable' do
+            get_commit
+
+            expect(response).to have_gitlab_http_status(:service_unavailable)
+          end
+        end
+
+        context 'when commit_stats_failure_handling is disabled' do
+          before do
+            stub_feature_flags(commit_stats_failure_handling: false)
+          end
+
+          it 'returns an internal server error' do
+            get_commit
+
+            expect(response).to have_gitlab_http_status(:internal_server_error)
+          end
+        end
       end
     end
 
@@ -3950,8 +4209,14 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
     context 'when unauthenticated', 'and project is public' do
       let_it_be(:project) { create(:project, :public, :repository) }
 
-      it_behaves_like '400 response' do
+      it_behaves_like '401 response' do
         let(:request) { post api(route), params: { note: 'My comment' } }
+      end
+
+      it 'does not charge the notes_create rate limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+
+        post api(route), params: { note: 'My comment' }
       end
     end
 
@@ -3966,6 +4231,12 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
       let(:current_user) { user }
 
       it_behaves_like 'ref new comment'
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :notes_create, use_second_scope: false do
+        def request
+          post api(route, current_user), params: { note: 'My comment' }
+        end
+      end
 
       it 'returns the inline comment' do
         path = project.repository.commit.raw_diffs.first.new_path

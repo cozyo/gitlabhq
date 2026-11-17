@@ -88,7 +88,7 @@ module Terraform
     end
 
     def can_modify_state?
-      current_user.can?(:admin_terraform_state, project)
+      Ability.allowed?(current_user, :admin_terraform_state, project)
     end
 
     def find_state(find_params)

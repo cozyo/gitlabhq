@@ -8,6 +8,16 @@ module API
         # tell "this work item does not exist" apart from "it exists but you can't see/admin it".
         CHILD_NOT_FOUND_MESSAGE = 'No matching work item found. Make sure that you are adding a valid work item ID.'
 
+        # An unreadable child must look exactly like a missing one, otherwise the
+        # service's "already assigned" 409 reveals the hidden work item.
+        def find_readable_child_work_item!(child_id)
+          child_work_item = ::WorkItem.find_by_id(child_id)
+
+          return child_work_item if can?(current_user, :read_work_item, child_work_item)
+
+          render_api_error!(CHILD_NOT_FOUND_MESSAGE, 404)
+        end
+
         def find_sibling_work_item!(parent_work_item, child_id)
           sibling_work_item = parent_work_item.work_item_children.find_by_id(child_id)
 

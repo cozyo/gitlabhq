@@ -12,7 +12,10 @@ import deleteReleaseAssetLinkMutation from '~/releases/graphql/mutations/delete_
 import updateReleaseMutation from '~/releases/graphql/mutations/update_release.mutation.graphql';
 import oneReleaseForEditingQuery from '~/releases/graphql/queries/one_release_for_editing.query.graphql';
 import { gqClient, convertOneReleaseGraphQLResponse } from '~/releases/util';
-import { putDeleteReleaseNotification } from '~/releases/release_notification_service';
+import {
+  putCreateReleaseWarnings,
+  putDeleteReleaseNotification,
+} from '~/releases/release_notification_service';
 
 import * as types from './mutation_types';
 
@@ -143,7 +146,7 @@ const checkForErrorsAsData = (gqlResponse, mutationName) => {
   }
 };
 
-export const createRelease = async ({ commit, dispatch, getters }) => {
+export const createRelease = async ({ commit, dispatch, getters, state }) => {
   try {
     const response = await gqClient.mutate({
       mutation: createReleaseMutation,
@@ -151,6 +154,11 @@ export const createRelease = async ({ commit, dispatch, getters }) => {
     });
 
     checkForErrorsAsData(response, 'releaseCreate');
+
+    const { warnings } = response.data.releaseCreate;
+    if (warnings?.length) {
+      putCreateReleaseWarnings(state.projectPath, warnings);
+    }
 
     dispatch('receiveSaveReleaseSuccess', response.data.releaseCreate.release.links.selfUrl);
   } catch (error) {

@@ -41,7 +41,7 @@ class Packages::Conan::FileMetadatum < ApplicationRecord
 
   def conan_package_type
     unless package_file&.package&.conan?
-      errors.add(:base, _('Package type must be Conan'))
+      errors.add(:base, format(_('Package type must be %{package_type}'), package_type: 'Conan'))
     end
   end
 

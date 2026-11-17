@@ -9,6 +9,10 @@ module Mcp
 
         QUERIES_ROOT = Rails.root.join('app/graphql/queries/mcp').freeze
         IMPORT_PATTERN = %r{^#\s*import "\./(?<path>[^"]+)"$}
+        HIDDEN_DENIAL_REASONS = [
+          ::Mcp::Tools::Base::Response::Reason::NOT_FOUND,
+          ::Mcp::Tools::Base::Response::Reason::UNAUTHORIZED
+        ].freeze
 
         def self.load_graphql(relative_path)
           query = read_graphql_file(relative_path)
@@ -24,11 +28,13 @@ module Mcp
           File.read(QUERIES_ROOT.join(relative_path))
         end
 
-        attr_reader :current_user, :params
+        attr_reader :current_user, :params, :access_token, :request
 
-        def initialize(current_user:, params:, version: nil)
+        def initialize(current_user:, params:, access_token:, request: nil, version: nil)
           @current_user = current_user
           @params = params
+          @access_token = access_token
+          @request = request
           initialize_version(version)
         end
 
@@ -54,20 +60,47 @@ module Mcp
         end
 
         def execute
+          denied_earlier = ::Current.granular_denied_permissions
+          ::Current.granular_denied_permissions = nil
+
           result = GitlabSchema.execute(
             graphql_operation_for_version,
             variables: build_variables_for_version,
             context: execution_context
           )
+          denied = Array(::Current.granular_denied_permissions)
 
-          process_result(result)
+          response = process_result(result)
+          return granular_denied_error(denied) if denied.any? && hides_denial?(response)
+
+          response
+        ensure
+          ::Current.add_granular_denied_permissions(denied_earlier)
         end
 
         private
 
+        def hides_denial?(response)
+          ::Mcp::Tools::Base::Response.error?(response) &&
+            HIDDEN_DENIAL_REASONS.include?(response[:reason])
+        end
+
+        # GraphQL turns a granular token denial on a query into null data, which tools report as not found.
+        # Denials are recorded only after the boundary visibility check, so hidden projects and groups stay hidden.
+        def granular_denied_error(permissions)
+          ::Mcp::Tools::Base::Response.error(
+            ::Authz::Tokens::AuthorizeGranularScopesService.access_denied_message(
+              token: access_token, permissions: permissions
+            ),
+            reason: ::Mcp::Tools::Base::Response::Reason::UNAUTHORIZED
+          )
+        end
+
         def execution_context
           {
             current_user: current_user,
+            access_token: access_token,
+            request: request,
             is_sessionless_user: false,
             mcp_tool: mcp_tool_identifier
           }
@@ -81,6 +114,9 @@ module Mcp
 
         def process_result(result)
           if result['errors']
+            throttled = rate_limited_error(result['errors'])
+            return throttled if throttled
+
             error_messages = extract_error_messages(result['errors'])
             return ::Mcp::Tools::Base::Response.error(error_messages.join(', '))
           end
@@ -103,6 +139,20 @@ module Mcp
           ::Mcp::Tools::Base::Response.success(formatted_content, operation_data)
         end
 
+        def rate_limited_error(errors)
+          error = errors.find do |entry|
+            entry.is_a?(Hash) &&
+              entry.dig('extensions', 'error_type') == ::Gitlab::Graphql::Errors::RateLimitedError::ERROR_TYPE
+          end
+          return unless error
+
+          ::Mcp::Tools::Base::Response.rate_limited_error(
+            error['message'],
+            retry_after: error.dig('extensions', 'retry_after_seconds'),
+            limit: error.dig('extensions', 'limit')
+          )
+        end
+
         def resource_not_found_error
           ::Mcp::Tools::Base::Response.error(
             "Operation returned no data", reason: ::Mcp::Tools::Base::Response::Reason::NOT_FOUND
@@ -113,6 +163,13 @@ module Mcp
           return unless result.dig('data', operation_name).nil?
 
           resource_not_found_error
+        end
+
+        def resource_access_denied?(result)
+          Array(result['errors']).any? do |error|
+            error.is_a?(Hash) &&
+              error['message'] == ::Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR
+          end
         end
 
         def extract_error_messages(errors)

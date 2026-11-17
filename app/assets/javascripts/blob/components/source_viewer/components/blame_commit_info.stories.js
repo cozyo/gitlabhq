@@ -2,7 +2,7 @@ import BlameCommitInfo from './blame_commit_info.vue';
 
 export default {
   component: BlameCommitInfo,
-  title: 'blob/source_viewer/blame_commit_info',
+  title: 'blob/components/source_viewer/components/blame_commit_info',
 };
 
 const defaultCommit = {

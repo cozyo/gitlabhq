@@ -139,6 +139,28 @@ RSpec.describe 'Work Items', feature_category: :team_planning do
       end
     end
 
+    context 'for todo_for_comment feature flag' do
+      before do
+        sign_in(current_user)
+      end
+
+      it 'provides the feature flag set to true' do
+        stub_feature_flags(todo_for_comment: current_user)
+
+        get project_work_items_url(work_item.project)
+
+        expect(response.body).to have_pushed_frontend_feature_flags(todoForComment: true)
+      end
+
+      it 'provides the feature flag set to false when disabled' do
+        stub_feature_flags(todo_for_comment: false)
+
+        get project_work_items_url(work_item.project)
+
+        expect(response.body).to have_pushed_frontend_feature_flags(todoForComment: false)
+      end
+    end
+
     context 'for planning_view_boards feature flags' do
       let_it_be(:root_group) { create(:group) }
       let_it_be(:subgroup) { create(:group, parent: root_group) }
@@ -396,6 +418,30 @@ RSpec.describe 'Work Items', feature_category: :team_planning do
 
     context 'with private project' do
       it_behaves_like 'handles authorisation'
+    end
+
+    context 'with rate limiting' do
+      let_it_be(:other_reporter) { create(:user, reporter_of: project) }
+
+      before_all do
+        project.add_reporter(current_user)
+      end
+
+      def import_as(requesting_user)
+        sign_in(requesting_user)
+
+        upload_file(fixture_file_upload("spec/fixtures/#{filename}"), workhorse_headers, params)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :issuable_csv_import do
+        def request
+          import_as(current_user)
+        end
+
+        def request_with_second_scope
+          import_as(other_reporter)
+        end
+      end
     end
 
     def upload_file(file, headers = {}, params = {})

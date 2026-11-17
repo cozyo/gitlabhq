@@ -47,7 +47,7 @@ class NotificationService
   end
 
   def enabled_two_factor(user, type, options = {})
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     case type
     when :passkey
@@ -60,7 +60,7 @@ class NotificationService
   end
 
   def disabled_two_factor(user, type = :two_factor, options = {})
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     case type
     when :passkey
@@ -82,7 +82,7 @@ class NotificationService
   # it won't be sent to internal users like the
   # ghost user or the EE support bot.
   def new_key(key)
-    if key.user&.can?(:receive_notifications)
+    if Ability.allowed?(key.user, :receive_notifications)
       mailer.new_ssh_key_email(key.id).deliver_later
     end
   end
@@ -92,7 +92,7 @@ class NotificationService
   # This is a security email so it will be sent even if the user disabled
   # notifications
   def new_gpg_key(gpg_key)
-    if gpg_key.user&.can?(:receive_notifications)
+    if Ability.allowed?(gpg_key.user, :receive_notifications)
       mailer.new_gpg_key_email(gpg_key.id).deliver_later
     end
   end
@@ -101,7 +101,7 @@ class NotificationService
     resource = bot_user.resource_bot_resource
 
     bot_resource_access_token_about_to_expire_recipients(bot_user) do |recipient|
-      next unless recipient.can?(:receive_notifications)
+      next unless Ability.allowed?(recipient, :receive_notifications)
 
       log_info("Notifying resource access token owner about expiring tokens", recipient)
 
@@ -116,7 +116,7 @@ class NotificationService
 
   # Notify the owner of the account when a new personal access token is created
   def access_token_created(user, token_name)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.access_token_created_email(user, token_name).deliver_later
   end
@@ -124,7 +124,7 @@ class NotificationService
   # Notify the owner of the personal access token, when it is about to expire
   # And mark the token with about_to_expire_delivered
   def access_token_about_to_expire(user, token_names, params = {})
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     log_info("Notifying User about expiring tokens", user)
 
@@ -133,28 +133,28 @@ class NotificationService
 
   # Notify the user when at least one of their personal access tokens has expired today
   def access_token_expired(user, token_names = [])
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.access_token_expired_email(user, token_names).deliver_later
   end
 
   # Notify the user when one of their personal access tokens is revoked
   def access_token_revoked(user, token_name, source = nil)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.access_token_revoked_email(user, token_name, source).deliver_later
   end
 
   # Notify the user when one of their personal access tokens is rotated
   def access_token_rotated(user, token_name)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.access_token_rotated_email(user, token_name).deliver_later
   end
 
   # Notify the owner of the deploy token, when it is about to expire
   def deploy_token_about_to_expire(user, token_name, project, params = {})
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
     return unless project.team.owner?(user) || project.team.maintainer?(user)
 
     log_info("Notifying user about expiring deploy tokens", user)
@@ -164,14 +164,14 @@ class NotificationService
 
   # Notify the user when at least one of their ssh key has expired today
   def ssh_key_expired(user, fingerprints)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.ssh_key_expired_email(user, fingerprints).deliver_later
   end
 
   # Notify the user when at least one of their ssh key is expiring soon
   def ssh_key_expiring_soon(user, fingerprints)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.ssh_key_expiring_soon_email(user, fingerprints).deliver_later
   end
@@ -179,7 +179,7 @@ class NotificationService
   # Notify a user when a previously unknown IP or device is used to
   # sign in to their account
   def unknown_sign_in(user, ip, time, request_info)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.unknown_sign_in_email(user, ip, time, country: request_info.country, city: request_info.city).deliver_later
   end
@@ -187,14 +187,14 @@ class NotificationService
   # Notify a user when a wrong 2FA OTP has been entered to
   # try to sign in to their account
   def two_factor_otp_attempt_failed(user, ip)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.two_factor_otp_attempt_failed_email(user, ip).deliver_later
   end
 
   # Notify a user when a new email address is added to the their account
   def new_email_address_added(user, email)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.new_email_address_added_email(user, email).deliver_later
   end
@@ -590,6 +590,9 @@ class NotificationService
   end
 
   def pipeline_finished(pipeline, ref_status: nil, recipients: nil)
+    # Don't rate limit here: shared with member notifications. The Pipelines
+    # Email cap belongs in Integrations::Base::PipelinesEmail#execute.
+    #
     # Must always check project configuration since recipients could be a list of emails
     # from the PipelinesEmailService integration.
     return if pipeline.project.emails_disabled?
@@ -691,6 +694,7 @@ class NotificationService
 
   def repository_rewrite_history_failure(project, user, error)
     return if project.emails_disabled?
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.repository_rewrite_history_failure_email(project, user, error).deliver_later
   end

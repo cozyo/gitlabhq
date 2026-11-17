@@ -214,13 +214,9 @@ describe('graph component', () => {
       });
     });
 
-    it('filters pipelines spawned from the same trigger job', async () => {
-      const DownstreamColumn = (
-        await import('~/ci/pipeline_details/graph/components/linked_pipelines_column.vue')
-      ).default;
-
-      expect(wrapper.findComponent(DownstreamColumn).exists()).toBe(true);
-      expect(wrapper.findComponent(DownstreamColumn).props('linkedPipelines')).toHaveLength(1);
+    it('filters pipelines spawned from the same trigger job', () => {
+      expect(wrapper.findComponent(LinkedPipelinesColumn).exists()).toBe(true);
+      expect(wrapper.findComponent(LinkedPipelinesColumn).props('linkedPipelines')).toHaveLength(1);
     });
   });
 

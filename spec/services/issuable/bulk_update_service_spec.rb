@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
+RSpec.describe Issuable::BulkUpdateService, :clean_gitlab_redis_rate_limiting, feature_category: :team_planning do
   let_it_be_with_reload(:user)    { create(:user) }
   let_it_be_with_reload(:project) { create(:project, namespace: user.namespace) }
 
@@ -207,6 +207,115 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
         expect(result).to be_error
         expect(result.errors).to contain_exactly('update error')
         expect(result.http_status).to eq(422)
+      end
+    end
+
+    context 'with the work item bulk update rate limit' do
+      context 'when bulk updating merge requests' do
+        let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+
+        it 'does not check the rate limit' do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:work_item_bulk_update, any_args)
+
+          expect(bulk_update(merge_request, state_event: 'close')).to be_success
+        end
+      end
+
+      context 'when the user is throttled' do
+        before do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:work_item_bulk_update, scope: { user: user }).and_return(true)
+        end
+
+        it 'raises a rate limited error and does not update the issues' do
+          expect { bulk_update(issues, state_event: 'close') }.to raise_error(
+            ::RateLimitedService::RateLimitedError,
+            'This endpoint has been requested too many times. Try again later.'
+          )
+
+          expect(issues.map(&:reload)).to all(be_opened)
+        end
+      end
+
+      context 'when the work_item_bulk_update_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(work_item_bulk_update_rate_limit: false)
+        end
+
+        it 'does not check the rate limit' do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:work_item_bulk_update, any_args)
+
+          expect(bulk_update(issues, state_event: 'close')).to be_success
+        end
+      end
+
+      context 'with the work item update limit', :freeze_time do
+        before do
+          stub_application_setting(work_item_update_limit: 2)
+        end
+
+        it 'charges one unit per issue and updates every issue in the batch' do
+          result = bulk_update(issues, state_event: 'close')
+
+          expect(result).to be_success
+          expect(result.payload[:count]).to eq(issues.count)
+          expect(issues.map(&:reload)).to all(be_closed)
+          expect(::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: user })).to be(true)
+        end
+
+        it 'rejects the batch once the limit is reached' do
+          ::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: user })
+
+          expect { bulk_update(issues, state_event: 'close') }.to raise_error(::RateLimitedService::RateLimitedError)
+          expect(issues.map(&:reload)).to all(be_opened)
+        end
+
+        context 'when the batch is larger than the limit' do
+          let(:oversized_batch) { issues + [create(:issue, project: project)] }
+
+          it 'returns 422 without updating or charging anything' do
+            result = bulk_update(oversized_batch, state_event: 'close')
+
+            expect(result).to be_error
+            expect(result.http_status).to eq(422)
+            expect(result.errors).to contain_exactly('No more than 2 items can be updated at the same time')
+            expect(oversized_batch.map(&:reload)).to all(be_opened)
+            expect(::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: user })).to be(false)
+          end
+
+          context 'when the work item update limit is not enforced yet' do
+            before do
+              stub_feature_flags(work_item_update_rate_limit: false)
+            end
+
+            it 'updates every issue in the batch' do
+              result = bulk_update(oversized_batch, state_event: 'close')
+
+              expect(result).to be_success
+              expect(oversized_batch.map(&:reload)).to all(be_closed)
+            end
+          end
+        end
+
+        context 'when the limit is above the batch size' do
+          before do
+            stub_application_setting(work_item_update_limit: 5)
+          end
+
+          it 'charges one unit per issue' do
+            expect(bulk_update(issues, state_event: 'close')).to be_success
+
+            # Two issues use two of the five updates, so three more calls pass and the fourth is throttled.
+            throttled = Array.new(4) do
+              ::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: user })
+            end
+
+            expect(throttled).to eq([false, false, false, true])
+          end
+        end
       end
     end
 

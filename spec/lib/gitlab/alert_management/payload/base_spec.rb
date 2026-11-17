@@ -220,7 +220,7 @@ RSpec.describe Gitlab::AlertManagement::Payload::Base do
         allow(parsed_payload).to receive_messages(stubs)
       end
 
-      it do
+      it 'truncates each string to the maximum length the alert allows' do
         is_expected.to eq({
           description: stubs[:description].truncate(AlertManagement::Alert::DESCRIPTION_MAX_LENGTH),
           hosts: ['b' * ::AlertManagement::Alert::HOSTS_MAX_LENGTH],
@@ -384,7 +384,7 @@ RSpec.describe Gitlab::AlertManagement::Payload::Base do
 
     context 'with alerting integration provided' do
       before do
-        parsed_payload.integration = instance_double('::AlertManagement::HttpIntegration', name: 'INTEGRATION')
+        parsed_payload.integration = instance_double(::AlertManagement::HttpIntegration, name: 'INTEGRATION')
       end
 
       it { is_expected.to eq('INTEGRATION') }

@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to enforce security rules in GitLab using merge request approval policies to automate scans, approvals, and compliance across your projects.
 title: Merge request approval policies
 ---
@@ -57,12 +57,9 @@ The following video gives you an overview of GitLab merge request approval polic
   [with a feature flag](../../../administration/feature_flags/_index.md) named
   `approval_policies_block_on_failed_scan_job`. Disabled by default.
 - [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253104) in GitLab 19.4.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269225) in GitLab 19.6. Feature flag `approval_policies_block_on_failed_scan_job` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of the failed-scan-job blocking behavior is controlled by a feature flag.
-> For more information, see the history.
 
 A merge request approval policy is enforced according to the outcome of the pipeline. Consider the
 following when implementing a merge request approval policy:
@@ -149,6 +146,7 @@ pipelines, each of which may contain a security scan.
 
 The results of all completed pipelines for the latest commit in
 the merge request's source and target branch are evaluated and used to enforce the merge request approval policy.
+For the source branch, pipelines that belong to a different merge request for the same commit are not considered.
 On-demand DAST pipelines are not considered.
 
 If a project uses [merge request pipelines](../../../ci/pipelines/merge_request_pipelines.md), you must set the CI/CD variable `AST_ENABLE_MR_PIPELINES` to `"true"` for the security scanning jobs to be present in the pipeline.
@@ -202,8 +200,8 @@ the following sections and tables provide an alternative.
 
 - The `enforcement_type` field:
   - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/202746) in GitLab 18.4 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_policy_approval_warn_mode`.
-  - [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/505352) in GitLab 18.6. Feature flag `security_policy_approval_warn_mode` removed.
-  - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/221747) in GitLab 18.9. Feature flag `security_policy_approval_warn_mode` removed.
+  - [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/505352) in GitLab 18.6.
+  - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/580658) in GitLab 18.9. Feature flag `security_policy_approval_warn_mode` removed.
 
 {{< /history >}}
 
@@ -282,6 +280,8 @@ When a scanner is specified as an object instead of a string, each scanner type 
 | `vulnerabilities_allowed`  | `integer`           | false    | Greater than or equal to zero                                                     | Overrides the rule-level `vulnerabilities_allowed` for this scanner. |
 | `vulnerability_attributes` | `object`            | false    | [`vulnerability_attributes`](#vulnerability_attributes-object) object              | Overrides the rule-level `vulnerability_attributes` for this scanner. |
 | `is_malicious`             | `boolean`           | false    | `true`, `false`                                                                   | When `true`, findings from this scanner that are identified as malicious packages are treated as violations, regardless of the `severity_levels` and `vulnerability_states` filters, and even when a finding is dismissed. Valid only for `dependency_scanning`. For more information, see [block malicious packages with the malware rule](#block-malicious-packages-with-the-malware-rule). |
+| `dependency_change`        | `string`            | false    | `introduced`, `unchanged`, `any`                                                  | Filters findings by whether the merge request introduced or changed the vulnerable component. Defaults to `any`. Valid only for `dependency_scanning`. For more information, see [filter dependency scanning findings by dependency change](#filter-dependency-scanning-findings-by-dependency-change). |
+| `dependency_type`          | `string`            | false    | `direct`, `transitive`, `any`                                                     | Filters findings by whether the vulnerable component is a direct or transitive dependency. Defaults to `any`. Valid only for `dependency_scanning`. For more information, see [filter dependency scanning findings by dependency change](#filter-dependency-scanning-findings-by-dependency-change). |
 
 Example using per-scanner criteria:
 
@@ -342,17 +342,17 @@ In this example:
 
 Use the `is_malicious` scanner attribute to block merge requests when a scan detects a package
 listed in the
-[GitLab malware advisories](../gitlab_advisory_database/_index.md#gitlab-malware-advisories).
+[GitLab malware advisories](../gitlab_advisory_database/_index.md#gitlab-advisories-for-malware).
 Malicious findings carry immediate risk, so they are always treated as violations, even when a
 finding does not match the other criteria in the rule. The rule blocks a malicious finding even when
 the finding is dismissed, or falls outside the `severity_levels` and `vulnerability_states` filters.
 
 The `is_malicious` attribute is valid only for the `dependency_scanning` and `container_scanning`
-scanners. Malicious findings are identified by a `GLAM-` identifier rather than the `CVE` or `CWE`
-identifiers used for other vulnerabilities. Malware advisories cover only the package types
+scanners. Malicious findings have a `GLAM-` identifier.
+Malware advisories cover only the package types
 supported by dependency scanning, so `container_scanning` scanners do not produce malicious
 findings. For the full list of supported package types, see
-[supported package types](../gitlab_advisory_database/_index.md#supported-package-types).
+[supported package types](../gitlab_advisory_database/_index.md#supported-package-types-for-malware-advisories).
 
 When you set `is_malicious: true` on a scanner, the rule evaluates that scanner as an `OR`
 condition. A merge request is in violation when malware is detected, when a finding matches the
@@ -380,6 +380,81 @@ other scan finding violations.
 
 The interaction between the malware rule and [warn mode](#warn-mode) is proposed in [epic 19465](https://gitlab.com/groups/gitlab-org/-/epics/19465).
 
+### Filter dependency scanning findings by dependency change
+
+{{< details >}}
+
+- Tier: Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Status: Beta
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264451) in GitLab 19.6 as a [beta](../../../policy/development_stages_support.md#beta) [with a feature flag](../../../administration/feature_flags/_index.md) named `approval_policy_dependency_scanning_filters`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+A new advisory for an existing dependency can make a merge request require approval,
+even when the merge request did not change that dependency.
+Use the `dependency_change` and `dependency_type` scanner attributes to require approval only for
+the dependencies a merge request changes.
+
+- `dependency_change` compares the vulnerable component with the target branch:
+  - `introduced`: The merge request added the component, or changed its version.
+  - `unchanged`: The same component and version are in the same dependency file on the target branch.
+  - `any` (default): No filter.
+- `dependency_type` filters by the position of the component in the dependency graph:
+  - `direct`: The project declares the component directly.
+  - `transitive`: The component is a dependency of another dependency.
+  - `any` (default): No filter.
+
+A component is identified by its dependency file path, package name, and version. GitLab compares
+it with the CycloneDX SBOM of the target branch pipeline that the merge request is compared with.
+If that pipeline has no SBOM, all findings are treated as `introduced`.
+Without a dependency graph in the merge request pipeline SBOM, the dependency type is unknown.
+The finding then matches both `direct` and `transitive`.
+
+For example, the following rule requires approval only when the merge request introduces a direct
+dependency with a new critical or high vulnerability:
+
+```yaml
+rules:
+  - type: scan_finding
+    branches: []
+    scanners:
+      - type: dependency_scanning
+        dependency_change: introduced
+        dependency_type: direct
+    vulnerabilities_allowed: 0
+    severity_levels:
+      - critical
+      - high
+    vulnerability_states:
+      - new_needs_triage
+```
+
+To be notified about new advisories for dependencies that merge requests do not change, use
+`dependency_change: unchanged` in a policy with [warn mode](#warn-mode).
+
+These attributes have the following limitations:
+
+- They apply only to rules whose `vulnerability_states` are empty or include `new_needs_triage` or
+  `new_dismissed`. Rules with only previously existing states ignore them.
+  For more information, see [issue 635632](https://gitlab.com/gitlab-org/gitlab/-/work_items/635632).
+- In rules that also include previously existing states, a scanner with these attributes counts
+  only findings from the merge request pipeline, not findings that exist only on the target branch.
+- Malicious package findings from a scanner with `is_malicious: true` are not filtered.
+- You can set these attributes only in YAML mode of the policy editor.
+- Dependency scanning findings are identified without the component version. If a merge request
+  changes the version of a component but the new version has the same vulnerability, the finding
+  is not newly detected, even though `dependency_change` treats it as `introduced`.
+
 ## `license_finding` rule type
 
 {{< history >}}
@@ -399,7 +474,7 @@ This rule enforces the defined actions based on license findings.
 | `match_on_inclusion_license` | `boolean` | true if `licenses` field does not exist       | `true`, `false`              | Whether the rule matches inclusion or exclusion of licenses listed in `license_types`.                                                                                                                              |
 | `license_types` | `array` of `string` | true if `licenses` field does not exist       | license types                | [SPDX license names](https://spdx.org/licenses/) to match on, for example `Affero General Public License v1.0` or `MIT License`.                                                                                     |
 | `license_states` | `array` of `string` | true                                          | `newly_detected`, `detected` | Whether to match newly detected and/or previously detected licenses. The `newly_detected` state triggers approval when either a new package is introduced or when a new license for an existing package is detected. |
-| `licenses`     | `object` | true if `license_types` field does not exist  | `licenses` object            | [SPDX license names](https://spdx.org/licenses/) to match on including package exceptions.                                                                                                                        |
+| `licenses`     | `object` | true if `license_types` field does not exist  | `licenses` object            | License names to match on, including package exceptions. Use [SPDX license names](https://spdx.org/licenses/) or custom license names.                                                                            |
 
 ### `licenses` object
 
@@ -415,17 +490,32 @@ package exclusions.
 
 | Field  | Type     | Required | Possible values   | Description                                        |
 |--------|----------|----------|-------------------|----------------------------------------------------|
-| `name` | `string` | true     | SPDX license name | [SPDX license name](https://spdx.org/licenses/).    |
+| `name` | `string` | true     | SPDX license name or custom license name | The license name to match. Use an [SPDX license name](https://spdx.org/licenses/), or a custom name such as an internal license or a `LicenseRef-*` identifier. |
 | `packages` | `object` | false    | `packages` object | List of packages exceptions for the given license. |
 
 > [!note]
-> The `name` field must be a valid [SPDX license name](https://spdx.org/licenses/).
+> The `name` field must match the license name reported in the software bill of materials (SBOM). For licenses with an SPDX
+> identifier, use the [SPDX license name](https://spdx.org/licenses/). For other licenses, use the
+> custom name from the SBOM, such as an internal license or a `LicenseRef-*` identifier.
 > The value `unknown` is not a recognized SPDX license name, and is not supported in
 > the `licenses` field. Package-level exclusions configured for `unknown` licenses are
 > ignored during merge request approval evaluation. To manage packages with `unknown`
 > licenses, use the [`license_types`](#license_finding-rule-type) field, or allow
 > `unknown` as a license in your policy. For more information, see
 > [license approval policies block merge requests due to `unknown` licenses](../../compliance/license_approval_policies.md#license-approval-policies-block-merge-requests-due-to-unknown-licenses).
+
+For example, to allow the MIT License and an internal license that has no SPDX identifier:
+
+```yaml
+- type: license_finding
+  branch_type: protected
+  license_states:
+    - newly_detected
+  licenses:
+    allowed:
+      - name: MIT License
+      - name: LicenseRef-Example-Internal
+```
 
 ### `packages` object
 
@@ -572,16 +662,14 @@ the bot message is sent as long as at least one of those policies has the `send_
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/groups/gitlab-org/-/epics/15552) in GitLab 17.8 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_policy_approval_warn_mode`. Disabled by default
-- [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/issues/505352) in GitLab 18.6.
-- License scanning support:
-  - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/579664) in GitLab 18.7 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_policy_warn_mode_license_scanning`. Enabled by default.
-  - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/221747) in GitLab 18.9. Feature flag `security_policy_approval_warn_mode` removed.
+- [Introduced](https://gitlab.com/groups/gitlab-org/-/epics/15552) in GitLab 17.8 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_policy_approval_warn_mode`. Disabled by default.
+- `security_policy_approval_warn_mode` [enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/issues/505352) in GitLab 18.6.
+- License scanning support [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/579664) in GitLab 18.7 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_policy_warn_mode_license_scanning`. Enabled by default.
+- Generally available in GitLab 18.9:
+  - Feature flag `security_policy_approval_warn_mode` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/580658).
+  - Feature flag `security_policy_warn_mode_license_scanning` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/579664).
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
 
 Warn mode allows security teams to test and validate the impact of security policies before applying full enforcement, reducing developer friction when applying new security policies. When a policy is configured with `enforcement_type: warn`, the merge request provides an option to bypass any merge request approval policy violations.
 
@@ -594,6 +682,17 @@ When warn mode is enabled (`enforcement_type: warn`) and a merge request trigger
 - Vulnerability report integration: If a vulnerability was introduced by a merge request with a bypassed policy, the bypass details are visible in the vulnerability report.
 - Dependency list integration: If a merge request that bypasses a policy introduces a license, the dependency list displays a policy violation badge beside the license. Policy violation badges are available only on the dependency list for projects.
 - Disabled approval settings: Approval setting overrides are not enforced.
+
+Warn mode changes what happens after a policy violation is detected. It does not change which findings
+are violations. Rules use `severity_levels`, `vulnerability_states`, and `vulnerability_attributes`
+in the same way as policies with `enforcement_type: enforce`. If a merge request has no violations,
+the policy does not post a bot comment or require approvals.
+
+For example, when `vulnerability_states` is empty, only newly detected vulnerabilities are violations.
+A vulnerability that already exists on the target branch is not newly detected, so it
+does not trigger the policy, even if it matches `epss_score` or `known_exploited`. To also report
+vulnerabilities that already exist on the target branch, add states such as `detected` or `confirmed`
+to `vulnerability_states`.
 
 ### Configuring warn mode
 
@@ -1044,7 +1143,7 @@ actions:
 ### Scope of merge request approval policy comparison
 
 - To determine when approval is required on a merge request, GitLab compares completed pipelines for each supported pipeline source for the source and target branch (for example, `feature`/`main`). This ensures the most comprehensive evaluation of scan results.
-- For the source branch, the comparison pipelines are all completed pipelines for each supported pipeline source for the latest commit in the source branch.
+- For the source branch, the comparison pipelines are all completed pipelines for each supported pipeline source for the latest commit in the source branch, excluding pipelines that belong to a different merge request.
 - If the merge request approval policy looks only for the newly detected states (`new_needs_triage` & `new_dismissed`), the comparison is performed against all the supported pipeline sources in the common ancestor between the source and the target branch. An exception is when using Merged Results pipelines, in which case the comparison is done against the tip of the MR's target branch.
 - If the merge request approval policy looks for pre-existing states (`detected`, `confirmed`, `resolved`, `dismissed`), the comparison is always done against the tip of the default branch (for example, `main`).
 - If the merge request approval policy looks for a combination of new and pre-existing vulnerability states, the comparison is done against the common ancestor of the source and target branches.
@@ -1068,7 +1167,6 @@ This selection order determines which pipelines contribute to the comparison, es
    Any completed pipelines beyond the tenth newest for a given commit are not examined.
 
 1. The first candidate whose jobs (or child pipelines) produced the required security report artifacts becomes the baseline pipeline.
-
 1. Once the baseline is chosen, GitLab adds the latest completed pipeline of every supported source on the baseline's commit (including scheduled scan execution policy pipelines) and their child pipelines, and combines their security reports.
    This is the only stage at which a scheduled scan execution policy pipeline can contribute to the comparison, and only when it shares a commit with the baseline.
 
@@ -1222,6 +1320,9 @@ end
 
 When using `new_needs_triage` and `new_dismissed`, some findings may require approval when they are not introduced by the merge request (such as a new CVE on a related dependency). These findings will not be present within the merge request security scan report, but will be highlighted in the policy bot comment and pipeline report.
 
+To require approval only for dependencies the merge request changes, see
+[filter dependency scanning findings by dependency change](#filter-dependency-scanning-findings-by-dependency-change).
+
 ### Policies still have effect after `policy.yml` was manually invalidated
 
 In GitLab 17.2 and earlier, you may find that policies defined in a `policy.yml` file are enforced,
@@ -1336,10 +1437,19 @@ Common failure reasons:
   The bot message reads:
   `Policy <name> could not be evaluated because the following security scans did not complete
   successfully: <scanners>. Ensure security scan jobs are not canceled or failing.`
-  Introduced in GitLab 19.3 by [merge request 243540](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243540)
-  behind the feature flag `approval_policies_block_on_failed_scan_job`, enabled by default since
-  GitLab 19.4.
+  Introduced in GitLab 19.3 by [merge request 243540](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243540).
   For the Dependency Scanning v2 limitation, see [Pipeline requirements](#pipeline-requirements).
+- Security scan results unavailable: A scanner required by the policy completed, but its
+  [results expired](../detect/security_scanning_results.md#security-report-artifacts) or were
+  deleted before the policy was evaluated, so they are no longer available.
+  This can happen when a merge request with an old pipeline is evaluated again, for example,
+  after a policy change.
+  Run a new pipeline to evaluate the policy.
+  The bot message reads:
+  `Policy <name> could not be evaluated because the results of the following security scans are
+  no longer available: <scanners>. Their results expired or were deleted. Run a new pipeline to
+  evaluate the policy.`
+  Introduced in GitLab 19.6.
 
 ### Inconsistent approvals from merge request approval policies
 

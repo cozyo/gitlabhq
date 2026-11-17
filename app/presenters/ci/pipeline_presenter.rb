@@ -24,7 +24,8 @@ module Ci
           'user first. Verify that all changes in this merge request are safe before running a new pipeline.',
         pipeline_ref_creation_failure: 'Failed to create pipeline ref.',
         filtered_by_no_pipeline: 'The pipeline did not run. The commit was pushed with the `ci.no_pipeline` option.',
-        gitaly_unavailable: 'The pipeline failed because Gitaly was temporarily unavailable. Please try again.' }
+        gitaly_unavailable: 'The pipeline failed because Gitaly was temporarily unavailable. Please try again.',
+        seed_timeout: 'Pipeline creation timed out while evaluating rules.' }
     end
 
     presents ::Ci::Pipeline, as: :pipeline

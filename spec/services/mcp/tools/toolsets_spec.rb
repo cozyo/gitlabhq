@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Mcp::Tools::Toolsets, feature_category: :mcp_server do
+  using RSpec::Parameterized::TableSyntax
+
   describe '.parse' do
     subject(:parse) { described_class.parse(header_value) }
 
@@ -107,6 +109,33 @@ RSpec.describe Mcp::Tools::Toolsets, feature_category: :mcp_server do
 
       it 'raises rather than letting "all" mask the typo' do
         expect { parse }.to raise_error(ArgumentError, /Unknown toolsets: bogus/)
+      end
+    end
+  end
+
+  describe '.selection' do
+    subject(:selection) { described_class.selection(header_value) }
+
+    where(:header_value, :expected) do
+      nil                     | { source: 'default', names: [] }
+      ''                      | { source: 'default', names: [] }
+      ' , , '                 | { source: 'default', names: [] }
+      'all'                   | { source: 'all', names: [] }
+      'ALL'                   | { source: 'all', names: [] }
+      'all,ci'                | { source: 'all', names: [] }
+      'ci'                    | { source: 'explicit', names: %w[ci] }
+      'CI, Wikis,wikis'       | { source: 'explicit', names: %w[ci wikis] }
+      'wikis,code_security'   | { source: 'explicit', names: %w[code_security wikis] }
+      'code_security,wikis'   | { source: 'explicit', names: %w[code_security wikis] }
+    end
+
+    with_them do
+      it { is_expected.to eq(expected) }
+    end
+
+    ['bogus', 'all,bogus'].each do |value|
+      it "raises ArgumentError for #{value.inspect}" do
+        expect { described_class.selection(value) }.to raise_error(ArgumentError, /Unknown toolsets: bogus/)
       end
     end
   end

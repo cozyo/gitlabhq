@@ -298,6 +298,34 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::Abilities, feature_categor
       it { is_expected.to be_falsey }
     end
 
+    context 'when creating a child pipeline for a deleted merge request ref' do
+      let(:bridge) { instance_double(Ci::Bridge, triggers_child_pipeline?: true) }
+      let(:origin_ref) { merge_request.train_ref_path }
+
+      let(:merge_request) do
+        create(:merge_request, source_project: project, source_branch: 'feature', target_branch: 'master')
+      end
+
+      let(:command) do
+        Gitlab::Ci::Pipeline::Chain::Command.new(
+          project: project, current_user: user, origin_ref: origin_ref, merge_request: merge_request, bridge: bridge)
+      end
+
+      before do
+        project.add_developer(user)
+      end
+
+      it { is_expected.to be_truthy }
+
+      context 'when the source branch is protected' do
+        before do
+          create(:protected_branch, project: project, name: 'feature')
+        end
+
+        it { is_expected.to be_falsey }
+      end
+    end
+
     context 'when a merge request comes from a fork' do
       let_it_be(:author) { create(:user) }
       let_it_be(:fork_user) { create(:user) }

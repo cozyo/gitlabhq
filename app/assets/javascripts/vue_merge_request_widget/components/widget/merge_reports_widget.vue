@@ -24,6 +24,10 @@ export default {
       type: Object,
       required: true,
     },
+    reportKeys: {
+      type: Array,
+      required: true,
+    },
   },
   data() {
     return {
@@ -32,25 +36,37 @@ export default {
     };
   },
   computed: {
+    loadedReportKeys() {
+      return this.reportKeys.filter((key) => this.reports[key]);
+    },
+    loadedReports() {
+      return this.loadedReportKeys.map((key) => this.reports[key]);
+    },
     reportCount() {
-      return Object.keys(this.reports).length;
+      return this.reportKeys.length;
     },
     loadingState() {
-      return this.reportCount === 0 ? MrWidget.LOADING_STATE_COLLAPSED : undefined;
+      if (this.loadedReports.length === 0) return MrWidget.LOADING_STATE_COLLAPSED;
+
+      // A failure is final, so show it before the other reports finish
+      const isPending = this.loadedReports.length < this.reportCount;
+      return isPending && !this.failedReports.length
+        ? MrWidget.LOADING_STATE_STATUS_ICON
+        : undefined;
     },
     totalCount() {
-      return Object.values(this.reports).reduce((total, { count }) => total + count, 0);
+      return this.loadedReports.reduce((total, { count }) => total + count, 0);
     },
     reportsWithChanges() {
-      return Object.values(this.reports).filter(({ count }) => count > 0).length;
+      return this.loadedReports.filter(({ count }) => count > 0).length;
     },
     failedReports() {
-      return Object.entries(this.reports)
-        .filter(([, { status }]) => FAILED_STATUSES.includes(status))
-        .map(([key]) => key);
+      return this.loadedReportKeys.filter((key) =>
+        FAILED_STATUSES.includes(this.reports[key].status),
+      );
     },
     statusIcon() {
-      const statuses = Object.values(this.reports).map(({ status }) => status);
+      const statuses = this.loadedReports.map(({ status }) => status);
 
       return (
         STATUS_PRECEDENCE.find((status) => statuses.includes(status)) || EXTENSION_ICONS.neutral

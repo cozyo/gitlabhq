@@ -28,6 +28,7 @@ export const createContentEditor = ({
   supportsTableOfContents = false,
   enableAutocomplete,
   autocompleteDataSources = {},
+  threadParticipants = [],
   sidebarMediator = {},
   codeSuggestionsConfig = {},
   collaborationProvider = null,
@@ -43,6 +44,7 @@ export const createContentEditor = ({
   const autocompleteHelper = new AutocompleteHelper({
     dataSourceUrls: autocompleteDataSources,
     sidebarMediator,
+    threadParticipants,
   });
   const deserializer = createGlApiMarkdownDeserializer({
     render: renderMarkdown,
@@ -75,9 +77,12 @@ export const createContentEditor = ({
   if (supportsTableOfContents) allExtensions.push(TableOfContents);
   if (collaborationProvider)
     allExtensions.push(...createCollaborationExtensions({ provider: collaborationProvider }));
-  if (iframeRenderingEnabled()) allExtensions.push(Iframe);
+  const iframeEnabled = iframeRenderingEnabled();
+  if (iframeEnabled) allExtensions.push(Iframe);
 
-  const trackedExtensions = allExtensions.map(trackInputRulesAndShortcuts);
+  const trackedExtensions = allExtensions.map((extension) =>
+    trackInputRulesAndShortcuts(extension),
+  );
   const tiptapEditor = createTiptapEditor({ extensions: trackedExtensions, ...tiptapOptions });
 
   autocompleteHelper.tiptapEditor = tiptapEditor;
@@ -90,6 +95,7 @@ export const createContentEditor = ({
     assetResolver,
     drawioEnabled,
     supportsTableOfContents,
+    iframeEnabled,
     codeSuggestionsConfig,
     autocompleteHelper,
     collaborationProvider,

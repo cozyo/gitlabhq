@@ -641,7 +641,7 @@ AtlErSqafbECNDSwS5BX8yDpu5yRBJ4xegO/rNlmb8ICRYkuJapD1xXicFOsmfUK
     end
 
     with_them do
-      it do
+      it 'returns true only when LDAP is enabled and LDAP sign-in is not prevented' do
         stub_ldap_setting(enabled: enabled, prevent_ldap_sign_in: prevent_ldap_sign_in)
 
         expect(described_class.sign_in_enabled?).to eq(result)

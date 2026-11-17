@@ -16,7 +16,9 @@ module Gitlab
         #
         # issue - An instance of `Hash` containing the PR details.
         def self.from_api_response(pr, additional_data = {})
-          assignee = Representation::User.from_api_response(pr[:assignee]) if pr[:assignee]
+          # GitHub's singular `assignee` is removed in API version 2026-03-10; we import the first of `assignees`.
+          first_assignee = Array(pr[:assignees]).first
+          assignee = Representation::User.from_api_response(first_assignee) if first_assignee
           user = Representation::User.from_api_response(pr[:user]) if pr[:user]
           merged_by = Representation::User.from_api_response(pr[:merged_by]) if pr[:merged_by]
 

@@ -30,12 +30,6 @@ module Mcp
           }.compact
         end
 
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
-        end
-
         private
 
         def resolve_target
@@ -47,7 +41,7 @@ module Mcp
             match = ::Commit.link_reference_pattern.match(params[:url])
             raise ArgumentError, "Invalid commit URL: #{params[:url]}" unless match && match[:commit].present?
 
-            ["#{match[:namespace]}/#{match[:project]}", match[:commit]]
+            [find_project!("#{match[:namespace]}/#{match[:project]}").full_path, match[:commit]]
           else
             sha = params[:commit_sha]
             project_id = params[:project_id]

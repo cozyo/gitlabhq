@@ -342,9 +342,7 @@ FactoryBot.define do
     trait :queued do
       queued_at { Time.now }
 
-      after(:create) do |build|
-        build.create_queuing_entry!
-      end
+      after(:create, &:create_queuing_entry!)
     end
 
     trait :picked do

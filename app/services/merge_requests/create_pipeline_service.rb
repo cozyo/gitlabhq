@@ -68,7 +68,7 @@ module MergeRequests
     end
 
     def user_can_run_pipeline?(merge_request)
-      current_user.can?(:create_pipeline, pipeline_project(merge_request))
+      Ability.allowed?(current_user, :create_pipeline, pipeline_project(merge_request))
     end
 
     def pipeline_project(merge_request)

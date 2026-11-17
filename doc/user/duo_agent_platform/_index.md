@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Explore AI-powered agents and flows that automate tasks across the software development lifecycle.
 title: GitLab Duo Agent Platform
 ---
@@ -55,7 +55,7 @@ To use the Agent Platform:
   - In GitLab 18.8 and later, have the [Agent Platform turned on](turn_on_off.md#turn-gitlab-duo-agent-platform-on-or-off).
   - In GitLab 18.7 and earlier, have [beta and experimental features turned on](turn_on_off.md#turn-on-beta-and-experimental-features).
 - For GitLab Self-Managed, [configure your instance](../../administration/gitlab_duo/configure/_index.md).
-- For GitLab Duo Self-Hosted, [install the AI Gateway](../../install/install_ai_gateway.md) with the Agent Platform service.
+- For GitLab Duo Self-Hosted, install a [self-hosted AI Gateway](../../install/install_ai_gateway.md) with the Agent Platform service.
 
 To use the Agent Platform in your local environment:
 
@@ -76,15 +76,16 @@ Features available on the Free tier require the purchase of [GitLab Credits](../
 | [Custom agents](agents/custom.md) <br /> Build team-specific agents for your unique development requirements. | {{< yes >}} |  {{< yes >}}  | {{< yes >}} |
 | [External agents](agents/external.md) <br /> Securely connect third-party integrations and tools to extend Agent Platform capabilities. | {{< no >}} |  {{< yes >}}  | {{< yes >}} |
 | [Planner Agent](agents/foundational_agents/planner.md) <br /> Plan, prioritize, and track work. | {{< yes >}} | {{< yes >}}  | {{< yes >}} |
-| [Data Analyst Agent](agents/foundational_agents/data_analyst.md) <br /> Analyze data and generate insights from your development metrics and project data. | {{< yes >}} | {{< yes >}}  | {{< yes >}} |
+| [Data Analyst Agent](../analytics/data_analyst.md) <br /> Analyze data and generate insights from your development metrics and project data. | {{< yes >}} | {{< yes >}}  | {{< yes >}} |
 | [Developer Flow](../project/merge_requests/developer.md) <br /> Convert issues into merge requests. | {{< yes >}} | {{< yes >}}  | {{< yes >}} |
 | [Code Review Flow](flows/foundational_flows/code_review/_index.md) <br /> Automate code review tasks and enforce coding standards across your team. | {{< yes >}} | {{< yes >}}  | {{< yes >}} |
 | [Convert to GitLab CI/CD Flow](flows/foundational_flows/convert_to_gitlab_ci.md) <br /> Convert legacy CI/CD pipelines to the GitLab CI/CD format. | {{< yes >}} | {{< yes >}}  | {{< yes >}} |
 | [Fix CI/CD Pipeline Flow](../../ci/pipelines/fix_pipeline.md) <br /> Diagnose and automatically fix failing CI/CD pipelines. | {{< yes >}} | {{< yes >}}  | {{< yes >}} |
-| [Software Development Flow](../../editor_extensions/software_development.md) <br /> Create a full, multi-step plan before executing it. | {{< yes >}} | {{< yes >}}  | {{< yes >}} |
+| [Software Development Flow](../../editor_extensions/software_development.md) <br /> In your IDE, create a full, multi-step plan before executing it. | {{< yes >}} | {{< yes >}}  | {{< yes >}} |
 | [MCP clients](../gitlab_duo/model_context_protocol/mcp_clients.md) <br /> Access GitLab resources and tools from any MCP-compatible AI client or IDE extension.[^mcp-clients-consume] | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 | [Custom flows](flows/custom.md) <br /> Combine multiple agents to solve your business problems. | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 | [Interactions in merge requests](../project/merge_requests/duo_in_merge_requests.md#interact-with-gitlab-duo) <br /> Ask questions and discuss feedback in merge request comment threads. | {{< yes >}} | {{< yes >}} | {{< yes >}} |
+| [Workspace subagents](customize/workspace_subagents.md) <br /> Define specialized subagents in your repository for the Developer Flow to delegate tasks to. | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 | [Resolve merge conflicts](../project/merge_requests/conflicts.md#resolve-conflicts-with-gitlab-duo) <br /> Autonomously analyze merge conflicts, edit conflicting files, and push a resolution commit. | {{< no >}} | {{< yes >}} | {{< yes >}} |
 | [Recommend Reviewers Flow](../project/merge_requests/reviews/automatic_reviewer_assignment.md#recommend-reviewers-flow) <br /> Recommend the reviewers best suited to review a merge request. | {{< no >}} | {{< yes >}} | {{< yes >}} |
 | [Flow Creator Agent](agents/foundational_agents/flow_creator.md) <br /> Create custom flows for the AI Catalog. | {{< no >}} | {{< yes >}}  | {{< yes >}} |
@@ -92,7 +93,7 @@ Features available on the Free tier require the purchase of [GitLab Credits](../
 | [SAST False Positive Detection Flow](../application_security/vulnerabilities/false_positive_detection.md) <br /> Automatically identify and filter out false positives in SAST security scans. | {{< no >}} | {{< no >}}  | {{< yes >}} |
 | [SAST Vulnerability Resolution Flow](flows/foundational_flows/agentic_sast_vulnerability_resolution.md) <br /> Automatically generate fixes and remediation steps for SAST vulnerabilities. | {{< no >}} | {{< no >}}  | {{< yes >}} |
 | [Secret False Positive Detection Flow](flows/foundational_flows/secret_false_positive_detection.md) <br /> Automatically identify and filter false positives in secret detection findings. | {{< no >}} | {{< no >}}  | {{< yes >}} |
-| [Permissions Assistant](agents/foundational_agents/permissions_assistant.md) <br /> Select the right permissions when creating a fine-grained personal access token. | {{< no >}} | {{< no >}}  | {{< yes >}} |
+| [Permissions Assistant](../../auth/tokens/permissions_assistant.md) <br /> Select the right permissions when creating a fine-grained personal access token. | {{< no >}} | {{< no >}}  | {{< yes >}} |
 | [Security Analyst Agent](agents/foundational_agents/security_analyst_agent.md) <br /> Automate repetitive security tasks: Triage issues, analyze vulnerabilities, and generate fixes. | {{< no >}} | {{< no >}}  | {{< yes >}} |
 | [MCP server](../model_context_protocol/mcp_server.md) <br /> Securely connect AI tools and applications to your GitLab instance. | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 
@@ -106,7 +107,6 @@ These features are either beta or experimental and consume GitLab Credits.
 |---------|---|---|---|
 | [GitLab for Slack app](../project/integrations/gitlab_slack_application.md#gitlab-duo) <br /> Interact with GitLab Duo from Slack. | {{< no >}} | {{< yes >}} | {{< yes >}} |
 | [Security Review Flow](../application_security/security_review.md) <br /> Detects business logic vulnerabilities in merge requests. | {{< no >}} | {{< no >}} | {{< yes >}} |
-| [Workspace subagents](customize/workspace_subagents.md) <br /> Define specialized subagents in your repository for the Developer Flow to delegate tasks to. | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 
 ## Beta and experimental features that don't consume credits
 
@@ -124,7 +124,9 @@ but you require credits in your monthly commitment pool to access them.
 | [Agent tool governance](../ai-governance/tool-governance.md) <br /> Configure tool-level approval policies to gate sensitive agent actions with human approval at execution time. | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 | [AI audit event report](../ai-governance/ai-audit-events.md) <br /> Browse and filter a unified record of GitLab Duo agent activity for compliance and governance purposes. | {{< no >}} | {{< yes >}} | {{< yes >}} |
 | [AI Governance Dashboard](../ai-governance/governance-dashboard.md) <br /> Monitor AI agent sessions, audit logs, and developer exposure across a group. | {{< no >}} | {{< no >}} | {{< yes >}} |
-| [CI Expert Agent](agents/foundational_agents/ci_expert_agent.md) <br /> Create, debug, and optimize GitLab CI/CD pipelines. | {{< yes >}} | {{< yes >}} | {{< yes >}} |
+| [CI Expert Agent](../../topics/build_your_application/ci_expert_agent.md) <br /> Create, debug, and optimize GitLab CI/CD pipelines. | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 | [External MCP servers](../gitlab_duo/model_context_protocol/ai_catalog_mcp_servers.md) <br /> Connect custom agents to external data sources and third-party services using MCP servers. | {{< no >}} | {{< yes >}} | {{< yes >}} |
+| [Generate Workplan Flow](../work_items/workplan.md) <br /> Draft a workplan for a work item and add it to the **Workplan** widget. | {{< no >}} | {{< yes >}} | {{< yes >}} |
+| [Readiness Score Flow](../work_items/workplan.md#readiness) <br /> Show how ready a work item is for GitLab Duo to implement, with suggested improvements. | {{< no >}} | {{< yes >}} | {{< yes >}} |
 | [Agentic Breaking Change Resolution Flow](flows/foundational_flows/agentic-breaking-change-resolution.md) <br /> Analyze pipeline failures on dependency bump merge requests and create code fixes to resolve breaking changes introduced by the dependency update. | {{< no >}} | {{< no >}} | {{< yes >}} |
 | [Support Assistant](agents/foundational_agents/support_assistant.md) <br /> Diagnose and resolve GitLab product problems. | {{< no >}} | {{< yes >}} | {{< yes >}} |

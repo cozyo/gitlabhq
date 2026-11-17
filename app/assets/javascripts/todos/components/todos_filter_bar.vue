@@ -38,6 +38,7 @@ import {
   INSTRUMENT_TODO_SORT_CHANGE,
   INSTRUMENT_TODO_FILTER_CHANGE,
 } from '../constants';
+import { reviewSubmittedActions } from '../utils';
 import GroupToken from './filtered_search_tokens/group_token.vue';
 import ProjectToken from './filtered_search_tokens/project_token.vue';
 import AuthorToken from './filtered_search_tokens/author_token.vue';
@@ -329,7 +330,8 @@ export default {
       return Object.fromEntries(
         FILTERS.map(({ apiParam, tokenType }) => {
           const selectedValue = this.filterTokens.find((token) => token.type === tokenType);
-          return [apiParam, selectedValue ? selectedValue.value.data.split(';') : []];
+          const values = selectedValue ? selectedValue.value.data.split(';') : [];
+          return [apiParam, apiParam === 'action' ? this.expandReviewActions(values) : values];
         }),
       );
     },
@@ -396,6 +398,13 @@ export default {
     }
   },
   methods: {
+    // The "Review submitted" reason covers every review action, so a review
+    // to-do item is listed under it whatever decision it names.
+    expandReviewActions(actions) {
+      return actions.flatMap((action) =>
+        action === TODO_ACTION_TYPE_REVIEW_SUBMITTED ? reviewSubmittedActions() : [action],
+      );
+    },
     trackSortBy() {
       this.track(INSTRUMENT_TODO_SORT_CHANGE, {
         label: this.isAscending ? `${this.sortBy}_ASC` : `${this.sortBy}_DESC`,
@@ -473,17 +482,20 @@ export default {
         @submit="sendFilterChanged"
         @clear="onFiltersCleared"
       />
-      <gl-sorting
-        data-testid="todos-sorting"
-        class="gl-flex"
-        dropdown-class="gl-w-full"
-        block
-        :sort-options="$options.SORT_OPTIONS"
-        :sort-by="sortBy"
-        :is-ascending="isAscending"
-        @sort-by-change="onSortByChange"
-        @sort-direction-change="onDirectionChange"
-      />
+      <div class="gl-flex gl-gap-3">
+        <slot name="view-toggle"></slot>
+        <gl-sorting
+          data-testid="todos-sorting"
+          class="gl-flex gl-min-w-0 gl-grow @sm/panel:gl-grow-0"
+          dropdown-class="gl-w-full"
+          block
+          :sort-options="$options.SORT_OPTIONS"
+          :sort-by="sortBy"
+          :is-ascending="isAscending"
+          @sort-by-change="onSortByChange"
+          @sort-direction-change="onDirectionChange"
+        />
+      </div>
     </div>
   </div>
 </template>

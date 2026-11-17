@@ -1,3 +1,5 @@
+import { useWithoutLocalStorage } from 'helpers/local_storage_helper';
+import AccessorUtilities from '~/lib/utils/accessor';
 import {
   getStorageValue,
   saveStorageValue,
@@ -127,6 +129,48 @@ describe('Local Storage Utils', () => {
     });
   });
 
+  describe('when localStorage cannot be used', () => {
+    beforeEach(() => {
+      jest.spyOn(AccessorUtilities, 'canUseLocalStorage').mockReturnValue(false);
+    });
+
+    it('getStorageValue returns { exists: false } without reading the stored value', () => {
+      localStorage.setItem(TEST_KEY, JSON.stringify(STRING_VALUE));
+
+      expect(getStorageValue(TEST_KEY)).toEqual({ exists: false });
+    });
+
+    it('saveStorageValue does not write to localStorage', () => {
+      saveStorageValue(TEST_KEY, STRING_VALUE);
+
+      expect(localStorage.getItem(TEST_KEY)).toBeNull();
+    });
+
+    it('removeStorageValue does not remove the key from localStorage', () => {
+      localStorage.setItem(TEST_KEY, 'some value');
+
+      removeStorageValue(TEST_KEY);
+
+      expect(localStorage.getItem(TEST_KEY)).toBe('some value');
+    });
+  });
+
+  describe('when window.localStorage is not available', () => {
+    useWithoutLocalStorage();
+
+    it('getStorageValue returns { exists: false }', () => {
+      expect(getStorageValue(TEST_KEY)).toEqual({ exists: false });
+    });
+
+    it('saveStorageValue does not throw', () => {
+      expect(() => saveStorageValue(TEST_KEY, STRING_VALUE)).not.toThrow();
+    });
+
+    it('removeStorageValue does not throw', () => {
+      expect(() => removeStorageValue(TEST_KEY)).not.toThrow();
+    });
+  });
+
   describe('saveSessionStorageValue', () => {
     beforeEach(() => {
       sessionStorage.clear();
@@ -218,6 +262,53 @@ describe('Local Storage Utils', () => {
 
       expect(sessionStorage.getItem(TEST_KEY)).toBeNull();
       expect(sessionStorage.getItem(OTHER_KEY)).toBe('other value');
+    });
+  });
+
+  describe('when sessionStorage cannot be used', () => {
+    beforeEach(() => {
+      sessionStorage.clear();
+      jest.spyOn(AccessorUtilities, 'canUseSessionStorage').mockReturnValue(false);
+    });
+
+    it('getSessionStorageValue returns { exists: false } without reading the stored value', () => {
+      sessionStorage.setItem(TEST_KEY, JSON.stringify(STRING_VALUE));
+
+      expect(getSessionStorageValue(TEST_KEY)).toEqual({ exists: false });
+    });
+
+    it('saveSessionStorageValue does not write to sessionStorage', () => {
+      saveSessionStorageValue(TEST_KEY, STRING_VALUE);
+
+      expect(sessionStorage.getItem(TEST_KEY)).toBeNull();
+    });
+
+    it('removeSessionStorageValue does not remove the key from sessionStorage', () => {
+      sessionStorage.setItem(TEST_KEY, 'some value');
+
+      removeSessionStorageValue(TEST_KEY);
+
+      expect(sessionStorage.getItem(TEST_KEY)).toBe('some value');
+    });
+  });
+
+  describe('when window.sessionStorage access is denied', () => {
+    beforeEach(() => {
+      jest.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+        throw new DOMException('Access is denied for this document.', 'SecurityError');
+      });
+    });
+
+    it('getSessionStorageValue returns { exists: false }', () => {
+      expect(getSessionStorageValue(TEST_KEY)).toEqual({ exists: false });
+    });
+
+    it('saveSessionStorageValue does not throw', () => {
+      expect(() => saveSessionStorageValue(TEST_KEY, STRING_VALUE)).not.toThrow();
+    });
+
+    it('removeSessionStorageValue does not throw', () => {
+      expect(() => removeSessionStorageValue(TEST_KEY)).not.toThrow();
     });
   });
 

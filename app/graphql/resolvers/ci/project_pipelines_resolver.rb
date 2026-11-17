@@ -9,6 +9,8 @@ module Resolvers
       include LooksAhead
       include ResolvesPipelines
 
+      authorize_granular_token permissions: :read_pipeline, boundary: :itself, boundary_type: :project
+
       alias_method :project, :object
 
       def resolve_with_lookahead(**args)
@@ -25,6 +27,7 @@ module Resolvers
           has_manual_actions: [:manual_actions],
           has_scheduled_actions: [:scheduled_actions],
           pipeline_schedule: [],
+          name: [:pipeline_metadata],
           type: [:merge_request],
           merge_request: [{ merge_request: [:author, :target_project] }],
           merge_request_event_type: [:merge_request],

@@ -49,16 +49,16 @@ RSpec.describe 'Maintainer deletes protected tag', :js, feature_category: :sourc
 
   def assert_modal_content(tag_name)
     within '.modal' do
-      expect(page).to have_content("Please type the following to confirm: #{tag_name}")
+      expect(page).to have_content("Enter the following to confirm: #{tag_name}")
       expect(page).to have_field('delete_tag_input')
-      expect(page).to have_button('Yes, delete protected tag', disabled: true)
+      expect(page).to have_button('Delete protected tag', disabled: true)
     end
   end
 
   def confirm_delete_tag(tag_name)
     within '.modal' do
       fill_in('delete_tag_input', with: tag_name)
-      click_button('Yes, delete protected tag')
+      click_button('Delete protected tag')
       wait_for_requests
     end
   end

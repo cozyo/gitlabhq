@@ -161,7 +161,7 @@ module WikiHelper
 
   def show_enable_confluence_integration?(container)
     container.is_a?(Project) &&
-      current_user&.can?(:admin_project, container) &&
+      Ability.allowed?(current_user, :admin_project, container) &&
       !container.has_confluence?
   end
 

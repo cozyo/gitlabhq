@@ -33,3 +33,5 @@ module Groups
     end
   end
 end
+
+Groups::Settings::SlacksController.prepend_mod

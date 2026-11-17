@@ -6,12 +6,15 @@ module Gitlab
       extend self
 
       # rubocop:disable Metrics/AbcSize -- build webhook payload
-      def build(build, retries_count: build.retries_count)
+      def build(build, retries_count: build.retries_count, git_commit: :not_provided)
         project = build.project
         commit = build.pipeline
         user = build.user
 
-        author_url = build_author_url(build.commit, commit)
+        use_git_commit = git_commit != :not_provided
+        author_url = build_author_url(use_git_commit ? git_commit : build.commit) do
+          use_git_commit ? git_commit&.author_email : commit.git_author_email
+        end
 
         attrs = {
           object_kind: 'build',
@@ -52,9 +55,9 @@ module Gitlab
             id: commit.id,
             name: commit.name,
             sha: commit.sha,
-            message: commit.git_commit_message,
-            author_name: commit.git_author_name,
-            author_email: commit.git_author_email,
+            message: use_git_commit ? git_commit&.message : commit.git_commit_message,
+            author_name: use_git_commit ? git_commit&.author_name : commit.git_author_name,
+            author_email: use_git_commit ? git_commit&.author_email : commit.git_author_email,
             author_url: author_url,
             status: commit.status,
             duration: commit.duration,
@@ -86,9 +89,9 @@ module Gitlab
 
       private
 
-      def build_author_url(commit, pipeline)
+      def build_author_url(commit)
         author = commit.try(:author)
-        author ? Gitlab::Routing.url_helpers.user_url(author) : "mailto:#{pipeline.git_author_email}"
+        author ? Gitlab::Routing.url_helpers.user_url(author) : "mailto:#{yield}"
       end
 
       def build_runner(runner)

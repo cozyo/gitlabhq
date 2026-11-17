@@ -48,7 +48,6 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens drawer'
   end
 
   before do
-    stub_feature_flags(granular_personal_access_tokens: true)
     sign_in(user)
     visit user_settings_personal_access_tokens_path
   end
@@ -159,6 +158,9 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens drawer'
   end
 
   def open_drawer_for(token_name)
+    # The statistics cards load separately and push the table down, so a click
+    # sent before they render can miss the token button.
+    expect(page).to have_button('Filter list')
     click_button token_name
   end
 end

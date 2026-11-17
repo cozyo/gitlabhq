@@ -8,7 +8,9 @@ class Projects::GraphsController < Projects::ApplicationController
   # Authorize
   before_action :require_non_empty_project
   before_action :assign_ref_vars
+  before_action :validate_ref!
   before_action :authorize_read_repository_graphs!
+  before_action :check_unauthenticated_rate_limit!, only: :charts
 
   track_event :charts,
     name: 'p_analytics_repo',
@@ -23,6 +25,7 @@ class Projects::GraphsController < Projects::ApplicationController
   urgency :low, [:ci]
 
   MAX_COMMITS = 6000
+  CONTRIBUTOR_GRAPH_CACHE_EXPIRY = 1.hour
 
   def show
     @ref_type = ref_type
@@ -30,16 +33,10 @@ class Projects::GraphsController < Projects::ApplicationController
     respond_to do |format|
       format.html
       format.json do
-        include_stats = include_stats?
-        commits = @project.repository.commits(
-          ref,
-          limit: MAX_COMMITS,
-          skip_merges: true,
-          include_shortstat: include_stats
-        )
-        log = commits.map { |commit| contributor_graph_commit_data(commit, include_stats: include_stats) }
-
-        render json: Gitlab::Json.dump(log)
+        json = Rails.cache.read(contributor_graph_cache_key)
+        # Only a cache miss walks the commits, so cache hits don't count toward the limit.
+        check_unauthenticated_rate_limit! unless json
+        render json: json || cached_contributor_graph_json unless performed?
       end
     end
   end
@@ -64,26 +61,45 @@ class Projects::GraphsController < Projects::ApplicationController
 
   private
 
+  # Percent-encoded characters (e.g. `%7E`) bypass the route's git_reference_regex
+  # constraint, so a ref like `sha~1` reaches here and breaks URL generation in the view.
+  def validate_ref!
+    render_404 unless Gitlab::GitRefValidator.validate(@ref, skip_head_ref_check: true)
+  end
+
   def ref
     @fully_qualified_ref || @ref
   end
 
-  def contributor_graph_commit_data(commit, include_stats:)
-    data = {
-      id: commit.id,
-      author_name: commit.author_name,
-      author_email: commit.author_email,
-      date: commit.committed_date.to_date.iso8601
-    }
+  # The payload depends only on the resolved commit, so repeat views of the
+  # same ref skip the 6000-commit Gitaly walk until the ref moves.
+  def cached_contributor_graph_json
+    Rails.cache.fetch(contributor_graph_cache_key, expires_in: CONTRIBUTOR_GRAPH_CACHE_EXPIRY) do
+      commits = @project.repository.commits(ref, limit: MAX_COMMITS, skip_merges: true)
+      log = commits.map do |commit|
+        {
+          author_name: commit.author_name,
+          author_email: commit.author_email,
+          date: commit.committed_date.to_date.iso8601
+        }
+      end
 
-    return data unless include_stats
-
-    short_stats = commit.short_stats
-    data.merge(additions: short_stats&.additions || 0, deletions: short_stats&.deletions || 0)
+      Gitlab::Json.dump(log)
+    end
   end
 
-  def include_stats?
-    ActiveModel::Type::Boolean.new.cast(params.permit(:with_stats)[:with_stats])
+  def contributor_graph_cache_key
+    ['projects', @project.id, 'contributor_graph', @commit.sha]
+  end
+
+  # Anonymous callers can pick any ref, so each new ref is a fresh Gitaly walk on a shared shard.
+  def check_unauthenticated_rate_limit!
+    return if current_user
+
+    check_rate_limit!(:contributor_graphs_unauthenticated, scope: { project: @project }) do
+      message = _('You cannot view the contributor graphs. Please wait a minute or sign in and try again.')
+      render plain: message, status: :too_many_requests
+    end
   end
 
   def get_commits

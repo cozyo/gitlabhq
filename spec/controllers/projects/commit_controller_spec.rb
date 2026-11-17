@@ -38,59 +38,6 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         expect(response).to be_ok
       end
 
-      context 'with legacy diffs' do
-        before do
-          stub_feature_flags(rapid_diffs_on_commit_show: false)
-        end
-
-        it 'assigns ref' do
-          go(id: commit.id)
-
-          expect(response).to be_ok
-          expect(assigns(:ref)).to eq commit.id
-        end
-
-        it 'defines commit vars' do
-          go(id: commit.id)
-
-          expect(assigns(:diffs)).to be_present
-        end
-
-        context 'with cross-reference system note from a private project' do
-          let_it_be(:private_project) { create(:project, :private) }
-          let_it_be(:private_issue) { create(:issue, project: private_project) }
-          let(:cross_reference) { "mentioned in #{private_issue.to_reference(project)}" }
-
-          before do
-            create(:note_on_commit, :system,
-              project: project,
-              commit_id: commit.id,
-              note: cross_reference)
-          end
-
-          it 'excludes the system note from discussions for users without access to the private project' do
-            go(id: commit.id)
-
-            aggregate_failures do
-              expect(assigns(:discussions)).to be_empty
-              expect(assigns(:grouped_diff_discussions).values.flatten).to be_empty
-            end
-          end
-
-          context 'when the user has access to the private project' do
-            before do
-              private_project.add_guest(user)
-            end
-
-            it 'includes the system note in discussions' do
-              go(id: commit.id)
-
-              expect(assigns(:discussions)).not_to be_empty
-            end
-          end
-        end
-      end
-
       context 'when a pipeline job is running' do
         before do
           build.run
@@ -111,22 +58,6 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
 
         expect(response).to be_not_found
         expect(assigns(:ref)).to be_nil
-      end
-    end
-
-    context 'with valid page' do
-      it 'responds with 200' do
-        go(id: commit.id, page: 1)
-
-        expect(response).to be_ok
-      end
-    end
-
-    context 'with invalid page' do
-      it 'does not return an error' do
-        go(id: commit.id, page: ['invalid'])
-
-        expect(response).to be_ok
       end
     end
 
@@ -194,26 +125,6 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         get :show, params: { namespace_id: fork_project.namespace, project_id: fork_project, id: commit.id }
 
         expect(response).to be_successful
-      end
-    end
-
-    context 'in the context of a merge_request' do
-      let(:merge_request) { create(:merge_request, source_project: project) }
-      let(:commit) { merge_request.commits.first }
-
-      before do
-        stub_feature_flags(rapid_diffs_on_commit_show: false)
-      end
-
-      it 'prepare diff notes in the context of the merge request' do
-        go(id: commit.id, merge_request_iid: merge_request.iid)
-
-        expect(assigns(:new_diff_note_attrs)).to eq({
-          noteable_type: 'MergeRequest',
-          noteable_id: merge_request.id,
-          commit_id: commit.id
-        })
-        expect(response).to be_ok
       end
     end
 
@@ -505,147 +416,6 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
 
           expect(response).to have_gitlab_http_status(:not_found)
         end
-      end
-    end
-  end
-
-  describe 'GET #diff_files' do
-    subject(:send_request) { get :diff_files, params: params }
-
-    let(:format) { :html }
-    let(:params) do
-      {
-        namespace_id: project.namespace,
-        project_id: project,
-        id: master_pickable_sha,
-        format: format
-      }
-    end
-
-    it 'renders diff files' do
-      send_request
-
-      expect(assigns(:diffs)).to be_a(Gitlab::Diff::FileCollection::Commit)
-      expect(assigns(:environment)).to be_nil
-    end
-
-    context 'with expanded parameter' do
-      before do
-        params[:expanded] = 1
-      end
-
-      it 'preloads highlights' do
-        allow(Process).to receive(:clock_gettime).and_call_original
-        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :second).and_return(0, 4, 8, 12, 16, 20)
-
-        diff_highlight = instance_double(Gitlab::Diff::Highlight, highlight: [])
-        allow(Gitlab::Diff::Highlight).to receive(:new).and_return(diff_highlight)
-
-        send_request
-
-        assigns(:diffs).diff_files.each do |diff_file|
-          expect(diff_file.instance_variable_get(:@highlighted_diff_lines)).not_to be_nil
-        end
-
-        expect(Gitlab::Diff::Highlight)
-          .to have_received(:new).with(anything, hash_including(plain: false)).twice.times
-        expect(Gitlab::Diff::Highlight)
-          .to have_received(:new).with(anything, hash_including(plain: true)).exactly(4).times
-      end
-    end
-
-    context 'without expanded parameter' do
-      it 'does not preload the highlights' do
-        expect(assigns(:diffs)).not_to receive(:with_highlights_preloaded)
-
-        send_request
-
-        assigns(:diffs).diff_files.each do |diff_file|
-          expect(diff_file.instance_variable_get(:@highlighted_diff_lines)).to be_nil
-        end
-      end
-    end
-
-    context 'when format is not html' do
-      let(:format) { :json }
-
-      it 'returns 404 page' do
-        send_request
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-    end
-  end
-
-  describe 'GET diff_for_path' do
-    def diff_for_path(extra_params = {})
-      params = {
-        namespace_id: project.namespace,
-        project_id: project
-      }
-
-      get :diff_for_path, params: params.merge(extra_params)
-    end
-
-    let(:existing_path) { '.gitmodules' }
-    let(:commit2) { project.commit('5937ac0a7beb003549fc5fd26fc247adbce4a52e') }
-
-    context 'when the commit exists' do
-      context 'when the user has access to the project' do
-        context 'when the path exists in the diff' do
-          it 'enables diff notes' do
-            diff_for_path(id: commit2.id, old_path: existing_path, new_path: existing_path)
-
-            expect(assigns(:diff_notes_disabled)).to be_falsey
-            expect(assigns(:new_diff_note_attrs)).to eq(noteable_type: 'Commit', commit_id: commit2.id)
-          end
-
-          it 'only renders the diffs for the path given' do
-            expect(controller).to receive(:render_diff_for_path).and_wrap_original do |meth, diffs|
-              expect(diffs.diff_files.map(&:new_path)).to contain_exactly(existing_path)
-              meth.call(diffs)
-            end
-
-            diff_for_path(id: commit2.id, old_path: existing_path, new_path: existing_path)
-          end
-
-          it 'defines commit vars' do
-            diff_for_path(id: commit2.id, old_path: existing_path, new_path: existing_path)
-
-            expect(assigns(:diffs)).to be_present
-          end
-        end
-
-        context 'when the path does not exist in the diff' do
-          before do
-            diff_for_path(id: commit.id, old_path: existing_path.succ, new_path: existing_path.succ)
-          end
-
-          it 'returns a 404' do
-            expect(response).to have_gitlab_http_status(:not_found)
-          end
-        end
-      end
-
-      context 'when the user does not have access to the project' do
-        before do
-          project.team.truncate
-          diff_for_path(id: commit.id, old_path: existing_path, new_path: existing_path)
-        end
-
-        it 'returns a 404' do
-          expect(response).to have_gitlab_http_status(:not_found)
-        end
-      end
-    end
-
-    context 'when the commit does not exist' do
-      before do
-        diff_for_path(id: commit.id.reverse, old_path: existing_path, new_path: existing_path)
-      end
-
-      it 'returns a 404' do
-        expect(response).to have_gitlab_http_status(:not_found)
       end
     end
   end

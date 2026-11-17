@@ -558,10 +558,27 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
         expect { go }.not_to exceed_query_limit(control).allow_skip_cache_inconsistency
       end
 
+      it 'avoids N+1 queries for expired artifacts on locked pipelines',
+        :skip_before_request, :request_store, :use_sql_query_cache do
+        create(:ci_build, :artifacts, :expired, pipeline: pipeline)
+
+        go # warm-up
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { go }
+
+        3.times do
+          locked_pipeline = create(:ci_pipeline, :artifacts_locked, project: project, sha: project.commit.id,
+            ref: project.default_branch)
+          create(:ci_build, :artifacts, :expired, pipeline: locked_pipeline)
+        end
+
+        expect { go }.to issue_same_number_of_queries_as(control)
+      end
+
       context 'filter project with one scope element' do
         let(:query) { { 'scope' => 'pending' } }
 
-        it do
+        it 'returns no jobs' do
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response).to be_empty
         end
@@ -570,7 +587,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
       context 'filter project with array of scope elements' do
         let(:query) { { scope: %w[pending running] } }
 
-        it do
+        it 'returns only the running job' do
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response.pluck("id")).to match_array([running_job.id])
         end
@@ -761,6 +778,29 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
       it_behaves_like 'returns common pipeline data' do
         let(:jobx) { job }
       end
+
+      context 'with expired artifacts', :skip_before_request do
+        let(:expired_job) { create(:ci_build, :artifacts, :expired, pipeline: pipeline) }
+
+        it 'returns artifacts_file when the pipeline artifacts are locked' do
+          pipeline.artifacts_locked!
+
+          get api("/projects/#{project.id}/jobs/#{expired_job.id}", api_user)
+
+          expect(json_response['artifacts_file']).to eq(
+            'filename' => expired_job.artifacts_file.filename,
+            'size' => expired_job.artifacts_file.size
+          )
+        end
+
+        it 'does not return artifacts_file when the pipeline artifacts are unlocked' do
+          pipeline.unlocked!
+
+          get api("/projects/#{project.id}/jobs/#{expired_job.id}", api_user)
+
+          expect(json_response).not_to have_key('artifacts_file')
+        end
+      end
     end
 
     context 'unauthorized user' do
@@ -853,7 +893,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
         before do
           stub_remote_url_206(url, file_path)
           allow_next_instance_of(JobArtifactUploader) do |instance|
-            allow(instance).to receive(:file_storage?) { false }
+            allow(instance).to receive(:file_storage?).and_return(false)
             allow(instance).to receive(:url) { url }
             allow(instance).to receive(:size) { File.size(file_path) }
           end
@@ -982,34 +1022,6 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
             expect(response).to have_gitlab_http_status(:forbidden)
             expect(response.headers).not_to include('Content-Disposition')
           end
-
-          context 'when the ci_job_trace_api_range_via_workhorse feature flag is disabled' do
-            before do
-              stub_feature_flags(ci_job_trace_api_range_via_workhorse: false)
-            end
-
-            it 'reads the range in Rails' do
-              get_trace_range(byte_offset: 0, byte_limit: 5)
-
-              expect(response).to have_gitlab_http_status(:ok)
-              expect(response.headers).not_to include(Gitlab::Workhorse::SEND_DATA_HEADER)
-              expect(response.body).to eq(job.trace.raw.byteslice(0, 5))
-            end
-          end
-        end
-
-        context 'when the ci_job_trace_api_archived_log_via_workhorse feature flag is disabled' do
-          before do
-            stub_feature_flags(ci_job_trace_api_archived_log_via_workhorse: false)
-          end
-
-          it 'returns specific job logs' do
-            get api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user)
-
-            expect(response).to have_gitlab_http_status(:ok)
-            expect(response.headers).not_to include(Gitlab::Workhorse::SEND_DATA_HEADER)
-            expect(response.body).to eq(job.trace.raw)
-          end
         end
       end
 
@@ -1031,20 +1043,6 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.headers).not_to include(Gitlab::Workhorse::SEND_DATA_HEADER)
           expect(response.body).to eq(job.trace.raw.byteslice(0, 5))
-        end
-
-        context 'when the ci_job_trace_api_archived_log_via_workhorse feature flag is disabled' do
-          before do
-            stub_feature_flags(ci_job_trace_api_archived_log_via_workhorse: false)
-          end
-
-          it 'returns specific job log' do
-            get api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user)
-
-            expect(response).to have_gitlab_http_status(:ok)
-            expect(response.headers).not_to include('X-Sendfile')
-            expect(response.body).to eq(job.trace.raw)
-          end
         end
       end
 
@@ -1255,6 +1253,18 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
           json_response = Gitlab::Json.parse(response.body)
           expect(json_response['status']).to eq('canceled')
         end
+
+        %i[manual scheduled].each do |trait|
+          it "cancels a #{trait} job", :aggregate_failures do
+            inactive_job = create(:ci_build, trait, pipeline: pipeline)
+
+            post api("/projects/#{project.id}/jobs/#{inactive_job.id}/cancel", api_user)
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(json_response['status']).to eq('canceled')
+            expect(inactive_job.reload).to be_canceled
+          end
+        end
       end
 
       context 'user without :cancel_build permission' do
@@ -1271,6 +1281,21 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
 
       it 'does not cancel job' do
         expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'when the job cancel rate limit is exceeded', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      before do
+        stub_application_setting(job_cancel_limit_per_user_project: 1)
+      end
+
+      # The outer before block already made one cancel call.
+      it 'returns 429 with Retry-After', :aggregate_failures do
+        post api("/projects/#{project.id}/jobs/#{job.id}/cancel", api_user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(json_response['message']).to eq(::Gitlab::ApplicationRateLimiter.throttled_error_message)
       end
     end
 
@@ -1323,7 +1348,6 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
     before do
       next if skip_before
 
-      allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(103)
       call_retry_job
     end
 

@@ -599,6 +599,52 @@ describe('Release edit/new actions', () => {
             ],
           });
         });
+
+        it('does not store warnings for the release page', async () => {
+          await actions.createRelease({
+            commit: jest.fn(),
+            dispatch: jest.fn(),
+            state,
+            getters: {},
+          });
+
+          expect(window.sessionStorage.getItem(`createReleaseWarnings:${state.projectPath}`)).toBe(
+            null,
+          );
+        });
+      });
+
+      describe('when the GraphQL response includes warnings', () => {
+        const warnings = ['No evidence was collected for this release.'];
+
+        beforeEach(() => {
+          gqClient.mutate.mockResolvedValue({
+            data: {
+              releaseCreate: {
+                release: { links: { selfUrl: 'url/to/self' } },
+                warnings,
+                errors: [],
+              },
+            },
+          });
+        });
+
+        afterEach(() => {
+          window.sessionStorage.clear();
+        });
+
+        it('stores the warnings for the release page', async () => {
+          await actions.createRelease({
+            commit: jest.fn(),
+            dispatch: jest.fn(),
+            state,
+            getters: {},
+          });
+
+          expect(window.sessionStorage.getItem(`createReleaseWarnings:${state.projectPath}`)).toBe(
+            JSON.stringify(warnings),
+          );
+        });
       });
 
       describe('when the GraphQL returns errors as data', () => {

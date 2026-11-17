@@ -6,6 +6,7 @@ subscription mrPipelineCreationRequestUpdated($mergeRequestId: MergeRequestID!) 
     pipelineCreationRequests {
       id
       status
+      pipelineId
     }
   }
 }

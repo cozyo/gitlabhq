@@ -39,8 +39,6 @@ module Ci
     # work until the first one finishes, so it is rejected rather than queued behind
     # the lock and tying up a web thread.
     def retry_jobs_exclusively(pipeline)
-      return retry_jobs(pipeline) unless Feature.enabled?(:lock_concurrent_pipeline_retries, pipeline.project)
-
       key = lock_key(pipeline)
       uuid = Gitlab::ExclusiveLease.new(key, timeout: LOCK_TIMEOUT).try_obtain
       return retry_in_progress_response unless uuid
@@ -61,9 +59,14 @@ module Ci
     end
 
     def retry_jobs(pipeline)
+      return ServiceResponse.success unless pipeline.retryable?
+
       builds_relation(pipeline).find_each do |job|
         next unless can_be_retried?(job)
 
+        # The clone adopts the job's project, so hand it the one we already hold
+        # instead of the copy the association loaded.
+        job.project = project
         Ci::RetryJobService.new(project, current_user).clone!(job)
       end
 
@@ -79,7 +82,12 @@ module Ci
         .new(project: project, current_user: current_user)
         .close_all(pipeline)
 
-      pipeline.update(finished_at: nil)
+      # The job transitions above enqueue PipelineProcessWorker, which may update the
+      # pipeline, and so its lock_version, before this request gets here. Reload and
+      # retry rather than failing a retry whose jobs have already been re-run.
+      Gitlab::OptimisticLocking.retry_lock(pipeline, name: 'ci_retry_pipeline_finished_at') do |subject|
+        subject.update!(finished_at: nil)
+      end
 
       start_pipeline(pipeline)
 
@@ -93,7 +101,6 @@ module Ci
     # Returns a throttled ServiceResponse, or nil when the call may proceed.
     def check_rate_limit(pipeline)
       return unless current_user
-      return unless Feature.enabled?(:rate_limit_pipeline_retry, pipeline.project)
 
       limit = throttled_limit(pipeline)
       return unless limit

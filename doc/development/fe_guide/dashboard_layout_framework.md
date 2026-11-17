@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Dashboard layout framework
 ---
 
@@ -37,7 +37,7 @@ with our design patterns, it's strongly recommended that you use one of the
 following components:
 
 - [GlDashboardPanel](https://design.gitlab.com/storybook/?path=/docs/dashboards-dashboards-panel--docs): The official Pajamas dashboard panel
-- [`extended_dashboard_panel.vue`](https://gitlab-org.gitlab.io/gitlab/storybook/?path=/docs/vue-shared-customizable-dashboard-extended-dashboard-panel--docs): Extends `GlDashboardPanel` with easy alert styling and i18n strings
+- [`extended_dashboard_panel.vue`](https://gitlab-org.gitlab.io/gitlab/storybook/?path=/docs/vue-shared-components-customizable-dashboard-extended-dashboard-panel--docs): Extends `GlDashboardPanel` with easy alert styling and i18n strings
 
 ## Migration guide
 

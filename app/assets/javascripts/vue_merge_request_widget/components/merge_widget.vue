@@ -65,6 +65,7 @@ export default {
     state: {
       query: readyToMergeQuery,
       fetchPolicy: fetchPolicies.NO_CACHE,
+      context: { batchKey: 'MRWidgetData' },
       variables() {
         return this.mergeRequestQueryVariables;
       },
@@ -123,6 +124,8 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (mergeRequestMergeStatusUpdated) {
             this.state = {
               ...mergeRequestMergeStatusUpdated,
@@ -471,8 +474,13 @@ export default {
             this.mr.transitionStateMachine({ transition: AUTO_MERGE });
           } else if (data.status === MERGE_SUCCESS_STATUS) {
             this.mr.transitionStateMachine({ transition: MERGING });
-          } else if (hasError) {
-            eventHub.$emit('failed-to-merge', data.merge_error);
+          } else {
+            this.isMakingRequest = false;
+            this.isMergingImmediately = false;
+            if (hasError) {
+              eventHub.$emit('failed-to-merge', data.merge_error);
+            }
+            eventHub.$emit('mr-widget-check-status');
             this.mr.transitionStateMachine({ transition: MERGE_FAILURE });
           }
 

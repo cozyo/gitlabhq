@@ -12,7 +12,10 @@ module API
       end
       namespace ':hook_id/url_variables' do
         desc 'Update a URL variable' do
-          detail 'Updates a URL variable for a specified webhook.'
+          detail 'Updates a URL variable for a specified webhook. Setting the value does not replace a literal ' \
+            'value in the existing webhook URL with the placeholder. To use the variable, also update the webhook ' \
+            'URL to include the `{key}` placeholder.'
+          success code: 204
           tags ['hooks']
         end
         params do
@@ -24,12 +27,15 @@ module API
         route_setting :authorization, permissions: :update_webhook_url_variable,
           boundary_type: configuration[:boundary_type]
         put ":key" do
+          authorize! :update_webhook_url_variable, hook_authorization_subject
+
           hook = find_hook
           key = params.delete(:key)
           value = params.delete(:value)
           vars = hook.url_variables.merge(key => value)
 
-          error!('Illegal key or value', 422) unless hook.update(url_variables: vars)
+          result = ::WebHooks::UpdateService.new(current_user).execute(hook, url_variables: vars)
+          error!('Illegal key or value', 422) unless result.success?
 
           status :no_content
         end
@@ -44,13 +50,16 @@ module API
         route_setting :authorization, permissions: :delete_webhook_url_variable,
           boundary_type: configuration[:boundary_type]
         delete ":key" do
+          authorize! :delete_webhook_url_variable, hook_authorization_subject
+
           hook = find_hook
           key = params.delete(:key)
           not_found!('URL variable') unless hook.url_variables.key?(key)
 
           vars = hook.url_variables.reject { _1 == key }
 
-          error!('Could not unset variable', 422) unless hook.update(url_variables: vars)
+          result = ::WebHooks::UpdateService.new(current_user).execute(hook, url_variables: vars)
+          error!('Could not unset variable', 422) unless result.success?
 
           status :no_content
         end

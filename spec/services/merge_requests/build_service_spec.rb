@@ -91,7 +91,7 @@ RSpec.describe MergeRequests::BuildService, feature_category: :code_review_workf
   end
 
   shared_examples 'allows the merge request to be created' do
-    it do
+    it 'returns that the merge request can be created' do
       expect(merge_request.can_be_created).to be(true)
     end
   end

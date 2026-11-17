@@ -137,6 +137,31 @@ RSpec.describe API::Releases, :aggregate_failures, feature_category: :release_or
           expect(json_response.map { |h| h['description_html'] })
             .to contain_exactly(instance_of(String), instance_of(String))
         end
+
+        context 'when the releases were cached by a request without include_html_description' do
+          before do
+            get api("/projects/#{project.id}/releases", maintainer)
+          end
+
+          it 'includes description_html field' do
+            get api("/projects/#{project.id}/releases", maintainer), params: { include_html_description: true }
+
+            expect(json_response.map { |h| h['description_html'] })
+              .to contain_exactly(instance_of(String), instance_of(String))
+          end
+        end
+      end
+
+      context 'when the releases were cached by a request with include_html_description' do
+        before do
+          get api("/projects/#{project.id}/releases", maintainer), params: { include_html_description: true }
+        end
+
+        it 'does not include description_html field' do
+          get api("/projects/#{project.id}/releases", maintainer)
+
+          expect(json_response.map { |h| h['description_html'] }).to contain_exactly(nil, nil)
+        end
       end
     end
 
@@ -196,6 +221,18 @@ RSpec.describe API::Releases, :aggregate_failures, feature_category: :release_or
         .twice
 
       5.times { get api("/projects/#{project.id}/releases", maintainer) }
+    end
+
+    it 'caches releases with and without description_html separately' do
+      create_list(:release, 2, project: project)
+
+      expect(API::Entities::Release)
+        .to receive(:represent).with(instance_of(Release), any_args)
+        .exactly(4).times
+
+      [{}, { include_html_description: false }, { include_html_description: true }].each do |params|
+        2.times { get api("/projects/#{project.id}/releases", maintainer), params: params }
+      end
     end
 
     it 'increments the cache key when link is updated' do
@@ -876,6 +913,22 @@ RSpec.describe API::Releases, :aggregate_failures, feature_category: :release_or
     end
   end
 
+  shared_examples 'a release write refused over the release write limits' do
+    before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:release_writes_per_user, scope: { user: maintainer }).and_return(true)
+    end
+
+    it 'returns 429 with a Retry-After header', :aggregate_failures do
+      write_release
+
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+      expect(response.headers['Retry-After']).to eq(60)
+      expect(json_response['message']).to eq(Gitlab::ApplicationRateLimiter.throttled_error_message)
+    end
+  end
+
   describe 'POST /projects/:id/releases' do
     let(:project) { create(:project, :repository, :private) }
 
@@ -922,6 +975,12 @@ RSpec.describe API::Releases, :aggregate_failures, feature_category: :release_or
       expect(response).to have_gitlab_http_status(:created)
     end
 
+    it_behaves_like 'a release write refused over the release write limits' do
+      def write_release
+        post api("/projects/#{project.id}/releases", maintainer), params: params
+      end
+    end
+
     it 'creates a new release' do
       expect do
         post api("/projects/#{project.id}/releases", maintainer), params: params
@@ -937,6 +996,29 @@ RSpec.describe API::Releases, :aggregate_failures, feature_category: :release_or
         expect(release.links.last.url).to eq('https://example.com/runbook')
         expect(release.links.last.link_type).to eq('runbook')
         expect(release.links.last.filepath).to eq('/permanent/path/to/runbook')
+      end
+    end
+
+    it 'does not return warnings' do
+      post api("/projects/#{project.id}/releases", maintainer), params: params
+
+      expect(json_response).not_to have_key('warnings')
+    end
+
+    context 'when the evidence would exceed the size limit' do
+      before do
+        stub_application_setting(release_evidence_max_size_bytes: 1)
+      end
+
+      it 'creates the release and returns a warning that no evidence was collected' do
+        expect do
+          post api("/projects/#{project.id}/releases", maintainer), params: params
+        end.to change { Release.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['warnings']).to eq(
+          [Releases::EvidenceSizeLimit.new(project.releases.last).warning_message]
+        )
       end
     end
 
@@ -1493,6 +1575,12 @@ RSpec.describe API::Releases, :aggregate_failures, feature_category: :release_or
       expect(response).to have_gitlab_http_status(:ok)
     end
 
+    it_behaves_like 'a release write refused over the release write limits' do
+      def write_release
+        put api("/projects/#{project.id}/releases/v0.1", maintainer), params: params
+      end
+    end
+
     it 'accepts the request when using JOB-TOKEN auth' do
       job = create(:ci_build, :running, project: project, user: maintainer)
 
@@ -1897,6 +1985,29 @@ RSpec.describe API::Releases, :aggregate_failures, feature_category: :release_or
           .to be > DateTime.parse(json_response[1]["released_at"])
       end
 
+      it 'paginates releases with total headers', :aggregate_failures do
+        get api("/groups/#{group1.id}/releases", admin), params: { per_page: 1, page: 2 }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('name')).to eq([release1.name]) # equal released_at, so the lower id comes second
+        expect(response.headers).to include('X-Total' => '2', 'X-Total-Pages' => '2')
+      end
+
+      context 'when the count exceeds the count limit' do
+        before do
+          stub_const('Kaminari::ActiveRecordRelationMethods::MAX_COUNT_LIMIT', 1)
+        end
+
+        it 'paginates releases without total headers', :aggregate_failures do
+          get api("/groups/#{group1.id}/releases", admin), params: { per_page: 1, page: 1 }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('name')).to eq([release3.name])
+          expect(response.headers).to include('X-Next-Page' => '2')
+          expect(response.headers).not_to include('X-Total')
+        end
+      end
+
       it 'respects the simple parameter' do
         get api("/groups/#{group1.id}/releases", admin), params: { simple: true }
 
@@ -1937,24 +2048,30 @@ RSpec.describe API::Releases, :aggregate_failures, feature_category: :release_or
       shared_examples 'avoids N+1 queries' do |query_params = {}|
         context 'with subgroups' do
           let(:group) { create(:group) }
+          let(:request_params) { query_params.merge({ include_subgroups: true }) }
 
-          subject { get api("/groups/#{group.id}/releases", admin, admin_mode: true), params: query_params.merge({ include_subgroups: true }) }
+          def get_group_releases
+            get api("/groups/#{group.id}/releases", admin, admin_mode: true), params: request_params
+          end
 
           it 'include_subgroups avoids N+1 queries', :use_sql_query_cache do
-            subject
+            subgroup_project = create(:project, namespace: create(:group, parent: group))
+            create(:release, project: subgroup_project)
+
+            get_group_releases
             expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.size).to eq(1)
 
             control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-              subject
+              get_group_releases
             end
 
-            subgroups = create_list(:group, 3, parent: group1)
-            projects = create_list(:project, 3, namespace: subgroups[0])
-            create_list(:release, 3, project: projects[0], author: admin)
+            create_list(:release, 3, project: subgroup_project)
 
             expect do
-              subject
+              get_group_releases
             end.not_to exceed_all_query_limit(control)
+            expect(json_response.size).to eq(4)
           end
         end
       end

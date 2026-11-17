@@ -1,27 +1,32 @@
 <script>
 import { defineAsyncComponent } from 'vue';
+import { produce } from 'immer';
 import { isEmpty } from 'lodash-es';
 import { GlAlert, GlAvatarLink, GlAvatar } from '@gitlab/ui';
 import DuoQuestionNote from 'ee_else_ce/work_items/components/notes/duo_question_note.vue';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import toast from '~/vue_shared/plugins/global_toast';
-import { __ } from '~/locale';
+import { __, s__ } from '~/locale';
 import Tracking from '~/tracking';
 import { updateDraft, clearDraft, getDraft } from '~/lib/utils/autosave';
 import { parseAgentPresence } from '~/ai/agents_utils';
 import { renderMarkdown } from '~/notes/utils';
 import { getLocationHash } from '~/lib/utils/url_utility';
+import { isLoggedIn } from '~/lib/utils/common_utils';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import gfmEventHub from '~/vue_shared/components/markdown/eventhub';
 import EditedAt from '~/issues/show/components/edited.vue';
 import TimelineEntryItem from '~/vue_shared/components/notes/timeline_entry_item.vue';
 import NoteHeader from '~/notes/components/note_header.vue';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import todoMarkDoneMutation from '~/sidebar/queries/todo_mark_done.mutation.graphql';
 import { i18n, TRACKING_CATEGORY_SHOW, VIEW_CONTEXT } from '../../constants';
 import updateWorkItemMutation from '../../graphql/update_work_item.mutation.graphql';
 import updateWorkItemNoteMutation from '../../graphql/notes/update_work_item_note.mutation.graphql';
+import createWorkItemTodosMutation from '../../graphql/create_work_item_todos.mutation.graphql';
 import workItemByIidQuery from '../../graphql/work_item_by_iid.query.graphql';
-import { isAssigneesWidget } from '../../utils';
+import workItemCommentTodosQuery from '../../graphql/work_item_comment_todos.query.graphql';
+import { findCurrentUserTodosWidget } from '../../utils';
 import WorkItemCommentForm from './work_item_comment_form.vue';
 import NoteActions from './work_item_note_actions.vue';
 import WorkItemNoteAwardsList from './work_item_note_awards_list.vue';
@@ -164,6 +169,7 @@ export default {
     'delete-note',
     'duo-question-answered',
     'error',
+    'note-updated',
     'report-abuse',
     'resolve',
     'start-editing',
@@ -172,6 +178,10 @@ export default {
   data() {
     return {
       actorLineOverflows: false,
+      commentTodoId: null,
+      commentTodoLoading: false,
+      commentTodoMenuShown: false,
+      commentTodoQueryLoading: false,
       isEditing: false,
       isUpdating: false,
       updateError: null,
@@ -179,6 +189,12 @@ export default {
     };
   },
   computed: {
+    commentTodosVariables() {
+      return { id: this.workItemId, noteId: this.note.id };
+    },
+    isCommentTodoLoading() {
+      return this.commentTodoLoading || this.commentTodoQueryLoading;
+    },
     // eslint-disable-next-line vue/no-unused-properties
     tracking() {
       return {
@@ -212,7 +228,7 @@ export default {
       return this.canReply && this.isFirstNote;
     },
     canResolve() {
-      return this.isDiscussionResolvable && this.isFirstNote && this.hasReplies;
+      return this.isDiscussionResolvable && this.isFirstNote;
     },
     noteHeaderClass() {
       return {
@@ -278,7 +294,7 @@ export default {
     },
     hasSession() {
       const session = this.note.duoTriggeredSession;
-      return this.glFeatures.noteAgentSessionBar && Boolean(session?.id && session?.agentName);
+      return Boolean(session?.id && session?.agentName);
     },
   },
   mounted() {
@@ -295,7 +311,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       update(data) {
@@ -308,8 +324,78 @@ export default {
         this.$emit('error', i18n.fetchError);
       },
     },
+    commentTodoId: {
+      query: workItemCommentTodosQuery,
+      variables() {
+        return this.commentTodosVariables;
+      },
+      skip() {
+        return !this.glFeatures.todoForComment || !isLoggedIn() || !this.commentTodoMenuShown;
+      },
+      update(data) {
+        return findCurrentUserTodosWidget(data.workItem)?.currentUserTodos?.nodes?.[0]?.id || null;
+      },
+      watchLoading(isLoading) {
+        this.commentTodoQueryLoading = isLoading;
+      },
+      error(error) {
+        Sentry.captureException(error);
+      },
+    },
   },
   methods: {
+    async onCreateCommentTodo() {
+      const input = { targetId: this.workItemId, noteId: this.note.id };
+      if (await this.runCommentTodoMutation(createWorkItemTodosMutation, input)) {
+        toast(s__('Todos|To-do item added.'));
+      }
+    },
+    async onMarkCommentTodoDone() {
+      if (await this.runCommentTodoMutation(todoMarkDoneMutation, { id: this.commentTodoId })) {
+        toast(s__('Todos|To-do item marked as done.'));
+      }
+    },
+    async runCommentTodoMutation(mutation, input) {
+      if (this.isCommentTodoLoading) return false;
+      this.commentTodoLoading = true;
+      try {
+        const { data } = await this.$apollo.mutate({
+          mutation,
+          variables: { input },
+          update: (store, { data: { todoMutation } }) =>
+            this.writeCommentTodoToCache(
+              store,
+              todoMutation,
+              mutation === createWorkItemTodosMutation,
+            ),
+        });
+        if (data.todoMutation.errors.length) throw new Error(data.todoMutation.errors.join(', '));
+        // The server deduplicates pending to-dos, so create can return no to-do item.
+        if (!data.todoMutation.todo) {
+          await this.$apollo.queries.commentTodoId.refetch().catch(Sentry.captureException);
+        }
+        return true;
+      } catch (error) {
+        Sentry.captureException(error);
+        this.$emit('error', s__('Todos|Something went wrong while managing the to-do item.'));
+        return false;
+      } finally {
+        this.commentTodoLoading = false;
+      }
+    },
+    writeCommentTodoToCache(store, { todo, errors }, isCreate) {
+      if (errors.length || !todo) return;
+      const queryProps = {
+        query: workItemCommentTodosQuery,
+        variables: this.commentTodosVariables,
+      };
+      const cached = store.readQuery(queryProps);
+      if (!cached) return;
+      const data = produce(cached, (draft) => {
+        findCurrentUserTodosWidget(draft.workItem).currentUserTodos.nodes = isCreate ? [todo] : [];
+      });
+      store.writeQuery({ ...queryProps, data });
+    },
     showReplyForm() {
       this.$emit('start-replying');
       this.$emit('start-editing');
@@ -330,6 +416,8 @@ export default {
       }
     },
     async updateNote({ commentText, executeOptimisticResponse = true }) {
+      const previousBody = this.note.body;
+
       try {
         this.isEditing = false;
         this.isUpdating = true;
@@ -367,6 +455,7 @@ export default {
 
         clearDraft(this.autosaveKey);
         clearDraft(this.autosaveKeyInternalNote);
+        this.$emit('note-updated', { note: { id: this.note.id, body: commentText }, previousBody });
       } catch (error) {
         updateDraft(this.autosaveKey, commentText);
         this.isEditing = true;
@@ -376,7 +465,7 @@ export default {
         this.isUpdating = false;
       }
     },
-    getNewAssigneesAndWidget() {
+    getNewAssigneesAndFeatures() {
       let newAssignees = [];
       if (this.isAuthorAnAssignee) {
         newAssignees = this.assignees.filter(({ id }) => id !== this.author.id);
@@ -384,34 +473,18 @@ export default {
         newAssignees = [...this.assignees, this.author];
       }
 
-      const assigneesWidgetIndex = this.workItem.widgets.findIndex(isAssigneesWidget);
-
-      const editedWorkItemWidgets = [...this.workItem.widgets];
-
-      editedWorkItemWidgets[assigneesWidgetIndex] = {
-        ...editedWorkItemWidgets[assigneesWidgetIndex],
+      const editedFeatures = {
+        ...this.workItem.features,
         assignees: {
-          nodes: newAssignees,
+          ...(this.workItem.features?.assignees || {}),
+          assignees: {
+            nodes: newAssignees,
+          },
         },
       };
 
-      const editedFeatures = this.workItem?.features
-        ? {
-            features: {
-              ...this.workItem.features,
-              assignees: {
-                ...(this.workItem.features.assignees || {}),
-                assignees: {
-                  nodes: newAssignees,
-                },
-              },
-            },
-          }
-        : {};
-
       return {
         newAssignees,
-        editedWorkItemWidgets,
         editedFeatures,
       };
     },
@@ -419,9 +492,7 @@ export default {
       toast(__('Link copied to clipboard.'));
     },
     async assignUserAction() {
-      const { newAssignees, editedWorkItemWidgets, editedFeatures } =
-        this.getNewAssigneesAndWidget();
-      const useWorkItemFeatures = Boolean(this.glFeatures?.workItemFeaturesField);
+      const { newAssignees, editedFeatures } = this.getNewAssigneesAndFeatures();
 
       try {
         await this.$apollo.mutate({
@@ -433,15 +504,14 @@ export default {
                 assigneeIds: newAssignees.map(({ id }) => id),
               },
             },
-            useWorkItemFeatures,
+            useWorkItemFeatures: true,
           },
           optimisticResponse: {
             workItemUpdate: {
               errors: [],
               workItem: {
                 ...this.workItem,
-                widgets: editedWorkItemWidgets,
-                ...editedFeatures,
+                features: editedFeatures,
               },
             },
           },
@@ -524,6 +594,11 @@ export default {
               :is-resolving="isResolving"
               :resolved-by="resolvedBy"
               :duo-session-id="duoCreatedSessionId"
+              :has-comment-todo="Boolean(commentTodoId)"
+              :is-comment-todo-loading="isCommentTodoLoading"
+              @create-comment-todo="onCreateCommentTodo"
+              @mark-comment-todo-done="onMarkCommentTodoDone"
+              @more-actions-shown="commentTodoMenuShown = true"
               @start-replying="showReplyForm"
               @start-editing="startEditing"
               @resolve="$emit('resolve')"

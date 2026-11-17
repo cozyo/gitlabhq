@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Learn how to contribute to GitLab Documentation.
 title: markdownlint documentation tests
 ---
@@ -10,7 +10,7 @@ title: markdownlint documentation tests
 [certain rules](https://github.com/DavidAnson/markdownlint/blob/master/doc/Rules.md#rules), and is
 used by the `docs-lint` test.
 
-Our [Documentation Style Guide](../styleguide/_index.md#markdown) and
+Our [Documentation Style Guide](../styleguide/markdown.md#markdown) and
 [Markdown Guide](https://handbook.gitlab.com/docs/markdown-guide/) elaborate on which choices must
 be made when selecting Markdown syntax for GitLab documentation. This tool helps catch deviations
 from those guidelines.

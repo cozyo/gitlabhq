@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { resolveOrganizationScope, splitProjectFullPath } from '~/lib/utils/path_helpers/utils';
+import { splitProjectFullPath } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -16,21 +16,14 @@ import { resolveOrganizationScope, splitProjectFullPath } from '~/lib/utils/path
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const outboxProjectReleasesPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _outboxOrganizationNamespaceProjectReleasesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"releases"],[2,[7,"/"],[2,[6,"outbox"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
   const _outboxNamespaceProjectReleasesPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"releases"],[2,[7,"/"],[2,[6,"outbox"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _outboxOrganizationNamespaceProjectReleasesPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _outboxNamespaceProjectReleasesPath(namespacePath, projectPath, ...routeArgs);
+  return _outboxNamespaceProjectReleasesPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -43,21 +36,14 @@ export const outboxProjectReleasesPath = /*#__PURE__*/ (projectFullPath, ...args
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const inboxProjectReleasesPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _inboxOrganizationNamespaceProjectReleasesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"releases"],[2,[7,"/"],[2,[6,"inbox"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
   const _inboxNamespaceProjectReleasesPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"releases"],[2,[7,"/"],[2,[6,"inbox"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _inboxOrganizationNamespaceProjectReleasesPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _inboxNamespaceProjectReleasesPath(namespacePath, projectPath, ...routeArgs);
+  return _inboxNamespaceProjectReleasesPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -70,20 +56,13 @@ export const inboxProjectReleasesPath = /*#__PURE__*/ (projectFullPath, ...args)
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectReleasesPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectReleasesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"releases"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
   const _namespaceProjectReleasesPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"releases"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectReleasesPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectReleasesPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectReleasesPath(namespacePath, projectPath, ...args);
 };
 

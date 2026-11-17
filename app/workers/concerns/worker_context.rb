@@ -60,6 +60,14 @@ module WorkerContext
   end
 
   def with_context(context, &block)
-    Gitlab::ApplicationContext.new(**context).use { yield(**context) }
+    application_context = Gitlab::ApplicationContext.new(**context)
+
+    application_context.use do
+      organization = application_context.organization
+
+      next yield(**context) unless organization
+
+      ::Current.with_organization(organization) { yield(**context) }
+    end
   end
 end

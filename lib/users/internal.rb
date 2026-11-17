@@ -9,7 +9,7 @@ module Users
 
       def_delegators :new, :bot_avatar, :ghost, :support_bot, :alert_bot,
         :security_bot, :automation_bot,
-        :duo_code_review_bot, :admin_bot
+        :duo_code_review_bot, :admin_bot, :orbit_bot
 
       def in_organization(organization)
         new(organization: organization)
@@ -111,6 +111,18 @@ module Users
         u.bio = 'GitLab Duo bot for handling AI tasks'
         u.name = 'GitLab Duo'
         u.avatar = bot_avatar(image: 'duo-bot.png')
+        u.confirmed_at = Time.zone.now
+        u.private_profile = true
+      end
+    end
+
+    def orbit_bot
+      email_pattern = "gitlab-orbit%s@#{Settings.gitlab.host}"
+
+      unique_internal(User.with_user_types(:orbit_bot), 'GitLab-Orbit', email_pattern) do |u|
+        u.bio = 'GitLab Orbit bot for GitLab Orbit notifications'
+        u.name = 'GitLab Orbit'
+        u.avatar = bot_avatar(image: 'orbit-bot.png')
         u.confirmed_at = Time.zone.now
         u.private_profile = true
       end

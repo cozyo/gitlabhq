@@ -65,6 +65,36 @@ class GroupDescendantsFinder
   end
 
   def descendant_groups
+    return advanced_descendant_groups if advanced_finder_enabled?
+
+    legacy_descendant_groups
+  end
+
+  # namespaces_advanced_groups_finder is already fully enabled, so it cannot roll this out
+  # gradually. The PostgreSQL fallback query changes before the Elasticsearch path opens.
+  def advanced_finder_enabled?
+    ::Feature.enabled?(:namespaces_advanced_groups_finder, current_user) &&
+      ::Feature.enabled?(:group_children_advanced_finder, current_user)
+  end
+
+  # all_available: true is what by_visible_to_users expressed, and
+  # search_include_parents: false is what by_search relied on through Namespace.search's
+  # default. The finder falls back to PostgreSQL itself, so this returns a relation either way.
+  # rubocop: disable CodeReuse/Finder -- routing between two finders is the point
+  def advanced_descendant_groups
+    ::Namespaces::GroupsFinder.new(
+      current_user,
+      parent: parent_group,
+      include_parent_descendants: true,
+      all_available: true,
+      active: params[:active],
+      search: params[:filter],
+      search_include_parents: false
+    ).execute
+  end
+  # rubocop: enable CodeReuse/Finder
+
+  def legacy_descendant_groups
     descendants = parent_group.descendants
     descendants = by_visible_to_users(descendants)
     descendants = by_active(descendants)

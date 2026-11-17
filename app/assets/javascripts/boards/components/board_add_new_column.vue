@@ -1,12 +1,7 @@
 <script>
 import produce from 'immer';
 import { debounce } from 'lodash-es';
-import {
-  GlTooltipDirective as GlTooltip,
-  GlButton,
-  GlCollapsibleListbox,
-  GlIcon,
-} from '@gitlab/ui';
+import { GlButton, GlCollapsibleListbox, GlIcon } from '@gitlab/ui';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import BoardAddNewColumnForm from '~/boards/components/board_add_new_column_form.vue';
 import { __, s__ } from '~/locale';
@@ -26,9 +21,6 @@ export default {
     GlButton,
     GlCollapsibleListbox,
     GlIcon,
-  },
-  directives: {
-    GlTooltip,
   },
   inject: ['issuableType', 'fullPath', 'boardType'],
   props: {

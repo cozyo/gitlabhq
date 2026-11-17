@@ -119,7 +119,7 @@ module Sidebars
               projects/google_cloud/gcp_regions
             ] },
             item_id: :google_cloud,
-            description: _('Configure Google Cloud integration for your project.'),
+            description: _('Configure Google Cloud for your project'),
             library_icon: 'cloud-gear'
           )
         end

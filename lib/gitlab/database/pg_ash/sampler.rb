@@ -25,8 +25,12 @@ module Gitlab
         # ash.config.missed_samples and returns -1, so this does not raise.
         STATEMENT_TIMEOUT_MS = 500
 
-        # Give up on the inner loop after this many failures in a row and let
-        # the next sampler tick retry, rather than spinning on a broken schema.
+        # The TRUNCATE that deletes history queues pg_ash readers behind each table lock it
+        # waits for, so each wait gives up quickly and the sampler retries after LEASE_TIMEOUT.
+        DELETE_HISTORY_LOCK_TIMEOUT_MS = 2_000
+
+        # Give up on the inner loop after this many failures in a row, rather
+        # than spinning on a broken schema. See #lease_release? for the retry.
         MAX_CONSECUTIVE_ERRORS = 3
 
         # How often to republish the ash.config counters as gauges.
@@ -47,6 +51,7 @@ module Gitlab
           @connection = connection
           @lease_key = "pg_ash_sampler:#{connection.load_balancer.name}:lock"
           @consecutive_errors = 0
+          @keep_lease = false
         end
 
         # @param continue [Proc] returns false once the calling thread is shutting down
@@ -57,6 +62,9 @@ module Gitlab
 
             reconcile_config!
             sample_loop(&continue)
+          rescue StandardError
+            @keep_lease = true
+            raise
           ensure
             # Only the lease holder contributes to this resettable gauge.
             config_gauges[:consecutive_rotate_failures].set({}, 0)
@@ -66,7 +74,7 @@ module Gitlab
         rescue StandardError => e
           # Not only ActiveRecordError: an escaped error stops the BaseSampler
           # thread for good, which on a single Sidekiq process ends sampling
-          # until a restart. The lease is released; the next tick retries.
+          # until a restart. A later tick retries once the lease expires.
           errors_metric.increment
           Gitlab::ErrorTracking.track_exception(e, lease_key: lease_key)
 
@@ -124,6 +132,7 @@ module Gitlab
           return true if @consecutive_errors < MAX_CONSECUTIVE_ERRORS
 
           Gitlab::ErrorTracking.track_exception(e, lease_key: lease_key, consecutive_errors: @consecutive_errors)
+          @keep_lease = true
 
           false
         end
@@ -135,13 +144,40 @@ module Gitlab
           interval = sample_interval
           enabled = sampling_enabled? ? 'true' : 'false'
 
-          PgAsh.execute(connection, format(<<~SQL.squish, enabled: enabled, interval: interval))
-            UPDATE #{PgAsh::SCHEMA_NAME}.config
-            SET sampling_enabled = %<enabled>s, sample_interval = %<interval>d * interval '1 second'
-            WHERE singleton
-          SQL
+          primary_transaction do
+            delete_history! if interval_changed?(interval)
+
+            PgAsh.execute(connection, format(<<~SQL.squish, enabled: enabled, interval: interval))
+              UPDATE #{PgAsh::SCHEMA_NAME}.config
+              SET sampling_enabled = %<enabled>s, sample_interval = %<interval>d * interval '1 second'
+              WHERE singleton
+            SQL
+          end
 
           @reconciled_interval = interval
+        end
+
+        def interval_changed?(interval)
+          PgAsh.execute(connection, format(<<~SQL.squish, interval: interval)).any?
+            SELECT 1
+            FROM #{PgAsh::SCHEMA_NAME}.config
+            WHERE singleton AND sample_interval <> %<interval>d * interval '1 second'
+          SQL
+        end
+
+        # pg_ash does not store the interval with each sample and weighs all of them by the
+        # current one, so history from another interval would be misread. This is the reset
+        # the pg_ash v2.0-rc1 README gives for starting a new interval.
+        def delete_history!
+          PgAsh.execute(connection, format("SET LOCAL lock_timeout TO '%dms'", DELETE_HISTORY_LOCK_TIMEOUT_MS))
+          PgAsh.execute(connection, <<~SQL.squish)
+            TRUNCATE #{PgAsh::SCHEMA_NAME}.sample, #{PgAsh::SCHEMA_NAME}.rollup_1m, #{PgAsh::SCHEMA_NAME}.rollup_1h
+          SQL
+          PgAsh.execute(connection, <<~SQL.squish)
+            UPDATE #{PgAsh::SCHEMA_NAME}.config
+            SET last_rollup_1m_ts = NULL, last_rollup_1h_ts = NULL
+            WHERE singleton
+          SQL
         end
 
         def publish_config_counters
@@ -194,6 +230,13 @@ module Gitlab
         # Used by ExclusiveLeaseGuard
         def lease_timeout
           LEASE_TIMEOUT
+        end
+
+        # Used by ExclusiveLeaseGuard. After a failure the lease is kept until it expires, so no process
+        # retries for up to LEASE_TIMEOUT. A broken schema or a missing privilege fails in every process,
+        # and handing the lease straight on made the whole fleet retry about once a second.
+        def lease_release?
+          !@keep_lease
         end
 
         def lease_taken_log_level

@@ -35,7 +35,7 @@ describe('Pipeline editor header', () => {
     projectFullPath: '/full/path',
   };
 
-  const createComponent = ({ provide = {}, props = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     const handlers = [[getPipelineIidQuery, pipelineIidHandler]];
     const mockApollo = createMockApollo(handlers);
     mockApollo.clients.defaultClient.cache.writeQuery({
@@ -49,10 +49,7 @@ describe('Pipeline editor header', () => {
     });
 
     wrapper = shallowMount(PipelineEditorHeader, {
-      provide: {
-        ...defaultProvide,
-        ...provide,
-      },
+      provide: defaultProvide,
       propsData: {
         ...defaultProps,
         ...props,

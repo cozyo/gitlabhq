@@ -10,7 +10,7 @@ export const createPipelineHeaderApp = (elSelector, apolloProvider, graphqlResou
   const el = document.querySelector(elSelector);
 
   if (!el) {
-    return;
+    return null;
   }
 
   const {
@@ -25,7 +25,7 @@ export const createPipelineHeaderApp = (elSelector, apolloProvider, graphqlResou
     mergeRequestPath,
   } = el.dataset;
 
-  initVueApp({
+  return initVueApp({
     el,
     name: 'PipelineHeaderApp',
     apolloProvider,

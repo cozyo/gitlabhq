@@ -35,12 +35,12 @@ RSpec.describe WorkItemPolicy, :aggregate_failures, feature_category: :team_plan
 
   context 'with project level work items' do
     context 'with private project' do
-      let(:project_work_item) { create(:work_item, project: private_project, user_agent_detail: create(:user_agent_detail)) }
-      let(:project_confidential_work_item) { create(:work_item, confidential: true, project: private_project, user_agent_detail: create(:user_agent_detail)) }
-      let(:authored_project_work_item) { create(:work_item, project: private_project, author: guest_author) }
-      let(:authored_project_confidential_work_item) { create(:work_item, confidential: true, project: private_project, author: guest_author) }
+      let_it_be(:project_work_item) { create(:work_item, project: private_project, user_agent_detail: create(:user_agent_detail)) }
+      let_it_be(:project_confidential_work_item) { create(:work_item, confidential: true, project: private_project, user_agent_detail: create(:user_agent_detail)) }
+      let_it_be(:authored_project_work_item) { create(:work_item, project: private_project, author: guest_author) }
+      let_it_be(:authored_project_confidential_work_item) { create(:work_item, confidential: true, project: private_project, author: guest_author) }
       let(:not_persisted_project_work_item) { build(:work_item, project: private_project) }
-      let(:incident) { create(:work_item, :incident, project: private_project) }
+      let_it_be(:incident) { create(:work_item, :incident, project: private_project) }
 
       let_it_be(:incident_work_item) { create(:work_item, :incident, project: private_project) }
 
@@ -67,7 +67,7 @@ RSpec.describe WorkItemPolicy, :aggregate_failures, feature_category: :team_plan
         expect(permissions(non_member_user, project_work_item)).to be_disallowed(:report_spam)
       end
 
-      it 'checks admin abilities for spam reporting' do
+      it 'checks admin abilities for spam reporting', :enable_admin_mode do
         expect(permissions(admin, project_work_item)).to be_allowed(:report_spam)
         expect(permissions(admin, project_confidential_work_item)).to be_allowed(:report_spam)
       end
@@ -82,10 +82,10 @@ RSpec.describe WorkItemPolicy, :aggregate_failures, feature_category: :team_plan
     end
 
     context 'with public project' do
-      let(:project_work_item) { create(:work_item, project: public_project, user_agent_detail: create(:user_agent_detail)) }
-      let(:project_confidential_work_item) { create(:work_item, confidential: true, project: public_project, user_agent_detail: create(:user_agent_detail)) }
-      let(:authored_project_work_item) { create(:work_item, project: private_project, author: guest_author) }
-      let(:authored_project_confidential_work_item) { create(:work_item, confidential: true, project: private_project, author: guest_author) }
+      let_it_be(:project_work_item) { create(:work_item, project: public_project, user_agent_detail: create(:user_agent_detail)) }
+      let_it_be(:project_confidential_work_item) { create(:work_item, confidential: true, project: public_project, user_agent_detail: create(:user_agent_detail)) }
+      let_it_be(:authored_project_work_item) { create(:work_item, project: private_project, author: guest_author) }
+      let_it_be(:authored_project_confidential_work_item) { create(:work_item, confidential: true, project: private_project, author: guest_author) }
       let(:not_persisted_project_work_item) { build(:work_item, project: public_project) }
 
       let_it_be(:incident_work_item) { create(:work_item, :incident, project: public_project) }
@@ -113,7 +113,7 @@ RSpec.describe WorkItemPolicy, :aggregate_failures, feature_category: :team_plan
         )
       end
 
-      it 'checks admin abilities for spam reporting' do
+      it 'checks admin abilities for spam reporting', :enable_admin_mode do
         expect(permissions(admin, project_work_item)).to be_allowed(:report_spam)
         expect(permissions(admin, project_confidential_work_item)).to be_allowed(:report_spam)
       end
@@ -130,10 +130,10 @@ RSpec.describe WorkItemPolicy, :aggregate_failures, feature_category: :team_plan
 
   context 'with group level work items' do
     context 'with private group' do
-      let(:work_item) { create(:work_item, :group_level, namespace: private_group) }
-      let(:confidential_work_item) { create(:work_item, :group_level, confidential: true, namespace: private_group) }
-      let(:authored_work_item) { create(:work_item, :group_level, namespace: private_group, author: group_guest_author) }
-      let(:authored_confidential_work_item) { create(:work_item, :group_level, confidential: true, namespace: private_group, author: group_guest_author) }
+      let_it_be(:work_item) { create(:work_item, :group_level, namespace: private_group) }
+      let_it_be(:confidential_work_item) { create(:work_item, :group_level, confidential: true, namespace: private_group) }
+      let_it_be(:authored_work_item) { create(:work_item, :group_level, namespace: private_group, author: group_guest_author) }
+      let_it_be(:authored_confidential_work_item) { create(:work_item, :group_level, confidential: true, namespace: private_group, author: group_guest_author) }
       let(:not_persisted_work_item) { build(:work_item, :group_level, namespace: private_group) }
 
       it_behaves_like 'abilities without group level work items license'
@@ -163,10 +163,10 @@ RSpec.describe WorkItemPolicy, :aggregate_failures, feature_category: :team_plan
     end
 
     context 'with public group' do
-      let(:work_item) { create(:work_item, :group_level, namespace: public_group) }
-      let(:confidential_work_item) { create(:work_item, :group_level, confidential: true, namespace: public_group) }
-      let(:authored_work_item) { create(:work_item, :group_level, namespace: public_group, author: group_guest_author) }
-      let(:authored_confidential_work_item) { create(:work_item, :group_level, confidential: true, namespace: public_group, author: group_guest_author) }
+      let_it_be(:work_item) { create(:work_item, :group_level, namespace: public_group) }
+      let_it_be(:confidential_work_item) { create(:work_item, :group_level, confidential: true, namespace: public_group) }
+      let_it_be(:authored_work_item) { create(:work_item, :group_level, namespace: public_group, author: group_guest_author) }
+      let_it_be(:authored_confidential_work_item) { create(:work_item, :group_level, confidential: true, namespace: public_group, author: group_guest_author) }
       let(:not_persisted_work_item) { build(:work_item, :group_level, namespace: public_group) }
 
       it_behaves_like 'abilities without group level work items license'
@@ -197,6 +197,40 @@ RSpec.describe WorkItemPolicy, :aggregate_failures, feature_category: :team_plan
           )
         end
       end
+    end
+  end
+
+  context 'when the namespace is read-only' do
+    let_it_be(:group_owner) { create(:user) }
+    let_it_be_with_reload(:pending_deletion_group) { create(:group, owners: group_owner) }
+    let_it_be(:member) { create(:user, developer_of: pending_deletion_group) }
+    let_it_be(:pending_deletion_project) { create(:project, group: pending_deletion_group) }
+    let_it_be(:archived_project) { create(:project, :archived, developers: member) }
+
+    before_all do
+      # The service enqueues a notification mailer, which the before_all transaction rejects.
+      Sidekiq::Worker.skipping_transaction_check do
+        ::Groups::MarkForDeletionService.new(pending_deletion_group, group_owner).execute
+      end
+    end
+
+    it 'disallows administering and linking work items in an archived project' do
+      work_item = create(:work_item, project: archived_project)
+
+      expect(permissions(member, work_item)).to be_disallowed(:admin_work_item, :admin_work_item_link, :admin_parent_link)
+    end
+
+    it 'disallows administering and linking work items in a project whose group is scheduled for deletion' do
+      work_item = create(:work_item, project: pending_deletion_project)
+
+      expect(permissions(member, work_item)).to be_disallowed(:admin_work_item, :admin_work_item_link, :admin_parent_link)
+    end
+
+    it 'disallows linking group level work items in a group scheduled for deletion', if: Gitlab.ee? do
+      stub_licensed_features(epics: true)
+      work_item = create(:work_item, :group_level, namespace: pending_deletion_group)
+
+      expect(permissions(member, work_item)).to be_disallowed(:admin_work_item_link, :admin_parent_link)
     end
   end
 end

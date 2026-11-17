@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: "Configurer le nombre maximal de projets que les utilisateurs peuvent créer sur GitLab Self-Managed. Configurer les limites de taille applicables aux pièces jointes, aux opérations de push et aux dépôts."
 title: Paramètres des comptes et des limites

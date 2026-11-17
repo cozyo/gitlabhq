@@ -143,7 +143,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::Count, :click_house,
       response = engine.execute(request)
 
       expect(response).to be_error
-      expect(response.message).to include('Invalid value(s) for parameter `flow_type`: invalid')
+      expect(response.message).to include('Invalid values for parameter `flow_type` of `flows_count`: invalid')
     end
   end
 

@@ -14,7 +14,13 @@ RSpec.describe SupplyChain::ContainerProvenancePublisher, feature_category: :art
 
     let(:result_status) { result[1] }
     let(:attestations) { result[0] }
-    let(:yaml_variables) { [{ key: 'IMAGE_DIGEST', value: hash, public: true }] }
+    let(:attest_method) { 'SIGSTORE' }
+    let(:yaml_variables) do
+      [
+        { key: 'IMAGE_DIGEST', value: hash, public: true },
+        { key: 'ATTEST_METHOD', value: attest_method, public: true }
+      ]
+    end
 
     before do
       allow(Gitlab::Ci::JwtV2).to receive(:for_build).and_return(id_token)
@@ -29,12 +35,14 @@ RSpec.describe SupplyChain::ContainerProvenancePublisher, feature_category: :art
       expect(attestations).to all(be_persisted)
       expect(attestations).to all(be_success)
       expect(attestations).to all(be_provenance)
+      expect(attestations).to all(be_signing_method_sigstore)
 
       attestations.each do |att|
         expect(att.project_id).to eq(project.id)
         expect(att.build_id).to eq(build.id)
         expect(att.predicate_type).to eq(expected_predicate_type)
         expect(att.file.read).to eq(signature_bundle)
+        expect(att.signing_certificate_id).to be_nil
       end
 
       expect(attestations).to include(an_object_having_attributes(subject_digest: hash))
@@ -53,7 +61,8 @@ RSpec.describe SupplyChain::ContainerProvenancePublisher, feature_category: :art
         message: "Container attestation successful",
         hash: hash,
         duration: expected_duration,
-        build_id: build.id
+        build_id: build.id,
+        signing_method: :sigstore
       }))
     end
 
@@ -64,11 +73,12 @@ RSpec.describe SupplyChain::ContainerProvenancePublisher, feature_category: :art
 
     it 'calls cosign with the appropriate parameters' do
       expected_parameters = ["cosign", "attest-blob", "--new-bundle-format", "--predicate", "-", "--type",
-        "slsaprovenance1", "--hash", hash, "--identity-token", id_token, "--oidc-issuer",
-        "http://localhost", "--yes", '--use-signing-config=false', "--bundle", anything, "--",
+        "slsaprovenance1", "--hash", hash, "--yes", "--bundle", anything, "--identity-token", id_token,
+        "--oidc-issuer", "http://localhost", '--use-signing-config=false', "--",
         "./#{hash}"]
 
-      expect(Gitlab::Popen).to receive(:popen_with_detail).with(expected_parameters).and_return(popen_result)
+      expect(Gitlab::Popen).to receive(:popen_with_detail).with(expected_parameters, nil, {})
+        .and_return(popen_result)
 
       expect(result_status).to be(true)
     end
@@ -103,6 +113,7 @@ RSpec.describe SupplyChain::ContainerProvenancePublisher, feature_category: :art
         expect(attestations).to all(be_persisted)
         expect(attestations).to all(be_error)
         expect(attestations).to all(be_provenance)
+        expect(attestations).to all(be_signing_method_sigstore)
 
         att = attestations[0]
 
@@ -115,7 +126,8 @@ RSpec.describe SupplyChain::ContainerProvenancePublisher, feature_category: :art
         expect(Gitlab::AppJsonLogger).to have_received(:info).with(a_hash_including({
           message: "Container attestation failure",
           hash: hash,
-          build_id: build.id
+          build_id: build.id,
+          signing_method: :sigstore
         }))
       end
     end
@@ -182,6 +194,63 @@ RSpec.describe SupplyChain::ContainerProvenancePublisher, feature_category: :art
 
         expect(result_status).to be(false)
         expect(attestations.length).to eq(0)
+      end
+    end
+
+    context 'when the attest method is LOCAL_CA' do
+      include_context 'with mocked local CA cosign commands'
+
+      let(:attest_method) { 'LOCAL_CA' }
+
+      before do
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+      end
+
+      it 'signs the image digest with a leaf from the project CA', :aggregate_failures do
+        expect(result_status).to be(true)
+        expect(attestations).to contain_exactly(an_object_having_attributes(subject_digest: hash))
+
+        attestation = attestations.first
+
+        expect(attestation).to be_success
+        expect(attestation).to be_signing_method_local_ca
+        expect(attestation.signing_certificate_id)
+          .to eq(SupplyChain::SigningCertificate.for_project(project).with_active.sole.id)
+        expect(Gitlab::Popen).to have_received(:popen_with_detail)
+          .with(array_including('attest-blob', '--key', '--signing-config', "./#{hash}"), nil,
+            hash_including('COSIGN_PASSWORD'))
+        expect(Gitlab::AppJsonLogger).to have_received(:info).with(a_hash_including({
+          message: "Container attestation successful",
+          hash: hash,
+          signing_method: :local_ca
+        }))
+      end
+
+      context 'when the signing material cannot be prepared' do
+        let(:driver) { instance_double(SupplyChain::PostgresCaDriver) }
+
+        before do
+          allow(SupplyChain::PostgresCaDriver).to receive(:new).with(project).and_return(driver)
+          allow(driver).to receive(:generate_leaf_certificate)
+            .and_raise(SupplyChain::RootCaDriver::InvalidCaCertificate, 'CA certificate expired')
+        end
+
+        it 'persists a local_ca error attestation without a signing certificate', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+            .with(instance_of(SupplyChain::ProvenancePublisher::LocalCaSigningError), project_id: project.id).once
+
+          expect(result_status).to be(false)
+          expect(attestations).to contain_exactly(an_object_having_attributes(subject_digest: hash))
+          expect(attestations.first).to be_error
+          expect(attestations.first).to be_signing_method_local_ca
+          expect(attestations.first.signing_certificate_id).to be_nil
+          expect(Gitlab::Popen).not_to have_received(:popen_with_detail).with(array_including('attest-blob'), any_args)
+          expect(Gitlab::AppJsonLogger).to have_received(:info).with(a_hash_including({
+            message: "Container attestation failure",
+            hash: hash,
+            signing_method: :local_ca
+          }))
+        end
       end
     end
   end

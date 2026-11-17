@@ -291,6 +291,24 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
       end
     end
 
+    context 'when the parent group is in another organization' do
+      let_it_be(:parent_organization) { create(:organization, users: [user]) }
+      let_it_be(:parent_group) { create(:group, organization: parent_organization) }
+
+      before do
+        parent_group.add_owner(user)
+      end
+
+      it 'imports the group into the organization of the parent group' do
+        params[:parent_id] = parent_group.id
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:accepted)
+        expect(parent_group.children.last.organization_id).to eq(parent_organization.id)
+      end
+    end
+
     context 'when request exceeds the rate limit' do
       before do
         allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)

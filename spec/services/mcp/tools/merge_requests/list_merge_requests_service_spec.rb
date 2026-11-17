@@ -23,7 +23,12 @@ RSpec.describe Mcp::Tools::MergeRequests::ListMergeRequestsService, feature_cate
     end
 
     it 'is marked read-only' do
-      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq({ readOnlyHint: true })
+      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq({
+        title: 'List merge requests',
+        readOnlyHint: true,
+        idempotentHint: true,
+        openWorldHint: false
+      })
     end
 
     it 'locks the description' do
@@ -142,7 +147,7 @@ RSpec.describe Mcp::Tools::MergeRequests::ListMergeRequestsService, feature_cate
   end
 
   describe '#execute' do
-    let(:request) { instance_double(ActionDispatch::Request) }
+    let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
     let(:params) { { arguments: { project_id: project.id.to_s } } }
 
     it 'returns the merge requests connection', :aggregate_failures do
@@ -157,7 +162,9 @@ RSpec.describe Mcp::Tools::MergeRequests::ListMergeRequestsService, feature_cate
       expect(Mcp::Tools::MergeRequests::ListMergeRequestsTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)
@@ -173,6 +180,25 @@ RSpec.describe Mcp::Tools::MergeRequests::ListMergeRequestsService, feature_cate
 
         expect(result[:isError]).to be(true)
         expect(result[:content].first[:text]).to include('current_user is not set')
+      end
+    end
+
+    context 'when CE edition', unless: Gitlab.ee? do
+      it_behaves_like 'an MCP tool that avoids N+1 queries' do
+        let_it_be(:group) { create(:group, :public) }
+
+        let(:arguments) { { group_id: group.full_path } }
+
+        before_all do
+          create(:merge_request, source_project: create(:project, :public, group: group))
+        end
+
+        def create_additional_records
+          2.times do
+            subgroup = create(:group, :public, parent: group)
+            create(:merge_request, source_project: create(:project, :public, group: subgroup))
+          end
+        end
       end
     end
   end

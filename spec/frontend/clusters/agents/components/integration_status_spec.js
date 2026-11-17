@@ -49,7 +49,7 @@ describe('IntegrationStatus', () => {
     });
 
     it('shows the collapse toggle button', () => {
-      expect(findCollapseButton().text()).toBe(wrapper.vm.$options.i18n.title);
+      expect(findCollapseButton().text()).toBe('Integration Status');
       expect(findCollapseButton().attributes()).toMatchObject({
         variant: 'link',
         icon: 'chevron-right',

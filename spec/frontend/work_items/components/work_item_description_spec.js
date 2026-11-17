@@ -30,10 +30,10 @@ import {
   workItemByIidResponseFactory,
   workItemQueryResponse,
   namespacePathsQueryResponse,
-  workItemBlockedByLinkedItemsResponse,
-  workItemNoBlockedByLinkedItemsResponse,
-  mockOpenChildrenCount,
-  mockNoOpenChildrenCount,
+  workItemBlockedByLinkedItemsResponseWithFeatures,
+  workItemNoBlockedByLinkedItemsResponseWithFeatures,
+  mockOpenChildrenCountWithFeatures,
+  mockNoOpenChildrenCountWithFeatures,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 jest.mock('~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal');
@@ -100,10 +100,14 @@ describe('WorkItemDescription', () => {
 
   const mockFullPath = 'test-project-path';
 
-  const noBlockedByHandler = jest.fn().mockResolvedValue(workItemNoBlockedByLinkedItemsResponse);
-  const blockedByHandler = jest.fn().mockResolvedValue(workItemBlockedByLinkedItemsResponse);
-  const noOpenChildrenHandler = jest.fn().mockResolvedValue(mockNoOpenChildrenCount);
-  const openChildrenHandler = jest.fn().mockResolvedValue(mockOpenChildrenCount);
+  const noBlockedByHandler = jest
+    .fn()
+    .mockResolvedValue(workItemNoBlockedByLinkedItemsResponseWithFeatures);
+  const blockedByHandler = jest
+    .fn()
+    .mockResolvedValue(workItemBlockedByLinkedItemsResponseWithFeatures);
+  const noOpenChildrenHandler = jest.fn().mockResolvedValue(mockNoOpenChildrenCountWithFeatures);
+  const openChildrenHandler = jest.fn().mockResolvedValue(mockOpenChildrenCountWithFeatures);
 
   const createComponent = async ({
     mutationHandler = mutationSuccessHandler,
@@ -412,7 +416,7 @@ describe('WorkItemDescription', () => {
           });
           findDescriptionTemplateListbox().vm.$emit('select-template', {
             name: 'example',
-            projectId: 1,
+            projectId: '1',
             category: 'category',
           });
           await nextTick();
@@ -423,7 +427,7 @@ describe('WorkItemDescription', () => {
           expect(successfulTemplateHandler).toHaveBeenCalledWith({
             fromNamespace: 'test-project-path',
             name: 'example',
-            projectId: 1,
+            projectId: '1',
           });
         });
 
@@ -512,7 +516,7 @@ describe('WorkItemDescription', () => {
           });
           findDescriptionTemplateListbox().vm.$emit('select-template', {
             name: 'example',
-            projectId: 1,
+            projectId: '1',
             category: 'category',
           });
           await nextTick();
@@ -568,7 +572,7 @@ describe('WorkItemDescription', () => {
             it('updates URL when applying template', async () => {
               findDescriptionTemplateListbox().vm.$emit('select-template', {
                 name: 'example-template',
-                projectId: 1,
+                projectId: '1',
                 category: 'category',
               });
               await nextTick();
@@ -587,7 +591,7 @@ describe('WorkItemDescription', () => {
             it('removes template param (and not other params) from URL when canceling template', async () => {
               findDescriptionTemplateListbox().vm.$emit('select-template', {
                 name: 'example-template',
-                projectId: 1,
+                projectId: '1',
                 category: 'category',
               });
               await nextTick();
@@ -625,7 +629,7 @@ describe('WorkItemDescription', () => {
             it('removes old template param on apply', async () => {
               findDescriptionTemplateListbox().vm.$emit('select-template', {
                 name: 'example-template',
-                projectId: 1,
+                projectId: '1',
                 category: 'category',
               });
               await nextTick();
@@ -650,7 +654,7 @@ describe('WorkItemDescription', () => {
 
               findDescriptionTemplateListbox().vm.$emit('select-template', {
                 name: 'example-template',
-                projectId: 1,
+                projectId: '1',
                 category: 'category',
               });
               await nextTick();
@@ -683,7 +687,7 @@ describe('WorkItemDescription', () => {
           it('does not update URL when applying template', async () => {
             findDescriptionTemplateListbox().vm.$emit('select-template', {
               name: 'example-template',
-              projectId: 1,
+              projectId: '1',
               category: 'category',
             });
             await nextTick();
@@ -697,7 +701,7 @@ describe('WorkItemDescription', () => {
           it('does not update URL when canceling template', async () => {
             findDescriptionTemplateListbox().vm.$emit('select-template', {
               name: 'example-template',
-              projectId: 1,
+              projectId: '1',
               category: 'category',
             });
             await nextTick();

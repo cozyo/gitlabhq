@@ -10,10 +10,30 @@ module Mcp
       UNASSIGNED = :unassigned
 
       def self.parse(header_value)
-        return if header_value.blank?
+        names = normalize(header_value)
+        return if names.empty?
+
+        return ALL.map(&:to_s) if names.include?('all')
+
+        names
+      end
+
+      def self.selection(header_value)
+        names = normalize(header_value)
+
+        if names.empty?
+          { source: 'default', names: [] }
+        elsif names.include?('all')
+          { source: 'all', names: [] }
+        else
+          { source: 'explicit', names: names.uniq.sort }
+        end
+      end
+
+      def self.normalize(header_value)
+        return [] if header_value.blank?
 
         names = header_value.split(',').map { |name| name.strip.downcase }.reject(&:blank?)
-        return if names.empty?
 
         valid = ALL.map(&:to_s)
         invalid = names - valid - ['all']
@@ -22,10 +42,9 @@ module Mcp
             "Unknown toolsets: #{invalid.join(', ')}. Valid toolsets: #{valid.join(', ')}"
         end
 
-        return valid if names.include?('all')
-
         names
       end
+      private_class_method :normalize
 
       def self.defaults
         (DEFAULT + ALWAYS_ON).map(&:to_s)

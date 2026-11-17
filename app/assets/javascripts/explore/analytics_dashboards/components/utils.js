@@ -143,3 +143,11 @@ export const dateRangeFilterToUtc = (filter = {}) => {
     endDate: toUtcDay(filter.endDate),
   };
 };
+
+// Spelled out so the class names stay visible to Tailwind.
+const SCOPE_PICKER_INDENT_CLASSES = ['', 'gl-pl-5', 'gl-pl-7'];
+
+// How far a scope picker row is pushed in: `level` for the organization above it, plus one more
+// when the row sits under an expandable group.
+export const scopePickerIndentClass = ({ level = 0, nested = false } = {}) =>
+  SCOPE_PICKER_INDENT_CLASSES[level + (nested ? 1 : 0)] ?? '';

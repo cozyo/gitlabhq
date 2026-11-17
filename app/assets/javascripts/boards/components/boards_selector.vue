@@ -106,16 +106,16 @@ export default {
         return [
           {
             text: __('Recent'),
-            options: this.recentBoards.map(mapItems),
+            options: this.recentBoards.map((board) => mapItems(board)),
           },
           {
             text: __('All'),
-            options: notRecent.map(mapItems),
+            options: notRecent.map((board) => mapItems(board)),
           },
         ];
       }
 
-      return this.filteredBoards.map(mapItems);
+      return this.filteredBoards.map((board) => mapItems(board));
     },
     filteredBoards() {
       return this.boards.filter((board) =>

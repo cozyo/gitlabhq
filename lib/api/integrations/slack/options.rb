@@ -7,6 +7,7 @@ module API
     module Slack
       class Options < ::API::Base
         include Slack::Concerns::VerifiesRequest
+        include Slack::Concerns::LimitsWorkspaceRequests
 
         feature_category :integrations
 
@@ -18,9 +19,12 @@ module API
           route_setting :authorization, skip_granular_token_authorization: :slack_signature_auth
           post :options, urgency: :low do
             service_params = Gitlab::Json.safe_parse(params[:payload]).deep_symbolize_keys!
-            response = ::Integrations::SlackOptionService.new(service_params).execute
 
             status :ok
+
+            next {} if slack_workspace_throttled?(:slack_app_interactions, service_params.dig(:team, :id))
+
+            response = ::Integrations::SlackOptionService.new(service_params).execute
 
             response.payload
           rescue StandardError => e

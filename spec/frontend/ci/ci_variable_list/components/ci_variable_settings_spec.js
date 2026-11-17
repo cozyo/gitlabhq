@@ -30,11 +30,10 @@ describe('Ci variable table', () => {
   const findCiVariableDrawer = () => wrapper.findComponent(CiVariableDrawer);
   const findCiVariableTable = () => wrapper.findComponent(CiVariableTable);
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMount(CiVariableSettings, {
       propsData: {
         ...defaultProps,
-        ...props,
       },
     });
   };
@@ -61,6 +60,7 @@ describe('Ci variable table', () => {
         areEnvironmentsLoading: defaultProps.areEnvironmentsLoading,
         areHiddenVariablesAvailable: defaultProps.areHiddenVariablesAvailable,
         areScopedVariablesAvailable: defaultProps.areScopedVariablesAvailable,
+        entity: defaultProps.entity,
         environments: defaultProps.environments,
         hideEnvironmentScope: defaultProps.hideEnvironmentScope,
         mode: ADD_VARIABLE_ACTION,

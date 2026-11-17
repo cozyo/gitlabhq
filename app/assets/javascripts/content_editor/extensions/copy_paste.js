@@ -421,7 +421,8 @@ export default Extension.create({
             },
           },
           handleKeyDown: (_, event) => {
-            pasteRaw = event.key === 'v' && (event.metaKey || event.ctrlKey) && event.shiftKey;
+            pasteRaw =
+              event.key.toLowerCase() === 'v' && (event.metaKey || event.ctrlKey) && event.shiftKey;
           },
 
           handlePaste: (view, event) => {
@@ -466,26 +467,44 @@ export default Extension.create({
               let contentToInsert;
               if (isMarkdownCodeBlockActive) {
                 contentToInsert = gfmContent || textContent;
-              } else if (pasteRaw) {
-                contentToInsert = textContent.replace(/^\s+|\s+$/gm, '');
-              } else {
+              } else if (isCodeBlockActive) {
                 contentToInsert = textContent;
+              } else {
+                contentToInsert = textContent
+                  .split(/\r?\n/)
+                  .map((line) => line.trim())
+                  .join('\n')
+                  .replace(/\n{3,}/g, '\n\n')
+                  .replace(/^\n+|\n+$/g, '');
               }
 
               if (!contentToInsert) return false;
 
-              if (isCodeBlockActive) contentToInsert = { type: 'text', text: contentToInsert };
-              else {
-                contentToInsert = {
-                  type: 'paragraph',
-                  content: contentToInsert
-                    .split('\n')
-                    .map((text) => [{ type: 'text', text }, { type: 'hardBreak' }])
-                    .flat(),
-                };
+              if (isCodeBlockActive) {
+                this.editor.commands.insertContentAt(
+                  { from, to },
+                  { type: 'text', text: contentToInsert },
+                );
+                return true;
               }
 
-              this.editor.commands.insertContentAt({ from, to }, contentToInsert);
+              const paragraphs = Fragment.fromJSON(
+                view.state.schema,
+                contentToInsert.split('\n\n').map((paragraph) => ({
+                  type: 'paragraph',
+                  content: paragraph
+                    .split('\n')
+                    .flatMap((text, index) => [
+                      ...(index ? [{ type: 'hardBreak' }] : []),
+                      { type: 'text', text },
+                    ]),
+                })),
+              );
+
+              this.editor.commands.command(({ tr }) => {
+                tr.replaceRange(from, to, new Slice(paragraphs, 1, 1));
+                return true;
+              });
               return true;
             }
 

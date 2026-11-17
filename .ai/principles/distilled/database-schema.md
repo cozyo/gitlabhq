@@ -1,6 +1,6 @@
 ---
-source_checksum: 46f963493823910b
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: f98faec52598cb90
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -36,6 +36,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Use `nulls_not_distinct: true` on unique indexes when you need to enforce full uniqueness including `NULL` values, instead of combining two separate indexes
 - When dropping a composite index, verify that queries filtering only on non-leading columns have another suitable index
 - For large tables, use `prepare_async_index_removal` to schedule index removal asynchronously, then add a synchronous follow-up migration after verifying removal in production
+- When dropping an index on a partitioned table, drop only the parent index (with `remove_concurrent_partitioned_index_by_name`) after verifying all child indexes are unused; DO NOT try to drop child indexes independently
 - When an automated `CleanupUnusedIndexes` MR is received, verify the index is truly unused on both GitLab.com and Self-Managed (including infrequent cron jobs) before merging; if the index must stay, add it to the keep list and close the MR
 
 ### Index Removal
@@ -56,6 +57,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - DO NOT use `add_foreign_key` or `add_concurrent_foreign_key` more than once per migration file unless source and target tables are identical
 - `add_concurrent_foreign_key`, `add_concurrent_partitioned_foreign_key`, `remove_foreign_key_if_exists`, and `remove_partitioned_foreign_key` all default to `reverse_lock_order: true`; set `reverse_lock_order: false` explicitly only when the FK points from a parent table to a child table
 - Use `remove_partitioned_foreign_key` instead of `remove_foreign_key` when removing FKs from partitioned tables
+- For partitioned tables, `add_concurrent_partitioned_foreign_key` with `validate: false` does not add the FK to the parent table; in the follow-up post-deployment migration, call the same helper again with `validate: true` and the same `name:` (with `disable_ddl_transaction!`) instead of `validate_foreign_key`
 - For composite indexes serving as FK indexes, ensure the FK column is in the leading position; DO NOT use a partial index as a FK index (it cannot serve cascading deletes)
 - DO NOT use `dependent: :destroy` or `dependent: :delete` on associations; let the database handle cascading deletes via FK constraints
 - DO NOT define `before_destroy` or `after_destroy` callbacks unless approved by database specialists; use service classes for non-database cleanup

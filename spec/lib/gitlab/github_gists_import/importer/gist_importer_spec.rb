@@ -12,7 +12,8 @@ RSpec.describe Gitlab::GithubGistsImport::Importer::GistImporter, feature_catego
   let(:gist_file) { { file_name: '_Summary.md', file_content: 'File content' } }
   let(:url) { 'https://host.com/gistid.git' }
   let(:gist_object) do
-    instance_double('Gitlab::GithubGistsImport::Representation::Gist',
+    instance_double(
+      Gitlab::GithubGistsImport::Representation::Gist,
       truncated_title: 'My Gist',
       visibility_level: 0,
       files: { '_Summary.md': gist_file },

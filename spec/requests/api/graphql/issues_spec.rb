@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-# rubocop:disable RSpec/MultipleMemoizedHelpers
+# rubocop:disable RSpec/MultipleMemoizedHelpers -- List query scenarios need distinct users, projects and filters.
 RSpec.describe 'getting an issue list at root level', feature_category: :team_planning do
   include GraphqlHelpers
 
@@ -177,7 +177,6 @@ RSpec.describe 'getting an issue list at root level', feature_category: :team_pl
   it_behaves_like 'graphql issue list request spec' do
     let_it_be(:external_user) { create(:user) }
     let_it_be(:another_user) { reporter }
-    let_it_be(:project) { project_a } # Used for Service Desk issues creation in shared example
 
     let(:public_projects) { [project_a, project_c] }
 
@@ -336,6 +335,18 @@ RSpec.describe 'getting an issue list at root level', feature_category: :team_pl
       expect(scale_result['errors']).to be_nil
       expect(scale_result.dig('data', 'issues', 'nodes')).to match_array(
         scale_issues.map { |issue| include('id' => issue.to_gid.to_s, 'startDate' => '2026-09-20') }
+      )
+    end
+
+    it 'returns persisted dates through the dashboard query' do
+      query = get_graphql_query_as_string('issues/dashboard/queries/get_issues.query.graphql', ee: Gitlab.ee?)
+      result = run_with_clean_state(query, context: { current_user: current_user }, variables: {
+        authorUsername: developer.username, isSignedIn: true, hideUsers: true, firstPageSize: 100
+      }).as_json
+
+      expect(result['errors']).to be_nil
+      expect(result.dig('data', 'issues', 'nodes')).to include(
+        include('id' => dated_issue.to_gid.to_s, 'startDate' => '2026-09-20', 'dueDate' => '2026-09-30')
       )
     end
   end

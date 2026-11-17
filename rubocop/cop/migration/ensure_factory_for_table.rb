@@ -48,7 +48,7 @@ module RuboCop
         COP_DISABLE = '#\s*rubocop\s*:\s*(?:disable|todo)\s+.*Migration\s*/\s*EnsureFactoryForTable'
         COP_DISABLE_LINE = /\A(?<line>#{COP_DISABLE}.*)\Z/
 
-        FACTORIES_GLOB = '{,ee/,jh/}spec/factories/**/*.rb'
+        FACTORIES_GLOB = '{,domains/*/}{,ee/,jh/}spec/factories/**/*.rb'
         DICTIONARY_GLOB = 'db/docs/*.yml'
         FACTORY_DECLARATION = /^\s*factory[\s(]+:(\w+)/
         FACTORY_CLASS_OPTION = /\bclass:\s*(?:['":](?:::)?([A-Z][\w:]*)['"]?|(?:::)?([A-Z][\w:]*))/
@@ -96,7 +96,7 @@ module RuboCop
 
         def self.factories
           @factories ||= Dir.glob(FACTORIES_GLOB).map do |factory|
-            factory.gsub(%r{^(ee/|jh/|)spec/factories/}, '').delete_suffix('.rb').tr('/', '_')
+            factory.gsub(%r{^(domains/[^/]+/)?(ee/|jh/|)spec/factories/}, '').delete_suffix('.rb').tr('/', '_')
           end
         end
 

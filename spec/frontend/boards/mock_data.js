@@ -294,17 +294,6 @@ export const rawIssue = {
     iconName: 'work-item-issue',
     __typename: 'WorkItemType',
   },
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
-  },
   __typename: 'Issue',
 };
 
@@ -357,17 +346,6 @@ export const mockIssue = {
     __typename: 'WorkItemType',
   },
   __typename: 'Issue',
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
-  },
 };
 
 export const mockIssue2 = {
@@ -385,10 +363,6 @@ export const mockIssue2 = {
   epic: {
     id: 'gid://gitlab/Epic/40',
   },
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
 const mockIssue3 = {
@@ -403,10 +377,6 @@ const mockIssue3 = {
   confidential: false,
   path: '/gitlab-org/gitlab-test/-/issues/28',
   epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
 const mockIssue4 = {
@@ -421,10 +391,6 @@ const mockIssue4 = {
   confidential: false,
   path: '/gitlab-org/gitlab-test/-/issues/28',
   epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
 const mockIssue5 = {
@@ -439,10 +405,6 @@ const mockIssue5 = {
   confidential: false,
   path: '/gitlab-org/gitlab-test/-/issues/40',
   epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
 const mockIssue6 = {
@@ -457,10 +419,6 @@ const mockIssue6 = {
   confidential: false,
   path: '/gitlab-org/gitlab-test/-/issues/41',
   epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
 const mockIssue7 = {
@@ -475,10 +433,6 @@ const mockIssue7 = {
   confidential: false,
   path: '/gitlab-org/gitlab-test/-/issues/42',
   epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
 export const mockIssues = [mockIssue, mockIssue2];

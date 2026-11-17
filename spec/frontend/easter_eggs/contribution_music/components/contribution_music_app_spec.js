@@ -6,6 +6,7 @@ import AjaxCache from '~/lib/utils/ajax_cache';
 import { nDaysBefore, toISODateFormat } from '~/lib/utils/datetime_utility';
 import ContributionMusicApp from '~/easter_eggs/contribution_music/components/contribution_music_app.vue';
 import { I18N } from '~/easter_eggs/contribution_music/constants';
+import { drawLogo } from '~/easter_eggs/contribution_music/video';
 
 jest.mock('~/lib/utils/ajax_cache');
 // jsdom has no canvas or Web Audio, so the drawing and the player are stubbed.
@@ -35,6 +36,99 @@ const findCells = () => [...document.querySelectorAll('[id^="contribution-music-
 const findDays = () => findCells().filter((cell) => cell.tagName === 'BUTTON');
 const findPadding = () => findCells().filter((cell) => cell.tagName === 'DIV');
 const findTabStops = () => findDays().filter((cell) => cell.getAttribute('tabindex') === '0');
+
+describe('PlayerLogo', () => {
+  const originalVisualViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+  const createMediaQuery = () => ({
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  });
+
+  let wrapper;
+  let mediaQuery;
+  let visualViewport;
+
+  beforeEach(() => {
+    mediaQuery = createMediaQuery();
+    visualViewport = createMediaQuery();
+    jest.spyOn(window, 'matchMedia').mockReturnValue(mediaQuery);
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: visualViewport });
+    wrapper = mountExtended(ContributionMusicApp.components.PlayerLogo);
+  });
+
+  afterEach(() => {
+    if (originalVisualViewport) {
+      Object.defineProperty(window, 'visualViewport', originalVisualViewport);
+    } else {
+      delete window.visualViewport;
+    }
+  });
+
+  it('draws the logo on mount', () => {
+    expect(drawLogo).toHaveBeenCalledWith(wrapper.element, 20);
+  });
+
+  it('redraws the logo when trackpad zoom changes the visual viewport', () => {
+    const viewportResizeListener = visualViewport.addEventListener.mock.calls[0][1];
+    drawLogo.mockClear();
+
+    viewportResizeListener();
+    jest.runOnlyPendingTimers();
+
+    expect(drawLogo).toHaveBeenCalledWith(wrapper.element, 20);
+  });
+
+  it('redraws the logo when browser zoom changes the device pixel ratio', () => {
+    const nextMediaQuery = createMediaQuery();
+    const pixelRatioChangeListener = mediaQuery.addEventListener.mock.calls[0][1];
+    window.matchMedia.mockReturnValue(nextMediaQuery);
+    drawLogo.mockClear();
+
+    pixelRatioChangeListener();
+    jest.runOnlyPendingTimers();
+
+    expect(drawLogo).toHaveBeenCalledWith(wrapper.element, 20);
+    expect(mediaQuery.removeEventListener).toHaveBeenCalledWith('change', pixelRatioChangeListener);
+    expect(nextMediaQuery.addEventListener).toHaveBeenCalledWith(
+      'change',
+      pixelRatioChangeListener,
+    );
+  });
+
+  it('coalesces window and visual viewport resize events into one redraw per frame', () => {
+    const viewportResizeListener = visualViewport.addEventListener.mock.calls[0][1];
+    drawLogo.mockClear();
+
+    window.dispatchEvent(new Event('resize'));
+    viewportResizeListener();
+    window.dispatchEvent(new Event('resize'));
+
+    expect(drawLogo).not.toHaveBeenCalled();
+    jest.runOnlyPendingTimers();
+
+    expect(drawLogo).toHaveBeenCalledTimes(1);
+    expect(drawLogo).toHaveBeenCalledWith(wrapper.element, 20);
+
+    window.dispatchEvent(new Event('resize'));
+    jest.runOnlyPendingTimers();
+
+    expect(drawLogo).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops redrawing after destruction', () => {
+    const pixelRatioChangeListener = mediaQuery.addEventListener.mock.calls[0][1];
+    window.dispatchEvent(new Event('resize'));
+    wrapper.destroy();
+    drawLogo.mockClear();
+
+    window.dispatchEvent(new Event('resize'));
+    jest.runOnlyPendingTimers();
+
+    expect(drawLogo).not.toHaveBeenCalled();
+    expect(mediaQuery.removeEventListener).toHaveBeenCalledWith('change', pixelRatioChangeListener);
+    expect(visualViewport.removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function));
+  });
+});
 
 describe('ContributionMusicApp grid', () => {
   beforeEach(async () => {

@@ -6,6 +6,7 @@
 
 RSpec.shared_examples 'User updates wiki page' do
   include WikiHelpers
+  include RichTextEditorHelpers
 
   let(:diagramsnet_url) { 'https://embed.diagrams.net' }
 
@@ -158,23 +159,45 @@ RSpec.shared_examples 'User updates wiki page' do
     it_behaves_like 'wiki file attachments'
 
     context 'when multiple people edit the page at the same time' do
-      it 'preserves user changes in the wiki editor', :js do
+      it 'shows a conflict message and preserves user changes in the wiki editor', :js do
         wiki_page.update(content: 'Some Other Updates') # rubocop:disable Rails/SaveBang
 
         fill_in('Content', with: 'Updated Wiki Content')
         click_on('Save changes')
 
-        expect(page).to have_content('Someone edited the page the same time you did.')
+        expect(page).to have_content('Someone edited the page the same time you did.', count: 1)
+        expect(page).to have_no_content('%{wikiLinkStart}')
         expect(find('textarea#wiki_content').value).to eq('Updated Wiki Content')
       end
     end
 
-    it_behaves_like 'rich text editor - common'
-    it_behaves_like 'rich text editor - autocomplete', {
-      with_expanded_references: false,
-      with_quick_actions: false
-    }
     it_behaves_like 'rich text editor - diagrams'
+  end
+
+  context 'when the page is edited in the rich text editor', :js do
+    let!(:wiki_page) { create(:wiki_page, wiki: wiki, title: 'home', content: 'Home page') }
+
+    before do
+      visit wiki_page_path(wiki, wiki_page, action: :edit)
+    end
+
+    it 'saves content written in the rich text editor', feature_category: :markdown do
+      page.within('.wiki-form') do
+        switch_to_content_editor
+
+        expect(page).to have_css(content_editor_testid, text: 'Home page')
+
+        type_in_content_editor :end
+        type_in_content_editor ' **bold** text'
+        wait_until_hidden_field_is_updated(/Home page \*\*bold\*\* text/)
+      end
+
+      submit_form('Save changes')
+
+      within_testid('wiki-page-content') do
+        expect(page).to have_css('strong', text: 'bold')
+      end
+    end
   end
 
   context 'when the sidebar is expanded on the edit page', :js do

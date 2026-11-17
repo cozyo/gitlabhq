@@ -27,7 +27,9 @@ module WorkItems
                 notes
                 notifications
                 participants
+                requester
                 start_and_due_date
+                status
                 time_tracking
                 weight
               ]
@@ -48,6 +50,10 @@ module WorkItems
 
             def allowed_child_types
               [{ type: :task, maximum_depth: 1 }]
+            end
+
+            def licenses_for_parent
+              { 'epic' => :epics }
             end
 
             def use_legacy_view?

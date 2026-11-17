@@ -141,8 +141,8 @@ Refer to [merge request #159720](https://gitlab.com/gitlab-org/gitlab/-/merge_re
         This is not required for most widgets which support multiple values, where we can differentiate between `[]` and `null`.
       - Read more about how [Apollo cache is being used to store values in create view](#apollo-cache-being-used-to-store-values-in-create-view).
 1. Add the GraphQL query for the widget:
-   - For CE widgets, to `app/assets/javascripts/work_items/graphql/work_item_widgets.fragment.graphql` and `ee/app/assets/javascripts/work_items/graphql/work_item_widgets.fragment.graphql`.
-   - For EE widgets, to `ee/app/assets/javascripts/work_items/graphql/work_item_widgets.fragment.graphql`.
+   - For CE widgets, to `app/assets/javascripts/work_items/graphql/work_item_features.fragment.graphql` and `ee/app/assets/javascripts/work_items/graphql/work_item_features.fragment.graphql`.
+   - For EE widgets, to `ee/app/assets/javascripts/work_items/graphql/work_item_features.fragment.graphql`.
 1. Update translations: `tooling/bin/gettext_extractor locale/gitlab.pot`.
 
 At this point you should be able to use the widget in the frontend.
@@ -172,7 +172,7 @@ Since create view is almost identical to detail view, and we wanted to store in 
 
 For example, when we initialize the create view, we have a function `setNewWorkItemCache` [in work items cache utils](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/assets/javascripts/work_items/graphql/cache_utils) which is called in both [create view work item modal](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/assets/javascripts/work_items/components/create_work_item_modal.vue) and also [create work item component](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/assets/javascripts/work_items/components/create_work_item.vue)
 
-You can include the create work item view in any vue file depending on usage. If you pass the `workItemType` of the create view, it will only include the applicable work item widgets which are fetched from [work item types query](../api/graphql/reference/_index.md#workitemtype) and only showing the ones in [widget definitions](../api/graphql/reference/_index.md#workitemwidgetdefinition)
+You can include the create work item view in any vue file depending on usage. If you pass the `workItemType` of the create view, it will only include the applicable work item widgets which are fetched from [work item types query](../api/graphql/reference/objects.md#workitemtype) and only showing the ones in [widget definitions](../api/graphql/reference/interfaces.md#workitemwidgetdefinition)
 
 We have a [local mutation](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/assets/javascripts/work_items/graphql/update_new_work_item.mutation.graphql) to update the work item draft data in create view
 
@@ -378,7 +378,7 @@ This is typically a trigger to remove associated records which are no longer rel
    `app/models/work_items/types_framework/system_defined/definitions/`.
    For example, to add a widget to the Issue type, add the string to
    `Definitions::Issue.widgets`. No database migration is needed.
-1. Update the GraphQL docs: `bundle exec rake gitlab:graphql:compile_docs`.
+1. Update the GraphQL docs: `bundle exec rake gitlab:graphql:update_all`.
 1. Update translations: `tooling/bin/gettext_extractor locale/gitlab.pot`.
 
 At this point you should be able to use the [GraphQL query and mutation](#graphql-queries-and-mutations).

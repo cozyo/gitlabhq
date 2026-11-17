@@ -320,6 +320,42 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
       })
     end
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_work_item do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:issue_fields) { 'linkedWorkItems { nodes { linkId linkType workItem { id } } }' }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    context 'when a linked work item is in a project the granular token does not cover' do
+      let_it_be(:other_project) { create(:project, :private, developers: current_user) }
+      let_it_be(:other_work_item) { create(:work_item, :task, project: other_project) }
+      let_it_be(:other_link) { create(:work_item_link, source_id: issue.id, target: other_work_item) }
+
+      let(:issue_fields) { 'linkedWorkItems { nodes { linkType workItem { id } } }' }
+      let(:linked_nodes) { issue_data['linkedWorkItems']['nodes'] }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: :read_work_item)
+      end
+
+      it 'returns both linked work items to the user' do
+        expect(linked_nodes).to contain_exactly(
+          { 'linkType' => 'relates_to', 'workItem' => { 'id' => related_work_item.to_global_id.to_s } },
+          { 'linkType' => 'relates_to', 'workItem' => { 'id' => other_work_item.to_global_id.to_s } }
+        )
+      end
+
+      it 'leaves out the linked work item outside the token boundary', :aggregate_failures do
+        post_graphql(query, token: { personal_access_token: pat })
+
+        expect(graphql_errors).to be_nil
+        expect(linked_nodes).to eq(
+          [{ 'linkType' => 'relates_to', 'workItem' => { 'id' => related_work_item.to_global_id.to_s } }]
+        )
+      end
+    end
+
     it 'prevents N+1 queries',
       quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3852' do
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) do

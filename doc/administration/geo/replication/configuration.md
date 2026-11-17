@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Finalize your secondary Geo site setup by replicating secrets, SSH keys, and adding the new site to the primary to begin data synchronization.
 title: Configure a new secondary site
 ---
@@ -16,7 +16,7 @@ title: Configure a new secondary site
 > [!note]
 > This is the final step in setting up a secondary Geo site. Stages of the
 > setup process must be completed in the documented order.
-> If not, [complete all prior stages](../setup/_index.md#using-linux-package-installations) before proceeding.
+> If not, [complete all prior stages](../setup/_index.md#build-a-path-from-the-general-steps) before proceeding.
 
 The basic steps of configuring a secondary site are to:
 

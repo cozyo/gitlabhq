@@ -132,7 +132,7 @@ module Gitlab
 
           # Re-keyed in SETTING_NAMES order so views can render settings by simply
           # iterating the hash, without their own copy of the name list. Settings
-          # absent on the running PostgreSQL version
+          # absent on the running PostgreSQL version are skipped.
           def settings
             @settings ||= begin
               rows = fetch_settings

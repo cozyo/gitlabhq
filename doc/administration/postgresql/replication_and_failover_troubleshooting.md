@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Database Operations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting PostgreSQL replication and failover for Linux package installations
 ---
 
@@ -432,7 +432,7 @@ when the leader was upgraded:
    1. Edit `/etc/gitlab/gitlab.rb` and specify the required version:
 
       ```ruby
-      postgresql['version'] = 13
+      postgresql['version'] = 18
       ```
 
    1. Reconfigure GitLab:

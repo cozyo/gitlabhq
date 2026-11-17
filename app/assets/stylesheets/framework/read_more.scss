@@ -21,13 +21,13 @@
   // stylelint-disable-next-line gitlab/no-has -- scoped to read-more-container
   &:has(.read-more-content:not(.is-expanded)) {
     position: relative;
-    max-height: var(--read-more-height, #{$fallback - $height});
+    max-height: var(--read-more-height, #{$fallback});
     scroll-padding-top: 1000vh; // Fix anchor scroll, keep it up top
     overflow: hidden;
   }
 
-  // only appears when size is > $height.
-  .read-more-content--has-scrim:not(.is-expanded)::after {
+  // read_more.js adds is-truncated after measuring, so the scrim doesn't flash on load
+  .read-more-content--has-scrim.is-truncated:not(.is-expanded)::after {
     content: '';
     display: block;
     position: absolute;

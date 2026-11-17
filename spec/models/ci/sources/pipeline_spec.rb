@@ -6,7 +6,7 @@ RSpec.describe Ci::Sources::Pipeline, feature_category: :continuous_integration 
   it { is_expected.to belong_to(:project) }
   it { is_expected.to belong_to(:pipeline) }
 
-  it do
+  it 'belongs to a Ci::Build through the source_job_id foreign key' do
     is_expected.to belong_to(:build).class_name('Ci::Build')
       .with_foreign_key(:source_job_id).inverse_of(:sourced_pipelines)
   end

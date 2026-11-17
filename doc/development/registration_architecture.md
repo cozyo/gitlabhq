@@ -216,8 +216,8 @@ type:
 
 | Registration type | Destination |
 |--------------------|-------------|
-| Free | `project_learn_gitlab_path(project)`, or `new_project_path` when the `remove_onboarding_tutorial_pages` flag is enabled |
-| Trial | `namespace_project_get_started_path` |
+| Free | `new_project_path` |
+| Trial | `new_project_path` |
 | Subscription | `stored_location_for(:user)`, which resolves to the subscription checkout page through the CustomersDot redirect |
 | Invite | The invited project or group, through `polymorphic_path(last_invited_member_source)` |
 | None of the above | `/dashboard/projects` |

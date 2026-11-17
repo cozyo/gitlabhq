@@ -11,9 +11,9 @@ rails-boot:
     - .ruby-cache
     - .use-pg17
     - .preflight:rules:rails-production-server-boot
-  variables:
-    GIT_DEPTH: "1"
+    - .repo-from-artifacts
   needs:
+    - !reference [.repo-from-artifacts, needs]
     - job: cache:ruby-gems
       optional: true
   script:
@@ -57,7 +57,9 @@ unique-by-index-check:
   image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}ruby:${RUBY_VERSION_DEFAULT}
   allow_failure: true
   script:
-    - scripts/lint/check_unique_by_indexes.rb
+    - source scripts/utils.sh
+    - diff_base="$(fetch_merge_request_diff_base)"
+    - scripts/lint/check_unique_by_indexes.rb "${diff_base}"
 
 .pipeline-tier-base:
   needs: []

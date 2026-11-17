@@ -9,6 +9,9 @@ class Projects::BranchesController < Projects::ApplicationController
   before_action :require_non_empty_project, except: :create
   before_action :authorize_read_code!
   before_action :authorize_push_code!, only: [:new, :create, :destroy, :destroy_all_merged]
+  # Shares its key with DELETE /api/v4/projects/:id/repository/merged_branches
+  before_action -> { check_rate_limit!(:delete_merged_branches, scope: { user: current_user }, redirect_back: true) },
+    only: :destroy_all_merged
 
   # Support legacy URLs
   before_action :redirect_for_legacy_index_sort_or_search, only: [:index]
@@ -100,7 +103,7 @@ class Projects::BranchesController < Projects::ApplicationController
             redirect_to url_to_autodeploy_setup(project, branch_name),
               notice: view_context.autodeploy_flash_notice(branch_name)
           else
-            redirect_to project_tree_path(@project, branch_name)
+            redirect_to project_tree_path(@project, branch_name), flash: { branch_created: branch_name }
           end
         else
           @error = result[:message]
@@ -124,8 +127,12 @@ class Projects::BranchesController < Projects::ApplicationController
 
     respond_to do |format|
       format.html do
-        flash_type = result.error? ? :alert : :notice
-        flash[flash_type] = result.message
+        if result.error?
+          flash[:alert] = result.message
+        else
+          flash[:notice] = safe_format(_('Branch %{branch_name} was deleted.'),
+            branch_name: helpers.content_tag(:strong, permitted_params[:id], class: 'ref-name'))
+        end
 
         redirect_back_or_default(default: project_branches_path(@project), options: { status: :see_other })
       end
@@ -193,7 +200,8 @@ class Projects::BranchesController < Projects::ApplicationController
   end
 
   def sanitize_ref_name(value)
-    safe_unescape(strip_tags(sanitize(value.to_s)))
+    # Not strip_tags: since Rails 8.0.5.2 it HTML-encodes quotes, which are valid in ref names.
+    safe_unescape(self.class.full_sanitizer.sanitize(sanitize(value.to_s)))
   end
 
   # Safely unescape URI-encoded branch names.

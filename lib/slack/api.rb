@@ -7,10 +7,14 @@ module Slack
     BASE_URL = 'https://slack.com/api'
     BASE_HEADERS = { 'Content-Type' => 'application/json; charset=utf-8' }.freeze
 
-    def initialize(slack_installation)
-      @token = slack_installation.bot_access_token
+    # Calls run as the installation's bot, or as a user when given their OAuth `user_token`.
+    def initialize(slack_installation = nil, user_token: nil)
+      @token = user_token || slack_installation&.bot_access_token
+      return if @token
 
-      raise ArgumentError, "No token for slack installation #{slack_installation.id}" unless @token
+      raise ArgumentError, 'Slack installation or user token required' unless slack_installation
+
+      raise ArgumentError, "No token for slack installation #{slack_installation.id}"
     end
 
     def post(api_method, payload)
@@ -40,20 +44,6 @@ module Slack
       response
     rescue *Gitlab::HTTP::HTTP_ERRORS => e
       handle_http_error(e, 'Slack API error when adding reaction', channel)
-    end
-
-    def remove_reaction(channel:, name:, timestamp:)
-      Gitlab::IntegrationsLogger.info(
-        message: 'Slack API: removing reaction',
-        reaction: name,
-        channel_id: channel,
-        timestamp: timestamp
-      )
-      response = post('reactions.remove', channel: channel, name: name, timestamp: timestamp)
-      log_error('Slack API error when removing reaction', response, channel) unless response['ok']
-      response
-    rescue *Gitlab::HTTP::HTTP_ERRORS => e
-      handle_http_error(e, 'Slack API error when removing reaction', channel)
     end
 
     def post_ephemeral(channel:, user:, text:, thread_ts: nil, blocks: nil)
@@ -158,6 +148,19 @@ module Slack
       parsed
     rescue *Gitlab::HTTP::HTTP_ERRORS => e
       handle_http_error(e, 'Slack API error when fetching conversation history', channel)
+    end
+
+    def auth_test(timeout:)
+      response = Integrations::Clients::HTTP.post(
+        "#{BASE_URL}/auth.test",
+        headers: BASE_HEADERS.merge('Authorization' => "Bearer #{token}"),
+        timeout: timeout
+      )
+      parsed = normalize_response(response)
+      log_error('Slack API error when testing auth', parsed, nil) unless parsed['ok']
+      parsed
+    rescue *Gitlab::HTTP::HTTP_ERRORS => e
+      handle_http_error(e, 'Slack API error when testing auth', nil)
     end
 
     private

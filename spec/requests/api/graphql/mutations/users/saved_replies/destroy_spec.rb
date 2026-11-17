@@ -28,4 +28,18 @@ RSpec.describe 'mutation Users::SavedReplies::Destroy', feature_category: :code_
     let(:mutation) { graphql_mutation(:saved_reply_destroy, input, 'errors') }
     let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
   end
+
+  context 'when a granular token destroys the saved reply' do
+    let(:pat) do
+      create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:user),
+        permissions: %w[delete_saved_reply read_saved_reply])
+    end
+
+    it 'returns the saved reply', :aggregate_failures do
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(graphql_errors).to be_nil
+      expect(mutation_response['savedReply']).to include('id' => saved_reply.to_global_id.to_s)
+    end
+  end
 end

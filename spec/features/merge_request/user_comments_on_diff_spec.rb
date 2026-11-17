@@ -189,7 +189,17 @@ RSpec.describe 'User comments on a diff', :js, feature_category: :code_review_wo
       target_row = line_by_number(sample_commit.line_code_path, 'old', 13)
 
       drag_comment_range(anchor_row, target_row)
-      submit_multiline_comment(anchor_row, target_row)
+      submit_multiline_comment(anchor_row, target_row, headline: 'Comment on lines -13 to +14')
+    end
+
+    it 'saves a multiline comment with a range selected using the keyboard' do
+      anchor_row = find_line(sample_commit.line_code, sample_commit.line_code_path)
+
+      click_diff_line(anchor_row)
+      within(next_discussion_row(anchor_row)) { find_by_testid('edit-line-range-button').click }
+      find('[data-line-range-handle="start"]').send_keys(:up, :up, :enter)
+
+      submit_multiline_comment(anchor_row, anchor_row, headline: 'Comment on lines -14 to +14')
     end
 
     context 'when in side-by-side view' do
@@ -204,17 +214,17 @@ RSpec.describe 'User comments on a diff', :js, feature_category: :code_review_wo
         target_row = line_by_number('files/ruby/popen.rb', 'old', 13)
 
         drag_comment_range(anchor_row, target_row, 'right')
-        submit_multiline_comment(anchor_row, target_row)
+        submit_multiline_comment(anchor_row, target_row, headline: 'Comment on lines +13 to +15')
       end
 
       it 'allows comments on previously hidden lines at the top of a file' do
         expand_hunk('files/ruby/popen.rb', 'up')
 
-        anchor_row = line_by_number('files/ruby/popen.rb', 'old', 9)
-        target_row = line_by_number('files/ruby/popen.rb', 'old', 9)
+        anchor_row = line_by_number('files/ruby/popen.rb', 'old', 5)
+        target_row = line_by_number('files/ruby/popen.rb', 'old', 3)
 
         drag_comment_range(anchor_row, target_row, 'left')
-        submit_multiline_comment(anchor_row, target_row)
+        submit_multiline_comment(anchor_row, target_row, headline: 'Comment on lines 3 to 5')
       end
 
       it 'allows comments on previously hidden lines the middle of a file' do
@@ -224,24 +234,23 @@ RSpec.describe 'User comments on a diff', :js, feature_category: :code_review_wo
         target_row = line_by_number('files/ruby/popen.rb', 'old', 18)
 
         drag_comment_range(anchor_row, target_row, 'left')
-        submit_multiline_comment(anchor_row, target_row)
+        submit_multiline_comment(anchor_row, target_row, headline: 'Comment on lines 18 to 21')
       end
 
-      it 'allows comments on previously hidden lines at the bottom of a file',
-        skip: 'Rapid Diffs: multiline cross-side drag selection is flaky under synthetic drag events; ' \
-          'https://gitlab.com/gitlab-org/gitlab/-/issues/628503' do
+      it 'allows comments on previously hidden lines at the bottom of a file' do
         expand_all_context('files/ruby/popen.rb')
 
         anchor_row = line_by_number('files/ruby/popen.rb', 'old', 30)
         target_row = line_by_number('files/ruby/popen.rb', 'new', 28)
 
         drag_comment_range(anchor_row, target_row, 'left')
-        submit_multiline_comment(anchor_row, target_row)
+        submit_multiline_comment(anchor_row, target_row, headline: 'Comment on lines 22 to 30')
       end
     end
 
-    def submit_multiline_comment(anchor_row, target_row)
+    def submit_multiline_comment(anchor_row, target_row, headline:)
       discussion_row = discussion_row_after_drag(anchor_row, target_row)
+      expect(discussion_row).to have_content(headline)
       discussion_row.fill_in('note[note]', with: 'Line is wrong')
       click_button('Add comment now')
 

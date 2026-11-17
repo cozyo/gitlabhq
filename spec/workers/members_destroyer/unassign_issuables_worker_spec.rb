@@ -31,8 +31,22 @@ RSpec.describe MembersDestroyer::UnassignIssuablesWorker, feature_category: :use
     service = double
 
     expect(Members::UnassignIssuablesService).to receive(:new).with(user, group, requesting_user).and_return(service)
-    expect(service).to receive(:execute)
+    expect(service).to receive(:execute).and_return(ServiceResponse.success)
 
     described_class.new.perform(user.id, group.id, 'Group', requesting_user.id)
+  end
+
+  it 'logs the number of processed issues and merge requests' do
+    project = create(:project, group: group)
+    group.add_maintainer(requesting_user)
+    create(:issue, project: project, assignees: [user])
+
+    worker = described_class.new
+    worker.perform(user.id, group.id, 'Group', requesting_user.id)
+
+    expect(worker.logging_extras).to include(
+      'extra.members_destroyer_unassign_issuables_worker.processed_issues_count' => 1,
+      'extra.members_destroyer_unassign_issuables_worker.processed_merge_requests_count' => 0
+    )
   end
 end

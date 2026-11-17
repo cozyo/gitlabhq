@@ -23,6 +23,26 @@ RSpec.describe API::Entities::GroupDetail, feature_category: :groups_and_project
       it { is_expected.to include(:lock_require_sha_for_merge) }
     end
 
+    describe '#require_two_factor_authentication_from_ancestor' do
+      context 'for a root group' do
+        let(:group) { root_group }
+
+        it { is_expected.to include(require_two_factor_authentication_from_ancestor: false) }
+      end
+
+      context 'for a subgroup whose parent group does not require two-factor authentication' do
+        let(:group) { subgroup }
+
+        it { is_expected.to include(require_two_factor_authentication_from_ancestor: false) }
+      end
+
+      context 'for a subgroup whose parent group requires two-factor authentication' do
+        let(:group) { create(:group, parent: create(:group, require_two_factor_authentication: true)) }
+
+        it { is_expected.to include(require_two_factor_authentication_from_ancestor: true) }
+      end
+    end
+
     describe '#prevent_sharing_groups_outside_hierarchy' do
       context 'for a root group' do
         let(:group) { root_group }

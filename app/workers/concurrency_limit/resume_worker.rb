@@ -30,9 +30,8 @@ module ConcurrencyLimit
     def schedule_workers
       workers.each do |worker|
         limit = worker.get_concurrency_limit
-        queue_size = queue_size(worker)
 
-        next unless queue_size > 0
+        next unless has_jobs_in_queue?(worker)
         next if limit < 0 # do not re-queue jobs if circuit-broken
 
         schedule_worker(worker)
@@ -53,8 +52,7 @@ module ConcurrencyLimit
       return unless worker
 
       limit = worker_limit(worker)
-      queue_size = queue_size(worker)
-      return unless queue_size > 0
+      return unless has_jobs_in_queue?(worker)
       return if limit < 0 # do not re-queue jobs if circuit-broken
 
       cleanup_stale_trackers(worker)
@@ -62,29 +60,43 @@ module ConcurrencyLimit
       current = concurrent_worker_count(worker)
       to_resume = limit - current
 
-      return if limit != 0 && to_resume <= 0
+      if limit != 0 && to_resume <= 0
+        # New jobs of a free-slot worker take freed slots between runs, so poll instead of waiting for the cron.
+        reschedule(worker) if free_slots?(worker)
+        return
+      end
 
       Gitlab::SidekiqLogging::ConcurrencyLimitLogger.instance.worker_stats_log(
-        worker.name, limit, queue_size, current
+        worker.name, limit, estimated_queue_size(worker), current
       )
 
       resumed_jobs_num = resume_processing!(worker)
 
-      if queue_size(worker) > 0
-        Gitlab::SidekiqSharding::Router.route(worker) do
-          Sidekiq::Client.enqueue_to_in(queue_for_worker(worker), RESCHEDULE_DELAY, self.class, worker.name)
-        end
-      end
+      reschedule(worker) if has_jobs_in_queue?(worker)
 
       log_extra_metadata_on_done(:resumed_jobs, resumed_jobs_num)
+    end
+
+    def reschedule(worker)
+      Gitlab::SidekiqSharding::Router.route(worker) do
+        Sidekiq::Client.enqueue_to_in(queue_for_worker(worker), RESCHEDULE_DELAY, self.class, worker.name)
+      end
+    end
+
+    def free_slots?(worker)
+      Gitlab::SidekiqMiddleware::ConcurrencyLimit::FreeSlots.enabled_for?(worker)
     end
 
     def concurrent_worker_count(worker)
       Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService.concurrent_worker_count(worker.name)
     end
 
-    def queue_size(worker)
-      Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService.queue_size(worker.name)
+    def has_jobs_in_queue?(worker)
+      Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService.has_jobs_in_queue?(worker.name)
+    end
+
+    def estimated_queue_size(worker)
+      Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService.estimated_queue_size(worker.name)
     end
 
     def cleanup_stale_trackers(worker)

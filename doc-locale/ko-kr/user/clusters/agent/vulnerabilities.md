@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Kubernetes 클러스터의 컨테이너 이미지를 취약성에 대해 검사합니다.
 title: 운영 컨테이너 스캔
 ---

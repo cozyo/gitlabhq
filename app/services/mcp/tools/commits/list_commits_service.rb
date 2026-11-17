@@ -72,7 +72,10 @@ module Mcp
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'List commits',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

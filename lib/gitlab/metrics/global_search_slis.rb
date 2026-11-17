@@ -7,7 +7,11 @@ module Gitlab
 
       puma_enabled!
 
+      DURATION_BUCKETS = [0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 20, 30, 45, 60].freeze
+
       class << self
+        include Gitlab::Utils::StrongMemoize
+
         # The following targets are the 99.95th percentile of code searches
         # gathered on 25-10-2022
         # from https://log.gprd.gitlab.net/goto/0c89cd80-23af-11ed-8656-f5f2137823ba (internal only)
@@ -34,7 +38,7 @@ module Gitlab
           Gitlab::Metrics::Sli::ErrorRate.initialize_sli(:global_search, all_labels)
         end
 
-        def record_apdex(elapsed:, search_type:, search_level:, search_scope:)
+        def record_apdex(elapsed:, search_type:, search_level:, search_scope:, observe_duration: true)
           target = duration_target(search_type, search_scope)
           success = elapsed < target
 
@@ -51,6 +55,17 @@ module Gitlab
             search_type: search_type,
             search_level: search_level,
             search_scope: search_scope
+          )
+
+          return unless observe_duration && Feature.enabled?(:global_search_duration_histogram, :instance)
+
+          duration_histogram.observe(
+            {
+              search_type: search_type,
+              search_level: search_level,
+              search_scope: search_scope
+            },
+            elapsed
           )
         end
 
@@ -95,6 +110,16 @@ module Gitlab
             ZOEKT_TARGET_S
           end
         end
+
+        def duration_histogram
+          Gitlab::Metrics.histogram(
+            :gitlab_global_search_duration_seconds,
+            'Duration of a global search, in seconds',
+            {},
+            DURATION_BUCKETS
+          )
+        end
+        strong_memoize_attr :duration_histogram
 
         def search_types
           ::SearchService.supported_search_types

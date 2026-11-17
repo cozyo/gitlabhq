@@ -72,42 +72,18 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Pipeline, feature_category: :pipeline
     end
   end
 
-  describe '#excluded_stage_errors' do
+  describe '#rules_parse_failure_seeds' do
     let(:invalid_rule) do
       [{ changes: { paths: ['README.md'], compare_to: 'invalid-ref' } }]
     end
 
-    context 'when every stage has at least one included build' do
-      it 'returns nil' do
-        expect(seed.excluded_stage_errors).to be_nil
+    context 'when no build raised a rules error' do
+      it 'returns no seeds' do
+        expect(seed.rules_parse_failure_seeds).to be_empty
       end
     end
 
-    context 'when a stage is dropped because its only build raised a rules error' do
-      before do
-        stages_attributes << {
-          name: 'scan',
-          index: 2,
-          builds: [{ name: 'scan', scheduling_type: :stage, rules: invalid_rule }]
-        }
-      end
-
-      it 'returns the errors the dropped stage was carrying' do
-        expect(seed.excluded_stage_errors).to contain_exactly(
-          a_string_including('rules:changes:compare_to is not a valid ref')
-        )
-      end
-
-      it 'does not report them through #errors' do
-        expect(seed.errors).to be_nil
-      end
-
-      it 'leaves the dropped stage out of #stages' do
-        expect(seed.stages.map(&:name)).to contain_exactly('build', 'test')
-      end
-    end
-
-    context 'when a stage is dropped because all of its builds raised a rules error' do
+    context 'when a stage holds only builds that raised a rules error' do
       before do
         stages_attributes << {
           name: 'scan',
@@ -119,8 +95,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Pipeline, feature_category: :pipeline
         }
       end
 
-      it 'returns the errors of every build in the dropped stage' do
-        expect(seed.excluded_stage_errors.size).to eq(2)
+      it 'returns the builds marked as rules parse failures' do
+        expect(seed.rules_parse_failure_seeds.map(&:name)).to contain_exactly('scan_one', 'scan_two')
       end
     end
 
@@ -131,16 +107,13 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Pipeline, feature_category: :pipeline
           index: 2,
           builds: [
             { name: 'scan', scheduling_type: :stage, rules: invalid_rule },
-            { name: 'sibling', scheduling_type: :stage }
+            { name: 'lint', scheduling_type: :stage }
           ]
         }
       end
 
-      it 'returns nil and reports the error through #errors instead' do
-        expect(seed.excluded_stage_errors).to be_nil
-        expect(seed.errors).to contain_exactly(
-          a_string_including('rules:changes:compare_to is not a valid ref')
-        )
+      it 'returns no seeds' do
+        expect(seed.rules_parse_failure_seeds).to be_empty
       end
     end
   end

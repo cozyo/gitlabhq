@@ -112,5 +112,72 @@ describe('scripts/frontend/infection_scanner/singletons', () => {
         expect(detectSingletons(code)).toEqual([]);
       });
     });
+
+    describe('module state', () => {
+      it.each([
+        [
+          'a let that a function assigns',
+          'let app;\nexport const init = () => {\n  app = mount();\n};',
+          ['reassigned-let'],
+        ],
+        [
+          'a let in an IIFE at module scope',
+          'export default (function () {\n  let app;\n  return () => {\n    app = mount();\n  };\n})();',
+          ['reassigned-let'],
+        ],
+        [
+          'a collection that a function writes',
+          'const seen = new WeakMap();\nexport const mark = (el) => seen.set(el, true);',
+          ['mutated-collection'],
+        ],
+        ['a Vue instance', "import Vue from 'vue';\nconst root = new Vue({});", ['vue-instance']],
+        [
+          'a dynamic import at load',
+          "const ready = import('./shortcuts').then((m) => new m.default());",
+          ['import-at-load'],
+        ],
+        [
+          'a document listener at load',
+          "document.addEventListener('click', onClick);",
+          ['listener-at-load'],
+        ],
+        [
+          'an axios interceptor at load',
+          'axios.interceptors.request.use(addHeader);',
+          ['listener-at-load'],
+        ],
+        [
+          'a static field that a method assigns',
+          'export default class Mediator {\n  constructor() {\n    Mediator.singleton = this;\n  }\n}',
+          ['static-state'],
+        ],
+      ])('detects %s', (_, code, expected) => {
+        expect(detectSingletons(code)).toEqual(expected);
+      });
+
+      it.each([
+        ['a let that only its declaration assigns', 'let count = 0;\nexport const get = () => count;'],
+        ['a collection that is only read', "const KNOWN = new Set(['a']);\nexport const has = (x) => KNOWN.has(x);"],
+        ['a let inside a function', 'export function run() {\n  let x;\n  x = 1;\n  return x;\n}'],
+        ['a listener added in a function', "export const bind = () => document.addEventListener('x', f);"],
+        ['a dynamic import in a function', "export const load = () => import('./x');"],
+        [
+          'a static field behind a static setter',
+          [
+            'export default class Mediator {',
+            '  static get singleton() { return holder.instance; }',
+            '  static set singleton(value) { holder.instance = value; }',
+            '  constructor() { Mediator.singleton = this; }',
+            '}',
+          ].join('\n'),
+        ],
+        [
+          'state created through pageSingleton',
+          "const seen = pageSingleton('seen', () => new WeakMap());\nexport const mark = (el) => seen.set(el, true);",
+        ],
+      ])('does not detect %s', (_, code) => {
+        expect(detectSingletons(code)).toEqual([]);
+      });
+    });
   });
 });

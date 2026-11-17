@@ -3,7 +3,9 @@
 module API
   module WorkItems
     class RelatedMergeRequests < ::API::Base
-      include PaginationParams
+      include APIGuard
+
+      allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
       before { authenticate! }
       before { check_work_item_rest_api_feature_flag! }
@@ -12,12 +14,14 @@ module API
       urgency :low
 
       helpers ::API::Helpers::WorkItems::Authorization
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
 
       helpers do
         def render_related_merge_requests_for(parent_work_item)
           authorize_work_item_feature!(parent_work_item)
+          check_pagination_param!
 
           project = parent_work_item.project
 
@@ -41,7 +45,7 @@ module API
             .with_order_id_asc
             .with_api_entity_associations
 
-          present paginate(merge_requests),
+          present paginate_with_offset_cursor(merge_requests),
             with: ::API::Entities::MergeRequestBasic,
             current_user: current_user,
             project: project,
@@ -56,7 +60,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List related merge requests of a work item.' do
-            detail 'Get a paginated list of merge requests related to a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.3. ' \
+              'Get a paginated list of merge requests related to a work item in a namespace. ' \
               'Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::MergeRequestBasic
@@ -66,7 +71,7 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,
@@ -86,7 +91,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List related merge requests of a work item in a project.' do
-            detail 'Get a paginated list of merge requests related to a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.3. ' \
+              'Get a paginated list of merge requests related to a work item in a project.'
             hidden true
             success ::API::Entities::MergeRequestBasic
             failure FAILURE_RESPONSES
@@ -95,14 +101,14 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
             boundary_type: :project
           get ':work_item_iid/related_merge_requests' do
-            render_related_merge_requests_for(work_item_for!(find_project!(params[:id]), params[:work_item_iid]))
+            render_related_merge_requests_for(work_item_for!(user_project, params[:work_item_iid]))
           end
         end
       end
@@ -114,7 +120,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List related merge requests of a work item in a group.' do
-            detail 'Get a paginated list of merge requests related to a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.3. ' \
+              'Get a paginated list of merge requests related to a work item in a group.'
             hidden true
             success ::API::Entities::MergeRequestBasic
             failure FAILURE_RESPONSES
@@ -123,7 +130,7 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,

@@ -11,8 +11,8 @@ module Gitlab
         # - Rows where the column is NULL are excluded as well, because `NULL NOT IN (...)` is NULL
         #   and both `WHERE` and `HAVING` treat that as false. A nullable column therefore returns
         #   only the rows that have a value.
-        # - An empty value list matches every row, so a formatter that discards unrecognized input
-        #   turns the filter into a no-op rather than an empty result.
+        # - An empty value list matches every row. A formatter that discards unrecognized input
+        #   would turn the filter into a no-op, so pair such a formatter with `in:`.
         class ExactNotMatchFilter < FilterDefinition
           def identifier
             :"#{name}_not"

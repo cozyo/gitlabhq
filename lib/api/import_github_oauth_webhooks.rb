@@ -9,11 +9,11 @@ module API
       # Overridden in EE. CE has no GitHub OAuth continuous sync feature, so there
       # is no webhook to verify.
       # rubocop:disable Gitlab/NoCodeCoverageComment -- overridden and tested in EE
-      # :nocov:
+      # simplecov:disable
       def receive_github_oauth_webhook!(_project)
         not_found!('Project')
       end
-      # :nocov:
+      # simplecov:enable
       # rubocop:enable Gitlab/NoCodeCoverageComment
     end
 

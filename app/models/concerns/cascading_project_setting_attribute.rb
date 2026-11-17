@@ -5,6 +5,14 @@ module CascadingProjectSettingAttribute
   include Gitlab::Utils::StrongMemoize
 
   class_methods do
+    def locked_namespace_settings(attribute, namespace_ids)
+      lock_column = "lock_#{attribute}"
+
+      NamespaceSetting
+        .select(:namespace_id, lock_column, attribute)
+        .where(namespace_id: namespace_ids, lock_column => true)
+    end
+
     private
 
     # logic based on the cascading setting logic
@@ -99,6 +107,11 @@ module CascadingProjectSettingAttribute
     end
   end
 
+  # Lets a batch preloader supply this setting's locked ancestor, so `locked_ancestor` skips its query.
+  def preload_locked_ancestor(attribute, namespace_setting)
+    strong_memoize(locked_ancestor_memo_key(attribute)) { namespace_setting }
+  end
+
   private
 
   def locked_value(attribute)
@@ -111,13 +124,13 @@ module CascadingProjectSettingAttribute
   def locked_ancestor(attribute)
     return unless direct_ancestor_present?
 
-    strong_memoize(:"#{attribute}_locked_ancestor") do
-      NamespaceSetting
-        .select(:namespace_id, "lock_#{attribute}", attribute)
-        .where(namespace_id: namespace_ancestor_ids)
-        .where(NamespaceSetting.arel_table["lock_#{attribute}"].eq(true))
-        .limit(1).load.first
+    strong_memoize(locked_ancestor_memo_key(attribute)) do
+      self.class.locked_namespace_settings(attribute, namespace_ancestor_ids).limit(1).load.first
     end
+  end
+
+  def locked_ancestor_memo_key(attribute)
+    :"#{attribute}_locked_ancestor"
   end
 
   def locked_by_ancestor?(attribute)

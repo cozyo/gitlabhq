@@ -77,6 +77,7 @@ describe('ResourceListsEmptyState', () => {
         searchMinimumLength: 0,
         type: defaultPropsData.type,
         searchHint: '',
+        svgHeight: 144,
       });
     });
 

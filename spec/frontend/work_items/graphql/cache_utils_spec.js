@@ -12,7 +12,6 @@ import {
   updateParent,
   setNewWorkItemCache,
   getNewWorkItemSharedCache,
-  legacyGetNewWorkItemSharedCache,
   updateCacheAfterCreatingNote,
   updateCountsForParent,
 } from '~/work_items/graphql/cache_utils';
@@ -20,7 +19,7 @@ import {
   findHierarchyWidget,
   findDescriptionWidget,
   findNotesWidget,
-  getWorkItemWidgets,
+  getWorkItemFeatures,
   getNewWorkItemWidgetsAutoSaveKey,
 } from '~/work_items/utils';
 import { createIssuableCache, expectCacheHit } from 'helpers/apollo_cache_helper';
@@ -42,8 +41,7 @@ import {
   workItemResponseFactory,
   workItemByIidResponseFactory,
   mockRolledUpCountsByType,
-  workItemHierarchyTreeResponse,
-  buildFeaturesTreeResponse,
+  workItemHierarchyTreeFeaturesResponse,
   confidentialWorkItemTask,
   closedWorkItemTask,
   workItemTask,
@@ -64,40 +62,28 @@ describe('work items graphql cache utils', () => {
 
   let cache;
 
-  const treeVariables = (useWorkItemFeatures) => ({ id, useWorkItemFeatures });
+  const treeVariables = { id, useWorkItemFeatures: true };
 
-  // The fixtures are shaped for the widgets path; on the features path each child carries
-  // `features` instead, the same reshaping `buildFeaturesTreeResponse` applies to the tree.
+  // The child fixtures are shaped for `widgets`, so each child carries `features` instead.
   const asFeaturesChild = ({ widgets, ...child }) => ({
     ...child,
     features: mockWorkItemFeaturesData(),
   });
 
-  const childFor = (useWorkItemFeatures, child) =>
-    useWorkItemFeatures ? asFeaturesChild(child) : child;
-
-  const seedTree = (useWorkItemFeatures) => {
-    const response = useWorkItemFeatures
-      ? buildFeaturesTreeResponse(workItemHierarchyTreeResponse)
-      : workItemHierarchyTreeResponse;
-
+  const seedTree = () => {
     cache.writeQuery({
       query: getWorkItemTreeQuery,
-      variables: treeVariables(useWorkItemFeatures),
-      data: response.data,
+      variables: treeVariables,
+      data: workItemHierarchyTreeFeaturesResponse.data,
     });
   };
 
-  const readHierarchy = (useWorkItemFeatures) =>
+  const readHierarchy = () =>
     findHierarchyWidget(
-      cache.readQuery({
-        query: getWorkItemTreeQuery,
-        variables: treeVariables(useWorkItemFeatures),
-      })?.workItem,
+      cache.readQuery({ query: getWorkItemTreeQuery, variables: treeVariables })?.workItem,
     );
 
-  const readChildIds = (useWorkItemFeatures) =>
-    readHierarchy(useWorkItemFeatures).children.nodes.map((child) => child.id);
+  const readChildIds = () => readHierarchy().children.nodes.map((child) => child.id);
 
   beforeEach(() => {
     window.gon.features = {};
@@ -115,36 +101,31 @@ describe('work items graphql cache utils', () => {
     window.gon.features = originalFeatures;
   });
 
-  describe.each`
-    path          | useWorkItemFeatures
-    ${'widgets'}  | ${false}
-    ${'features'} | ${true}
-  `('addHierarchyChild on the $path path', ({ useWorkItemFeatures }) => {
+  describe('addHierarchyChild', () => {
     let newChild;
 
     beforeEach(() => {
-      window.gon.features = { workItemFeaturesField: useWorkItemFeatures };
-      newChild = childFor(useWorkItemFeatures, workItemTask);
+      newChild = asFeaturesChild(workItemTask);
     });
 
     describe('when the work item is in the cache', () => {
       beforeEach(() => {
-        seedTree(useWorkItemFeatures);
+        seedTree();
         addHierarchyChild({ cache, id, workItem: newChild });
       });
 
       it('prepends the child to the tree', () => {
-        expect(readChildIds(useWorkItemFeatures)).toEqual([newChild.id, existingChildId]);
+        expect(readChildIds()).toEqual([newChild.id, existingChildId]);
       });
 
       it('marks the work item as having children', () => {
-        expect(readHierarchy(useWorkItemFeatures).hasChildren).toBe(true);
+        expect(readHierarchy().hasChildren).toBe(true);
       });
 
       it('leaves the tree query fully readable from the cache', () => {
         expectCacheHit(cache, {
           query: getWorkItemTreeQuery,
-          variables: treeVariables(useWorkItemFeatures),
+          variables: treeVariables,
         });
       });
 
@@ -166,48 +147,39 @@ describe('work items graphql cache utils', () => {
 
     describe('when the child is added at an index', () => {
       beforeEach(() => {
-        seedTree(useWorkItemFeatures);
+        seedTree();
         addHierarchyChild({ cache, id, workItem: newChild, atIndex: 1 });
       });
 
       it('inserts the child at that index', () => {
-        expect(readChildIds(useWorkItemFeatures)).toEqual([existingChildId, newChild.id]);
+        expect(readChildIds()).toEqual([existingChildId, newChild.id]);
       });
     });
   });
 
-  describe.each`
-    path          | useWorkItemFeatures
-    ${'widgets'}  | ${false}
-    ${'features'} | ${true}
-  `('addHierarchyChildren on the $path path', ({ useWorkItemFeatures }) => {
+  describe('addHierarchyChildren', () => {
     let openChild;
     let closedChild;
 
     beforeEach(() => {
-      window.gon.features = { workItemFeaturesField: useWorkItemFeatures };
-      openChild = childFor(useWorkItemFeatures, confidentialWorkItemTask);
-      closedChild = childFor(useWorkItemFeatures, closedWorkItemTask);
+      openChild = asFeaturesChild(confidentialWorkItemTask);
+      closedChild = asFeaturesChild(closedWorkItemTask);
     });
 
     describe('when the work item is in the cache', () => {
       beforeEach(() => {
-        seedTree(useWorkItemFeatures);
+        seedTree();
         addHierarchyChildren({ cache, id, newChildren: [closedChild, openChild] });
       });
 
       it('puts open children before the existing ones and closed children after', () => {
-        expect(readChildIds(useWorkItemFeatures)).toEqual([
-          openChild.id,
-          existingChildId,
-          closedChild.id,
-        ]);
+        expect(readChildIds()).toEqual([openChild.id, existingChildId, closedChild.id]);
       });
 
       it('leaves the tree query fully readable from the cache', () => {
         expectCacheHit(cache, {
           query: getWorkItemTreeQuery,
-          variables: treeVariables(useWorkItemFeatures),
+          variables: treeVariables,
         });
       });
 
@@ -220,7 +192,7 @@ describe('work items graphql cache utils', () => {
 
     describe('when the work item has no cache id', () => {
       it('leaves the cache untouched', () => {
-        seedTree(useWorkItemFeatures);
+        seedTree();
         const before = cache.extract();
 
         addHierarchyChildren({ cache, id: undefined, newChildren: [openChild] });
@@ -240,33 +212,25 @@ describe('work items graphql cache utils', () => {
     });
   });
 
-  describe.each`
-    path          | useWorkItemFeatures
-    ${'widgets'}  | ${false}
-    ${'features'} | ${true}
-  `('removeHierarchyChild on the $path path', ({ useWorkItemFeatures }) => {
-    beforeEach(() => {
-      window.gon.features = { workItemFeaturesField: useWorkItemFeatures };
-    });
-
+  describe('removeHierarchyChild', () => {
     describe('when the work item is in the cache', () => {
       beforeEach(() => {
-        seedTree(useWorkItemFeatures);
+        seedTree();
         removeHierarchyChild({ cache, id, workItem: { id: existingChildId } });
       });
 
       it('removes the child from the tree', () => {
-        expect(readChildIds(useWorkItemFeatures)).toEqual([]);
+        expect(readChildIds()).toEqual([]);
       });
 
       it('marks the work item as having no children', () => {
-        expect(readHierarchy(useWorkItemFeatures).hasChildren).toBe(false);
+        expect(readHierarchy().hasChildren).toBe(false);
       });
 
       it('leaves the tree query fully readable from the cache', () => {
         expectCacheHit(cache, {
           query: getWorkItemTreeQuery,
-          variables: treeVariables(useWorkItemFeatures),
+          variables: treeVariables,
         });
       });
     });
@@ -282,20 +246,21 @@ describe('work items graphql cache utils', () => {
     });
   });
 
-  describe.each`
-    path          | useWorkItemFeatures
-    ${'widgets'}  | ${false}
-    ${'features'} | ${true}
-  `('setNewWorkItemCache on the $path path', ({ useWorkItemFeatures }) => {
+  describe('setNewWorkItemCache', () => {
     // `newWorkItemFullPath('gitlab-org', 'Epic')`, the path the draft is seeded under.
     const newWorkItemVariables = {
       fullPath: 'gitlab-org-epic-id',
       iid: 'new-work-item-iid',
-      useWorkItemFeatures,
+      useWorkItemFeatures: true,
     };
 
-    const seedCache = () =>
-      setNewWorkItemCache({ ...mockNewWorkItemCache, useWorkItemFeatures, cache });
+    const seedCache = () => setNewWorkItemCache({ ...mockNewWorkItemCache, cache });
+
+    // The create form writes its draft from the `features` shape.
+    const featuresDraftData = cloneDeep(mockCreateWorkItemDraftData);
+    const { workItem: draftWorkItem } = featuresDraftData.namespace;
+    draftWorkItem.features = { description: findDescriptionWidget(draftWorkItem) };
+    delete draftWorkItem.widgets;
 
     const readWorkItem = () =>
       cache.readQuery({ query: workItemByIidQuery, variables: newWorkItemVariables })?.namespace
@@ -306,12 +271,12 @@ describe('work items graphql cache utils', () => {
 
       localStorage.setItem(
         `autosave/new-gitlab-org-list-route-epic-draft`,
-        JSON.stringify(mockCreateWorkItemDraftData),
+        JSON.stringify(featuresDraftData),
       );
 
       localStorage.setItem(
         `autosave/new-gitlab-org-list-route-widgets-draft`,
-        JSON.stringify(getWorkItemWidgets(mockCreateWorkItemDraftData)),
+        JSON.stringify(getWorkItemFeatures(featuresDraftData)),
       );
     });
 
@@ -326,11 +291,7 @@ describe('work items graphql cache utils', () => {
       });
 
       it('restores the drafted description', () => {
-        // `findDescriptionWidget` only reads the widgets path, so pick the feature directly.
-        const workItem = readWorkItem();
-        const description = workItem.features?.description ?? findDescriptionWidget(workItem);
-
-        expect(description.description).toBe(
+        expect(findDescriptionWidget(readWorkItem()).description).toBe(
           findDescriptionWidget(mockCreateWorkItemDraftData.namespace.workItem).description,
         );
       });
@@ -528,16 +489,45 @@ describe('work items graphql cache utils', () => {
       // Most features take `type` only from the widget definition spread, so a type whose
       // definitions omit one of them seeds an object without it and the read misses.
       // See https://gitlab.com/gitlab-org/gitlab/-/work_items/629890
-      it.todo('seeds a widget type for features the work item type does not define');
+      it('seeds a widget type for features the work item type does not define', () => {
+        const { features } = getNewWorkItemSharedCache({
+          fullPath: 'gitlab-org',
+          context: 'list-route',
+          workItemType: 'Issue',
+          relatedItemId: null,
+          isValidWorkItemDescription: false,
+          workItemDescription: '',
+          widgetDefinitions: [{ type: WIDGET_TYPE_WEIGHT }],
+        });
+
+        expect(features).toMatchObject({
+          assignees: { type: 'ASSIGNEES' },
+          labels: { type: 'LABELS' },
+          milestone: { type: 'MILESTONE' },
+          iteration: { type: 'ITERATION' },
+          weight: { type: 'WEIGHT' },
+          healthStatus: { type: 'HEALTH_STATUS' },
+          color: { type: 'COLOR' },
+          timeTracking: { type: 'TIME_TRACKING' },
+          linkedItems: { type: 'LINKED_ITEMS' },
+          crmContacts: { type: 'CRM_CONTACTS' },
+          awardEmoji: { type: 'AWARD_EMOJI' },
+          notes: { type: 'NOTES' },
+          participants: { type: 'PARTICIPANTS' },
+          errorTracking: { type: 'ERROR_TRACKING' },
+          notifications: { type: 'NOTIFICATIONS' },
+          progress: { type: 'PROGRESS' },
+        });
+      });
     });
   });
 
-  describe('CRM contacts for legacyGetNewWorkItemSharedCache', () => {
+  describe('CRM contacts for getNewWorkItemSharedCache', () => {
     const fullPath = 'gitlab-org';
     const context = 'list-route';
 
-    const buildLegacyCache = () =>
-      legacyGetNewWorkItemSharedCache({
+    const buildSharedCache = () =>
+      getNewWorkItemSharedCache({
         workItemAttributesWrapperOrder: [WIDGET_TYPE_CRM_CONTACTS],
         widgetDefinitions: [
           { __typename: 'WorkItemWidgetDefinitionGeneric', type: WIDGET_TYPE_CRM_CONTACTS },
@@ -555,21 +545,21 @@ describe('work items graphql cache utils', () => {
       localStorage.setItem(widgetsKey, JSON.stringify(widgets));
     };
 
-    const findCrmWidget = (widgets) => widgets.find((w) => w.type === WIDGET_TYPE_CRM_CONTACTS);
+    const findCrmContacts = () => buildSharedCache().features.crmContacts.contacts.nodes;
 
     beforeEach(() => {
       localStorage.clear();
     });
 
     it('seeds empty contacts when there is no draft', () => {
-      expect(findCrmWidget(buildLegacyCache().widgets).contacts.nodes).toEqual([]);
+      expect(findCrmContacts()).toEqual([]);
     });
 
     it('seeds the drafted contacts', () => {
       const contact = { id: 'gid://gitlab/CustomerRelations::Contact/1' };
       setCachedWidgets({ [WIDGET_TYPE_CRM_CONTACTS]: { contacts: { nodes: [contact] } } });
 
-      expect(findCrmWidget(buildLegacyCache().widgets).contacts.nodes).toEqual([contact]);
+      expect(findCrmContacts()).toEqual([contact]);
     });
 
     // The base query no longer selects `contacts`, so a draft written from it has the widget
@@ -577,91 +567,7 @@ describe('work items graphql cache utils', () => {
     it('seeds empty contacts when the draft entry has no contacts key', () => {
       setCachedWidgets({ [WIDGET_TYPE_CRM_CONTACTS]: { contactsAvailable: false } });
 
-      expect(findCrmWidget(buildLegacyCache().widgets).contacts.nodes).toEqual([]);
-    });
-  });
-
-  describe('statuses for legacyGetNewWorkItemSharedCache', () => {
-    const fullPath = 'gitlab-org';
-    const context = 'list-route';
-
-    const allowedStatus1 = {
-      id: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/1',
-      category: 'to_do',
-      name: 'To do',
-      iconName: 'status-waiting',
-      color: '#737278',
-      __typename: 'WorkItemStatus',
-    };
-    const allowedStatus2 = {
-      id: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/2',
-      category: 'in_progress',
-      name: 'In progress',
-      iconName: 'status-running',
-      color: '#1f75cb',
-      __typename: 'WorkItemStatus',
-    };
-    const disallowedStatus = {
-      id: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/99',
-      category: 'done',
-      name: 'Done',
-      iconName: 'status-success',
-      color: '#108548',
-      __typename: 'WorkItemStatus',
-    };
-
-    const widgetDefinitions = [
-      {
-        __typename: 'WorkItemWidgetDefinitionStatus',
-        type: WIDGET_TYPE_STATUS,
-        allowedStatuses: [allowedStatus1, allowedStatus2],
-        defaultOpenStatus: allowedStatus1,
-      },
-    ];
-
-    const setCachedStatus = (status) => {
-      const widgetsKey = `autosave/${getNewWorkItemWidgetsAutoSaveKey({ fullPath, context, relatedItemId: null })}`;
-      localStorage.setItem(widgetsKey, JSON.stringify({ [WIDGET_TYPE_STATUS]: { status } }));
-    };
-
-    const buildLegacyCache = () =>
-      legacyGetNewWorkItemSharedCache({
-        workItemAttributesWrapperOrder: [WIDGET_TYPE_STATUS],
-        widgetDefinitions,
-        fullPath,
-        context,
-        workItemType: 'Issue',
-        relatedItemId: null,
-        isValidWorkItemDescription: false,
-        workItemDescription: '',
-      });
-
-    const findStatusWidget = (widgets) => widgets.find((w) => w.type === WIDGET_TYPE_STATUS);
-
-    beforeEach(() => {
-      localStorage.clear();
-    });
-
-    it('uses defaultOpenStatus when there is no cached status', () => {
-      const { widgets } = buildLegacyCache();
-
-      expect(findStatusWidget(widgets).status).toEqual(allowedStatus1);
-    });
-
-    it('uses cached status when it exists in allowedStatuses', () => {
-      setCachedStatus(allowedStatus2);
-
-      const { widgets } = buildLegacyCache();
-
-      expect(findStatusWidget(widgets).status).toEqual(allowedStatus2);
-    });
-
-    it('falls back to defaultOpenStatus when cached status is not in allowedStatuses', () => {
-      setCachedStatus(disallowedStatus);
-
-      const { widgets } = buildLegacyCache();
-
-      expect(findStatusWidget(widgets).status).toEqual(allowedStatus1);
+      expect(findCrmContacts()).toEqual([]);
     });
   });
 
@@ -717,28 +623,20 @@ describe('work items graphql cache utils', () => {
     });
   });
 
-  describe.each`
-    path          | useWorkItemFeatures
-    ${'widgets'}  | ${false}
-    ${'features'} | ${true}
-  `('updateCountsForParent on the $path path', ({ useWorkItemFeatures }) => {
+  describe('updateCountsForParent', () => {
     const workItemType = 'Task';
     // The features fixture ships an empty `rolledUpCountsByType`, so seed the same counts
     // the widgets side of the factory already carries.
-    const parentData = workItemResponseFactory(
-      useWorkItemFeatures
-        ? {
-            features: {
-              hierarchy: {
-                ...mockWorkItemFeaturesData().hierarchy,
-                rolledUpCountsByType: mockRolledUpCountsByType,
-              },
-            },
-          }
-        : {},
-    );
+    const parentData = workItemResponseFactory({
+      features: {
+        hierarchy: {
+          ...mockWorkItemFeaturesData().hierarchy,
+          rolledUpCountsByType: mockRolledUpCountsByType,
+        },
+      },
+    });
     const parentId = parentData.data.workItem.id;
-    const variables = { id: parentId, useWorkItemFeatures };
+    const variables = { id: parentId, useWorkItemFeatures: true };
 
     const countsFor = (workItem) =>
       findHierarchyWidget(workItem).rolledUpCountsByType.find(
@@ -747,10 +645,6 @@ describe('work items graphql cache utils', () => {
 
     const readCounts = () =>
       countsFor(cache.readQuery({ query: workItemByIdQuery, variables }).workItem);
-
-    beforeEach(() => {
-      window.gon.features = { workItemFeaturesField: useWorkItemFeatures };
-    });
 
     describe('when the parent is in the cache', () => {
       let before;
@@ -804,20 +698,12 @@ describe('work items graphql cache utils', () => {
     });
   });
 
-  describe.each`
-    path          | useWorkItemFeatures
-    ${'widgets'}  | ${false}
-    ${'features'} | ${true}
-  `('updateParent on the $path path', ({ useWorkItemFeatures }) => {
+  describe('updateParent', () => {
     const fullPath = 'gitlab-org';
     const iid = '1';
-    const variables = { fullPath, iid, useWorkItemFeatures };
+    const variables = { fullPath, iid, useWorkItemFeatures: true };
 
     let removedChild;
-
-    beforeEach(() => {
-      window.gon.features = { workItemFeaturesField: useWorkItemFeatures };
-    });
 
     describe('when the parent is in the cache', () => {
       let before;
@@ -825,7 +711,7 @@ describe('work items graphql cache utils', () => {
       beforeEach(() => {
         const parent = workItemByIidResponseFactory({
           hierarchyWidgetPresent: true,
-          ...(useWorkItemFeatures ? { features: {} } : {}),
+          features: {},
         });
         cache.writeQuery({ query: workItemByIidQuery, variables, data: parent.data });
         before = cache.extract();
@@ -860,7 +746,7 @@ describe('work items graphql cache utils', () => {
     });
   });
 
-  describe('linkedItems reactive variable in widgets merge', () => {
+  describe('linkedItems reactive variable in features merge', () => {
     const fullPath = 'gitlab-org';
     const iid = '1';
     const key = `${fullPath}:${iid}`;
@@ -903,15 +789,15 @@ describe('work items graphql cache utils', () => {
             workItem: {
               __typename: 'WorkItem',
               id: 'gid://gitlab/WorkItem/1',
-              widgets: [
-                {
+              features: {
+                __typename: 'WorkItemFeatures',
+                linkedItems: {
                   __typename: 'WorkItemWidgetLinkedItems',
-                  type: 'LINKED_ITEMS',
                   blockedByCount: 0,
                   blockingCount: 0,
                   linkedItems: { __typename: 'LinkedWorkItemTypeConnection', nodes },
                 },
-              ],
+              },
             },
           },
         },
@@ -943,34 +829,30 @@ describe('work items graphql cache utils', () => {
     });
   });
 
-  describe('reactive variables populated from widgets and features merges', () => {
+  describe('reactive variables populated from features merges', () => {
     const fullPath = 'gitlab-org';
     const iid = '1';
     const workItemId = 'gid://gitlab/WorkItem/1';
 
-    // On the widgets path the factory already provides mockAssignees/mockLabels; on the
-    // features path we overlay the same nodes so both paths assert an identical result.
-    const writeWorkItem = (useWorkItemFeatures) => {
+    const writeWorkItem = () => {
       const featureDefaults = mockWorkItemFeaturesData();
       const { data } = workItemResponseFactory({
         id: workItemId,
-        features: useWorkItemFeatures
-          ? {
-              assignees: {
-                ...featureDefaults.assignees,
-                assignees: { __typename: 'UserCoreConnection', nodes: mockAssignees },
-              },
-              labels: {
-                ...featureDefaults.labels,
-                labels: { __typename: 'LabelConnection', nodes: mockLabels },
-              },
-            }
-          : null,
+        features: {
+          assignees: {
+            ...featureDefaults.assignees,
+            assignees: { __typename: 'UserCoreConnection', nodes: mockAssignees },
+          },
+          labels: {
+            ...featureDefaults.labels,
+            labels: { __typename: 'LabelConnection', nodes: mockLabels },
+          },
+        },
       });
 
       cache.writeQuery({
         query: workItemByIdQuery,
-        variables: { id: workItemId, useWorkItemFeatures },
+        variables: { id: workItemId },
         data,
       });
     };
@@ -1002,18 +884,10 @@ describe('work items graphql cache utils', () => {
       },
     };
 
-    const writeLinkedItems = (useWorkItemFeatures) => {
-      const widget = {
-        __typename: 'WorkItemWidgetLinkedItems',
-        type: 'LINKED_ITEMS',
-        blockedByCount: 0,
-        blockingCount: 0,
-        linkedItems: { __typename: 'LinkedWorkItemTypeConnection', nodes: [linkedItemNode] },
-      };
-
+    const writeLinkedItems = () => {
       cache.writeQuery({
         query: workItemLinkedItemsSlimQuery,
-        variables: { fullPath, iid, useWorkItemFeatures },
+        variables: { fullPath, iid },
         data: {
           namespace: {
             __typename: 'Namespace',
@@ -1021,31 +895,28 @@ describe('work items graphql cache utils', () => {
             workItem: {
               __typename: 'WorkItem',
               id: workItemId,
-              ...(useWorkItemFeatures
-                ? {
-                    features: {
-                      __typename: 'WorkItemFeatures',
-                      linkedItems: { ...widget, type: undefined },
-                    },
-                  }
-                : { widgets: [widget] }),
+              features: {
+                __typename: 'WorkItemFeatures',
+                linkedItems: {
+                  __typename: 'WorkItemWidgetLinkedItems',
+                  blockedByCount: 0,
+                  blockingCount: 0,
+                  linkedItems: {
+                    __typename: 'LinkedWorkItemTypeConnection',
+                    nodes: [linkedItemNode],
+                  },
+                },
+              },
             },
           },
         },
       });
     };
 
-    describe.each`
-      path          | useWorkItemFeatures
-      ${'widgets'}  | ${false}
-      ${'features'} | ${true}
-    `('when a work item is written via the $path shape', ({ useWorkItemFeatures }) => {
+    describe('when a work item is written', () => {
       beforeEach(() => {
-        // Write twice: the widgets merge returns `incoming` early on the first (empty) write.
-        writeWorkItem(useWorkItemFeatures);
-        writeWorkItem(useWorkItemFeatures);
-        writeLinkedItems(useWorkItemFeatures);
-        writeLinkedItems(useWorkItemFeatures);
+        writeWorkItem();
+        writeLinkedItems();
       });
 
       it('populates the currentAssignees reactive variable', () => {
@@ -1072,7 +943,7 @@ describe('work items graphql cache utils', () => {
 
       beforeEach(() => {
         // Populate the cache, then evict one assignee so it is missing during extraction.
-        writeWorkItem(true);
+        writeWorkItem();
 
         const originalExtract = cache.extract.bind(cache);
         jest.spyOn(cache, 'extract').mockImplementation(() => {
@@ -1087,7 +958,7 @@ describe('work items graphql cache utils', () => {
       });
 
       it('skips the unresolved assignee instead of throwing', () => {
-        expect(() => writeWorkItem(true)).not.toThrow();
+        expect(() => writeWorkItem()).not.toThrow();
 
         expect(currentAssignees()[workItemId]).toMatchObject([
           { username: resolvableAssignee.username },

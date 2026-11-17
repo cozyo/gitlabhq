@@ -30,7 +30,7 @@ RSpec.describe Network::Graph, feature_category: :source_code_management do
         commit_ids = commits.map(&:id)
 
         commits.each_with_index do |commit, index|
-          parent_indexes = commit.parent_ids.map { |parent_id| commit_ids.find_index(parent_id) }.compact
+          parent_indexes = commit.parent_ids.filter_map { |parent_id| commit_ids.find_index(parent_id) }
 
           # All parents of the current commit should appear after it
           expect(parent_indexes).to all(be > index)

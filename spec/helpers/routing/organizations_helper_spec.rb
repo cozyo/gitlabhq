@@ -257,24 +257,33 @@ RSpec.describe ::Routing::OrganizationsHelper, feature_category: :organization d
       end
 
       # url_for and polymorphic_url dispatch through Rails' internal proxy
-      # object rather than the url_helpers module or its singleton.
+      # object rather than the url_helpers module or its singleton. Snippets
+      # are still cloned under /o/; groups and projects are not.
       describe 'polymorphic routing (via Rails internal proxy)' do
-        let(:group) { build_stubbed(:group) }
+        # Only the base class has a route helper (`snippet_path`).
+        let(:snippet) { Snippet.new(id: 42).tap { |record| allow(record).to receive(:persisted?).and_return(true) } }
 
         it 'routes polymorphic_path to the organization scoped path' do
-          expect(url_helpers.polymorphic_path(group))
-            .to eq(url_helpers.organization_group_path(group, organization_path: 'acme'))
+          expect(url_helpers.polymorphic_path(snippet))
+            .to eq(url_helpers.organization_snippet_path(snippet, organization_path: 'acme'))
         end
 
         it 'routes polymorphic_url to the organization scoped url' do
-          expect(url_helpers.polymorphic_url(group))
-            .to eq(url_helpers.organization_group_url(group, organization_path: 'acme'))
+          expect(url_helpers.polymorphic_url(snippet))
+            .to eq(url_helpers.organization_snippet_url(snippet, organization_path: 'acme'))
         end
 
         it 'routes url_for with a record to the organization scoped url' do
-          expect(url_helpers.url_for(group))
-            .to eq(url_helpers.organization_group_url(group, organization_path: 'acme'))
+          expect(url_helpers.url_for(snippet))
+            .to eq(url_helpers.organization_snippet_url(snippet, organization_path: 'acme'))
         end
+      end
+
+      it 'leaves group and project helpers unscoped' do
+        group = build_stubbed(:group)
+
+        expect(url_helpers.group_path(group)).to eq("/#{group.full_path}")
+        expect(url_helpers.polymorphic_path(group)).to eq("/#{group.full_path}")
       end
     end
 

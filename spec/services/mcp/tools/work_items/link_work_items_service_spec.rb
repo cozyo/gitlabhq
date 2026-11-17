@@ -11,7 +11,7 @@ RSpec.describe Mcp::Tools::WorkItems::LinkWorkItemsService, feature_category: :m
   let_it_be(:group_work_item) { create(:work_item, :epic, namespace: group, iid: 10) }
 
   let(:service) { described_class.new(name: 'link_work_items') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
   let(:target_gid) { target_work_item.to_global_id.to_s }
 
   before_all do
@@ -128,15 +128,14 @@ RSpec.describe Mcp::Tools::WorkItems::LinkWorkItemsService, feature_category: :m
               description: 'Work items to link to: plain iids (resolved in the same project or group as the ' \
                 'source) or global IDs (gid://gitlab/WorkItem/<id>) for work items in other ' \
                 'projects or groups. Maximum 10 items.',
-              items: { type: %w[integer string] },
+              items: { anyOf: [{ type: 'integer' }, { type: 'string' }] },
               minItems: 1,
               maxItems: 10
             },
             link_type: {
               type: 'string',
-              description: 'Type of relationship between the work items. Defaults to "relates_to".',
-              enum: ['relates_to'],
-              default: 'relates_to'
+              description: 'Type of relationship between the work items.',
+              enum: ['relates_to']
             }
           },
           required: ['work_items_ids']

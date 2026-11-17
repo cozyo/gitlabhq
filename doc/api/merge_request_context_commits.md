@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for merge request context commits in GitLab.
 title: Merge request context commits API
 ---
@@ -35,7 +35,8 @@ Parameters:
 Example request:
 
 ```shell
-curl --request GET --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/15/merge_requests/12/context_commits"
 ```
 
@@ -86,7 +87,23 @@ Example response:
 
 ## Create context commits for a merge request
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267499) in GitLab 19.6 [with a flag](../administration/feature_flags/_index.md) named `rate_limit_context_commits_write`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag.
+> For more information, see the history.
+
 Creates context commits for a single merge request.
+
+This endpoint is rate limited for each user. The limit is 10 requests each minute.
+Requests to [delete context commits](#delete-context-commits-from-a-merge-request)
+count toward the same limit.
+When you exceed the limit, the endpoint returns
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 POST /projects/:id/merge_requests/:merge_request_iid/context_commits
@@ -103,8 +120,9 @@ Parameters:
 Example request:
 
 ```shell
-curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
-  --header 'Content-Type: application/json' \
+curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --header "Content-Type: application/json" \
   --data '{"commits": ["51856a574ac3302a95f82483d6c7396b1e0783cb"]}' \
   --url "https://gitlab.example.com/api/v4/projects/15/merge_requests/12/context_commits"
 ```
@@ -136,7 +154,23 @@ Example response:
 
 ## Delete context commits from a merge request
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267499) in GitLab 19.6 [with a flag](../administration/feature_flags/_index.md) named `rate_limit_context_commits_write`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag.
+> For more information, see the history.
+
 Deletes context commits from a single merge request.
+
+This endpoint is rate limited for each user. The limit is 10 requests each minute.
+Requests to [create context commits](#create-context-commits-for-a-merge-request)
+count toward the same limit.
+When you exceed the limit, the endpoint returns
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 DELETE /projects/:id/merge_requests/:merge_request_iid/context_commits

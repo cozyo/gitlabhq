@@ -293,6 +293,113 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
       end
     end
 
+    context 'when the group requires 2FA and the new root ancestor disallows 2FA in subgroups' do
+      let_it_be_with_reload(:new_root) { create(:group, owners: user) }
+      let_it_be(:new_subgroup_parent) { create(:group, parent: new_root) }
+
+      subject(:perform) { worker.perform(group.id, new_subgroup_parent.id, user.id) }
+
+      before_all do
+        group.add_owner(user)
+        new_root.namespace_settings.update!(allow_mfa_for_subgroups: false)
+      end
+
+      before do
+        group.update!(require_two_factor_authentication: true)
+      end
+
+      it 'transfers the group and clears its 2FA requirement' do
+        perform
+
+        expect(group.reload).to have_attributes(
+          parent: new_subgroup_parent, state: 'ancestor_inherited', require_two_factor_authentication: false
+        )
+      end
+    end
+
+    context 'when the transfer service fails and leaves unsaved changes on the group' do
+      before_all do
+        group.add_owner(user)
+        new_parent_group.add_owner(user)
+      end
+
+      before do
+        allow(Group).to receive(:find_by_id).and_call_original
+        allow(Group).to receive(:find_by_id).with(group.id).and_return(group)
+      end
+
+      def stub_failed_transfer(error: nil)
+        allow_next_instance_of(::Groups::TransferService) do |service|
+          allow(service).to receive_messages(error: 'Transfer failed')
+          allow(service).to receive(:execute) do
+            yield
+            raise error if error
+
+            false
+          end
+        end
+      end
+
+      it 'cancels the transfer when the changes are invalid' do
+        stub_failed_transfer { group.name = '' }
+
+        expect { perform }.not_to raise_error
+        expect(group.reload).to have_attributes(parent: nil, state: 'ancestor_inherited')
+      end
+
+      it 'does not save the changes when cancelling' do
+        stub_failed_transfer { group.parent = new_parent_group }
+
+        perform
+
+        expect(group.reload).to have_attributes(parent: nil, state: 'ancestor_inherited')
+      end
+
+      context 'when the group validation fails after the new parent is set' do
+        let(:root_at_cancel) { [] }
+
+        before do
+          allow(group).to receive(:cancel_transfer!).and_wrap_original do |method, *args, **kwargs|
+            root_at_cancel << group.root_ancestor
+            method.call(*args, **kwargs)
+          end
+        end
+
+        def stub_transfer_attributes
+          allow_next_instance_of(::Groups::TransferService) do |service|
+            allow(service).to receive(:inherit_group_shared_runners_settings) { yield }
+          end
+        end
+
+        it 'cancels with the original root ancestor when the service returns false' do
+          stub_transfer_attributes { group.name = '' }
+
+          perform
+
+          expect(root_at_cancel).to eq([group])
+        end
+
+        it 'cancels with the original root ancestor when the service raises' do
+          stub_transfer_attributes do
+            group.validate
+            raise StandardError, 'something went wrong'
+          end
+          allow(Gitlab::AppLogger).to receive(:error)
+
+          expect { perform }.to raise_error(StandardError, 'something went wrong')
+          expect(root_at_cancel).to eq([group])
+        end
+      end
+
+      it 'does not save the changes when cancelling after the service raises' do
+        stub_failed_transfer(error: StandardError.new('something went wrong')) { group.parent = new_parent_group }
+        allow(Gitlab::AppLogger).to receive(:error)
+
+        expect { perform }.to raise_error(StandardError, 'something went wrong')
+        expect(group.reload).to have_attributes(parent: nil, state: 'ancestor_inherited')
+      end
+    end
+
     context 'when transferring to root (no parent group)' do
       subject(:perform) { worker.perform(group.id, nil, user.id) }
 

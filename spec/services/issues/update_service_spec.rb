@@ -1665,6 +1665,68 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
 
           update_issue(target_container: target_project, target_work_item_type_id: type_id)
         end
+
+        context 'when the converted type cannot have the issue children' do
+          let(:type_id) { build(:work_item_system_defined_type, :task).id }
+          let(:task_child) { create(:work_item, :task, project: project) }
+
+          before do
+            create(:parent_link, work_item_parent: WorkItem.find(issue.id), work_item: task_child)
+          end
+
+          it 'reports the failed move while preserving an unrelated edit', :aggregate_failures do
+            validation_message = format(
+              _('cannot be changed to %{new_type} with these child item types.'), new_type: 'Task'
+            )
+            update_service = described_class.new(
+              container: project, current_user: user,
+              params: { title: 'Edited title', target_container: target_project, target_work_item_type_id: type_id }
+            )
+
+            result = update_service.execute(issue)
+
+            expect(result.errors.full_messages).to include(
+              "#{WorkItem.human_attribute_name(:work_item_type_id)} #{validation_message}"
+            )
+            expect(issue.reload).to have_attributes(title: 'Edited title', state: 'opened', moved_to_id: nil)
+            expect(task_child.reload.parent_link.work_item_parent_id).to eq(issue.id)
+            expect(WorkItem.where(namespace_id: target_project.project_namespace_id)).to be_empty
+            expect(find_notes('moved')).to be_empty
+            expect(task_child.notes.joins(:system_note_metadata).where(system_note_metadata: { action: 'moved' }))
+              .to be_empty
+          end
+        end
+
+        context 'when the target type is unavailable' do
+          let(:type_id) { non_existing_record_id }
+
+          it 'adds the string move error to the source issue', :aggregate_failures do
+            result = update_issue(target_container: target_project, target_work_item_type_id: type_id)
+
+            expect(result.errors[:base]).to contain_exactly(
+              'Unable to move. The selected work item type is not available in the target namespace.'
+            )
+            expect(issue.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+            expect(WorkItem.where(namespace_id: target_project.project_namespace_id)).to be_empty
+          end
+        end
+      end
+
+      context 'when moving a ticket whose author is unavailable at the destination' do
+        let_it_be(:support_bot) { create(:support_bot) }
+        let_it_be(:target_project) { create(:project, maintainers: user) }
+        let(:issue) do
+          create(:work_item, :ticket, project: project, author: support_bot,
+            service_desk_reply_to: 'user@example.com')
+        end
+
+        it 'adds each validation message rather than an array error', :aggregate_failures do
+          result = update_issue(target_container: target_project)
+
+          expect(result.errors[:base]).to contain_exactly(a_string_matching(/could not be found or is not accessible/))
+          expect(issue.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+          expect(WorkItem.where(namespace_id: target_project.project_namespace_id)).to be_empty
+        end
       end
     end
 
@@ -1778,6 +1840,92 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       let_it_be(:assignee) { create(:user, maintainer_of: project) }
       let(:existing_issue) { create(:issue, project: project, description: old_description) }
       let(:updated_issuable) { described_class.new(container: project, current_user: user, params: params).execute(existing_issue) }
+    end
+  end
+
+  describe 'rate limiting' do
+    subject(:update_issue) { update_issue_title('New title') }
+
+    def update_issue_title(title, without_rate_limiting: false)
+      service = described_class.new(container: project, current_user: user, params: { title: title })
+
+      without_rate_limiting ? service.execute_without_rate_limiting(issue) : service.execute(issue)
+    end
+
+    it 'is scoped to the user on the work_item_update key' do
+      limiter = described_class.rate_limiter_scoped_and_keyed
+
+      expect(limiter.key).to eq(:work_item_update)
+      expect(limiter.opts[:scope]).to eq({ user: :current_user })
+    end
+
+    context 'when the user is throttled' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:work_item_update, scope: { user: user }, users_allowlist: []).and_return(true)
+      end
+
+      it 'raises a rate limited error and does not update the issue' do
+        expect { update_issue }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(issue.reload.title).to eq('Old title')
+      end
+    end
+
+    context 'when the limit is changed in the application settings', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(work_item_update_limit: 2)
+      end
+
+      it 'raises a rate limited error after the configured number of updates' do
+        2.times { |i| update_issue_title("Title #{i}") }
+
+        expect { update_issue }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(issue.reload.title).to eq('Title 1')
+      end
+
+      it 'does not count updates run without rate limiting' do
+        2.times { |i| update_issue_title("Title #{i}", without_rate_limiting: true) }
+
+        expect { update_issue }.to change { issue.reload.title }.to('New title')
+      end
+    end
+
+    context 'when the limit is set to 0', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(work_item_update_limit: 0)
+      end
+
+      it 'does not rate limit the updates' do
+        2.times { |i| update_issue_title("Title #{i}") }
+
+        expect { update_issue }.to change { issue.reload.title }.to('New title')
+      end
+    end
+
+    context 'when the user is the support bot' do
+      let_it_be(:support_bot) { create(:support_bot) }
+
+      it 'updates the issue without checking the limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:work_item_update, anything)
+
+        described_class.new(container: project, current_user: support_bot, params: { title: 'New title' }).execute(issue)
+
+        expect(issue.reload.title).to eq('New title')
+      end
+    end
+
+    context 'when the work_item_update_rate_limit feature flag is disabled', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_feature_flags(work_item_update_rate_limit: false)
+        stub_application_setting(work_item_update_limit: 1)
+      end
+
+      it 'counts the updates in log mode without rate limiting them' do
+        update_issue_title('First title')
+
+        expect { update_issue }.to change { issue.reload.title }.to('New title')
+      end
     end
   end
 end

@@ -15,17 +15,22 @@ module Groups
         set_index_vars
       end
 
-      def show; end
+      def show
+        @application.preload_granular_scopes if Feature.enabled?(:granular_oauth_tokens, current_user)
+      end
 
       def edit; end
 
       def create
-        @application = Applications::CreateService.new(current_user, request, application_params).execute
+        @application = Applications::CreateService
+          .new(current_user, request, application_params_with_granular_scopes)
+          .execute
 
         if @application.persisted?
           flash[:notice] = I18n.t(:notice, scope: [:doorkeeper, :flash, :applications, :create])
 
           @created = true
+          @application.preload_granular_scopes if Feature.enabled?(:granular_oauth_tokens, current_user)
           render :show
         else
           set_index_vars

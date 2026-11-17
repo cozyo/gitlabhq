@@ -10,8 +10,6 @@ module Resolvers
       alias_method :user, :object
 
       def resolve_with_lookahead(**)
-        return ::Import::SourceUser.none if Feature.disabled?(:revoke_import_source_user_reassignment, current_user)
-
         apply_lookahead(
           ::Import::SourceUser
             .for_reassign_to_user(user)

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Runbooks
 description: Executable runbooks, automation, troubleshooting, and operations.
 ---
@@ -203,7 +203,6 @@ the components outlined previously and the pre-loaded demo runbook.
       ![Database variables added in a project's CI/CD variables page with masked values.](img/gitlab_variables_v11_6.png)
 
    1. Select **Save variables**.
-
    1. In Jupyter, select the **Run SQL queries in Notebook** heading, and then select
       **Run**. The results are displayed inline as follows:
 

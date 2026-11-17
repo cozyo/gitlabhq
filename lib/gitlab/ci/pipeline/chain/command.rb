@@ -165,9 +165,20 @@ module Gitlab
           strong_memoize_attr :resolved_ref
 
           def ref_resolver
-            Gitlab::Git::RefResolver.new(project.repository, origin_ref)
+            Gitlab::Git::RefResolver.new(
+              project.repository, origin_ref, skip_existence_check: skip_ref_existence_check?)
           end
           strong_memoize_attr :ref_resolver
+
+          # Like jobs, child pipelines rely on the parent pipeline's ref validation. Only merge request pipelines
+          # qualify: their jobs fetch just the persistent pipeline ref, while other jobs also fetch the ref itself
+          # and would all fail once it is deleted.
+          def skip_ref_existence_check?
+            creates_child_pipeline? &&
+              MergeRequest.merge_request_ref?(origin_ref) &&
+              merge_request.present? &&
+              Feature.enabled?(:skip_reference_existence_check_for_child_pipelines, project)
+          end
 
           def gitlab_org_project?
             project.full_path == 'gitlab-org/gitlab'

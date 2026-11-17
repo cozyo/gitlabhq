@@ -32,6 +32,56 @@ RSpec.describe Gitlab::MobilePush::ApnsClient, feature_category: :notifications 
     end
   end
 
+  describe '#push notification shape' do
+    let(:subscription) { build_stubbed(:mobile_device_push_subscription, :sandbox) }
+    let(:sent) { [] }
+
+    before do
+      allow(Apnotic::Connection).to receive(:development).and_return(connection)
+      allow(connection).to receive(:push) do |notification|
+        sent << notification
+        response
+      end
+    end
+
+    it 'sends an alert payload with alert, sound and default priority' do
+      client.push(subscription, payload)
+
+      expect(sent.size).to eq(1)
+      notification = sent.first
+      expect(notification.alert).to eq('title' => 'T', 'subtitle' => 'S', 'body' => 'B')
+      expect(notification.sound).to eq('default')
+      expect(notification.priority).to be_nil
+      expect(notification.badge).to eq(1)
+      expect(notification.apns_collapse_id).to eq('todo-1')
+      expect(notification.mutable_content).to be(true)
+    end
+
+    context 'with a payload carrying no alert text' do
+      let(:payload) do
+        instance_double(
+          Gitlab::MobilePush::BadgePayload,
+          title: nil, subtitle: nil, body: nil, badge: 4, thread_id: nil,
+          collapse_id: 'badge-7', mutable_content?: false, gitlab_data: { version: 1, type: 'badge' }
+        )
+      end
+
+      it 'sends a badge-only notification: no alert, no sound, priority 5' do
+        client.push(subscription, payload)
+
+        expect(sent.size).to eq(1)
+        notification = sent.first
+        expect(notification.alert).to be_nil
+        expect(notification.sound).to be_nil
+        expect(notification.priority).to eq(5)
+        expect(notification.badge).to eq(4)
+        expect(notification.apns_collapse_id).to eq('badge-7')
+        expect(notification.mutable_content).to be_nil
+        expect(notification.custom_payload).to eq(gitlab: { version: 1, type: 'badge' })
+      end
+    end
+  end
+
   describe '#push connection reuse' do
     it 'opens one connection per APNs environment and reuses it across pushes' do
       sandbox_one = build_stubbed(:mobile_device_push_subscription, :sandbox)

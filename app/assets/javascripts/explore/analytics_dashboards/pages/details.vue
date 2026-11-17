@@ -1,12 +1,21 @@
 <script>
 import { computed } from 'vue';
-import { GlButton, GlDashboardLayout, GlEmptyState, GlTabs, GlTab } from '@gitlab/ui';
+import {
+  GlAlert,
+  GlButton,
+  GlDashboardLayout,
+  GlEmptyState,
+  GlExperimentBadge,
+  GlTabs,
+  GlTab,
+} from '@gitlab/ui';
 import { s__ } from '~/locale';
+import { helpPagePath } from '~/helpers/help_page_helper';
 import { getParameterByName, setUrlParams, updateHistory } from '~/lib/utils/url_utility';
 import { createAlert } from '~/alert';
-import AnalyticsDashboardPanel from '~/analytics/shared/components/analytics_dashboard_panel.vue';
+import AnalyticsDashboardPanel from '~/explore/analytics_dashboards/components/analytics_dashboard_panel.vue';
 import { TYPENAME_GROUP, TYPENAME_PROJECT } from '~/graphql_shared/constants';
-import SectionHeader from '~/analytics/analytics_dashboards/components/section_header.vue';
+import SectionHeader from '~/explore/analytics_dashboards/components/section_header.vue';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import {
   EXPLORE_DASHBOARD_MARK_PANELS_IN_VIEW_LOADED,
@@ -33,9 +42,11 @@ const GLQL_VISUALIZATION_TYPE = 'Glql';
 export default {
   name: 'ExploreAnalyticsDashboardDetails',
   components: {
+    GlAlert,
     GlButton,
     GlDashboardLayout,
     GlEmptyState,
+    GlExperimentBadge,
     GlTabs,
     GlTab,
     AnalyticsDashboardPanel,
@@ -44,10 +55,15 @@ export default {
     DashboardLoader,
   },
   mixins: [glSlotsMixin],
+  troubleshootingUrl: helpPagePath('user/analytics/analytics_dashboards'),
   i18n: {
     noNamespaceTitle: s__('AnalyticsDashboards|Select a group or project'),
     noNamespaceDescription: s__(
       'AnalyticsDashboards|Choose a group or project above to see this dashboard.',
+    ),
+    noQualifyingGroupsTitle: s__('AnalyticsDashboards|No groups available'),
+    noQualifyingGroupsDescription: s__(
+      'AnalyticsDashboards|This dashboard needs a group where GitLab Duo Agent Platform is turned on and you can view AI analytics.',
     ),
     reset: s__('AnalyticsDashboards|Reset'),
     resetLabel: s__('AnalyticsDashboards|Reset filters'),
@@ -80,6 +96,7 @@ export default {
     return {
       filters: {},
       filtersReady: false,
+      hasNoQualifyingGroups: false,
       selectedNamespaces: [],
       activeViewIndex: 0,
       switchingViews: false,
@@ -113,14 +130,13 @@ export default {
       return dateRangeFilterToUtc(this.filters);
     },
     // A selected namespace always counts. The date range always has a value,
-    // so it only counts when it differs from the configured default.
+    // so it only counts when it differs from the default the picker was seeded with.
     hasActiveFilters() {
       const { dateRangeOption } = this.filters;
-      const defaultDateRange =
-        this.dashboardFilterConfig?.dateRange?.defaultOption ?? DATE_RANGE_OPTION_LAST_30_DAYS;
+      const { dateRangeOption: defaultDateRangeOption } = this.defaultDateRangeFilter();
 
       return Boolean(
-        this.hasNamespace || (dateRangeOption && dateRangeOption !== defaultDateRange),
+        this.hasNamespace || (dateRangeOption && dateRangeOption !== defaultDateRangeOption),
       );
     },
   },
@@ -194,8 +210,8 @@ export default {
     layoutConfig(config) {
       return { ...config, panels: this.switchingViews ? [] : this.getPanels(config) };
     },
-    panelTestId({ visualization: { slug = '' } }) {
-      return `panel-${slug.replaceAll('_', '-')}`;
+    panelTestId({ visualization }) {
+      return `panel-${(visualization?.slug ?? '').replaceAll('_', '-')}`;
     },
     sectionTestId({ section: { title = '' } }) {
       return `section-${title.toLowerCase().replaceAll(' ', '-')}`;
@@ -346,7 +362,21 @@ export default {
 </script>
 <template>
   <dashboard-loader @loaded="onDashboardLoaded">
-    <template #dashboard="{ config, cellHeight, minCellHeight, isSystemDashboard }">
+    <template #dashboard="{ config, errors = [], cellHeight, minCellHeight, isSystemDashboard }">
+      <gl-alert
+        v-if="errors.length"
+        data-testid="dashboard-invalid-config-alert"
+        class="gl-mb-5"
+        variant="danger"
+        :dismissible="false"
+        :title="s__('Analytics|Invalid dashboard configuration')"
+        :primary-button-text="__('Learn more')"
+        :primary-button-link="$options.troubleshootingUrl"
+      >
+        <ul class="gl-m-0">
+          <li v-for="message in errors" :key="message">{{ message }}</li>
+        </ul>
+      </gl-alert>
       <gl-dashboard-layout
         class="explore-analytics-dashboard"
         filters-class="explore-dashboard-filters"
@@ -355,6 +385,11 @@ export default {
         :min-cell-height="minCellHeight"
         :filters="utcFilters"
       >
+        <template v-if="isSystemDashboard && config.status" #title>
+          <h2 data-testid="title" class="gl-my-0">{{ config.title }}</h2>
+          <gl-experiment-badge data-testid="dashboard-status-badge" :type="config.status" />
+        </template>
+
         <template v-if="glSlots()['description-append']" #description>
           <p data-testid="description" class="gl-mb-0">
             {{ config.description }}
@@ -387,6 +422,7 @@ export default {
             @set-scope="setScopeFilter"
             @ready="filtersReady = true"
             @error="onScopeError"
+            @no-qualifying-groups="hasNoQualifyingGroups = true"
           />
           <!-- Outside the filter bar so the remount above cannot destroy it mid-click. -->
           <gl-button
@@ -402,7 +438,7 @@ export default {
           </gl-button>
           <slot
             name="filter-actions"
-            :filters="filters"
+            :filters="utcFilters"
             :panels="getPanels(config)"
             :duo-prompts="activeDuoPrompts(config)"
             :is-system-dashboard="isSystemDashboard"
@@ -417,8 +453,10 @@ export default {
             :tooltip="panel.section.tooltip"
             :data-testid="sectionTestId(panel)"
           />
+          <!-- The loader gives a panel the schema rejected a visualization that carries its
+               errors, so the panel alert shows them. Only a panel with neither stays empty. -->
           <analytics-dashboard-panel
-            v-else
+            v-else-if="panel.visualization"
             :title="panel.title"
             :title-icon="panel.titleIcon || ''"
             :tooltip="panel.tooltip"
@@ -435,6 +473,14 @@ export default {
 
         <template v-if="filtersReady && !hasNamespace" #empty-state>
           <gl-empty-state
+            v-if="hasNoQualifyingGroups"
+            :title="$options.i18n.noQualifyingGroupsTitle"
+            :description="$options.i18n.noQualifyingGroupsDescription"
+            illustration-name="empty-dashboard-md"
+            data-testid="no-qualifying-groups-empty-state"
+          />
+          <gl-empty-state
+            v-else
             :title="$options.i18n.noNamespaceTitle"
             :description="$options.i18n.noNamespaceDescription"
             illustration-name="empty-dashboard-md"

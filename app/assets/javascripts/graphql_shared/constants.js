@@ -28,6 +28,7 @@ export const TYPENAME_EPIC = 'Epic';
 export const TYPENAME_EPIC_BOARD = 'Boards::EpicBoard';
 export const TYPENAME_FEATURE_FLAG = 'FeatureFlag';
 export const TYPENAME_GROUP = 'Group';
+export const TYPENAME_ORGANIZATION = 'Organization';
 export const TYPENAME_ISSUE = 'Issue';
 export const TYPENAME_TASK = 'Task';
 export const TYPENAME_ITERATION = 'Iteration';
@@ -37,14 +38,14 @@ export const TYPENAME_MEMBER_ROLE = 'MemberRole';
 export const TYPENAME_MERGE_REQUEST = 'MergeRequest';
 export const TYPENAME_MILESTONE = 'Milestone';
 export const TYPENAME_NAMESPACE = 'Namespace';
-export const TYPENAME_PROJECT_NAMESPACE = 'Namespaces::ProjectNamespace';
+
 export const TYPENAME_NOTE = 'Note';
 export const TYPENAME_PACKAGES_PACKAGE = 'Packages::Package';
 export const TYPENAME_PERSONAL_ACCESS_TOKEN = 'PersonalAccessToken';
 export const TYPENAME_PROJECT = 'Project';
 export const TYPENAME_SCANNER_PROFILE = 'DastScannerProfile';
 export const TYPENAME_SITE_PROFILE = 'DastSiteProfile';
-export const TYPENAME_TODO = 'Todo';
+
 export const TYPENAME_USER = 'User';
 export const TYPENAME_VALUE_STREAM = 'Analytics::CycleAnalytics::ValueStream';
 export const TYPENAME_VALUE_STREAM_STAGE = 'Analytics::CycleAnalytics::Stage';

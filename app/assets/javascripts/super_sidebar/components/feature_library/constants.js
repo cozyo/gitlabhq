@@ -10,3 +10,13 @@ export const TIERS = Object.freeze({
 });
 
 export const ITEMS_PER_RENDER_FRAME = 18;
+
+export const SENTRY_CONTEXT = Object.freeze({ tags: { feature_category: 'onboarding' } });
+
+export const ITEM_VARIANTS = Object.freeze({
+  DEFAULT: 'default',
+  LOCKED: 'locked',
+});
+
+// The `label.type` the catalog endpoint sends for an item that's new with the page's plan.
+export const LABEL_TYPE_NEW = 'new';

@@ -6,7 +6,7 @@ RSpec.describe Ci::DailyBuildGroupReportResult, feature_category: :continuous_in
   let(:daily_build_group_report_result) { build(:ci_daily_build_group_report_result) }
 
   describe 'associations' do
-    it do
+    it 'belongs to last_pipeline as a Ci::Pipeline via last_pipeline_id' do
       is_expected.to belong_to(:last_pipeline).class_name('Ci::Pipeline')
         .with_foreign_key(:last_pipeline_id).inverse_of(:daily_build_group_report_results)
     end

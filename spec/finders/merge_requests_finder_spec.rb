@@ -33,6 +33,15 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         expect(merge_requests).to contain_exactly(merge_request1, merge_request4, merge_request5)
       end
 
+      it 'filters by subscription status given as a string' do
+        create(:subscription, subscribable: merge_request1, user: user, subscribed: true)
+        params = { scope: 'authored', state: 'opened', subscribed: 'explicitly_subscribed' }
+
+        merge_requests = described_class.new(user, params).execute
+
+        expect(merge_requests).to contain_exactly(merge_request1)
+      end
+
       it 'filters by project_id' do
         params = { project_id: project1.id, scope: 'authored', state: 'opened' }
 
@@ -651,24 +660,24 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
 
         context 'filtering by multiple assignee usernames' do
-          let(:merge_request1) { create(:merge_request, source_project: project1, source_branch: 'feature_x', target_branch: 'master') }
-          let(:merge_request2) { create(:merge_request, source_project: project1, source_branch: 'feature_y', target_branch: 'master') }
+          let(:user1_merge_request) { create(:merge_request, source_project: project1, source_branch: 'feature_x', target_branch: 'master') }
+          let(:user2_merge_request) { create(:merge_request, source_project: project1, source_branch: 'feature_y', target_branch: 'master') }
           let(:user1) { create(:user) }
           let(:user2) { create(:user) }
 
           before do
             project1.add_developer(user1)
             project1.add_developer(user2)
-            merge_request1.assignees = [user1]
-            merge_request2.assignees = [user2]
+            user1_merge_request.assignees = [user1]
+            user2_merge_request.assignees = [user2]
           end
 
           it 'returns merge requests that are assigned to any of the users' do
-            params = { or: { assignee_usernames: [user1.username, user2.username] }, project_id: project1.id }
+            params = { or: { assignee_username: [user1.username, user2.username] }, project_id: project1.id }
 
             merge_requests = described_class.new(user1, params).execute
 
-            expect(merge_requests).to contain_exactly(merge_request1, merge_request2)
+            expect(merge_requests).to contain_exactly(user1_merge_request, user2_merge_request)
           end
 
           it 'returns no merge requests when users do not have any assignments' do
@@ -684,12 +693,11 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           context 'when using NOT filter' do
             it 'excludes merge requests assigned to any of the specified users' do
               params = { not: { assignee_username: [user1.username, user2.username] }, project_id: project1.id }
-              merge_request3 = create(:merge_request, source_project: project1)
+              unassigned_merge_request = create(:merge_request, source_project: project1)
 
               merge_requests = described_class.new(user, params).execute
 
-              expect(merge_requests).to contain_exactly(merge_request3)
-              expect(merge_requests).not_to include(merge_request1, merge_request2)
+              expect(merge_requests).to contain_exactly(unassigned_merge_request, merge_request1, merge_request2)
             end
           end
         end
@@ -1320,7 +1328,8 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
 
     context 'external authorization' do
       it_behaves_like 'a finder with external authorization service' do
-        let!(:subject) { create(:merge_request, source_project: project) }
+        subject! { create(:merge_request, source_project: project) }
+
         let(:execute) { described_class.new(user).execute }
         let(:project_execute) { described_class.new(user, project_id: project.id).execute }
       end

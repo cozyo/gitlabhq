@@ -22,6 +22,8 @@ RSpec.describe GroupMemberPolicy do
 
   subject { described_class.new(current_user, membership) }
 
+  it { expect(described_class.new(build_stubbed(:user), build_stubbed(:group_member))).to delegate_to(GroupPolicy) }
+
   def expect_allowed(*permissions)
     permissions.each { |p| is_expected.to be_allowed(p) }
   end
@@ -35,7 +37,7 @@ RSpec.describe GroupMemberPolicy do
     let(:current_user) { nil }
     let(:membership) { guest.members.first }
 
-    it do
+    it 'allows reading the group but not design activity or managing members' do
       expect_disallowed(:read_design_activity, *member_related_permissions)
       expect_allowed(:read_group)
     end
@@ -123,6 +125,28 @@ RSpec.describe GroupMemberPolicy do
     let(:membership) { guest.members.first }
 
     specify { expect_disallowed(:read_group, :destroy_project_bot_member) }
+  end
+
+  context 'with owner removing a bot member from a read-only group' do
+    let(:current_user) { owner }
+    let(:bot) { create(:user, :project_bot) }
+    let(:membership) { bot.members.first }
+
+    before do
+      group.add_developer(bot)
+    end
+
+    context 'when group is scheduled for deletion' do
+      let(:group) { create(:group, :private, :deletion_scheduled) }
+
+      specify { expect_allowed(:destroy_project_bot_member) }
+    end
+
+    context 'when group is archived' do
+      let(:group) { create(:group, :private, :archived) }
+
+      specify { expect_allowed(:destroy_project_bot_member) }
+    end
   end
 
   context 'with owner' do

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting jobs
 ---
 
@@ -136,7 +136,7 @@ In this example:
 Sometimes, jobs fail with the following cURL error:
 
 ```plaintext
-++ git -c 'http.userAgent=gitlab-runner <version>' fetch origin +refs/pipelines/<id>:refs/pipelines/<id> ...
+++ git -c 'http.userAgent=gitlab-runner <version>' fetch origin +<sha>:refs/pipelines/<id> ...
 error: RPC failed; curl 16 HTTP/2 send again with decreased length
 fatal: ...
 ```
@@ -222,10 +222,10 @@ If the error persists, inspect the job in the
 
 ## Error: `You are not authorized to run this manual job`
 
-You might get this message with **Run** disabled when trying to run a manual job if:
+You might get this message with {{< ui text="Run" >}} disabled when trying to run a manual job if:
 
 - The target environment is a [protected environment](../environments/protected_environments.md)
-  and your account is not included in the **Allowed to deploy** list.
+  and your account is not included in the {{< ui text="ProtectedEnvironments|Allowed to deploy" >}} list.
 - The setting to [prevent outdated deployment jobs](../environments/deployment_safety.md#prevent-outdated-deployment-jobs)
   is enabled and running the job would overwrite the latest deployment.
 

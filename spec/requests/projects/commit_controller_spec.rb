@@ -133,18 +133,6 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
           end
         end
       end
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(rapid_diffs_on_commit_show: false)
-        end
-
-        it 'returns 404' do
-          send_request
-
-          expect(response).to have_gitlab_http_status(:not_found)
-        end
-      end
     end
 
     context 'when a system note references a confidential issue' do
@@ -262,14 +250,28 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
       sign_in(user)
     end
 
-    context 'when feature flag is disabled' do
-      before do
-        stub_feature_flags(rapid_diffs_on_commit_show: false)
-      end
+    context 'when the notes_create rate limit is enforced' do
+      let(:request_params) { { note: { note: 'Test note' } } }
+      let(:current_user) { user }
 
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :notes_create, use_second_scope: false do
+        def request
+          post discussions_namespace_project_commit_path(params), params: request_params
+        end
+      end
+    end
+
+    context 'when unauthenticated and the project is public' do
+      let_it_be(:project) { create(:project, :public, :repository) }
       let(:request_params) { { note: { note: 'Test note' } } }
 
-      it 'returns 404' do
+      before do
+        sign_out(user)
+      end
+
+      it 'returns 404 without charging the notes_create rate limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+
         send_request
 
         expect(response).to have_gitlab_http_status(:not_found)
@@ -335,6 +337,62 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
       end
     end
 
+    context 'when the note contains only quick actions' do
+      let(:request_params) { { note: { note: '/tag v9.9.9' } } }
+
+      it 'applies the quick action without creating a user note', :aggregate_failures do
+        expect { send_request }.not_to change { Note.user.count }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        json_response = Gitlab::Json.parse(response.body)
+        expect(json_response).not_to have_key('discussion')
+        expect(json_response['quick_actions_status']).to include(
+          'command_names' => ['tag'],
+          'commands_only' => true,
+          'messages' => ['Tagged this commit to v9.9.9.']
+        )
+        expect(project.repository.find_tag('v9.9.9')).to be_present
+      ensure
+        project.repository.rm_tag(user, 'v9.9.9') if project.repository.find_tag('v9.9.9')
+      end
+
+      context 'when the service returns an unsaved note' do
+        before do
+          note = build(:note_on_commit, project: project, quick_actions_status: quick_actions_status)
+          allow_next_instance_of(Notes::CreateService) do |service|
+            allow(service).to receive(:execute).and_return(note)
+          end
+        end
+
+        context 'with failed quick actions' do
+          let(:quick_actions_status) do
+            Notes::QuickActionsStatus.new(command_names: ['tag'], commands_only: true).tap do |status|
+              status.add_error('Failed to apply commands.')
+            end
+          end
+
+          it 'returns the quick action errors' do
+            send_request
+
+            expect(response).to have_gitlab_http_status(:unprocessable_entity)
+            json_response = Gitlab::Json.parse(response.body)
+            expect(json_response['quick_actions_status']['error_messages']).to eq(['Failed to apply commands.'])
+          end
+        end
+
+        context 'without a quick actions status' do
+          let(:quick_actions_status) { nil }
+
+          it 'returns an empty status' do
+            send_request
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(Gitlab::Json.parse(response.body)).to eq('quick_actions_status' => nil)
+          end
+        end
+      end
+    end
+
     context 'when creating a positioned discussion' do
       let(:diff_file) { commit.diffs.diff_files.find { |f| f.new_path == 'files/ruby/popen.rb' } }
       let(:position_data) do
@@ -389,6 +447,47 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
           expect(discussion['diff_discussion']).to be true
           expect(discussion['notes'].first['note']).to eq('This is a positioned discussion')
           expect(discussion['notes'].first['position']['position_type']).to eq('image')
+        end
+      end
+
+      context 'with a multi-line comment' do
+        let(:position_data) do
+          {
+            old_line: nil,
+            new_line: 14,
+            new_path: diff_file.new_path,
+            old_path: diff_file.old_path,
+            position_type: 'text',
+            line_range: {
+              start: { old_line: nil, new_line: 13, type: 'new' },
+              end: { old_line: nil, new_line: 14, type: 'new' }
+            }
+          }
+        end
+
+        shared_examples 'creates a multi-line discussion with the line range preserved' do
+          it 'persists the note as multi-line' do
+            expect { send_request }.to change { Note.count }.by(1)
+
+            expect(response).to have_gitlab_http_status(:ok)
+
+            note = Note.last
+            expect(note).to be_multiline
+            expect(note.position.line_range['start']['new_line']).to eq(13)
+            expect(note.position.line_range['end']['new_line']).to eq(14)
+          end
+        end
+
+        context 'when sent as JSON' do
+          let(:send_request) do
+            post discussions_namespace_project_commit_path(params), params: request_params, as: :json
+          end
+
+          it_behaves_like 'creates a multi-line discussion with the line range preserved'
+        end
+
+        context 'when sent form-encoded' do
+          it_behaves_like 'creates a multi-line discussion with the line range preserved'
         end
       end
 
@@ -544,17 +643,9 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
       expect(response.body.scan('<diff-file ').size).to eq(5)
     end
 
-    it 'renders rapid_diffs template' do
+    it 'renders show template' do
       send_request
 
-      expect(response).to render_template(:rapid_diffs)
-    end
-
-    it 'renders legacy template' do
-      stub_feature_flags(rapid_diffs_on_commit_show: false)
-      send_request
-
-      expect(response).to have_gitlab_http_status(:ok)
       expect(response).to render_template(:show)
     end
   end
@@ -632,72 +723,6 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
       let(:sha) { '0123456789' }
 
       include_examples 'missing diffs stats'
-    end
-  end
-
-  describe 'GET #diff_files' do
-    let(:master_pickable_sha) { '7d3b0f7cff5f37573aea97cebfd5692ea1689924' }
-    let(:format) { :html }
-    let(:params) do
-      {
-        namespace_id: project.namespace,
-        project_id: project,
-        id: master_pickable_sha,
-        format: format
-      }
-    end
-
-    before_all do
-      project.add_maintainer(user)
-    end
-
-    context 'without expanded parameter' do
-      before do
-        sign_in(user)
-      end
-
-      it 'does not rate limit the endpoint' do
-        get diff_files_namespace_project_commit_url(params)
-
-        expect(::Gitlab::ApplicationRateLimiter)
-          .not_to receive(:throttled?).with(:expanded_diff_files, scope: { user: user })
-      end
-    end
-
-    context 'with expanded parameter' do
-      before do
-        params[:expanded] = 1
-      end
-
-      context 'with signed in user' do
-        it_behaves_like 'rate limited endpoint', rate_limit_key: :expanded_diff_files, use_second_scope: false do
-          let(:current_user) { user }
-
-          before do
-            sign_in current_user
-          end
-
-          def request
-            get diff_files_namespace_project_commit_url(params)
-          end
-        end
-      end
-
-      context 'without a signed in user' do
-        it_behaves_like 'rate limited endpoint', rate_limit_key: :expanded_diff_files do
-          let_it_be(:project, freeze: false) { create(:project, :public, :repository) }
-          let(:request_ip) { '1.2.3.4' }
-
-          def request
-            get diff_files_namespace_project_commit_url(params),
-              params: { scope: request_ip }, env: { REMOTE_ADDR: request_ip }
-          end
-
-          def request_with_second_scope
-            get diff_files_namespace_project_commit_url(params), env: { REMOTE_ADDR: '1.2.3.5' }
-          end
-        end
-      end
     end
   end
 

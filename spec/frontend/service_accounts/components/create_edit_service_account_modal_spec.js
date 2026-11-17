@@ -18,15 +18,12 @@ describe('CreateEditServiceAccountModal', () => {
 
   const name = 'My Service Account';
 
-  const createComponent = ({ props = { deleteType: 'soft' }, provide = {} } = {}) => {
+  const createComponent = ({ props = { deleteType: 'soft' } } = {}) => {
     wrapper = mountExtended(CreateEditServiceAccountModal, {
       pinia,
       propsData: {
         name,
         ...props,
-      },
-      provide: {
-        ...provide,
       },
       stubs: {
         GlModal: stubComponent(GlModal),

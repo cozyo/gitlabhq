@@ -128,6 +128,29 @@ describe('ScopePickerItem', () => {
     });
   });
 
+  describe('when beneath the organization', () => {
+    it('indents a group one level', () => {
+      createWrapper({ level: 1 });
+
+      expect(findItem().classes()).toContain('gl-pl-5');
+    });
+
+    it('indents a nested project two levels', () => {
+      createWrapper({ level: 1, nested: true });
+
+      expect(findItem().classes()).toContain('gl-pl-7');
+      expect(findItem().classes()).not.toContain('gl-pl-5');
+    });
+  });
+
+  describe('when it is the organization', () => {
+    beforeEach(() => createWrapper({ itemType: 'organization', text: 'Organization' }));
+
+    it('shows the organization icon', () => {
+      expect(findIcon().props('name')).toBe('organization');
+    });
+  });
+
   describe('when expandable', () => {
     beforeEach(() => createWrapper({ expandable: true }));
 

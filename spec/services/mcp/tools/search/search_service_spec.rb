@@ -3,9 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server do
-  let(:mock_tool_global) { instance_double(Mcp::Tools::Base::ApiTool, name: :gitlab_search_in_instance) }
-  let(:mock_tool_group) { instance_double(Mcp::Tools::Base::ApiTool, name: :gitlab_search_in_group) }
-  let(:mock_tool_project) { instance_double(Mcp::Tools::Base::ApiTool, name: :gitlab_search_in_project) }
+  let(:mock_tool_global) do
+    instance_double(Mcp::Tools::Base::ApiTool, name: :gitlab_search_in_instance, settings: {})
+  end
+
+  let(:mock_tool_group) do
+    instance_double(Mcp::Tools::Base::ApiTool, name: :gitlab_search_in_group, settings: { resource_name: 'group' })
+  end
+
+  let(:mock_tool_project) do
+    instance_double(Mcp::Tools::Base::ApiTool, name: :gitlab_search_in_project, settings: { resource_name: 'project' })
+  end
+
   let(:tools) { [mock_tool_global, mock_tool_group, mock_tool_project] }
   let(:service) { described_class.new(tools: tools) }
 
@@ -24,7 +33,8 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
   describe '#description' do
     it 'returns the correct description' do
       expect(service.description).to eq("" \
-        "Search across GitLab with automatic selection of the best available search method.\n\n" \
+        "Search across GitLab with automatic selection of the best available search method.\n" \
+        "Requires `scope` and `search` (for example, `{\"scope\": \"work_items\", \"search\": \"rate limit\"}`).\n\n" \
         "**Capabilities:** basic (keywords, file filters)\n\n" \
         "**Syntax Examples:**\n- Basic: \"bug fix\", \"filename:*.rb\", \"extension:js\"")
     end
@@ -84,24 +94,23 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
             type: 'string',
             description: "Specify how to order search results.\n" \
               "- Allowed values: created_at only\n" \
-              "- Default behavior:\n  " \
+              "- When omitted:\n  " \
               "* Basic search: sorted by created_at descending\n  " \
               '* Advanced search: sorted by relevance'
           },
           sort: {
             type: 'string',
             description: "Specify the sort direction for results. Works with order_by parameter\n" \
-              "- Allowed values: asc, desc\n" \
-              '- Default: desc'
+              '- Allowed values: asc, desc'
           },
           per_page: {
             type: 'integer',
-            description: 'Number of items to list per page. (default: 20)',
+            description: 'Number of items to list per page.',
             minimum: 1
           },
           page: {
             type: 'integer',
-            description: 'Page number to retrieve. (default: 1)',
+            description: 'Page number to retrieve.',
             minimum: 1
           }
         },
@@ -124,7 +133,9 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
 
         result = service.execute(request: request, params: params)
 
-        expect(result).to eq(mock_response)
+        expect(result).to eq(
+          mock_response.merge(dispatch: { tool_name: 'gitlab_search_in_instance' })
+        )
       end
     end
 
@@ -138,7 +149,9 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
 
         result = service.execute(request: request, params: params)
 
-        expect(result).to eq(mock_response)
+        expect(result).to eq(
+          mock_response.merge(dispatch: { tool_name: 'gitlab_search_in_group' })
+        )
       end
     end
 
@@ -152,7 +165,9 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
 
         result = service.execute(request: request, params: params)
 
-        expect(result).to eq(mock_response)
+        expect(result).to eq(
+          mock_response.merge(dispatch: { tool_name: 'gitlab_search_in_project' })
+        )
       end
     end
 
@@ -169,7 +184,9 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
 
         result = service.execute(request: request, params: params)
 
-        expect(result).to eq(mock_response)
+        expect(result).to eq(
+          mock_response.merge(dispatch: { tool_name: 'gitlab_search_in_project' })
+        )
       end
     end
 

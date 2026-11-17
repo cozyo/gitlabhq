@@ -113,6 +113,18 @@ combination of CODEOWNERS approval rules plus [MR approval settings](#merge-requ
 in order to follow segregation of duties best practices.
 This section describes the process for updating the eligible approvers for CODEOWNERS changes for the `gitlab-org/gitlab` project.
 
+As of May 2026, we have 40 required sections. Some sections do not have
+maintainers as approvers which slows down code review. Henceforth we will adopt
+the following policy:
+
+1. Required sections must have maintainers as approvers (not developers or reviewers, as those roles would require at least 2 approvals).
+1. Required sections must cover a minimal set of critical files - review paths
+   and remove anything that is not critical or that can be covered by general maintainers.
+1. Required sections must only be used when necessary for compliance, availability, or security.
+1. We will gradually reduce required approvals for cross-functional code.
+   This includes making required sections optional, onboarding backend maintainer to
+   become db maintainers, automate checks (e.g. analytic instrumentation), etc.
+
 Changes to the
 [CODEOWNERS file](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/CODEOWNERS)
 will require an approval from the `@gitlab-org/development-leaders` group, which consists of

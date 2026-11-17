@@ -29,7 +29,13 @@ module AuthorizedProjectUpdate
     private
 
     def project_authorizations_needs_refresh?(user)
-      AuthorizedProjectUpdate::FindRecordsDueForRefreshService.new(user).needs_refresh?
+      return false if Authz::ProjectAuthorizations::BlockedUserRefreshSkip.skip_and_log?(
+        user, skipped_in: :safety_net_check
+      )
+
+      AuthorizedProjectUpdate::FindRecordsDueForRefreshService
+        .new(user, skip_projects_pending_refresh: true, skip_deleted_projects: true)
+        .needs_refresh?
     end
 
     def enqueue_project_authorizations_refresh(user)

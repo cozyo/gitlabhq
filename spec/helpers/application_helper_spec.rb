@@ -46,7 +46,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
         expect(helper.current_controller?('bar/foo')).to be_truthy
       end
 
-      it 'returns false when namespace doesnt match' do
+      it 'returns false when namespace does not match' do
         expect(helper.current_controller?('foo/foo')).to be_falsey
       end
     end
@@ -637,7 +637,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
           stub_controller_method(:controller_path, 'projects:issues')
         end
 
-        context 'when params[:id] is present and the issue exsits and action_name is show' do
+        context 'when params[:id] is present and the issue exists and action_name is show' do
           it 'sets all project and id elements correctly related to the issue' do
             issue = build_stubbed(:issue, project: project)
             stub_controller_method(:action_name, 'show')

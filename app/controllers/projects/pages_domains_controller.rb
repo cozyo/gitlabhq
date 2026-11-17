@@ -6,6 +6,8 @@ class Projects::PagesDomainsController < Projects::ApplicationController
   before_action :require_pages_enabled!
   before_action :authorize_update_pages!
   before_action :domain, except: [:new, :create]
+  before_action :set_hide_search_settings
+  before_action :check_verify_rate_limit!, only: :verify
 
   helper_method :domain_presenter
 
@@ -94,6 +96,14 @@ class Projects::PagesDomainsController < Projects::ApplicationController
   end
 
   private
+
+  def set_hide_search_settings
+    @hide_search_settings = true
+  end
+
+  def check_verify_rate_limit!
+    check_rate_limit!(:pages_domain_verify, scope: { user: current_user }, redirect_back: true)
+  end
 
   def create_params
     params.require(:pages_domain).permit(:user_provided_key, :user_provided_certificate, :domain, :auto_ssl_enabled)

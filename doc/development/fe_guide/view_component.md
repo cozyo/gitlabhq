@@ -269,6 +269,8 @@ A standard page header with a page title and optional actions.
     = buttons
 ```
 
+Use the `heading_wrapper` slot to replace the whole heading element, including the `h1`.
+
 For the full list of options, see its
 [source](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/components/layouts/page_heading_component.rb).
 
@@ -290,7 +292,11 @@ The component supports the following slots:
 - `heading`: Custom heading markup (uses `PageHeadingComponent` internally)
 - `description`: Custom description content (uses `PageHeadingComponent` internally)
 - `alerts`: Page alerts container (takes no space when empty)
+- `loading`: Custom loading state that replaces all skeleton placeholders
 - `content`: Page content
+
+When `loading: true`, the layout renders skeleton placeholders in place of the content.
+The heading and description show skeletons only when the page provides no argument or slot for them.
 
 For the full list of options, see its
 [source](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/components/layouts/index_layout.rb).
@@ -320,7 +326,11 @@ The component supports the following slots:
 - `description`: Custom description content (uses `PageHeadingComponent` internally)
 - `alerts`: Page alerts container (takes no space when empty)
 - `sidebar`: Page sidebar
+- `loading`: Custom loading state that replaces all skeleton placeholders
 - `content`: Page content
+
+When `loading: true`, the layout renders skeleton placeholders in place of the content.
+The skeleton includes regions only for the slots the page uses.
 
 For the full list of options, see its
 [source](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/components/layouts/detail_layout.rb).

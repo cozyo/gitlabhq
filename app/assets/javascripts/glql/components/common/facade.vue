@@ -1,15 +1,26 @@
 <script>
-import { GlAlert, GlButton, GlIntersectionObserver, GlSkeletonLoader } from '@gitlab/ui';
+import {
+  GlAlert,
+  GlButton,
+  GlIntersectionObserver,
+  GlSkeletonLoader,
+  GlToastMixin,
+} from '@gitlab/ui';
 import { __, sprintf } from '~/locale';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { renderMarkdown } from '~/notes/utils';
 import SafeHtml from '~/vue_shared/directives/safe_html';
-import { InternalEvents } from '~/tracking';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
-import { MODE_ANALYTICS, FULL_BLEED_DISPLAY_TYPES } from '../../constants';
+import { AUTO_RETRY_MAX_SECONDS, MODE_ANALYTICS, FULL_BLEED_DISPLAY_TYPES } from '../../constants';
 import { copyQuerySource } from '../../utils/common';
 import { copyGLQLContents } from '../../utils/copy_as_gfm';
 import Counter from '../../utils/counter';
+import {
+  classifyGlqlError,
+  GLQL_ERROR_QUERY_PAUSED,
+  GLQL_ERROR_RATE_LIMITED,
+  retryAfterSeconds,
+} from '../../utils/error_classifier';
 import GlqlResolver from './resolver.vue';
 import GlqlActions from './actions.vue';
 import GlqlFootnote from './footnote.vue';
@@ -33,7 +44,7 @@ export default {
   directives: {
     SafeHtml,
   },
-  mixins: [InternalEvents.mixin(), glFeatureFlagsMixin()],
+  mixins: [glFeatureFlagsMixin(), GlToastMixin],
   props: {
     // eslint-disable-next-line vue/no-unused-properties -- queryKey is passed from index.js, keeping for potential future use
     queryKey: {
@@ -58,6 +69,8 @@ export default {
 
       loading: false,
       retryCount: 0,
+      autoRetried: false,
+      waitingToRetry: false,
       showResolver: false,
 
       query: undefined,
@@ -91,7 +104,7 @@ export default {
     },
     showZeroCount() {
       // A zero count is only meaningful for standard, per-item results.
-      return !this.loading && !this.isAnalyticsMode;
+      return !this.loading && !this.waitingToRetry && !this.isAnalyticsMode;
     },
     showEmptyState() {
       return this.data?.nodes?.length === 0;
@@ -118,17 +131,34 @@ export default {
     config() {
       this.isCollapsed = this.config?.collapsed || false;
     },
+    // A new query remounts the resolver: drop the old one's error and pending retry, and give it its own.
+    queryYaml() {
+      clearTimeout(this.autoRetryTimeout);
+      this.waitingToRetry = false;
+      this.autoRetried = false;
+      this.error = {};
+    },
+  },
+  beforeDestroy() {
+    clearTimeout(this.autoRetryTimeout);
   },
   methods: {
     viewSource() {
       this.showSourceModal = true;
     },
 
-    copySource() {
-      copyQuerySource(this.queryYaml);
+    async copySource() {
+      try {
+        await copyQuerySource(this.queryYaml);
+        this.$toast.show(this.$options.i18n.copySuccess);
+      } catch {
+        this.$toast.show(this.$options.i18n.copyError);
+      }
     },
 
     reload() {
+      clearTimeout(this.autoRetryTimeout);
+      this.waitingToRetry = false;
       this.data = undefined;
       this.showResolver = true;
       this.retryCount += 1;
@@ -180,9 +210,30 @@ export default {
 
       if (error) {
         this.handleError(error);
+      } else if (!loading) {
+        // Each automatic retry needs a success in between, so it cannot loop.
+        this.autoRetried = false;
       }
     },
     handleError(error) {
+      const category = classifyGlqlError(error);
+
+      if (category === GLQL_ERROR_RATE_LIMITED) {
+        this.handleRateLimit(error);
+        return;
+      }
+
+      if (category === GLQL_ERROR_QUERY_PAUSED) {
+        this.error = {
+          variant: 'warning',
+          title: __(
+            'This embedded view timed out too often and is paused for up to 15 minutes. Add filters to narrow it, or try again later.',
+          ),
+          action: __('Retry'),
+        };
+        return;
+      }
+
       switch (error.networkError?.statusCode) {
         case 503:
           this.error = {
@@ -205,10 +256,28 @@ export default {
           };
       }
     },
+    handleRateLimit(error) {
+      const seconds = retryAfterSeconds(error);
+
+      if (!this.autoRetried && seconds !== null && seconds <= AUTO_RETRY_MAX_SECONDS) {
+        this.autoRetried = true;
+        this.waitingToRetry = true;
+        this.autoRetryTimeout = setTimeout(this.reload, seconds * 1000);
+        return;
+      }
+
+      this.error = {
+        variant: 'warning',
+        title: __('Embedded view was rate limited. Try again later.'),
+        action: __('Retry'),
+      };
+    },
   },
   safeHtmlConfig: { ALLOWED_TAGS: ['code'] },
   i18n: {
     loadGlqlView: __('Load embedded view'),
+    copySuccess: __('Source copied to clipboard'),
+    copyError: __('Failed to copy source to clipboard'),
   },
   numGlqlBlocks: new Counter(MAX_GLQL_BLOCKS),
 };
@@ -272,8 +341,11 @@ export default {
         </template>
 
         <div :class="{ 'gl-px-5 gl-py-5': isInsetDisplay }" data-testid="glql-content">
+          <div v-if="waitingToRetry" data-testid="retry-skeleton-loader">
+            <gl-skeleton-loader />
+          </div>
           <glql-resolver
-            v-if="showResolver"
+            v-else-if="showResolver"
             ref="resolver"
             :key="`${retryCount}|${queryYaml}`"
             :glql-query="queryYaml"

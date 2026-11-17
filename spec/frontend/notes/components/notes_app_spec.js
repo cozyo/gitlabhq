@@ -14,12 +14,14 @@ import axios from '~/lib/utils/axios_utils';
 import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { getLocationHash } from '~/lib/utils/url_utility';
 import * as urlUtility from '~/lib/utils/url_utility';
+import { handleLocationHash } from '~/lib/utils/common_utils';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import notesEventHub from '~/notes/event_hub';
 import CommentForm from '~/notes/components/comment_form.vue';
 import NotesApp from '~/notes/components/notes_app.vue';
 import NotesActivityHeader from '~/notes/components/notes_activity_header.vue';
 import NoteableDiscussion from '~/notes/components/noteable_discussion.vue';
+import NoteableNote from '~/notes/components/noteable_note.vue';
 import * as constants from '~/notes/constants';
 import OrderedLayout from '~/notes/components/ordered_layout.vue';
 import SystemNote from '~/vue_shared/components/notes/system_note.vue';
@@ -50,6 +52,10 @@ jest.mock('~/alert', () => ({
 jest.mock('~/lib/utils/selection');
 jest.mock('~/lib/utils/resize_observer', () => ({
   scrollToTargetOnResize: jest.fn(),
+}));
+jest.mock('~/lib/utils/common_utils', () => ({
+  ...jest.requireActual('~/lib/utils/common_utils'),
+  handleLocationHash: jest.fn(),
 }));
 
 const TYPE_COMMENT_FORM = 'comment-form';
@@ -165,9 +171,7 @@ describe('note_app', () => {
       );
     });
 
-    // gitlab:quarantine_issue_url=https://gitlab.com/gitlab-org/gitlab/-/issues/410409
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('should render form comment button as disabled', () => {
+    it('should render form comment button as disabled', () => {
       expect(findCommentButton().props('disabled')).toEqual(true);
     });
 
@@ -221,6 +225,7 @@ describe('note_app', () => {
 
   describe('while fetching data', () => {
     beforeEach(() => {
+      axiosMock.onAny().reply(() => new Promise(() => {}));
       mountComponent();
     });
 
@@ -364,6 +369,47 @@ describe('note_app', () => {
       window.dispatchEvent(new Event('hashchange'), hash);
 
       expect(useNotes().setTargetNoteHash).toHaveBeenCalledWith('note_1234');
+    });
+  });
+
+  describe('when the hash changes to a reply in a collapsed discussion', () => {
+    let replyRenderedWhenScrolled;
+
+    beforeEach(async () => {
+      axiosMock.onAny().reply(mockData.getIndividualNoteResponse);
+      mountComponent({
+        props: { notesFilterValue: constants.DISCUSSION_FILTERS_DEFAULT_VALUE },
+      });
+      await waitForPromises();
+
+      const discussion = createDiscussionMock();
+      const [firstNote] = discussion.notes;
+      discussion.expanded = false;
+      discussion.resolved = true;
+      discussion.notes = [
+        { ...firstNote, id: '777' },
+        { ...firstNote, id: '778' },
+      ];
+      useDiscussions().discussions = [discussion];
+      await nextTick();
+
+      replyRenderedWhenScrolled = null;
+      handleLocationHash.mockImplementationOnce(() => {
+        replyRenderedWhenScrolled = wrapper.find('#note_778').exists();
+      });
+
+      setWindowLocation('#note_778');
+      window.dispatchEvent(new Event('hashchange'));
+      await waitForPromises();
+    });
+
+    it('expands the discussion', () => {
+      expect(useDiscussions().discussions[0].expanded).toBe(true);
+    });
+
+    it('scrolls to the reply after it has rendered', () => {
+      expect(handleLocationHash).toHaveBeenCalledTimes(1);
+      expect(replyRenderedWhenScrolled).toBe(true);
     });
   });
 
@@ -818,6 +864,28 @@ describe('note_app', () => {
       wrapper = createComponent('', '');
       expect(wrapper.findComponent(NotesActivityHeader).props('noteableType')).toBe('');
       expect(wrapper.vm.noteableType).toBe('');
+    });
+  });
+
+  describe('individual note discussions', () => {
+    beforeEach(() => {
+      const discussion = createDiscussionMock();
+      discussion.individual_note = true;
+      discussion.notes = [discussion.notes[0]];
+      useNotes()[types.ADD_NEW_NOTE]({ discussion });
+
+      wrapper = shallowMount(NotesApp, {
+        propsData,
+        pinia,
+        stubs: {
+          'ordered-layout': OrderedLayout,
+        },
+      });
+    });
+
+    it('renders the note as a discussion root', () => {
+      expect(wrapper.findComponent(NoteableNote).props('discussionRoot')).toBe(true);
+      expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(false);
     });
   });
 

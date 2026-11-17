@@ -24,6 +24,21 @@ module Gitlab
         )
       end
 
+      # Pipelines in the whole hierarchy: the ancestors, plus every descendant of
+      # those ancestors (so siblings and cousins are included).
+      def family_objects
+        ancestors_cte = build_ancestors_cte
+        descendants_cte = build_descendants_cte(seed: cte_scope(ancestors_cte))
+
+        read_only(
+          unscoped_model
+            .with
+            .recursive(ancestors_cte.to_arel, descendants_cte.to_arel)
+            .from(descendants_cte.alias_to(source_table))
+            .select(:pipeline_id, :partition_id)
+        )
+      end
+
       def base_and_ancestors
         cte_relation(build_ancestors_cte)
       end
@@ -90,10 +105,10 @@ module Gitlab
         cte
       end
 
-      def build_descendants_cte
+      def build_descendants_cte(seed: node_seed_query)
         cte = ::Gitlab::SQL::RecursiveCTE.new(:descendants)
 
-        cte << node_seed_query
+        cte << seed
 
         cte << unscoped_model
           .select(source_table[:pipeline_id], source_table[:partition_id])

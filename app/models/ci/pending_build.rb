@@ -2,7 +2,6 @@
 
 module Ci
   class PendingBuild < Ci::ApplicationRecord
-    include EachBatch
     include Ci::Partitionable
     include ActiveRecord::FixedItemsModel::HasOne
 

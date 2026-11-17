@@ -78,6 +78,17 @@ RSpec.describe Gitlab::Database::Aggregation::Graphql::Adapter, feature_category
           [:status_not, [::GraphQL::Types::String], { required: false, description: 'Exclude by status' }]
         ])
       end
+
+      it 'states the max_size: of a filter in its description' do
+        filter = Gitlab::Database::Aggregation::ClickHouse::ExactNotMatchFilter.new(
+          :status, :string, description: 'Exclude by status', max_size: 20
+        )
+        descriptions = []
+
+        described_class.each_filter_argument([filter]) { |_, _, options| descriptions << options[:description] }
+
+        expect(descriptions).to eq(['Exclude by status. Up to 20 values.'])
+      end
     end
 
     context 'with metric filters' do

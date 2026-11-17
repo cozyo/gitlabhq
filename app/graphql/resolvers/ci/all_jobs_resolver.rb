@@ -73,7 +73,8 @@ module Resolvers
           tags: [:job_definition],
           trace: [{ project: [:namespace] }, :job_artifacts_trace],
           source: [:job_source],
-          [:trace, :html_summary] => [:trace_chunks]
+          [:trace, :html_summary] => [:trace_chunks],
+          [:user_permissions, :read_job_artifacts] => [:pipeline]
         }
       end
 

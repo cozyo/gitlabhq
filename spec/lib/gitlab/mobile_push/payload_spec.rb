@@ -57,6 +57,29 @@ RSpec.describe Gitlab::MobilePush::Payload, feature_category: :notifications do
         expect(payload.body).to eq('Jane Doe frobnicated widget.')
       end
     end
+
+    context 'when a review was submitted' do
+      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+
+      it 'names an approval' do
+        todo = create(:todo, :review_approved, user: user, author: author, project: project, target: merge_request)
+
+        expect(described_class.new(todo).body).to eq('Jane Doe approved your merge request.')
+      end
+
+      it 'names a change request' do
+        todo = create(:todo, :review_changes_requested, user: user, author: author, project: project,
+          target: merge_request)
+
+        expect(described_class.new(todo).body).to eq('Jane Doe requested changes to your merge request.')
+      end
+
+      it 'keeps the generic phrase for a plain review' do
+        todo = create(:todo, :review_submitted, user: user, author: author, project: project, target: merge_request)
+
+        expect(described_class.new(todo).body).to eq('Jane Doe reviewed your merge request.')
+      end
+    end
   end
 
   describe '#badge' do

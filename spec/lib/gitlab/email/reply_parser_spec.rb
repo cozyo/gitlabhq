@@ -164,7 +164,7 @@ RSpec.describe Gitlab::Email::ReplyParser, feature_category: :team_planning do
     end
 
     context 'properly renders email reply from gmail web client', feature_category: :service_desk do
-      it do
+      it 'converts an html-only reply to Markdown, keeping details blocks as html' do
         expect(test_parse_body(fixture_file("emails/html_only.eml")))
         .to eq(
           <<-BODY.strip_heredoc.chomp

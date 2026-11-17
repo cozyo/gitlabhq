@@ -17,6 +17,10 @@ module Keeps
 
     RUBOCOP_PATH = 'rubocop/rubocop-migrations.yml'
 
+    def recreate_when_closed?
+      true
+    end
+
     def each_identified_change
       return unless tables_to_update.any?
 
@@ -249,7 +253,7 @@ module Keeps
     end
 
     def change_identifiers
-      [self.class.name.demodulize, Date.current.iso8601, SecureRandom.alphanumeric]
+      [self.class.name.demodulize, postgres_ai.host].compact
     end
 
     def reviewer(role)

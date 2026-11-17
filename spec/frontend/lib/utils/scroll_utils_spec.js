@@ -240,10 +240,10 @@ describe('scroll utils', () => {
       });
     };
 
-    const triggerOn = (selector) => {
+    const triggerOn = (selector, eventProps = {}) => {
       const target = document.querySelector(selector);
       const preventDefault = jest.fn();
-      preventScrollToFragment({ target, preventDefault });
+      preventScrollToFragment({ target, preventDefault, button: 0, ...eventProps });
       return { preventDefault };
     };
 
@@ -289,6 +289,22 @@ describe('scroll utils', () => {
       const scrollSpy = jest.spyOn(getScrollingElement(), 'scrollTo');
       const { preventDefault } = triggerOn('a');
       expect(preventDefault).not.toHaveBeenCalled();
+      expect(scrollSpy).not.toHaveBeenCalled();
+    });
+
+    it.each`
+      description           | eventProps
+      ${'meta key'}         | ${{ metaKey: true }}
+      ${'ctrl key'}         | ${{ ctrlKey: true }}
+      ${'shift key'}        | ${{ shiftKey: true }}
+      ${'alt key'}          | ${{ altKey: true }}
+      ${'auxiliary button'} | ${{ button: 1 }}
+    `('does nothing when clicked with $description', ({ eventProps }) => {
+      setupContainer('<a href="#target">Click me</a>');
+      const scrollSpy = jest.spyOn(getScrollingElement(), 'scrollTo');
+      const { preventDefault } = triggerOn('a', eventProps);
+      expect(preventDefault).not.toHaveBeenCalled();
+      expect(window.location.hash).toBe('');
       expect(scrollSpy).not.toHaveBeenCalled();
     });
 

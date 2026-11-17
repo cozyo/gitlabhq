@@ -22,7 +22,7 @@ RSpec.describe Gitlab::ImportExport::Json::StreamingSerializer, :clean_gitlab_re
 
   let(:exportable_path) { 'project' }
   let(:logger) { Gitlab::Export::Logger.build }
-  let(:json_writer) { instance_double('Gitlab::ImportExport::Json::NdjsonWriter') }
+  let(:json_writer) { instance_double(Gitlab::ImportExport::Json::NdjsonWriter) }
   let(:hash) { { name: exportable.name, description: exportable.description }.stringify_keys }
   let(:include) { [] }
   let(:custom_orderer) { nil }
@@ -459,9 +459,14 @@ RSpec.describe Gitlab::ImportExport::Json::StreamingSerializer, :clean_gitlab_re
 
       shared_examples 'record with exportable associations' do
         it 'includes exportable association' do
-          expect(json_writer).to receive(:write_relation_array).with(exportable_path, :issues, array_including(expected_issue))
+          exported_items = nil
+          expect(json_writer).to receive(:write_relation_array).with(exportable_path, :issues, anything) do |_, _, items|
+            exported_items = items.to_a
+          end
 
           subject.execute
+
+          expect(exported_items).to match(array_including(expected_issue))
         end
       end
 

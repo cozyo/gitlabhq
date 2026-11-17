@@ -7,7 +7,7 @@ RSpec.describe Subscriptions::WorkItems::SavedViewUpdated, feature_category: :pl
   include Graphql::Subscriptions::WorkItems::Helper
 
   let_it_be(:group) { create(:group, :private) }
-  let_it_be(:author) { create(:user, guest_of: group) }
+  let_it_be(:author) { create(:user, planner_of: group) }
   let_it_be(:member) { create(:user, guest_of: group) }
   let_it_be(:non_member) { create(:user) }
 
@@ -22,7 +22,8 @@ RSpec.describe Subscriptions::WorkItems::SavedViewUpdated, feature_category: :pl
   end
 
   let(:current_user) { member }
-  let(:subscribe) { saved_view_updated_subscription(saved_view, current_user) }
+  let(:access_token) { nil }
+  let(:subscribe) { saved_view_updated_subscription(saved_view, current_user, access_token) }
   let(:received) { graphql_dig_at(graphql_data(response[:result]), :workItemSavedViewUpdated) }
 
   before do
@@ -85,13 +86,51 @@ RSpec.describe Subscriptions::WorkItems::SavedViewUpdated, feature_category: :pl
     end
   end
 
-  context 'when the work_items_realtime feature flag is disabled' do
-    before do
-      stub_feature_flags(work_items_realtime: false)
+  context 'when authenticated with a granular personal access token' do
+    let(:boundary_object) { group }
+    let(:access_token) do
+      create(:granular_pat, user: member, boundary: ::Authz::Boundary.for(boundary_object), permissions: permissions)
     end
 
-    it 'does not receive any data' do
-      expect(response).to be_nil
+    context 'with the required permission' do
+      let(:permissions) { :read_work_item_saved_view }
+
+      it 'receives the updated saved view' do
+        expect(received['id']).to eq(saved_view.to_gid.to_s)
+      end
+    end
+
+    context 'without the required permission' do
+      let(:permissions) { :read_group }
+
+      it 'does not receive any data' do
+        expect(response).to be_nil
+      end
+    end
+
+    context 'when the saved view belongs to a project' do
+      let_it_be(:project) { create(:project, :private, group: group) }
+      let_it_be_with_reload(:saved_view) do
+        create(:saved_view, namespace: project.project_namespace, author: author, private: false)
+      end
+
+      let(:boundary_object) { project }
+
+      context 'with the required permission' do
+        let(:permissions) { :read_work_item_saved_view }
+
+        it 'receives the updated saved view' do
+          expect(received['id']).to eq(saved_view.to_gid.to_s)
+        end
+      end
+
+      context 'without the required permission' do
+        let(:permissions) { :read_project }
+
+        it 'does not receive any data' do
+          expect(response).to be_nil
+        end
+      end
     end
   end
 
@@ -105,7 +144,7 @@ RSpec.describe Subscriptions::WorkItems::SavedViewUpdated, feature_category: :pl
     end
   end
 
-  def saved_view_updated_subscription(saved_view, current_user)
+  def saved_view_updated_subscription(saved_view, current_user, access_token)
     mock_channel = Graphql::Subscriptions::ActionCable::MockActionCable.get_mock_channel
 
     query = <<~SUBSCRIPTION
@@ -120,7 +159,10 @@ RSpec.describe Subscriptions::WorkItems::SavedViewUpdated, feature_category: :pl
       }
     SUBSCRIPTION
 
-    GitlabSchema.execute(query, context: { current_user: current_user, channel: mock_channel })
+    context = { current_user: current_user, channel: mock_channel }
+    context[:access_token] = access_token if access_token
+
+    GitlabSchema.execute(query, context: context)
 
     mock_channel
   end

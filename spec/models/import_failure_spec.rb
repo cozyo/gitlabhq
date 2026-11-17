@@ -40,6 +40,32 @@ RSpec.describe ImportFailure, feature_category: :importers do
     end
   end
 
+  describe '.counts_by_relation_and_exception' do
+    let_it_be(:project) { create(:project) }
+
+    before_all do
+      create_list(
+        :import_failure, 2, :hard_failure,
+        project: project, relation_key: 'labels', exception_class: 'StandardError'
+      )
+      create(
+        :import_failure,
+        project: project, relation_key: 'labels', exception_class: 'RuntimeError', retry_count: nil
+      )
+      create(
+        :import_failure, :soft_failure,
+        project: project, relation_key: 'labels', exception_class: 'StandardError'
+      )
+    end
+
+    it 'counts failures with a nil or zero retry count per relation key and exception class' do
+      expect(project.import_failures.counts_by_relation_and_exception).to eq(
+        %w[labels StandardError] => 2,
+        %w[labels RuntimeError] => 1
+      )
+    end
+  end
+
   describe 'Associations' do
     it { is_expected.to belong_to(:project) }
     it { is_expected.to belong_to(:group) }

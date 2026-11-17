@@ -103,7 +103,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
     context 'when the new entity is not of a supported type' do
       let(:used_new_issue) { create(:merge_request, source_project: project2) }
 
-      # No reason not to support merge requests other than it's not implemente yet. Should be fine to implement
+      # No reason not to support merge requests other than it's not implemented yet. Should be fine to implement
       # if necessary, in the future
       it 'raises an unsupported type error' do
         expect do
@@ -228,7 +228,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
     context 'when the new entity is not of a supported type' do
       let(:used_new_issue) { create(:merge_request, source_project: project2) }
 
-      # No reason not to support merge requests other than it's not implemente yet. Should be fine to implement
+      # No reason not to support merge requests other than it's not implemented yet. Should be fine to implement
       # if necessary, in the future
       it 'raises an unsupported type error' do
         expect do

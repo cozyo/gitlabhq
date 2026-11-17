@@ -59,6 +59,25 @@ module RapidDiffs
 
     private
 
+    # ActionController::Live runs the callbacks and the action in its own thread, which is pooled
+    # and outlives the request. Nothing else releases what that thread leased: the reaper only reclaims
+    # connections of dead threads, and the request cache it shares with the request thread is cleared early.
+    def new_controller_thread
+      super do
+        yield
+      ensure
+        release_database_connections
+      end
+    end
+
+    def release_database_connections
+      ::Gitlab::Database::LoadBalancing.release_all_connections
+      ::ApplicationRecord.connection_handler.clear_active_connections!
+    rescue StandardError => e
+      # Runs outside the rescue of ActionController::Live: an error here would be swallowed by the thread pool.
+      Gitlab::ErrorTracking.track_exception(e)
+    end
+
     def server_timings
       @server_timings ||= Gitlab::RapidDiffs::ServerTimings.new
     end
@@ -74,9 +93,8 @@ module RapidDiffs
     def stream_diff_files(options, view_context)
       return unless rapid_diffs_presenter
 
-      # NOTE: This is a temporary flag to test out the new diff_blobs
-      use_new_gitaly_rpc = ActiveModel::Type::Boolean.new.cast(params.permit(:diff_blobs)[:diff_blobs])
-      if use_new_gitaly_rpc && Feature.enabled?(:rapid_diffs_debug, current_user)
+      # DiffBlobs cannot ignore whitespace changes, so hiding them needs the diff collection
+      if !options[:ignore_whitespace_change] && Feature.enabled?(:rapid_diffs_diff_blobs, current_user)
         stream_diff_blobs(options, view_context)
       else
         stream_diff_collection(options, view_context)

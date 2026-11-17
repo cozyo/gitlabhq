@@ -113,6 +113,10 @@ module Keeps
         Gitlab::Utils.to_boolean(result.first.fetch('exists'))
       end
 
+      def host
+        PG::Connection.conninfo_parse(connection_string).find { |option| option[:keyword] == 'host' }&.dig(:val)
+      end
+
       def pg_client
         @pg_client ||= PG.connect(connection_string, password: password)
       end

@@ -22,10 +22,6 @@ module Mutations
           boundary_type: :user
 
         def resolve(args)
-          if Feature.disabled?(:revoke_import_source_user_reassignment, current_user)
-            raise_resource_not_available_error! '`revoke_import_source_user_reassignment` feature flag is disabled.'
-          end
-
           import_source_user = authorized_find!(id: args[:id])
           result = ::Import::SourceUsers::RevokeReassignmentService.new(import_source_user,
             current_user: current_user).execute

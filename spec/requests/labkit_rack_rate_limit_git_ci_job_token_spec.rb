@@ -3,9 +3,7 @@
 require 'spec_helper'
 
 # Git over HTTP must stay out of the general web throttles when the Git HTTP
-# throttles are disabled, as it does under Rack::Attack. CI job-token Git requests
-# resolve no requester at the rack layer, so without that exclusion they are counted
-# per IP as unauthenticated web traffic.
+# throttles are disabled, as it does under Rack::Attack.
 RSpec.describe 'Labkit rack rate limiting of Git over HTTP with the Git HTTP throttles disabled',
   :clean_gitlab_redis_rate_limiting, feature_category: :rate_limiting do
   using RSpec::Parameterized::TableSyntax
@@ -31,6 +29,7 @@ RSpec.describe 'Labkit rack rate limiting of Git over HTTP with the Git HTTP thr
 
   let(:job_token_lfs_headers) { job_token_headers.merge(lfs_content_type) }
   let(:token_headers) { workhorse_internal_api_request_header.merge(basic_auth_headers(user, token)) }
+  let(:token_lfs_headers) { token_headers.merge(lfs_content_type) }
 
   before do
     Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry.cohorts.each do |cohort|
@@ -62,17 +61,21 @@ RSpec.describe 'Labkit rack rate limiting of Git over HTTP with the Git HTTP thr
 
   # Rack::Attack counts authenticated LFS as web traffic while its LFS throttle is off.
   # The rejection also proves the token resolved a requester at the rack layer.
-  it 'counts personal access token LFS under the authenticated web limit' do
-    headers = token_headers.merge(lfs_content_type)
+  where(:token_type, :lfs_headers) do
+    'personal access token' | ref(:token_lfs_headers)
+    'job token'             | ref(:job_token_lfs_headers)
+  end
 
-    post lfs_batch_path, params: lfs_params, headers: headers
-    expect(response).to have_gitlab_http_status(:ok)
+  with_them do
+    it 'counts LFS under the authenticated web limit' do
+      post lfs_batch_path, params: lfs_params, headers: lfs_headers
+      expect(response).to have_gitlab_http_status(:ok)
 
-    expect_rejection('throttle_authenticated_web') { post lfs_batch_path, params: lfs_params, headers: headers }
+      expect_rejection('throttle_authenticated_web') { post lfs_batch_path, params: lfs_params, headers: lfs_headers }
+    end
   end
 
   where(:case_name, :method, :path, :params, :headers) do
-    'job token LFS batch'       | :post | ref(:lfs_batch_path)   | ref(:lfs_params) | ref(:job_token_lfs_headers)
     'job token info/refs'       | :get  | ref(:refs_path)        | nil              | ref(:job_token_headers)
     'job token git-upload-pack' | :post | ref(:upload_pack_path) | nil              | ref(:job_token_headers)
     'PAT info/refs'             | :get  | ref(:refs_path)        | nil              | ref(:token_headers)

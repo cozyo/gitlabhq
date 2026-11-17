@@ -22,6 +22,12 @@ module API
           documentation: { example: true, default: false }
       end
 
+      def check_track_internal_events_rate_limit!(cost: 1)
+        return unless Feature.enabled?(:rate_limit_track_internal_events, current_user)
+
+        check_rate_limit!(:track_internal_events, scope: { user: current_user }, cost: cost)
+      end
+
       def process_event(params, resolved_projects = {})
         event_name = params[:event]
         namespace_id = params[:namespace_id]

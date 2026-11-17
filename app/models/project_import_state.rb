@@ -10,6 +10,10 @@ class ProjectImportState < ApplicationRecord
   attr_accessor :user_mapping_enabled, :safe_import_url, :timed_out
   alias_method :timed_out?, :timed_out
 
+  TERMINAL_IMPORT_EVENTS = %w[
+    finish_project_import fail_project_import cancel_project_import timeout_project_import
+  ].freeze
+
   # Written by Import::BaseService#request_channel= at the request boundary,
   # before Projects::CreateService creates the project (and thus this record).
   # after_create fires while the caller still holds control, so Redis has the
@@ -233,13 +237,41 @@ class ProjectImportState < ApplicationRecord
           source_hosting: project.source_hosting,
           # Start-only: the channel can't change mid-import, and the 24h cache TTL
           # can expire before a long import reaches its terminal event.
-          request_channel: (request_channel if action == 'start_project_import')
+          request_channel: (request_channel if action == 'start_project_import'),
+          fidelity_rate: (fidelity_rate if action == 'finish_project_import')
         }.compact
       )
+
+      track_relation_failure_events if TERMINAL_IMPORT_EVENTS.include?(action)
     end
   end
 
   private
+
+  def track_relation_failure_events
+    return if correlation_id.blank?
+
+    # Query by correlation_id to avoid mixing import failures from different import attempts on the same project.
+    failure_groups = project.import_failures
+      .where(correlation_id_value: correlation_id)
+      .counts_by_relation_and_exception
+
+    failure_groups.each do |(relation_key, exception_class), count|
+      track_internal_event(
+        'fail_import_relation',
+        project: project,
+        user: project.creator,
+        namespace: project.namespace,
+        additional_properties: {
+          label: project.import_type,
+          property: exception_class,
+          value: count,
+          relation_key: relation_key,
+          import_source: hashed_import_source
+        }.compact
+      )
+    end
+  end
 
   def request_channel_cache_key
     "project_import_request_channel_#{project_id}"
@@ -253,6 +285,15 @@ class ProjectImportState < ApplicationRecord
     # masked: false strips credentials rather than replacing them with a placeholder,
     # so imports of the same source hash the same whether credentials were saved or not.
     Gitlab::Import::SourceIdentifier.hash(project.safe_import_url(masked: false))
+  end
+
+  def fidelity_rate
+    return unless project.github_import?
+
+    fetched = checksums.fetch('fetched', {}).values.sum
+    return if fetched == 0
+
+    checksums.fetch('imported', {}).values.sum.fdiv(fetched)
   end
 
   # Return whether or not user mapping was enabled during the project's import to determine who to

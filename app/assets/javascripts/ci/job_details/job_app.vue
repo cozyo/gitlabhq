@@ -3,7 +3,6 @@ import {
   GlResizeObserverDirective,
   GlTooltipDirective,
   GlButton,
-  GlLoadingIcon,
   GlAlert,
   GlLink,
   GlSprintf,
@@ -21,6 +20,7 @@ import { isGid, getIdFromGraphQLId, convertToGraphQLId } from '~/graphql_shared/
 import { glEmojiTag } from '~/emoji';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import DetailLayout from '~/vue_shared/components/detail_layout.vue';
+import DetailLayoutSkeleton from '~/vue_shared/components/detail_layout_skeleton.vue';
 import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import TimeagoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
@@ -32,6 +32,7 @@ import { __, s__, sprintf } from '~/locale';
 import delayedJobMixin from '~/ci/mixins/delayed_job_mixin';
 import Log from '~/ci/job_details/components/log/log.vue';
 import { MANUAL_STATUS } from '~/ci/constants';
+import { getRetryButtonVariant } from './utils';
 import getJobQuery from './graphql/queries/get_job.query.graphql';
 import jobCiStatusUpdatedSubscription from './graphql/subscriptions/job_ci_status_updated.subscription.graphql';
 import JobRunForm from './components/job_run_form.vue';
@@ -60,8 +61,22 @@ export default {
   archivedDocsPath: `${DOCS_URL}/administration/settings/continuous_integration/#archive-pipelines`,
   safeHtmlConfig: { ADD_TAGS: ['gl-emoji'] },
   EMOJI_REF: 'EMOJI_REF',
+  logSkeletonButtons: 4,
+  logSkeletonLineWidths: [
+    'gl-w-3/4',
+    'gl-w-1/2',
+    'gl-w-5/6',
+    'gl-w-2/5',
+    'gl-w-2/3',
+    'gl-w-1/3',
+    'gl-w-4/5',
+    'gl-w-1/2',
+    'gl-w-3/5',
+    'gl-w-2/3',
+  ],
   components: {
     DetailLayout,
+    DetailLayoutSkeleton,
     PanelActionsPortal,
     CiIcon,
     TimeagoTooltip,
@@ -78,7 +93,6 @@ export default {
     Sidebar,
     SidebarHeader,
     GlButton,
-    GlLoadingIcon,
     GlAlert,
     GlLink,
     GlSprintf,
@@ -135,18 +149,15 @@ export default {
             },
           },
         ) {
-          if (ciJobStatusUpdated) {
-            return {
-              project: {
-                ...previousData.project,
-                job: {
-                  ...previousData.project.job,
-                  detailedStatus: ciJobStatusUpdated.detailedStatus,
-                },
+          return {
+            project: {
+              ...previousData.project,
+              job: {
+                ...previousData.project.job,
+                detailedStatus: ciJobStatusUpdated.detailedStatus,
               },
-            };
-          }
-          return previousData;
+            },
+          };
         },
       },
     },
@@ -209,14 +220,17 @@ export default {
       'fullScreenAPIAndContainerAvailable',
     ]),
 
+    emptyStateRetryVariant() {
+      return getRetryButtonVariant(this.job);
+    },
     shouldRenderContent() {
       return (!this.isLoading && !this.hasError) || this.hasJobLog;
     },
-    headerLoading() {
-      return this.$apollo.queries.headerJob.loading;
-    },
     hasHeaderJob() {
       return Boolean(this.headerJob);
+    },
+    showHeaderSkeleton() {
+      return !this.hasHeaderJob && this.$apollo.queries.headerJob.loading;
     },
     headerUser() {
       return this.job.user;
@@ -408,16 +422,71 @@ export default {
       data-testid="job-content"
       class="build-page"
     >
-      <template v-if="headerLoading || hasHeaderJob" #heading>
-        <gl-loading-icon v-if="headerLoading" size="md" inline />
-        <span v-else class="gl-flex gl-items-center" data-testid="job-name">
+      <template #loading-skeleton>
+        <detail-layout-skeleton :sidebar="isSidebarOpen">
+          <div data-testid="job-log-skeleton">
+            <div class="top-bar gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-3">
+              <div
+                class="gl-animate-skeleton-loader gl-hidden gl-h-4 gl-w-28 gl-rounded-base @md/panel:gl-block"
+              ></div>
+              <div class="gl-ml-auto gl-flex gl-flex-wrap gl-gap-3">
+                <div class="gl-animate-skeleton-loader gl-h-7 gl-w-30 gl-rounded-base"></div>
+                <div class="gl-flex gl-gap-2">
+                  <div
+                    v-for="i in $options.logSkeletonButtons"
+                    :key="i"
+                    class="gl-animate-skeleton-loader gl-h-7 gl-w-7 gl-rounded-base"
+                  ></div>
+                </div>
+              </div>
+            </div>
+            <div class="job-log gl-block gl-h-62">
+              <div
+                v-for="(width, i) in $options.logSkeletonLineWidths"
+                :key="i"
+                class="job-log-line gl-opacity-2 dark:gl-opacity-10"
+              >
+                <div class="job-log-line-number">
+                  <div
+                    class="gl-animate-skeleton-loader gl-inline-block gl-h-3 gl-rounded-base gl-align-middle"
+                    :class="i < 9 ? 'gl-w-3' : 'gl-w-5'"
+                  ></div>
+                </div>
+                <div class="job-log-line-content">
+                  <div
+                    class="gl-animate-skeleton-loader gl-inline-block gl-h-3 gl-max-w-full gl-rounded-base gl-align-middle"
+                    :class="width"
+                  ></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </detail-layout-skeleton>
+      </template>
+
+      <template v-if="showHeaderSkeleton" #heading-wrapper>
+        <div
+          class="gl-animate-skeleton-loader gl-my-2 gl-h-8 gl-w-88 gl-max-w-full gl-rounded-base"
+          aria-hidden="true"
+          data-testid="job-heading-skeleton"
+        ></div>
+      </template>
+
+      <template v-if="hasHeaderJob" #heading>
+        <span class="gl-flex gl-items-center" data-testid="job-name">
           {{ headerJob.name }}
           <job-source-badge v-if="headerJob.source" :source="headerJob.source" />
         </span>
       </template>
 
-      <template v-if="hasHeaderJob" #description>
-        <span data-testid="job-header-content">
+      <template v-if="showHeaderSkeleton || hasHeaderJob" #description>
+        <div
+          v-if="showHeaderSkeleton"
+          class="gl-animate-skeleton-loader gl-my-2 gl-h-4 gl-w-3/4 gl-rounded-base"
+          aria-hidden="true"
+          data-testid="job-description-skeleton"
+        ></div>
+        <span v-else data-testid="job-header-content">
           <ci-icon class="gl-mr-1" :status="detailedStatus" show-status-text />
           <template v-if="shouldRenderTriggeredLabel">{{ __('Started') }}</template>
           <template v-else>{{ __('Created') }}</template>
@@ -626,6 +695,7 @@ export default {
         :confirmation-message="jobConfirmationMessage"
         :content="emptyStateIllustration.content"
         :action="emptyStateAction"
+        :variant="emptyStateRetryVariant"
       />
       <!-- EO empty state -->
       <!-- EO Body Section -->

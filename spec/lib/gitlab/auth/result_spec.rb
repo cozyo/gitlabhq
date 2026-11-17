@@ -31,6 +31,13 @@ RSpec.describe Gitlab::Auth::Result do
     end
   end
 
+  describe '#iam_revocation_check_failed?' do
+    it 'is true only for IAM_REVOCATION_CHECK_FAILED' do
+      expect(described_class::IAM_REVOCATION_CHECK_FAILED).to be_iam_revocation_check_failed.and(be_failed)
+      expect(described_class::EMPTY).not_to be_iam_revocation_check_failed
+    end
+  end
+
   describe '#authentication_abilities_include?' do
     context 'when authentication abilities are empty' do
       it 'returns false' do
@@ -176,18 +183,6 @@ RSpec.describe Gitlab::Auth::Result do
       result = described_class.new(nil, nil, :ci, nil)
 
       expect(result.gitlab_shell?).to be false
-    end
-  end
-
-  describe '#can?' do
-    it 'returns if actor can do perform given action on given project' do
-      expect(actor).to receive(:can?).with(:push_code).and_return(true)
-      expect(result.can?(:push_code)).to be_truthy
-    end
-
-    it 'returns if actor cannot do perform given action on given project' do
-      expect(actor).to receive(:can?).with(:push_code).and_return(false)
-      expect(result.can?(:push_code)).to be_falsey
     end
   end
 end

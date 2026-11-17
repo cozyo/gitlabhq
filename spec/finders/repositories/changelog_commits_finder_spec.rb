@@ -63,6 +63,34 @@ RSpec.describe Repositories::ChangelogCommitsFinder, feature_category: :source_c
 
       expect(commits.count).to eq(4)
     end
+
+    context 'with reverted commits', :aggregate_failures do
+      where(:object_format) do
+        [Repository::FORMAT_SHA1, Repository::FORMAT_SHA256]
+      end
+
+      with_them do
+        let(:project) { create(:project, :empty_repo, object_format: object_format) }
+        let(:repository) { project.repository }
+
+        def create_commit(path, message)
+          repository.create_file(project.creator, path, 'content', message: message, branch_name: 'master')
+        end
+
+        it 'ignores commits that are reverted' do
+          base = create_commit('base.txt', 'Base')
+          kept = create_commit('kept.txt', "Add kept feature\n\nChangelog: added")
+          reverted = create_commit('feature.txt', "Add feature\n\nChangelog: added")
+          revert = create_commit('revert.txt', "Revert \"Add feature\"\n\nThis reverts commit #{reverted}.")
+
+          expect(reverted.length).to eq(object_format == Repository::FORMAT_SHA256 ? 64 : 40)
+
+          finder = described_class.new(project: project, from: base, to: revert)
+
+          expect(finder.each_page('Changelog').to_a.flatten.map(&:id)).to eq([kept])
+        end
+      end
+    end
   end
 
   describe '#revert_commit_sha' do
@@ -72,6 +100,23 @@ RSpec.describe Repositories::ChangelogCommitsFinder, feature_category: :source_c
       commit = double(
         :commit,
         description: 'This reverts commit 152c03af1b09f50fa4b567501032b106a3a81ff3.'
+      )
+
+      expect(finder.send(:revert_commit_sha, commit))
+        .to eq('152c03af1b09f50fa4b567501032b106a3a81ff3')
+    end
+
+    it 'returns the SHA-256 of a reverted commit' do
+      sha = '6d5a0e5bb0a1e7c8ab7e1a3a3e5e3f0de6b4f3e1c2b7a9d8e4f5c6b7a8d9e0f1'
+      commit = double(:commit, description: "This reverts commit #{sha}.")
+
+      expect(finder.send(:revert_commit_sha, commit)).to eq(sha)
+    end
+
+    it 'does not capture hex text that follows a SHA-1 after a space' do
+      commit = double(
+        :commit,
+        description: 'This reverts commit 152c03af1b09f50fa4b567501032b106a3a81ff3 0123456789abcdef01234567'
       )
 
       expect(finder.send(:revert_commit_sha, commit))

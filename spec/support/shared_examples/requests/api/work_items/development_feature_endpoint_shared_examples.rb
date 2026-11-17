@@ -32,13 +32,38 @@ RSpec.shared_examples 'a work item development feature endpoint' do
     expect(response).to have_gitlab_http_status(:not_found)
   end
 
-  it 'paginates the response' do
-    get api(api_request_path, user), params: { per_page: 1 }
+  # Not every development entity exposes `id`, so this walks by size rather than reusing
+  # 'a work item endpoint paginated by cursor'.
+  it 'pages by cursor and emits no offset headers', :aggregate_failures do
+    page_size = expected_total - 1
+
+    get api(api_request_path, user), params: { per_page: page_size }
+
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response.size).to eq(page_size)
+    expect(response.headers['X-Next-Cursor']).to be_present
+    expect(response.headers['Link']).to include(%(cursor=#{CGI.escape(response.headers['X-Next-Cursor'])}),
+      'rel="next"')
+    expect(response.headers).not_to include('X-Total', 'X-Total-Pages', 'X-Page', 'X-Next-Page', 'X-Prev-Page',
+      'X-Per-Page')
+
+    get api(api_request_path, user), params: { per_page: page_size, cursor: response.headers['X-Next-Cursor'] }
 
     expect(response).to have_gitlab_http_status(:ok)
     expect(json_response.size).to eq(1)
-    expect(response.headers['X-Total']).to eq(expected_total.to_s)
+    expect(response.headers['X-Next-Cursor']).to be_nil
+    expect(response.headers['X-Prev-Cursor']).to be_present
+    expect(response.headers['Link']).to be_nil
   end
+
+  it 'ignores the page parameter' do
+    get api(api_request_path, user), params: { per_page: expected_total, page: 2 }
+
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response.size).to eq(expected_total)
+  end
+
+  it_behaves_like 'a work item endpoint guarding cursor pagination params'
 
   # Mirrors spec/requests/api/merge_requests_spec.rb: :use_sql_query_cache collapses repeated
   # identical queries and the per-spec `n_plus_one_threshold` absorbs the entity's irreducible

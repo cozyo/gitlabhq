@@ -100,7 +100,7 @@ module Issues
     end
 
     def allowed?
-      current_user&.can?(:set_issue_crm_contacts, issue)
+      Ability.allowed?(current_user, :set_issue_crm_contacts, issue)
     end
 
     def valid_params?

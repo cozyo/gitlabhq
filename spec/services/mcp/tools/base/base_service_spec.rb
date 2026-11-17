@@ -218,6 +218,39 @@ RSpec.describe Mcp::Tools::Base::BaseService, feature_category: :mcp_server do
       end
     end
 
+    context 'with a request' do
+      let(:request) { instance_double(ActionDispatch::Request) }
+      let(:arguments) { { arguments: { required_field: 'test' } } }
+
+      let(:request_aware_service_class) do
+        Class.new(test_service_class) do
+          protected
+
+          def perform(_arguments, _query = {})
+            Mcp::Tools::Base::Response.success(
+              [{ type: 'text', text: 'ok' }],
+              { request: request }
+            )
+          end
+        end
+      end
+
+      let(:request_aware_service) { request_aware_service_class.new(name: service_name) }
+
+      it 'makes the request available to subclasses through the inherited reader' do
+        result = request_aware_service.execute(request: request, params: arguments)
+
+        expect(result.dig(:structuredContent, :request)).to eq(request)
+      end
+
+      it 'does not keep the request after a later call without one' do
+        request_aware_service.execute(request: request, params: arguments)
+        result = request_aware_service.execute(request: nil, params: arguments)
+
+        expect(result.dig(:structuredContent, :request)).to be_nil
+      end
+    end
+
     context 'with missing required field' do
       let(:arguments) { { arguments: { optional_field: 123 } } }
 
@@ -261,6 +294,147 @@ RSpec.describe Mcp::Tools::Base::BaseService, feature_category: :mcp_server do
 
         expect(result[:isError]).to be true
         expect(result[:content].first[:text]).to eq('Validation error: required_field is invalid')
+      end
+    end
+
+    context 'with unknown parameter when additionalProperties is false' do
+      let(:strict_service_class) do
+        Class.new(test_service_class) do
+          def input_schema
+            Mcp::Tools::Base::SchemaDefaults.with_additional_properties(super)
+          end
+        end
+      end
+
+      let(:strict_service) { strict_service_class.new(name: service_name) }
+      let(:arguments) { { arguments: { unknown_param: 'value' } } }
+
+      it 'names the unknown parameter, lists accepted parameters, and reports missing required fields' do
+        result = strict_service.execute(request: nil, params: arguments)
+
+        expect(result[:isError]).to be true
+        expect(result[:content].first[:text]).to eq(
+          'Validation error: unknown_param is invalid: unknown parameter; ' \
+            'required_field is missing; ' \
+            'Accepted parameters: required_field, optional_field, items_field, enum_field'
+        )
+      end
+    end
+
+    context 'with multiple unknown parameters' do
+      let(:strict_service_class) do
+        Class.new(test_service_class) do
+          def input_schema
+            Mcp::Tools::Base::SchemaDefaults.with_additional_properties(super)
+          end
+        end
+      end
+
+      let(:strict_service) { strict_service_class.new(name: service_name) }
+      let(:arguments) { { arguments: { unknown_one: '1', unknown_two: '2' } } }
+
+      it 'lists each unknown parameter and prints the accepted parameter list once' do
+        result = strict_service.execute(request: nil, params: arguments)
+
+        expect(result[:isError]).to be true
+        expect(result[:content].first[:text]).to eq(
+          'Validation error: unknown_one is invalid: unknown parameter; ' \
+            'unknown_two is invalid: unknown parameter; ' \
+            'required_field is missing; ' \
+            'Accepted parameters: required_field, optional_field, items_field, enum_field'
+        )
+      end
+    end
+
+    context 'with unknown parameter when tool takes no parameters' do
+      let(:no_params_service_class) do
+        Class.new(test_service_class) do
+          def input_schema
+            Mcp::Tools::Base::SchemaDefaults.with_additional_properties(
+              type: 'object',
+              properties: {}
+            )
+          end
+        end
+      end
+
+      let(:no_params_service) { no_params_service_class.new(name: service_name) }
+      let(:arguments) { { arguments: { verbose: true } } }
+
+      it 'reports that the tool takes no parameters' do
+        result = no_params_service.execute(request: nil, params: arguments)
+
+        expect(result[:isError]).to be true
+        expect(result[:content].first[:text]).to eq(
+          'Validation error: verbose is invalid: unknown parameter; This tool takes no parameters'
+        )
+      end
+    end
+
+    context 'with string-keyed schema properties' do
+      let(:string_keyed_service_class) do
+        Class.new(test_service_class) do
+          def input_schema
+            Mcp::Tools::Base::SchemaDefaults.with_additional_properties(
+              'type' => 'object',
+              'properties' => {
+                'target' => { 'type' => 'string' }
+              }
+            )
+          end
+        end
+      end
+
+      let(:string_keyed_service) { string_keyed_service_class.new(name: service_name) }
+      let(:arguments) { { arguments: { unexpected: 'val' } } }
+
+      it 'lists accepted parameters from string-keyed properties' do
+        result = string_keyed_service.execute(request: nil, params: arguments)
+
+        expect(result[:isError]).to be true
+        expect(result[:content].first[:text]).to eq(
+          'Validation error: unexpected is invalid: unknown parameter; Accepted parameters: target'
+        )
+      end
+    end
+
+    context 'with typed additionalProperties and invalid property type' do
+      let(:typed_additional_service_class) do
+        Class.new(test_service_class) do
+          def input_schema
+            super.merge(additionalProperties: { type: 'string' })
+          end
+        end
+      end
+
+      let(:typed_additional_service) { typed_additional_service_class.new(name: service_name) }
+      let(:arguments) { { arguments: { required_field: 'valid', extra_num: 123 } } }
+
+      it 'reports field is invalid rather than unknown parameter' do
+        result = typed_additional_service.execute(request: nil, params: arguments)
+
+        expect(result[:isError]).to be true
+        expect(result[:content].first[:text]).to eq('Validation error: extra_num is invalid')
+      end
+    end
+
+    context 'with multiple missing required fields' do
+      let(:multi_required_service_class) do
+        Class.new(test_service_class) do
+          def input_schema
+            super.merge(required: %w[required_field optional_field])
+          end
+        end
+      end
+
+      let(:multi_required_service) { multi_required_service_class.new(name: service_name) }
+
+      it 'reports all missing required fields' do
+        result = multi_required_service.execute(request: nil, params: { arguments: {} })
+
+        expect(result[:isError]).to be true
+        expect(result[:content].first[:text])
+          .to eq('Validation error: required_field is missing; optional_field is missing')
       end
     end
 
@@ -359,6 +533,104 @@ RSpec.describe Mcp::Tools::Base::BaseService, feature_category: :mcp_server do
 
         expect(result[:isError]).to be true
         expect(result[:content].first[:text]).to include('required_field is missing')
+      end
+    end
+
+    context 'when an integer argument is a zero-filled ID or a bounded field' do
+      let(:minimum_service_class) do
+        Class.new(described_class) do
+          def description
+            'Echoes the arguments it received'
+          end
+
+          def input_schema
+            {
+              type: 'object',
+              properties: {
+                id: { type: 'integer' },
+                item_iid: { type: 'integer' },
+                project_id: { type: 'integer' },
+                name: { type: 'string' },
+                weight: { type: 'integer' },
+                line: { type: 'integer', minimum: 1 }
+              }
+            }
+          end
+
+          def version
+            '1.0.0'
+          end
+
+          protected
+
+          def perform(arguments, _query = {})
+            Mcp::Tools::Base::Response.success([{ type: 'text', text: 'ok' }], arguments)
+          end
+        end
+      end
+
+      let(:minimum_service) { minimum_service_class.new(name: service_name) }
+
+      def execute_with(args)
+        minimum_service.execute(request: nil, params: { arguments: args })
+      end
+
+      it 'strips zero for *_iid fields by name pattern', :aggregate_failures do
+        result = execute_with({ item_iid: 0, name: 'test' })
+
+        expect(result[:isError]).to be false
+        expect(result[:structuredContent]).to eq({ name: 'test' })
+      end
+
+      it 'strips zero for *_id fields by name pattern', :aggregate_failures do
+        result = execute_with({ project_id: 0, name: 'test' })
+
+        expect(result[:isError]).to be false
+        expect(result[:structuredContent]).to eq({ name: 'test' })
+      end
+
+      it 'strips zero for a bare id field' do
+        result = execute_with({ id: 0, name: 'test' })
+
+        expect(result[:structuredContent]).to eq({ name: 'test' })
+      end
+
+      it 'strips zero for non-ID fields with minimum: 1' do
+        result = execute_with({ line: 0, name: 'test' })
+
+        expect(result[:structuredContent]).to eq({ name: 'test' })
+      end
+
+      it 'preserves non-zero values for ID fields' do
+        result = execute_with({ item_iid: 42, project_id: 5, name: 'test' })
+
+        expect(result[:structuredContent]).to eq({ item_iid: 42, project_id: 5, name: 'test' })
+      end
+
+      it 'preserves zero for integer fields that are neither ID nor minimum: 1' do
+        result = execute_with({ weight: 0, name: 'test' })
+
+        expect(result[:structuredContent]).to eq({ weight: 0, name: 'test' })
+      end
+
+      it 'strips multiple zero-valued fields across both patterns', :aggregate_failures do
+        result = execute_with({ item_iid: 0, project_id: 0, line: 0, name: 'test' })
+
+        expect(result[:isError]).to be false
+        expect(result[:structuredContent]).to eq({ name: 'test' })
+      end
+
+      it 'strips negative values for ID fields' do
+        result = execute_with({ item_iid: -1, project_id: -5, name: 'test' })
+
+        expect(result[:structuredContent]).to eq({ name: 'test' })
+      end
+
+      it 'still strips nil and empty string values', :aggregate_failures do
+        result = execute_with({ item_iid: nil, name: '', weight: 0 })
+
+        expect(result[:isError]).to be false
+        expect(result[:structuredContent]).to eq({ weight: 0 })
       end
     end
   end

@@ -128,34 +128,20 @@ RSpec.describe AccessTokensHelper, feature_category: :system_access do
         helper.personal_access_token_data(token, user).dig(:access_token, :granular_tokens_enforced)
       end
 
-      context 'when `granular_personal_access_tokens` feature flag is disabled' do
+      context 'when granular tokens are not enforced' do
         before do
-          stub_feature_flags(granular_personal_access_tokens: false)
+          allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
         end
 
         it { is_expected.to eq('false') }
       end
 
-      context 'when `granular_personal_access_tokens` feature flag is enabled' do
+      context 'when granular tokens are enforced' do
         before do
-          stub_feature_flags(granular_personal_access_tokens: user)
+          allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
         end
 
-        context 'when granular tokens are not enforced' do
-          before do
-            allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
-          end
-
-          it { is_expected.to eq('false') }
-        end
-
-        context 'when granular tokens are enforced' do
-          before do
-            allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
-          end
-
-          it { is_expected.to eq('true') }
-        end
+        it { is_expected.to eq('true') }
       end
     end
 

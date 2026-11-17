@@ -24,6 +24,8 @@ module Mcp
 
         BLOB_URL_PATTERN = %r{\A(?<project_path>.+?)/-/(?:blob|raw|blame)/(?<id>.+)\z}
 
+        JOB_URL_PATTERN = %r{\A(?<project_path>.+?)/-/jobs/(?<job_id>\d+)(?:/artifacts/(?:file|raw)/(?<path>.+))?\z}
+
         private
 
         def resolve_parent_from_url(url)
@@ -33,12 +35,14 @@ module Mcp
           { type: parsed[:type], full_path: parent.full_path, record: parent }
         end
 
-        def resolve_work_item_from_url(url)
+        def find_work_item_from_url(url)
           parsed = parse_work_item_url(url)
           parent = find_parent_by_id_or_path!(parsed[:parent_type], parsed[:parent_path])
-          work_item = find_work_item_in_parent!(parent, parsed[:work_item_iid])
+          find_work_item_in_parent!(parent, parsed[:work_item_iid])
+        end
 
-          work_item.to_global_id.to_s
+        def resolve_work_item_from_url(url)
+          find_work_item_from_url(url).to_global_id.to_s
         end
 
         # Parse parent URL (group or project)
@@ -105,6 +109,21 @@ module Mcp
             'and epic URLs belong to groups.'
         end
 
+        def parse_job_url(url, allow_artifact_path: false)
+          match = extract_path_from_url(url).match(JOB_URL_PATTERN)
+
+          if match.nil? || (match[:path] && !allow_artifact_path)
+            raise ArgumentError, "Invalid job URL: '#{url}'. Expected a URL like " \
+              'https://gitlab.com/<project path>/-/jobs/<job id>'
+          end
+
+          {
+            project_path: match[:project_path],
+            job_id: match[:job_id].to_i,
+            artifact_path: match[:path] && unescape_and_scrub_uri(match[:path])
+          }
+        end
+
         def parse_blob_url(url)
           path = extract_path_from_url(url)
           match = path.match(BLOB_URL_PATTERN)
@@ -139,6 +158,16 @@ module Mcp
           path = parse_url!(url).path
 
           strip_relative_url_root(path).delete_prefix('/')
+        end
+
+        # Reads the note ID from a `#note_<id>` anchor.
+        #
+        # @param url [String, nil]
+        # @return [Integer, nil]
+        def note_id_from_url(url)
+          return if url.blank?
+
+          parse_url!(url).fragment&.match(/\Anote_(\d+)\z/)&.[](1)&.to_i
         end
 
         def parse_url!(url)

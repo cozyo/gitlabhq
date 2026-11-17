@@ -14,6 +14,7 @@ import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { FIX_PIPELINE_AGENT_PRIVILEGES } from '~/duo_agent_platform/constants';
+import { IDENTITY_VERIFICATION_ALERT_I18N } from '~/ci/constants';
 import { setFaviconOverlay, resetFavicon } from '~/lib/utils/favicon';
 import { InternalEvents } from '~/tracking';
 import { LOAD_FAILURE, POST_FAILURE, DELETE_FAILURE, DEFAULT } from '../constants';
@@ -129,7 +130,9 @@ export default {
                 },
               },
             ) {
-              if (ciPipelineStatusUpdated) {
+              // After deletion, a poll can set the cached pipeline to null before the
+              // last status update arrives. Merging onto null writes a partial pipeline.
+              if (previousData?.project?.pipeline) {
                 return {
                   project: {
                     ...previousData.project,
@@ -316,7 +319,7 @@ export default {
       return this.pipeline?.refText;
     },
     isMergeTrainPipeline() {
-      return this.pipeline.mergeRequestEventType === MERGE_TRAIN_EVENT_TYPE;
+      return this.pipeline?.mergeRequestEventType === MERGE_TRAIN_EVENT_TYPE;
     },
     isFailed() {
       return this.status === 'FAILED';
@@ -327,7 +330,7 @@ export default {
         : null;
     },
     sourceBranch() {
-      return this.pipeline.mergeRequest?.sourceBranch || this.pipeline.ref || null;
+      return this.pipeline?.mergeRequest?.sourceBranch || this.pipeline?.ref || null;
     },
     showFixPipelineButton() {
       return this.isFailed && this.pipelinePath && this.sourceBranch;
@@ -422,6 +425,7 @@ export default {
     },
   },
   FIX_PIPELINE_AGENT_PRIVILEGES,
+  IDENTITY_VERIFICATION_ALERT_I18N,
   SOURCE: 'fix_pipeline',
 };
 </script>
@@ -455,7 +459,7 @@ export default {
 
       <template #description>
         <div class="gl-mb-3" data-testid="pipeline-created-status">
-          <ci-icon :status="detailedStatus" show-status-text />
+          <ci-icon v-if="pipeline" :status="detailedStatus" show-status-text />
           <gl-sprintf v-if="createdDetailsText" :message="createdDetailsText">
             <template v-if="user" #user>
               <gl-link
@@ -505,7 +509,7 @@ export default {
           data-testid="pipeline-ref-text"
         ></div>
         <div>
-          <header-badges v-if="pipeline.id" :pipeline="pipeline" />
+          <header-badges v-if="pipeline?.id" :pipeline="pipeline" />
 
           <div class="gl-inline-block">
             <button
@@ -545,6 +549,12 @@ export default {
 
       <template #actions>
         <panel-actions-portal>
+          <!-- GitLab Apps (EE) mounts its buttons here; Vue must not render children into it -->
+          <div
+            class="js-gitlab-app-mountpoint gl-contents"
+            data-mount-point="pipeline"
+            data-testid="gitlab-app-mountpoint"
+          ></div>
           <duo-workflow-action
             v-if="showFixPipelineButton"
             :project-path="paths.fullProject"
@@ -560,7 +570,7 @@ export default {
             {{ __('Fix pipeline with Duo') }}
           </duo-workflow-action>
           <header-actions
-            v-if="pipeline.id"
+            v-if="pipeline?.id"
             :pipeline="pipeline"
             :is-retrying="isRetrying"
             :is-canceling="isCanceling"
@@ -577,12 +587,8 @@ export default {
     <pipeline-account-verification-alert
       class="gl-mt-4"
       :title="s__('IdentityVerification|Verify your identity to run this pipeline')"
-      :description="
-        s__(
-          'IdentityVerification|This step is separate from the verification you completed during registration.',
-        )
-      "
-      :button-text="s__('IdentityVerification|Verify identity')"
+      :description="$options.IDENTITY_VERIFICATION_ALERT_I18N.description"
+      :button-text="$options.IDENTITY_VERIFICATION_ALERT_I18N.buttonText"
     />
   </div>
 </template>

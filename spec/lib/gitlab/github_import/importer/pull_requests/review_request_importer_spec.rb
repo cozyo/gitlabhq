@@ -15,7 +15,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequests::ReviewRequestImport
   let_it_be(:reviewer) { create(:user, username: 'alice') }
   let_it_be(:source_user) { generate_source_user(project, 1, placeholder_user: create(:user, :placeholder)) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:merge_request) { create(:merge_request) }
   let(:review_request) do
     Gitlab::GithubImport::Representation::PullRequests::ReviewRequests.from_json_hash(

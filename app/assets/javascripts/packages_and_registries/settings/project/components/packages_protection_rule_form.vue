@@ -124,6 +124,7 @@ export default {
         { value: 'GENERIC', text: s__('PackageRegistry|Generic') },
         { value: 'NUGET', text: s__('PackageRegistry|NuGet') },
         { value: 'HELM', text: s__('PackageRegistry|Helm') },
+        { value: 'RUBYGEMS', text: s__('PackageRegistry|RubyGems') },
         { value: 'TERRAFORM_MODULE', text: s__('PackageRegistry|Terraform module') },
       ];
 

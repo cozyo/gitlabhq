@@ -36,7 +36,13 @@ module Gitlab
           formatter ? formatter.call(val) : val
         end
 
+        # Rules that depend on other parts of the query plan.
         def validate_part(_plan_part)
+          # no-op by default
+        end
+
+        # Rules that combine several input values of the part. Runs only when every spec rule passes.
+        def validate_parameters(_parameter_set)
           # no-op by default
         end
 

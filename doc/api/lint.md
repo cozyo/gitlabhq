@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI Lint API
 ---
 
@@ -20,9 +20,10 @@ For example, the following command uses JQ to properly escape a given YAML file,
 
 ```shell
 jq --null-input --arg yaml "$(<example-gitlab-ci.yml)" '.content=$yaml' \
-| curl --url "https://gitlab.com/api/v4/projects/:id/ci/lint?include_merged_yaml=true" \
---header 'Content-Type: application/json' \
---data @-
+| curl --request POST \
+    --url "https://gitlab.example.com/api/v4/projects/:id/ci/lint?include_merged_yaml=true" \
+    --header 'Content-Type: application/json' \
+    --data @-
 ```
 
 1. Create a YAML file named `example-gitlab-ci.yml`:
@@ -48,7 +49,8 @@ jq --null-input --arg yaml "$(<example-gitlab-ci.yml)" '.content=$yaml' \
 
    ```shell
    jq --null-input --arg yaml "$(<example-gitlab-ci.yml)" '.content=$yaml' \
-   | curl --url "https://gitlab.com/api/v4/projects/:id/ci/lint?include_merged_yaml=true" \
+   | curl --request POST \
+       --url "https://gitlab.com/api/v4/projects/:id/ci/lint?include_merged_yaml=true" \
        --header 'Content-Type: application/json' \
        --data @-
    ```
@@ -187,12 +189,23 @@ Example responses:
 
 ## Validate existing CI/CD configuration
 
+{{< history >}}
+
+- `ci_lint_api_require_authentication` setting [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267969) in GitLab 19.6.
+
+{{< /history >}}
+
 Validates the existing `.gitlab-ci.yml` configuration for a specified project.
 This endpoint validates the CI/CD configuration in the context of the
 project, including:
 
 - Using the project's CI/CD variables.
 - Searching the project's files for `include:local` entries.
+
+If an administrator [requires authentication for the CI Lint API](../administration/settings/continuous_integration.md#require-authentication-for-the-ci-lint-api),
+this endpoint requires authentication, including for public projects.
+In this case, requests that use `CI_JOB_TOKEN` also return `401 Unauthorized`, because
+this endpoint doesn't accept CI/CD job tokens. Use a personal, project, or group access token instead.
 
 ```plaintext
 GET /projects/:id/ci/lint

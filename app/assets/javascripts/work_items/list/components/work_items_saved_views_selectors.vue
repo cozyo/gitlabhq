@@ -506,11 +506,5 @@ export default {
         @subscribe-from-modal="$emit('subscribe-from-modal')"
       />
     </div>
-
-    <div
-      class="gl-ml-auto gl-mt-3 gl-flex gl-items-center gl-justify-end gl-gap-3 sm:gl-ml-3 sm:gl-mt-0"
-    >
-      <slot name="header-area"></slot>
-    </div>
   </div>
 </template>

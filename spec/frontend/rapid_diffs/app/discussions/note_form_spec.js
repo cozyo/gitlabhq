@@ -93,6 +93,18 @@ describe('NoteForm', () => {
     });
   });
 
+  it('passes the thread participants to the editor', () => {
+    createComponent({ threadParticipants: ['arlie'] });
+
+    expect(findEditor().props('threadParticipants')).toEqual(['arlie']);
+  });
+
+  it('opts out of the /internal_note quick action', () => {
+    createComponent();
+
+    expect(findEditor().attributes('data-exclude-commands')).toBe('internal_note');
+  });
+
   describe('renderMarkdownPath', () => {
     it('uses base previewMarkdown endpoint when no previewParams', () => {
       createComponent();
@@ -237,6 +249,15 @@ describe('NoteForm', () => {
       wrapper.vm.append('some text');
       expect(append).toHaveBeenCalledWith('some text');
     });
+
+    it('focuses the editor', () => {
+      const focus = jest.fn();
+      createComponent(undefined, undefined, {
+        MarkdownEditor: { methods: { focus }, template: '<div></div>' },
+      });
+      wrapper.vm.focus();
+      expect(focus).toHaveBeenCalled();
+    });
   });
 
   describe('controls', () => {
@@ -332,7 +353,7 @@ describe('NoteForm', () => {
       await nextTick();
 
       expect(createAlert).toHaveBeenCalledWith({
-        message: ['Comment could not be submitted: validation failed.'],
+        message: ['Comment could not be submitted. Validation failed.'],
         parent: wrapper.element,
         error: expect.any(Object),
       });
@@ -356,7 +377,7 @@ describe('NoteForm', () => {
       await nextTick();
 
       expect(createAlert).toHaveBeenCalledWith({
-        message: ['Update failed: custom error'],
+        message: ['Update failed: Custom error'],
         parent: wrapper.element,
         error: expect.any(Object),
       });
@@ -389,7 +410,7 @@ describe('NoteForm', () => {
     it.each`
       rejection                                                                             | message
       ${undefined}                                                                          | ${COMMENT_FORM.GENERIC_UNSUBMITTABLE_NETWORK}
-      ${{ status: HTTP_STATUS_UNPROCESSABLE_ENTITY, data: { errors: 'Note is too long' } }} | ${'Comment could not be submitted: note is too long.'}
+      ${{ status: HTTP_STATUS_UNPROCESSABLE_ENTITY, data: { errors: 'Note is too long' } }} | ${'Comment could not be submitted. Note is too long.'}
     `('shows an alert when the save rejects with $rejection', async ({ rejection, message }) => {
       const saveNote = jest.fn().mockRejectedValue(rejection);
       createComponent({ saveNote, noteBody: 'test' });

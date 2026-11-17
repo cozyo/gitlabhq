@@ -42,7 +42,15 @@ RSpec.describe Oauth::DeviceAuthorizationsController, feature_category: :system_
 
     let(:user_code) { 'valid_user_code' }
     let(:application) { build_stubbed(:oauth_application) }
-    let(:device_grant) { instance_double('Doorkeeper::DeviceAuthorizationGrant::DeviceGrant', scopes: 'read write', application: application, expired?: false) }
+    let(:device_grant) do
+      instance_double(
+        Doorkeeper::DeviceAuthorizationGrant::DeviceGrant,
+        scopes: 'read write',
+        application: application,
+        expired?: false
+      )
+    end
+
     let(:invalid_user_code) { 'invalid_user_code' }
 
     before do
@@ -104,7 +112,7 @@ RSpec.describe Oauth::DeviceAuthorizationsController, feature_category: :system_
     end
 
     context 'with an expired user_code' do
-      let(:device_grant) { instance_double('Doorkeeper::DeviceAuthorizationGrant::DeviceGrant', expired?: true) }
+      let(:device_grant) { instance_double(Doorkeeper::DeviceAuthorizationGrant::DeviceGrant, expired?: true) }
 
       it 'redirects to the device authorizations index with an error', :aggregate_failures do
         post :confirm, params: { user_code: user_code }, format: :html

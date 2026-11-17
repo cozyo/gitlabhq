@@ -15,7 +15,18 @@ module CollaborativeEditing
     def receive(data)
       return unless @stream_key
       return unless valid_payload?(data)
-      return if rate_limited?
+      return if rate_limited?(data['payload'])
+
+      max_bytes = if data['type'] == MESSAGE_TYPE_AWARENESS
+                    MAX_PAYLOAD_BYTES
+                  else
+                    Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES
+                  end
+
+      if data['payload'].bytesize > max_bytes
+        transmit({ type: 'payload_too_large' }) unless data['type'] == MESSAGE_TYPE_AWARENESS
+        return
+      end
 
       case data['type']
       when MESSAGE_TYPE_SYNC
@@ -95,9 +106,10 @@ module CollaborativeEditing
       result = store.append(data['payload'])
 
       if result.full?
-        transmit({ type: 'document_full' })
+        transmit_document_full(data)
       else
         broadcast(data)
+        acknowledge(data)
       end
 
       return unless result.compact?
@@ -108,9 +120,25 @@ module CollaborativeEditing
     def handle_snapshot(data)
       token = data['token']
       return unless token.is_a?(String)
-      return unless store.replace(data['payload'], token)
+
+      result = store.replace(data['payload'], token)
+
+      return transmit_document_full(data) if result == :full
+
+      return unless result == :replaced
 
       broadcast(data.slice('payload', 'clientId').merge('type' => MESSAGE_TYPE_SYNC))
+      acknowledge(data)
+    end
+
+    def acknowledge(data)
+      message_id = data['messageId']
+      transmit({ type: 'ack', messageId: message_id }) if message_id.is_a?(Integer)
+    end
+
+    def transmit_document_full(data)
+      message_id = data['messageId']
+      transmit({ type: 'document_full', messageId: message_id.is_a?(Integer) ? message_id : nil }.compact)
     end
 
     def broadcast(data, identity: false)
@@ -132,11 +160,19 @@ module CollaborativeEditing
       payload = data['payload']
 
       payload.is_a?(String) &&
-        payload.bytesize <= MAX_PAYLOAD_BYTES &&
-        data['clientId'].is_a?(Integer)
+        data['clientId'].is_a?(Integer) &&
+        [MESSAGE_TYPE_SYNC, MESSAGE_TYPE_SNAPSHOT, MESSAGE_TYPE_AWARENESS].include?(data['type'])
     end
 
-    def rate_limited?
+    def rate_limited?(payload)
+      return true if Gitlab::ApplicationRateLimiter.throttled?(
+        :collaborative_editing_update_by_user, scope: { user: current_user }
+      )
+
+      return true if Gitlab::ApplicationRateLimiter.throttled?(
+        :collaborative_editing_bytes_by_user, scope: { user: current_user }, cost: payload.bytesize
+      )
+
       Gitlab::ApplicationRateLimiter.throttled?(
         :collaborative_editing_update,
         scope: { user: current_user, document_key: @stream_key }

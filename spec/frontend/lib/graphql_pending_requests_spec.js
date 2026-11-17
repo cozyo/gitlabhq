@@ -1,6 +1,7 @@
 import gql from 'graphql-tag';
 import waitForPromises from 'helpers/wait_for_promises';
 import createDefaultClient from '~/lib/graphql';
+import { pendingNonDedupedOperations } from '~/lib/graphql_pending_requests';
 
 const QUERY = gql`
   query getFoo {
@@ -11,6 +12,12 @@ const QUERY = gql`
 const MUTATION = gql`
   mutation setFoo {
     setFoo
+  }
+`;
+
+const SUBSCRIPTION = gql`
+  subscription fooUpdated {
+    fooUpdated
   }
 `;
 
@@ -66,11 +73,42 @@ describe('window.pendingApolloRequests', () => {
     await waitForPromises();
 
     expect(window.pendingApolloRequests).toBe(1);
+    expect(pendingNonDedupedOperations()).toBe(1);
 
     await resolveAllFetches({ setFoo: true });
     await mutation;
 
     expect(window.pendingApolloRequests).toBe(0);
+    expect(pendingNonDedupedOperations()).toBe(0);
+  });
+
+  describe('with an open subscription', () => {
+    let subscription;
+
+    beforeEach(async () => {
+      subscription = client.subscribe({ query: SUBSCRIPTION }).subscribe({});
+      await waitForPromises();
+    });
+
+    afterEach(() => {
+      subscription.unsubscribe();
+    });
+
+    it('does not count the subscription while it waits for its first message', () => {
+      expect(window.pendingApolloRequests).toBe(0);
+    });
+
+    it('still counts a query in flight next to it', async () => {
+      const query = client.query({ query: QUERY });
+      await waitForPromises();
+
+      expect(window.pendingApolloRequests).toBe(1);
+
+      await resolveAllFetches({ foo: 'bar' });
+      await query;
+
+      expect(window.pendingApolloRequests).toBe(0);
+    });
   });
 
   describe('with queryDeduplication disabled', () => {

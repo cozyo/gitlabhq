@@ -29,7 +29,7 @@ module Gitlab
         end
         types Commit
         condition do
-          current_user.can?(:push_code, project)
+          Ability.allowed?(current_user, :push_code, project)
         end
         command :tag do |tag_name, message|
           @updates[:tag_name] = tag_name

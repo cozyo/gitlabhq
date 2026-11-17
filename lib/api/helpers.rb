@@ -85,6 +85,7 @@ module API
     # call `current_user` again which reads from `@current_user`.
     # We should rewrite this in a way that using StrongMemoize is possible
     def current_user
+      return if @granular_public_access
       return @current_user if defined?(@current_user)
 
       @current_user = initial_current_user
@@ -94,7 +95,8 @@ module API
       sudo!
 
       token = sudo? ? access_token : validate_and_save_access_token!(scopes: scopes_registered_for_endpoint)
-      authorize_granular_token_scopes!(token)
+      granular_result = authorize_granular_token_scopes!(token)
+      save_mcp_request_origin(token)
 
       save_current_user_in_env(@current_user) if @current_user
 
@@ -103,7 +105,25 @@ module API
         audit_request_with_token_scope(@current_user)
       end
 
-      @current_user
+      # Admitted only because the resource is public: serve it as an anonymous request.
+      # @current_user keeps the token's user for logging and activity tracking.
+      @granular_public_access = granular_result if granular_result&.payload&.dig(:public_access)
+
+      current_user
+    end
+
+    def sudo?
+      current_user
+      initial_current_user != @current_user
+    end
+
+    # Reads the ivar instead of calling current_user: unauthorized! runs while current_user is being resolved.
+    def deny_granular_public_access!
+      return unless @granular_public_access
+
+      Current.add_granular_denied_permissions(@granular_public_access.payload[:denied_permissions])
+
+      raise Gitlab::Auth::GranularPermissionsError, @granular_public_access.message
     end
     # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
@@ -129,10 +149,6 @@ module API
       if GLOBAL_ID_LOG_REGEXES.any? { |re| re.match?(env["api.endpoint"]&.namespace) }
         env[API_USER_ENV][:global_user_id] = Gitlab::GlobalAnonymousId.user_id(user)
       end
-    end
-
-    def sudo?
-      initial_current_user != current_user
     end
 
     def user_group
@@ -440,7 +456,7 @@ module API
 
     def authorize_read_application_statistics!
       authenticate!
-      forbidden! unless current_user.can?(:read_application_statistics)
+      forbidden! unless Ability.allowed?(current_user, :read_application_statistics)
     end
 
     def authorize!(action, subject = :global, reason = nil)
@@ -453,10 +469,6 @@ module API
 
     def authorize_push_project
       authorize! :push_code, user_project
-    end
-
-    def authorize_admin_tag
-      authorize! :admin_tag, user_project
     end
 
     def authorize_admin_project
@@ -635,6 +647,8 @@ module API
     end
 
     def unauthorized!(reason = nil)
+      deny_granular_public_access!
+
       render_api_error_with_reason!(401, '401 Unauthorized', reason)
     end
 
@@ -841,13 +855,14 @@ module API
     # for every response, which combined with Rack::ConditionalGet causes
     # spurious 304s (gitlab-org/gitlab#371991). Callers that can derive a
     # content-based ETag should pass one via the `etag:` kwarg; otherwise we
-    # suppress Rack::ETag's default by setting Last-Modified, matching the
-    # approach used for streaming responses in ApplicationController.
+    # set a random per-response weak ETag, which Rack::ETag keeps and no
+    # If-None-Match can match. A local file gets a real Last-Modified from
+    # present_carrierwave_file! instead, which also skips the random ETag.
     def apply_etag_or_suppress_rack_etag!(etag)
       if etag
         header 'ETag', etag
-      elsif !headers['Last-Modified']
-        header 'Last-Modified', '0'
+      elsif !header['ETag'] && !header['Last-Modified']
+        header 'ETag', %(W/"#{SecureRandom.hex(16)}")
       end
     end
 
@@ -864,9 +879,13 @@ module API
     # @content_type controls the Content-Type response header. By default, it will rely on the 'application/octet-stream' value or the content type detected by carrierwave.
     # @extra_response_headers. Set additional response headers. Not used in the direct download supported case.
     # @extra_send_url_params. Additional parameters to send to workhorse send_url call. See Gitlab::Workhorse.send_url for more information
-    # @etag. Optional content-derived ETag string (e.g. %("<sha256>")). When nil, Rack::ETag's default empty-body ETag is suppressed instead.
+    # @etag. Optional content-derived ETag string (e.g. %("<sha256>")). When nil, a local file gets Last-Modified from its mtime, and any other file a random weak ETag.
     def present_carrierwave_file!(file, supports_direct_download: true, content_disposition: nil, content_type: nil, extra_response_headers: {}, extra_send_url_params: {}, etag: nil)
       return not_found! unless file&.exists?
+
+      # Workhorse serves local files with http.ServeContent, which checks If-None-Match first,
+      # so a random ETag would block its 304. A real date also suppresses Rack::ETag.
+      header_last_modified_from_mtime!(file) if etag.nil? && file.file_storage?
 
       apply_etag_or_suppress_rack_etag!(etag)
 
@@ -1022,6 +1041,35 @@ module API
     end
 
     private
+
+    # Logs whether the MCP server dispatched a tool route that only the `mcp` scope let the
+    # token reach, so external callers can be found before that access is removed.
+    # See https://gitlab.com/gitlab-org/gitlab/-/work_items/638125
+    def save_mcp_request_origin(token)
+      return unless mcp_scope_required?(token)
+
+      origin = env[::Mcp::Tools::Base::ApiTool::DISPATCH_ENV_KEY] ? 'mcp_server' : 'external'
+      ::Current.token_info = ::Current.token_info.merge(mcp_request_origin: origin)
+    end
+
+    def mcp_scope_required?(token)
+      return false unless Array.wrap(::Current.token_info&.dig(:token_scopes)).include?(::Gitlab::Auth::MCP_SCOPE)
+      return false unless respond_to?(:route_setting) && route_setting(:mcp).present?
+      # Sudo skips the route's scope check, and granular tokens don't use scopes, so `mcp` didn't authorize these.
+      return false if sudo? || token.try(:granular?)
+
+      other_scopes = scopes_registered_for_endpoint.reject { |scope| scope.name == ::Gitlab::Auth::MCP_SCOPE }
+      return true if other_scopes.empty?
+
+      !AccessTokenValidationService.new(token, request: request).include_any_scope?(other_scopes)
+    end
+
+    # The file can be deleted between the exists? check and the stat.
+    def header_last_modified_from_mtime!(file)
+      header 'Last-Modified', File.mtime(file.path).httpdate
+    rescue Errno::ENOENT
+      not_found!
+    end
 
     # Decides which transfer mode (:proxy or :direct) to use for a given file, honoring:
     # * the object storage type's allowed modes (admin policy)
@@ -1359,17 +1407,19 @@ module API
 
     def authorize_granular_token?(token)
       token.respond_to?(:granular?) &&
-        (token.granular? || token.subject_to_granular_enforcement?) &&
+        token.subject_to_granular_authorization? &&
         !authorization_settings[:skip_granular_token_authorization]
     end
 
     def authorize_granular_token_scopes!(token)
       return unless authorize_granular_token?(token)
 
+      # A request only the public access rule admits is served as anonymous (see current_user).
       result = ::Authz::Tokens::AuthorizeGranularScopesService.new(
-        boundaries: boundaries_for_endpoint, permissions: permissions_for_endpoint, token: token
+        boundaries: boundaries_for_endpoint, permissions: permissions_for_endpoint, token: token,
+        allow_public_access: true
       ).execute
-      return unless result.error?
+      return result if result.success?
 
       not_found! if result.reason == :resource_not_found
 

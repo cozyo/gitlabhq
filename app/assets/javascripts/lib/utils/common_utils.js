@@ -9,11 +9,7 @@ import Cookies from '~/lib/utils/cookies';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { SCOPED_LABEL_DELIMITER } from '~/sidebar/components/labels/labels_select_widget/constants';
-import {
-  CI_CONFIG_PATH_EXTENSION,
-  DEFAULT_CI_CONFIG_PATH,
-  NO_SCROLL_TO_HASH_CLASS,
-} from '~/lib/utils/constants';
+import { NO_SCROLL_TO_HASH_CLASS } from '~/lib/utils/constants';
 import { getCoveringElement, observeIntersectionOnce } from '~/lib/utils/viewport';
 import { scrollPastCoveringElements } from '~/lib/utils/sticky';
 import { convertToCamelCase, convertToSnakeCase } from './text_utility';
@@ -34,7 +30,6 @@ export const checkPageAndAction = (page, action) => {
 
 export const isInIncidentPage = () => checkPageAndAction('incidents', 'show');
 export const isInIssuePage = () => checkPageAndAction('issues', 'show');
-export const isInWorkItemPage = () => checkPageAndAction('work_items', 'show');
 export const isInDesignPage = () => checkPageAndAction('issues', 'designs');
 export const isInMRPage = () =>
   checkPageAndAction('merge_requests', 'show') ||
@@ -52,6 +47,7 @@ export const rstrip = (val) => {
 
 export const disableButtonIfEmptyField = (fieldSelector, buttonSelector, eventName = 'input') => {
   const field = $(fieldSelector);
+  // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery expects a selector.
   const closestSubmit = field.closest('form').find(buttonSelector);
   if (rstrip(field.val()) === '') {
     closestSubmit.disable();
@@ -176,23 +172,6 @@ export const contentTop = () => {
   }, 0);
 };
 
-/**
- * Returns a function that can only be invoked once between
- * each browser screen repaint.
- * @param {Function} fn
- */
-
-export const debounceByAnimationFrame = (fn) => {
-  let requestId;
-
-  return function debounced(...args) {
-    if (requestId) {
-      window.cancelAnimationFrame(requestId);
-    }
-    requestId = window.requestAnimationFrame(() => fn.apply(this, args));
-  };
-};
-
 const handleSelectedRange = (range, restrictToNode) => {
   // Make sure this range is within the restricting container
   if (restrictToNode && !range.intersectsNode(restrictToNode)) return null;
@@ -310,20 +289,6 @@ export const insertText = (target, text) => {
   if (currentActiveElement !== target) {
     currentActiveElement.focus();
   }
-};
-
-/**
-   this will take in the headers from an API response and normalize them
-   this way we don't run into production issues when nginx gives us lowercased header keys
-*/
-export const normalizeHeaders = (headers) => {
-  const upperCaseHeaders = {};
-
-  Object.keys(headers || {}).forEach((e) => {
-    upperCaseHeaders[e.toUpperCase()] = headers[e];
-  });
-
-  return upperCaseHeaders;
 };
 
 /**
@@ -733,17 +698,6 @@ export const getCurrentUser = ({ useGlobalId = false } = {}) => {
   };
 };
 
-/**
- * This method takes in array of objects with snake_case
- * property names and returns a new array of objects with
- * camelCase property names
- *
- * @param {Array[Object]} array - Array to be converted
- * @returns {Array[Object]} Converted array
- */
-export const convertArrayOfObjectsToCamelCase = (array) =>
-  array.map((o) => convertObjectPropsToCamelCase(o));
-
 export const getFirstPropertyValue = (data) => {
   if (!data) return null;
 
@@ -771,20 +725,6 @@ export const isCurrentUser = (userId) => {
  */
 export const cloneWithoutReferences = (obj) => {
   return JSON.parse(JSON.stringify(obj));
-};
-
-/**
- * Returns true if the given path is the default CI config path.
- */
-export const isDefaultCiConfig = (path) => {
-  return path === DEFAULT_CI_CONFIG_PATH;
-};
-
-/**
- * Returns true if the given path has the CI config path extension.
- */
-export const hasCiConfigExtension = (path) => {
-  return CI_CONFIG_PATH_EXTENSION.test(path);
 };
 
 /**

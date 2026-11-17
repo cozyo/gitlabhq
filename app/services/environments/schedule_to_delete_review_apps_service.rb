@@ -49,7 +49,7 @@ module Environments
                             .stopped_review_apps(params[:before], params[:limit])
 
       # Check if the actor has write permission to a potentially-protected environment.
-      deletable, failed = *environments.partition { |env| current_user.can?(:destroy_environment, env) }
+      deletable, failed = *environments.partition { |env| Ability.allowed?(current_user, :destroy_environment, env) }
 
       if deletable.any? && failed.empty?
         mark_for_deletion(deletable) unless dry_run?

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Documentation site architecture
 ---
 
@@ -26,7 +26,7 @@ The documentation source files are in the same repositories as the product code.
 | [GitLab Operator](https://gitlab.com/gitlab-org/cloud-native/gitlab-operator)    | [`/doc`](https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/tree/master/doc) |
 | [GitLab CLI (glab)](https://gitlab.com/gitlab-org/cli/)                          | [`/docs/source`](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source) |
 | [Artifact Registry](https://gitlab.com/gitlab-org/ops/artifact-registry/)        | [`/docs/user`](https://gitlab.com/gitlab-org/ops/artifact-registry/-/tree/main/docs/user) |
-| [Orbit](https://gitlab.com/gitlab-org/orbit/knowledge-graph)                     | [`/docs/source`](https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/tree/main/docs/source) |
+| [Orbit](https://gitlab.com/gitlab-org/orbit/knowledge-graph)                     | [`/docs/docs-gitlab-com`](https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/tree/main/docs/docs-gitlab-com) |
 | [Patch release notes](https://gitlab.com/gitlab-org/release/patch-release-blogs) | [`/doc/releases`](https://gitlab.com/gitlab-org/release/patch-release-blogs/-/tree/main/doc/releases) |
 
 Documentation issues and merge requests are part of their respective repositories and all have the label `Documentation`.

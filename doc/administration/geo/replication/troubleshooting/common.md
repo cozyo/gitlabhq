@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting common Geo errors
 description: Diagnose and resolve common Geo issues, covering health checks, database replication problems, site connectivity, and error resolution procedures.
 ---
@@ -510,6 +510,15 @@ Geo finds the current Puma or Sidekiq node's Geo [site](../../glossary.md) name 
 This name is used to look up the Geo site with the same **Name** in the **Geo Sites**
 dashboard.
 
+If the name does not match the **Name** of any Geo site, administrators see a banner
+on the affected site. The banner shows the configured name and links to this section.
+
+Up to 2 minutes after you rename a site to a **Name** that does not match, Geo no longer
+detects the current site. A primary site then no longer creates replication events.
+
+After you correct the **Name** in the dashboard, the banner can take up to 2 minutes to clear.
+If you change the configured name instead, [restart GitLab](../../../restart_gitlab.md).
+
 To check if the current machine has a site name that matches a site in the
 database, run the check task:
 
@@ -609,7 +618,7 @@ This error message indicates that the replica database in the secondary site is 
 To restore the database and resume replication, you can do one of the following:
 
 - [Reset the Geo secondary site replication](synchronization_verification.md#resetting-geo-secondary-site-replication).
-- [Set up a new Geo secondary using the Linux package](../../setup/_index.md#using-linux-package-installations).
+- [Set up a new Geo secondary site](../../setup/_index.md#choose-your-setup-path).
 
 If you set up a new secondary from scratch, you must also [remove the old site from the Geo cluster](../remove_geo_site.md).
 
@@ -723,8 +732,8 @@ significantly faster, and secondary site status should update correctly.
 
 ### Verification failed with: `Verification timed out after (...)`
 
-Geo may create duplicate `JobArtifactRegistry` entries for the same `artifact_id`, which can lead to synchronization
-failures between primary and secondary sites. This issue may also impact `UploadRegistry` and `PackageFileRegistry` entries.
+Geo might create duplicate `JobArtifactRegistry` entries for the same `artifact_id`, which can lead to synchronization
+failures between primary and secondary sites. This issue might also impact `UploadRegistry` and `PackageFileRegistry` entries.
 
 To determine if you might be experiencing this issue and remove the duplicate entries:
 
@@ -758,7 +767,7 @@ To determine if you might be experiencing this issue and remove the duplicate en
 
 1. Wait for the background jobs to create the registry rows again and resync.
 
-Follow [issue 479852](https://gitlab.com/gitlab-org/gitlab/-/work_items/479852) to get feedback on the fix.
+For more information, see [issue 479852](https://gitlab.com/gitlab-org/gitlab/-/work_items/479852).
 
 ### Error `end of file reached` when running Geo Rake check task on secondary
 

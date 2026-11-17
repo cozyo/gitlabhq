@@ -15,7 +15,6 @@ module Ci
     include ShaAttribute
     include FromUnion
     include UpdatedAtFilterable
-    include EachBatch
     include FastDestroyAll::Helpers
     include Gitlab::InternalEventsTracking
 
@@ -205,7 +204,7 @@ module Ci
     validates :target_sha, length: { maximum: MAX_SHA_LENGTH }, if: :target_sha_changed?
     validates :yaml_errors, bytesize: { maximum: -> { YAML_ERRORS_MAX_LENGTH } }, if: :yaml_errors_changed?
 
-    before_destroy :destroy_job_artifact_associations, prepend: true
+    before_destroy :destroy_job_artifact_associations, prepend: true, unless: :skip_job_artifact_associations?
     after_commit :keep_around_commits, on: :create, unless: :importing?
     after_commit :track_ci_pipeline_created_event, on: :create, if: :internal_pipeline?
     after_find :observe_age_in_minutes, unless: :importing?
@@ -495,7 +494,7 @@ module Ci
         end
       end
 
-      after_transition any => [:running, *::Ci::Pipeline.completed_statuses] do |pipeline|
+      after_transition any => [:running, *::Ci::Pipeline.stopped_statuses] do |pipeline|
         project = pipeline&.project
 
         next unless project
@@ -563,6 +562,7 @@ module Ci
     scope :before_pipeline, ->(pipeline) { created_before_id(pipeline.id).outside_pipeline_family(pipeline) }
     scope :with_pipeline_source, ->(source) { where(source: source) }
     scope :preload_pipeline_metadata, -> { preload(:pipeline_metadata) }
+    scope :preload_project, -> { preload(:project) }
     scope :with_api_entity_associations, -> { preload(:pipeline_metadata, **PROJECT_ROUTE_AND_NAMESPACE_ROUTE) }
     scope :with_user_pipelines_api_associations, -> {
       with_api_entity_associations
@@ -598,11 +598,11 @@ module Ci
     # Returns the pipelines that associated with the given merge request.
     # In general, please use `Ci::PipelinesForMergeRequestFinder` instead,
     # for checking permission of the actor.
-    scope :triggered_by_merge_request, ->(merge_request) do
+    scope :triggered_by_merge_request, ->(merge_request, projects = [merge_request.source_project, merge_request.target_project]) do
       where(
         source: :merge_request_event,
         merge_request: merge_request,
-        project: [merge_request.source_project, merge_request.target_project]
+        project: projects
       )
     end
 
@@ -726,10 +726,6 @@ module Ci
       Ci::Pipeline
         .from(sanitize_sql_array(["(#{status_values}) AS status_values(status)"]))
         .joins(sanitize_sql_array(["INNER JOIN LATERAL (#{join_query.to_sql}) #{quoted_table_name} ON TRUE"]))
-    end
-
-    def self.latest_running_for_ref(ref)
-      newest_first(ref: ref).running.take
     end
 
     def self.latest_failed_for_ref(ref)
@@ -899,19 +895,10 @@ module Ci
       end
     end
 
-    def ci_pipeline_statuses_rate_limited?
-      Gitlab::ApplicationRateLimiter.throttled?(
-        :ci_pipeline_statuses_subscription,
-        scope: { project: project }
-      )
-    end
-
     def trigger_status_change_subscriptions
       GraphqlTriggers.ci_pipeline_status_updated(self)
 
       GraphqlTriggers.ci_pipeline_schedule_status_updated(pipeline_schedule) if pipeline_schedule_id.present?
-
-      return if ci_pipeline_statuses_rate_limited?
 
       GraphqlTriggers.ci_pipeline_statuses_updated(self)
     end
@@ -1522,7 +1509,8 @@ module Ci
     end
 
     def latest_test_report_builds_in_self_and_project_descendants
-      latest_report_builds_in_self_and_project_descendants(Ci::JobArtifact.of_report_type(:test)).preload(:project, :job_definition, :job_artifacts_archive, job_artifacts: :artifact_report)
+      latest_report_builds_in_self_and_project_descendants(Ci::JobArtifact.of_report_type(:test))
+        .preload(:project, :pipeline, :job_definition, :job_artifacts_archive, job_artifacts: :artifact_report)
     end
 
     def latest_test_report_builds
@@ -1623,12 +1611,9 @@ module Ci
     def accessible_test_reports(user)
       # Stream builds in batches and filter per build so a pipeline with a large
       # number of test-report builds (self + descendants) is never fully
-      # materialized up front. authz_cache dedupes the per-artifact authorization
-      # by [user_id, project_id, accessibility, file_type].
-      authz_cache = {}
-
+      # materialized up front.
       collect_test_reports(latest_test_report_builds_in_self_and_project_descendants) do |build|
-        build.test_report_readable_by?(user, authz_cache)
+        build.test_report_readable_by?(user)
       end
     end
 
@@ -1644,11 +1629,9 @@ module Ci
     # nil for an anonymous request (public artifacts only). Mirrors
     # #accessible_test_reports.
     def accessible_accessibility_reports(user)
-      authz_cache = {}
-
       Gitlab::Ci::Reports::AccessibilityReports.new.tap do |accessibility_reports|
         latest_report_builds(Ci::JobArtifact.of_report_type(:accessibility)).each do |build|
-          next unless build.report_readable_by?(:accessibility, user, authz_cache)
+          next unless build.report_readable_by?(:accessibility, user)
 
           build.collect_accessibility_reports!(accessibility_reports)
         end
@@ -1666,11 +1649,11 @@ module Ci
     # Codequality report limited to the artifacts `user` may read. `user` may be
     # nil for an anonymous request (public artifacts only).
     def accessible_codequality_reports(user)
-      authz_cache = {}
-
       Gitlab::Ci::Reports::CodequalityReports.new.tap do |codequality_reports|
-        latest_report_builds_in_self_and_project_descendants(Ci::JobArtifact.of_report_type(:codequality)).each do |build|
-          next unless build.report_readable_by?(:codequality, user, authz_cache)
+        # Authz::JobArtifactAccess.for reads each build's pipeline
+        latest_report_builds_in_self_and_project_descendants(Ci::JobArtifact.of_report_type(:codequality))
+          .preload(:pipeline).each do |build| # rubocop:disable Rails/FindEach -- same iteration as codequality_reports; find_each would batch and reorder
+          next unless build.report_readable_by?(:codequality, user)
 
           build.collect_codequality_reports!(codequality_reports)
         end
@@ -1686,11 +1669,11 @@ module Ci
     end
 
     def accessible_terraform_reports(user)
-      authz_cache = {}
-
       ::Gitlab::Ci::Reports::TerraformReports.new.tap do |terraform_reports|
-        latest_report_builds_in_self_and_project_descendants(::Ci::JobArtifact.of_report_type(:terraform)).each do |build|
-          next unless build.report_readable_by?(:terraform, user, authz_cache)
+        # Authz::JobArtifactAccess.for reads each build's pipeline
+        latest_report_builds_in_self_and_project_descendants(::Ci::JobArtifact.of_report_type(:terraform))
+          .preload(:pipeline).each do |build| # rubocop:disable Rails/FindEach -- same iteration as terraform_reports; find_each would batch and reorder
+          next unless build.report_readable_by?(:terraform, user)
 
           build.collect_terraform_reports!(terraform_reports)
         end
@@ -1913,7 +1896,7 @@ module Ci
     def reset_source_bridge!(current_user)
       # break recursion when no source_pipeline bridge (first upstream pipeline)
       return unless bridge_waiting?
-      return unless current_user.can?(:update_pipeline, source_bridge.pipeline)
+      return unless Ability.allowed?(current_user, :update_pipeline, source_bridge.pipeline)
 
       # Before enqueuing the trigger job again, its status must be one of :created, :skipped, :manual, and :scheduled.
       # Also, we use `skip_pipeline_processing` to prevent processing the pipeline to avoid redundant process.
@@ -1992,7 +1975,30 @@ module Ci
       end
     end
 
+    # Removes job artifacts before `destroy!` opens its transaction, so the batched
+    # cleanup does not hold a ci connection for its whole duration.
+    # rubocop: disable CodeReuse/ServiceClass -- same service as the before_destroy callback
+    def destroy_with_job_artifacts_first!
+      service = ::Ci::Pipelines::DestroyAssociationsService.new(self)
+      begin
+        service.destroy_records
+      ensure
+        # Each batch commits on its own, so count whatever was deleted before a failure.
+        service.update_statistics
+      end
+
+      @skip_job_artifact_associations = true
+      destroy!
+    ensure
+      @skip_job_artifact_associations = false
+    end
+    # rubocop: enable CodeReuse/ServiceClass
+
     private
+
+    def skip_job_artifact_associations?
+      !!@skip_job_artifact_associations
+    end
 
     # rubocop: disable CodeReuse/ServiceClass -- mirrors FastDestroyAll pattern used by Ci::JobArtifact
     def destroy_job_artifact_associations
@@ -2006,8 +2012,6 @@ module Ci
     # rubocop: enable CodeReuse/ServiceClass
 
     def enqueue_auto_merge_process?
-      return true if Feature.disabled?(:auto_merge_process_pipeline_guard, Project.actor_from_id(project_id))
-
       # Wider than all_merge_requests (no sha filter) so it stays an index lookup; the worker narrows it.
       merge_requests =
         if merge_request_id.present?
@@ -2090,57 +2094,19 @@ module Ci
     # Ids of the test-report builds (self and descendants) whose JUnit report
     # `user` may read. `user` may be `nil` (anonymous, public only).
     #
-    # Authorization is per report artifact, but for a report artifact
-    # :read_job_artifacts is a pure function of the subject attributes
-    # Ci::JobArtifactPolicy reads - (project, accessibility, file_type) at a
-    # fixed user. So we authorize one representative artifact per distinct
-    # combination rather than instantiating every build, which keeps this
-    # proportional to the number of distinct combinations instead of the number
-    # of builds (the summary caller only needs ids, never the build objects).
+    # Authorizes Authz::JobArtifactAccess values built from plucked columns, so no
+    # artifact or build records are instantiated. DeclarativePolicy caches each
+    # distinct value once per request.
     def accessible_test_report_build_ids(user)
       # EXISTS filter only (not the eager-loading `latest_report_builds_*` helper,
       # whose join would return a row per artifact), so each build appears once.
       builds = builds_in_self_and_project_descendants
         .with_existing_job_artifacts(::Ci::JobArtifact.of_report_type(:test))
-        .pluck(:id, :partition_id)
-      return [] if builds.empty?
+      access_by_build_id = ::Ci::JobArtifact.of_report_type(:test).access_subjects_by_job_id(builds)
 
-      build_ids = builds.map(&:first)
-      partition_ids = builds.map(&:second).uniq
-
-      # Job artifacts are co-partitioned with their build, so scoping by the
-      # builds' partitions keeps the query correct across descendants while still
-      # pruning to the relevant partitions.
-      test_artifacts = ::Ci::JobArtifact.of_report_type(:test)
-        .where(job_id: build_ids, partition_id: partition_ids)
-
-      representatives = test_artifacts
-        .group(:project_id, :accessibility, :file_type)
-        .pluck(Arel.sql('MIN(id)'), :project_id, :accessibility, :file_type)
-      # Guard against an over-grant: with no representatives `readable` is empty,
-      # so the `readable.values.all?` short-circuit below would be vacuously true
-      # and return every build id unauthorized.
-      return [] if representatives.empty?
-
-      artifacts_by_id = ::Ci::JobArtifact
-        .where(id: representatives.map(&:first))
-        .preload(job: :project)
-        .index_by(&:id)
-
-      readable = representatives.each_with_object({}) do |(representative_id, project_id, accessibility, file_type), memo|
-        memo[[project_id, accessibility, file_type]] =
-          Ability.allowed?(user, :read_job_artifacts, artifacts_by_id[representative_id])
-      end
-
-      # Every combination is readable, so every build's artifacts are readable.
-      return build_ids if readable.values.all?
-
-      # Otherwise keep only builds whose every test artifact is readable.
-      test_artifacts
-        .pluck(:job_id, :project_id, :accessibility, :file_type)
-        .group_by(&:first)
-        .select { |_job_id, rows| rows.all? { |(_job_id, project_id, accessibility, file_type)| readable[[project_id, accessibility, file_type]] } }
-        .keys
+      access_by_build_id.select do |_build_id, accesses|
+        accesses.all? { |access| Ability.allowed?(user, :read_job_artifacts, access) }
+      end.keys
     end
 
     def age_metric_enabled?

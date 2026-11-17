@@ -13,8 +13,24 @@ module MergeRequests
     BATCH_SIZE = 100
 
     def execute(merge_request, source = nil)
-      return if merge_request.merged?
+      return if skip_post_merge?(merge_request)
 
+      run_post_merge_steps(merge_request, source)
+    end
+
+    def create_note(merge_request, source)
+      SystemNoteService.change_status(
+        merge_request,
+        merge_request.target_project,
+        current_user,
+        merge_request.state,
+        source
+      )
+    end
+
+    private
+
+    def run_post_merge_steps(merge_request, source)
       # Mark the merge request as merged, everything that happens afterwards is
       # executed once
       unless merge_request.mark_as_merged
@@ -49,10 +65,7 @@ module MergeRequests
 
       execute_hooks(merge_request, 'merge')
 
-      # CloudEvent consumed by AI flow trigger workers; gated to avoid publishing
-      # on every merge when the feature is disabled.
-      return unless Feature.enabled?(:merge_request_merged_flow_trigger, project)
-
+      # CloudEvent consumed by AI flow trigger workers
       Gitlab::EventStore.publish(
         MergeRequests::MergedCloudEvent.build(
           merge_request: merge_request,
@@ -61,17 +74,25 @@ module MergeRequests
       )
     end
 
-    def create_note(merge_request, source)
-      SystemNoteService.change_status(
-        merge_request,
-        merge_request.target_project,
-        current_user,
-        merge_request.state,
-        source
-      )
-    end
+    # A replica read can hand us a merge request that another run already merged or is
+    # merging. State transitions are not guarded in the database, so check the primary first.
+    def skip_post_merge?(merge_request)
+      return true if merge_request.merged?
 
-    private
+      if merge_request.state_changed_since_load?
+        Gitlab::AppLogger.info(
+          class_name: self.class.name,
+          message: 'Skipping post merge, merge request state changed since it was loaded',
+          merge_request_id: merge_request.id,
+          project_id: merge_request.project_id,
+          loaded_state: merge_request.state
+        )
+
+        return true
+      end
+
+      false
+    end
 
     def close_issues(merge_request)
       return unless merge_request.target_branch == project.default_branch
@@ -99,7 +120,7 @@ module MergeRequests
       # SQL timeouts when closing an Issue.
       if issue.is_a?(Issue)
         # Doing this check here only to save a scheduled worker. The worker will also do this policy check.
-        return if !skip_authorization && !current_user.can?(:update_issue, issue)
+        return if !skip_authorization && !Ability.allowed?(current_user, :update_issue, issue)
         return unless issue.autoclose_by_merged_closing_merge_request?
 
         worker_args = [project.id,

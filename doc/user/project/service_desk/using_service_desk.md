@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use Service Desk
 description: Create a Service Desk ticket by email or in the GitLab UI, and respond to tickets from the ticket tracker.
 ---
@@ -91,6 +91,33 @@ To view Service Desk tickets:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Monitor** > **Service Desk**.
+
+#### Custom fields and status for tickets
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+
+{{< /details >}}
+
+{{< history >}}
+
+- Custom fields for tickets [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/580397) in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named
+  `work_item_ticket_migration`. Disabled by default.
+- Custom fields for tickets [enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/630485) in GitLab 19.6.
+- Status for tickets [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/580398) in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named
+  `work_item_ticket_migration`. Enabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Tickets are a work item type, so they support these work item features:
+
+- [Custom fields](../../work_items/custom_fields.md)
+- [Status](../../work_items/status.md)
 
 #### Redesigned ticket list
 

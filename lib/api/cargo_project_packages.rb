@@ -262,6 +262,7 @@ module API
           tags %w[packages_cargo]
           hidden true
         end
+        route_setting :openapi_hidden_reason, :internal
         route_setting :authentication, authenticate_non_public: true
         route_setting :authorization, skip_granular_token_authorization: :workhorse_pre_authorization,
           job_token_policies: :admin_packages

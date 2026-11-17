@@ -94,7 +94,10 @@ module Gitlab
           analysis_info = query.context[:gl_analysis]&.transform_keys { |key| "query_analysis.#{key}" }
           logging = query.context.namespace(:gl_logging)
           connection_nodes = logging.fetch(:connection_nodes, 0)
+          # Fields that resolvers add during execution. Built-in fields win on a name clash.
+          log_fields = logging.fetch(:log_fields, {})
           logging[:request_log]&.store(Labkit::Fields::GRAPHQL_CONNECTION_NODES, connection_nodes)
+          logging[:request_log]&.reverse_merge!(log_fields)
 
           info = {
             query_fingerprint: query.fingerprint,
@@ -105,7 +108,7 @@ module Gitlab
             Labkit::Fields::GRAPHQL_CONNECTION_NODES => connection_nodes,
             variables: ::Gitlab::Graphql::LogSanitizer.variables(query.provided_variables, query.operation_name),
             query_string: ::Gitlab::Graphql::LogSanitizer.query_string(query)
-          }
+          }.reverse_merge(log_fields)
 
           token_info = ::Current.token_info
           info.merge!(token_info) if token_info
@@ -117,6 +120,7 @@ module Gitlab
 
           info.merge!(::Gitlab::ApplicationContext.current)
           info.merge!(analysis_info) if analysis_info
+          info[Labkit::Fields::HTTP_USER_AGENT] = query.context[:request]&.env&.fetch("HTTP_USER_AGENT", nil)
 
           ::Gitlab::GraphqlLogger.info(info)
         end

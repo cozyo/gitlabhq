@@ -22,6 +22,12 @@ RSpec.describe GitlabSchema.types['SnippetBlobViewer'], feature_category: :sourc
   it { expect(described_class.fields['fileType'].type).to be_non_null }
   it { expect(described_class.fields['loadingPartialName'].type).to be_non_null }
 
+  it 'replaces the parent permission of BlobViewer with the one of snippets' do
+    directives = described_class.directives.select { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directives.map { |d| d.arguments[:parent_authorizes] }).to contain_exactly(%w[read_snippet])
+  end
+
   shared_examples 'nil field converted to false' do
     subject { GitlabSchema.execute(query, context: { current_user: snippet.author }).as_json }
 

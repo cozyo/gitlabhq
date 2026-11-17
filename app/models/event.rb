@@ -9,7 +9,6 @@ class Event < ApplicationRecord
   include Gitlab::Utils::StrongMemoize
   include UsageStatistics
   include ShaAttribute
-  include EachBatch
   include Import::HasImportSource
 
   ACTIONS = HashWithIndifferentAccess.new(
@@ -144,14 +143,10 @@ class Event < ApplicationRecord
   # should ensure the ID points to a valid user.
   validates :author_id, presence: true
 
-  # Scoped to :create: existing rows can still carry two sharding keys until the
-  # NullifyPersonalNamespaceIdOnGroupWikiEvents backfill is finalized. Widen it then -
-  # https://gitlab.com/gitlab-org/gitlab/-/work_items/598786
   validates_with ExactlyOnePresentValidator,
     fields: [:group_sharding_key_present?, :project_sharding_key_present?,
       :personal_namespace_sharding_key_present?],
-    message: ->(_fields) { _('must have exactly one of group_id, project_id, or personal_namespace_id') },
-    on: :create
+    message: ->(_fields) { _('must have exactly one of group_id, project_id, or personal_namespace_id') }
 
   validates :action_enum_value,
     if: :design?,

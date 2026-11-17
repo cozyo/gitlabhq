@@ -111,6 +111,19 @@ describe('Pipelines filtered search', () => {
     expect(wrapper.emitted('filter-pipelines')[0]).toEqual([mockSearch]);
   });
 
+  it('keeps the applied tokens when the params change', async () => {
+    const anyUserToken = { type: 'username', value: { data: 'Any', operator: '=' } };
+    findFilteredSearch().vm.$emit('input', [anyUserToken]);
+    await nextTick();
+
+    await wrapper.setProps({ params: {} });
+
+    expect(findFilteredSearch().props('value')).toEqual([
+      expect.objectContaining(anyUserToken),
+      expect.objectContaining({ type: FILTERED_SEARCH_TERM, value: { data: '' } }),
+    ]);
+  });
+
   it('disables tag name token when branch name token is active', async () => {
     findFilteredSearch().vm.$emit('input', [
       { type: 'ref', value: { data: 'branch-1', operator: '=' } },

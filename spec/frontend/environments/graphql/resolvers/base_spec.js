@@ -1,6 +1,12 @@
 import MockAdapter from 'axios-mock-adapter';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import {
+  HTTP_STATUS_CONFLICT,
+  HTTP_STATUS_FORBIDDEN,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_OK,
+  HTTP_STATUS_TOO_MANY_REQUESTS,
+} from '~/lib/utils/http_status';
 import { refreshCurrentPage } from '~/lib/utils/url_utility';
 import { resolvers } from '~/environments/graphql/resolvers';
 import environmentToRollback from '~/environments/graphql/queries/environment_to_rollback.query.graphql';
@@ -274,6 +280,40 @@ describe('~/frontend/environments/graphql/resolvers', () => {
         expect.objectContaining({ url: ENDPOINT, method: 'delete' }),
       );
       expect(cache.evict).toHaveBeenCalledWith({ fieldName: 'folder' });
+    });
+
+    describe('when the delete fails', () => {
+      const defaultMessage =
+        'An error occurred while deleting the environment. Check if the environment stopped; if not, stop it and try again.';
+      const apiMessage = 'API explanation';
+
+      const deleteEnvironment = () =>
+        mockResolvers.Mutation.deleteEnvironment(
+          null,
+          { environment: { deletePath: ENDPOINT } },
+          { cache: { evict: jest.fn() } },
+        );
+
+      it.each`
+        status                               | data                       | expectedMessage
+        ${HTTP_STATUS_CONFLICT}              | ${{ message: apiMessage }} | ${apiMessage}
+        ${HTTP_STATUS_TOO_MANY_REQUESTS}     | ${{ message: apiMessage }} | ${apiMessage}
+        ${HTTP_STATUS_CONFLICT}              | ${{}}                      | ${defaultMessage}
+        ${HTTP_STATUS_FORBIDDEN}             | ${{ message: apiMessage }} | ${defaultMessage}
+        ${HTTP_STATUS_INTERNAL_SERVER_ERROR} | ${{ message: apiMessage }} | ${defaultMessage}
+      `(
+        'returns "$expectedMessage" for status $status with $data',
+        async ({ status, data, expectedMessage }) => {
+          mock.onDelete(ENDPOINT).reply(status, data);
+
+          const result = await deleteEnvironment();
+
+          expect(result).toEqual({
+            errors: [expectedMessage],
+            __typename: 'LocalEnvironmentErrors',
+          });
+        },
+      );
     });
   });
   describe('cancelAutoStop', () => {

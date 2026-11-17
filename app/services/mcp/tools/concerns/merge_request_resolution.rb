@@ -30,9 +30,35 @@ module Mcp
             iids: [iid]
           ).execute.first
 
-          raise ArgumentError, 'Merge request not found or inaccessible' unless merge_request
+          return merge_request if merge_request
 
-          merge_request
+          message = 'Merge request not found or inaccessible'
+          raise ResourceFinder::ResourceForbiddenError, message if project&.merge_requests&.exists?(iid: iid)
+
+          raise ResourceFinder::ResourceNotFoundError, message
+        end
+
+        # Rejects identifier arguments that conflict with the merge request resolved from the url.
+        #
+        # @param args [Hash] the tool arguments
+        # @param merge_request [MergeRequest] the merge request resolved from args
+        # @return [void]
+        # @raise [ArgumentError] if an identifier conflicts with the url
+        # @note Call after {#resolve_merge_request!}, which lets the url win.
+        def validate_url_identification!(args, merge_request)
+          return if args[:url].blank?
+
+          iid = args[:merge_request_iid]
+          if iid.present? && iid.to_i != merge_request.iid
+            raise ArgumentError, 'merge_request_iid does not match the merge request in url'
+          end
+
+          return if args[:project_id].blank?
+
+          project = find_project(args[:project_id])
+          return if project && project.id == merge_request.project_id
+
+          raise ArgumentError, 'project_id does not match the merge request in url'
         end
       end
     end

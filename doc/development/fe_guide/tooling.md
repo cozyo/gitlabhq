@@ -127,8 +127,63 @@ Once a todo file has been created for a given rule, make sure to plan for the wo
 address those violations. Todo files should be as short lived as possible. If some offenses cannot
 be addressed, switch to inline ignores by [disabling ESLint for a single violation](#disabling-eslint-for-a-single-violation).
 
-When all offending files have been fixed, the todo file should be removed along with the `export`
-statement in `.eslint_todo/index.mjs`.
+The script lints with the full ESLint configuration, so `.graphql` files need a local GraphQL
+schema. If ESLint cannot parse a file, the script keeps the entries for that file, lists the file
+in the output, and exits with an error.
+To generate the schema, run `./scripts/dump_graphql_schema`.
+
+#### Update todo files
+
+After you fix offenses, update every todo file in a single lint pass:
+
+```shell
+node scripts/frontend/generate_eslint_todo_list.mjs --all
+```
+
+The script removes entries for files that no longer exist or no longer violate the rule.
+When no offenses remain for a rule, the script deletes the todo file and its `export` statement in
+`.eslint_todo/index.mjs`.
+
+Use these options to adjust the run:
+
+- `--check`: Do not write anything. Exit with an error if a todo file is outdated.
+- `--concurrency <value>`: Lint with several threads, for example `--concurrency 4` or
+  `--concurrency auto`. Each thread uses about 2 GB of memory. The default is `off`.
+
+A weekly [housekeeper](https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/gitlab-housekeeper)
+job also runs `--all` and opens a merge request when a todo file changes. To try the job locally
+without opening a merge request, generate the GraphQL schema, then run
+`bundle exec gitlab-housekeeper -d -k Keeps::GenerateEslintTodos`.
+
+### Enable a rule with a grace period
+
+Enabling a rule as `error` can break the default branch, even with an up-to-date todo file.
+Merge trains do not run ESLint. They only check that the MR pipeline is less than 16 hours old.
+An MR whose pipeline ran before the rule was enabled can still merge a new offense in a file that
+is not in the todo file. The full `eslint` job then fails on the default branch and in every
+tier-2 and tier-3 MR pipeline.
+
+To reduce this risk, enable the rule in two merge requests:
+
+1. In the first merge request, enable the rule as `error`, generate its todo file, and add the
+   rule to `.eslint_todo/grace_period_rules.txt`.
+
+   The full `eslint` CI job passes the rules in this file to
+   [`--suppress-rule`](https://eslint.org/docs/latest/use/suppressions), so their offenses
+   do not fail it. In merge request pipelines, the job then lints the changed files without
+   suppressions, so new offenses still fail. Inline `eslint-disable` comments for the rule
+   keep working, and local runs always enforce the rule.
+
+1. In a second merge request, remove the rule from `.eslint_todo/grace_period_rules.txt`.
+   Merge it after the first merge request has been on the default branch for at least 16 hours.
+   Before you merge, rebase, regenerate the todo file, and review any changes to it. Then run a
+   fresh pipeline.
+
+The grace period does not cover every case:
+
+- Use it only for rules that check each file on its own. Linting changed files cannot catch
+  offenses in unchanged files, such as an import that breaks when another file is deleted.
+- Merge requests with the `pipeline::expedited` label skip ESLint.
 
 ### The `no-undef` rule and declaring globals
 
@@ -324,3 +379,69 @@ that feed it, and stop at any layer that another consumer still uses:
 A removed provide that a descendant still injects throws an `injection not found` error at
 runtime, so load the affected page or run its feature spec to confirm the removal is safe.
 Scope each change to a single provider file.
+
+## Find unused production exports
+
+Shared modules collect exports that nothing uses anymore.
+When the last caller of a helper is removed, the helper and its tests stay behind.
+The `scripts/frontend/check_unused_production_code.mjs` script uses [`knip`](https://knip.dev/) to
+find the exports of a module that no production code uses.
+It also lists the specs that import each export, so you can clean up the tests in the same change.
+
+To check a module or a set of modules, run the script with one or more file paths or globs:
+
+```shell
+node scripts/frontend/check_unused_production_code.mjs <file|glob> [<file|glob>...]
+```
+
+For example, to check a single module and then a whole directory (quote globs so the shell does
+not expand them):
+
+```shell
+node scripts/frontend/check_unused_production_code.mjs app/assets/javascripts/lib/utils/common_utils.js
+
+node scripts/frontend/check_unused_production_code.mjs 'app/assets/javascripts/lib/utils/**/*.{js,vue}'
+```
+
+The script prints the exports that need an action, and the specs that import them.
+Add `--verbose` to also print the exports to keep and their production importers, or `--json` for
+machine-readable output.
+Each export gets one of the following verdicts:
+
+| Verdict    | Action                       | Description |
+|------------|------------------------------|-------------|
+| `remove`   | Delete it and its tests      | No production code uses the export, and the module itself does not use it either. |
+| `unexport` | Remove the `export` keyword  | Only the module itself uses the export. |
+| `keep`     | None                         | Production code uses the export, possibly through a dynamic import or a namespace import. |
+
+After you remove an `export` keyword, update the specs that imported the export.
+They should test the behavior through the exported function that uses it.
+
+Spec usage does not change the verdict: an export that only specs use is still a removal candidate.
+The exception is a test seam, an export whose name ends in `ForTests`.
+A test seam exists for specs, so the script keeps it while a spec uses it.
+
+The script treats the following files as production entry points:
+
+- Every `pages/**/index.js` and `entrypoints/**` file, in both CE and EE.
+- The base entry points in `config/helpers/entry_points.js`.
+- The modules that a webpack alias substitutes for a package, such as
+  `lib/utils/vue3compat/vue.js` for `vue`.
+  The script reports these modules as webpack alias targets and keeps all their exports.
+
+Some exports are used in ways that the script cannot see:
+
+- Code that loads a module through a path in a string.
+- Vuex actions and getters that are dispatched by name.
+
+A finding is a candidate to review, not an error.
+Application code can also land before the feature that uses it, behind a feature flag.
+Before you remove an export, check its history with `git log` and search for open merge requests
+that use it.
+
+The first run takes about 30 seconds.
+Later runs reuse the `knip` cache in `node_modules/.cache/knip-unused-production-code` and take about
+10 seconds.
+The script removes the caches of older configurations, and you can delete the directory at any time.
+A CE module that has an EE override, such as a file that `ee_else_ce` resolves, takes longer,
+because the script also analyzes the FOSS build.

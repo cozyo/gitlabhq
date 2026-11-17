@@ -176,4 +176,27 @@ RSpec.describe 'Import work items', feature_category: :team_planning do
       end
     end
   end
+
+  describe 'rate limiting' do
+    let_it_be(:other_reporter) { create(:user, reporter_of: project) }
+
+    let(:current_user) { reporter }
+
+    def import_as(requesting_user)
+      file = fixture_file_upload('spec/fixtures/work_items_valid.csv')
+      mutation = graphql_mutation(:workItemsCsvImport, { 'projectPath' => project.full_path, 'file' => file })
+
+      post_graphql_mutation_with_uploads(mutation, current_user: requesting_user)
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :issuable_csv_import, graphql: true do
+      def request
+        import_as(reporter)
+      end
+
+      def request_with_second_scope
+        import_as(other_reporter)
+      end
+    end
+  end
 end

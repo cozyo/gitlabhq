@@ -119,15 +119,7 @@ export function convertGraphQLVarsToRestParams(vars) {
     }
   }
 
-  // Handle pagination: support both cursor-based and page-based pagination
-  const cursorValue = vars.after ?? vars.afterCursor ?? vars.before ?? vars.beforeCursor;
-  if (cursorValue) {
-    if (/^\d+$/.test(cursorValue)) {
-      appendParam(params, 'page', cursorValue);
-    } else {
-      appendParam(params, 'cursor', cursorValue);
-    }
-  }
+  appendParam(params, 'cursor', vars.after ?? vars.afterCursor ?? vars.before ?? vars.beforeCursor);
 
   appendParam(
     params,

@@ -36,7 +36,10 @@ module Gitlab
       private
 
       def tag_checks
-        return unless tag_exists? && user_access.cannot_do_action?(:admin_tag)
+        return unless tag_exists?
+
+        permission = deletion? ? :delete_repository_tag : :update_repository_tag
+        return unless user_access.cannot_do_action?(permission)
 
         raise GitAccess::ForbiddenError, ERROR_MESSAGES[:change_existing_tags]
       end
@@ -94,7 +97,7 @@ module Gitlab
       def validate_protected_tag_deletion!
         return unless deletion?
 
-        unless user_access.user.can?(:delete_protected_tag, project)
+        unless Ability.allowed?(user_access.user, :delete_protected_tag, project)
           raise(GitAccess::ForbiddenError, ERROR_MESSAGES[:delete_protected_tag])
         end
 

@@ -125,6 +125,71 @@ RSpec.describe GranularTokenAuthorization, feature_category: :permissions do
       end
     end
 
+    context 'when the project is public and the token has no scope' do
+      let_it_be(:public_project) { create(:project, :public, :repository, developers: user) }
+
+      let(:harness_project) { public_project }
+      let(:token) { create(:granular_pat, user: user) }
+
+      context "with a format served as the token's user" do
+        include DesignManagementTestHelpers
+
+        where(:request_format) { %i[rss ics design] }
+
+        before do
+          enable_design_management
+        end
+
+        with_them do
+          it 'renders 404' do
+            authorize
+
+            expect(harness.rendered_404).to be(true)
+          end
+        end
+      end
+
+      context 'with a format that returns the same data to every reader' do
+        where(:request_format) { %i[archive download] }
+
+        with_them do
+          it 'does not deny the request' do
+            authorize
+
+            expect(harness.rendered_404).to be_nil
+          end
+
+          context "with the format's default permission passed explicitly" do
+            let(:permission) { described_class::GRANULAR_FORMAT_PERMISSIONS[request_format] }
+
+            it 'does not deny the request' do
+              authorize
+
+              expect(harness.rendered_404).to be_nil
+            end
+          end
+        end
+      end
+
+      context 'with such a format and a permission other than its default' do
+        # Each format with the other's default: both are reads anonymous users have on the project.
+        where(:request_format, :permission) do
+          [
+            [:archive, :read_release],
+            [:download, :download_code]
+          ]
+        end
+
+        with_them do
+          it 'renders 404' do
+            authorize
+
+            expect(harness.rendered_404).to be(true)
+          end
+        end
+      end
+    end
+
     context 'on a user boundary (no project or group in the request)' do
       let(:request_format) { :rss }
       let(:harness_project) { nil }
@@ -328,15 +393,20 @@ RSpec.describe GranularTokenAuthorization, feature_category: :permissions do
 
           it { is_expected.to be(false) }
         end
+      end
 
-        context 'when the granular_personal_access_tokens feature flag is disabled' do
-          let(:permissions) { :download_code }
+      context 'with a granular personal access token without scope on a public project' do
+        let_it_be(:public_project) { create(:project, :public, developers: user) }
 
-          before do
-            stub_feature_flags(granular_personal_access_tokens: false)
-          end
+        let(:token) { create(:granular_pat, user: user) }
 
-          it { is_expected.to be(false) }
+        it 'denies the request' do
+          expect(helper.send(:access_token_authorized?, public_project, :download_code)).to be(false)
+        end
+
+        it 'permits the request when the caller allows public access' do
+          expect(helper.send(:access_token_authorized?, public_project, :download_code, allow_public_access: true))
+            .to be(true)
         end
       end
 

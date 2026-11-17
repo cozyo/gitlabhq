@@ -21,6 +21,13 @@ To run unit tests using Vue 3, set the `VUE_VERSION` environment variable to `3`
 VUE_VERSION=3 yarn jest #[file-path]
 ```
 
+Templates compile with the Vue 3 compiler, the same as in pipelines.
+To compile templates with the Vue 2 compiler instead, also set `VUE_COMPILER_VERSION` to `2`:
+
+```shell
+VUE_VERSION=3 VUE_COMPILER_VERSION=2 yarn jest #[file-path]
+```
+
 Pipelines run the unit tests suite as well.
 
 ## Running system tests (spec/features) locally with Vue 3

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Flavored Markdown (GLFM)
 description: Formatting, inline HTML, GitLab-specific references, diagrams, and flowcharts.
 ---
@@ -49,7 +49,7 @@ To see exact examples of how GitLab renders any of these examples:
 1. Copy the relevant raw Markdown example (not the rendered version of the example).
 1. Paste the Markdown somewhere in GitLab that supports Markdown previews, for example
    issue or merge request comments or descriptions, or a new Markdown file.
-1. Select **Preview** to view the GitLab-rendered Markdown.
+1. Select {{< ui text="Preview" >}} to view the GitLab-rendered Markdown.
 
 ## Differences with standard Markdown
 
@@ -446,7 +446,7 @@ Examples:
 <!--
 The "2." and "4." in the previous example are changed to "1." in the following example,
 to match the style standards on <https://docs.gitlab.com>.
-See <https://docs.gitlab.com/development/documentation/styleguide/#lists>.
+See <https://docs.gitlab.com/development/documentation/styleguide/markdown/#lists>.
 -->
 
 When rendered, the example looks similar to:
@@ -482,7 +482,7 @@ They can even:
 <!--
 The "*" and "+" in the previous example are changed to "-" in the following example,
 to match the style standards on <https://docs.gitlab.com>.
-See <https://docs.gitlab.com/development/documentation/styleguide/#lists>.
+See <https://docs.gitlab.com/development/documentation/styleguide/markdown/#lists>.
 -->
 
 When rendered, the example looks similar to:
@@ -1069,9 +1069,9 @@ In a rendered table, you can sort the rows by the values in a column.
 
 To sort a table:
 
-1. In a column header, select **Sort ascending** ({{< icon name="sort-lowest" >}}).
-1. Select **Sort descending** ({{< icon name="sort-highest" >}}).
-1. Select **Reset sorting** ({{< icon name="redo" >}}) to restore the original row order.
+1. In a column header, select {{< ui text="Table|Sort ascending" >}} ({{< icon name="sort-lowest" >}}).
+1. Select {{< ui text="Table|Sort descending" >}} ({{< icon name="sort-highest" >}}).
+1. Select {{< ui text="Table|Reset sorting" >}} ({{< icon name="redo" >}}) to restore the original row order.
 
 You can also select anywhere in the column header cell, including text and empty space,
 to perform the same sort actions.
@@ -1094,6 +1094,10 @@ When you sort by a different column, the previous sort clears.
 Exclusions:
 
 - Tables with fewer than two rows of data or more than 1,000 rows.
+- Tables with no header row or more than one header row.
+- Tables with cells that span multiple rows or columns.
+- Tables with more than one `<tbody>` section.
+- Tables inside another table.
 - [JSON tables](#json-tables).
 - Tables in the [rich text editor](rich_text_editor.md).
 
@@ -1314,10 +1318,10 @@ For more information, see [accessible images and videos](#accessible-images-and-
 
 When an image is selected, it opens in an overlay.
 
-If an image has transparent areas, hover over it and select **Toggle transparency checkerboard**
+If an image has transparent areas, hover over it and select {{< ui text="Toggle transparency checkerboard" >}}
 to show a checkerboard background.
 The checkerboard makes transparent areas visible against any theme.
-**Toggle transparency checkerboard** appears on PNG, WebP, and GIF images if at least 5% of their pixels have some degree of transparency (are not fully opaque).
+{{< ui text="Toggle transparency checkerboard" >}} appears on PNG, WebP, and GIF images if at least 5% of their pixels have some degree of transparency (are not fully opaque).
 Images with fewer than 5% transparent pixels do not show the toggle.
 
 ### Videos
@@ -1364,6 +1368,44 @@ resized to 75% of its dimensions.
 
 When selected, images open in an overlay scaled to either 100% or the largest size that fits in the window.
 
+### Float an image beside text
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/224950) in GitLab 19.4.
+
+{{< /history >}}
+
+A floated image sits on the left or right side of the content, and text wraps around it.
+To float an image, follow it with an attribute list that contains a float class:
+
+- `.float-left` floats the image to the left.
+- `.float-right` floats the image to the right.
+- `.float-none` doesn't float the image, which is the default.
+
+You can combine a float class with [image dimensions](#change-image-or-video-dimensions).
+For example:
+
+```markdown
+![GitLab logo](img/markdown_logo_v17_11.png "Title Text"){.float-right width=100}
+This text wraps around the left side of the image.
+```
+
+This example only works when [rendered in GitLab](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/user/markdown.md#float-an-image-beside-text):
+
+> ![GitLab logo](img/markdown_logo_v17_11.png "Title Text"){.float-right width=100}
+> This text wraps around the left side of the image.
+
+You can also use the `img` HTML tag with a `glfm-float-left`, `glfm-float-right`, or `glfm-float-none` class:
+
+```html
+<img src="img/markdown_logo_v17_11.png" alt="GitLab logo" class="glfm-float-right" width="100">
+```
+
+If the `class` attribute contains any other class, GitLab removes the attribute, and the image doesn't float.
+
+You can't float videos or audio.
+
 ### Audio
 
 Similar to videos, link tags for files with an audio extension are automatically converted to
@@ -1379,18 +1421,43 @@ This example only works when [rendered in GitLab](https://gitlab.com/gitlab-org/
 
 > ![Sample Audio](img/markdown_audio.mp3)
 
+### Hide the video or audio download option
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/634250) in GitLab 19.6.
+
+{{< /history >}}
+
+To hide the download option of a video or audio player, follow the video or audio with
+the `controlslist=nodownload` attribute. You can also write the attribute as `controlsList`.
+
+For example:
+
+```markdown
+![Sample Audio](img/markdown_audio.mp3){controlslist=nodownload}
+```
+
+The attribute has no effect on images.
+Some browsers don't support the `controlslist` attribute and still show the download option.
+
+This setting doesn't prevent downloads. Anyone who can view the video or audio can still
+download the file, for example from its URL.
+
 ### Embedded content
 
 {{< details >}}
 
+- Offering: GitLab.com, GitLab Self-Managed
 - Status: Experiment
 
 {{< /details >}}
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/204952) in GitLab 18.5 [with a feature flag](../administration/feature_flags/_index.md) named `allow_iframes_in_markdown`. Disabled by default.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/204952) as an [experiment](../policy/development_stages_support.md#experiment) in GitLab 18.5 [with a feature flag](../administration/feature_flags/_index.md) named `allow_iframes_in_markdown`. Disabled by default.
 - Embed providers [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/599713) in GitLab 19.5. Embed providers replace the allowlist of domains.
+- Option to load external content on request [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254949) in GitLab 19.5.
 
 {{< /history >}}
 
@@ -1400,30 +1467,50 @@ This example only works when [rendered in GitLab](https://gitlab.com/gitlab-org/
 > This feature is available for testing, but not ready for production use.
 
 Image tags that link to content from an allowed embed provider render as embedded content.
-The content loads in a sandboxed frame, with a label that shows where it loads from.
-For some providers, you must select **Load external content** before the content loads.
-If a URL doesn't match an allowed provider, it renders as a standard image.
+The content loads in a browser sandbox, below a banner that shows the host the content loads from.
+To open the content on the provider's site in a new tab, in the banner, select {{< ui text="ExternalContent|Open in new tab" >}}.
+When the content loads, the provider receives your IP address and browser information.
 
-GitLab defines the available embed providers. Administrators choose which providers to allow:
+Some providers do not load content automatically.
+For these providers, a placeholder shows the provider and host instead.
+To load the content, select {{< ui text="ExternalContent|Load external content" >}}.
 
-- In the **Admin** area, in **Settings** > **General**, in the **Embedded content** section.
-- With the [application settings API](../api/settings.md#available-settings), by using the
-  `iframe_rendering_enabled` and `iframe_rendering_allowlist` attributes.
+If a URL does not match an allowed provider, does not use HTTPS, or is inside a link, it renders as
+a standard image.
+Where embedded content cannot load, like in email notifications, it displays as a link to the
+content on the provider's site.
+
+GitLab defines the available embed providers.
+Administrators [choose which embed providers to allow](../administration/settings/embedded-content.md).
 
 The following embed providers are available:
 
-| Provider | ID        | Accepted URLs |
-|----------|-----------|---------------|
-| YouTube  | `youtube` | `https://www.youtube.com/watch?v=<id>`, `https://youtu.be/<id>`, or `https://www.youtube.com/embed/<id>` |
-| Figma    | `figma`   | `https://www.figma.com/<type>/<id>` or `https://embed.figma.com/<type>/<id>`, where `<type>` is `proto`, `design`, `board`, `file`, or `slides` |
+| Provider | ID        | Loads automatically | Accepted URLs |
+|----------|-----------|---------------------|---------------|
+| YouTube  | `youtube` | Yes                 | `https://www.youtube.com/watch?v=<id>`, `https://youtu.be/<id>`, or `https://www.youtube.com/embed/<id>` |
+| Figma    | `figma`   | No                  | `https://www.figma.com/<type>/<id>` or `https://embed.figma.com/<type>/<id>`, where `<type>` is `proto`, `design`, `board`, `file`, or `slides` |
 
-You can also paste the `<iframe>` embed code from the provider.
+On GitLab.com, all of these embed providers are allowed.
+To add embedded content in the rich text editor, see
+[embed external content](rich_text_editor.md#embed-external-content).
 
 For example, if the YouTube provider is allowed:
 
 ```markdown
 ![Demo: JSON Tables in Markdown](https://www.youtube.com/watch?v=12yWKw1AdKY)
 ```
+
+You can also paste the `<iframe>` embed code from the provider.
+GitLab uses only the `src`, `width`, and `height` attributes of the embed code.
+For example:
+
+```html
+<iframe width="560" height="315" src="https://www.youtube.com/embed/12yWKw1AdKY"></iframe>
+```
+
+To change the size of embedded content, use the same syntax as for
+[images and videos](#change-image-or-video-dimensions), and set both the width and the height.
+If you set neither, embedded content is 560 pixels wide and 315 pixels high.
 
 ## Blockquotes
 
@@ -1544,9 +1631,9 @@ The three previous examples render as:
 
 ### Syntax highlighting
 
-GitLab uses the [Rouge Ruby library](https://github.com/rouge-ruby/rouge) for more colorful syntax
+GitLab uses the [Rouge Ruby library](https://codeberg.org/rouge-ruby/rouge) for more colorful syntax
 highlighting in code blocks. For a list of supported languages visit the
-[Rouge project wiki](https://github.com/rouge-ruby/rouge/wiki/List-of-supported-languages-and-lexers).
+[Rouge project](https://codeberg.org/rouge-ruby/rouge/src/branch/main/docs/Languages.md).
 Syntax highlighting is supported only in code blocks, so you can't highlight inline code.
 
 To fence and apply syntax highlighting to a block of code, append the code language
@@ -1659,7 +1746,7 @@ Visit the [official page](https://mermaidjs.github.io/) for more details. The
 learn Mermaid and debug issues in your Mermaid code. Use it to identify and resolve
 issues in your diagrams.
 
-GitLab supports Mermaid version 11.
+GitLab supports Mermaid version 12.
 
 To generate a diagram or flowchart, write your text inside the `mermaid` block:
 
@@ -1802,7 +1889,7 @@ This syntax also works in AsciiDoc wikis and files using `:stem: latexmath`. For
 the [Asciidoctor user manual](https://asciidoctor.org/docs/user-manual/#activating-stem-support).
 
 To prevent malicious activity, GitLab renders only the first 1000 inline math instances.
-You can disable this limit [for a group](../api/graphql/reference/_index.md#mutationgroupupdate)
+You can disable this limit [for a group](../api/graphql/reference/mutations.md#groupupdate)
 or for the entire [GitLab Self-Managed instance](../administration/instance_limits.md#math-rendering-limits).
 
 The number of math blocks is also limited based on render time. If the limit is exceeded,
@@ -2282,7 +2369,24 @@ The syntax is `%{PLACEHOLDER}`.
 | `%{current_ref}`          | `feature-branch`    | Current ref (branch, tag, or commit SHA) being viewed |
 | `%{commit_sha}`           | `ad10e011ce65492322037633ebc054efde37b143` | ID of the most recent commit to the default branch of a project's repository |
 | `%{latest_tag}`           | `v17.10.7-ee`       | Latest tag added to the project's repository |
-| `%{merge_request_iid}`    | `57`                | Project-level IID of a merge request URL. Available only after the merge request is created. |
+| `%{merge_request_iid}`    | `57`                | IID of the merge request in the project. Available only in the description of a merge request, after the merge request is created. |
+
+GitLab replaces placeholders in text, link URLs, and image URLs.
+It doesn't replace placeholders in link or image titles, or in raw HTML blocks like `<table>`.
+In the host of a URL, GitLab replaces only `%{gitlab_server}` and `%{gitlab_pages_domain}`.
+It replaces other placeholders only in the path, query, or fragment of a URL.
+
+If the value of a placeholder is unavailable, for example because you don't have access to the
+project, the placeholder is removed from the rendered text.
+The exception is `%{merge_request_iid}`.
+When no merge request is available, like in a comment or before the merge request is created,
+the placeholder text shows as unchanged.
+
+GitLab replaces placeholders in up to 100 places in each field, like a description or comment.
+Each placeholder in text counts as one. A link or image URL counts as one, no matter how many
+placeholders it contains. Any additional placeholders are shown unchanged.
+
+To display a placeholder without replacing it, put it in a code span or code block.
 
 ## Escape characters
 
@@ -2447,6 +2551,8 @@ class for the list of allowed HTML tags and attributes. In addition to the defau
 
 When rendered, the example looks similar to:
 
+<!-- markdownlint-disable MD027 -->
+
 > <dl>
 >   <dt>Definition list</dt>
 >   <dd>Is something people use sometimes.</dd>
@@ -2454,6 +2560,8 @@ When rendered, the example looks similar to:
 >   <dt>Markdown in HTML</dt>
 >   <dd>Does *not* work **very** well. HTML <em>tags</em> do <b>work</b>, in most cases.</dd>
 > </dl>
+
+<!-- markdownlint-enable MD027 -->
 
 It's still possible to use Markdown inside HTML tags, but only if the lines containing Markdown
 are separated into their own lines:

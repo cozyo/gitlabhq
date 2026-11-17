@@ -73,9 +73,10 @@ RSpec.describe RapidDiffs::CommitAppComponent, feature_category: :code_review_wo
   context "when user does not have permission to create notes" do
     let(:user_permissions) { { can_create_note: false } }
 
-    it "does not render before_diffs_list slot" do
+    it "renders the file finder mount without the new discussion toggle" do
       render_component
 
+      expect(page).to have_selector('#js-diff-file-finder', visible: :all)
       expect(page).not_to have_selector('[data-new-discussion-toggle]', visible: :all)
     end
   end
@@ -84,6 +85,12 @@ RSpec.describe RapidDiffs::CommitAppComponent, feature_category: :code_review_wo
     render_component
 
     expect(page).to have_selector('[data-commit-timeline]', visible: :all)
+  end
+
+  it "renders the file finder mount in before_diffs_list slot" do
+    render_component
+
+    expect(page).to have_selector('#js-diff-file-finder', visible: :all)
   end
 
   def render_component

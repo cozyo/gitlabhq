@@ -31,6 +31,14 @@ RSpec.describe Layouts::StaticPanelComponent, feature_category: :design_system d
     end
   end
 
+  describe '.panel-header' do
+    it 'is a panel container' do
+      render_inline component
+
+      expect(page).to have_css('.panel-header[class~="gl-@container/panel"]')
+    end
+  end
+
   describe '.panel-header-inner' do
     context 'when page_breadcrumbs_in_top_bar_feature_flag is true' do
       it 'adds the without-breadcrumbs class' do

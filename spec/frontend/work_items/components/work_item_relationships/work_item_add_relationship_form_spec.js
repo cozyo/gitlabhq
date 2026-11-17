@@ -12,9 +12,19 @@ import addLinkedItemsMutation from '~/work_items/graphql/add_linked_items.mutati
 import { LINKED_ITEM_TYPE_VALUE, MAX_WORK_ITEMS } from '~/work_items/constants';
 
 import {
-  linkedWorkItemResponse,
   generateWorkItemsListWithId,
+  workItemLinkedItemsFeaturesResponse,
 } from 'ee_else_ce_jest/work_items/mock_data';
+
+const linkedWorkItemResponse = (errors = []) => ({
+  data: {
+    workItemAddLinkedItems: {
+      workItem: workItemLinkedItemsFeaturesResponse.data.namespace.workItem,
+      errors,
+      __typename: 'WorkItemAddLinkedItemsPayload',
+    },
+  },
+});
 
 describe('WorkItemAddRelationshipForm', () => {
   Vue.use(VueApollo);
@@ -31,7 +41,6 @@ describe('WorkItemAddRelationshipForm', () => {
     childrenIds = [],
     linkedWorkItemsMutationHandler = linkedWorkItemsSuccessMutationHandler,
     hasBlockedWorkItemsFeature = true,
-    glFeatures = {},
   } = {}) => {
     const mockApolloProvider = createMockApollo([
       [addLinkedItemsMutation, linkedWorkItemsMutationHandler],
@@ -39,9 +48,6 @@ describe('WorkItemAddRelationshipForm', () => {
 
     wrapper = shallowMountExtended(WorkItemAddRelationshipForm, {
       apolloProvider: mockApolloProvider,
-      provide: {
-        glFeatures,
-      },
       propsData: {
         workItemId,
         workItemIid,
@@ -144,35 +150,14 @@ describe('WorkItemAddRelationshipForm', () => {
           linkType: linkTypeInput,
           workItemsIds: ['gid://gitlab/WorkItem/641', 'gid://gitlab/WorkItem/642'],
         },
-        useWorkItemFeatures: false,
-      });
-    });
-
-    it('passes useWorkItemFeatures as true to mutation when workItemFeaturesField flag is enabled', async () => {
-      await createComponent({ glFeatures: { workItemFeaturesField: true } });
-
-      await selectWorkItemTokens([{ id: 'gid://gitlab/WorkItem/641' }]);
-
-      findLinkWorkItemForm().vm.$emit('submit', {
-        preventDefault: jest.fn(),
-        stopPropagation: jest.fn(),
-      });
-      await waitForPromises();
-
-      expect(linkedWorkItemsSuccessMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          linkType: LINKED_ITEM_TYPE_VALUE.RELATED,
-          workItemsIds: ['gid://gitlab/WorkItem/641'],
-        },
         useWorkItemFeatures: true,
       });
     });
 
     it.each`
-      errorType                              | mutationMock                                                                       | errorMessage
-      ${'an error in the mutation response'} | ${jest.fn().mockResolvedValue(linkedWorkItemResponse({}, ['Linked Item failed']))} | ${'Linked Item failed'}
-      ${'a network error'}                   | ${jest.fn().mockRejectedValue(new Error('Network Error'))}                         | ${'Something went wrong when trying to link a item. Please try again.'}
+      errorType                              | mutationMock                                                                   | errorMessage
+      ${'an error in the mutation response'} | ${jest.fn().mockResolvedValue(linkedWorkItemResponse(['Linked Item failed']))} | ${'Linked Item failed'}
+      ${'a network error'}                   | ${jest.fn().mockRejectedValue(new Error('Network Error'))}                     | ${'Something went wrong when trying to link a item. Please try again.'}
     `('shows an error message when there is $errorType', async ({ mutationMock, errorMessage }) => {
       createComponent({ linkedWorkItemsMutationHandler: mutationMock });
       await selectWorkItemTokens([

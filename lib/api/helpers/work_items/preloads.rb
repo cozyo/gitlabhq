@@ -10,12 +10,23 @@ module API
           { namespace: { parent: :route } }
         ].freeze
 
+        # What a work item's :read_work_item check reads. The author is for IssuablePolicy's hidden and
+        # is_author conditions.
         WORK_ITEM_POLICY_PRELOADS = [
-          { project: [:project_feature, { namespace: :route }] },
+          :author,
+          { project: [:project_feature, :organization, :group, { namespace: :route }] },
           { namespace: { parent: :route } }
         ].freeze
 
         NOTE_REFERENCE_PRELOADS = %i[author project noteable updated_by system_note_metadata].freeze
+
+        # Fields shown only when the user can read a linked work item, keyed by that work item's association.
+        # FIELD_PRELOADS loads each linked work item with what its read check needs, and
+        # preload_field_authorization preloads the user's access to them.
+        LINKED_WORK_ITEM_FIELDS = {
+          moved_to: %i[moved_to_id moved_to_work_item_url],
+          duplicated_to: %i[duplicated_to_work_item_url]
+        }.freeze
 
         FEATURE_PRELOADS = {
           description: [:last_edited_by],
@@ -35,16 +46,20 @@ module API
 
         FIELD_PRELOADS = {
           author: [:author],
-          duplicated_to_work_item_url: [:duplicated_to],
-          moved_to_work_item_url: [:moved_to],
+          closed_by: [:closed_by],
           promoted_to_epic_url: [:work_item_transition],
           web_url: [:author],
           web_path: [:author],
           namespace: [{ namespace: :route }]
-        }.freeze
+        }.merge(
+          LINKED_WORK_ITEM_FIELDS.flat_map do |association, fields|
+            fields.map { |field| [field, [{ association => WORK_ITEM_POLICY_PRELOADS }]] }
+          end.to_h
+        ).freeze
 
         PROJECT_FIELD_PRELOADS = {
           create_note_email: [:project],
+          external_author: [:project],
           reference: [{ namespace: :route }, { project: :namespace }],
           web_url: [{ namespace: :route }, { project: :namespace }],
           web_path: [{ namespace: :route }, { project: :namespace }],
@@ -92,19 +107,43 @@ module API
           work_items_relation.preload(*preloads) # rubocop:disable CodeReuse/ActiveRecord -- Preloading associations for API response
         end
 
-        def find_work_item_by_iid(resource_parent, iid)
-          ::WorkItems::WorkItemsFinder.new(
-            current_user,
-            work_items_parent_params(resource_parent).merge(iids: [iid])
-          ).execute.first
-        end
-
         # Resolves a `namespaces/:id` route param: user namespaces are rejected, project namespaces
         # resolve to their project, group namespaces are used directly.
         def resolve_namespace_resource_parent!(resource_parent_id)
-          namespace = find_namespace_by_path!(resource_parent_id.to_s, allow_project_namespaces: true)
+          namespace = find_namespace_by_path(resource_parent_id.to_s, allow_project_namespaces: true)
+          return resolve_group_access!(namespace) if namespace.is_a?(::Group)
+
+          namespace = resolve_namespace_access!(namespace)
           not_found!('Namespace') if namespace.is_a?(::Namespaces::UserNamespace)
-          namespace.is_a?(::Namespaces::ProjectNamespace) ? namespace.project : namespace
+
+          record_resource_parent_context(namespace.project)
+        end
+
+        # `namespaces/:id` resolves its parent from a namespace path, so `user_project` and
+        # `user_group` do not apply. Set the same ivars they would, so API::API logs the parent.
+        # rubocop:disable Gitlab/ModuleWithInstanceVariables -- mirrors user_project/user_group in API::Helpers
+        def record_resource_parent_context(resource_parent)
+          if resource_parent.is_a?(::Group)
+            @group ||= resource_parent
+          else
+            @project ||= resource_parent
+          end
+        end
+        # rubocop:enable Gitlab/ModuleWithInstanceVariables
+
+        # Checks :read_group like the `groups/:id` routes. The generic namespace check requires
+        # membership, which would hide public groups from non-members.
+        def resolve_group_access!(group)
+          record_resource_parent_context(group)
+
+          unless can?(current_user, :read_group, group)
+            unauthorized! if authenticate_non_public?
+            not_found!('Namespace')
+          end
+
+          check_organization_maintenance_mode_for!(group)
+
+          group
         end
 
         # Resolves the work item for a `namespaces/:id/-/work_items/:iid` route.
@@ -113,8 +152,8 @@ module API
         end
 
         # Resolves the work item for a project- or group-scoped route. 404s if not found or not readable.
-        def work_item_for!(resource_parent, work_item_iid)
-          find_work_item_by_iid(resource_parent, work_item_iid).tap do |work_item|
+        def work_item_for!(resource_parent, work_item_iid, preloads: [])
+          find_work_item_by_iid(resource_parent, work_item_iid, preloads: preloads).tap do |work_item|
             not_found!('Work Item') unless work_item
           end
         end
@@ -126,6 +165,26 @@ module API
           return if work_items.blank?
 
           preload_policies_for(work_items)
+        end
+
+        # Preloads what the requested features' per-record authorization checks need, so they don't N+1
+        def preload_feature_authorization(work_items, feature_keys)
+          preload_hierarchy_authorization(work_items, feature_keys)
+        end
+
+        # Linked work items can be in other projects than the listed ones (a move always lands in another
+        # namespace), so their read checks need the user's project and group access preloaded. The check matches
+        # the work items GraphQL API; the Issues REST API returns moved_to_id even when the target is unreadable.
+        def preload_field_authorization(work_items, field_keys)
+          return unless current_user
+          return if work_items.blank?
+
+          linked_work_items = LINKED_WORK_ITEM_FIELDS.flat_map do |association, fields|
+            field_keys.intersect?(fields) ? work_items.filter_map(&association) : []
+          end
+          return if linked_work_items.empty?
+
+          preload_policies_for(linked_work_items.uniq)
         end
 
         def preload_hierarchy_authorization(work_items, feature_keys)
@@ -151,6 +210,9 @@ module API
           end
 
           preloads[:award_emoji_counts] = preload_award_emoji_counts(work_items) if feature_keys.include?(:award_emoji)
+          if field_keys.include?(:has_children)
+            preloads[:parent_ids_with_children] = preload_parent_ids_with_children(work_items)
+          end
 
           if feature_keys.include?(:development)
             preloads[:closing_merge_requests_counts] = preload_closing_merge_requests_counts(work_items)
@@ -213,6 +275,17 @@ module API
 
         private
 
+        def find_work_item_by_iid(resource_parent, iid, preloads: [])
+          relation = ::WorkItems::WorkItemsFinder.new(
+            current_user,
+            work_items_parent_params(resource_parent).merge(iids: [iid])
+          ).execute
+
+          relation = relation.preload(*preloads) if preloads.present? # rubocop:disable CodeReuse/ActiveRecord -- Preloading associations for API response
+
+          relation.first
+        end
+
         def preload_user_discussions_counts(work_items)
           return {} if work_items.empty?
 
@@ -238,6 +311,14 @@ module API
           return Set.new if eligible.empty?
 
           ::MergeRequestIssue.auto_close_issue_ids(eligible.map(&:id))
+        end
+
+        # Ids of the given work items that have at least one child, in one query per page rather than one
+        # EXISTS per work item.
+        def preload_parent_ids_with_children(work_items)
+          return Set.new if work_items.empty?
+
+          ::WorkItems::ParentLink.parent_ids_with_children(work_items.map(&:id)).to_set
         end
 
         def preload_award_emoji_counts(work_items)

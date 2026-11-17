@@ -15,7 +15,7 @@ import { allRunnersWithCreatorData } from '../../mock_data';
 
 const mockRunner = allRunnersWithCreatorData.data.runners.nodes[0];
 
-describe('RunnerTypeCell', () => {
+describe('RunnerSummaryCell', () => {
   let wrapper;
 
   const findRunnerManagersBadge = () => wrapper.findComponent(RunnerManagersBadge);

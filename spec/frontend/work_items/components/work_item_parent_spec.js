@@ -23,12 +23,29 @@ import {
   updateWorkItemMutationErrorResponse,
   mockWorkItemReferenceQueryResponse,
   allowedParentTypesResponse,
-  groupEpicsWithMilestonesQueryResponse,
   groupEpicsWithMilestonesQueryResponseWithFeatures,
-  mockMilestone,
   mockFeaturesMilestone,
   availableObjectivesResponseWithoutParent,
 } from '../mock_data';
+
+// The mutation selects `features.hierarchy`, also on each ancestor, but the shared ancestor
+// mocks only have `widgets`.
+const toHierarchyFeatures = ({ widgets, ...rest }) => ({
+  ...rest,
+  features: { __typename: 'WorkItemFeatures', hierarchy: widgets[0] },
+});
+
+const withHierarchyFeatures = (response) => {
+  const workItem = toHierarchyFeatures(response.data.workItemUpdate.workItem);
+  const { ancestors } = workItem.features.hierarchy;
+
+  workItem.features.hierarchy = {
+    ...workItem.features.hierarchy,
+    ancestors: { ...ancestors, nodes: ancestors.nodes.map((node) => toHierarchyFeatures(node)) },
+  };
+
+  return { data: { workItemUpdate: { ...response.data.workItemUpdate, workItem } } };
+};
 
 jest.mock('~/sentry/sentry_browser_wrapper');
 jest.mock('~/work_items/graphql/cache_utils', () => ({
@@ -43,11 +60,12 @@ describe('WorkItemParent component', () => {
   const workItemId = 'gid://gitlab/WorkItem/1';
   const mockFullPath = 'full-path';
 
-  const firstParentOption = groupEpicsWithMilestonesQueryResponse.data.namespace.workItems.nodes[0];
+  const firstParentOption =
+    groupEpicsWithMilestonesQueryResponseWithFeatures.data.namespace.workItems.nodes[0];
 
   const groupWorkItemsSuccessHandler = jest
     .fn()
-    .mockResolvedValue(groupEpicsWithMilestonesQueryResponse);
+    .mockResolvedValue(groupEpicsWithMilestonesQueryResponseWithFeatures);
   const availableWorkItemsSuccessHandler = jest.fn().mockResolvedValue(availableObjectivesResponse);
   const failedQueryHandler = jest.fn().mockRejectedValue(new Error());
   const allowedParentTypesHandler = jest.fn().mockResolvedValue({
@@ -75,7 +93,7 @@ describe('WorkItemParent component', () => {
 
   const successUpdateWorkItemMutationHandler = jest
     .fn()
-    .mockResolvedValue(mockAncestorWidgetResponse);
+    .mockResolvedValue(withHierarchyFeatures(mockAncestorWidgetResponse));
 
   const showDropdown = () => {
     findSidebarDropdownWidget().vm.$emit('dropdown-shown');
@@ -108,7 +126,6 @@ describe('WorkItemParent component', () => {
     mutationHandler = successUpdateWorkItemMutationHandler,
     allowedParentTypesQueryHandler = allowedParentTypesHandler,
     hasParent = true,
-    provide = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemParent, {
       apolloProvider: createMockApollo([
@@ -140,7 +157,6 @@ describe('WorkItemParent component', () => {
           { id: 'gid://gitlab/WorkItems::Type/8', name: 'Epic', isGroupWorkItemType: true },
           { id: 'gid://gitlab/WorkItems::Type/9', name: 'Ticket', isGroupWorkItemType: false },
         ],
-        ...provide,
       },
       stubs: {
         WorkItemPopover,
@@ -491,7 +507,7 @@ describe('WorkItemParent component', () => {
             parentId: 'gid://gitlab/WorkItem/716',
           },
         },
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
       expect(updateParent).toHaveBeenCalledWith({
         cache: expect.anything(Object),
@@ -504,7 +520,7 @@ describe('WorkItemParent component', () => {
     it('calls mutation when item is unassigned', async () => {
       const unAssignParentWorkItemMutationHandler = jest
         .fn()
-        .mockResolvedValue(mockEmptyAncestorWidgetResponse);
+        .mockResolvedValue(withHierarchyFeatures(mockEmptyAncestorWidgetResponse));
       createComponent({
         parent: {
           iid: '1',
@@ -523,7 +539,7 @@ describe('WorkItemParent component', () => {
             parentId: null,
           },
         },
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
       expect(updateParent).toHaveBeenCalledWith({
         cache: expect.anything(Object),
@@ -543,6 +559,7 @@ describe('WorkItemParent component', () => {
       await waitForPromises();
 
       expect(wrapper.emitted('error')).toEqual([['Error!']]);
+      expect(findSidebarDropdownWidget().props('itemValue')).toBeNull();
     });
 
     it('emits error and captures exception in sentry when network request fails', async () => {
@@ -606,7 +623,7 @@ describe('WorkItemParent component', () => {
       expect(wrapper.emitted('parent-milestone')).toBeDefined();
     });
 
-    describe('when workItemFeaturesField feature flag is enabled', () => {
+    describe('when the group search is successful', () => {
       it('emits `parent-milestone` with data from features.milestone', async () => {
         const featuresHandler = jest
           .fn()
@@ -617,9 +634,6 @@ describe('WorkItemParent component', () => {
           workItemType: 'Epic',
           groupSearchQueryHandler: featuresHandler,
           allowedParentTypesQueryHandler: jest.fn().mockResolvedValue(allowedParentTypesResponse),
-          provide: {
-            glFeatures: { workItemFeaturesField: true },
-          },
         });
 
         showDropdown();
@@ -721,8 +735,8 @@ describe('WorkItemParent component', () => {
             expect(wrapper.emitted('parent-milestone')).toEqual([
               [
                 expect.objectContaining({
-                  id: mockMilestone.id,
-                  title: mockMilestone.title,
+                  id: mockFeaturesMilestone.id,
+                  title: mockFeaturesMilestone.title,
                 }),
               ],
             ]);

@@ -17,7 +17,7 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestNotesTool, feature_cate
   end
 
   let(:params) { { project_id: project.id.to_s, merge_request_iid: merge_request.iid } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -140,11 +140,10 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestNotesTool, feature_cate
         { url: Gitlab::UrlBuilder.build(merge_request).sub(project.full_path, 'no-such-group/no-such-project') }
       end
 
-      it 'returns a project-not-found error', :aggregate_failures do
-        result = tool.execute
+      it 'raises before executing GraphQL, the same way governance finds nothing' do
+        expect(GitlabSchema).not_to receive(:execute)
 
-        expect(result[:isError]).to be(true)
-        expect(result[:content].first[:text]).to include('Project not found')
+        expect { tool.execute }.to raise_error(StandardError, /not found or inaccessible/)
       end
     end
 

@@ -37,7 +37,6 @@ RSpec.describe 'Merge request > Draft note diff context on the Overview tab', :j
 
   before do
     sign_in(user)
-    set_cookie('rapid_diffs_enabled', 'true')
   end
 
   it 'renders the diff context on the Overview tab after publishing the review' do
@@ -47,7 +46,6 @@ RSpec.describe 'Merge request > Draft note diff context on the Overview tab', :j
     materialize_merge_ref(merge_request)
 
     visit diffs_project_merge_request_path(project, merge_request, view: 'inline')
-    wait_for_requests # rubocop:disable RSpec/AvoidWaitForRequests -- Rapid Diffs streams diffs asynchronously
     expect(page).to have_css("[data-line-number='#{merge_head_line}']")
 
     line_holder = find_commented_line

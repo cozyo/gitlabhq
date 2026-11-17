@@ -23,6 +23,7 @@ project:
   - admin_issue_relation
   - award_emoji
   - create_issue
+  - create_merge_request_review
   - create_note
   - create_task
   - create_work_item
@@ -55,7 +56,7 @@ project:
   - read_project_for_iids
   - read_project_member
   - read_release
-  - read_saved_replies
+  - read_saved_reply
   - read_saved_view
   - read_snippet
   - read_upload
@@ -83,7 +84,6 @@ group:
   - award_emoji
   - delete_saved_view
   - read_ai_catalog_item_consumer
-  - read_approval_rule
   - read_boundary
   - read_epic_link_relation
   - read_epic_relation
@@ -97,7 +97,7 @@ group:
   - read_note
   - read_package_within_public_registries
   - read_release
-  - read_saved_replies
+  - read_saved_reply
   - read_saved_view
   - read_subgroup_epic
   - read_virtual_registry

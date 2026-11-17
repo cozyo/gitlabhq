@@ -4,6 +4,10 @@ module Organizations
   class HardDeleteService
     include BaseServiceUtility
     include ::Gitlab::Loggable
+    include ::Gitlab::HandlesRemovalOf
+
+    # Deleted by the EE `before_organization_destroy`. Without EE the tables stay empty.
+    handles_removal_of :workforce_hierarchies, :workforce_people
 
     def initialize(organization, current_user:)
       @organization = organization
@@ -42,6 +46,9 @@ module Organizations
 
     attr_reader :organization, :current_user
 
+    # Overridden in EE
+    def before_organization_destroy; end
+
     def mark_deletion_in_progress
       return if organization.deletion_in_progress?
 
@@ -50,6 +57,7 @@ module Organizations
 
     def organization_destroy
       organization_path = organization.full_path
+      before_organization_destroy
       organization.destroy!
 
       log_event(organization_path)

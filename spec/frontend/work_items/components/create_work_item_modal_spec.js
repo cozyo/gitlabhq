@@ -53,6 +53,7 @@ describe('CreateWorkItemModal', () => {
     mergeRequestTitle = '',
     mergeRequestReference = '',
     suppressCreatedToast = false,
+    buttonSize,
   } = {}) => {
     wrapper = shallowMount(CreateWorkItemModal, {
       propsData: {
@@ -68,6 +69,7 @@ describe('CreateWorkItemModal', () => {
         mergeRequestTitle,
         mergeRequestReference,
         suppressCreatedToast,
+        buttonSize,
       },
       mocks: {
         $toast: {
@@ -87,6 +89,22 @@ describe('CreateWorkItemModal', () => {
 
   afterEach(() => {
     localStorage.clear();
+  });
+
+  it.each`
+    buttonSize   | expected
+    ${undefined} | ${'medium'}
+    ${'small'}   | ${'small'}
+  `('renders the trigger button with size $expected', ({ buttonSize, expected }) => {
+    createComponent({ buttonSize });
+
+    expect(findTrigger().props('size')).toBe(expected);
+  });
+
+  it('leaves the initial focus to the form', () => {
+    createComponent();
+
+    expect(findCreateModal().props('noFocusOnShow')).toBe(true);
   });
 
   describe('namespace selection', () => {

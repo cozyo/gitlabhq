@@ -221,6 +221,82 @@ RSpec.describe 'Labkit::RateLimit rack middleware', :clean_gitlab_redis_rate_lim
     with_them { include_examples 'a labkit-enforced throttle toggle' }
   end
 
+  describe 'a signed-in GraphQL query without a valid CSRF token', :allow_forgery_protection do
+    before do
+      enable_cohort!(2)
+      stub_application_setting(
+        throttle_unauthenticated_api_enabled: true,
+        throttle_authenticated_api_enabled: true
+      )
+      login_as(user)
+    end
+
+    it 'counts the query against the session user, as the controller serves it', :aggregate_failures do
+      post '/api/graphql', params: { query: '{ currentUser { id } }' }, as: :json
+
+      expect(json_response.dig('data', 'currentUser', 'id')).to eq(user.to_global_id.to_s)
+      expect(labkit_count_for('authenticated_api')).to eq(1)
+      expect(labkit_count_for('unauthenticated_api')).to eq(0)
+    end
+
+    # login_as sets the user without a session fetch, so a first request stores the session and the
+    # query then reads it back, running the real warden :fetch callbacks inside the rate limiter.
+    context 'when warden rejects the session user' do
+      let(:session_user) { create(:user) }
+
+      before do
+        login_as(session_user)
+        get '/api/graphql', params: { query: '{ currentUser { id } }' }
+      end
+
+      def post_query
+        post '/api/graphql', params: { query: '{ currentUser { id } }' }, as: :json
+      end
+
+      it 'answers a blocked user as the controller would, before any throttle counts it', :aggregate_failures do
+        session_user.block!
+
+        expect { post_query }.not_to change { labkit_count_for('authenticated_api') }
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+        expect(json_response['error']).to include('Your account has been blocked')
+        expect(labkit_count_for('unauthenticated_api')).to eq(0)
+      end
+
+      it 'answers an expired session as the controller would, before any throttle counts it', :aggregate_failures do
+        stub_application_setting(session_expire_from_init: true, session_expire_delay: 10)
+        get '/api/graphql', params: { query: '{ currentUser { id } }' }
+
+        travel_to(1.hour.from_now) do
+          expect { post_query }.not_to change { labkit_count_for('authenticated_api') }
+        end
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+        expect(json_response['error']).to include('Your session expired')
+        expect(labkit_count_for('unauthenticated_api')).to eq(0)
+      end
+    end
+  end
+
+  describe 'a signed-in REST API call without a valid CSRF token', :allow_forgery_protection do
+    before do
+      enable_cohort!(2)
+      stub_application_setting(
+        throttle_unauthenticated_api_enabled: true,
+        throttle_authenticated_api_enabled: true
+      )
+      login_as(user)
+    end
+
+    it 'counts the call as unauthenticated, as the API serves it', :aggregate_failures do
+      post '/api/v4/projects', params: { name: 'csrf-less' }, as: :json
+
+      expect(response).to have_gitlab_http_status(:unauthorized)
+      expect(labkit_count_for('unauthenticated_api')).to eq(1)
+      expect(labkit_count_for('authenticated_api')).to eq(0)
+    end
+  end
+
   # Table-based coverage for the specialized-path throttles (packages, files,
   # deprecated), cohort 1.
   describe 'specialized API throttles' do
@@ -238,6 +314,8 @@ RSpec.describe 'Labkit::RateLimit rack middleware', :clean_gitlab_redis_rate_lim
         lazy { "/api/v4/projects/#{project.id}/packages/conan/v1/ping" } | {}
       'throttle_authenticated_packages_api' | 'throttle_authenticated_packages_api' | :get |
         lazy { "/api/v4/projects/#{project.id}/packages/conan/v1/ping" } | ref(:private_token_params)
+      'throttle_authenticated_packages_api' | 'throttle_authenticated_packages_api' | :get |
+        lazy { "/api/v4/projects/#{project.id}/packages" } | ref(:private_token_params)
       'throttle_unauthenticated_files_api' | 'throttle_unauthenticated_files_api' | :get |
         lazy { "/api/v4/projects/#{project.id}/repository/files/README" } | { ref: 'master' }
       'throttle_authenticated_files_api' | 'throttle_authenticated_files_api' | :get |
@@ -315,7 +393,16 @@ RSpec.describe 'Labkit::RateLimit rack middleware', :clean_gitlab_redis_rate_lim
   # cohort 3.
   describe 'git throttles' do
     let_it_be(:project) { create(:project, :small_repo, :public) }
+    let_it_be(:job) { create(:ci_build, :running, project: project, user: user) }
+
     let(:git_auth_headers) { workhorse_internal_api_request_header.merge(basic_auth_headers(user, token)) }
+    let(:git_job_token_headers) do
+      workhorse_internal_api_request_header.merge(
+        'HTTP_AUTHORIZATION' => ActionController::HttpAuthentication::Basic.encode_credentials(
+          Gitlab::Auth::CI_JOB_USER, job.token
+        )
+      )
+    end
 
     before do
       enable_cohort!(3)
@@ -324,10 +411,18 @@ RSpec.describe 'Labkit::RateLimit rack middleware', :clean_gitlab_redis_rate_lim
     where(:throttle_name, :setting_prefix, :method, :path, :headers) do
       'throttle_unauthenticated_git_http' | 'throttle_unauthenticated_git_http' | :get |
         '/gitlab-org/gitlab-test.git/info/refs?service=git-upload-pack' | {}
+      'throttle_unauthenticated_git_http' | 'throttle_unauthenticated_git_http' | :get |
+        '/gitlab-org/gitlab-test/info/refs?service=git-upload-pack' | {}
       'throttle_authenticated_git_http' | 'throttle_authenticated_git_http' | :get |
         lazy { "/#{project.full_path}.git/info/refs?service=git-upload-pack" } | ref(:git_auth_headers)
       'throttle_authenticated_git_lfs' | 'throttle_authenticated_git_lfs' | :get |
         lazy { "/#{project.full_path}.git/info/lfs/locks" } | ref(:git_auth_headers)
+      'throttle_authenticated_git_http' | 'throttle_authenticated_git_http' | :get |
+        lazy { "/#{project.full_path}.git/info/refs?service=git-upload-pack" } | ref(:git_job_token_headers)
+      'throttle_authenticated_git_http' | 'throttle_authenticated_git_http' | :get |
+        lazy { "/#{project.full_path}/info/refs?service=git-upload-pack" } | ref(:git_job_token_headers)
+      'throttle_authenticated_git_lfs' | 'throttle_authenticated_git_lfs' | :get |
+        lazy { "/#{project.full_path}.git/info/lfs/locks" } | ref(:git_job_token_headers)
     end
 
     with_them do
@@ -335,6 +430,39 @@ RSpec.describe 'Labkit::RateLimit rack middleware', :clean_gitlab_redis_rate_lim
       let(:login_as_user) { false }
 
       include_examples 'a labkit-enforced throttle toggle'
+    end
+
+    context 'with a job token on a web path of a project named like user.gitlab.io' do
+      let_it_be(:pages_project) { create(:project, :public, path: 'user.gitlab.io') }
+
+      before do
+        enable_cohort!(2)
+        stub_application_setting(
+          throttle_authenticated_web_enabled: true, throttle_authenticated_web_requests_per_period: 10,
+          throttle_unauthenticated_enabled: true, throttle_unauthenticated_requests_per_period: 10
+        )
+      end
+
+      it 'is counted as anonymous web traffic, not as the job user', :aggregate_failures do
+        get "/#{pages_project.full_path}/-/raw/master/README.md", headers: git_job_token_headers
+
+        expect(labkit_count_for('unauthenticated_web')).to eq(1)
+        expect(labkit_count_for('authenticated_web')).to eq(0)
+      end
+    end
+
+    context 'with a job token on an LFS object download' do
+      it 'counts the request per IP as unauthenticated Git HTTP', :aggregate_failures do
+        stub_application_setting(
+          throttle_authenticated_git_lfs_enabled: true, throttle_authenticated_git_lfs_requests_per_period: 10,
+          throttle_unauthenticated_git_http_enabled: true, throttle_unauthenticated_git_http_requests_per_period: 10
+        )
+
+        get "/#{project.full_path}.git/gitlab-lfs/objects/#{'a' * 64}", headers: git_job_token_headers
+
+        expect(labkit_count_for('unauthenticated_git_http')).to eq(1)
+        expect(labkit_count_for('authenticated_git_lfs')).to eq(0)
+      end
     end
   end
 
@@ -504,6 +632,20 @@ RSpec.describe 'Labkit::RateLimit rack middleware', :clean_gitlab_redis_rate_lim
 
       expect(labkit_count_for('unauthenticated_packages_api')).to eq(1)
       expect(labkit_count_for('unauthenticated_api')).to eq(0)
+    end
+
+    context 'when packages_api_throttle_extended_paths is disabled' do
+      before do
+        stub_application_setting(throttle_unauthenticated_api_enabled: true)
+        stub_feature_flags(packages_api_throttle_extended_paths: false)
+      end
+
+      it 'counts a package list request under unauthenticated_api', :aggregate_failures do
+        get '/api/v4/projects/1/packages'
+
+        expect(labkit_count_for('unauthenticated_packages_api')).to eq(0)
+        expect(labkit_count_for('unauthenticated_api')).to eq(1)
+      end
     end
   end
 
@@ -699,6 +841,71 @@ RSpec.describe 'Labkit::RateLimit rack middleware', :clean_gitlab_redis_rate_lim
       expect(labkit_count_for('authenticated_api')).to eq(1)
       expect(labkit_count_for('unauthenticated_api')).to eq(0)
       expect(labkit_count_for('runner_jobs')).to eq(0)
+    end
+
+    # Stands in for replica lag: the job token only resolves once something has stuck to the build.
+    context 'when the replica has not caught up on a just-started job' do
+      let(:job) { create(:ci_build, :running, user: user) }
+      let(:sticking) { ::Ci::Build.sticking }
+      let(:caught_up) { [] }
+      let(:put_params) { { token: job.token, state: 'running' } }
+
+      before do
+        allow(sticking).to receive(:find_caught_up_replica).and_wrap_original do |original, namespace, id, **kwargs|
+          caught_up << id if namespace == :build
+
+          original.call(namespace, id, **kwargs)
+        end
+
+        allow(::Ci::AuthJobFinder).to receive(:new).and_wrap_original do |original, **kwargs|
+          original.call(**kwargs).tap do |finder|
+            allow(finder).to receive(:execute).and_wrap_original do |execute|
+              execute.call if caught_up.map(&:to_s).include?(job.id.to_s)
+            end
+          end
+        end
+      end
+
+      def send_job_request(method, path_suffix, params, headers = {})
+        public_send(method, "/api/v4/jobs/#{job.id}#{path_suffix}",
+          params: params, headers: headers.merge(API::Ci::Helpers::Runner::JOB_TOKEN_HEADER => job.token))
+      end
+
+      where(:method, :path_suffix, :params, :headers, :status) do
+        :put   | ''       | ref(:put_params) | {}                           | :ok
+        :patch | '/trace' | 'trace'          | { 'Content-Range' => '0-4' } | :accepted
+      end
+
+      with_them do
+        it 'resolves the job token before the rate limiter counts the request', :aggregate_failures do
+          send_job_request(method, path_suffix, params, headers)
+
+          expect(response).to have_gitlab_http_status(status)
+          expect(labkit_count_for('unauthenticated_api')).to eq(0)
+        end
+
+        # The endpoint's before hooks pass the raw String id and its body the coerced Integer.
+        it 'looks up the build once, leaving nothing for the endpoint to repeat' do
+          send_job_request(method, path_suffix, params, headers)
+
+          expect(caught_up).to eq([job.id.to_s])
+        end
+
+        context 'when stick_runner_job_requests_before_rate_limit is disabled' do
+          before do
+            stub_feature_flags(stick_runner_job_requests_before_rate_limit: false)
+          end
+
+          it 'counts the request as unauthenticated, as on master, with one lookup from the endpoint',
+            :aggregate_failures do
+            send_job_request(method, path_suffix, params, headers)
+
+            expect(response).to have_gitlab_http_status(status)
+            expect(labkit_count_for('unauthenticated_api')).to eq(1)
+            expect(caught_up).to eq([job.id.to_s])
+          end
+        end
+      end
     end
   end
 

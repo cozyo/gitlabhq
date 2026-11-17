@@ -20,65 +20,73 @@ RSpec.describe 'Organization-scoped URLs naming a mismatched organization', feat
     sign_in(user)
   end
 
+  # The organization segment is dropped before any lookup, so the response
+  # never depends on which organization the URL names or whether the group
+  # exists or is readable.
   context 'when the URL names an organization the group does not belong to' do
-    it 'returns 404 for a group page' do
+    it 'redirects a group page to the canonical URL' do
       get "/o/#{other_organization.path}/groups/#{group.full_path}"
 
-      expect(response).to have_gitlab_http_status(:not_found)
+      expect(response).to redirect_to("/groups/#{group.full_path}")
     end
 
-    it 'returns 404 for a project page' do
+    it 'redirects a project page to the canonical URL' do
       get "/o/#{other_organization.path}/#{project.full_path}"
 
-      expect(response).to have_gitlab_http_status(:not_found)
+      expect(response).to redirect_to("/#{project.full_path}")
     end
 
-    it 'returns 404 for a group in a non-default organization' do
+    it 'redirects a group in a non-default organization to the canonical URL' do
       get "/o/#{other_organization.path}/groups/#{scoped_group.full_path}"
 
-      expect(response).to have_gitlab_http_status(:not_found)
+      expect(response).to redirect_to("/groups/#{scoped_group.full_path}")
     end
 
-    it 'returns 404 when the named organization does not exist' do
+    it 'redirects when the named organization does not exist' do
       get "/o/nonexistent-org/groups/#{group.full_path}"
 
-      expect(response).to have_gitlab_http_status(:not_found)
+      expect(response).to redirect_to("/groups/#{group.full_path}")
     end
 
-    it 'returns 404 for non-GET requests' do
+    it 'redirects non-GET requests with 307' do
       post "/o/#{other_organization.path}/groups/#{group.full_path}/-/preview_markdown", params: { text: 'text' }
 
-      expect(response).to have_gitlab_http_status(:not_found)
+      expect(response).to have_gitlab_http_status(:temporary_redirect)
+      expect(response.location).to end_with("/groups/#{group.full_path}/-/preview_markdown")
     end
 
     it 'responds like a nonexistent path for a group the user cannot read (security)' do
       private_group = create(:group, :private, organization: default_organization)
 
       get "/o/#{other_organization.path}/groups/#{private_group.full_path}"
+      private_status = response.status
 
-      expect(response).to have_gitlab_http_status(:not_found)
+      get "/o/#{other_organization.path}/groups/does-not-exist"
+
+      expect(private_status).to eq(302)
+      expect(response).to have_gitlab_http_status(:found)
     end
 
-    it 'redirects anonymous users to sign in, like a nonexistent path' do
+    it 'redirects anonymous users to the canonical URL, like a nonexistent path' do
       sign_out(user)
 
       get "/o/#{other_organization.path}/groups/#{group.full_path}"
 
-      expect(response).to redirect_to(new_user_session_path)
+      expect(response).to redirect_to("/groups/#{group.full_path}")
     end
   end
 
   context 'when the URL names the organization the group belongs to' do
-    it 'renders the page' do
+    it 'redirects to the canonical URL' do
       get "/o/#{organization.path}/groups/#{scoped_group.full_path}"
 
-      expect(response).to have_gitlab_http_status(:ok)
+      expect(response).to redirect_to("/groups/#{scoped_group.full_path}")
     end
 
-    it 'renders the page when the prefix differs only in case' do
+    it 'redirects when the prefix differs only in case' do
       get "/o/#{organization.path.upcase}/groups/#{scoped_group.full_path}"
 
-      expect(response).to have_gitlab_http_status(:ok)
+      expect(response).to redirect_to("/groups/#{scoped_group.full_path}")
     end
   end
 end

@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab 를 사용하여 GitLab과의 프로그래밍 방식의 상호 작용을 수행할 수 있습니다. 요청, , 페이지 매김, 인코딩, 버전 관리 및 응답 처리를 포함합니다."
 title: REST API
 ---

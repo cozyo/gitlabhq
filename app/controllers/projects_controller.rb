@@ -117,10 +117,7 @@ class ProjectsController < Projects::ApplicationController
       project_params(attributes: project_params_create_attributes)).execute
 
     if @project.saved?
-      redirect_to(
-        project_path(@project, custom_import_params.merge({ organization_path: nil })),
-        notice: safe_format(_("Project '%{project_name}' was successfully created."), project_name: @project.name)
-      )
+      redirect_to project_path(@project, custom_import_params.merge({ organization_path: nil }))
     else
       render 'new'
     end
@@ -459,11 +456,12 @@ class ProjectsController < Projects::ApplicationController
       return render 'projects/no_repo' unless @project.repository_exists?
       return render 'projects/missing_default_branch', status: :service_unavailable if @ref == ''
 
-      render 'projects/empty' if @project.empty_repo?
+      return render 'projects/empty' if @project.empty_repo?
+
+      load_wiki_home if @project.default_view == 'wiki' && can?(current_user, :read_wiki, @project)
     else
       if can?(current_user, :read_wiki, @project)
-        @wiki = @project.wiki
-        @wiki_home = @wiki.find_page('home', params.permit(:version_id)[:version_id])
+        load_wiki_home
       elsif @project.feature_available?(:issues, current_user)
         @issues = issuables_collection.page(params.permit(:page)[:page])
         @issuable_meta_data = Gitlab::IssuableMetadata.new(current_user, @issues).data
@@ -471,6 +469,11 @@ class ProjectsController < Projects::ApplicationController
 
       render :show
     end
+  end
+
+  def load_wiki_home
+    @wiki = @project.wiki
+    @wiki_home = @wiki.find_page('home', params.permit(:version_id)[:version_id])
   end
 
   def finder_type

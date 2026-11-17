@@ -10,7 +10,7 @@ import {
 } from '@gitlab/ui';
 import delayedJobMixin from '~/ci/mixins/delayed_job_mixin';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
+import { hideGlTooltip } from '~/vue_shared/utils/tooltips';
 import { __, s__, sprintf } from '~/locale';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import JobSourceBadge from '~/ci/job_details/components/job_source_badge.vue';
@@ -302,7 +302,7 @@ export default {
       }
     },
     hideTooltips() {
-      this.$root.$emit(BV_HIDE_TOOLTIP);
+      hideGlTooltip(this);
     },
     jobItemClick(evt) {
       if (this.isSingleItem) {
@@ -349,7 +349,7 @@ export default {
       class="gl-w-full !gl-no-underline"
       data-testid="ci-job-item-content"
       @click="jobItemClick"
-      @mouseout="hideTooltips"
+      @mouseleave="hideTooltips"
     >
       <div class="gl-flex gl-grow gl-items-center">
         <ci-icon :status="job.status" :use-link="false" :show-tooltip="false" />
@@ -398,7 +398,7 @@ export default {
       @action-button-clicked="handleConfirmationModalPreferences"
       @pipeline-action-request-complete="pipelineActionRequestComplete"
       @show-action-confirmation-modal="showActionConfirmationModal"
-      @focus.native="hideTooltips"
+      @focus="hideTooltips"
     />
     <action-component
       v-if="hasUnauthorizedManualAction"

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	pb "gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/clients/gopb/contract"
@@ -30,6 +31,7 @@ var (
 	errWorkflowBindingUnavailable = errors.New("workflow binding unavailable")
 	errClientGoneBeforeStart      = errors.New("client disconnected before starting a workflow")
 	errFirstEventUnreadable       = errors.New("first client event could not be read")
+	errStartDeadline              = errors.New("no start request arrived before the start deadline")
 )
 
 // boundTransport replays the first client event, read before the runner existed.
@@ -73,7 +75,11 @@ func (h *Handler) bindToStartRequest(r *http.Request, client clientTransport, cf
 		return nil, nil, fmt.Errorf("failed to initialize client: Service configuration is nil")
 	}
 
-	first, err := readFirstEvent(client)
+	deadline := h.startDeadline
+	if deadline == 0 {
+		deadline = wsStartDeadline
+	}
+	first, err := readFirstEvent(client, deadline)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -107,22 +113,35 @@ func (h *Handler) bindToStartRequest(r *http.Request, client clientTransport, cf
 }
 
 // readFirstEvent waits for the first client event under the liveness the runner
-// applies: the pong read deadline, and a ping every keepalive interval.
-func readFirstEvent(client clientTransport) (*pb.ClientEvent, error) {
+// applies: the pong read deadline, a ping every keepalive interval, and the
+// start deadline when it is not zero.
+func readFirstEvent(client clientTransport, startDeadline time.Duration) (*pb.ClientEvent, error) {
 	if err := client.Start(); err != nil {
 		return nil, fmt.Errorf("readFirstEvent: start transport: %w", err)
 	}
 
 	done := make(chan struct{})
+	var expired atomic.Bool
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		ticker := time.NewTicker(client.KeepaliveInterval())
 		defer ticker.Stop()
+		var deadline <-chan time.Time
+		if startDeadline > 0 {
+			timer := time.NewTimer(startDeadline)
+			defer timer.Stop()
+			deadline = timer.C
+		}
 		for {
 			select {
 			case <-done:
+				return
+			case <-deadline:
+				expired.Store(true)
+				_ = client.SendGoingAway(closeReasonStartDeadline)
+				_ = client.Close() // unblocks the read below
 				return
 			case <-ticker.C:
 				// A failed ping leaves the read to fail on its deadline.
@@ -138,6 +157,9 @@ func readFirstEvent(client clientTransport) (*pb.ClientEvent, error) {
 	wg.Wait()
 
 	if err != nil {
+		if expired.Load() {
+			return nil, errStartDeadline
+		}
 		if _, ok := client.ReadError(err); ok {
 			return nil, errClientGoneBeforeStart
 		}

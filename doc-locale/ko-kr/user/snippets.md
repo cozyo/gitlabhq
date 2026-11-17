@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "브라우저에서 코드, 텍스트, 파일을 저장하고 공유하려면 스니펫을 사용합니다. 스니펫은 버전 관리, 댓글 달기 및 임베드를 지원합니다."
 title: 스니펫
 ---

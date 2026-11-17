@@ -156,6 +156,7 @@ module Gitlab
           duration: build.duration,
           queued_duration: build.queued_duration,
           failure_reason: (build.failure_reason if build.failed?),
+          exit_code: (build.exit_code if build.failed?),
           when: build.when,
           manual: build.action?,
           allow_failure: build.allow_failure,

@@ -138,7 +138,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
           end
 
           context 'when unlocked' do
-            it 'tracks dicussion unlocking' do
+            it 'tracks discussion unlocking' do
               expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
                 .to receive(:track_discussion_unlocked_action).once.with(user: user)
 
@@ -166,7 +166,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
           end
 
           context 'when locked' do
-            it 'tracks dicussion locking' do
+            it 'tracks discussion locking' do
               expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
                 .to receive(:track_discussion_locked_action).once.with(user: user)
 
@@ -594,7 +594,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
 
           expect(AutoMerge::MergeWhenChecksPassService).to receive(:new).with(project, user, { sha: merge_request.diff_head_sha })
             .and_return(service_mock)
-          allow(service_mock).to receive(:available_for?) { true }
+          allow(service_mock).to receive(:available_for?).and_return(true)
           expect(service_mock).to receive(:execute).with(merge_request)
         end
 
@@ -679,7 +679,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         end
       end
 
-      context 'when decription is not changed' do
+      context 'when description is not changed' do
         it 'does not trigger GraphQL description updated subscription' do
           expect(GraphqlTriggers).not_to receive(:issuable_description_updated)
 
@@ -1698,6 +1698,67 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
       let(:assignee) { create(:user, maintainer_of: project) }
       let(:existing_merge_request) { create(:merge_request, source_project: project, description: old_description) }
       let(:updated_issuable) { described_class.new(project: project, current_user: user, params: params).execute(existing_merge_request) }
+    end
+
+    context 'updating merge schedule' do
+      context 'when no schedule exists' do
+        it 'creates a schedule when merge_after is provided' do
+          merge_after = 1.hour.from_now
+
+          update_merge_request(merge_after: merge_after)
+
+          expect(merge_request.reload.merge_schedule.merge_after).to be_within(1.second).of(merge_after)
+          expect(merge_request.merge_schedule.merge_before).to be_nil
+        end
+
+        it 'creates a schedule with both fields when merge_after and merge_before are provided' do
+          merge_after = 1.hour.from_now
+          merge_before = 2.hours.from_now
+
+          update_merge_request(merge_after: merge_after, merge_before: merge_before)
+
+          expect(merge_request.reload.merge_schedule.merge_after).to be_within(1.second).of(merge_after)
+          expect(merge_request.merge_schedule.merge_before).to be_within(1.second).of(merge_before)
+        end
+
+        it 'adds an error when merge_before is before merge_after' do
+          update_merge_request(merge_after: 2.hours.from_now, merge_before: 1.hour.from_now)
+
+          expect(merge_request.errors['merge_schedule.merge_before']).to include(_('must be after the start time'))
+        end
+      end
+
+      context 'when a schedule already exists' do
+        let(:merge_before) { 2.hours.from_now }
+
+        before do
+          merge_request.create_merge_schedule(
+            merge_after: 1.hour.from_now,
+            merge_before: merge_before
+          )
+        end
+
+        it 'updates merge_after and preserves merge_before' do
+          new_merge_after = 30.minutes.from_now
+
+          update_merge_request(merge_after: new_merge_after)
+
+          expect(merge_request.reload.merge_schedule.merge_after).to be_within(1.second).of(new_merge_after)
+          expect(merge_request.merge_schedule.merge_before).to be_within(1.second).of(merge_before)
+        end
+
+        it 'clears merge_before when set to nil' do
+          update_merge_request(merge_after: 1.hour.from_now, merge_before: nil)
+
+          expect(merge_request.reload.merge_schedule.merge_before).to be_nil
+        end
+
+        it 'destroys the schedule when both are set to nil' do
+          update_merge_request(merge_after: nil, merge_before: nil)
+
+          expect(merge_request.reload.merge_schedule).to be_nil
+        end
+      end
     end
 
     context 'updating labels' do

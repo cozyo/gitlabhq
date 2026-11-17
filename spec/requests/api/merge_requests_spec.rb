@@ -104,6 +104,33 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
     end
   end
 
+  shared_examples 'merge requests list reusing ListRefs branch heads' do
+    def find_commit_calls
+      count = 0
+      allow(Gitlab::GitalyClient).to receive(:call).and_wrap_original do |method, *args, **kwargs, &block|
+        count += 1 if args[2] == :find_commit
+        method.call(*args, **kwargs, &block)
+      end
+
+      # with_labels_details skips the response cache, so every request serializes
+      get api(endpoint_path, user), params: { with_labels_details: true }
+      count
+    end
+
+    it 'reads source branch heads from ListRefs instead of FindCommit' do
+      # Without batched branch heads the conflict check reads each source branch head with FindCommit
+      allow(MergeRequests::Mergeability::DetailedMergeStatusService).to receive(:new)
+        .and_wrap_original { |method, **kwargs| method.call(**kwargs.merge(batched_branch_heads: false)) }
+      calls_without_reuse = find_commit_calls
+      statuses = json_response.to_h { |mr| [mr['id'], mr['detailed_merge_status']] }
+
+      allow(MergeRequests::Mergeability::DetailedMergeStatusService).to receive(:new).and_call_original
+
+      expect(find_commit_calls).to be < calls_without_reuse
+      expect(json_response.to_h { |mr| [mr['id'], mr['detailed_merge_status']] }).to eq(statuses)
+    end
+  end
+
   shared_examples 'merge requests list' do
     it_behaves_like 'issuable API rate-limited search' do
       let(:url) { endpoint_path }
@@ -225,6 +252,17 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
 
               expect_successful_response_with_paginated_array
               expect(mr_entity['merge_status']).to eq('unchecked')
+            end
+          end
+
+          context 'with view=simple' do
+            it 'does not check mergeability', :sidekiq_inline do
+              expect(check_service_class).not_to receive(:new)
+
+              get(api(endpoint_path, user2), params: { view: 'simple' })
+
+              expect_successful_response_with_paginated_array
+              expect(merge_request.reload.merge_status).to eq('unchecked')
             end
           end
         end
@@ -819,6 +857,10 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
 
   describe 'GET /merge_requests' do
     include_context 'with merge requests'
+
+    it_behaves_like 'merge requests list reusing ListRefs branch heads' do
+      let(:endpoint_path) { '/merge_requests' }
+    end
 
     context 'with bot authors' do
       let_it_be(:bot_author) { create(:user, :project_bot) }
@@ -1422,6 +1464,7 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
     end
 
     it_behaves_like 'merge requests list'
+    it_behaves_like 'merge requests list reusing ListRefs branch heads'
 
     context 'caching' do
       it_behaves_like 'merge requests list caching'
@@ -1603,6 +1646,59 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
     end
 
     it_behaves_like 'merge requests list'
+    it_behaves_like 'merge requests list reusing ListRefs branch heads'
+
+    describe 'total count cache', :use_clean_rails_memory_store_caching do
+      let(:count_query) { /SELECT COUNT\(\*\) FROM \(SELECT 1 AS one FROM "merge_requests"/ }
+
+      def list_merge_requests(as: user, **params)
+        ActiveRecord::QueryRecorder.new { get api(endpoint_path, as), params: { per_page: 1, **params } }.log
+      end
+
+      it 'reuses the count from an earlier request for the same query' do
+        list_merge_requests(page: 2)
+        total = response.headers['X-Total']
+
+        expect(list_merge_requests(page: 3)).not_to include(a_string_matching(count_query))
+        expect(response.headers['X-Total']).to eq(total)
+      end
+
+      it 'reuses the count when only serialization params change' do
+        list_merge_requests(page: 2)
+
+        expect(list_merge_requests(page: 3, with_labels_details: true)).not_to include(a_string_matching(count_query))
+      end
+
+      it 'does not cache the count on the first page' do
+        list_merge_requests
+
+        expect(list_merge_requests(page: 2)).to include(a_string_matching(count_query))
+      end
+
+      it 'counts again on the first page' do
+        list_merge_requests(page: 2)
+
+        expect(list_merge_requests).to include(a_string_matching(count_query))
+      end
+
+      it 'refreshes a cached count on the first page so later pages match it' do
+        list_merge_requests(page: 2)
+        create(:merge_request, :closed, source_project: project, target_project: project, source_branch: 'refresh-count', author: user)
+
+        list_merge_requests
+        page_one_total = response.headers['X-Total']
+        list_merge_requests(page: 2)
+
+        expect(response.headers['X-Total']).to eq(page_one_total)
+      end
+
+      it 'counts again for another user or other filters' do
+        list_merge_requests(page: 2)
+
+        expect(list_merge_requests(as: user2, page: 3)).to include(a_string_matching(count_query))
+        expect(list_merge_requests(state: 'opened', page: 3)).to include(a_string_matching(count_query))
+      end
+    end
 
     context 'when have subgroups' do
       let_it_be(:group) { create(:group, :public) }
@@ -1665,109 +1761,6 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
             merge_request_closed.id, merge_request.id
           )
         end
-      end
-    end
-
-    context 'caching', :use_clean_rails_memory_store_caching do
-      let_it_be(:bot_user) { create(:user, :project_bot) }
-      let(:bot_token) { create(:personal_access_token, user: bot_user) }
-
-      before_all do
-        group.add_reporter(bot_user)
-      end
-
-      context 'when user is a bot' do
-        before do
-          stub_last_activity_update # prevent bot user updates that would invalidate cache
-          get api(endpoint_path, personal_access_token: bot_token)
-        end
-
-        context 'when it is cached' do
-          it 'uses the cached response' do
-            expect(API::Entities::MergeRequestBasic).not_to receive(:represent)
-
-            get api(endpoint_path, personal_access_token: bot_token)
-          end
-        end
-
-        context 'when it is not cached' do
-          context 'when the status changes' do
-            before do
-              merge_request.mark_as_unchecked!
-            end
-
-            it 'serializes the changed merge request' do
-              expect(API::Entities::MergeRequestBasic).to receive(:represent).once.and_call_original
-
-              get api(endpoint_path, personal_access_token: bot_token)
-            end
-          end
-
-          context 'when the label changes' do
-            before do
-              merge_request.labels << create(:label, project: merge_request.project)
-            end
-
-            it 'serializes the changed merge request' do
-              expect(API::Entities::MergeRequestBasic).to receive(:represent).once.and_call_original
-
-              get api(endpoint_path, personal_access_token: bot_token)
-            end
-          end
-
-          context 'when "with_labels_details" parameter is provided' do
-            it 'skips the cache' do
-              expect(API::Entities::MergeRequestBasic).to receive(:represent).once.and_call_original
-
-              get api(endpoint_path, personal_access_token: bot_token), params: { with_labels_details: true }
-            end
-          end
-
-          context 'when the assignees change' do
-            before do
-              merge_request.assignees << create(:user)
-            end
-
-            it 'serializes the changed merge request' do
-              expect(API::Entities::MergeRequestBasic).to receive(:represent).once.and_call_original
-
-              get api(endpoint_path, personal_access_token: bot_token)
-            end
-          end
-
-          context 'when the reviewers change' do
-            before do
-              merge_request.reviewers << create(:user)
-            end
-
-            it 'serializes the changed merge request' do
-              expect(API::Entities::MergeRequestBasic).to receive(:represent).once.and_call_original
-
-              get api(endpoint_path, personal_access_token: bot_token)
-            end
-          end
-        end
-      end
-
-      context 'when user is not a bot' do
-        before do
-          get api(endpoint_path, user)
-        end
-
-        it 'does not use cached response' do
-          expect(API::Entities::MergeRequestBasic).to receive(:represent).once.and_call_original
-
-          get api(endpoint_path, user)
-        end
-      end
-
-      context 'when cache_list_mr_on_group_api_responses is disabled' do
-        before do
-          stub_feature_flags(cache_list_mr_on_group_api_responses: false)
-          get api(endpoint_path), params: {}
-        end
-
-        it_behaves_like 'a non-cached MergeRequest api request', 1
       end
     end
 
@@ -1892,7 +1885,7 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
     context 'merge_request_metrics' do
       let_it_be_with_reload(:milestone) { create(:milestone, title: '1.0.0', project: project) }
       let_it_be_with_reload(:merge_request) { create(:merge_request, :simple, author: user, assignees: [user], milestone: milestone, source_project: project, source_branch: 'markdown', title: "Test") }
-      let(:pipeline) { create(:ci_empty_pipeline) }
+      let(:pipeline) { create(:ci_pipeline) }
 
       before do
         merge_request.metrics.update!(
@@ -2590,8 +2583,8 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
     let_it_be(:merge_request, freeze: false) { create(:merge_request, :simple, author: user, assignees: [user], source_project: project, target_project: project, source_branch: 'markdown', title: "Test", created_at: base_time) }
 
     context 'when authorized' do
-      let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project, user: user, ref: merge_request.source_branch, sha: merge_request.diff_head_sha) }
-      let_it_be(:pipeline2) { create(:ci_empty_pipeline, project: project) }
+      let_it_be(:pipeline) { create(:ci_pipeline, project: project, user: user, ref: merge_request.source_branch, sha: merge_request.diff_head_sha) }
+      let_it_be(:pipeline2) { create(:ci_pipeline, project: project) }
 
       describe 'mcp route setting' do
         subject { get api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/pipelines", user) }
@@ -2804,6 +2797,23 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
   end
 
   describe 'POST /projects/:id/merge_requests' do
+    context 'when request exceeds the rate limit' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:merge_requests_create, anything).and_return(true)
+      end
+
+      it 'returns too many requests without creating a merge request' do
+        expect do
+          post api("/projects/#{project.id}/merge_requests", user),
+            params: { title: 'Test merge request', source_branch: 'feature_conflict', target_branch: 'master' }
+        end.not_to change { MergeRequest.count }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
     describe 'mcp route setting' do
       subject do
         post api("/projects/#{project.id}/merge_requests", user),
@@ -3785,6 +3795,44 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
     end
   end
 
+  shared_examples 'context commits write rate limit' do
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :context_commits_write do
+      let(:current_user) { authenticated_user }
+
+      def request
+        context_commits_request(authenticated_user)
+      end
+
+      def request_with_second_scope
+        context_commits_request(create(:user, developer_of: project))
+      end
+    end
+
+    it 'does not check the rate limit when the user cannot update the merge request' do
+      expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+        .with(anything, anything, :context_commits_write, any_args)
+
+      context_commits_request(create(:user, reporter_of: project))
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+    end
+
+    context 'when rate_limit_context_commits_write is disabled' do
+      before do
+        stub_feature_flags(rate_limit_context_commits_write: false)
+      end
+
+      it 'does not check the rate limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+          .with(anything, anything, :context_commits_write, any_args)
+
+        context_commits_request(authenticated_user)
+
+        expect(response).not_to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+  end
+
   describe "POST /projects/:id/merge_requests/:merge_request_iid/context_commits" do
     let(:merge_request_iid)  { merge_request.iid }
     let(:authenticated_user) { user }
@@ -3806,6 +3854,10 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
       {
         commits: ['invalid']
       }
+    end
+
+    def context_commits_request(request_user)
+      post api("/projects/#{project.id}/merge_requests/#{merge_request_iid}/context_commits", request_user), params: params
     end
 
     describe 'when authenticated' do
@@ -3880,6 +3932,8 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
           post api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/context_commits", personal_access_token: pat), params: { commits: [commit.id] }
         end
       end
+
+      it_behaves_like 'context commits write rate limit'
     end
 
     context 'when unauthenticated' do
@@ -3940,6 +3994,10 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
     let(:merge_request_iid)  { merge_request.iid }
     let(:authenticated_user) { user }
     let(:commit) { project.repository.commit }
+
+    def context_commits_request(request_user)
+      delete api("/projects/#{project.id}/merge_requests/#{merge_request_iid}/context_commits", request_user), params: params
+    end
 
     context "when authenticated" do
       let(:params) do
@@ -4012,6 +4070,8 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
           delete api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/context_commits", personal_access_token: pat), params: { commits: [commit.id] }
         end
       end
+
+      it_behaves_like 'context commits write rate limit'
     end
 
     context "when unauthenticated" do
@@ -4360,20 +4420,6 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
         expect(merge_request.reload.auto_merge_enabled).to be(true)
         expect(merge_request.auto_merge_strategy).to eq(AutoMergeService::STRATEGY_MERGE_WHEN_CHECKS_PASS)
       end
-
-      context 'when the auto_merge_skip_commits_check_while_preparing feature flag is disabled' do
-        before do
-          stub_feature_flags(auto_merge_skip_commits_check_while_preparing: false)
-        end
-
-        it 'returns 422' do
-          put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/merge", user),
-            params: { auto_merge: true }
-
-          expect(response).to have_gitlab_http_status(:unprocessable_entity)
-          expect(json_response['message']).to eq('Branch cannot be merged')
-        end
-      end
     end
 
     it 'enables auto merge if the MR is not mergeable and only_allow_merge_if_pipeline_succeeds is true' do
@@ -4392,6 +4438,24 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response['title']).to eq('Draft: 1234')
       expect(json_response['merge_when_pipeline_succeeds']).to be(true)
+    end
+
+    context 'when auto merge is already enabled' do
+      before do
+        create(:ci_pipeline, :running, sha: merge_request.diff_head_sha, merge_requests_as_head_pipeline: [merge_request])
+
+        put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/merge", user), params: { auto_merge: true }
+      end
+
+      it 'updates the merge params without processing auto merge again' do
+        expect(AutoMergeProcessWorker).not_to receive(:perform_async)
+
+        put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/merge", user),
+          params: { auto_merge: true, merge_commit_message: 'Updated message' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(merge_request.reload.merge_params['commit_message']).to eq('Updated message')
+      end
     end
 
     context 'when the pipeline failed' do
@@ -4451,6 +4515,55 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(squash_commit.message.chomp).to eq(merge_request.default_squash_commit_message.chomp)
+        end
+      end
+
+      context 'when a squash commit message was saved with auto-merge' do
+        let(:saved_message) { 'Saved with auto-merge' }
+        let(:merge_path) { api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/merge", user) }
+        let(:committed_squash_message) do
+          project.commit(merge_request.reload.squash_commit_sha).message.chomp
+        end
+
+        let!(:pipeline) do
+          create(:ci_pipeline, :running, project: project, sha: merge_request.diff_head_sha,
+            merge_requests_as_head_pipeline: [merge_request])
+        end
+
+        before do
+          project.update!(only_allow_merge_if_pipeline_succeeds: true)
+
+          put merge_path, params: { auto_merge: true, squash: true, squash_commit_message: saved_message }
+        end
+
+        it 'saves the message and rejects an immediate merge while the pipeline is running' do
+          expect(merge_request.reload.merge_params['squash_commit_message']).to eq(saved_message)
+
+          put merge_path
+
+          expect(response).to have_gitlab_http_status(:method_not_allowed)
+          expect(merge_request.reload).to be_opened
+          expect(merge_request.auto_merge_enabled).to be(true)
+        end
+
+        context 'when the pipeline succeeds before auto-merge is processed' do
+          before do
+            pipeline.succeed!
+          end
+
+          it 'commits the default message when the request sends none' do
+            put merge_path
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(committed_squash_message).to eq(merge_request.default_squash_commit_message.chomp)
+          end
+
+          it 'commits the message from the request' do
+            put merge_path, params: { squash_commit_message: 'Sent with the merge request' }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(committed_squash_message).to eq('Sent with the merge request')
+          end
         end
       end
     end
@@ -4547,7 +4660,7 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
 
       it 'returns 400 if MR cannot be merged' do
         expect_next_instance_of(MergeRequests::MergeToRefService) do |merge_request|
-          expect(merge_request).to receive(:execute) { { status: :failed } }
+          expect(merge_request).to receive(:execute).and_return({ status: :failed })
         end
 
         get api(url, user)
@@ -5423,10 +5536,91 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
     context 'with oauth token that has ai_workflows scope' do
       let(:token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
 
-      it "does not allow access" do
-        put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/rebase", oauth_access_token: token)
+      it 'enqueues a rebase of the merge request' do
+        Sidekiq::Testing.fake! do
+          expect do
+            put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/rebase", oauth_access_token: token)
+          end.to change { RebaseWorker.jobs.size }.by(1)
+        end
 
-        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(response).to have_gitlab_http_status(:accepted)
+        expect(json_response['rebase_in_progress']).to be(true)
+      end
+
+      it 'allows access to the project passed as a full path' do
+        Sidekiq::Testing.fake! do
+          put api("/projects/#{CGI.escape(project.full_path)}/merge_requests/#{merge_request.iid}/rebase",
+            oauth_access_token: token)
+        end
+
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+
+      context 'when the user cannot push to the branch' do
+        let(:guest) { create(:user, guest_of: project) }
+        let(:token) { create(:oauth_access_token, user: guest, scopes: [:ai_workflows]) }
+
+        it 'returns 403' do
+          put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/rebase", oauth_access_token: token)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to eq('403 Forbidden - Cannot push to source branch')
+        end
+      end
+
+      context 'with a composite identity token' do
+        let(:service_account) { create(:user, :service_account, composite_identity_enforced: true) }
+        let(:human_user) { create(:user) }
+        let(:token) do
+          create(:oauth_access_token, user: service_account, scopes: [:ai_workflows, :"user:#{human_user.id}"])
+        end
+
+        let(:rebase_request) do
+          put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/rebase", oauth_access_token: token)
+        end
+
+        context 'when both identities can push to the branch' do
+          before do
+            project.add_developer(service_account)
+            project.add_developer(human_user)
+          end
+
+          it 'enqueues a rebase of the merge request' do
+            Sidekiq::Testing.fake! do
+              expect { rebase_request }.to change { RebaseWorker.jobs.size }.by(1)
+            end
+
+            expect(response).to have_gitlab_http_status(:accepted)
+          end
+        end
+
+        context 'when the service account cannot push to the branch' do
+          before do
+            project.add_guest(service_account)
+            project.add_developer(human_user)
+          end
+
+          it 'returns 403' do
+            rebase_request
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['message']).to eq('403 Forbidden - Cannot push to source branch')
+          end
+        end
+
+        context 'when the human user cannot push to the branch' do
+          before do
+            project.add_developer(service_account)
+            project.add_guest(human_user)
+          end
+
+          it 'returns 403' do
+            rebase_request
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['message']).to eq('403 Forbidden - Cannot push to source branch')
+          end
+        end
       end
     end
 
@@ -5468,6 +5662,26 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
           put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/rebase", personal_access_token: pat)
         end
       end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :merge_requests_rebase, use_second_scope: false do
+        let(:current_user) { user }
+
+        def request
+          put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/rebase", user)
+        end
+      end
+
+      context 'when merge_requests_rebase_rate_limit is disabled' do
+        before do
+          stub_feature_flags(merge_requests_rebase_rate_limit: false)
+        end
+
+        it_behaves_like 'unthrottled endpoint', rate_limit_key: :merge_requests_rebase do
+          def request
+            put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/rebase", user)
+          end
+        end
+      end
     end
 
     context 'when merge request branch does not allow force push' do
@@ -5486,6 +5700,17 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
     it 'returns 403 if the user cannot push to the branch' do
       guest = create(:user)
       project.add_guest(guest)
+
+      put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/rebase", guest)
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+    end
+
+    it 'does not check the rate limit if the user cannot push to the branch' do
+      guest = create(:user, guest_of: project)
+
+      expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+        .with(anything, anything, :merge_requests_rebase, any_args)
 
       put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/rebase", guest)
 

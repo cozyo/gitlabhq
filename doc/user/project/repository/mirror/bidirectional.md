@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create bidirectional mirrors to push and pull changes between two Git repositories.
 title: Bidirectional mirroring
 ---
@@ -12,12 +12,6 @@ title: Bidirectional mirroring
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
-
-{{< history >}}
-
-- Moved to GitLab Premium in 13.9.
-
-{{< /history >}}
 
 > [!warning]
 > Bidirectional mirroring might cause conflicts.

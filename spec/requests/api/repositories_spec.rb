@@ -534,12 +534,97 @@ RSpec.describe API::Repositories, feature_category: :source_code_management do
         expect(params['ArchivePath']).to match(/#{project.path}-[^.]+-#{path}\.tar.gz/)
       end
 
-      it 'rate limits user when thresholds hit' do
-        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+      describe 'rate limiting' do
+        context 'when already over the rate limit' do
+          before do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+          end
 
-        get api("/projects/#{project_id}/repository/archive.tar.bz2", user), headers: workhorse_headers
+          it 'returns 429 without calling Gitaly for metadata' do
+            expect_next_instance_of(Gitlab::Repositories::ArchiveHeaderBuilder) do |builder|
+              expect(builder).not_to receive(:metadata)
+            end
 
-        expect(response).to have_gitlab_http_status(:too_many_requests)
+            get api("/projects/#{project_id}/repository/archive.tar.bz2", user), headers: workhorse_headers
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(response.headers['ETag']).to be_nil
+          end
+        end
+
+        context 'when the request tips over the rate limit' do
+          it 'returns 429 and clears cache headers', :aggregate_failures do
+            peek_flags = []
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?) do |_key, **options|
+              peek_flags << options[:peek]
+              !options[:peek]
+            end
+
+            get api("/projects/#{project_id}/repository/archive.tar.bz2", user), headers: workhorse_headers
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(response.headers['Cache-Control']).to eq('no-store')
+            expect(response.headers['ETag']).to be_nil
+            expect(peek_flags).to eq([true, true, nil])
+          end
+        end
+
+        it 'rate limits by the cross-project per-user limit' do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?) do |key, **options|
+            key == :repositories_archive && !options[:peek]
+          end
+
+          get api("/projects/#{project_id}/repository/archive.tar.bz2", user), headers: workhorse_headers
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        it 'returns 429 for an anonymous caller when the cross-project IP limit is reached' do
+          skip 'only applies to unauthenticated requests' if current_user
+
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?) do |key, **options|
+            key == :repositories_archive_unauthenticated && !options[:peek]
+          end
+
+          get api("/projects/#{project_id}/repository/archive.tar.bz2"), headers: workhorse_headers
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        it 'does not rate limit HEAD requests even when over the limit' do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+          head api(route, current_user), headers: workhorse_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        it 'does not increment the rate limit for conditional requests that return 304' do
+          get api(route, current_user), headers: workhorse_headers
+          etag = response.headers['ETag']
+
+          peek_flags = []
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?) do |_key, **options|
+            peek_flags << options[:peek]
+            false
+          end
+
+          get api(route, current_user), headers: workhorse_headers.merge('If-None-Match' => etag)
+
+          expect(response).to have_gitlab_http_status(:not_modified)
+          expect(peek_flags).to eq([true, true])
+        end
+
+        it 'returns 429 for conditional requests when already over the limit' do
+          get api(route, current_user), headers: workhorse_headers
+          etag = response.headers['ETag']
+
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+          get api(route, current_user), headers: workhorse_headers.merge('If-None-Match' => etag)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
       end
 
       it_behaves_like "hotlink interceptor" do
@@ -974,6 +1059,16 @@ RSpec.describe API::Repositories, feature_category: :source_code_management do
         expect(json_response['compare_same_ref']).to be_truthy
       end
 
+      it "requests the diff from Gitaly once" do
+        expect(Gitlab::Git::Diff).to receive(:between).once.and_call_original
+
+        get api(route, current_user), params: { from: 'master', to: 'feature' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['diffs']).to be_present
+        expect(json_response['compare_timeout']).to be(false)
+      end
+
       context 'when unidiff format is requested' do
         let(:commit) { project.repository.commit('feature') }
         let(:diff) { commit.diffs.diffs.first }
@@ -1007,6 +1102,13 @@ RSpec.describe API::Repositories, feature_category: :source_code_management do
 
       it "returns a 404 when to ref is unknown" do
         get api(route, current_user), params: { from: 'master', to: 'unknown_ref' }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      # Grape's `requires` only checks the key exists, so a bare `?from&to=...` reaches the endpoint as nil.
+      it "returns a 404 when from ref is empty" do
+        get api("#{route}?from&to=master", current_user)
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -1091,6 +1193,269 @@ RSpec.describe API::Repositories, feature_category: :source_code_management do
     context 'when authenticated', 'as a guest' do
       it_behaves_like '403 response' do
         let(:request) { get api(route, guest) }
+      end
+    end
+
+    describe 'response caching', :use_clean_rails_redis_caching do
+      let_it_be(:public_project) { create(:project, :public, :repository, creator: user) }
+      let(:route) { "/projects/#{public_project.id}/repository/compare" }
+
+      def compare_commit_ids(response)
+        Gitlab::Json.parse(response.body)['commits'].map { |commit| commit['id'] }
+      end
+
+      it 'shares the cached response between requesters' do
+        expect(Gitlab::Git::Diff).to receive(:between).once.and_call_original
+
+        get api(route, user), params: { from: 'master', to: 'feature' }
+        first = compare_commit_ids(response)
+
+        get api(route, developer), params: { from: 'master', to: 'feature' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(compare_commit_ids(response)).to eq(first)
+      end
+
+      it 'shares the cached response between spellings of the same ref' do
+        expect(Gitlab::Git::Diff).to receive(:between).once.and_call_original
+
+        get api(route, user), params: { from: 'master', to: 'feature' }
+        first = compare_commit_ids(response)
+
+        get api(route, user), params: { from: 'master', to: public_project.commit('feature').sha }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(compare_commit_ids(response)).to eq(first)
+      end
+
+      it 'does not share the cached response between comparison modes' do
+        expect(Gitlab::Git::Diff).to receive(:between).twice.and_call_original
+
+        get api(route, user), params: { from: 'master', to: 'feature' }
+        get api(route, user), params: { from: 'master', to: 'feature', straight: true }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'does not share the cached response between diff formats' do
+        expect(Gitlab::Git::Diff).to receive(:between).twice.and_call_original
+
+        get api(route, user), params: { from: 'master', to: 'feature' }
+        get api(route, user), params: { from: 'master', to: 'feature', unidiff: true }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'does not cache a request with a padded ref' do
+        expect(Gitlab::Git::Diff).to receive(:between).twice.and_call_original
+
+        get api(route, user), params: { from: 'master', to: ' feature' }
+        get api(route, user), params: { from: 'master', to: ' feature' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'does not serve a cached response to a request with a missing ref' do
+        get api(route, user), params: { from: 'master', to: 'feature' }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        get api("#{route}?from&to=feature", user)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      context 'with the anonymous commits limit' do
+        let(:params) { { from: 'master', to: 'few-commits' } }
+        let(:all_commit_ids) { public_project.repository.commits_between('master', 'few-commits').map(&:id) }
+
+        before do
+          stub_const('MergeRequestDiff::COMMITS_SAFE_SIZE', 2)
+        end
+
+        it 'does not serve a capped anonymous response to an authenticated caller' do
+          get api(route), params: params
+          expect(compare_commit_ids(response).size).to eq(2)
+
+          get api(route, user), params: params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(compare_commit_ids(response)).to match_array(all_commit_ids)
+        end
+
+        it 'does not serve a full authenticated response to an anonymous caller' do
+          get api(route, user), params: params
+          expect(compare_commit_ids(response)).to match_array(all_commit_ids)
+
+          get api(route), params: params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(compare_commit_ids(response)).to eq(all_commit_ids.last(2))
+        end
+      end
+    end
+
+    describe 'anonymous commits limit' do
+      let_it_be(:public_project) { create(:project, :public, :repository, creator: user) }
+      let(:route) { "/projects/#{public_project.id}/repository/compare" }
+      let(:params) { { from: 'master', to: 'few-commits' } }
+      let(:all_commit_ids) { public_project.repository.commits_between('master', 'few-commits').map(&:id) }
+
+      before do
+        stub_const('MergeRequestDiff::COMMITS_SAFE_SIZE', 2)
+      end
+
+      # commits_between is chronological, so the newest two are its last two, in the same order.
+      it 'returns the newest commits in chronological order to unauthenticated callers' do
+        get api(route), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(all_commit_ids.size).to be > 2
+        expect(json_response['commits'].pluck('id')).to eq(all_commit_ids.last(2))
+        expect(json_response['commit']['id']).to eq(all_commit_ids.last)
+      end
+
+      it 'requests the commits from Gitaly once' do
+        expect(Gitlab::Git::Commit).to receive(:between).once.and_call_original
+
+        get api(route), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'does not cap the commits returned to authenticated callers' do
+        get api(route, user), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['commits'].map { |commit| commit['id'] }).to match_array(all_commit_ids)
+      end
+
+      context 'when the compare_api_anonymous_commits_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(compare_api_anonymous_commits_limit: false)
+        end
+
+        it 'does not cap the commits returned to unauthenticated callers' do
+          get api(route), params: params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['commits'].map { |commit| commit['id'] }).to match_array(all_commit_ids)
+        end
+      end
+    end
+
+    describe 'Gitaly timeouts', :use_clean_rails_redis_caching do
+      let(:params) { { from: 'master', to: 'feature' } }
+
+      # The diff stream is read lazily while the entity renders, outside wrapped_gitaly_errors,
+      # so a real deadline surfaces as GRPC::DeadlineExceeded from the stitcher.
+      def stub_diff_timeout
+        allow_next_instance_of(Gitlab::GitalyClient::DiffStitcher) do |stitcher|
+          allow(stitcher).to receive(:each).and_raise(GRPC::DeadlineExceeded, 'deadline exceeded')
+        end
+      end
+
+      def restore_diff
+        allow(Gitlab::GitalyClient::DiffStitcher).to receive(:new).and_call_original
+      end
+
+      it 'returns 503 with a Retry-After header when the diff times out', :freeze_time do
+        stub_diff_timeout
+
+        get api(route, user), params: params
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
+        expect(response.headers['Retry-After'].to_i).to eq(API::Repositories::COMPARE_TIMED_OUT_EXPIRY.to_i)
+      end
+
+      it 'also handles a wrapped timeout' do
+        allow(Gitlab::Git::Diff).to receive(:between).and_raise(Gitlab::Git::CommandTimedOut, 'deadline exceeded')
+
+        get api(route, user), params: params
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
+      end
+
+      it 'does not ask Gitaly again for the same range within the expiry' do
+        stub_diff_timeout
+        get api(route, user), params: params
+
+        expect(Gitlab::Git::Diff).not_to receive(:between)
+
+        travel_to(3.minutes.from_now) do
+          get api(route, developer), params: { from: 'master', to: project.commit('feature').sha }
+        end
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
+        expect(response.headers['Retry-After'].to_i).to be_between(1, 7.minutes.to_i)
+      end
+
+      # Uncached requests render the entity after the endpoint block, so the timeout handling cannot apply.
+      it 'leaves a request that bypasses the cache unchanged and records no marker' do
+        stub_diff_timeout
+        get api(route, user), params: { from: 'master', to: ' feature' }
+        expect(response).to have_gitlab_http_status(:internal_server_error)
+
+        restore_diff
+
+        get api(route, user), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'asks Gitaly again once the expiry has passed' do
+        stub_diff_timeout
+        get api(route, user), params: params
+
+        travel_to(API::Repositories::COMPARE_TIMED_OUT_EXPIRY.from_now + 1.second) do
+          restore_diff
+
+          get api(route, user), params: params
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      it 'keeps a different range of the same project out of the timeout' do
+        stub_diff_timeout
+        get api(route, user), params: params
+
+        restore_diff
+
+        get api(route, user), params: { from: 'master', to: 'few-commits' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'does not remember a timeout from a straight comparison for the merge-base one' do
+        stub_diff_timeout
+        get api(route, user), params: params.merge(straight: true)
+
+        restore_diff
+
+        get api(route, user), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when the compare_api_diff_timeout_cache feature flag is disabled' do
+        before do
+          stub_feature_flags(compare_api_diff_timeout_cache: false)
+        end
+
+        it 'surfaces the timeout as before and retries Gitaly on the next request' do
+          stub_diff_timeout
+          get api(route, user), params: params
+
+          expect(response).to have_gitlab_http_status(:internal_server_error)
+          expect(json_response['message']).to include('deadline exceeded')
+          expect(response.headers['Retry-After']).to be_nil
+
+          expect(Gitlab::Git::Diff).to receive(:between).once.and_call_original
+
+          get api(route, user), params: params
+
+          expect(response).to have_gitlab_http_status(:internal_server_error)
+        end
       end
     end
 

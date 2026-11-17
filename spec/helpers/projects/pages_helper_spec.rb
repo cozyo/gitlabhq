@@ -32,7 +32,7 @@ RSpec.describe Projects::PagesHelper do
       end
 
       with_them do
-        it do
+        it 'returns whether the user can create custom domains for the Pages configuration' do
           stub_config(pages: {
             external_http: external_http,
             external_https: external_https,

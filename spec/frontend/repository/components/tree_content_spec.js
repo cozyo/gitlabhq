@@ -18,6 +18,7 @@ import paginatedTreeQuery from 'shared_queries/repository/paginated_tree.query.g
 import projectPathQuery from '~/repository/queries/project_path.query.graphql';
 
 import { createAlert } from '~/alert';
+import { performanceMarkAndMeasure } from '~/performance/utils';
 import { graphQLErrors, paginatedTreeResponseFactory } from '../mock_data';
 
 jest.mock('~/repository/commits_service', () => ({
@@ -27,6 +28,7 @@ jest.mock('~/repository/commits_service', () => ({
   resetRequestedCommits: jest.fn(),
 }));
 jest.mock('~/alert');
+jest.mock('~/performance/utils');
 
 describe('Repository table component', () => {
   Vue.use(VueApollo);
@@ -61,6 +63,68 @@ describe('Repository table component', () => {
       provide: { refType: 'heads' },
     });
   };
+
+  describe('initial content timing', () => {
+    it('waits for content in the DOM before measuring', async () => {
+      createComponent();
+      await waitForPromises();
+
+      expect(performanceMarkAndMeasure).toHaveBeenCalledWith({
+        mark: 'repository-tree-load-start',
+        sync: true,
+      });
+      expect(performanceMarkAndMeasure).not.toHaveBeenCalledWith(
+        expect.objectContaining({ measures: expect.any(Array) }),
+      );
+
+      findFileTable().vm.$emit('row-rendered');
+
+      expect(performanceMarkAndMeasure).toHaveBeenCalledWith({
+        mark: 'repository-tree-first-row-rendered',
+        measures: [
+          { name: 'Repository File List: First row', start: 'repository-tree-load-start' },
+        ],
+        sync: true,
+      });
+    });
+
+    it('keeps the first measurement when more content arrives', async () => {
+      createComponent();
+      await waitForPromises();
+      performanceMarkAndMeasure.mockClear();
+
+      findFileTable().vm.$emit('row-rendered');
+      findFileTable().vm.$emit('row-rendered');
+
+      expect(performanceMarkAndMeasure).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts a fresh timing when recreated for another path', async () => {
+      jest.spyOn(performance, 'clearMarks');
+      createComponent();
+      await waitForPromises();
+      findFileTable().vm.$emit('row-rendered');
+      performanceMarkAndMeasure.mockClear();
+      performance.clearMarks.mockClear();
+
+      wrapper.destroy();
+      createComponent({ path: 'another-directory' });
+      await waitForPromises();
+      expect(performance.clearMarks).toHaveBeenCalledWith('repository-tree-load-start');
+      expect(performance.clearMarks).toHaveBeenCalledWith('repository-tree-first-row-rendered');
+      expect(performanceMarkAndMeasure).toHaveBeenCalledWith({
+        mark: 'repository-tree-load-start',
+        sync: true,
+      });
+      findFileTable().vm.$emit('row-rendered');
+      expect(performanceMarkAndMeasure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mark: 'repository-tree-first-row-rendered',
+          measures: expect.any(Array),
+        }),
+      );
+    });
+  });
 
   it('renders file preview when the response has README.md', async () => {
     const paginatedTreeResponseWithReadMe = jest

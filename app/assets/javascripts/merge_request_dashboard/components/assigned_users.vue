@@ -62,7 +62,7 @@ export default {
 
           return aRank - bRank;
         })
-        .map((u) => ({ ...u, href: u.webUrl, text: u.name }));
+        .map((u) => ({ ...u, href: u.webPath, text: u.name }));
     },
     visibleUsers() {
       if (this.sortedUsers.length <= MAX_VISIBLE_USERS) {
@@ -97,8 +97,8 @@ export default {
         :data-name="user.name"
         :data-user-id="userId(user)"
         :data-username="user.username"
-        target="blank"
-        :href="user.webUrl"
+        target="_blank"
+        :href="user.webPath"
         class="js-user-link"
         data-testid="assigned-user"
         :aria-label="user.name"

@@ -40,8 +40,8 @@ module Gitlab
 
           private
 
-          def depth_for(configuration)
-            instance_parameter(:depth, configuration) || DEFAULT_DEPTH
+          def depth_for(parameter_set)
+            parameter_set[:depth] || DEFAULT_DEPTH
           end
         end
       end

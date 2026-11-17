@@ -55,6 +55,9 @@ export default {
   },
   apollo: {
     todoId: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return todoQueries[this.issuableType].query;
       },
@@ -105,6 +108,9 @@ export default {
     isMergeRequest() {
       return this.issuableType === TYPE_MERGE_REQUEST;
     },
+    tooltipPlacement() {
+      return this.isMergeRequest ? 'bottom' : 'top';
+    },
     todoIdQuery() {
       return todoQueries[this.issuableType].query;
     },
@@ -129,12 +135,11 @@ export default {
     tootltipTitle() {
       return todoLabel(this.hasTodo);
     },
-    hasTodoStateText() {
-      return this.hasTodo ? 'true' : 'false';
-    },
   },
   methods: {
     toggleTodo() {
+      if (this.isLoading) return;
+
       this.loading = true;
       this.$apollo
         .mutate({
@@ -202,7 +207,7 @@ export default {
 <template>
   <div data-testid="sidebar-todo" :class="{ 'inline-block': !isMergeRequest }">
     <todo-button
-      v-gl-tooltip.hover.top
+      v-gl-tooltip.hover="{ placement: tooltipPlacement }"
       category="tertiary"
       size="small"
       :title="tootltipTitle"
@@ -210,9 +215,8 @@ export default {
       :issuable-id="issuableId"
       :is-todo="hasTodo"
       :todo-count="todoCount"
-      :disabled="isLoading"
+      :is-loading="isLoading"
       :is-icon-button="true"
-      :aria-pressed="hasTodoStateText"
       :selected="hasTodo"
       class="hide-collapsed !gl-align-top"
       @click.stop.prevent="toggleTodo"

@@ -3,7 +3,6 @@
 # PagesDeployment stores a zip archive containing GitLab Pages web-site
 class PagesDeployment < ApplicationRecord
   include GlobalID::Identification
-  include EachBatch
   include FromUnion
   include Sortable
   include FileStoreMounter

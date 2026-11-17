@@ -44,6 +44,23 @@ RSpec.describe Ci::JobToken::Allowlist, feature_category: :continuous_integratio
         end
       end
     end
+
+    context 'when the source project is added to its own scope' do
+      [:inbound, :outbound].each do |d|
+        context "with #{d}" do
+          let(:direction) { d }
+
+          before do
+            create(:ci_job_token_project_scope_link,
+              source_project: source_project, target_project: source_project, direction: d)
+          end
+
+          it 'returns the project defining the scope once' do
+            expect(projects).to contain_exactly(source_project)
+          end
+        end
+      end
+    end
   end
 
   context 'when no groups are added to the scope' do
@@ -214,6 +231,53 @@ RSpec.describe Ci::JobToken::Allowlist, feature_category: :continuous_integratio
           it { is_expected.to be result }
         end
       end
+    end
+  end
+
+  describe '#includes_fine_grained_group?' do
+    subject { allowlist.includes_fine_grained_group?(target_project) }
+
+    let_it_be(:root_group) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: root_group) }
+    let_it_be(:target_project) { create(:project, group: subgroup) }
+
+    context 'without group entries' do
+      it { is_expected.to be(false) }
+    end
+
+    context 'with a default permissions entry for an ancestor group' do
+      before do
+        create(:ci_job_token_group_scope_link, source_project: source_project, target_group: subgroup)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'with a fine-grained entry for an ancestor group' do
+      before do
+        create(:ci_job_token_group_scope_link,
+          source_project: source_project, target_group: subgroup, default_permissions: false)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'with a fine-grained entry for a farther ancestor behind a default permissions nearer one' do
+      before do
+        create(:ci_job_token_group_scope_link, source_project: source_project, target_group: subgroup)
+        create(:ci_job_token_group_scope_link,
+          source_project: source_project, target_group: root_group, default_permissions: false)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'with a fine-grained entry for an unrelated group' do
+      before do
+        create(:ci_job_token_group_scope_link, source_project: source_project, default_permissions: false)
+      end
+
+      it { is_expected.to be(false) }
     end
   end
 

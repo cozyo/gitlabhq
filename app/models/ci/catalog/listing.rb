@@ -41,7 +41,7 @@ module Ci
 
         return unless resource.present?
         return unless resource.published?
-        return unless Ability.allowed?(current_user, :read_code, resource.project)
+        return unless Ability.allowed?(current_user, :read_catalog_resource, resource)
 
         resource
       end

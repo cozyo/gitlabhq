@@ -13,35 +13,41 @@ module Authn
       feature_category :system_access
       urgency :low
       worker_has_external_dependencies!
-      # TODO: use ::Authn::IamOutbox::ALLOWED_ENTITY_TYPES.size when a second entity type is added,
-      # so the sweeps do not block each other: https://gitlab.com/gitlab-org/gitlab/-/work_items/632068
-      concurrency_limit -> { 1 }
+      # One job per entity type, so the sweeps do not block each other.
+      concurrency_limit -> { ::Authn::IamOutbox::ALLOWED_ENTITY_TYPES.size }
       loggable_arguments 0
-      defer_on_database_health_signal :gitlab_main, [:oauth_applications], 5.minutes
+      defer_on_database_health_signal(:gitlab_main, [], 5.minutes) do |job_args, schema|
+        entity_type = job_args.first
+        scanned_table = ::Authn::IamReplication.replicator_for(entity_type).reconciliation_scope.table_name
+
+        [schema, [scanned_table]]
+      end
 
       # Shorter than the cron interval (5 minutes), so runs do not overlap.
       MAX_RUNTIME = 4.minutes
-      BATCH_SIZE = 200
+      # The bulk upsert RPCs take at most 1000 records.
+      BULK_BATCH_SIZE = 1000
       REDIS_LAST_PROCESSED_ID_TTL = 14.days
-      # Any other reason means IAM is unhealthy: re-raise, and the next run retries from the last processed id.
-      ROW_LEVEL_REASONS = %i[invalid_request].freeze
 
       def perform(entity_type)
-        return unless ::Authn::IamReplication.enabled? && ::Authn::IamAuthService.enabled?
+        replicator_class = ::Authn::IamReplication.replicator_for(entity_type)
+        return unless replicator_class.reconciliation_enabled? && ::Authn::IamAuthService.enabled?
 
         @entity_type = entity_type
-        @replicator = ::Authn::IamReplication.replicator_for(entity_type).new
+        @replicator = replicator_class.new
         runtime_limiter = Gitlab::Metrics::RuntimeLimiter.new(MAX_RUNTIME)
         counts = Hash.new(0)
 
         begin
+          cursor = last_processed_id
+          scope = replicator.class.reconciliation_scope
           # rubocop:disable CodeReuse/ActiveRecord -- scan owned by this worker
-          replicator.class.reconciliation_scope.where('id > ?', last_processed_id).each_batch(of: BATCH_SIZE) do |batch|
-            # each_batch drops ORDER BY; order so records.last is the highest id of the batch.
-            records = batch.order(:id)
+          # Filter inside the batch, like OauthAccessTokenArchiveWorker, so the bounds use only the primary key.
+          scope.klass.where('id > ?', cursor).each_batch(of: BULK_BATCH_SIZE) do |batch|
+            upsert_batch(batch.merge(scope), counts)
+            last_batch_id = batch.maximum(:id)
             # rubocop:enable CodeReuse/ActiveRecord
-            records.each { |record| counts[upsert(record)] += 1 }
-            save_last_processed_id(records.last.id) if records.any?
+            save_last_processed_id(last_batch_id) if last_batch_id
 
             break if runtime_limiter.over_time?
           end
@@ -51,10 +57,12 @@ module Authn
         ensure
           # In ensure, so a run that IAM stops also logs how far it got.
           log_extra_metadata_on_done(:result, counts.merge(
+            rows: counts.values.sum,
             entity_type: entity_type,
             layer: 4,
             cell_id: Gitlab.config.cell.id.to_i,
-            over_time: runtime_limiter.was_over_time?
+            over_time: runtime_limiter.was_over_time?,
+            last_processed_id: cursor
           ))
         end
       end
@@ -63,27 +71,27 @@ module Authn
 
       attr_reader :entity_type, :replicator
 
-      def upsert(record)
-        replicator.upsert(record)
-      rescue ::Authn::IamService::GrpcClient::RequestError => error
-        raise unless ROW_LEVEL_REASONS.include?(error.reason)
+      def upsert_batch(records, counts)
+        replicator.bulk_upsert(records).each do |record, outcome, message, iam_reason|
+          unless outcome == ::Authn::IamReplication::Results::DELIVERED
+            log_skipped_row(record, outcome, message, iam_reason)
+          end
 
-        log_skipped_row(record, error.reason)
-        error.reason
-      rescue StandardError => error
-        Gitlab::ErrorTracking.track_exception(error, entity_type: entity_type, entity_id: record.id)
-        ::Authn::IamReplication::Results::ERROR
+          counts[outcome] += 1
+        end
       end
 
-      def log_skipped_row(record, reason)
+      def log_skipped_row(record, reason, message, iam_reason)
         ::Gitlab::AuthLogger.warn(
           build_structured_payload_labkit(
             message: 'IAM reconciliation row skipped',
             layer: 4,
             entity_type: entity_type,
             entity_id: record.id,
-            skip_reason: reason
-          )
+            skip_reason: reason,
+            skip_message: message,
+            skip_iam_reason: iam_reason
+          ).compact
         )
       end
 

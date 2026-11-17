@@ -121,6 +121,7 @@ export default function initSettingsPanels() {
       if (
         $target.length &&
         !isExpanded($section) &&
+        // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery looks up elements.
         ($section.is($target) || $section.find($target).length)
       ) {
         $section.addClass('no-animate');

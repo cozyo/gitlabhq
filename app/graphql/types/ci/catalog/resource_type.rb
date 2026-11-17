@@ -3,9 +3,10 @@
 module Types
   module Ci
     module Catalog
-      # rubocop: disable Graphql/AuthorizeTypes
       class ResourceType < BaseObject
         graphql_name 'CiCatalogResource'
+
+        authorize :read_catalog_resource
 
         connection_type_class Types::CountableConnectionType
 
@@ -93,7 +94,6 @@ module Types
         end
         # rubocop: enable GraphQL/ResolverMethodLength
       end
-      # rubocop: enable Graphql/AuthorizeTypes
     end
   end
 end

@@ -51,12 +51,12 @@ module TreeHelper
   end
 
   def edit_in_new_fork_notice_now
-    _("You're not allowed to make changes to this project directly. "\
+    _("You're not allowed to make changes to this project directly. " \
       "A fork of this project is being created that you can make changes in, so you can submit a merge request.")
   end
 
   def edit_in_new_fork_notice
-    _("You're not allowed to make changes to this project directly. "\
+    _("You're not allowed to make changes to this project directly. " \
       "A fork of this project has been created that you can make changes in, so you can submit a merge request.")
   end
 
@@ -78,43 +78,43 @@ module TreeHelper
     end
   end
 
-  def selected_branch
-    @branch_name || tree_edit_branch
+  def selected_branch(project = @project, ref = @ref)
+    @branch_name || tree_edit_branch(project, ref)
   end
 
   def relative_url_root
     Gitlab.config.gitlab.relative_url_root.presence || '/'
   end
 
-  def breadcrumb_data_attributes
+  def breadcrumb_data_attributes(project = @project, ref = @ref)
     attrs = {
-      selected_branch: selected_branch,
-      can_push_code: can?(current_user, :push_code, @project).to_s,
-      can_push_to_branch: user_access(@project).can_push_to_branch?(@ref).to_s,
-      can_collaborate: can_collaborate_with_project?(@project).to_s,
-      new_blob_path: project_new_blob_path(@project, @ref),
-      upload_path: project_create_blob_path(@project, @ref),
-      new_dir_path: project_create_dir_path(@project, @ref),
-      new_branch_path: new_project_branch_path(@project),
-      new_tag_path: new_project_tag_path(@project),
-      can_edit_tree: can_edit_tree?.to_s
+      selected_branch: selected_branch(project, ref),
+      can_push_code: can?(current_user, :push_code, project).to_s,
+      can_push_to_branch: user_access(project).can_push_to_branch?(ref).to_s,
+      can_collaborate: can_collaborate_with_project?(project).to_s,
+      new_blob_path: project_new_blob_path(project, ref),
+      upload_path: project_create_blob_path(project, ref),
+      new_dir_path: project_create_dir_path(project, ref),
+      new_branch_path: new_project_branch_path(project),
+      new_tag_path: new_project_tag_path(project),
+      can_edit_tree: can_edit_tree?(project, ref).to_s
     }
 
-    if can?(current_user, :fork_project, @project) && can?(current_user, :create_merge_request_in, @project)
+    if can?(current_user, :fork_project, project) && can?(current_user, :create_merge_request_in, project)
       continue_param = {
-        to: project_new_blob_path(@project, @id),
+        to: project_new_blob_path(project, @id),
         notice: edit_in_new_fork_notice,
         notice_now: edit_in_new_fork_notice_now
       }
 
       attrs.merge!(
         fork_new_blob_path: project_forks_path(
-          @project,
+          project,
           namespace_key: current_user.namespace.id,
           continue: continue_param
         ),
         fork_new_directory_path: project_forks_path(
-          @project,
+          project,
           namespace_key: current_user.namespace.id,
           continue: continue_param.merge({
             to: request.fullpath,
@@ -124,7 +124,7 @@ module TreeHelper
           })
         ),
         fork_upload_blob_path: project_forks_path(
-          @project,
+          project,
           namespace_key: current_user.namespace.id,
           continue: continue_param.merge({
             to: request.fullpath,
@@ -169,6 +169,54 @@ module TreeHelper
     }
   end
 
+  def repository_single_vue_app_enabled?(project)
+    Feature.enabled?(:repository_single_vue_app, project)
+  end
+
+  # Single deduplicated payload for #js-repository-app. `suggested_target_branch` is the
+  # generated branch name for new files/directories, which differs from the plain `ref`.
+  # Web IDE options still read @project/@ref/@path and fork links read @id/request.fullpath,
+  # so this must render with the page's own project and ref.
+  def vue_repository_app_data(project, repository, ref, ref_type, blob: nil)
+    # Both render sites always pass a present ref, so no nil branch here.
+    archive_prefix = "#{project.path}-#{ref.tr('/', '-')}"
+    breadcrumbs = breadcrumb_data_attributes(project, ref)
+
+    data = {
+      project_id: project.id,
+      project_path: project.full_path,
+      project_short_path: project.path,
+      project_root_path: project_path(project),
+      full_name: project.name_with_namespace,
+      resource_id: project.to_global_id,
+      ref: ref,
+      escaped_ref: ActionDispatch::Journey::Router::Utils.escape_path(ref),
+      ref_type: ref_type.to_s,
+      root_ref: repository.root_ref,
+      suggested_target_branch: breadcrumbs[:selected_branch],
+      breadcrumbs: breadcrumbs.except(:selected_branch),
+      history_link: project_commits_path(project, ref),
+      can_download_code: can?(current_user, :download_code, project).to_s,
+      has_revs_file: (!repository.ignore_revs_file_blob.nil?).to_s,
+      compare_path: compare_path(project, repository, ref),
+      ssh_url: ssh_enabled? ? ssh_clone_url_to_repo(project) : '',
+      http_url: http_enabled? ? http_clone_url_to_repo(project) : '',
+      xcode_url: show_xcode_link?(project) ? xcode_uri_to_repo(project) : '',
+      download_links: Gitlab::Json.generate(download_links(project, ref, archive_prefix, ref_type)),
+      show_no_ssh_key_message: ssh_enabled? ? show_no_ssh_key_message?(project).to_s : '',
+      user_settings_ssh_keys_path: ssh_enabled? ? user_settings_ssh_keys_path : '',
+      custom_code_dropdown_clients: Gitlab::Json.generate(custom_code_dropdown_clients_for(project)),
+      web_ide_button_options: repository_header_web_ide_button_options(blob),
+      can_view_branch_rules: can?(current_user, :read_branch_rule, project).to_s,
+      branch_rules_path: project_settings_repository_path(project, anchor: 'branch-rules'),
+      forked: project.forked?.present?.to_s
+    }
+
+    data.merge!(blob_path: blob.path, is_binary: blob.binary?.to_s) if blob
+
+    data.merge(vue_fork_divergence_data(project, ref).except(:selected_branch, :project_path))
+  end
+
   def vue_file_list_data(project, ref)
     {
       project_path: project.full_path,
@@ -177,6 +225,7 @@ module TreeHelper
       escaped_ref: ActionDispatch::Journey::Router::Utils.escape_path(ref),
       full_name: project.name_with_namespace,
       ref_type: @ref_type,
+      can_download_code: can?(current_user, :download_code, project).to_s,
       has_revs_file: (!project.repository.ignore_revs_file_blob.nil?).to_s
     }
   end

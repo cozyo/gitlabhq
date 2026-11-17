@@ -12,6 +12,7 @@ module Banzai
     class RepositoryBlobEmbedFilter < HTML::Pipeline::Filter
       prepend Concerns::PipelineTimingCheck
       include Concerns::ContextAccessors
+      include Concerns::ReferenceResolving
       include Gitlab::InternalEventsTracking
 
       CSS = 'a[href]'
@@ -156,7 +157,7 @@ module Banzai
       # `where_full_path_in` matches case-insensitively, so results are returned
       # indexed by path lowercase.
       def targets_by_full_path(full_paths)
-        Project.where_full_path_in(full_paths.uniq)
+        reference_resolver.projects.where_full_path_in(full_paths.uniq)
           .preload(:project_feature, :organization, :project_setting, namespace: :route,
             group: :namespace_settings)
           .index_by { |target| target.full_path.downcase }

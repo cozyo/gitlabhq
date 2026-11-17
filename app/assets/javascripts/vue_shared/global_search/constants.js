@@ -24,19 +24,13 @@ export const SEARCH_DESCRIBED_BY_UPDATED = s__(
   'GlobalSearch|Results updated. %{count} results available. Use the up and down arrow keys to navigate search results list, or ENTER to submit.',
 );
 export const SEARCH_RESULTS_LOADING = s__('GlobalSearch|Search results are loading');
-export const SEARCH_RESULTS_SCOPE = s__('GlobalSearch|in %{scope}');
+
 export const MIN_SEARCH_TERM = s__(
   'GlobalSearch|The search term must be at least 3 characters long.',
 );
 export const MSG_ISSUES_ASSIGNED_TO_ME = s__('GlobalSearch|Issues assigned to me');
 
 export const MSG_ISSUES_IVE_CREATED = s__("GlobalSearch|Issues I've created");
-
-export const MSG_MR_ASSIGNED_TO_ME = s__('GlobalSearch|Merge requests assigned to me');
-
-export const MSG_MR_IM_REVIEWER = s__("GlobalSearch|Merge requests that I'm a reviewer");
-
-export const MSG_MR_IVE_CREATED = s__("GlobalSearch|Merge requests I've created");
 
 export const MSG_MR_IM_WORKING_ON = s__("GlobalSearch|Merge requests I'm working on");
 

@@ -58,20 +58,20 @@ module Gitlab
 
           Gitlab.ee do
             Gitlab::SidekiqConfig::CronJobs.config.set_job(
-              'ai_duo_workflows_fetch_session_credits_cron_worker',
-              { 'cron' => cron_for_session_credits }
+              'ai_duo_workflows_sync_session_credits_cron_worker',
+              { 'cron' => cron_for_session_credits_sync_v2 }
             )
           end
         end
 
-        # Every 15 minutes at an instance-specific offset, so the CustomersDot fan-out
-        # does not land on the quarter hour. Derived from the UUID rather than rand so
-        # every Sidekiq process agrees and a rolling deploy cannot fire twice.
-        def cron_for_session_credits
+        # Every 6 hours, since each namespace job costs at least one rate-limited CustomersDot
+        # request. The minute and hour offsets are per instance, so instances do not all sync
+        # at once and the minute differs from the v1 cron while both run.
+        def cron_for_session_credits_sync_v2
           uuid = Gitlab::CurrentSettings.uuid || GITLAB_INSTANCE_UUID_NOT_SET
-          offset = Digest::SHA256.hexdigest("#{uuid}session_credits").to_i(16) % 15
+          digest = Digest::SHA256.hexdigest("#{uuid}session_credits_sync_v2").to_i(16)
 
-          "#{offset}-59/15 * * * * UTC"
+          "#{digest % 60} #{(digest / 60) % 6}-23/6 * * * UTC"
         end
 
         # Computes a per-instance random schedule from the instance UUID so that

@@ -89,7 +89,7 @@ Every project or group with Secrets Manager enabled gets its own three-level Ope
 
 | Level | Segment | Built from |
 |-------|---------|------------|
-| 1 | `org_<organization_id>` | The parent's `organization_id` |
+| 1 | `org_<organization_id>` | The `organization_id` stored on the secrets manager row when it is created |
 | 2 | `group_<root_namespace_id>` | The parent's top-level group ID |
 | 3 | `project_<project_id>` or `group_<group_id>` | The project or group's own ID |
 
@@ -102,7 +102,9 @@ Secrets Manager does not support user namespaces.
 
 ### Namespace path construction
 
-Paths are computed live at call time, not read from a stored column.
+Levels 2 and 3 are computed live at call time.
+Level 1 is read from the `organization_id` column of the secrets manager row.
+For the reason, see [Organization transfer](#organization-transfer).
 Both `ProjectSecretsManager` and `GroupSecretsManager` include a shared `PathBuilder` module
 (`ee/app/models/secrets_management/path_builder.rb`) with the level 1 and level 2 builders:
 
@@ -121,7 +123,7 @@ Each model computes its own level 3 segment and joins all three:
 ```ruby
 # ProjectSecretsManager
 def org_path
-  self.class.build_org_path(project.organization_id)
+  self.class.build_org_path(organization_id || project.organization_id)
 end
 
 def namespace_path
@@ -137,11 +139,30 @@ def full_project_namespace_path
 end
 ```
 
-The `GroupSecretsManager` equivalent builds `full_group_namespace_path` from `group.organization_id`,
+The `GroupSecretsManager` equivalent builds `full_group_namespace_path` from the stored `organization_id`,
 `group.root_ancestor.id`, and `group.id`.
 Because the path depends on the live parent record, code that runs after the parent project or group is
 destroyed cannot call these methods.
 That code must use IDs stored elsewhere, described in [Checklist for changes](change_guidelines.md#checklist-for-changes).
+
+### Organization transfer
+
+OpenBao can't rename or move a namespace.
+When a top-level group moves to a different organization, the `org_<organization_id>` segment must stay the same.
+If it changes, the secrets manager can't find its data.
+
+For this reason, `org_path` reads the stored `organization_id`.
+`set_denormalized_ids` sets this column one time, when the row is created.
+An organization transfer does not change it.
+
+After a transfer, the stored `organization_id` can be different from the current organization of the group or project.
+This is expected.
+Don't use the stored value as the real organization of the group or project.
+A secrets manager created after the transfer uses the new organization.
+So one top-level group can have OpenBao namespaces under two different `org_` segments.
+
+An unsaved record has no stored value until `set_denormalized_ids` runs.
+For this case, `org_path` uses the live organization, which is the same value the callback saves.
 
 ## Scope isolation and cross-level access
 
@@ -277,6 +298,28 @@ validates :name,
 A secret name can contain only letters, digits, and underscores, up to 255 characters.
 A service that reads a secret by name must validate the name before calling OpenBao, to prevent
 injection in the path.
+
+### Custom metadata values
+
+`description`, `environment`, and, for project secrets, `branch` are stored as OpenBao KV custom
+metadata. OpenBao rejects a custom metadata value that:
+
+- Is empty.
+- Is longer than 512 bytes.
+- Contains unprintable characters, such as a newline, a tab, or a non-breaking space.
+
+The secret model applies the same rules. It counts size in bytes, not characters.
+`environment` and `branch` are required, and `description` can be `nil` but not an empty string.
+The printable check matches the Go `unicode.IsPrint` function: letters, marks, numbers,
+punctuation, symbols, and the ASCII space.
+
+```ruby
+MAX_CUSTOM_METADATA_VALUE_BYTES = 512
+CUSTOM_METADATA_VALUE_FORMAT = /\A[\p{L}\p{M}\p{N}\p{P}\p{S} ]*\z/
+```
+
+Create and update services validate the secret before any OpenBao write. A value that fails
+the OpenBao check after the KV value is written would leave a secret without custom metadata.
 
 ## Secrets limits
 

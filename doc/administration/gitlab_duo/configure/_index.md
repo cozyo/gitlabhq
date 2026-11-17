@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure GitLab Duo for your GitLab instance.
 title: Configure GitLab Duo
 ---
@@ -14,13 +14,13 @@ title: Configure GitLab Duo
 
 GitLab Duo is an AI-native assistant that helps you across the software development lifecycle.
 
-You can configure GitLab Duo to use:
+To configure GitLab Duo, use one of the following options:
 
-- Cloud-based AI Gateway (default): GitLab-hosted AI Gateway with vendor language models.
-- Self-hosted models: Your own AI Gateway and language models
+- [GitLab-managed AI Gateway](../gateway.md): The default GitLab-managed AI Gateway with vendor language models.
+- [Self-hosted models](../../gitlab_duo_self_hosted/_index.md): [Your own AI Gateway](../../../install/install_ai_gateway.md) and language models
   for full control over your data and security.
-- Hybrid configuration: Self-hosted models for some features
-  and cloud-based models for others.
+- [Hybrid configuration](../../gitlab_duo_self_hosted/_index.md#hybrid-ai-gateway-and-model-configuration):
+  Self-hosted models for some features and GitLab-managed models for others.
 
 ## Prerequisites
 
@@ -205,22 +205,52 @@ These tests are performed:
 For GitLab instances earlier than version 17.10, if you are encountering any issues with the health check,
 see the [troubleshooting page](../../../user/gitlab_duo/troubleshooting.md).
 
-## Other hosting options
+## Run a functional verification check for Agentic Chat
 
-By default, GitLab Duo uses supported AI vendor language models and sends data through a cloud-based AI Gateway that's hosted by GitLab.
+{{< details >}}
 
-If you want to host your own language models or AI Gateway:
+- Status: Beta
 
-- You can [use GitLab Duo Self-Hosted to host the AI Gateway and use any of the supported self-hosted models](../../gitlab_duo_self_hosted/_index.md#self-hosted-ai-gateway-and-llms).
-  This option provides full control over your data and security.
-- Use a [hybrid configuration](../../gitlab_duo_self_hosted/_index.md#hybrid-ai-gateway-and-model-configuration),
-  where you host your own AI Gateway and models for some features, but configure other features to use the GitLab AI Gateway and vendor models.
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253398) in GitLab 19.4 as a [beta](../../../policy/development_stages_support.md#beta) [with a feature flag](../../feature_flags/_index.md) named `duo_agentic_chat_verification_check`. Enabled by default.
+- [Feature flag `duo_agentic_chat_verification_check` removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263338) in GitLab 19.6.
+
+{{< /history >}}
+
+Run a functional verification check to send an Agentic Chat request
+through your self-hosted model and confirm that a full response is returned.
+
+This check is available only for GitLab Duo Self-Hosted deployments
+and does not consume GitLab Credits.
+
+Prerequisites:
+
+- Administrator access.
+- A [self-hosted model selected for the feature](../../gitlab_duo_self_hosted/configure_duo_features.md#select-a-self-hosted-model-for-a-feature).
+
+To run a functional verification check:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **GitLab Duo**.
+1. By **Functional verification checks**, select a group.
+1. Next to **Agentic Chat**, select **Run**.
+
+The check reports one of these states:
+
+- Passed: The Agentic Chat request returned a full response from the configured model.
+- Failed: The Agentic Chat request did not complete successfully.
+
+If the check fails, select it to view the reported message. For more information, see
+[errors when running a functional verification check for Agentic Chat](#errors-when-running-a-functional-verification-check-for-agentic-chat).
 
 ## GitLab Dedicated for Government
 
 For GitLab Dedicated for Government, you must use
 GitLab Duo Self-Hosted with FedRAMP-approved models.
-The cloud-based AI Gateway and vendor models are not available for GitLab Dedicated for Government.
+The GitLab-managed AI Gateway and vendor language models are not available for GitLab Dedicated for Government.
 
 For more information, see
 [configure GitLab Duo on GitLab Dedicated for Government](gitlab_dedicated_for_government.md).
@@ -230,3 +260,23 @@ For more information, see
 - [Summary of GitLab Duo features](../../../user/gitlab_duo/feature_summary.md)
 - [Control GitLab Duo availability](../../../user/gitlab_duo/turn_on_off.md)
 - [Troubleshooting GitLab Duo](../../../user/gitlab_duo/troubleshooting.md)
+
+## Troubleshooting
+
+When you configure GitLab Duo, you might encounter the following issues.
+
+### Errors when running a functional verification check for Agentic Chat
+
+When you [run a functional verification check for Agentic Chat](#run-a-functional-verification-check-for-agentic-chat),
+the check might fail with one of these messages:
+
+- `Verification check timed out`: The check did not complete before its time limit.
+  To resolve this issue, select **Run** again.
+- A message that starts with `Reason: handshake_failed`: Your browser could not open the
+  WebSocket connection used to stream the response. If you use a reverse proxy,
+  verify that it supports WebSocket upgrades. For more information, see
+  [allow inbound connections from clients to the GitLab instance](#allow-inbound-connections-from-clients-to-the-gitlab-instance).
+- A message that starts with `Reason: timeout` or `Reason: abnormal_close`:
+  The WebSocket connection timed out or closed before the model finished responding.
+- `Duo not enabled for namespace`: The selected group does not have GitLab Duo turned on.
+  To resolve this issue, [turn on GitLab Duo Agent Platform](../../../user/duo_agent_platform/turn_on_off.md) for the group.

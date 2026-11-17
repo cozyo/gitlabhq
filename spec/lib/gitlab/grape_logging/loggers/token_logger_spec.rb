@@ -63,5 +63,15 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::TokenLogger do
         expect(subject).to eq({ token_id: 1, token_type: "PersonalAccessToken", token_granularity: 'granular' })
       end
     end
+
+    describe 'when token information includes the mcp request origin' do
+      before do
+        ::Current.token_info = { token_id: token_id, token_type: token_type, mcp_request_origin: 'external' }
+      end
+
+      it 'adds the mcp request origin to log parameters' do
+        expect(subject).to eq({ token_id: 1, token_type: "PersonalAccessToken", mcp_request_origin: 'external' })
+      end
+    end
   end
 end

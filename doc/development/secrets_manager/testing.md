@@ -20,6 +20,7 @@ The tag does the following automatically for each example:
 - Stubs `ci_jwt_signing_key` with a test key pair from `ee/spec/fixtures/secrets_manager/`.
 - Starts a local OpenBao development server.
 - Configures JWT auth.
+  The privileged `app` role gets the `secrets_manager` policy from `ee/lib/secrets_management/secrets_manager_policy.hcl`, so a privileged client call to an OpenBao path that the policy does not allow fails with `permission denied`.
 - Resets the key-value (KV) secrets engines after the example finishes.
 
 The first tagged spec run builds the OpenBao test binary, so expect it to take a while.
@@ -46,7 +47,6 @@ These modules live under `ee/spec/support/helpers/secrets_management/` and are w
 |--------|--------------|----------|
 | `SecretsManagement::GitlabSecretsManagerHelpers` | Specs tagged `:gitlab_secrets_manager` | Provisioning, create, read, update, and delete (CRUD) on secrets, permission updates, and OpenBao state assertions. |
 | `SecretsManagement::EnrollmentHelpers` | All EE specs | Instance enrollment and entitlement stubbing. |
-| `SecretsManagement::CapabilityHelpers` | All EE specs | Stubbing the live OpenBao capabilities lookup used by UI elements that only show when the user has the capability. |
 
 `SecretsManagement::GitlabSecretsManagerHelpers` is the main OpenBao helper module.
 Its key methods:
@@ -59,6 +59,7 @@ Its key methods:
 - `cancel_exclusive_project_secret_operation_lease(project)` and `cancel_exclusive_group_secret_operation_lease(group)`. Release a held exclusive lease between examples.
 - `secret_rotation_info_for_project_secret(project, name, version)` and `secret_rotation_info_for_group_secret(group, name, version)`. Look up a `ProjectSecretRotationInfo` or `GroupSecretRotationInfo` row.
 - `secrets_manager_client`. Returns a `SecretsManagement::TestClient`, a root-level OpenBao client for direct low-level assertions.
+  It authenticates with the test server's root token, so its calls are not limited by `secrets_manager_policy.hcl`.
 
 `SecretsManagement::EnrollmentHelpers` provides:
 
@@ -104,7 +105,7 @@ Most service-level examples take a `resource_type` argument (`'project'` or `'gr
 | Permissions | `shared_examples/services/secrets_management/` | `'a service for listing secrets permissions'`, `'a service for updating secrets permissions'`, `'a service for deleting secrets permissions'`. |
 | Entitlement and leases | `shared_examples/services/secrets_management/` | `'a secrets manager entitlement gate'`, `'an operation requiring an exclusive project secret operation lease'`, `'an operation requiring an exclusive group secret operation lease'`. |
 | Workers | `shared_examples/workers/secrets_management/` | `'a secrets manager provision worker'`, `'a secrets manager maintenance tasks cron worker'`, `'a secrets manager reap orphan tasks cron worker'`, `'a secret rotation reminder batch worker'`. |
-| GraphQL requests | `shared_examples/requests/api/graphql/secrets_management/` | `'a GraphQL mutation for updating secrets permissions'`, `'a GraphQL mutation for deleting secrets permissions'`, `'a GraphQL query for listing secrets permissions'`, `'a secrets manager mutation blocked on entitlement'`, `'a secrets manager delete mutation gated on entitlement'`, `'a delete that still runs under a read-only entitlement'`, `'a secrets manager mutation blocked on an inactive namespace'`. |
+| GraphQL requests | `shared_examples/requests/api/graphql/secrets_management/` | `'a GraphQL mutation for updating secrets permissions'`, `'a GraphQL mutation for deleting secrets permissions'`, `'a GraphQL query for listing secrets permissions'`, `'a secrets manager mutation blocked on entitlement'`, `'a secrets manager delete mutation gated on entitlement'`, `'a delete that still runs under a read-only entitlement'`, `'a secrets manager mutation blocked on an inactive namespace'`, `'a rate limited secrets manager initialize mutation'`. |
 | Non-GraphQL requests | `shared_examples/requests/secrets_management/` | `'an API request requiring an exclusive project secret operation lease'`, `'an API request requiring an exclusive group secret operation lease'`. |
 
 The deprovision shared examples in `deprovision_service_examples.rb` need the including spec to define, through `let`:

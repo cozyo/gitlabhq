@@ -161,6 +161,23 @@ RSpec.describe Projects::PipelineSchedulesController, feature_category: :continu
         attributes_for(:ci_pipeline_schedule)
       end
 
+      context 'when the pipeline schedule management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+        :freeze_time do
+        let(:schedule) { basic_param }
+
+        before do
+          stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+          go
+        end
+
+        it 'does not create a schedule and shows the limit message', :aggregate_failures do
+          expect { go }.not_to change { Ci::PipelineSchedule.count }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(flash[:alert]).to eq(_('This endpoint has been requested too many times. Try again later.'))
+        end
+      end
+
       context 'when variables_attributes has one variable' do
         let(:schedule) do
           basic_param.merge({
@@ -254,6 +271,30 @@ RSpec.describe Projects::PipelineSchedulesController, feature_category: :continu
 
       before do
         sign_in(user)
+      end
+
+      context 'when the pipeline schedule management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+        :freeze_time do
+        let(:schedule) { { description: 'updated_desc' } }
+
+        before do
+          stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+          put :update,
+            params: {
+              namespace_id: project.namespace.to_param,
+              project_id: project,
+              id: pipeline_schedule,
+              schedule: { description: 'first_desc' }
+            },
+            as: :html
+        end
+
+        it 'keeps the schedule unchanged and shows the limit message', :aggregate_failures do
+          expect { go }.not_to change { pipeline_schedule.reload.description }.from('first_desc')
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(flash[:alert]).to eq(_('This endpoint has been requested too many times. Try again later.'))
+        end
       end
 
       context 'when a pipeline schedule has no variables' do
@@ -499,12 +540,54 @@ RSpec.describe Projects::PipelineSchedulesController, feature_category: :continu
       end
     end
 
+    context 'when the pipeline schedule management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      let(:other_pipeline_schedule) { create(:ci_pipeline_schedule, project: project) }
+
+      before_all do
+        project.add_maintainer(user)
+      end
+
+      before do
+        sign_in(user)
+        stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+        post :take_ownership,
+          params: { namespace_id: project.namespace.to_param, project_id: project, id: other_pipeline_schedule.id }
+      end
+
+      it 'keeps the owner and shows the limit message', :aggregate_failures do
+        expect { go }.not_to change { pipeline_schedule.reload.owner }
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(flash[:alert]).to eq(_('This endpoint has been requested too many times. Try again later.'))
+      end
+    end
+
+    context 'when the owner cannot be changed' do
+      before_all do
+        project.add_maintainer(user)
+      end
+
+      before do
+        sign_in(user)
+        allow_next_instance_of(Ci::PipelineSchedules::TakeOwnershipService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'failed'))
+        end
+        go
+      end
+
+      it 'shows the generic failure message', :aggregate_failures do
+        expect(response).to have_gitlab_http_status(:found)
+        expect(flash[:alert]).to eq(_('Failed to change the owner'))
+      end
+    end
+
     def go
       post :take_ownership, params: { namespace_id: project.namespace.to_param, project_id: project, id: pipeline_schedule.id }
     end
   end
 
-  describe 'POST #play', :clean_gitlab_redis_rate_limiting do
+  describe 'POST #play', :clean_gitlab_redis_rate_limiting, :clean_gitlab_redis_queues do
     let(:ref_name) { 'master' }
 
     before_all { project.add_developer(user) }
@@ -529,7 +612,8 @@ RSpec.describe Projects::PipelineSchedulesController, feature_category: :continu
 
     context 'when a developer makes the request' do
       it 'executes a new pipeline' do
-        expect(Ci::PipelineSchedules::PlayService).to receive_message_chain(:new, :execute).with(pipeline_schedule).and_return('job-123')
+        expect(Ci::PipelineSchedules::PlayService).to receive_message_chain(:new, :execute).with(pipeline_schedule)
+          .and_return(ServiceResponse.success(payload: { job_id: 'job-123' }))
 
         go
 
@@ -537,9 +621,22 @@ RSpec.describe Projects::PipelineSchedulesController, feature_category: :continu
         expect(response).to have_gitlab_http_status(:found)
       end
 
-      context 'when rate limited' do
-        it 'prevents users from scheduling the same pipeline repeatedly' do
-          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_return(true)
+      context 'when the schedule cannot be played' do
+        it 'shows an alert' do
+          expect(Ci::PipelineSchedules::PlayService).to receive_message_chain(:new, :execute).with(pipeline_schedule)
+            .and_return(ServiceResponse.error(message: 'Failed to schedule pipeline.'))
+
+          go
+
+          expect(flash[:alert]).to eq _('Unable to schedule a pipeline to run immediately')
+          expect(response).to have_gitlab_http_status(:found)
+        end
+      end
+
+      context 'when rate limited', :freeze_time do
+        it 'prevents users from scheduling the same pipeline repeatedly', :aggregate_failures do
+          go
+          expect(flash[:notice]).to start_with 'Successfully scheduled a pipeline to run'
 
           go
 
@@ -588,6 +685,38 @@ RSpec.describe Projects::PipelineSchedulesController, feature_category: :continu
         end.to change { project.pipeline_schedules.count }.by(-1)
 
         expect(response).to have_gitlab_http_status(:found)
+      end
+
+      it 'redirects with an alert when the schedule cannot be destroyed' do
+        allow_next_found_instance_of(Ci::PipelineSchedule) do |schedule|
+          allow(schedule).to receive(:destroy).and_return(false)
+        end
+
+        delete :destroy, params: { namespace_id: project.namespace.to_param, project_id: project, id: pipeline_schedule.id }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(flash[:alert]).to eq(_('Failed to remove the pipeline schedule'))
+      end
+
+      context 'when the pipeline schedule management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+        :freeze_time do
+        let(:other_pipeline_schedule) { create(:ci_pipeline_schedule, project: project) }
+
+        before do
+          stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+          delete :destroy,
+            params: { namespace_id: project.namespace.to_param, project_id: project, id: other_pipeline_schedule.id }
+        end
+
+        it 'keeps the schedule and shows the limit message', :aggregate_failures do
+          expect do
+            delete :destroy,
+              params: { namespace_id: project.namespace.to_param, project_id: project, id: pipeline_schedule.id }
+          end.not_to change { Ci::PipelineSchedule.count }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(flash[:alert]).to eq(_('This endpoint has been requested too many times. Try again later.'))
+        end
       end
     end
   end

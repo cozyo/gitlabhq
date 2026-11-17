@@ -67,6 +67,30 @@ RSpec.describe API::Entities::WorkItemBasic, feature_category: :team_planning do
         .deep_symbolize_keys
     end
 
+    context 'when exposing has_children' do
+      let(:fields) { [:has_children] }
+
+      it 'is false when nothing is preloaded' do
+        expect(representation).to include(has_children: false)
+      end
+
+      context 'when the work item is among the preloaded parent ids' do
+        let(:represent_options) { { parent_ids_with_children: Set[work_item.id, work_item.id + 1] } }
+
+        it 'is true' do
+          expect(representation).to include(has_children: true)
+        end
+      end
+
+      context 'when the work item is not among the preloaded parent ids' do
+        let(:represent_options) { { parent_ids_with_children: Set.new } }
+
+        it 'is false' do
+          expect(representation).to include(has_children: false)
+        end
+      end
+    end
+
     context 'when exposing the work item type' do
       let(:fields) { [:work_item_type] }
 
@@ -80,6 +104,26 @@ RSpec.describe API::Entities::WorkItemBasic, feature_category: :team_planning do
 
       it 'returns the full reference' do
         expect(representation[:reference]).to eq(work_item.to_reference(full: true))
+      end
+    end
+
+    context 'when exposing closed_by' do
+      let(:fields) { [:closed_by] }
+
+      context 'when the work item was closed by a user' do
+        let(:closer) { create(:user) }
+        let(:represented_work_item) { create(:work_item, :closed, project: project, closed_by: closer) }
+
+        it 'exposes the closer using the work item user entity' do
+          expect(representation[:closed_by]).to include(id: closer.id, username: closer.username)
+        end
+      end
+
+      context 'when the work item has no closer' do
+        it 'exposes closed_by as an explicit nil' do
+          expect(representation).to have_key(:closed_by)
+          expect(representation[:closed_by]).to be_nil
+        end
       end
     end
 
@@ -189,6 +233,78 @@ RSpec.describe API::Entities::WorkItemBasic, feature_category: :team_planning do
       it 'exposes presenter-backed URLs' do
         expect(representation[:duplicated_to_work_item_url]).to eq(Gitlab::UrlBuilder.build(duplicate_target))
         expect(representation[:moved_to_work_item_url]).to eq(Gitlab::UrlBuilder.build(moved_target))
+      end
+    end
+
+    context 'when external_author is requested' do
+      let(:fields) { [:external_author] }
+
+      context 'when the work item was not created through Service Desk' do
+        it 'exposes a nil external_author' do
+          expect(representation).to have_key(:external_author)
+          expect(representation[:external_author]).to be_nil
+        end
+      end
+
+      context 'when the work item was created through Service Desk' do
+        let(:represented_work_item) do
+          create(:work_item, project: project, service_desk_reply_to: 'service.desk@example.com')
+        end
+
+        it 'exposes the email address to users who can read external emails' do
+          expect(representation[:external_author]).to eq('service.desk@example.com')
+        end
+
+        context 'when the user cannot read external emails' do
+          let(:base_options) { { current_user: guest, discussion_counts: {} } }
+          let(:guest) { create(:user, guest_of: project) }
+
+          it 'exposes an obfuscated email address' do
+            expect(representation[:external_author])
+              .to eq(Gitlab::Utils::Email.obfuscated_email('service.desk@example.com', deform: true))
+          end
+        end
+      end
+    end
+
+    context 'when moved_to_id is requested' do
+      let(:fields) { [:moved_to_id] }
+
+      context 'when the work item was moved' do
+        let(:moved_target) { create(:work_item, project: project) }
+        let(:represented_work_item) { create(:work_item, project: project, moved_to: moved_target) }
+
+        it 'exposes the id of the work item it was moved to' do
+          expect(representation[:moved_to_id]).to eq(moved_target.id)
+        end
+      end
+
+      context 'when the user cannot read the work item it was moved to' do
+        let_it_be(:inaccessible_project) { create(:project, :private) }
+        let_it_be(:moved_target) { create(:work_item, project: inaccessible_project) }
+        let(:represented_work_item) { create(:work_item, project: project, moved_to: moved_target) }
+
+        it 'exposes a nil moved_to_id' do
+          expect(representation).to have_key(:moved_to_id)
+          expect(representation[:moved_to_id]).to be_nil
+        end
+
+        it 'matches the moved_to_work_item_url visibility' do
+          result = described_class
+            .represent(represented_work_item, base_options.merge(fields: %i[moved_to_id moved_to_work_item_url]))
+            .as_json
+            .deep_symbolize_keys
+
+          expect(result[:moved_to_work_item_url]).to be_nil
+          expect(result[:moved_to_id]).to be_nil
+        end
+      end
+
+      context 'when the work item was not moved' do
+        it 'exposes a nil moved_to_id' do
+          expect(representation).to have_key(:moved_to_id)
+          expect(representation[:moved_to_id]).to be_nil
+        end
       end
     end
 

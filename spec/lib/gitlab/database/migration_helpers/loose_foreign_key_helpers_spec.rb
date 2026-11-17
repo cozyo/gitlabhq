@@ -22,9 +22,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::LooseForeignKeyHelpers, featu
   end
 
   before(:all) do
-    migration.create_table table_name do |t|
-      t.timestamps
-    end
+    migration.create_table table_name, &:timestamps
   end
 
   after(:all) do

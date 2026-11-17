@@ -171,6 +171,13 @@ module Gitlab
           raise Gitlab::Git::InvalidRefFormatError, "references have an invalid format: #{detailed_error.invalid_format.refs.join(',')}"
         when :references_locked
           raise Gitlab::Git::ReferencesLockedError
+        when :reference_conflict
+          conflict = detailed_error.reference_conflict
+
+          raise Gitlab::Git::ReferenceConflictError.new(
+            existing_reference_name: conflict.existing_reference_name,
+            conflicting_reference_name: conflict.conflicting_reference_name
+          )
         else
           raise e
         end
@@ -263,10 +270,6 @@ module Gitlab
       end
 
       private
-
-      def consume_refs_response(response)
-        response.flat_map { |message| message.names.map { |name| yield(name) } }
-      end
 
       def consume_list_refs_response(response)
         RefCollectionWithNextCursor.new(response)

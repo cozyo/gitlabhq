@@ -126,7 +126,7 @@ RSpec.describe Gitlab::Pagination::Keyset::Order do
           iterate_and_collect(order: order.reversed_order, page_size: 2, where_conditions: where_conditions)
         end
 
-        it do
+        it 'returns the items before the cursor in reverse order' do
           expect(subject).to eq(expected.reverse[1..]) # removing one item because we used it to calculate cursor data for the "last" page in subject
         end
       end
@@ -499,19 +499,22 @@ RSpec.describe Gitlab::Pagination::Keyset::Order do
 
       context 'when values are missing' do
         it 'raises error'  do
-          expect { order.build_where_values(id: 1) }.to raise_error(/Missing items: year/)
+          expect { order.build_where_values(id: 1) }
+            .to raise_error(Gitlab::Pagination::Keyset::InvalidCursorError, /Missing items: year/)
         end
       end
 
       context 'when extra values are present' do
         it 'raises error' do
-          expect { order.build_where_values(id: 1, year: 2, foo: 3) }.to raise_error(/Extra items: foo/)
+          expect { order.build_where_values(id: 1, year: 2, foo: 3) }
+            .to raise_error(Gitlab::Pagination::Keyset::InvalidCursorError, /Extra items: foo/)
         end
       end
 
       context 'when values are missing and extra values are present' do
         it 'raises error'  do
-          expect { order.build_where_values(year: 2, foo: 3) }.to raise_error(/Extra items: foo\. Missing items: id/)
+          expect { order.build_where_values(year: 2, foo: 3) }
+            .to raise_error(Gitlab::Pagination::Keyset::InvalidCursorError, /Extra items: foo\. Missing items: id/)
         end
       end
 

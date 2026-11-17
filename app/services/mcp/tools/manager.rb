@@ -41,6 +41,7 @@ module Mcp
         'get_job' => ::Mcp::Tools::Jobs::GetJobService,
         'get_mcp_server_version' => ::Mcp::Tools::GetServerVersionService,
         'get_merge_request_conflicts' => ::Mcp::Tools::MergeRequests::GetMergeRequestConflictsService,
+        'get_pages_content' => ::Mcp::Tools::Pages::GetPagesContentService,
         'list_releases' => ::Mcp::Tools::Releases::ListReleasesService,
         'list_tags' => ::Mcp::Tools::Repositories::Tags::ListTagsService
       }.freeze
@@ -50,6 +51,7 @@ module Mcp
         'add_branch' => ::Mcp::Tools::Repositories::Branches::AddBranchService,
         'add_commit' => ::Mcp::Tools::Repositories::AddCommitService,
         'get_commit' => ::Mcp::Tools::Commits::GetCommitService,
+        'get_group' => ::Mcp::Tools::Groups::GetGroupService,
         'get_merge_request' => ::Mcp::Tools::MergeRequests::GetMergeRequestService,
         'get_merge_request_notes' => ::Mcp::Tools::MergeRequests::GetMergeRequestNotesService,
         'get_repository_file' => ::Mcp::Tools::Repositories::GetRepositoryFileService,
@@ -64,14 +66,18 @@ module Mcp
         'list_commits' => ::Mcp::Tools::Commits::ListCommitsService,
         'list_groups' => ::Mcp::Tools::Groups::ListGroupsService,
         'list_merge_requests' => ::Mcp::Tools::MergeRequests::ListMergeRequestsService,
+        'list_milestones' => ::Mcp::Tools::Milestones::ListService,
         'list_projects' => ::Mcp::Tools::Projects::ListProjectsService,
         'list_repository_tree' => ::Mcp::Tools::Repositories::ListRepositoryTreeService,
         'list_project_members' => ::Mcp::Tools::Projects::ListProjectMembersService,
+        'list_todos' => ::Mcp::Tools::Todos::ListTodosService,
         'list_wiki_pages' => ::Mcp::Tools::Wikis::ListWikiPagesService,
+        'list_work_item_saved_views' => ::Mcp::Tools::WorkItems::ListSavedViewsService,
         'list_work_items' => ::Mcp::Tools::WorkItems::ListWorkItemsService,
         'save_merge_request_review' => ::Mcp::Tools::MergeRequests::SaveMergeRequestReviewService,
         'save_note' => ::Mcp::Tools::Notes::SaveNoteService,
         'save_pipeline' => ::Mcp::Tools::Pipelines::SavePipelineService,
+        'save_pipeline_job' => ::Mcp::Tools::Jobs::SavePipelineJobService,
         'save_work_item' => ::Mcp::Tools::WorkItems::SaveWorkItemService,
         'search_labels' => ::Mcp::Tools::Labels::SearchService
       }.freeze
@@ -118,7 +124,10 @@ module Mcp
 
         return get_aggregated_api_tool(canonical_name, version) if discover_aggregated_api_tools.key?(canonical_name)
 
-        user_tools(context, Toolsets::ALL)[canonical_name] || raise(ToolNotFoundError, name)
+        tool = user_tools(context, Toolsets::ALL)[canonical_name] || raise(ToolNotFoundError, name)
+        raise VersionNotFoundError.new(canonical_name, version, [tool.version]) if version && version != tool.version
+
+        tool
       end
 
       def resolve_alias(name)

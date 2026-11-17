@@ -453,6 +453,15 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, :with_current
     end
   end
 
+  describe '.preload_project_and_organization' do
+    it 'preloads the project and its organization', :aggregate_failures do
+      environment = described_class.preload_project_and_organization.find(create(:environment).id)
+
+      expect(environment.association(:project)).to be_loaded
+      expect(environment.project.association(:organization)).to be_loaded
+    end
+  end
+
   describe '.auto_stoppable' do
     subject { described_class.auto_stoppable(limit) }
 
@@ -859,7 +868,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, :with_current
             environment.update!(state: :available)
           end
 
-          it do
+          it 'stops the environment and returns no actions' do
             actions = subject
 
             expect(environment).to be_stopped
@@ -885,7 +894,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, :with_current
             environment.update!(state: :stopped)
           end
 
-          it do
+          it 'keeps the environment stopped' do
             subject
 
             expect(environment).to be_stopped
@@ -1907,7 +1916,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, :with_current
 
     with_them do
       shared_examples 'for given values expected result is set' do
-        it do
+        it 'sets auto_stop_in to the expected value or raises the expected error' do
           freeze_time do
             if expected_result.is_a?(Integer) || expected_result.nil?
               subject
@@ -2104,7 +2113,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, :with_current
 
     context 'when rollout status is available' do
       before do
-        allow(environment).to receive(:rollout_status_available?) { true }
+        allow(environment).to receive(:rollout_status_available?).and_return(true)
       end
 
       it 'fetches ingresses from the deployment platform' do
@@ -2116,7 +2125,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, :with_current
 
     context 'when rollout status is not available' do
       before do
-        allow(environment).to receive(:rollout_status_available?) { false }
+        allow(environment).to receive(:rollout_status_available?).and_return(false)
       end
 
       it 'does nothing' do
@@ -2142,7 +2151,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, :with_current
 
     context 'when rollout status is available' do
       before do
-        allow(environment).to receive(:rollout_status_available?) { true }
+        allow(environment).to receive(:rollout_status_available?).and_return(true)
       end
 
       it 'fetches ingresses from the deployment platform' do
@@ -2154,7 +2163,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, :with_current
 
     context 'when rollout status is not available' do
       before do
-        allow(environment).to receive(:rollout_status_available?) { false }
+        allow(environment).to receive(:rollout_status_available?).and_return(false)
       end
 
       it 'does nothing' do

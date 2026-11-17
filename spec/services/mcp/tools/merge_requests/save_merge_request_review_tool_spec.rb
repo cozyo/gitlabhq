@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewTool, feature_ca
   let_it_be(:merge_request) { create(:merge_request, source_project: project) }
 
   let(:arguments) { {} }
-  let(:tool) { described_class.new(current_user: user, params: arguments, version: '0.1.0') }
+  let(:tool) { described_class.new(current_user: user, params: arguments, version: '0.1.0', access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -20,7 +20,8 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewTool, feature_ca
         ['create_note', 'createNote', 'mutation createMergeRequestNote'],
         ['reply_discussion', 'createNote', 'mutation createMergeRequestNote'],
         ['create_diff_note', 'createDiffNote', 'mutation createDiffNote'],
-        ['resolve_discussion', 'discussionToggleResolve', 'mutation discussionToggleResolve']
+        ['resolve_discussion', 'discussionToggleResolve', 'mutation discussionToggleResolve'],
+        ['update_note', 'updateNote', 'mutation updateMergeRequestNote']
       ]
     end
 
@@ -54,6 +55,18 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewTool, feature_ca
             internal: true
           }
         )
+      end
+
+      context 'when the url and merge_request_iid disagree' do
+        before do
+          arguments[:url] = ::Gitlab::UrlBuilder.build(merge_request)
+          arguments[:merge_request_iid] = merge_request.iid + 1
+        end
+
+        it 'rejects the conflicting merge request' do
+          expect { tool.build_variables }
+            .to raise_error(ArgumentError, 'merge_request_iid does not match the merge request in url')
+        end
       end
     end
 
@@ -166,6 +179,139 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewTool, feature_ca
       end
     end
 
+    context 'with method update_note' do
+      let_it_be(:note) { create(:note, noteable: merge_request, project: project) }
+
+      let(:arguments) do
+        {
+          method: 'update_note',
+          project_id: project.id.to_s,
+          merge_request_iid: merge_request.iid,
+          note_id: note_id,
+          body: 'Edited'
+        }
+      end
+
+      let(:note_id) { note.id }
+
+      it 'builds an UpdateNote input with the note global ID' do
+        expect(tool.build_variables).to eq(input: { id: note.to_global_id.to_s, body: 'Edited' })
+      end
+
+      context 'when the url includes the note anchor' do
+        before do
+          arguments.delete(:note_id)
+          arguments[:url] = "#{::Gitlab::UrlBuilder.build(merge_request)}#note_#{note.id}"
+        end
+
+        it 'uses the note identified by the anchor' do
+          expect(tool.build_variables).to eq(input: { id: note.to_global_id.to_s, body: 'Edited' })
+        end
+
+        it 'uses the note identified by a diff comment anchor' do
+          arguments[:url] = "#{::Gitlab::UrlBuilder.build(merge_request)}/diffs?diff_id=1#note_#{note.id}"
+
+          expect(tool.build_variables).to eq(input: { id: note.to_global_id.to_s, body: 'Edited' })
+        end
+      end
+
+      context 'when note_id and the note anchor in url disagree' do
+        before do
+          arguments[:url] = "#{::Gitlab::UrlBuilder.build(merge_request)}#note_#{note.id + 1}"
+        end
+
+        it 'raises an ArgumentError' do
+          expect { tool.build_variables }
+            .to raise_error(ArgumentError, 'note_id does not match the note ID in the URL')
+        end
+      end
+
+      context 'when the url and project identification disagree' do
+        let_it_be(:other_project) { create(:project, :public) }
+
+        before do
+          arguments[:url] = ::Gitlab::UrlBuilder.build(merge_request)
+        end
+
+        it 'rejects a different project_id' do
+          arguments[:project_id] = other_project.id.to_s
+
+          expect { tool.build_variables }
+            .to raise_error(ArgumentError, 'project_id does not match the merge request in url')
+        end
+
+        it 'accepts a url whose project path differs only in case' do
+          arguments[:url] =
+            ::Gitlab::UrlBuilder.build(merge_request).sub(project.full_path, project.full_path.upcase)
+
+          expect(tool.build_variables).to eq(input: { id: note.to_global_id.to_s, body: 'Edited' })
+        end
+      end
+
+      context 'with a quick action in the body' do
+        before do
+          arguments[:body] = '/merge'
+        end
+
+        it 'rejects the body' do
+          expect { tool.build_variables }.to raise_error(ArgumentError, /Quick actions/)
+        end
+      end
+
+      context 'when note_id is blank' do
+        let(:note_id) { '' }
+
+        it 'raises an ArgumentError' do
+          expect { tool.build_variables }.to raise_error(ArgumentError, 'note_id is required for this method')
+        end
+      end
+
+      context 'when note_id is a float' do
+        let(:note_id) { note.id.to_f }
+
+        it 'raises an ArgumentError' do
+          expect { tool.build_variables }.to raise_error(
+            ArgumentError, 'note_id must be an integer note ID'
+          )
+        end
+      end
+
+      context 'when no note with that ID is on this merge request' do
+        let_it_be(:issue_note) { create(:note_on_issue, project: project) }
+        let_it_be(:other_mr_note) { create(:note_on_merge_request) }
+
+        where(:case_name, :note_id) do
+          [
+            ['missing note', lazy { non_existing_record_id }],
+            ['note on an issue', lazy { issue_note.id }],
+            ['note on another merge request', lazy { other_mr_note.id }]
+          ]
+        end
+
+        with_them do
+          it 'raises the same error as a missing note' do
+            expect { tool.build_variables }.to raise_error(
+              Mcp::Tools::Concerns::ResourceFinder::ResourceNotFoundError, 'Note not found on this merge request'
+            )
+          end
+        end
+      end
+
+      context 'when the note is internal and the user cannot read internal notes' do
+        let_it_be(:guest) { create(:user, guest_of: project) }
+        let_it_be(:internal_note) { create(:note, :confidential, noteable: merge_request, project: project) }
+
+        let(:tool) { described_class.new(current_user: guest, params: arguments, version: '0.1.0', access_token: nil) }
+        let(:note_id) { internal_note.id }
+
+        it 'raises the same error as a missing note' do
+          expect { tool.build_variables }.to raise_error(
+            Mcp::Tools::Concerns::ResourceFinder::ResourceNotFoundError, 'Note not found on this merge request'
+          )
+        end
+      end
+    end
+
     context 'with quick actions in the body' do
       where(:body) do
         [
@@ -213,13 +359,15 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewTool, feature_ca
         }
       end
 
-      it 'raises the same not-found error as a nonexistent merge request' do
-        expect { tool.build_variables }.to raise_error(ArgumentError, /Merge request not found/)
+      it 'raises the forbidden error, with the message a nonexistent merge request gets' do
+        expect { tool.build_variables }
+          .to raise_error(::Mcp::Tools::Concerns::ResourceFinder::ResourceForbiddenError, /Merge request not found/)
 
         arguments[:project_id] = project.id.to_s
         arguments[:merge_request_iid] = non_existing_record_iid
 
-        expect { tool.build_variables }.to raise_error(ArgumentError, /Merge request not found/)
+        expect { tool.build_variables }
+          .to raise_error(::Mcp::Tools::Concerns::ResourceFinder::ResourceNotFoundError, /Merge request not found/)
       end
     end
   end

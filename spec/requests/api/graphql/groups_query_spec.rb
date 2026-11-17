@@ -35,4 +35,18 @@ RSpec.describe 'searching groups', :with_license, feature_category: :groups_and_
       expect(returned_paths).to eq([distant_match.full_path, closest_match.full_path])
     end
   end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_group do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group, :private, owners: user) }
+    let_it_be(:project) do
+      create(:project, namespace: group,
+        statistics: build(:project_statistics, namespace: group, storage_size: 100.megabytes))
+    end
+
+    let(:boundary_object) { group }
+    let(:query) { graphql_query_for(:groups, {}, 'nodes { projectStatistics { storageSize } }') }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { [:groups, :nodes, 0, :project_statistics, :storage_size] }
+  end
 end

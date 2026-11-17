@@ -106,7 +106,7 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       end
     end
 
-    it do
+    it 'has one namespace_settings_with_ancestors_inherited_settings' do
       is_expected.to have_one(:namespace_settings_with_ancestors_inherited_settings)
                        .class_name('NamespaceSetting')
                        .with_foreign_key('namespace_id')
@@ -114,14 +114,14 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
                        .inverse_of(:namespace)
     end
 
-    it do
+    it 'has many bot_user_details' do
       is_expected.to have_many(:bot_user_details)
                        .class_name('UserDetail')
                        .with_foreign_key(:bot_namespace_id)
                        .inverse_of(:bot_namespace)
     end
 
-    it do
+    it 'has one autosaved ci_cd_settings' do
       is_expected.to have_one(:ci_cd_settings).class_name('NamespaceCiCdSetting').inverse_of(:namespace).autosave(true)
     end
 
@@ -1026,13 +1026,12 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     it { is_expected.to delegate_method(:deletion_scheduled_at).to(:namespace_details) }
     it { is_expected.to delegate_method(:deletion_scheduled_at=).to(:namespace_details).with_arguments(:args) }
     it { is_expected.to delegate_method(:resource_access_token_notify_inherited?).to(:namespace_settings) }
-    it { is_expected.to delegate_method(:resource_access_token_notify_inherited_locked?).to(:namespace_settings) }
 
-    it do
+    it 'delegates resource_access_token_notify_inherited_locked_by_ancestor? to namespace_settings' do
       is_expected.to delegate_method(:resource_access_token_notify_inherited_locked_by_ancestor?).to(:namespace_settings)
     end
 
-    it do
+    it 'delegates resource_access_token_notify_inherited_locked_by_application_setting? to namespace_settings' do
       is_expected.to delegate_method(:resource_access_token_notify_inherited_locked_by_application_setting?).to(:namespace_settings)
     end
 
@@ -1043,20 +1042,19 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     it { is_expected.to delegate_method(:require_sha_for_merge).to(:namespace_settings) }
     it { is_expected.to delegate_method(:require_sha_for_merge?).to(:namespace_settings) }
     it { is_expected.to delegate_method(:lock_require_sha_for_merge).to(:namespace_settings) }
-    it { is_expected.to delegate_method(:lock_require_sha_for_merge?).to(:namespace_settings) }
     it { is_expected.to delegate_method(:granular_tokens_enforced?).to(:namespace_settings).allow_nil }
 
-    it do
+    it 'delegates prevent_sharing_groups_outside_hierarchy= to namespace_settings' do
       is_expected.to delegate_method(:prevent_sharing_groups_outside_hierarchy=).to(:namespace_settings)
                        .with_arguments(:args).allow_nil
     end
 
-    it do
+    it 'delegates runner_registration_enabled= to namespace_settings' do
       is_expected.to delegate_method(:runner_registration_enabled=).to(:namespace_settings)
                        .with_arguments(:args)
     end
 
-    it do
+    it 'delegates allow_runner_registration_token= to namespace_settings' do
       is_expected.to delegate_method(:allow_runner_registration_token=).to(:namespace_settings)
                        .with_arguments(:args)
     end
@@ -1264,6 +1262,37 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
             expect(namespace.self_or_ancestors_archived?).to be true
           end
         end
+      end
+    end
+  end
+
+  describe '#preloaded_self_or_ancestors_deletion_scheduled' do
+    let_it_be_with_reload(:parent) { create(:group) }
+    let_it_be_with_reload(:namespace) { create(:group, parent: parent) }
+
+    it 'returns nil when namespace_settings_with_ancestors_inherited_settings is not loaded' do
+      expect(namespace.preloaded_self_or_ancestors_deletion_scheduled).to be_nil
+    end
+
+    context 'when namespace_settings_with_ancestors_inherited_settings is loaded' do
+      it 'returns false when no namespace in the chain is scheduled for deletion' do
+        namespace.namespace_settings_with_ancestors_inherited_settings
+
+        expect(namespace.preloaded_self_or_ancestors_deletion_scheduled).to be(false)
+      end
+
+      it 'returns true when an ancestor is scheduled for deletion' do
+        create(:group_deletion_schedule, group: parent)
+        namespace.namespace_settings_with_ancestors_inherited_settings
+
+        expect(namespace.preloaded_self_or_ancestors_deletion_scheduled).to be(true)
+      end
+
+      it 'returns nil when namespace_settings is missing' do
+        namespace.namespace_settings.destroy!
+        namespace.reload.namespace_settings_with_ancestors_inherited_settings
+
+        expect(namespace.preloaded_self_or_ancestors_deletion_scheduled).to be_nil
       end
     end
   end
@@ -2501,6 +2530,12 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       execute_update
     end
 
+    it_behaves_like 'leaves the project refresh to the refresh queue' do
+      let(:refresh_action) { execute_update }
+      let(:queued_refresh_event) { { target_type: :namespace_project_group_links, target_id: group.id } }
+      let(:skipped_user_refresh_ids) { [[group_one_user.id], [group_two_user.id]] }
+    end
+
     it 'updates authorizations leading to users from shared groups losing access', :sidekiq_inline do
       expect { execute_update }
         .to change { group_one_user.authorized_projects.include?(project) }.from(true).to(false)
@@ -2517,6 +2552,23 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       end
 
       execute_update
+    end
+  end
+
+  describe 'share_with_group_lock normalization' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:value, :stored) do
+      nil   | true
+      ''    | true
+      true  | true
+      false | false
+    end
+
+    with_them do
+      it 'stores NULL and blank as locked' do
+        expect(build(:group, share_with_group_lock: value).share_with_group_lock).to be(stored)
+      end
     end
   end
 
@@ -2744,7 +2796,7 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       let(:new_parent) { create(:group) }
 
       shared_examples 'updates root_ancestor' do
-        it do
+        it 'changes root_ancestor from the group to the new parent' do
           expect { subject }.to change { group.root_ancestor }.from(group).to(new_parent)
         end
       end
@@ -2766,7 +2818,7 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       context 'with a persisted parent' do
         let(:parent) { create(:group) }
 
-        it do
+        it 'returns the parent' do
           Namespace.transaction do
             group = create(:group, parent: parent)
             expect(group.root_ancestor).to eq parent
@@ -2777,7 +2829,7 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       context 'with a non-persisted parent' do
         let(:parent) { build(:group) }
 
-        it do
+        it 'returns the parent' do
           Namespace.transaction do
             group = create(:group, parent: parent)
             expect(group.root_ancestor).to eq parent
@@ -2786,7 +2838,7 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       end
 
       context 'without a parent' do
-        it do
+        it 'returns the group itself' do
           Namespace.transaction do
             group = create(:group)
             expect(group.root_ancestor).to eq group
@@ -3654,6 +3706,53 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       let(:feature_name) { :invalid_feature_name }
 
       it { is_expected.to be(false) }
+    end
+  end
+
+  describe 'database triggers on namespaces', feature_category: :permissions do
+    let_it_be(:other_parent) { create(:group) }
+
+    def refresh_events_for(namespace)
+      Authz::ProjectAuthorizations::RefreshEvent.where(target_id: namespace.id)
+    end
+
+    # update_all and update_column skip callbacks, so only the trigger can queue these.
+    it 'queues the subtree of a group moved to another parent' do
+      group = create(:group, parent: create(:group))
+
+      expect { described_class.where(id: group.id).update_all(parent_id: other_parent.id) }
+        .to change { refresh_events_for(group).namespace_subtree.count }.by(1)
+    end
+
+    it 'queues the subtree of a personal namespace that changes owner' do
+      namespace = create(:user).namespace
+
+      expect { namespace.update_column(:owner_id, create(:user).id) }
+        .to change { refresh_events_for(namespace).namespace_subtree.count }.by(1)
+    end
+
+    it 'queues the share lock of a group and of every subgroup it locks' do
+      group = create(:group)
+      subgroup = create(:group, parent: group)
+
+      expect { group.update!(share_with_group_lock: true) }
+        .to change { refresh_events_for(group).namespace_project_group_links.count }.by(1)
+        .and change { refresh_events_for(subgroup).namespace_project_group_links.count }.by(1)
+    end
+
+    it 'queues nothing for a project namespace moved with its project' do
+      project_namespace = create(:project, group: create(:group)).project_namespace
+
+      expect do
+        described_class.where(id: project_namespace.id)
+          .update_all(parent_id: other_parent.id, share_with_group_lock: true)
+      end.not_to change { refresh_events_for(project_namespace).count }
+    end
+
+    it 'queues nothing when a column that does not affect access changes' do
+      group = create(:group)
+
+      expect { group.update!(name: 'Renamed') }.not_to change { refresh_events_for(group).count }
     end
   end
 end

@@ -59,7 +59,7 @@ module ProtectedRefDeployKeyAccess
   end
 
   def valid_deploy_key_status?
-    deploy_key.user.can?(:read_project, protected_ref_project) &&
+    Ability.allowed?(deploy_key.user, :read_project, protected_ref_project) &&
       deploy_key_owner_project_member? &&
       deploy_key_has_write_access_to_project?
   end

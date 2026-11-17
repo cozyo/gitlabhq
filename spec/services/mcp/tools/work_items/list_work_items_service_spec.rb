@@ -9,7 +9,7 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsService, feature_category: :m
   let_it_be(:work_item) { create(:work_item, project: project, title: 'An issue') }
 
   let(:service) { described_class.new(name: 'list_work_items') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     project.add_developer(user)
@@ -54,7 +54,7 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsService, feature_category: :m
             state: {
               type: 'string',
               enum: %w[opened closed all],
-              description: 'Filter by state. Default is all.'
+              description: 'Filter by state.'
             },
             search: {
               type: 'string',
@@ -95,6 +95,11 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsService, feature_category: :m
               },
               description: 'Work item types to include, for example ["ISSUE", "TASK"].'
             },
+            parent_iid: {
+              type: 'integer',
+              description: 'IID of a parent work item in the given project or group, for example 45 for &45. ' \
+                'Returns its direct children.'
+            },
             created_after: {
               type: 'string',
               description: 'Created after this time (ISO 8601; date-only means start of day, offsets honored).'
@@ -127,7 +132,7 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsService, feature_category: :m
                 SEVERITY_ASC SEVERITY_DESC UPDATED_DESC UPDATED_ASC CREATED_DESC CREATED_ASC
                 TITLE_ASC TITLE_DESC
               ],
-              description: 'Sort order. Default is CREATED_DESC.'
+              description: 'Sort order.'
             },
             first: {
               type: 'integer',
@@ -189,6 +194,37 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsService, feature_category: :m
         result = service.execute(request: request, params: params)
 
         expect(result[:isError]).to be(true)
+      end
+    end
+
+    context 'when parent_iid does not exist' do
+      let(:params) { { arguments: { project_id: project.id.to_s, parent_iid: non_existing_record_iid } } }
+
+      it 'returns a not-found error', :aggregate_failures do
+        result = service.execute(request: request, params: params)
+
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text]).to match(/not found or inaccessible/)
+      end
+    end
+
+    it_behaves_like 'an MCP tool that avoids N+1 queries' do
+      let_it_be(:list_group) { create(:group, :public) }
+
+      let(:arguments) { { group_id: list_group.full_path } }
+
+      before_all do
+        list_subgroup = create(:group, :public, parent: create(:group, :public, parent: list_group))
+        list_project = create(:project, :public, group: list_subgroup)
+        create(:work_item, :issue, project: list_project, author: create(:user))
+        create(:work_item, :task, project: list_project, author: create(:user))
+      end
+
+      def create_additional_records
+        2.times do
+          subgroup = create(:group, :public, parent: create(:group, :public, parent: list_group))
+          create(:work_item, :issue, project: create(:project, :public, group: subgroup), author: create(:user))
+        end
       end
     end
   end

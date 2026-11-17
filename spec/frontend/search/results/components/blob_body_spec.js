@@ -5,7 +5,7 @@ import ZoektBlobResultsChunks from '~/search/results/components/blob_body.vue';
 import eventHub from '~/search/results/event_hub';
 import { mockDataForBlobBody } from '../../mock_data';
 
-describe('BlobChunks', () => {
+describe('ZoektBlobResultsChunks', () => {
   let wrapper;
 
   const createComponent = (file = {}) => {

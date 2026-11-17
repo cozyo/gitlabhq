@@ -58,17 +58,6 @@ RSpec.describe 'Querying import source users for the current user', feature_cate
     it 'returns only completed source users reassigned to the current user' do
       expect(response_ids).to contain_exactly(global_id_of(completed_source_user).to_s)
     end
-
-    context 'when revoke_import_source_user_reassignment feature flag is disabled' do
-      before do
-        stub_feature_flags(revoke_import_source_user_reassignment: false)
-        post_graphql(query, current_user: current_user)
-      end
-
-      it 'returns an empty result' do
-        expect(response_ids).to be_empty
-      end
-    end
   end
 
   it 'avoids N+1 queries', :request_store do

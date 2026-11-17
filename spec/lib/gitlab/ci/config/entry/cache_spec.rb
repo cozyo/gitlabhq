@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Cache do
+RSpec.describe Gitlab::Ci::Config::Entry::Cache, feature_category: :pipeline_composition do
   using RSpec::Parameterized::TableSyntax
 
   subject(:entry) { described_class.new(config) }

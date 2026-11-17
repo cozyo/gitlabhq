@@ -68,13 +68,46 @@ RSpec.describe Ci::Catalog::BundledResources::Version, feature_category: :pipeli
 
     it 'removes the stored readme when the version is destroyed' do
       version.update!(readme: 'to be deleted')
-      stored_path = version.send(:external_storage_uploader).path
+      stored_path = version.readme_file.path
 
       expect(File.exist?(stored_path)).to be true
 
       version.destroy!
 
       expect(File.exist?(stored_path)).to be false
+    end
+  end
+
+  describe '.latest' do
+    let_it_be(:resource) { create(:ci_catalog_bundled_resource) }
+
+    let_it_be(:v1_0_0) { create(:ci_catalog_bundled_resource_version, bundled_resource: resource, semver: '1.0.0') }
+    let_it_be(:v1_1_0) { create(:ci_catalog_bundled_resource_version, bundled_resource: resource, semver: '1.1.0') }
+    let_it_be(:v1_1_5) { create(:ci_catalog_bundled_resource_version, bundled_resource: resource, semver: '1.1.5') }
+    let_it_be(:v2_0_0) { create(:ci_catalog_bundled_resource_version, bundled_resource: resource, semver: '2.0.0') }
+
+    let_it_be(:prerelease) do
+      create(:ci_catalog_bundled_resource_version, bundled_resource: resource, semver: '3.0.0-rc1')
+    end
+
+    it 'returns the newest stable version when called without arguments' do
+      expect(resource.versions.latest).to eq(v2_0_0)
+    end
+
+    it 'returns the newest version within a major' do
+      expect(resource.versions.latest(1)).to eq(v1_1_5)
+    end
+
+    it 'returns the newest version within a major and minor' do
+      expect(resource.versions.latest(1, 0)).to eq(v1_0_0)
+    end
+
+    it 'excludes prereleases' do
+      expect(resource.versions.latest(3)).to be_nil
+    end
+
+    it 'raises when a minor is given without a major' do
+      expect { resource.versions.latest(nil, 1) }.to raise_error(ArgumentError)
     end
   end
 end

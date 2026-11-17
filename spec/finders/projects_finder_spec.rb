@@ -722,7 +722,7 @@ RSpec.describe ProjectsFinder, feature_category: :groups_and_projects do
             enable_admin_mode!(current_user)
           end
 
-          it do
+          it 'returns all projects' do
             is_expected.to match_array([
               public_project,
               internal_project,

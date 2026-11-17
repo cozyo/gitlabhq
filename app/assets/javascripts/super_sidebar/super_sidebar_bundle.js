@@ -95,7 +95,7 @@ export const initSuperSidebar = ({ el, currentPath, isSaas, sidebarData }) => {
       currentPath,
       ...getTrialStatusWidgetData(sidebarData),
       resourceId: sidebarData.current_context?.item?.id,
-      aiSearchAvailable: parseBoolean(sidebarData.ai_search_available),
+      explorePagesAvailable: parseBoolean(sidebarData.explore_pages_available),
       isSaas: parseBoolean(isSaas),
     },
     component: SuperSidebar,

@@ -2,8 +2,7 @@
 
 require "spec_helper"
 
-# rubocop:disable RSpec/SpecFilePathFormat -- JSON-RPC has single path for method invocation
-RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
+RSpec.describe API::Mcp::Handlers::CallTool, feature_category: :mcp_server do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group, maintainers: [user]) }
   let_it_be(:project) { create(:project, :repository, group: group, maintainers: [user]) }
@@ -26,6 +25,81 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
   describe 'POST /mcp with tools/call method' do
     let(:tool_params) do
       { name: 'get_issue', arguments: { id: project.full_path, issue_iid: issue.iid } }
+    end
+
+    context 'with a pinned tool version' do
+      subject(:tool_call) { post api('/mcp', user, oauth_access_token: access_token), params: params }
+
+      let(:tool_params) do
+        {
+          name: 'get_issue',
+          _meta: { 'com.gitlab/tool_requirements' => { 'get_issue' => '0.1.0' } },
+          arguments: { id: project.full_path, issue_iid: issue.iid }
+        }
+      end
+
+      it 'serves the pinned version' do
+        tool_call
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['structuredContent']['title']).to eq(issue.title)
+        expect(json_response['result']['isError']).to be_falsey
+      end
+
+      context 'when the pinned version is not supported' do
+        let(:tool_params) do
+          {
+            name: 'get_issue',
+            _meta: { 'com.gitlab/tool_requirements' => { 'get_issue' => '9.9.9' } },
+            arguments: { id: project.full_path, issue_iid: issue.iid }
+          }
+        end
+
+        it 'returns invalid params naming the supported versions' do
+          tool_call
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32602)
+          expect(json_response['error']['data']['params']).to eq(
+            "Tool 'get_issue' version '9.9.9' not found. Available versions: 0.1.0"
+          )
+        end
+      end
+
+      context 'when the pin is null' do
+        let(:tool_params) do
+          {
+            name: 'get_issue',
+            _meta: { 'com.gitlab/tool_requirements' => { 'get_issue' => nil } },
+            arguments: { id: project.full_path, issue_iid: issue.iid }
+          }
+        end
+
+        it 'rejects the pin instead of serving the latest version' do
+          post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32602)
+        end
+      end
+
+      context 'when the pin is a range rather than an exact version' do
+        let(:tool_params) do
+          {
+            name: 'get_issue',
+            _meta: { 'com.gitlab/tool_requirements' => { 'get_issue' => '^0.1.0' } },
+            arguments: { id: project.full_path, issue_iid: issue.iid }
+          }
+        end
+
+        it 'rejects the range instead of resolving it' do
+          tool_call
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32602)
+          expect(json_response['error']['data']['params']).to eq('Invalid semantic version format: ^0.1.0.')
+        end
+      end
     end
 
     context 'with valid tool name' do
@@ -96,6 +170,24 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
       end
     end
 
+    context 'with get_group' do
+      let(:tool_params) { { name: 'get_group', arguments: { group_id: group.id.to_s } } }
+
+      it 'returns group metadata through the MCP endpoint', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be(false)
+        expect(json_response['result']['structuredContent']).to include(
+          'id' => group.id,
+          'fullPath' => group.full_path,
+          'name' => group.name,
+          'webUrl' => group.web_url,
+          'parent' => nil
+        )
+      end
+    end
+
     context 'with tool validation errors' do
       let(:invalid_params) do
         {
@@ -128,6 +220,23 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
       end
     end
 
+    context 'when a search scope is unsupported in the selected context' do
+      let(:tool_params) do
+        { name: 'search', arguments: { scope: 'projects', project_id: project.id.to_s, search: 'test' } }
+      end
+
+      it 'returns a tool error listing the project search scopes', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be(true)
+        expect(json_response['result']['content'].first['text']).to eq(
+          "scope does not have a valid value. Accepted values are: " \
+            "#{API::Helpers::SearchHelpers.project_search_scopes.join(', ')}"
+        )
+      end
+    end
+
     context 'when a tool receives an unknown argument' do
       let(:invalid_params) do
         {
@@ -151,7 +260,8 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['result']['isError']).to be_truthy
         expect(json_response['result']['content'].first['text'])
-          .to eq('Validation error: unexpected_argument is invalid')
+          .to eq('Validation error: unexpected_argument is invalid: unknown parameter; ' \
+            'Accepted parameters: url, group_id, project_id')
       end
     end
 
@@ -190,7 +300,7 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
         tool_call
 
         expect(logger).to have_received(:conditional_info).with(
-          user, hash_including(event_name: 'tool_call', mcp_client_name: 'Cursor', mcp_client_version: '1.0.0')
+          user, hash_including(event_name: 'tools_call', mcp_client_name: 'Cursor', mcp_client_version: '1.0.0')
         )
       end
 
@@ -207,7 +317,8 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
           tool_call
 
           expect(logger).to have_received(:conditional_info).with(
-            user, hash_including(event_name: 'tool_call', mcp_client_name: 'claude-code', mcp_client_version: '2.1.280')
+            user,
+            hash_including(event_name: 'tools_call', mcp_client_name: 'claude-code', mcp_client_version: '2.1.280')
           )
         end
       end
@@ -312,6 +423,23 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
           expect(json_response['result']['structuredContent']['title']).to eq(merge_request.title)
         end
       end
+
+      context 'with the legacy id argument' do
+        let(:tool_params) do
+          {
+            name: 'get_merge_request',
+            arguments: { id: project.full_path, merge_request_iid: merge_request.iid }
+          }
+        end
+
+        it 'succeeds' do
+          post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['result']['isError']).to be_falsey
+          expect(json_response['result']['structuredContent']['title']).to eq(merge_request.title)
+        end
+      end
     end
 
     describe '#get_repository_file' do
@@ -329,6 +457,33 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
         expect(json_response['result']['isError']).to be_falsey
         expect(json_response['result']['structuredContent']['path']).to eq('files/ruby/popen.rb')
         expect(json_response['result']['structuredContent']['content']).to include('module Popen')
+      end
+
+      it 'continues a cut line through system_instruction until the file is rebuilt' do
+        continuation_project = create(:project, :repository, group: group)
+        content = "#{'a' * 7}€#{'b' * 10}\nend\n"
+        continuation_project.repository.create_file(
+          user, 'long.txt', content, message: 'Add long line', branch_name: 'master'
+        )
+        stub_const('Mcp::Tools::Repositories::GetRepositoryFileTool::MAX_WINDOW_BYTES', 8)
+        arguments = { project_id: continuation_project.full_path, file_path: 'long.txt', ref: 'master' }
+        accumulated = +''
+
+        10.times do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: params.deep_merge(params: { arguments: arguments }), as: :json
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['result']['isError']).to be_falsey
+          payload = json_response['result']['structuredContent']
+          accumulated << payload['content']
+          break unless payload['system_instruction']
+
+          continuation = Gitlab::Json::SafeParser.parse(payload['system_instruction'][/\{.*\}/]).symbolize_keys
+          arguments = arguments.merge(continuation)
+        end
+
+        expect(accumulated).to eq(content)
       end
     end
 
@@ -588,6 +743,119 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
     end
   end
 
+  describe '#save_project' do
+    let_it_be(:target_group) { create(:group, maintainers: [user]) }
+
+    context 'when the namespace is given as an ID' do
+      let(:tool_params) do
+        {
+          name: 'save_project',
+          arguments: { name: 'mcp-project', path: 'mcp-project', namespace_id: target_group.id }
+        }
+      end
+
+      it 'creates the project in the target namespace', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_falsey
+        expect(json_response['result']['structuredContent']['path_with_namespace'])
+          .to eq("#{target_group.full_path}/mcp-project")
+        expect(Project.find_by_full_path("#{target_group.full_path}/mcp-project")).to be_present
+      end
+
+      context 'when the instance default project visibility is internal' do
+        let_it_be(:target_group) { create(:group, :internal, maintainers: [user]) }
+
+        before do
+          stub_application_setting(default_project_visibility: Gitlab::VisibilityLevel::INTERNAL)
+        end
+
+        it 'uses the instance default when visibility is omitted', :aggregate_failures do
+          post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['result']['isError']).to be_falsey
+          expect(json_response['result']['structuredContent']['visibility']).to eq('internal')
+        end
+      end
+    end
+
+    context 'when the namespace is given as a full path' do
+      let(:tool_params) do
+        {
+          name: 'save_project',
+          arguments: { name: 'mcp-path-project', path: 'mcp-path-project', namespace_path: target_group.full_path }
+        }
+      end
+
+      it 'resolves the namespace and creates the project', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_falsey
+        expect(Project.find_by_full_path("#{target_group.full_path}/mcp-path-project")).to be_present
+      end
+    end
+
+    context 'when the user can read the namespace but cannot create projects' do
+      let_it_be(:other_group) { create(:group, guests: [user]) }
+
+      let(:tool_params) do
+        {
+          name: 'save_project',
+          arguments: { name: 'mcp-forbidden', path: 'mcp-forbidden', namespace_id: other_group.id }
+        }
+      end
+
+      it 'returns an error', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_truthy
+        expect(json_response['result']['content'].first['text']).to include('is not valid')
+      end
+    end
+
+    context 'when the namespace is a private group the user cannot read' do
+      let_it_be(:private_group) { create(:group, path: 'mcp-private-group') }
+
+      let(:tool_params) do
+        {
+          name: 'save_project',
+          arguments: { name: 'mcp-private', path: 'mcp-private', namespace_path: private_group.full_path }
+        }
+      end
+
+      it 'does not reveal that the group exists', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_truthy
+        expect(json_response['result']['content'].first['text'])
+          .to include("Namespace '#{private_group.full_path}' not found or inaccessible")
+      end
+    end
+
+    context 'when the namespace does not exist' do
+      let(:tool_params) do
+        {
+          name: 'save_project',
+          arguments: { name: 'mcp-missing', path: 'mcp-missing', namespace_path: 'mcp-ghost-group' }
+        }
+      end
+
+      it 'returns the same not found or inaccessible error', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_truthy
+        expect(json_response['result']['content'].first['text'])
+          .to include("Namespace 'mcp-ghost-group' not found or inaccessible")
+      end
+    end
+  end
+
   describe '#accept_merge_request' do
     let_it_be(:merge_project) { create(:project, :repository, group: group, maintainers: [user]) }
 
@@ -633,6 +901,104 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['result']['isError']).to be(true)
         expect(merge_request.reload).not_to be_merged
+      end
+    end
+  end
+
+  describe '#save_pipeline_job' do
+    let_it_be_with_reload(:project) { create(:project, :small_repo, group: group, maintainers: [user]) }
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project, user: user, sha: project.commit.sha) }
+    let(:deploy_stage) { create(:ci_stage, pipeline: pipeline, name: 'deploy') }
+    let(:job) { create(:ci_build, :playable, pipeline: pipeline, name: 'deploy_staging', ci_stage: deploy_stage) }
+    let(:tool_params) do
+      {
+        name: 'save_pipeline_job',
+        arguments: { project_id: project.full_path, job_id: job.id }
+      }
+    end
+
+    it 'plays the job through MCP and returns its details', :aggregate_failures do
+      post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['result']['isError']).to be(false)
+      expect(json_response['result']['structuredContent']).to eq(
+        'id' => job.id,
+        'name' => 'deploy_staging',
+        'status' => 'pending',
+        'stage' => 'deploy',
+        'pipeline_id' => pipeline.id,
+        'web_url' => Gitlab::Routing.url_helpers.project_job_url(project, job),
+        'pipeline_web_url' => Gitlab::Routing.url_helpers.project_pipeline_url(project, pipeline)
+      )
+      expect(job.reload).to be_pending
+    end
+
+    context 'with a job URL' do
+      let(:tool_params) do
+        { name: 'save_pipeline_job', arguments: { url: Gitlab::Routing.url_helpers.project_job_url(project, job) } }
+      end
+
+      it 'plays the job through MCP', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be(false)
+        expect(json_response['result']['structuredContent']['id']).to eq(job.id)
+        expect(job.reload).to be_pending
+      end
+    end
+
+    context 'with variables' do
+      let(:tool_params) do
+        super().deep_merge(arguments: { variables: [{ key: 'DEPLOY_ENV', value: 'staging' }] })
+      end
+
+      before do
+        project.update!(ci_pipeline_variables_minimum_override_role: :maintainer)
+      end
+
+      it 'passes the variables to the job', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be(false)
+        expect(job.reload.job_variables.map { |variable| [variable.key, variable.value] })
+          .to contain_exactly(%w[DEPLOY_ENV staging])
+      end
+    end
+
+    context 'when the user cannot access the project' do
+      let_it_be_with_reload(:project) { create(:project, :private, :small_repo) }
+
+      let(:pipeline) do
+        create(:ci_pipeline, project: project, user: user, sha: project.commit.sha)
+      end
+
+      it 'rejects an inaccessible project without playing its job #security', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be(true)
+        expect(json_response['result']['content'].first['text']).to include('not found or inaccessible')
+        expect(job.reload).to be_manual
+      end
+    end
+
+    context 'when the job has already finished' do
+      let(:job) { create(:ci_build, :playable, :success, pipeline: pipeline) }
+
+      it 'returns a tool error without retrying the job', :aggregate_failures do
+        job
+
+        expect do
+          post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+        end.not_to change { pipeline.builds.count }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be(true)
+        expect(json_response['result']['content'].first['text']).to include('Job must be a playable manual job')
+        expect(job.reload).to be_success
       end
     end
   end
@@ -891,6 +1257,133 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
     end
   end
 
+  describe '#get_work_item' do
+    let(:tool_params) do
+      { name: 'get_work_item', arguments: { id: project.full_path, work_item_iid: issue.iid } }
+    end
+
+    it 'renames id to project_id and succeeds', :aggregate_failures do
+      post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['result']['isError']).to be_falsey
+      expect(json_response['result']['structuredContent']).to include('iid' => issue.iid.to_s)
+    end
+
+    shared_examples 'returns the work item named by id' do
+      it 'returns the work item', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_falsey
+        expect(json_response['result']['structuredContent']).to include('iid' => issue.iid.to_s)
+      end
+    end
+
+    context 'with a WorkItem global ID in id and project_id' do
+      let(:tool_params) do
+        { name: 'get_work_item', arguments: { id: "gid://gitlab/WorkItem/#{issue.id}", project_id: project.full_path } }
+      end
+
+      it_behaves_like 'returns the work item named by id'
+    end
+
+    context 'with an Issue global ID in id and project_id' do
+      let(:tool_params) do
+        { name: 'get_work_item', arguments: { id: issue.to_gid.to_s, project_id: project.full_path } }
+      end
+
+      it_behaves_like 'returns the work item named by id'
+    end
+
+    context 'with a global ID in id and no container' do
+      let(:tool_params) { { name: 'get_work_item', arguments: { id: issue.to_gid.to_s } } }
+
+      it_behaves_like 'returns the work item named by id'
+    end
+
+    context 'with an iid in id and the project in full_path' do
+      let(:tool_params) { { name: 'get_work_item', arguments: { id: issue.iid, full_path: project.full_path } } }
+
+      it_behaves_like 'returns the work item named by id'
+    end
+
+    context 'with an iid in id and an integer project' do
+      let(:tool_params) { { name: 'get_work_item', arguments: { id: issue.iid, project: project.id } } }
+
+      it_behaves_like 'returns the work item named by id'
+    end
+
+    context 'with a database ID in id and project_id' do
+      let_it_be(:copied_issue) { create(:issue, project: project, iid: 900_000) }
+      let_it_be(:other_issue) { create(:issue, project: project, iid: copied_issue.id) }
+
+      let(:tool_params) do
+        { name: 'get_work_item', arguments: { id: copied_issue.id, project_id: project.full_path } }
+      end
+
+      it 'does not return the work item whose iid matches the number' do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(json_response['result']['content'].first['text'])
+          .to start_with('Validation error: id is invalid: unknown parameter; Accepted parameters:')
+      end
+    end
+
+    context 'with a global ID for a work item the user cannot read' do
+      let_it_be(:hidden_issue) { create(:issue, project: create(:project, :private)) }
+
+      def error_for(id, container = { project_id: hidden_issue.project.full_path })
+        arguments = { id: id, **container }
+        post api('/mcp', user, oauth_access_token: access_token),
+          params: params.merge(params: { name: 'get_work_item', arguments: arguments }), as: :json
+
+        json_response['result']['content'].first['text']
+      end
+
+      it 'fails the same way as an unknown global ID' do
+        expect(error_for(hidden_issue.to_gid.to_s)).to eq(error_for("gid://gitlab/Issue/#{non_existing_record_id}"))
+      end
+
+      it 'fails the same way as an unknown global ID without a container' do
+        expect(error_for(hidden_issue.to_gid.to_s, {}))
+          .to eq(error_for("gid://gitlab/Issue/#{non_existing_record_id}", {}))
+      end
+    end
+
+    context 'with a global ID and a project that is not the work item project' do
+      let_it_be(:other_project) { create(:project, group: group, maintainers: [user]) }
+      let_it_be(:other_issue) { create(:issue, project: other_project, iid: issue.iid) }
+
+      let(:tool_params) do
+        { name: 'get_work_item', arguments: { id: issue.to_gid.to_s, project_id: other_project.full_path } }
+      end
+
+      it 'does not return the other project work item' do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(json_response['result']['content'].first['text'])
+          .to start_with('Validation error: id is invalid: unknown parameter; Accepted parameters:')
+      end
+    end
+
+    context 'when a write tool receives a work item global ID in id' do
+      let(:tool_params) do
+        { name: 'save_work_item',
+          arguments: { id: issue.to_gid.to_s, project_id: project.full_path, title: 'Renamed' } }
+      end
+
+      it 'leaves id unchanged', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(json_response['result']['isError']).to be_truthy
+        expect(json_response['result']['content'].first['text'])
+          .to start_with('Validation error: id is invalid: unknown parameter; Accepted parameters:')
+        expect(issue.reload.title).not_to eq('Renamed')
+      end
+    end
+  end
+
   describe '#list_branches' do
     let(:tool_params) do
       { name: 'list_branches', arguments: { id: project.full_path } }
@@ -1009,6 +1502,125 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
       let_it_be(:unauthorized_access_token) { create(:oauth_access_token, user: unauthorized_user, scopes: [:mcp]) }
 
       it 'returns a non-leaky not found error', :aggregate_failures do
+        post api('/mcp', unauthorized_user, oauth_access_token: unauthorized_access_token), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_truthy
+        expect(json_response['result']['content'].first['text']).to include('404 Project Not Found')
+      end
+    end
+  end
+
+  describe '#list_pipeline_schedules' do
+    let_it_be(:other_project) { create(:project, maintainers: [user]) }
+    let_it_be(:active_schedule) do
+      create(:ci_pipeline_schedule, project: project, owner: user, active: true, description: 'Active schedule')
+    end
+
+    let_it_be(:inactive_schedule) do
+      create(:ci_pipeline_schedule, :inactive, project: project, owner: user, description: 'Inactive schedule')
+    end
+
+    let_it_be(:other_schedule) do
+      create(:ci_pipeline_schedule, project: other_project, owner: user, description: 'Other schedule')
+    end
+
+    let_it_be(:schedule_input) do
+      create(:ci_pipeline_schedule_input, pipeline_schedule: active_schedule, name: 'list_input')
+    end
+
+    let(:tool_params) do
+      { name: 'list_pipeline_schedules', arguments: { id: project.full_path } }
+    end
+
+    it 'returns only the requesting project pipeline schedules with compact metadata', :aggregate_failures do
+      post api('/mcp', user, oauth_access_token: access_token), params: params
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['result']['isError']).to be_falsey
+
+      items = json_response['result']['structuredContent']['items']
+      expect(items.pluck('id')).to contain_exactly(active_schedule.id, inactive_schedule.id)
+      expect(items.first.keys).to include('id', 'description', 'ref', 'cron', 'active')
+
+      active_item = items.find { |item| item['id'] == active_schedule.id }
+      expect(active_item).to have_key('inputs')
+      expect(active_item['inputs'].pluck('name')).to contain_exactly('list_input')
+    end
+
+    context 'when filtering by scope' do
+      let(:tool_params) do
+        { name: 'list_pipeline_schedules', arguments: { id: project.full_path, scope: 'inactive' } }
+      end
+
+      it 'returns only pipeline schedules matching the scope', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        ids = json_response['result']['structuredContent']['items'].pluck('id')
+        expect(ids).to contain_exactly(inactive_schedule.id)
+      end
+
+      context 'when scope is active' do
+        let(:tool_params) do
+          { name: 'list_pipeline_schedules', arguments: { id: project.full_path, scope: 'active' } }
+        end
+
+        it 'returns only active pipeline schedules', :aggregate_failures do
+          post api('/mcp', user, oauth_access_token: access_token), params: params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          ids = json_response['result']['structuredContent']['items'].pluck('id')
+          expect(ids).to contain_exactly(active_schedule.id)
+        end
+      end
+    end
+
+    context 'with pagination' do
+      let(:tool_params) do
+        { name: 'list_pipeline_schedules', arguments: { id: project.full_path, per_page: 1, page: 1 } }
+      end
+
+      it 'returns the requested page of pipeline schedules', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        first_page_ids = json_response['result']['structuredContent']['items'].pluck('id')
+
+        post api('/mcp', user, oauth_access_token: access_token),
+          params: params.deep_merge(params: { arguments: { page: 2 } })
+
+        expect(response).to have_gitlab_http_status(:ok)
+        second_page_ids = json_response['result']['structuredContent']['items'].pluck('id')
+
+        expect(first_page_ids.size).to eq(1)
+        expect(second_page_ids.size).to eq(1)
+        expect(first_page_ids & second_page_ids).to be_empty
+        expect(first_page_ids + second_page_ids).to contain_exactly(active_schedule.id, inactive_schedule.id)
+      end
+    end
+
+    context 'when caller is a developer who does not own a schedule' do
+      let_it_be(:developer) { create(:user, developer_of: project) }
+      let_it_be(:developer_access_token) { create(:oauth_access_token, user: developer, scopes: [:mcp]) }
+
+      it 'omits the inputs key from returned schedules', :aggregate_failures do
+        post api('/mcp', developer, oauth_access_token: developer_access_token), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_falsey
+
+        items = json_response['result']['structuredContent']['items']
+        expect(items.pluck('id')).to contain_exactly(active_schedule.id, inactive_schedule.id)
+        expect(items.flat_map(&:keys)).not_to include('inputs')
+      end
+    end
+
+    context 'when caller does not have permission to read pipeline schedules' do
+      let_it_be(:unauthorized_user) { create(:user) }
+      let_it_be(:unauthorized_access_token) { create(:oauth_access_token, user: unauthorized_user, scopes: [:mcp]) }
+
+      it 'returns a non-leaky not found error' do
         post api('/mcp', unauthorized_user, oauth_access_token: unauthorized_access_token), params: params
 
         expect(response).to have_gitlab_http_status(:ok)
@@ -1237,6 +1849,58 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['result']['isError']).to be_truthy
         expect(json_response['result']['content'].first['text']).to include('404 Project Not Found')
+      end
+    end
+
+    context 'when called with project_id instead of the declared id' do
+      let(:tool_params) do
+        { name: 'list_pipelines', arguments: { project_id: project.full_path } }
+      end
+
+      it 'succeeds', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_falsey
+        expect(json_response['result']['structuredContent']['items'].pluck('id'))
+          .to contain_exactly(success_pipeline.id, failed_pipeline.id, canceled_pipeline.id, running_pipeline.id)
+      end
+    end
+  end
+
+  describe '#list_user_events' do
+    let_it_be(:target_user) { create(:user) }
+    let_it_be(:target_project) { create(:project, :public) }
+    let_it_be(:event) { create(:event, :created, project: target_project, author: target_user) }
+    let_it_be(:other_user) { create(:user) }
+    let_it_be(:other_event) { create(:event, :created, project: target_project, author: other_user) }
+
+    let(:tool_params) do
+      { name: 'list_user_events', arguments: { id: target_user.id } }
+    end
+
+    it 'returns contribution events for the specified user', :aggregate_failures do
+      post api('/mcp', user, oauth_access_token: access_token), params: params
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['result']['isError']).to be_falsey
+
+      items = json_response['result']['structuredContent']['items']
+      expect(items.pluck('id')).to contain_exactly(event.id)
+      expect(items.first['author_id']).to eq(target_user.id)
+    end
+
+    context 'when user does not exist' do
+      let(:tool_params) do
+        { name: 'list_user_events', arguments: { id: non_existing_record_id } }
+      end
+
+      it 'returns a not found error' do
+        post api('/mcp', user, oauth_access_token: access_token), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_truthy
+        expect(json_response['result']['content'].first['text']).to include('404 User Not Found')
       end
     end
   end
@@ -1737,6 +2401,64 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['result']['structuredContent']['log']['content']).to eq('BUILD TRACE')
       end
+
+      context 'with an opt-in tail window' do
+        let(:arguments) { super().merge(from: 'end', byte_limit: 3) }
+
+        it 'returns the tail and supports backward continuation to byte zero', :aggregate_failures do
+          post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+          expect(response).to have_gitlab_http_status(:ok)
+          tail = json_response['result']['structuredContent']['log']
+          expect(tail['content']).to eq('ACE')
+          expect(tail['metadata']['truncated']).to be(false)
+          expect(tail['system_instruction']).to include(
+            'To keep reading backwards, lower byte_offset by byte_limit each call, down to 0.'
+          )
+
+          continuation = Gitlab::Json::SafeParser.parse(tail['system_instruction'][/\{.*\}/]).symbolize_keys
+          expect(continuation).to eq({ from: 'start', byte_offset: 5, byte_limit: 3 })
+          content = tail['content']
+
+          [[5, 8], [2, 5], [0, 2]].each do |start_byte, end_byte|
+            arguments.merge!(continuation)
+            post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+            expect(response).to have_gitlab_http_status(:ok)
+            preceding = json_response['result']['structuredContent']['log']
+            expect(preceding['metadata']['returned']).to eq({ 'start' => start_byte, 'end' => end_byte })
+            content = preceding['content'] + content
+            previous_start = [start_byte - continuation[:byte_limit], 0].max
+            continuation.merge!(byte_offset: previous_start, byte_limit: start_byte - previous_start)
+          end
+
+          expect(content).to eq('BUILD TRACE')
+        end
+      end
+    end
+
+    context 'when called with project_id instead of the declared id' do
+      let(:arguments) { { project_id: project.full_path, job_id: job.id } }
+
+      it 'succeeds' do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_falsey
+        expect(json_response['result']['structuredContent']).to include('id' => job.id, 'status' => 'failed')
+      end
+    end
+
+    context 'when called with an integer id' do
+      let(:arguments) { { id: project.id, job_id: job.id } }
+
+      it 'succeeds' do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_falsey
+        expect(json_response['result']['structuredContent']).to include('id' => job.id, 'status' => 'failed')
+      end
     end
 
     context 'when called as the get_job_log alias' do
@@ -1947,6 +2669,18 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
       end
     end
 
+    context 'when called with a zero project_id' do
+      let(:arguments) { { project_id: 0 } }
+
+      it 'returns the missing project error', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token), params: params, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_truthy
+        expect(json_response['result']['content'].first['text']).to include('Provide exactly one of')
+      end
+    end
+
     context 'when caller does not have access to the project' do
       let_it_be(:unauthorized_user) { create(:user) }
       let_it_be(:unauthorized_access_token) { create(:oauth_access_token, user: unauthorized_user, scopes: [:mcp]) }
@@ -2022,5 +2756,81 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
       )
     end
   end
+
+  describe 'request logging for route-backed tools' do
+    let(:tool_params) { { name: 'list_branches', arguments: { id: project.full_path } } }
+    let(:api_json_entries) { [] }
+    let(:mcp_logger) { instance_double(Gitlab::Mcp::Logger, conditional_info: nil) }
+
+    subject(:tool_call) do
+      post api('/mcp', user, oauth_access_token: access_token), params: params.to_json,
+        headers: { 'Content-Type' => 'application/json' }
+    end
+
+    before do
+      allow(API::API::LOGGER).to receive(:info) do |message = nil, &block|
+        api_json_entries << (message || block&.call)
+      end
+      allow(Gitlab::Mcp::Logger).to receive(:build).and_return(mcp_logger)
+    end
+
+    def mcp_entries
+      api_json_entries.select { |entry| entry.is_a?(Hash) }.map(&:with_indifferent_access)
+        .select { |entry| entry[:path].to_s.end_with?('/mcp') }
+    end
+
+    it 'logs the route-backed tool request and status correctly', :aggregate_failures do
+      expect(::GrapeLogging::Timings).to receive(:reset_db_runtime).once.and_call_original
+
+      tool_call
+
+      entry = mcp_entries.first
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['result']['isError']).to be_falsey
+      expect(api_json_entries.size).to eq(1)
+      expect(mcp_entries.size).to eq(1)
+      expect(entry[:method]).to eq('POST')
+      expect(entry[:route]).to eq('/api/:version/mcp')
+      expect(entry[:status]).to eq(200)
+      expect(entry[:params].to_s).to include('jsonrpc', 'tools/call')
+      expect(mcp_logger).to have_received(:conditional_info).with(
+        user,
+        hash_including(
+          event_name: 'tools_call',
+          tool_name: 'list_branches',
+          tool_status: 'ok',
+          ::Labkit::Fields::HTTP_STATUS_CODE => 200
+        )
+      )
+      expect(json_response['result'].keys).not_to include(
+        Mcp::Tools::Base::ApiTool::ROUTE_STATUS_KEY.to_s, 'reason', 'status'
+      )
+    end
+
+    context 'when the route returns an error' do
+      let_it_be(:other_project) { create(:project) }
+      let(:tool_params) { { name: 'list_branches', arguments: { id: other_project.full_path } } }
+
+      it 'logs the route error status without leaking internal metadata', :aggregate_failures do
+        tool_call
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['result']['isError']).to be_truthy
+        expect(api_json_entries.size).to eq(1)
+        expect(mcp_entries.size).to eq(1)
+        expect(mcp_entries.first[:method]).to eq('POST')
+        expect(mcp_logger).to have_received(:conditional_info).with(
+          user,
+          hash_including(
+            tool_name: 'list_branches',
+            ::Labkit::Fields::HTTP_STATUS_CODE => 404
+          )
+        )
+        expect(json_response['result'].keys).not_to include(
+          Mcp::Tools::Base::ApiTool::ROUTE_STATUS_KEY.to_s, 'reason'
+        )
+      end
+    end
+  end
 end
-# rubocop:enable RSpec/SpecFilePathFormat

@@ -398,12 +398,10 @@ describe('InputCopyToggleVisibility', () => {
     createComponent({
       props: {
         copyButtonTitle: 'Copy token',
-        copyButtonToastMessage: 'Token copied to clipboard.',
       },
     });
 
     expect(findCopyButton().props('title')).toBe('Copy token');
-    expect(findCopyButton().props('toastMessage')).toBe('Token copied to clipboard.');
   });
 
   it('renders slots in `gl-form-group`', () => {

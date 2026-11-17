@@ -58,6 +58,8 @@ export default normalizeRender({
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (issuableAssigneesUpdated) {
             const {
               id,

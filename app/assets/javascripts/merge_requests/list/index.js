@@ -23,6 +23,7 @@ export async function mountMergeRequestListsApp({
   getMergeRequestsQuery,
   getMergeRequestsCountsQuery,
   getMergeRequestsApprovalsQuery,
+  exportMergeRequestsCsvMutation,
   isProject = true,
 } = {}) {
   const el = document.querySelector('.js-merge-request-list-root');
@@ -49,7 +50,6 @@ export async function mountMergeRequestListsApp({
     showExportButton,
     issuableType,
     email,
-    exportCsvPath,
     rssUrl,
     releasesEndpoint,
     canBulkUpdate,
@@ -88,7 +88,6 @@ export async function mountMergeRequestListsApp({
       showExportButton: parseBoolean(showExportButton),
       issuableType,
       email,
-      exportCsvPath,
       rssUrl,
       releasesEndpoint,
       canBulkUpdate: parseBoolean(canBulkUpdate),
@@ -102,6 +101,7 @@ export async function mountMergeRequestListsApp({
       getMergeRequestsQuery,
       getMergeRequestsCountsQuery,
       getMergeRequestsApprovalsQuery,
+      exportMergeRequestsCsvMutation,
       isProject,
       namespaceId: namespaceId ? `${namespaceId}` : null,
       showNewResourceDropdown: parseBoolean(showNewResourceDropdown),

@@ -21,8 +21,16 @@ module MergeRequests
     worker_resource_boundary :cpu
     idempotent!
 
+    # 30% of the 35% default limit of a high-urgency worker caps one user at about 10% of the shard's threads.
+    concurrency_limit_scope(:user, max_percentage: 0.3,
+      enabled: -> { Feature.enabled?(:ci_pipeline_creation_concurrency_limit_scope, :instance) })
+
+    # A job deferred by the concurrency limit can wait for hours, so its pipeline creation request is
+    # kept for longer than usual, and for at least the usual expiry when the job is resumed.
+    DEFERRED_REQUEST_TTL = 1.hour
+
     sidekiq_retries_exhausted do |job, _exception|
-      pipeline_creation_request = job['args'][3]&.dig('pipeline_creation_request')
+      pipeline_creation_request = pipeline_creation_request(job['args'])
       next unless pipeline_creation_request
 
       Ci::PipelineCreation::ExperienceReporter.report_error(
@@ -39,6 +47,20 @@ module MergeRequests
 
       GraphqlTriggers.ci_pipeline_creation_requests_updated(merge_request) if merge_request
     end
+
+    def self.on_concurrency_limit_deferred(args)
+      ::Ci::PipelineCreation::Requests.keep_alive(pipeline_creation_request(args), ttl: DEFERRED_REQUEST_TTL)
+    end
+
+    def self.on_concurrency_limit_resumed(args)
+      ::Ci::PipelineCreation::Requests.keep_alive(pipeline_creation_request(args))
+    end
+
+    def self.pipeline_creation_request(args)
+      _project_id, _user_id, _merge_request_id, params = args
+      params.to_h['pipeline_creation_request']
+    end
+    private_class_method :pipeline_creation_request
 
     def perform(project_id, user_id, merge_request_id, params = {})
       project = Project.find_by_id(project_id)

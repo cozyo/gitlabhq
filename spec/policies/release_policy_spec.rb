@@ -33,4 +33,8 @@ RSpec.describe ReleasePolicy, :request_store do
       is_expected.to be_disallowed(:publish_catalog_version)
     end
   end
+
+  it 'delegates to the project policy' do
+    expect(described_class.new(build_stubbed(:user), build_stubbed(:release))).to delegate_to(ProjectPolicy)
+  end
 end

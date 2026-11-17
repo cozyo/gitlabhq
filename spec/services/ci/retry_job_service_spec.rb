@@ -48,7 +48,7 @@ RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, :clean_git
       create(:ci_build, :success, pipeline: pipeline, ci_stage: stage)
     end
 
-    let_it_be(:another_pipeline) { create(:ci_empty_pipeline, project: project) }
+    let_it_be(:another_pipeline) { create(:ci_pipeline, project: project) }
 
     let_it_be_with_refind(:job_to_clone) do
       create(
@@ -477,17 +477,6 @@ RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, :clean_git
         end
       end
 
-      context 'when the feature flag is disabled' do
-        before do
-          stub_feature_flags(rate_limit_job_retry: false)
-          stub_application_setting(job_retry_limit_per_user_project: 1)
-        end
-
-        it 'does not throttle' do
-          2.times { expect(retry_job.reason).not_to eq(:rate_limited) }
-        end
-      end
-
       context 'when the caller opts out with rate_limit: false' do
         before do
           stub_application_setting(job_retry_limit_per_user_project: 1)
@@ -785,6 +774,52 @@ RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, :clean_git
         end
 
         it_behaves_like 'checks enqueue_immediately?'
+      end
+    end
+
+    context 'when given variables over the limits' do
+      let_it_be_with_refind(:job) { create(:ci_build, :actionable, :success, pipeline: pipeline, ci_stage: stage) }
+
+      context 'when a value is over the size limit' do
+        subject { service.execute(job, variables: [{ key: 'MANUAL_VAR', value: 'a' * 11 }]) }
+
+        before do
+          project.actual_limits.update!(ci_variable_value_size: 10)
+        end
+
+        it 'returns an error and creates no job', :aggregate_failures do
+          expect { subject }.not_to change { Ci::Build.count }
+          expect(subject).to be_error
+          expect(subject.message).to eq('Value for variable MANUAL_VAR exceeds the 10 B limit. ' \
+            'For more information, see http://localhost/help/ci/jobs/job_control.md#job-variable-limits')
+        end
+      end
+
+      context 'when there are more variables than the limit allows' do
+        subject { service.execute(job, variables: Array.new(3) { |i| { key: "VAR_#{i}", value: 'x' } }) }
+
+        before do
+          project.actual_limits.update!(ci_job_variables_count: 2)
+        end
+
+        it 'returns an error and creates no job', :aggregate_failures do
+          expect { subject }.not_to change { Ci::Build.count }
+          expect(subject).to be_error
+          expect(subject.message).to eq('The number of job variables exceeds the limit of 2. ' \
+            'For more information, see http://localhost/help/ci/jobs/job_control.md#job-variable-limits')
+        end
+      end
+
+      context 'when the job already holds more variables than the limit allows' do
+        before do
+          project.actual_limits.update!(ci_job_variables_count: 2)
+          job.update!(job_variables_attributes: Array.new(3) { |i| { key: "VAR_#{i}", value: 'x' } })
+        end
+
+        it 'still retries the job, since the copied variables are not checked' do
+          expect(subject).to be_success
+          expect(new_job.job_variables.count).to be(3)
+        end
       end
     end
 

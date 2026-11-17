@@ -16,6 +16,8 @@ module API
 
     feature_category :source_code_management
 
+    ALL_REFS_RATE_LIMIT_COST = 3
+
     before do
       require_repository_enabled!
       authorize_read_code!
@@ -33,6 +35,39 @@ module API
     helpers do
       def user_access
         @user_access ||= Gitlab::UserAccess.new(current_user, container: user_project)
+      end
+
+      def commits_rate_limited?
+        (params[:with_stats] || params[:all]) &&
+          Feature.enabled?(:rate_limit_project_repository_commits_api, user_project)
+      end
+
+      # Runs before any Gitaly call. An all request pays for its ref walk here,
+      # so walks that time out still count.
+      def check_commits_rate_limit!
+        return unless commits_rate_limited?
+
+        if params[:all]
+          check_rate_limit_by_user_or_ip!(:project_repository_commits_api, cost: all_refs_rate_limit_cost)
+        else
+          check_rate_limit_by_user_or_ip!(:project_repository_commits_api, peek: true)
+        end
+      end
+
+      # A cost above the limit could never succeed, so it is capped at the limit.
+      def all_refs_rate_limit_cost
+        limit = Gitlab::CurrentSettings.current_application_settings.project_repository_commits_api_limit
+
+        [ALL_REFS_RATE_LIMIT_COST, limit].min
+      end
+
+      # Runs after listing, before the CommitStats calls. Records the cost but
+      # never fails this request: the budget was checked up front.
+      def record_commits_stats_cost(commits)
+        return unless params[:with_stats] && commits_rate_limited?
+
+        scope = current_user ? { user: current_user } : { ip: ip_address }
+        Gitlab::ApplicationRateLimiter.throttled?(:project_repository_commits_api, scope: scope, cost: commits.count)
       end
 
       def authorize_push_to_branch!(branch)
@@ -229,7 +264,8 @@ module API
           type: Boolean,
           desc: 'If `true`, follows file renames when filtering commits by `path` and returns commits for the ' \
             'file even if it was renamed. If `false`, returns only commits where the file existed at its ' \
-            'current path. Used only when `path` specifies a single file.'
+            'current path. Used only when `path` specifies a single file. Default is `true`. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225733) in GitLab 18.10.'
         optional :author,
           type: String,
           desc: 'Filter commits by commit author.',
@@ -256,6 +292,8 @@ module API
       end
       route_setting :authorization, permissions: :read_commit, boundary_type: :project
       get ':id/repository/commits', urgency: :low do
+        check_commits_rate_limit!
+
         not_found! 'Repository' unless user_project.repository_exists?
 
         # When the :commits_keyset_pagination flag is enabled, pagination=keyset
@@ -268,6 +306,8 @@ module API
           commits = Gitlab::Pagination::GitalyKeysetPager.new(self, user_project).paginate(finder)
 
           serializer = params[:with_stats] ? Entities::CommitWithStats : Entities::Commit
+
+          record_commits_stats_cost(commits)
 
           present commits, with: serializer
         else
@@ -308,6 +348,8 @@ module API
 
           serializer = with_stats ? Entities::CommitWithStats : Entities::Commit
 
+          record_commits_stats_cost(commits)
+
           # This tells kaminari that there is 1 more commit after the one we've
           # loaded, meaning there will be a next page, if the currently loaded set
           # of commits is equal to the requested page size.
@@ -325,6 +367,7 @@ module API
 
       # POST /:id/repository/commits/authorize'
       desc 'Authorize commits upload' do
+        detail 'Authorizes a commit upload with Workhorse before the request is handled by Rails.'
         success code: 200
         failure [
           { code: 400, message: 'Bad Request' },
@@ -335,13 +378,17 @@ module API
         tags %w[commits]
         hidden true
       end
+      route_setting :openapi_hidden_reason, :internal
       route_setting :authorization, skip_granular_token_authorization: :workhorse_pre_authorization
       post ':id/repository/commits/authorize' do
         workhorse_authorize_commits_body_upload!
       end
 
       desc 'Create a commit' do
-        detail 'Creates a commit in the specified project.'
+        detail 'Creates a commit in the specified project from a JSON payload. The request body can also be ' \
+          'form-encoded, with each action sent as `actions[][<attribute>]` fields. By default, requests larger ' \
+          'than 300 MB are rejected. Requests larger than 20 MB are rate-limited to 3 requests every 30 seconds ' \
+          'for each user. This feature was introduced in GitLab 8.13'
         success code: 200, model: Entities::CommitDetail
         tags %w[commits]
         failure [
@@ -350,7 +397,6 @@ module API
           { code: 403, message: 'Forbidden' },
           { code: 404, message: 'Not found' }
         ]
-        detail 'This feature was introduced in GitLab 8.13'
       end
       params do
         requires :file, type: ::API::Validations::Types::WorkhorseFile, desc: 'The commit content to be created (generated by Multipart middleware)', documentation: { type: 'file' }
@@ -369,13 +415,7 @@ module API
 
         validate_commits_attrs!(attrs)
 
-        if attrs[:start_project]
-          start_project = find_project!(attrs[:start_project])
-          fork_error = "Project is not included in the fork network for #{start_project.full_name}"
-
-          forbidden!(fork_error) unless can?(current_user, :read_code, start_project)
-          forbidden!(fork_error) unless start_project == user_project || user_project.forked_from?(start_project)
-        end
+        start_project = find_project!(attrs[:start_project]) if attrs[:start_project]
 
         attrs[:branch_name] = attrs.delete(:branch)
         attrs[:start_branch] ||= attrs[:branch_name] unless attrs[:start_sha]
@@ -392,7 +432,7 @@ module API
 
           present commit_detail, with: Entities::CommitDetail, include_stats: attrs[:stats], current_user: current_user
         else
-          render_api_error!(result[:message], 400)
+          render_api_error!(result[:message], result[:http_status] || 400)
         end
       end
 
@@ -420,7 +460,8 @@ module API
       end
 
       desc 'Retrieve a commit diff' do
-        detail 'Retrieves the diff of a commit in a project.'
+        detail 'Retrieves the diff of a commit in a project. Diff limits apply. When a commit exceeds the maximum ' \
+          'number of files, pagination stops and no files beyond the limit are returned.'
         success code: 200, model: Entities::Diff
         tags %w[commits]
         is_array true
@@ -469,7 +510,8 @@ module API
       end
 
       desc 'Retrieve a commit sequence' do
-        detail 'Retrieves the commit sequence for a specified commit.'
+        detail 'Retrieves the sequence number of a specified commit, found by following the parent links from the ' \
+          'commit. The result is the same as `git rev-list --count` for the commit SHA.'
         success code: 200, model: Entities::CommitSequence
         tags %w[commits]
         failure [
@@ -493,7 +535,11 @@ module API
       end
 
       desc 'Cherry-pick a commit' do
-        detail 'Cherry-picks a commit to a specified branch.'
+        detail 'Cherry-picks a commit to a specified branch. If the cherry-pick fails, the `400` response contains ' \
+          'a `message` and an `error_code`. The `error_code` is `empty` when the changeset is empty, which ' \
+          'usually means the commit already exists in the target branch, or `conflict` when there is a merge ' \
+          'conflict. If `dry_run` is `true`, a successful check returns `{"dry_run": "success"}`, and a failed ' \
+          'check returns the same error response with `"dry_run": "error"` added.'
         success code: 200, model: Entities::Commit
         tags %w[commits]
         failure [
@@ -552,7 +598,12 @@ module API
       end
 
       desc 'Revert a commit' do
-        detail 'Reverts a commit in a specified branch.'
+        detail 'Reverts a commit in a specified branch. If the revert fails, the `400` response contains a ' \
+          '`message` and an `error_code`. The `error_code` is `conflict` when the revert causes a merge conflict, ' \
+          'or `empty` when the revert changes nothing on the branch, for example because the changes were ' \
+          'already reverted or were never on the branch. If `dry_run` is `true`, a successful check returns ' \
+          '`{"dry_run": "success"}`, and a failed check returns the same error response with ' \
+          '`"dry_run": "error"` added.'
         success code: 200, model: Entities::Commit
         tags %w[commits]
         failure [
@@ -659,7 +710,10 @@ module API
 
       desc 'Create a comment on a commit' do
         detail 'Creates a comment on a commit. To comment on a specific line in a file, specify the full ' \
-          'commit SHA, `path`, `line`, and set `line_type` to `new`.'
+          'commit SHA, `path`, `line`, and set `line_type` to `new`. If `path` or `line` does not exist in the ' \
+          'commit diff, the comment is added to the commit without a line position, and `line`, `line_type`, ' \
+          'and `path` are `null` in the response. GitLab might change the comment body before saving it, for ' \
+          'example by running and removing quick actions.'
         success code: 200, model: Entities::CommitNote
         tags %w[commits]
         failure [
@@ -680,20 +734,24 @@ module API
         given :path do
           requires :line,
             type: Integer,
-            desc: 'Line number where the comment should be placed.',
+            desc: 'Line number where the comment should be placed. Required if `path` is provided.',
             documentation: { example: 11 }
           requires :line_type, type: String, values: %w[new old], default: 'new', desc: 'Line type.'
         end
       end
       route_setting :authorization, permissions: :create_commit_comment, boundary_type: :project
       post ':id/repository/commits/:sha/comments', requirements: ::API::COMMIT_ENDPOINT_REQUIREMENTS do
+        authenticate!
+        check_notes_create_rate_limit!
+
         commit = user_project.commit(params[:sha])
         not_found! 'Commit' unless commit
 
         opts = {
           note: params[:note],
           noteable_type: 'Commit',
-          commit_id: commit.id
+          commit_id: commit.id,
+          scope_validator: ::Gitlab::Auth::ScopeValidator.new(current_user, Gitlab::Auth::RequestAuthenticator.new(request))
         }
 
         if params[:path]
@@ -714,7 +772,11 @@ module API
           opts[:type] = LegacyDiffNote.name if opts[:line_code]
         end
 
-        note = ::Notes::CreateService.new(user_project, current_user, opts).execute
+        begin
+          note = ::Notes::CreateService.new(user_project, current_user, opts).execute
+        rescue QuickActions::InterpretService::QuickActionsNotAllowedError => error
+          forbidden!(error.message)
+        end
 
         process_note_creation_result(note) do
           present note, with: Entities::CommitNote

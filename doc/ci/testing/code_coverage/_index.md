@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Track coverage percentages and visualize line-by-line test coverage in merge requests.
 title: Code coverage
 ---
@@ -33,9 +33,9 @@ powers every output except diff annotations.
 | Line-by-line annotations                                | MR diff, changed files only                  | `artifacts:reports:coverage_report` | Free |
 | Per-job coverage percentage                             | Pipeline and job lists                       | `coverage`                          | Free |
 | Coverage badge                                          | Anywhere you embed the badge URL             | `coverage`                          | Free |
-| Coverage history and CSV export                         | **Analyze > Repository analytics** (project) | `coverage`                          | Free |
-| Group coverage history and CSV export                   | **Analyze > Repository analytics** (group)   | `coverage`                          | Premium and Ultimate |
-| `Coverage-Check` approval rule                          | **Settings > Merge requests**                | `coverage`                          | Premium and Ultimate |
+| Coverage history and CSV export                         | {{< ui text="Navigation\|Analyze" >}} > {{< ui text="Repository analytics" >}} (project) | `coverage`                          | Free |
+| Group coverage history and CSV export                   | {{< ui text="Navigation\|Analyze" >}} > {{< ui text="Repository analytics" >}} (group)   | `coverage`                          | Premium and Ultimate |
+| `Coverage-Check` approval rule                          | {{< ui text="Settings" >}} > {{< ui text="Merge requests" >}} | `coverage`                          | Premium and Ultimate |
 
 ## Choose an approach
 
@@ -65,7 +65,7 @@ GitLab displays this value in:
 
 - The MR widget, including the delta compared to the target branch.
 - The pipeline job list.
-- Per-project and per-group coverage history graphs in **Analyze** > **Repository analytics**.
+- Per-project and per-group coverage history graphs in {{< ui text="Navigation|Analyze" >}} > {{< ui text="Repository analytics" >}}.
 - Coverage badges.
 - The `Coverage-Check` approval rule (Premium and Ultimate), which can require approval
   when coverage drops.

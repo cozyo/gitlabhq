@@ -66,7 +66,6 @@ const Api = {
   userProjectsPath: '/api/:version/users/:id/projects',
   userPostStatusPath: '/api/:version/user/status',
   commitPath: '/api/:version/projects/:id/repository/commits/:sha',
-  commitsPath: '/api/:version/projects/:id/repository/commits',
   applySuggestionPath: '/api/:version/suggestions/:id/apply',
   applySuggestionBatchPath: '/api/:version/suggestions/batch_apply',
   commitPipelinesPath: '/:project_id/commit/:sha/pipelines',
@@ -538,16 +537,6 @@ const Api = {
     return axios.get(url, { params });
   },
 
-  commitMultiple(id, data) {
-    // see https://docs.gitlab.com/ee/api/commits.html#create-a-commit
-    const url = Api.buildUrl(Api.commitsPath).replace(':id', encodeURIComponent(id));
-    return axios.post(url, JSON.stringify(data), {
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-    });
-  },
-
   applySuggestion(id, message = '') {
     const url = Api.buildUrl(Api.applySuggestionPath).replace(':id', encodeURIComponent(id));
     const params = { commit_message: message };
@@ -665,10 +654,6 @@ const Api = {
     });
   },
 
-  /**
-   * @deprecated This method will be removed soon. Use the
-   * `getUserProjects` method in `~/rest_api` instead.
-   */
   // eslint-disable-next-line max-params
   userProjects(userId, query, options, callback) {
     const url = Api.buildUrl(Api.userProjectsPath).replace(':id', userId);

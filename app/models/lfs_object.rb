@@ -3,7 +3,6 @@
 class LfsObject < ApplicationRecord
   include AfterCommitQueue
   include Checksummable
-  include EachBatch
   include FileStoreMounter
   include ObjectStorable
 

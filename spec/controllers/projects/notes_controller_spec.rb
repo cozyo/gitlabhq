@@ -938,6 +938,18 @@ RSpec.describe Projects::NotesController, feature_category: :team_planning do
           expect(json_response['resolved']).to be(true)
         end
 
+        context 'when the user is throttled for thread resolution' do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:discussions_resolve, anything).and_return(true)
+          end
+
+          it 'still resolves the discussion' do
+            expect { create! }.to change { discussion_note.reload.resolved? }.from(false).to(true)
+          end
+        end
+
         context 'when the return_discussion param is set' do
           let(:extra_request_params) { super().merge(return_discussion: 'true') }
 
@@ -1073,6 +1085,14 @@ RSpec.describe Projects::NotesController, feature_category: :team_planning do
     end
 
     specify { expect(update_note).to have_request_urgency(:low) }
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :notes_update, use_second_scope: false do
+      let(:current_user) { note.author }
+
+      def request
+        put :update, params: request_params
+      end
+    end
 
     context "when the note is valid" do
       it "updates the note" do
@@ -1250,6 +1270,16 @@ RSpec.describe Projects::NotesController, feature_category: :team_planning do
       expect(response).to have_gitlab_http_status(:ok)
     end
 
+    it 'returns the error message when the emoji cannot be added' do
+      stub_const('Awardable::MAX_AWARD_EMOJI_PER_USER', 1)
+      create(:award_emoji, awardable: note, name: 'rocket', user: user)
+
+      subject
+
+      expect(response).to have_gitlab_http_status(:unprocessable_entity)
+      expect(json_response).to eq('ok' => false, 'message' => 'This item has the maximum number of emoji reactions.')
+    end
+
     it 'marks Todos on the Noteable as done' do
       todo = create(:todo, target: note.noteable, project: project, user: user)
 
@@ -1322,6 +1352,21 @@ RSpec.describe Projects::NotesController, feature_category: :team_planning do
 
         expect(response).to have_gitlab_http_status(:ok)
       end
+
+      context "when the user is throttled" do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:discussions_resolve, hash_including(scope: { user: user })).and_return(true)
+        end
+
+        it "returns status 429", :aggregate_failures do
+          request
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(note.reload.resolved?).to be(false)
+        end
+      end
     end
   end
 
@@ -1364,6 +1409,21 @@ RSpec.describe Projects::NotesController, feature_category: :team_planning do
             .from(true).to(false)
 
         expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context "when the user is throttled" do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:discussions_resolve, hash_including(scope: { user: user })).and_return(true)
+        end
+
+        it "returns status 429", :aggregate_failures do
+          request
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(note.reload.resolved?).to be(true)
+        end
       end
     end
   end

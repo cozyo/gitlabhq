@@ -367,7 +367,7 @@ module RuboCop
                               .gsub(/([a-z\d])([A-Z])/, '\1_\2')
                               .downcase}.rb"
 
-            %w[app/policies ee/app/policies].each do |dir|
+            (%w[app/policies ee/app/policies] + Dir['domains/*/{,ee/}app/policies']).each do |dir|
               full_path = File.join(Dir.pwd, dir, relative_path)
               return full_path if File.exist?(full_path)
             end

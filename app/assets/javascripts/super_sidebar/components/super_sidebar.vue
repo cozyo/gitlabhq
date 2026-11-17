@@ -8,17 +8,20 @@ import { keysFor, TOGGLE_SUPER_SIDEBAR } from '~/behaviors/shortcuts/keybindings
 import { s__ } from '~/locale';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import AccessorUtilities from '~/lib/utils/accessor';
+import ScrollScrim from '~/vue_shared/components/scroll_scrim/scroll_scrim.vue';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import {
   JS_TOGGLE_EXPAND_CLASS,
   PANEL_TYPES,
   PANELS_WITH_HIDEABLE_UNPINNED_ITEMS,
   SETTINGS_DISCLOSURE_PORTAL_NAME,
-  SIDEBAR_NAV_MODE_PINNED_ONLY,
-  SIDEBAR_NAV_MODE_ALL_CATEGORIES,
-  SIDEBAR_NAV_MODE_GROUPED_PINS,
+  SIDEBAR_NAV_MODE_COMPACT,
+  SIDEBAR_NAV_MODE_FULL,
   SIDEBAR_NAV_MODES,
+  SIDEBAR_NAV_MODE_GRAPHQL_VALUES,
   SIDEBAR_NAV_MODE_STORAGE_KEY,
 } from '../constants';
+import updateSidebarNavigationModeMutation from '../graphql/mutations/update_sidebar_navigation_mode.mutation.graphql';
 import { sidebarState } from '../state';
 import {
   isCollapsed,
@@ -31,7 +34,6 @@ import ManageOrganizationButton from './manage_organization_button.vue';
 import HelpCenter from './help_center.vue';
 import SidebarMenu from './sidebar_menu.vue';
 import SidebarPreferences from './sidebar_preferences.vue';
-import ScrollScrim from './scroll_scrim.vue';
 
 export default {
   name: 'SuperSidebar',
@@ -66,14 +68,18 @@ export default {
     },
   },
   data() {
+    const navMode = this.readNavMode();
+
     return {
       sidebarState,
       isMouseover: false,
       isAnimatable: false,
       wasToggledManually: false,
       // User's chosen navigation mode (persisted), one of SIDEBAR_NAV_MODE_*.
-      // The three modes are mutually exclusive by construction.
-      navMode: this.readNavMode(),
+      navMode,
+      // Last mode the server confirmed, for logged-in users.
+      navModeSaved: navMode,
+      navModeSaving: false,
     };
   },
   computed: {
@@ -111,13 +117,8 @@ export default {
         PANELS_WITH_HIDEABLE_UNPINNED_ITEMS.includes(this.panelType)
       );
     },
-    // SidebarMenu still consumes two independent booleans; derive them from the
-    // single navMode so the mutual exclusivity is guaranteed by construction.
     showOldCategories() {
-      return this.navMode === SIDEBAR_NAV_MODE_ALL_CATEGORIES;
-    },
-    groupPinned() {
-      return this.navMode === SIDEBAR_NAV_MODE_GROUPED_PINS;
+      return this.navMode === SIDEBAR_NAV_MODE_FULL;
     },
     // Settings portals into the context header when it renders, else the footer.
     showHeaderSettingsDisclosure() {
@@ -228,16 +229,51 @@ export default {
       this.wasToggledManually = false;
     },
     readNavMode() {
-      if (!AccessorUtilities.canUseLocalStorage()) return SIDEBAR_NAV_MODE_PINNED_ONLY;
+      let stored = null;
 
-      const stored = localStorage.getItem(SIDEBAR_NAV_MODE_STORAGE_KEY);
+      if (this.sidebarData.is_logged_in) {
+        stored = this.sidebarData.sidebar_navigation_mode;
+      } else if (AccessorUtilities.canUseLocalStorage()) {
+        stored = localStorage.getItem(SIDEBAR_NAV_MODE_STORAGE_KEY);
+      }
 
-      return SIDEBAR_NAV_MODES.includes(stored) ? stored : SIDEBAR_NAV_MODE_PINNED_ONLY;
+      // Retired modes (pinned_only, grouped_pins) fall back to compact here.
+      return SIDEBAR_NAV_MODES.includes(stored) ? stored : SIDEBAR_NAV_MODE_COMPACT;
     },
     setNavMode(mode) {
       this.navMode = mode;
+
+      if (this.sidebarData.is_logged_in) {
+        this.persistNavMode();
+      }
       if (AccessorUtilities.canUseLocalStorage()) {
         localStorage.setItem(SIDEBAR_NAV_MODE_STORAGE_KEY, mode);
+      }
+    },
+    async persistNavMode() {
+      // One request at a time keeps server writes in selection order.
+      if (this.navModeSaving) return;
+      this.navModeSaving = true;
+
+      try {
+        while (this.navMode !== this.navModeSaved) {
+          const mode = this.navMode;
+          // eslint-disable-next-line no-await-in-loop
+          const { data } = await this.$apollo.mutate({
+            mutation: updateSidebarNavigationModeMutation,
+            variables: { mode: SIDEBAR_NAV_MODE_GRAPHQL_VALUES[mode] },
+          });
+          const errors = data?.userPreferencesUpdate?.errors;
+
+          if (errors?.length) throw new Error(errors.join(', '));
+
+          this.navModeSaved = mode;
+        }
+      } catch (e) {
+        // Override gon.feature_category as this code loads on all pages
+        Sentry.captureException(e, { tags: { feature_category: 'navigation' } });
+      } finally {
+        this.navModeSaving = false;
       }
     },
   },
@@ -266,7 +302,8 @@ export default {
         <div
           v-if="sidebarData.current_context_header && !isIconOnly"
           id="super-sidebar-context-header"
-          class="super-sidebar-context-header gl-m-0 gl-flex gl-items-center gl-gap-2 gl-px-5 gl-py-3 gl-font-bold gl-leading-reset"
+          class="super-sidebar-context-header gl-m-0 gl-mt-1 gl-flex gl-items-center gl-gap-2 gl-px-5 gl-pb-3 gl-pt-2 gl-font-bold gl-leading-reset"
+          :class="{ '!gl-pb-2 !gl-pt-0': canToggleOldCategories }"
         >
           <span id="super-sidebar-context-header-title" class="gl-min-w-0 gl-grow">{{
             sidebarData.current_context_header
@@ -288,8 +325,10 @@ export default {
             :pinned-item-ids="sidebarData.pinned_items"
             :show-feature-library-shimmer="sidebarData.show_feature_library_shimmer"
             :show-old-categories="showOldCategories"
-            :group-pinned="groupPinned"
             :settings-in-header="showHeaderSettingsDisclosure"
+            :show-tailored-navigation-onboarding="sidebarData.show_tailored_navigation_onboarding"
+            :nav-mode="navMode"
+            @nav-mode-change="setNavMode"
           />
         </scroll-scrim>
         <portal-target

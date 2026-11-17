@@ -28,6 +28,73 @@ RSpec.describe 'snippets', :with_current_organization, feature_category: :source
     end
   end
 
+  describe 'granular PAT authorization' do
+    let(:user) { current_user }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    context 'with a personal snippet' do
+      let(:boundary_object) { :user }
+      let(:query) do
+        graphql_query_for(:snippets, { ids: [global_id_of(snippets.first)] }, 'nodes { title }')
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_snippet
+
+      it 'returns the snippet to a token that can read the snippets of its user' do
+        assignable = ::Authz::PermissionGroups::Assignable.for_permission(:read_snippet).min_by(&:name).name
+        token = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user), permissions: [assignable])
+
+        post_graphql(query, token: { personal_access_token: token })
+
+        expect(graphql_data_at(:snippets, :nodes, :title)).to contain_exactly(snippets.first.title)
+      end
+    end
+
+    context 'with a project snippet' do
+      let_it_be(:project) { create(:project, :private, developers: current_user) }
+      let_it_be(:project_snippet) do
+        create(:project_snippet, :private, :repository, project: project, author: current_user)
+      end
+
+      let(:boundary_object) { project }
+      let(:snippet_fields) { 'title' }
+      let(:query) do
+        graphql_query_for(:project, { full_path: project.full_path }, "snippets { nodes { #{snippet_fields} } }")
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_snippet]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+        let(:parent_data_path) { %i[project] }
+        let(:field_data_path) { %i[project snippets] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_snippet] do
+        let(:snippet_fields) { 'blobs { nodes { path } }' }
+        let(:skipped_data_path) { %i[project snippets nodes blobs nodes path] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_snippet] do
+        let(:snippet_fields) { 'blobs { nodes { simpleViewer { type } } }' }
+        let(:skipped_data_path) { %i[project snippets nodes blobs nodes simple_viewer type] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_snippet] do
+        let(:snippet_fields) { 'blobs { nodes { richViewer { type } } }' }
+        let(:skipped_data_path) { %i[project snippets nodes blobs nodes rich_viewer type] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_snippet] do
+        let(:snippet_fields) { 'userPermissions { readSnippet }' }
+        let(:skipped_data_path) { %i[project snippets nodes user_permissions read_snippet] }
+      end
+    end
+  end
+
   describe 'snippet blob complexity' do
     it 'applies higher complexity to blob content fields' do
       blob_type = Types::Snippets::BlobType

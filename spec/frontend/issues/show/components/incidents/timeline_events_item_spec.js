@@ -6,7 +6,7 @@ import { mountExtended } from 'helpers/vue_test_utils_helper';
 import IncidentTimelineEventItem from '~/issues/show/components/incidents/timeline_events_item.vue';
 import { mockEvents } from './mock_data';
 
-describe('IncidentTimelineEventList', () => {
+describe('IncidentTimelineEventItem', () => {
   let wrapper;
 
   const mountComponent = ({ propsData, provide, mockEvent = mockEvents[0] } = {}) => {

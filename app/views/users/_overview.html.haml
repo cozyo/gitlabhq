@@ -1,20 +1,6 @@
-- if can?(current_user, :read_cross_project) && @user.user_readme&.rich_viewer
-  .profile-readme-wrapper.gl-relative.gl-w-full.gl-pt-5
-    .profile-readme.read-more-container.gl-relative.gl-border.gl-rounded-lg.gl-overflow-hidden{ class: '!gl-justify-center', data: { 'read-more-height': 400 } }
-      .read-more-content.gl-py-5.gl-px-6
-        .gl-flex
-          = render Pajamas::BreadcrumbComponent.new(class: 'gl-mb-4') do |c|
-            - c.with_item(text: @user.username, href: project_path(@user.user_project))
-            - c.with_item(text: @user.user_readme.path, href: @user.user_project.readme_url)
-
-          - if current_user == @user
-            .gl-ml-auto
-              = link_to _('Edit file'), edit_blob_path(@user.user_project, @user.user_project.default_branch, @user.user_readme.path)
-        = render 'projects/blob/viewer', viewer: @user.user_readme.rich_viewer, load_async: false
-      .js-read-more-trigger.read-more-trigger.description-more.gl-inset-x-6.gl-z-2
-        .show-all-btn.gl-flex.gl-w-full.gl-items-center.gl-justify-center.gl-pb-2
-          = render Pajamas::ButtonComponent.new(variant: :confirm, category: :tertiary, button_options: { 'aria-label': _("Expand Readme") }) do
-            = _("Read more")
+- if show_user_readme?(@user)
+  .profile-readme-wrapper.gl-relative.gl-w-full.gl-mt-2.gl-mb-3
+    #js-profile-readme{ data: user_readme_data(@user) }
 
 - if can?(current_user, :read_cross_project)
   - if Feature.enabled?(:vue_profile_activity_calendar, current_user)

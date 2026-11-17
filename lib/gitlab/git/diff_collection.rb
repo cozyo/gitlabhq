@@ -37,11 +37,12 @@ module Gitlab
       def initialize(iterator, options = {})
         @iterator = iterator
         @generated_files = options.fetch(:generated_files, nil)
+        @collapse_deleted_files = !!options.fetch(:collapse_deleted_files, false)
         @limits = self.class.limits(options)
         @enforce_limits = !!options.fetch(:limits, true)
         @expanded = !!options.fetch(:expanded, true)
         @offset_index = options.fetch(:offset_index, 0)
-        # Set by MergeRequestDiff callers, since the flag is rolled out per project.
+        # Set by MergeRequestDiff callers.
         @skip_charset_detection = options.fetch(:skip_charset_detection, false)
 
         @line_count = 0
@@ -165,7 +166,10 @@ module Gitlab
       # An explicit `gitlab-generated` marking is a request to collapse, so it
       # takes precedence over auto-expanding a lone file. A caller asking for
       # expansion outright still wins over both.
-      def expand_diff?(raw, generated: false)
+      def expand_diff?(raw, generated: false, collapse_deleted: false)
+        # Deleted files collapse on the same terms as generated ones.
+        generated ||= collapse_deleted
+
         return legacy_expand_diff?(raw, generated: generated) unless @skip_charset_detection
 
         return true if !@enforce_limits || @expanded
@@ -186,6 +190,36 @@ module Gitlab
         return allow_expansion if generated
 
         single_file_diff? || allow_expansion
+      end
+
+      # Submodules have no blobs to show once collapsed, so they are not collapsed.
+      def collapse_deleted_file?(raw)
+        return false unless @collapse_deleted_files
+
+        if raw.is_a?(Hash)
+          !!raw[:deleted_file] && raw[:a_mode] != '160000' && collapsible_deleted_patch?(raw[:diff])
+        else
+          # A diff Gitaly collapsed is over its limits, and its patch is emptied, so it keeps that reason.
+          Gitlab::Git.blank_ref?(raw.to_id) && raw.old_mode != 0o160000 && !raw.try(:collapsed) &&
+            collapsible_deleted_patch?(raw.patch)
+        end
+      end
+
+      # A binary notice or an LFS pointer is a few lines that keep nothing out of the limits,
+      # and collapsing it would hide the image preview.
+      def collapsible_deleted_patch?(patch)
+        !Gitlab::Git::Diff.has_binary_notice?(patch) &&
+          !patch.to_s.match?(Gitlab::Diff::File::LFS_POINTER_PATCH_PATTERN)
+      end
+
+      # A diff over the safe size limit is already collapsed when built, so it has no lines left to count.
+      # One over the hard limit stays as it is: it can't be expanded either.
+      def collapsible?(diff)
+        diff.line_count > 0 || (diff.collapsed? && !diff.too_large?)
+      end
+
+      def collapse_serialized_patch!(diff, deleted:)
+        deleted ? diff.collapse_deleted! : diff.collapse!
       end
 
       def binary_patch?(raw)
@@ -209,11 +243,15 @@ module Gitlab
           path = raw.to_path
           path = raw.from_path if path.nil? || path.empty?
           generated = @generated_files.include?(path) if @generated_files
+          # Diff.new re-encodes raw.patch in place and can leave it as invalid UTF-8, so decide this first.
+          collapse_deleted = collapse_deleted_file?(raw)
+          expand_diff = expand_diff?(raw, generated: !!generated, collapse_deleted: collapse_deleted)
 
-          options = { expanded: expand_diff?(raw, generated: !!generated) }
+          options = { expanded: expand_diff }
           options[:generated] = generated unless generated.nil?
 
           diff = Gitlab::Git::Diff.new(raw, **options)
+          diff.collapse_deleted! if collapse_deleted && !expand_diff && collapsible?(diff)
 
           if raw.collapsed
             @collapsed_safe_limits = true
@@ -248,11 +286,14 @@ module Gitlab
             break
           end
 
-          expand_diff = expand_diff?(raw, generated: !!raw[:generated])
+          # Decided before Diff.new, which can re-encode the patch, as in each_gitaly_patch.
+          collapse_deleted = collapse_deleted_file?(raw)
+          expand_diff = expand_diff?(raw, generated: !!raw[:generated], collapse_deleted: collapse_deleted)
           diff = Gitlab::Git::Diff.new(raw, expanded: expand_diff, skip_charset_detection: @skip_charset_detection)
 
-          if !expand_diff && over_safe_limits?(i) && diff.line_count > 0
-            diff.collapse!
+          # Collapsing before the counters are bumped keeps deleted files out of the line and byte limits.
+          if !expand_diff && (over_safe_limits?(i) || collapse_deleted) && collapsible?(diff)
+            collapse_serialized_patch!(diff, deleted: collapse_deleted)
           end
 
           @line_count += diff.line_count

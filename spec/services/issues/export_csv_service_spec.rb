@@ -193,17 +193,7 @@ RSpec.describe Issues::ExportCsvService, :with_license, feature_category: :team_
       end
     end
 
-    context 'with export_csv_preload_in_batches feature flag disabled' do
-      before do
-        stub_feature_flags(export_csv_preload_in_batches: false)
-      end
-
-      it_behaves_like 'exports CSVs for issues'
-    end
-
-    context 'with export_csv_preload_in_batches feature flag enabled' do
-      it_behaves_like 'exports CSVs for issues'
-    end
+    it_behaves_like 'exports CSVs for issues'
   end
 
   context 'with minimal details' do

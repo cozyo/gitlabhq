@@ -10,7 +10,7 @@ module Gitlab
           FIELD_USAGE_ANALYZER = GraphQL::Analysis::AST::FieldUsage
           ALL_ANALYZERS = [COMPLEXITY_ANALYZER, DEPTH_ANALYZER, FIELD_USAGE_ANALYZER].freeze
           FILTER_PARAMETERS = (
-            ::Rails.application.config.filter_parameters + [/password/i, /^username$/, /^url$/]
+            ::Rails.application.config.filter_parameters + [/password/i, /^username$/, /^url$/, /Key\z/]
           ).freeze
 
           def initialize(query)

@@ -48,8 +48,6 @@ module Ci
     end
 
     def rate_limited_response
-      return unless Feature.enabled?(:rate_limit_job_erase, project)
-
       job_rate_limited_response(
         build, key: :job_erase, per_project_key: :job_erase_per_project, log_message: 'Job erase rate limit exceeded'
       )

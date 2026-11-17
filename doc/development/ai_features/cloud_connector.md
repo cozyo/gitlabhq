@@ -119,7 +119,7 @@ Send the request
 
 ```ruby
 # Check if the feature is available for the given user based on seat assignment, add-on purchases
-return unauthorized! unless current_user.can?(:access_new_feature)
+return unauthorized! unless Ability.allowed?(current_user, :access_new_feature)
 
 Gitlab::HTTP.post(
   "#{ai_gateway_base_url}#{feature_endpoint}",

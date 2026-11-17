@@ -25,7 +25,6 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_trace_chunks, feature_catego
       {
         pipeline: pipeline,
         name: 'spinach',
-        stage: 'test',
         stage_idx: 0
       }
     end

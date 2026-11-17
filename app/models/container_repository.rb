@@ -3,7 +3,6 @@
 class ContainerRepository < ApplicationRecord
   include Gitlab::Utils::StrongMemoize
   include Gitlab::SQL::Pattern
-  include EachBatch
   include Sortable
   include AfterCommitQueue
   include Packages::Destructible

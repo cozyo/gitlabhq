@@ -1,6 +1,11 @@
 /* eslint-disable import-x/extensions */
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   perFileFromReport,
+  parseSlowWaits,
+  timedOutTests,
   computeActionable,
   shouldSkipSummary,
   thresholdInfo,
@@ -40,6 +45,129 @@ describe('perFileFromReport', () => {
 
   it('returns an empty map when there are no test results', () => {
     expect(perFileFromReport({})).toEqual({});
+  });
+});
+
+describe('parseSlowWaits', () => {
+  const slowWait = {
+    file: '/builds/gitlab-org/gitlab/ee/spec/frontend/integration/a_spec.js',
+    test: 'renders the list',
+    elapsedMs: 2500,
+    ceilingMs: 3000,
+  };
+  const parsed = {
+    path: 'ee/spec/frontend/integration/a_spec.js',
+    test: 'renders the list',
+    elapsedMs: 2500,
+    ceilingMs: 3000,
+  };
+  let path;
+
+  beforeEach(() => {
+    path = join(mkdtempSync(join(tmpdir(), 'slow-waits-')), 'slow-waits.jsonl');
+  });
+
+  describe('when the file is missing', () => {
+    beforeEach(() => {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    it('returns an empty list', () => {
+      expect(parseSlowWaits('/nonexistent/slow-waits.jsonl')).toEqual([]);
+    });
+
+    it('warns that the path was not found', () => {
+      parseSlowWaits('/nonexistent/slow-waits.jsonl');
+
+      // eslint-disable-next-line no-console
+      expect(console.warn).toHaveBeenCalledWith(
+        expect.stringContaining('Slow waits file not found'),
+      );
+    });
+  });
+
+  describe('when no path is given', () => {
+    it('returns an empty list without warning', () => {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      expect(parseSlowWaits('')).toEqual([]);
+
+      // eslint-disable-next-line no-console
+      expect(console.warn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('with a recorded file', () => {
+    beforeEach(() => {
+      writeFileSync(path, `${JSON.stringify(slowWait)}\n${JSON.stringify(slowWait)}\n`);
+    });
+
+    it('parses one entry per line with a repo-relative path', () => {
+      expect(parseSlowWaits(path)).toEqual([parsed, parsed]);
+    });
+  });
+
+  describe('with a malformed line', () => {
+    beforeEach(() => {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      writeFileSync(path, `${JSON.stringify(slowWait)}\n{"file": "/builds/trunc\n`);
+    });
+
+    it('skips the line and keeps the rest', () => {
+      expect(parseSlowWaits(path)).toEqual([parsed]);
+    });
+
+    it('warns about the skipped line', () => {
+      parseSlowWaits(path);
+
+      // eslint-disable-next-line no-console
+      expect(console.warn).toHaveBeenCalledWith(
+        expect.stringContaining('Skipping malformed slow-wait line'),
+      );
+    });
+  });
+});
+
+describe('timedOutTests', () => {
+  const entry = (relPath, assertionResults) => ({
+    name: `/builds/gitlab-org/gitlab/${relPath}`,
+    assertionResults,
+  });
+
+  it.each([
+    [
+      'jest-jasmine2',
+      'Error: Timeout - Async callback was not invoked within the 15000 ms timeout',
+    ],
+    ['jest-circus', 'Error: thrown: "Exceeded timeout of 15000 ms for a test.'],
+  ])('lists only failed tests whose failure is a %s timeout', (_runner, timeoutMessage) => {
+    const data = {
+      testResults: [
+        entry('ee/spec/frontend/integration/a_spec.js', [
+          {
+            fullName: 'App hangs',
+            status: 'failed',
+            failureMessages: [timeoutMessage],
+          },
+          {
+            fullName: 'App renders',
+            status: 'failed',
+            failureMessages: ['expect(received).not.toBe(null)'],
+          },
+          { fullName: 'App passes', status: 'passed', failureMessages: [] },
+        ]),
+      ],
+    };
+
+    expect(timedOutTests(data)).toEqual([
+      { path: 'ee/spec/frontend/integration/a_spec.js', test: 'App hangs' },
+    ]);
+  });
+
+  describe('with no test results', () => {
+    it('returns an empty list', () => {
+      expect(timedOutTests({})).toEqual([]);
+    });
   });
 });
 
@@ -339,6 +467,29 @@ describe('buildComment', () => {
     expect(comment).toContain('no JSON report found');
   });
 
+  it('still surfaces slow waits recorded before a crash with no JSON report', () => {
+    const slowWaits = [
+      {
+        path: 'ee/spec/frontend/integration/a_spec.js',
+        test: 'renders',
+        elapsedMs: 2500,
+        ceilingMs: 3000,
+      },
+    ];
+
+    const comment = buildComment({
+      ...baseArgs,
+      stats: null,
+      baseline,
+      actionable: null,
+      slowWaits,
+    });
+
+    expect(comment).toContain('no JSON report found');
+    expect(comment).toContain('ee/spec/frontend/integration/a_spec.js');
+    expect(comment).toContain('⚠️ 2.5s (ceiling 3s)');
+  });
+
   it('renders a truncation warning when the diffs page cap is hit', () => {
     const actionable = { files: [], addedRuntimeS: 0, addedTests: 0, perTestS: null };
 
@@ -435,6 +586,78 @@ describe('buildComment', () => {
 
       expect(comment).not.toContain('saved');
       expect(comment).not.toContain('deleted');
+    });
+  });
+
+  describe('with slow waits', () => {
+    const changedPath = 'ee/spec/frontend/integration/changed_spec.js';
+    const otherPath = 'ee/spec/frontend/integration/other_spec.js';
+    const actionable = {
+      files: [
+        {
+          path: changedPath,
+          isNew: false,
+          currentRuntimeS: 10,
+          masterRuntimeS: 10,
+          deltaRuntimeS: 0,
+          currentTests: 2,
+          masterTests: 2,
+          deltaTests: 0,
+        },
+      ],
+      addedRuntimeS: 0,
+      addedTests: 0,
+      perTestS: null,
+    };
+    const slowWaits = [
+      { path: changedPath, test: 'renders | the list', elapsedMs: 2500, ceilingMs: 3000 },
+      { path: otherPath, test: 'opens the modal', elapsedMs: 2100, ceilingMs: 3000 },
+    ];
+    let comment;
+
+    beforeEach(() => {
+      comment = buildComment({
+        ...baseArgs,
+        stats: { ...stats, timedOut: [{ path: otherPath, test: 'never resolves' }] },
+        baseline,
+        actionable,
+        slowWaits,
+      });
+    });
+
+    it('lists slow waits in changed specs before the collapsed block', () => {
+      const visible = comment.split('<details><summary>2 slow waits in unchanged specs')[0];
+
+      expect(visible).toContain('**Slow waits in specs this MR changes**');
+      expect(visible).toContain(
+        `| \`${changedPath}\` | renders \\| the list | ⚠️ 2.5s (ceiling 3s) |`,
+      );
+      expect(visible).not.toContain(otherPath);
+    });
+
+    it('collapses slow waits and timed-out tests in unchanged specs', () => {
+      const collapsed = comment.split('<details><summary>2 slow waits in unchanged specs')[1];
+
+      expect(collapsed).toContain(`| \`${otherPath}\` | never resolves | 🔴 timed out |`);
+      expect(collapsed).toContain(`| \`${otherPath}\` | opens the modal | ⚠️ 2.1s (ceiling 3s) |`);
+    });
+
+    it('keeps the status badge and headline unchanged', () => {
+      expect(comment).toContain('**jest-integration**: ✅ [job log]');
+      expect(comment).not.toContain('Action required');
+    });
+  });
+
+  describe('without slow waits', () => {
+    it('omits the slow waits block', () => {
+      const comment = buildComment({
+        ...baseArgs,
+        baseline,
+        actionable: { files: [], addedRuntimeS: 0, addedTests: 0, perTestS: null },
+        slowWaits: [],
+      });
+
+      expect(comment.toLowerCase()).not.toContain('slow waits');
     });
   });
 });

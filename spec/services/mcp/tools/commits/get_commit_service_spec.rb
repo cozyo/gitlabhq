@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::Commits::GetCommitService, feature_category: :mcp_ser
   let_it_be(:commit) { project.commit }
 
   let(:service) { described_class.new(name: 'get_commit') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
   let(:params) { { arguments: { project_id: project.id.to_s, commit_sha: commit.sha } } }
 
   before_all do
@@ -50,20 +50,20 @@ RSpec.describe Mcp::Tools::Commits::GetCommitService, feature_category: :mcp_ser
           },
           include: {
             type: 'array',
-            description: 'Associated facet to fetch inline, one per call. "diff" returns the commit diff ' \
+            description: 'Associated facets to fetch inline. You can request both in one call. ' \
+              '"diff" returns the commit diff ' \
               '(bounded by diff_detail); "notes" returns the commit notes (paginated with ' \
               'notes_after/notes_first).',
             items: {
               type: 'string',
               enum: %w[diff notes]
             },
-            maxItems: 1
+            maxItems: 2
           },
           diff_detail: {
             type: 'string',
             description: 'Level of diff detail to return. Applies only when "diff" is in include. ' \
-              '"stats" returns per-file and summary line counts; "full_patch" returns the patch text. ' \
-              'Defaults to "stats".',
+              '"stats" returns per-file and summary line counts; "full_patch" returns the patch text.',
             enum: %w[stats full_patch]
           },
           notes_after: {
@@ -95,10 +95,27 @@ RSpec.describe Mcp::Tools::Commits::GetCommitService, feature_category: :mcp_ser
       expect(Mcp::Tools::Commits::GetCommitTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)
+    end
+
+    context 'when include requests the diff and notes facets' do
+      let_it_be(:note) do
+        create(:note_on_commit, project: project, commit_id: commit.id, author: user, note: 'Looks good')
+      end
+
+      it 'returns both facets', :aggregate_failures do
+        arguments = params[:arguments].merge(include: %w[diff notes])
+        result = service.execute(request: request, params: { arguments: arguments })
+
+        expect(result[:isError]).to be(false)
+        expect(result[:structuredContent]['diffStats']).to be_an(Array)
+        expect(result[:structuredContent]['notes']['nodes'].map { |n| n['body'] }).to include('Looks good')
+      end
     end
 
     context 'when current_user is not set' do

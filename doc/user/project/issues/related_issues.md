@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Portfolio Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Linked issues
 ---
 
@@ -35,12 +35,12 @@ Prerequisites:
 
 To link one issue to another:
 
-1. In the **Linked items** section of an issue,
+1. In the {{< ui text="WorkItem|Linked items" >}} section of an issue,
    select the add linked issue button ({{< icon name="plus" >}}).
 1. Select the relationship between the two issues. Either:
-   - **relates to**
-   - [**blocks**](#blocking-issues)
-   - [**is blocked by**](#blocking-issues)
+   - {{< ui text="WorkItem|relates to" >}}
+   - [{{< ui text="WorkItem|blocks" >}}](#blocking-issues)
+   - [{{< ui text="WorkItem|is blocked by" >}}](#blocking-issues)
 1. Input the issue number or paste in the full URL of the issue.
 
    ![Linking related issues with the current issue](img/related_issues_add_v15_3.png)
@@ -55,7 +55,7 @@ To link one issue to another:
 
    Valid references are added to a temporary list that you can review.
 
-1. When you have added all the linked issues, select **Add**.
+1. When you have added all the linked issues, select {{< ui text="Add" >}}.
 
 When you have finished adding all linked issues, you can see
 them categorized so their relationships can be better understood visually.
@@ -67,7 +67,7 @@ For more information, see [crosslinking issues](crosslinking_issues.md).
 
 ## Remove a linked issue
 
-In the **Linked items** section of an issue, select the remove button ({{< icon name="close" >}}) on the
+In the {{< ui text="WorkItem|Linked items" >}} section of an issue, select the remove button ({{< icon name="close" >}}) on the
 right side of each issue token to remove.
 
 Due to the bi-directional relationship, the relationship no longer appears in either issue.
@@ -85,8 +85,8 @@ Access our [permissions](../../permissions.md) page for more information.
 
 {{< /details >}}
 
-When you [add a linked issue](#add-a-linked-issue), you can show that it **blocks** or
-**is blocked by** another issue.
+When you [add a linked issue](#add-a-linked-issue), you can show that it {{< ui text="WorkItem|blocks" >}} or
+{{< ui text="WorkItem|is blocked by" >}} another issue.
 
 Issues blocked by other issues have an icon ({{< icon name="entity-blocked" >}}) next to their title, shown in the
 issue lists and [boards](../issue_board.md).

@@ -41,7 +41,7 @@ RSpec.describe IssuablePolicy, :models do
 
       context 'Timeline events' do
         it 'allows non-members to read time line events' do
-          expect(permissions(guest, issue)).to be_allowed(:read_incident_management_timeline_event)
+          expect(permissions(guest, issue)).to be_allowed(:read_timeline_event)
         end
 
         it 'disallows planners from managing timeline events' do
@@ -81,11 +81,11 @@ RSpec.describe IssuablePolicy, :models do
 
         context 'Timeline events' do
           it 'disallows non-members from reading timeline events' do
-            expect(permissions(user, issue)).to be_disallowed(:read_incident_management_timeline_event)
+            expect(permissions(user, issue)).to be_disallowed(:read_timeline_event)
           end
 
           it 'allows guests to read time line events' do
-            expect(permissions(guest, issue)).to be_allowed(:read_incident_management_timeline_event)
+            expect(permissions(guest, issue)).to be_allowed(:read_timeline_event)
           end
 
           it 'disallows planners from managing timeline events' do
@@ -246,6 +246,20 @@ RSpec.describe IssuablePolicy, :models do
           expect(policy).to be_allowed(:read_issuable_participables)
         end
       end
+    end
+  end
+
+  describe 'delegation' do
+    it 'delegates a project issue to the project policy' do
+      record = build_stubbed(:issue)
+
+      expect(described_class.new(nil, record)).to delegate_to(ProjectPolicy)
+    end
+
+    it 'delegates a group-level issue to the group policy' do
+      record = build_stubbed(:issue, :group_level)
+
+      expect(described_class.new(nil, record)).to delegate_to(GroupPolicy)
     end
   end
 end

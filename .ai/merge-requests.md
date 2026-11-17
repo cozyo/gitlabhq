@@ -69,5 +69,10 @@ Before opening a merge request, verify each predicate that applies to your chang
 
 ### MR type label
 
-- Apply the correct MR type label (for example, `type::feature`, `type::bug`, `type::maintenance`).
-- Detail: `.ai/principles/distilled/code-review.md` (Approval Requirements).
+- Required: apply exactly one MR type label before merge. MR labels are reviewed for SOX compliance, so do not guess. When unsure, check the handbook definitions linked below.
+  - `type::bug`: fixes for defects in shipped code. Fixes behind a default-off feature flag are `type::feature`.
+  - `type::feature`: new features, feature changes, and improvements.
+  - `type::maintenance`: refactors, engineering tooling, dependency upgrades, feature flag removal, spec-only changes, and documentation updates. New documentation and new feature flags take the type of the change they belong to. Examples may include: CI configuration, Danger, linters, scripts, and AI agent instructions such as this file.
+    Classify improvements to internal engineering workflows as `type::maintenance`, following the handbook's [`maintenance::workflow` definition](https://handbook.gitlab.com/handbook/product/groups/product-analysis/engineering/metrics/#work-type-classification). Adding a tooling capability does not by itself make the change `type::feature`.
+- `~security`, `~documentation`, and `~"Community contribution"` are not types. A subtype label is optional.
+- Detail: the handbook [work type classification](https://handbook.gitlab.com/handbook/product/groups/product-analysis/engineering/metrics/#work-type-classification) is the SSOT. See also `.ai/principles/distilled/code-review.md` (Approval Requirements).

@@ -30,6 +30,10 @@ RSpec.describe Ci::ProjectMirror, feature_category: :continuous_integration do
     end
   end
 
+  describe 'validations' do
+    it { is_expected.to validate_presence_of(:organization_id) }
+  end
+
   context 'scopes' do
     let_it_be(:another_project) { create(:project, namespace: group1) }
 

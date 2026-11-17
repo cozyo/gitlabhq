@@ -30,11 +30,84 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
       end
     end
 
+    describe 'repository app mount points' do
+      def mount_points
+        Nokogiri::HTML(response.body)
+          .css('#js-repository-app, #js-view-blob-app, #js-repository-blob-header-app')
+          .map { |node| node['id'] }
+      end
+
+      context 'when repository_single_vue_app is enabled' do
+        before do
+          stub_feature_flags(repository_single_vue_app: project)
+        end
+
+        it 'renders only the single repository app mount point' do
+          get blob_path
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(mount_points).to eq(['js-repository-app'])
+        end
+      end
+
+      context 'when repository_single_vue_app is disabled' do
+        before do
+          stub_feature_flags(repository_single_vue_app: false)
+        end
+
+        it 'renders the legacy mount points' do
+          get blob_path
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(mount_points).to contain_exactly('js-view-blob-app', 'js-repository-blob-header-app')
+        end
+      end
+    end
+
     it 'redirects an encoded extra trailing slash through the missing path flow', :aggregate_failures do
       get "#{blob_path}/%2F"
 
       expect(response).to redirect_to(project_tree_path(project, 'master'))
       expect(flash[:notice]).to eq('"README.md/" did not exist on "master"')
+    end
+  end
+
+  describe 'POST preview' do
+    let(:preview_params) { { content: "# Changed\n", file_path: 'README.md' } }
+
+    it 'renders the preview for an axios XHR request', :aggregate_failures do
+      post project_preview_blob_path(project, 'master/README.md'),
+        params: preview_params,
+        headers: { 'Accept' => 'application/json, text/plain, */*', 'X-Requested-With' => 'XMLHttpRequest' }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.media_type).to eq('text/html')
+      expect(response.body).to include('<div class="file-content md">')
+    end
+
+    it 'returns 404 for a non-HTML format' do
+      post project_preview_blob_path(project, 'master/README.md'), params: preview_params.merge(format: :json)
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+  end
+
+  describe 'GET diff' do
+    let(:diff_params) { { since: 1, to: 5, offset: 10 } }
+
+    it 'renders the diff lines for an axios XHR request', :aggregate_failures do
+      get project_blob_diff_path(project, 'master/CHANGELOG', diff_params),
+        headers: { 'Accept' => 'application/json, text/plain, */*', 'X-Requested-With' => 'XMLHttpRequest' }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.media_type).to eq('text/html')
+      expect(response.body).to include('<tr')
+    end
+
+    it 'returns 404 for a non-HTML format' do
+      get project_blob_diff_path(project, 'master/CHANGELOG', diff_params.merge(format: :json))
+
+      expect(response).to have_gitlab_http_status(:not_found)
     end
   end
 
@@ -200,6 +273,16 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
       it_behaves_like 'an ambiguous ref with divergent branch and tag content'
       it_behaves_like 'archive download links anchored to the ref_type', ref_type: 'heads'
       it_behaves_like 'archive download links not anchored to a ref_type'
+
+      context 'when repository_single_vue_app is enabled' do
+        before do
+          stub_feature_flags(repository_single_vue_app: true)
+        end
+
+        it_behaves_like 'archive download links anchored to the ref_type',
+          ref_type: 'heads', selector: '#js-repository-app'
+        it_behaves_like 'archive download links not anchored to a ref_type', selector: '#js-repository-app'
+      end
     end
 
     context 'with a tag named "refs/heads/release" alongside a branch "release"' do
@@ -211,6 +294,16 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
       it_behaves_like 'an ambiguous ref with divergent branch and tag content'
       it_behaves_like 'archive download links anchored to the ref_type', ref_type: 'tags'
       it_behaves_like 'archive download links not anchored to a ref_type'
+
+      context 'when repository_single_vue_app is enabled' do
+        before do
+          stub_feature_flags(repository_single_vue_app: true)
+        end
+
+        it_behaves_like 'archive download links anchored to the ref_type',
+          ref_type: 'tags', selector: '#js-repository-app'
+        it_behaves_like 'archive download links not anchored to a ref_type', selector: '#js-repository-app'
+      end
     end
   end
 

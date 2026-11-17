@@ -52,6 +52,7 @@ module API
       helpers Helpers::UsersHelpers
       helpers Gitlab::Tracking::Helpers::WeakPasswordErrorEvent
       helpers ::API::Helpers::PersonalAccessTokensHelpers
+      helpers ::API::Helpers::Authz::GranularScopesHelpers
 
       helpers do
         def custom_order_by_or_sort?
@@ -76,7 +77,7 @@ module API
         # Auditors can :read_all_resources while admins can :read_all_resources and
         # read_admin_users. In EE, a regular user can read_admin_users through custom admin roles.
         def can_read_admin_user_data?
-          current_user&.can?(:read_admin_users) || current_user&.can_read_all_resources?
+          Ability.allowed?(current_user, :read_admin_users) || current_user&.can_read_all_resources?
         end
 
         params :optional_attributes do
@@ -92,16 +93,16 @@ module API
           optional :bio, type: String, desc: 'The biography of the user'
           optional :location, type: String, desc: 'The location of the user'
           optional :pronouns, type: String, desc: 'The pronouns of the user'
-          optional :public_email, type: String, desc: 'The public email of the user'
+          optional :public_email, type: String, desc: 'The public email of the user. Must be a verified email address of the user.'
           optional :commit_email, type: String, desc: 'The commit email, _private for private commit email'
-          optional :admin, type: Boolean, desc: 'Flag indicating the user is an administrator'
-          optional :can_create_group, type: Boolean, desc: 'Flag indicating the user can create groups'
-          optional :external, type: Boolean, desc: 'Flag indicating the user is an external user'
+          optional :admin, type: Boolean, desc: 'Flag indicating the user is an administrator. Default is `false` for new users.'
+          optional :can_create_group, type: Boolean, desc: 'Flag indicating the user can create top-level groups'
+          optional :external, type: Boolean, desc: 'Flag indicating the user is an external user. For new users, the default comes from the instance setting for new external users.'
           optional :avatar, type: ::API::Validations::Types::WorkhorseFile, desc: 'Avatar image for user', documentation: { type: 'file' }
           optional :theme_id, type: Integer, desc: 'The GitLab theme for the user'
           optional :color_scheme_id, type: Integer, desc: 'The color scheme for the file viewer'
           # TODO: Add `allow_blank: false` in 16.0. Issue: https://gitlab.com/gitlab-org/gitlab/-/issues/387005
-          optional :private_profile, type: Boolean, desc: 'Flag indicating the user has a private profile'
+          optional :private_profile, type: Boolean, desc: 'Flag indicating the user has a private profile. For new users, the default comes from the instance setting for new user profiles.'
           optional :note, type: String, desc: 'Admin note for this user'
           optional :view_diffs_file_by_file, type: Boolean, desc: 'If `true`, the user sees only one file diff per page.'
           optional :policy_advanced_editor, type: Boolean, desc: 'Flag indicating that advanced editor is enabled'
@@ -123,15 +124,15 @@ module API
         # not provided.
         params :sort_params_no_defaults do
           optional :order_by, type: String, values: %w[id name username created_at updated_at],
-            desc: 'Sort results by the specified field.'
+            desc: 'Sort results by the specified field. Default is `id`.'
           optional :sort, type: String, values: %w[asc desc],
-            desc: 'Sort results in ascending or descending order.'
+            desc: 'Sort results in ascending or descending order. Default is `desc`.'
         end
       end
 
       desc 'Retrieve a Support PIN for a user' do
         detail 'Retrieves a Support PIN for a specified user. GitLab Support may ask for this PIN to validate your ' \
-          'identity. Administrators only.'
+          'identity. Administrators only. This feature was introduced in GitLab 17.8.'
         success Entities::UserSupportPin
         is_array false
         tags ['users']
@@ -161,8 +162,8 @@ module API
       end
 
       desc 'Revoke a Support PIN for a user' do
-        detail 'Revokes a Support PIN for a specified user. This immediately expires and removes the ' \
-          'PIN. Administrators only.'
+        detail 'Revokes a Support PIN for a specified user before its natural expiration. This immediately ' \
+          'expires and removes the PIN. Administrators only. This feature was introduced in GitLab 17.11.'
         success code: 204
         is_array false
         tags ['users']
@@ -195,33 +196,35 @@ module API
       end
 
       desc 'List all users' do
-        detail 'Lists all users on the instance. This endpoint supports keyset pagination. In GitLab 17.0 and later, ' \
-          'keyset pagination is used by default.'
+        detail 'Lists all users on the instance. This endpoint supports keyset pagination. By default, offset ' \
+          'pagination is limited to 50,000 results. Use keyset pagination to retrieve more. Only administrators ' \
+          'and auditors can use the `created_after`, `created_before`, `two_factor`, and `without_projects` ' \
+          'parameters. For other users, these parameters are ignored.'
         success Entities::UserBasic
         is_array true
         tags ['users']
       end
       params do
         # CE
-        optional :username, type: String, desc: 'Return a single user with the specified username.'
+        optional :username, type: String, desc: 'Return a single user with the specified username. The match is case-insensitive.'
         optional :extern_uid, type: String, desc: 'Return a single user with the specified external authentication provider UID. Use with `provider`. Administrators only.'
         optional :public_email, type: String, desc: 'Return a single user with the specified public email.'
-        optional :provider, type: String, desc: 'Name of the external authentication provider.'
-        optional :search, type: String, desc: 'Search for users by name, username, or public email.'
-        optional :active, type: Boolean, default: false, desc: 'If `true`, returns only active users.'
+        optional :provider, type: String, desc: 'Name of the external authentication provider. The `scim` provider is available in Premium and Ultimate only.'
+        optional :search, type: String, desc: 'Search for users by name, username, or public email. Administrators can also search private email addresses. Email matches must be exact. Name and username matches are fuzzy.'
+        optional :active, type: Boolean, default: false, desc: 'If `true`, returns only active users. `false` has no effect.'
         optional :humans, type: Boolean, default: false, desc: 'If `true`, returns only regular users that are not bot or internal users.'
-        optional :external, type: Boolean, default: false, desc: 'If `true`, returns only external users.'
-        optional :blocked, type: Boolean, default: false, desc: 'If `true`, returns only blocked users.'
+        optional :external, type: Boolean, default: false, desc: 'If `true`, returns only external users. `false` has no effect.'
+        optional :blocked, type: Boolean, default: false, desc: 'If `true`, returns only blocked users. `false` has no effect.'
         optional :created_after, type: DateTime, desc: 'Return users created on or after the specified time.'
         optional :created_before, type: DateTime, desc: 'Return users created on or before the specified time.'
         optional :without_projects, type: Boolean, default: false, desc: 'If `true`, returns only users that do not have any projects.'
-        optional :without_project_bots, type: Boolean, default: false, desc: 'If `true`, excludes project bot users from the results.'
+        optional :without_project_bots, type: Boolean, default: false, desc: 'If `true`, excludes bot users for projects and groups from the results.'
         optional :admins, type: Boolean, default: false, desc: 'If `true`, returns only administrators.'
-        optional :two_factor, type: String, desc: 'Filter users by Two-factor authentication.'
+        optional :two_factor, type: String, desc: 'Filter users by two-factor authentication. Possible values are `enabled` and `disabled`. By default, returns all users.'
         optional :exclude_active, as: :without_active, type: Boolean, default: false, desc: 'If `true`, returns only users that are not active.'
         optional :exclude_external, as: :non_external, type: Boolean, default: false, desc: 'If `true`, returns only users that are not external.'
         optional :exclude_humans, as: :without_humans, type: Boolean, default: false, desc: 'If `true`, returns only bot or internal users.'
-        optional :exclude_internal, as: :non_internal, type: Boolean, default: false, desc: 'If `true`, returns only users that are not internal.'
+        optional :exclude_internal, as: :non_internal, type: Boolean, default: false, desc: 'If `true`, returns only users that are not internal. Internal users include the alert bot and the support bot. Bot users for projects and groups are not excluded.'
         all_or_none_of :extern_uid, :provider
 
         use :sort_params_no_defaults
@@ -268,8 +271,9 @@ module API
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
-      desc 'Retrieve a user as a regular user' do
-        detail 'Retrieves a specified user as a regular user.'
+      desc 'Retrieve a user' do
+        detail 'Retrieves a specified user. Requires authentication. Administrators and auditors see more ' \
+          'attributes in the response.'
         success Entities::UserProfile
         tags ['users']
       end
@@ -414,19 +418,20 @@ module API
       end
 
       desc 'Create a user' do
-        detail 'Creates a user. Administrators only.'
+        detail 'Creates a user. If `private_profile` is not set, it defaults to the instance setting for new user ' \
+          'profiles. If `bio` is not set, it defaults to an empty string. Administrators only.'
         tags ['users']
         success Entities::UserWithAdmin
       end
       params do
-        requires :email, type: String, desc: 'Email address to add to the user account.'
-        optional :password, type: String, desc: 'The password of the new user'
-        optional :reset_password, type: Boolean, desc: 'Flag indicating the user will be sent a password reset token'
-        optional :skip_confirmation, type: Boolean, desc: 'Flag indicating the account is confirmed'
+        requires :email, type: String, desc: 'Email address of the user.'
+        optional :password, type: String, desc: 'The password of the new user. If `force_random_password` or `reset_password` is `true`, it takes priority over `password`.'
+        optional :reset_password, type: Boolean, desc: 'Flag indicating the user will be sent a password reset token. Can be used with `force_random_password`. Takes priority over `password`.'
+        optional :skip_confirmation, type: Boolean, desc: 'Flag indicating the account is confirmed. Default is `false`.'
         at_least_one_of :password, :reset_password, :force_random_password
         requires :name, type: String, desc: 'The name of the user'
         requires :username, type: String, desc: 'The username of the user'
-        optional :force_random_password, type: Boolean, desc: 'Flag indicating a random password will be set'
+        optional :force_random_password, type: Boolean, desc: 'Flag indicating a random password will be set. Can be used with `reset_password`. Takes priority over `password`.'
         use :optional_attributes
       end
       route_setting :authorization, permissions: :create_user, boundary_type: :instance, assignable_when: [:admin]
@@ -461,15 +466,19 @@ module API
       end
 
       desc 'Update a user' do
-        detail 'Updates the details of a specified user.'
+        detail 'Updates the details of a specified user. If an administrator updates the password of another user, ' \
+          'that user must change it when they next sign in. Administrators only. If `email` is a confirmed secondary ' \
+          'email address of the user, it becomes the primary email address at once. Any other address is stored as ' \
+          'unconfirmed and becomes the primary email address only after the user confirms it, unless ' \
+          '`skip_reconfirmation` is `true`.'
         tags ['users']
         success Entities::UserWithAdmin
       end
       params do
         requires :id, type: Integer, desc: 'ID of the user.'
-        optional :email, type: String, desc: 'Email address to add to the user account.'
-        optional :password, type: String, desc: 'The password of the new user'
-        optional :skip_reconfirmation, type: Boolean, desc: 'Flag indicating the account skips the confirmation by email'
+        optional :email, type: String, desc: 'Primary email address of the user.'
+        optional :password, type: String, desc: 'The password of the user'
+        optional :skip_reconfirmation, type: Boolean, desc: 'Flag indicating the account skips the confirmation by email. Default is `false`.'
         optional :name, type: String, desc: 'The name of the user'
         optional :username, type: String, desc: 'The username of the user'
         use :optional_attributes
@@ -517,7 +526,8 @@ module API
       end
 
       desc 'Disable two-factor authentication for a user' do
-        detail 'Disables two-factor authentication for a specified user account. Administrators only.'
+        detail 'Disables two-factor authentication for a specified user account. Two-factor authentication ' \
+          'cannot be disabled for administrators, including your own account. Administrators only.'
         success Entities::UserWithAdmin
         tags ['users']
       end
@@ -570,7 +580,8 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'List all project deploy keys for a user' do
-        detail 'Lists all project deploy keys accessible to a specified user.'
+        detail 'Lists all project deploy keys accessible to a specified user. Only keys enabled in projects common ' \
+          'to the specified user and the authenticated user are listed, where both have at least the Maintainer role.'
         success Entities::DeployKey
         is_array true
         tags ['deploy_resources']
@@ -598,7 +609,9 @@ module API
       end
 
       desc 'Add an SSH key for a user' do
-        detail 'Adds an SSH key for a specified user account. Administrators only.'
+        detail 'Adds an SSH key for a specified user account. This also adds an audit event. If the key or its ' \
+          'fingerprint is already in use, returns a validation error with the message `has already been taken`. ' \
+          'Administrators only.'
         success Entities::SSHKey
         tags ['keys']
       end
@@ -630,7 +643,7 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'List all SSH keys for a user' do
-        detail 'Lists all SSH keys for a specified user account.'
+        detail 'Lists all SSH keys for a specified user account. This endpoint does not require authentication.'
         success Entities::SSHKey
         is_array true
         tags ['keys']
@@ -836,7 +849,7 @@ module API
       params do
         requires :id, type: Integer, desc: 'ID of the user.'
         requires :email, type: String, desc: 'Email address to add to the user account.'
-        optional :skip_confirmation, type: Boolean, desc: 'If `true`, skips email confirmation and assumes the email is verified.'
+        optional :skip_confirmation, type: Boolean, desc: 'If `true`, skips email confirmation and assumes the email is verified. Default is `false`.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :create_user_email, boundary_type: :instance, assignable_when: [:admin]
@@ -955,7 +968,9 @@ module API
       end
 
       desc 'Approve access to a user' do
-        detail 'Approves access to a specified user account that is pending approval. Administrators only.'
+        detail 'Approves access to a specified user account that is pending approval. If the user is not pending ' \
+          'approval, returns the message `The user you are trying to approve is not pending approval`. ' \
+          'Administrators only.'
         success code: 201
         tags ['users']
       end
@@ -977,7 +992,8 @@ module API
       end
 
       desc 'Reject access to a user' do
-        detail 'Rejects access to a specified user account that is pending approval. Administrators only.'
+        detail 'Rejects access to a specified user account that is pending approval. If the user is not pending ' \
+          'approval, returns the message `User does not have a pending request`. Administrators only.'
         success code: 201
         tags ['users']
       end
@@ -999,7 +1015,9 @@ module API
 
       # rubocop: enable CodeReuse/ActiveRecord
       desc 'Deactivate a user' do
-        detail 'Deactivates a specified user account. Administrators only.'
+        detail 'Deactivates a specified user account. A user cannot be deactivated if they are blocked by an ' \
+          'administrator or by LDAP synchronization, are banned or pending approval, are not dormant, or are an ' \
+          'internal user. Administrators only.'
         success code: 201
         tags ['users']
       end
@@ -1025,7 +1043,8 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Block access to a user' do
-        detail 'Blocks a specified user account. Administrators only.'
+        detail 'Blocks a specified user account. A user cannot be blocked if they are blocked through LDAP, are an ' \
+          'internal user, or are the user making the request. Administrators only.'
         success code: 201
         tags ['users']
       end
@@ -1125,7 +1144,8 @@ module API
       end
 
       desc 'List all project and group memberships for a user' do
-        detail 'Lists all project and group memberships for a specified user. Administrators only.'
+        detail 'Lists all project and group memberships for a specified user. Only direct memberships are ' \
+          'returned. Inherited memberships, for example in subgroups, are not included. Administrators only.'
         success Entities::Membership
         is_array true
         tags ['users']
@@ -1163,7 +1183,8 @@ module API
         end
 
         desc 'Retrieve association counts for a user' do
-          detail 'Retrieves the number of groups, projects, issues, and merge requests associated with a specified user.'
+          detail 'Retrieves the number of groups, projects, issues, and merge requests associated with a specified ' \
+            'user. Administrators can query any user. Other users can query only themselves.'
           success ::API::Entities::UserAssociationsCount
           tags ['users']
         end
@@ -1203,14 +1224,17 @@ module API
           before { authenticated_as_admin! }
 
           desc 'List all impersonation tokens for a user' do
-            detail 'Lists all impersonation tokens for a specified user. Administrators only.'
+            detail 'Lists all impersonation tokens for a specified user. Administrators only. The `last_used_ips` ' \
+              'attribute was [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242819) in GitLab ' \
+              '19.2 and made generally available in GitLab 19.4. The `granular_scopes` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632315) in GitLab 19.5.'
             success Entities::ImpersonationToken
             is_array true
             tags ['access_tokens']
           end
           params do
             use :pagination
-            optional :state, type: String, default: 'all', values: %w[all active inactive], desc: 'Filter tokens by state.'
+            use :access_token_params
           end
           route_setting :authorization, permissions: :read_impersonation_token, boundary_type: :instance,
             assignable_when: [:admin]
@@ -1223,10 +1247,19 @@ module API
           end
 
           desc 'Create an impersonation token' do
-            detail 'Creates an impersonation token. These tokens are used to act on behalf of a user and can perform ' \
-              'API calls as well as Git read and write actions. These tokens are not visible to the associated user ' \
-              'on their profile settings page. Token values are included with the response, but cannot be retrieved ' \
-              'later. Administrators only.'
+            detail 'Creates an impersonation token for a specified user. These tokens are used to act on behalf of a ' \
+              'user and can perform API calls as well as Git read and write actions. These tokens are not visible to ' \
+              'the associated user on their profile settings page. To create a fine-grained impersonation token, use ' \
+              '`granular_scopes` instead of `scopes`. The scopes in `granular_scopes` apply to the user the token is ' \
+              'for. With `selected_memberships`, that user must have access to each group and project listed. ' \
+              'Either `scopes` or `granular_scopes` is required. ' \
+              'Token values are included with the response, but cannot be retrieved later. Administrators only. ' \
+              'The `last_used_ips` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242819) in GitLab 19.2 and made ' \
+              'generally available in GitLab 19.4. The `granular_scopes` parameter was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243990) in GitLab 19.2, and the ' \
+              '`granular_scopes` attribute in the response was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632315) in GitLab 19.5.'
             success Entities::ImpersonationTokenWithToken
             tags ['access_tokens']
           end
@@ -1234,7 +1267,7 @@ module API
             requires :name, type: String, desc: 'Name of the impersonation token.'
             optional :description, type: String, desc: 'Description of the impersonation token. Limited to 255 characters.'
             optional :expires_at, type: Date, desc: 'Date when the impersonation token expires. If omitted, the token does not expire, which is accepted only when [token expiry is not enforced](https://docs.gitlab.com/user/profile/personal_access_tokens/#access-token-expiration).'
-            optional :scopes, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Array of approved scopes. For a list of possible values, see [access token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/).'
+            optional :scopes, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Array of approved scopes. For a list of possible values, see [access token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/). Required if `granular_scopes` is not provided.'
             use :granular_scope_params
             mutually_exclusive :scopes, :granular_scopes
           end
@@ -1243,8 +1276,6 @@ module API
           post feature_category: :system_access do
             if params[:granular_scopes]
               target_user = find_user_by_id(params)
-              not_found! if Feature.disabled?(:granular_personal_access_tokens, target_user)
-
               all_params = declared_params(include_missing: false)
               granular_scopes = build_granular_scopes(target_user, all_params[:granular_scopes])
               token_params = all_params.except(:granular_scopes)
@@ -1273,7 +1304,10 @@ module API
           end
 
           desc 'Retrieve an impersonation token for a user' do
-            detail 'Retrieves an impersonation token for a specified user. Administrators only.'
+            detail 'Retrieves an impersonation token for a specified user. Administrators only. The `last_used_ips` ' \
+              'attribute was [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242819) in GitLab ' \
+              '19.2 and made generally available in GitLab 19.4. The `granular_scopes` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632315) in GitLab 19.5.'
             success Entities::ImpersonationToken
             tags ['access_tokens']
           end
@@ -1318,27 +1352,50 @@ module API
           before { authenticated_as_admin! }
 
           desc 'Create a personal access token for a user' do
-            detail 'Creates a personal access token for a user. Token values are included with the response, but ' \
-              'cannot be retrieved later. Administrators only.'
+            detail 'Creates a personal access token for a user. To create a fine-grained personal access token, ' \
+              'use `granular_scopes` instead of `scopes`. The scopes in `granular_scopes` apply to the user the ' \
+              'token is for. With `selected_memberships`, that user must have access to each group and project ' \
+              'listed. Token values are included with the response, but cannot be retrieved later. ' \
+              'Administrators only. The `last_used_ips` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4. The ' \
+              '`granular_scopes` attribute was [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/630541) in ' \
+              'GitLab 19.6.'
             success Entities::PersonalAccessTokenWithToken
             tags ['access_tokens']
           end
           params do
             use :create_personal_access_token_params
-            requires :scopes, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, values: ::Gitlab::Auth.all_available_scopes.map(&:to_s),
+            optional :scopes, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, values: ::Gitlab::Auth.all_available_scopes.map(&:to_s),
               desc: 'Array of approved scopes. For a list of possible values, see [access token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/).'
+            use :granular_scope_params
+            exactly_one_of :scopes, :granular_scopes
           end
           route_setting :authorization, permissions: :create_personal_access_token, boundary_type: :instance,
             assignable_when: [:admin]
           post feature_category: :system_access do
-            response = ::PersonalAccessTokens::CreateService.new(
-              current_user: current_user, target_user: target_user, organization_id: Current.organization.id, params: declared_params(include_missing: false).merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
-            ).execute
+            user = target_user
+
+            response =
+              if params[:granular_scopes]
+                all_params = declared_params(include_missing: false)
+                granular_scopes = build_granular_scopes(user, all_params[:granular_scopes])
+                token_params = all_params.except(:granular_scopes)
+                  .merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
+
+                create_granular_token(current_user, granular_scopes, token_params, target_user: user)
+              else
+                ::PersonalAccessTokens::CreateService.new(
+                  current_user: current_user, target_user: user, organization_id: Current.organization.id, params: declared_params(include_missing: false).merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
+                ).execute
+              end
 
             if response.success?
-              present response.payload[:personal_access_token], with: Entities::PersonalAccessTokenWithToken
+              personal_access_token = response.payload[:personal_access_token]
+
+              present personal_access_token, with: Entities::PersonalAccessTokenWithToken,
+                **granular_scopes_options_for([personal_access_token])
             else
-              render_api_error!(response.message, response.http_status || :unprocessable_entity)
+              render_api_error!(response.message, response.http_status || response.reason || :unprocessable_entity)
             end
           end
         end
@@ -1351,6 +1408,7 @@ module API
       end
 
       helpers ::API::Helpers::PersonalAccessTokensHelpers
+      helpers ::API::Helpers::Authz::GranularScopesHelpers
 
       # Enabling /user endpoint for the v3 version to allow oauth
       # authentication through this endpoint.
@@ -1429,7 +1487,8 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Add an SSH key' do
-        detail 'Adds an SSH key for the currently authenticated user.'
+        detail 'Adds an SSH key for the currently authenticated user. If the key or its fingerprint is already in ' \
+          'use, returns a validation error with the message `has already been taken`.'
         success Entities::SSHKey
         tags ['keys']
       end
@@ -1619,8 +1678,8 @@ module API
       end
 
       desc 'Create a Support PIN' do
-        detail 'Creates a Support PIN. The PIN expires seven days after creation. GitLab Support may ask for this ' \
-          'PIN to validate your identity.'
+        detail 'Creates a Support PIN for your user account. The PIN expires seven days after creation. GitLab ' \
+          'Support may ask for this PIN to validate your identity. This feature was introduced in GitLab 17.8.'
         success Entities::UserSupportPin
         tags ['users']
       end
@@ -1639,7 +1698,7 @@ module API
 
       desc 'Retrieve Support PIN' do
         detail 'Retrieves a Support PIN for the currently authenticated user. GitLab Support may ask for this PIN ' \
-          'to validate your identity.'
+          'to validate your identity. This feature was introduced in GitLab 17.8.'
         success Entities::UserSupportPin
         failure [[401, 'Unauthorized'], [403, 'Forbidden'], [404, 'Not Found']]
         tags ['users']
@@ -1668,9 +1727,29 @@ module API
       params do
         optional :view_diffs_file_by_file, type: Boolean, desc: 'If `true`, the user sees only one file diff per page.'
         optional :show_whitespace_in_diffs, type: Boolean, desc: 'If `true`, the user sees whitespace changes in diffs.'
-        optional :pass_user_identities_to_ci_jwt, type: Boolean, desc: "If `true`, passes the user's external identities to CI jobs as part of a JSON web token. This attribute is internal to GitLab and must not be passed to third-party services. For more information, see [Token Payload](https://docs.gitlab.com/ci/secrets/id_token_authentication/#token-payload)."
+        optional :pass_user_identities_to_ci_jwt, type: Boolean, desc: "If `true`, passes the user's external identities to CI jobs as part of a JSON web token. This attribute does not contain enough information to identify or authorize the user in an external system. It is internal to GitLab and must not be passed to third-party services. For more information, see [Token Payload](https://docs.gitlab.com/ci/secrets/id_token_authentication/#token-payload)."
         optional :policy_advanced_editor, type: Boolean, desc: 'If `true`, enables the advanced editor.'
-        at_least_one_of :view_diffs_file_by_file, :show_whitespace_in_diffs, :pass_user_identities_to_ci_jwt, :policy_advanced_editor
+        optional :emoji_skin_tone, type: String, values: UserPreference.emoji_skin_tones.keys,
+          desc: 'Default skin tone for emoji that have skin tone variants. One of `default`, `light`, `medium_light`, `medium`, `medium_dark`, or `dark`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/633107) in GitLab 19.6.'
+        optional :mobile_push_working_hours_enabled, type: Boolean,
+          desc: 'If `true`, mobile push notifications are sent only during the working hours below. ' \
+            'To-dos created outside them are summarized in one notification when the working hours begin. ' \
+            'Setting this to `true` requires a start time, an end time that differs from it, a time zone, ' \
+            'and at least one working day. Send them in the same request or set them first.'
+        optional :mobile_push_working_hours_start, type: Integer, values: 0..1439,
+          desc: 'Start of the working hours as minutes after midnight, for example `540` for 09:00.'
+        optional :mobile_push_working_hours_end, type: Integer, values: 0..1439,
+          desc: 'End of the working hours as minutes after midnight. A value before the start means the window ' \
+            'crosses midnight.'
+        optional :mobile_push_working_days, type: Array[String], values: ::Gitlab::MobilePush::WorkingHours::DAYS,
+          desc: 'Weekdays with working hours, for example `["monday", "tuesday"]`. Defaults to Monday through Friday. ' \
+            'The array you send replaces the whole set.'
+        optional :mobile_push_working_hours_time_zone, type: String, limit: 64,
+          desc: 'IANA time zone the working hours are defined in, for example `Europe/Berlin`.'
+        at_least_one_of :view_diffs_file_by_file, :show_whitespace_in_diffs, :pass_user_identities_to_ci_jwt,
+          :policy_advanced_editor, :emoji_skin_tone, :mobile_push_working_hours_enabled,
+          :mobile_push_working_hours_start, :mobile_push_working_hours_end, :mobile_push_working_days,
+          :mobile_push_working_hours_time_zone
       end
       route_setting :authorization, permissions: :update_user_preference, boundary_type: :user
       put "preferences", feature_category: :user_profile, urgency: :high do
@@ -1686,7 +1765,8 @@ module API
         if service.success?
           present preferences, with: Entities::UserPreferences
         else
-          bad_request!
+          # Surface the validation message so a client can show what was wrong.
+          bad_request!(preferences.errors.full_messages.to_sentence.presence)
         end
       end
 
@@ -1720,7 +1800,8 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Add an email address' do
-        detail 'Adds an email address for the currently authenticated user.'
+        detail 'Adds an email address for the currently authenticated user. If the email address is already in use, ' \
+          'returns a validation error with the message `has already been taken`.'
         success Entities::Email
         tags ['users']
       end
@@ -1760,7 +1841,9 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'List all activity for a user' do
-        detail 'Lists all activity for a specified user.'
+        detail 'Lists the last activity date of users, sorted from oldest to newest. By default, lists users ' \
+          'active in the last six months. Use `from` to change the start date. Only users with public profiles are ' \
+          'listed, unless you are an administrator or auditor.'
         success Entities::UserActivity
         is_array true
         tags ['users']
@@ -1770,7 +1853,7 @@ module API
           :from,
           type: DateTime,
           default: 6.months.ago,
-          desc: 'Date string in the format YEAR-MONTH-DAY',
+          desc: 'Date string in the format `YEAR-MM-DD`, for example `2016-03-11`. Default is six months ago.',
           documentation: {
             default: 'As default, the current time - 6 month will be calculated',
             example: '2024-08-14T17:26:19.883Z'
@@ -1808,7 +1891,8 @@ module API
       desc 'Update a user status' do
         success Entities::UserStatus
         detail 'Sets the status of the currently authenticated user. Any parameters that are not passed are ' \
-          'ignored. This operation is similar but distinct from the Set a user status operation.'
+          'ignored. To clear a field, pass `null` explicitly. This operation is similar but distinct from the Set ' \
+          'a user status operation.'
         tags ['users']
       end
       params do
@@ -1838,8 +1922,9 @@ module API
 
       desc 'Upload an avatar' do
         success Entities::Avatar
-        detail 'Uploads an avatar for the currently authenticated user. This feature was ' \
-          'introduced in GitLab 17.0.'
+        detail 'Uploads an avatar for the currently authenticated user. The file must be 200 KB or smaller. The ' \
+          'ideal image size is 192 x 192 pixels. Supported file types are `.bmp`, `.gif`, `.ico`, `.jpeg`, `.jpg`, ' \
+          '`.png`, `.tiff`, and `.webp`. This feature was introduced in GitLab 17.0.'
         tags ['avatars']
       end
       params do
@@ -1862,9 +1947,16 @@ module API
 
       resource :personal_access_tokens do
         desc 'Create a personal access token' do
-          detail 'Creates a personal access token for the currently authenticated user. For security purposes, ' \
-            'the token is limited to the `k8s_proxy` and `self_rotate` scope. Token values are included with the ' \
-            'response, but cannot be retrieved later. This feature was introduced in GitLab 16.5.'
+          detail 'Creates a personal access token for the currently authenticated user. To create a fine-grained ' \
+            'personal access token, use `granular_scopes` instead of `scopes`. For security purposes, a token ' \
+            'created with `scopes` is limited to the `k8s_proxy` and `self_rotate` scope. With ' \
+            '`selected_memberships`, you must have access to each group and project listed. Token values are ' \
+            'included with the response, but cannot be retrieved later. The `granular_scopes` parameter was ' \
+            '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243428) in GitLab 19.2. The ' \
+            '`last_used_ips` attribute was ' \
+            '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4. The ' \
+            '`granular_scopes` attribute in the response was ' \
+            '[introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632314) in GitLab 19.5.'
           success Entities::PersonalAccessTokenWithToken
           tags ['access_tokens']
         end
@@ -1883,14 +1975,15 @@ module API
         post feature_category: :system_access do
           response =
             if params[:granular_scopes]
-              not_found! if Feature.disabled?(:granular_personal_access_tokens, current_user)
-
               all_params = declared_params(include_missing: false)
               granular_scopes = build_granular_scopes(current_user, all_params[:granular_scopes])
               token_params = all_params.except(:granular_scopes)
                 .merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
 
-              create_granular_token(current_user, granular_scopes, token_params)
+              create_granular_token(
+                current_user, granular_scopes, token_params,
+                organization: granular_token_organization(granular_scopes)
+              )
             else
               ::PersonalAccessTokens::CreateService.new(
                 current_user: current_user, target_user: current_user, params: declared_params(include_missing: false).merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API), organization_id: Current.organization.id

@@ -31,6 +31,7 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
 
     where(:path, :expected_categories) do
       'doc/api/graphql/reference/_index.md'              | [:docs, :backend]
+      'doc/api/graphql/reference/queries.md'             | [:docs, :backend]
       'doc/api/graphql/reference/some_other_file.txt'    | [:docs, :backend]
       'doc/api/openapi/openapi.yaml'                     | [:docs, :backend]
       'doc/api/openapi/any_other_file.yaml'              | [:docs, :backend]
@@ -78,6 +79,8 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
       'yarn.lock'                        | [:frontend]
       'config/foo.js'                    | [:frontend]
       'config/deep/foo.js'               | [:frontend]
+      'config/foo.mjs'                   | [:frontend]
+      'config/deep/foo.cjs'              | [:frontend]
 
       'app/components/pajamas/empty_state_component.html.haml'    | [:frontend, :backend]
       'ee/app/components/pajamas/empty_state_component.html.haml' | [:frontend, :backend]
@@ -184,6 +187,8 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
 
       'foo/bar.rb'  | [:backend]
       'foo/bar.js'  | [:frontend]
+      'foo/bar.mjs' | [:frontend]
+      'foo/bar.cjs' | [:frontend]
       'foo/bar.txt' | [:none]
       'foo/bar.md'  | [:none]
 

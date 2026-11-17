@@ -85,6 +85,14 @@ RSpec.describe PersonalAccessTokens::LastUsedService, feature_category: :system_
 
           service_execution
         end
+
+        it "does not query the last used ips" do
+          personal_access_token
+
+          recorder = ActiveRecord::QueryRecorder.new { service_execution }
+
+          expect(recorder.log).not_to include(a_string_matching(/personal_access_token_last_used_ips/))
+        end
       end
 
       context "when the current ip address is already saved" do
@@ -179,6 +187,8 @@ RSpec.describe PersonalAccessTokens::LastUsedService, feature_category: :system_
         # ran inside `without_sticky_writes` and could be served by a replica
         # lagging the just-appended row, undercount, and skip the trim.
         it 'trims without a separate count read' do
+          allow(Gitlab::QueryLimiting).to receive(:without_counting).and_yield
+
           recorder = ActiveRecord::QueryRecorder.new { service_execution }
           ip_table_queries = recorder.log.grep(/personal_access_token_last_used_ips/)
 
@@ -247,6 +257,13 @@ RSpec.describe PersonalAccessTokens::LastUsedService, feature_category: :system_
         allow(::Gitlab::Database).to receive(:read_only?).and_return(true)
 
         expect { service_execution }.not_to change { personal_access_token.last_used_at }
+      end
+
+      it 'excludes the write from query counting' do
+        recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) { service_execution }
+
+        expect(personal_access_token.reload.last_used_at).to eq(Time.zone.now)
+        expect(recorder.log).not_to include(a_string_including('UPDATE "personal_access_tokens"'))
       end
 
       context 'when lease is already acquired by another process' do

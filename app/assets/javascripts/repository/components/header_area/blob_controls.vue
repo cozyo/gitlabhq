@@ -35,11 +35,8 @@ import { NO_MODIFY_PERMISSION_MESSAGE } from './constants';
 export default {
   name: 'BlobControls',
   i18n: {
-    findFile: __('Find file'),
     errorMessage: __('An error occurred while loading file controls. Refresh the page.'),
-    archivedProjectTooltip: __('You cannot edit files in archived projects'),
     noPermissionTooltip: NO_MODIFY_PERMISSION_MESSAGE,
-    lfsFileTooltip: __('You cannot edit files stored in LFS'),
   },
   buttonClassList: '@sm/panel:gl-w-auto gl-w-full @sm/panel:gl-mt-0 gl-mt-3',
   components: {
@@ -79,11 +76,6 @@ export default {
       type: String,
       required: false,
       default: null,
-    },
-    isBinary: {
-      type: Boolean,
-      required: false,
-      default: false,
     },
   },
   apollo: {
@@ -147,10 +139,20 @@ export default {
       return this.$apollo.queries.project.loading;
     },
     filePath() {
-      return this.$route.params.path;
+      const { path } = this.$route.params;
+      // Vue Router 4 returns an array for `:path*` params
+      return Array.isArray(path) ? path.join('/') : path;
     },
     blobInfo() {
       return this.project?.repository?.blobs?.nodes[0] || {};
+    },
+    isBlobNotFound() {
+      return (
+        !this.isLoadingRepositoryBlob && Boolean(this.project?.repository) && !this.blobInfo.path
+      );
+    },
+    showLockButton() {
+      return Boolean(this.filePath) && !this.isBlobNotFound;
     },
     repository() {
       return this.project?.repository || DEFAULT_BLOB_INFO.repository;
@@ -162,11 +164,8 @@ export default {
       return isUsingLfs(this.blobInfo);
     },
     isBinaryFileType() {
-      return (
-        this.isBinary ||
-        (this.blobInfo.simpleViewer?.fileType !== TEXT_FILE_TYPE &&
-          this.blobInfo.simpleViewer?.fileType !== EMPTY_FILE)
-      );
+      const fileType = this.blobInfo.simpleViewer?.fileType;
+      return fileType !== TEXT_FILE_TYPE && fileType !== EMPTY_FILE;
     },
     shortcuts() {
       return {
@@ -209,17 +208,22 @@ export default {
     },
     webIdeDisabledReasons() {
       return {
+        loading: {
+          // While loading, `blobInfo` still belongs to the previous file
+          condition: () => this.isLoadingRepositoryBlob,
+          message: '',
+        },
         queryErrors: {
           condition: () => this.hasProjectQueryErrors,
           message: this.$options.i18n.errorMessage,
         },
         archived: {
           condition: () => this.blobInfo.archived,
-          message: this.$options.i18n.archivedProjectTooltip,
+          message: __('You cannot edit files in archived projects'),
         },
         lfs: {
           condition: () => this.isUsingLfs,
-          message: this.$options.i18n.lfsFileTooltip,
+          message: __('You cannot edit files stored in LFS'),
         },
         fileModifyPermission: {
           condition: () => !this.showWebIdeButton,
@@ -270,7 +274,7 @@ export default {
     data-testid="blob-controls"
   >
     <open-mr-badge :project-path="projectPath" :blob-path="filePath" :current-ref="currentRef" />
-    <lock-button v-if="blobInfo.path" :project-path="projectPath" :path="blobInfo.path" />
+    <lock-button v-if="showLockButton" :project-path="projectPath" :path="filePath" />
     <gl-button
       v-gl-tooltip.html="findFileTooltip"
       :title="findFileTooltip"
@@ -280,9 +284,10 @@ export default {
       :class="$options.buttonClassList"
       @click="handleFindFile"
     >
-      {{ $options.i18n.findFile }}
+      {{ __('Find file') }}
     </gl-button>
 
+    <!-- While loading, `blobInfo` is still the previous file, so the dropdown keeps its previous visibility but is disabled -->
     <web-ide-link
       class="!gl-m-0"
       :show-edit-button="!isBinaryFileType"

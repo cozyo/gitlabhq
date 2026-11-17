@@ -829,6 +829,9 @@ RSpec.describe Gitlab::SearchResults, feature_category: :global_search do
 
     let_it_be(:milestone_2) { create(:milestone, project: internal_project, title: 'milestone 5') }
     let_it_be(:milestone_3) { create(:milestone, project: public_project_1, title: 'milestone 6') }
+    let_it_be(:milestone_4) do
+      create(:milestone, project: create(:project, :public, :issues_disabled), title: 'milestone 7')
+    end
 
     let(:unarchived_result) { milestone_1 }
     let(:archived_result) { hidden_milestone_3 }
@@ -836,8 +839,13 @@ RSpec.describe Gitlab::SearchResults, feature_category: :global_search do
     let(:query) { 'milestone' }
     let(:scope) { 'milestones' }
 
+    before_all do
+      project = create(:project, :public, :issues_private, :merge_requests_private)
+      create(:milestone, project: project, title: 'milestone 8')
+    end
+
     it 'returns correct set of milestones' do
-      expect(results.objects(scope)).to match_array([milestone_1, milestone_2, milestone_3])
+      expect(results.objects(scope)).to match_array([milestone_1, milestone_2, milestone_3, milestone_4])
     end
 
     include_examples 'search results filtered by archived'
@@ -872,7 +880,7 @@ RSpec.describe Gitlab::SearchResults, feature_category: :global_search do
     end
 
     context 'when filtering work_items by work_item_type_ids' do
-      let(:task_type) { WorkItems::TypesFramework::Provider.new.find_by_base_type(:task) }
+      let(:task_type) { build(:work_item_system_defined_type, :task) }
 
       let_it_be(:task_work_item) { create(:work_item, :task, project: project, title: 'foo task') }
       let_it_be(:issue_work_item) { create(:work_item, project: project, title: 'foo issue') }

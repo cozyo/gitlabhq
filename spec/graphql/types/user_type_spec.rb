@@ -389,9 +389,8 @@ RSpec.describe GitlabSchema.types['User'], feature_category: :user_profile do
       end
 
       it 'returns code suggestions enabled' do
-        allow(current_user).to receive(:can?).with(:access_code_suggestions).and_return(true)
-
-        expect(current_user).to receive(:can?).with(:access_code_suggestions).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        expect(Ability).to receive(:allowed?).with(current_user, :access_code_suggestions).and_return(true)
         expect(code_suggestions_enabled).to be true
       end
     end

@@ -12,17 +12,6 @@ namespace :yarn do
     end
   end
 
-  desc 'Ensure Node dependencies are installed'
-  task check: ['yarn:available'] do
-    unless system('yarn check --ignore-engines', out: File::NULL)
-      warn(
-        Rainbow('Error: You have unmet dependencies. (`yarn check` command failed)').red,
-        Rainbow('Run `yarn install` to install missing modules.').green
-      )
-      abort
-    end
-  end
-
   desc 'Install Node dependencies with Yarn'
   task install: ['yarn:available'] do
     unless system('yarn install --pure-lockfile --ignore-engines --prefer-offline')

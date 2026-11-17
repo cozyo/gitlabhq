@@ -3,6 +3,9 @@
 module Discussions
   class ResolveService < Discussions::BaseService
     include Gitlab::Utils::StrongMemoize
+    prepend RateLimitedService
+
+    rate_limit key: :discussions_resolve, opts: { scope: { user: :current_user } }
 
     def initialize(project, user = nil, params = {})
       @discussions = Array.wrap(params.fetch(:one_or_more_discussions))

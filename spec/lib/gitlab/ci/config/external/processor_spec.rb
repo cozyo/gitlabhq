@@ -354,6 +354,10 @@ RSpec.describe Gitlab::Ci::Config::External::Processor, feature_category: :pipel
     end
 
     describe 'include:component' do
+      around do |example|
+        ::Gitlab::Ci::Config::FeatureFlags.with_actor(nil) { example.run }
+      end
+
       let(:values) do
         {
           include: { component: "#{Gitlab.config.gitlab.host}/#{another_project.full_path}/component-x@master" },

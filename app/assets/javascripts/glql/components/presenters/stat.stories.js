@@ -17,7 +17,10 @@ export default {
       control: false,
       description: 'Same query over the previous period, which is what derives the trend badge.',
     },
-    fields: { control: false, description: 'Must be exactly one metric and no dimensions.' },
+    fields: {
+      control: false,
+      description: 'At least one metric, and either no dimensions or one time bucket dimension.',
+    },
     loading: { control: 'boolean' },
     displayConfig: {
       control: 'object',
@@ -112,6 +115,40 @@ export const NoValue = Template.bind({});
 NoValue.args = {
   ...Default.args,
   data: { nodes: [] },
+};
+
+// A window metric comes back as one row per time bucket, the earliest being the baseline the
+// next is computed against. The latest bucket is the value and the bucket before it is the
+// previous period, so the badge needs no second query.
+export const WindowMetric = Template.bind({});
+WindowMetric.args = {
+  ...Default.args,
+  fields: [
+    {
+      key: 'created',
+      label: 'Created',
+      name: 'created',
+      type: 'dimension',
+      parameters: { granularity: '30d' },
+    },
+    {
+      key: 'churnedUsersCount',
+      label: 'Did not return',
+      name: 'churnedUsersCount',
+      type: 'metric',
+    },
+  ],
+  data: {
+    nodes: [
+      { created: '2026-08-06', churnedUsersCount: 0 },
+      { created: '2026-09-05', churnedUsersCount: 40 },
+      { created: '2026-10-05', churnedUsersCount: 31 },
+    ],
+  },
+  displayConfig: {
+    description: 'Users active on one day in the previous period who did not return',
+  },
+  source: 'DuoWorkflows',
 };
 
 export const Loading = Template.bind({});

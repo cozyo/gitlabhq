@@ -66,16 +66,6 @@ RSpec.describe DraftNoteEntity, feature_category: :code_review_workflow do
       it 'exposes it as positions' do
         expect(json[:positions]).to eq([merge_head_position])
       end
-
-      context 'when the draft_note_merge_head_line_code feature flag is disabled' do
-        before do
-          stub_feature_flags(draft_note_merge_head_line_code: false)
-        end
-
-        it 'does not expose positions' do
-          expect(json.keys).not_to include(:positions)
-        end
-      end
     end
 
     context 'when no merge_head position has been traced' do

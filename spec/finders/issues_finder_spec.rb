@@ -19,6 +19,87 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
     it_behaves_like 'filterable by group handle for', :assignees
   end
 
+  describe 'sorting by relative_position' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:user) { create(:user, developer_of: group) }
+
+    def sort_sql(scope)
+      described_class.new(user, scope.merge(sort: 'relative_position')).execute.to_sql
+    end
+
+    context 'when read_relative_positions_from_work_item_positions is enabled' do
+      let_it_be(:label) { create(:label, project: project) }
+
+      on_form_predicate =
+        '"work_item_positions"."work_item_id" = "issues"."id" ' \
+          'AND "work_item_positions"."relative_positioning_namespace_id" ='
+
+      it 'scopes a project sort by the positioning root' do
+        sql = sort_sql(project_id: project.id)
+
+        expect(sql).to include('LEFT OUTER JOIN "work_item_positions"')
+        expect(sql).to include('"work_item_positions"."relative_positioning_namespace_id" =')
+      end
+
+      it 'scopes a group sort by the positioning root' do
+        expect(sort_sql(group_id: group.id))
+          .to include('"work_item_positions"."relative_positioning_namespace_id" =')
+      end
+
+      it 'keeps the legacy behaviour when there is no group or project scope' do
+        expect(sort_sql({}))
+          .not_to include('"work_item_positions"."relative_positioning_namespace_id" =')
+      end
+
+      it 'joins the positioning root in ON for a label-filtered sort' do
+        expect(sort_sql(project_id: project.id, label_name: [label.title])).to include(on_form_predicate)
+      end
+
+      it 'joins the positioning root in ON for an OR-label-filtered sort' do
+        expect(sort_sql(project_id: project.id, or: { label_name: [label.title] })).to include(on_form_predicate)
+      end
+
+      it 'keeps the root in WHERE for a negated-label sort' do
+        sql = sort_sql(project_id: project.id, not: { label_name: [label.title] })
+
+        expect(sql).not_to include(on_form_predicate)
+        expect(sql).to include('"work_item_positions"."relative_positioning_namespace_id" =')
+      end
+
+      it 'prefers the project root when both group and project are scoped' do
+        other_group = create(:group, developers: user)
+        other_project = create(:project, group: other_group)
+
+        expect(sort_sql(group_id: group.id, project_id: other_project.id))
+          .to include(%("work_item_positions"."relative_positioning_namespace_id" = #{other_group.id}))
+      end
+
+      it 'omits the root when the scoped project is not readable' do
+        expect(sort_sql(project_id: create(:project, :private).id))
+          .not_to include('"work_item_positions"."relative_positioning_namespace_id" =')
+      end
+
+      it 'omits the root when the scoped group is not readable' do
+        expect(sort_sql(group_id: create(:group, :private).id))
+          .not_to include('"work_item_positions"."relative_positioning_namespace_id" =')
+      end
+    end
+
+    context 'when read_relative_positions_from_work_item_positions is disabled' do
+      before do
+        stub_feature_flags(read_relative_positions_from_work_item_positions: false)
+      end
+
+      it 'orders by the legacy issues.relative_position column' do
+        sql = sort_sql(project_id: project.id)
+
+        expect(sql).not_to include('work_item_positions')
+        expect(sql).to include('ORDER BY "issues"."relative_position" ASC NULLS LAST')
+      end
+    end
+  end
+
   describe 'label filtering without a project or group scope' do
     let_it_be(:assignee, freeze: false) { create(:user) }
     let_it_be(:project, freeze: false) { create(:project, :public) }
@@ -194,49 +275,6 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
 
       it 'returns relevant issues' do
         expect(items).to contain_exactly(item_due_today, item_due_tomorrow, item_due_in_1_week)
-      end
-    end
-  end
-
-  describe 'filtering by service desk (author_username)' do
-    let_it_be(:project, freeze: false) { create(:project, :public) }
-    let_it_be(:support_bot, freeze: false) { create(:support_bot) }
-    let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:service_desk_issue, freeze: false) { create(:issue, project: project, author: support_bot) }
-    let_it_be(:regular_issue, freeze: false) { create(:issue, project: project, author: user) }
-    let_it_be(:ticket, freeze: false) { create(:work_item, :ticket, project: project, author: user) }
-
-    context 'when author_username matches support bot' do
-      let(:params) { { project_id: project.id, author_username: support_bot.username } }
-
-      subject(:items) { described_class.new(user, params).execute }
-
-      it 'returns service desk issues and tickets' do
-        expect(items).to contain_exactly(service_desk_issue, Issue.find(ticket.id))
-      end
-    end
-
-    context 'when author_username does not match support bot' do
-      let(:params) { { project_id: project.id, author_username: user.username } }
-
-      subject(:items) { described_class.new(user, params).execute }
-
-      it 'filters by author username normally' do
-        expect(items).to contain_exactly(regular_issue, Issue.find(ticket.id))
-      end
-    end
-
-    context 'with organization-specific support bot' do
-      let_it_be(:organization, freeze: false) { create(:organization) }
-      let_it_be(:org_support_bot, freeze: false) { Users::Internal.in_organization(organization).support_bot }
-      let_it_be(:org_service_desk_issue, freeze: false) { create(:issue, project: project, author: org_support_bot) }
-
-      let(:params) { { project_id: project.id, author_username: org_support_bot.username } }
-
-      subject(:items) { described_class.new(user, params).execute }
-
-      it 'returns service desk issues for organization-specific support bot' do
-        expect(items).to include(org_service_desk_issue)
       end
     end
   end

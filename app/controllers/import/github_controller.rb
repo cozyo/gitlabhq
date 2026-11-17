@@ -35,8 +35,11 @@ class Import::GithubController < Import::BaseController
     if auth_state.blank? || !ActiveSupport::SecurityUtils.secure_compare(auth_state, callback_params[:state])
       provider_unauthorized
     else
-      session[access_token_key] = get_token(callback_params[:code])
+      token = get_token(callback_params[:code])
+      session[access_token_key] = token.token
+      session[refresh_credentials_key] = Gitlab::GithubImport::OauthClient.refresh_credentials(token).stringify_keys
       session[oauth_token_key] = true
+      store_user_credential(token)
       redirect_to status_import_url
     end
   end
@@ -44,6 +47,7 @@ class Import::GithubController < Import::BaseController
   def personal_access_token
     session[access_token_key] = personal_access_token_param&.strip
     session.delete(oauth_token_key)
+    session.delete(refresh_credentials_key)
     redirect_to status_import_url
   end
 
@@ -62,7 +66,7 @@ class Import::GithubController < Import::BaseController
         if namespace_id.present?
           @namespace = Namespace.find_by_id(namespace_id)
 
-          render_404 unless current_user.can?(:import_projects, @namespace)
+          render_404 unless Ability.allowed?(current_user, :import_projects, @namespace)
         end
       end
     end
@@ -71,8 +75,7 @@ class Import::GithubController < Import::BaseController
   def details; end
 
   def create
-    import_service = Import::GithubService.new(client, current_user,
-      import_params.merge(organization_id: Current.organization.id))
+    import_service = Import::GithubService.new(client, current_user, import_params)
     import_service.request_channel = ::Gitlab::Import::RequestChannel::UI
     result = import_service.execute(access_params, provider_name)
 
@@ -303,13 +306,31 @@ class Import::GithubController < Import::BaseController
     :"#{provider_name}_oauth_token"
   end
 
+  def refresh_credentials_key
+    :"#{provider_name}_refresh_credentials"
+  end
+
   def oauth_token?
     session[oauth_token_key].present?
   end
   helper_method :oauth_token?
 
+  def store_user_credential(token)
+    return unless ::Feature.enabled?(:github_continuous_import, current_user)
+
+    provider_host = Gitlab::Utils.parse_url(provider_url)&.host
+    return if provider_host.blank?
+
+    Import::Github::StoreUserCredentialService
+      .new(current_user, token, provider_host: provider_host)
+      .execute
+  end
+
   def access_params
-    { github_access_token: session[access_token_key] }
+    token_params = { github_access_token: session[access_token_key] }
+    return token_params unless oauth_token?
+
+    token_params.merge(session[refresh_credentials_key].to_h.symbolize_keys)
   end
 
   # rubocop: disable CodeReuse/ActiveRecord

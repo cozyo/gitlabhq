@@ -73,18 +73,8 @@ module Ci
     strong_memoize_attr :existing_cross_pipeline_dependencies
 
     def jobs_in_pipeline_hierarchy(deps_specifications, scope)
-      all_pipeline_ids = []
-      all_job_names = []
-
-      deps_specifications.each do |spec|
-        all_pipeline_ids << spec[:pipeline]
-        all_job_names << spec[:job]
-      end
-
-      scope
-        .in_pipelines(same_family_pipeline_ids)
-        .in_pipelines(all_pipeline_ids.uniq)
-        .by_name(all_job_names.uniq)
+      in_pipeline_hierarchy(scope, deps_specifications)
+        .by_name(deps_specifications.map { |spec| spec[:job] }.uniq)
         .select do |dependency|
           # the query may not return exact matches pipeline-job, so we filter
           # them separately.
@@ -95,10 +85,54 @@ module Ci
         end
     end
 
+    # Flag off = master queries. Flag on = prune by (commit_id, partition_id) pairs.
+    def in_pipeline_hierarchy(scope, deps_specifications)
+      unless prune_partitions?
+        pipeline_ids = deps_specifications.map { |spec| spec.fetch(:pipeline) }.uniq
+        return scope.in_pipelines(same_family_pipeline_ids).in_pipelines(pipeline_ids)
+      end
+
+      return scope.none if cross_pipeline_pairs.empty?
+
+      scope.where([:commit_id, :partition_id] => cross_pipeline_pairs)
+    end
+
+    # Replaces the inline same_family_pipeline_ids check in valid_cross_pipeline?, behind the same flag.
+    def all_pipelines_in_hierarchy?(pipeline_ids)
+      return (pipeline_ids - cross_pipeline_pairs.map(&:first)).empty? if prune_partitions?
+
+      same_family_pipeline_ids.where(id: pipeline_ids).count == pipeline_ids.size
+    end
+
     def same_family_pipeline_ids
       processable.pipeline.same_family_pipeline_ids
     end
     strong_memoize_attr :same_family_pipeline_ids
+
+    def prune_partitions?
+      Feature.enabled?(:ci_cross_pipeline_deps_partition_pruning, project)
+    end
+    strong_memoize_attr :prune_partitions?
+
+    # (id, partition_id) of the requested pipelines that are in this pipeline's hierarchy.
+    # The limit lets the query stop once every requested id is found.
+    def cross_pipeline_pairs
+      ids = expanded_cross_pipeline_dependencies.map { |spec| spec.fetch(:pipeline) }.uniq
+
+      same_family_pipeline_pairs.where(pipeline_id: ids).limit(ids.size).pluck(:pipeline_id, :partition_id)
+    end
+    strong_memoize_attr :cross_pipeline_pairs
+
+    # Only child pipelines walk up to the root; other same-project sources must not widen the family.
+    def same_family_pipeline_pairs
+      return same_project_hierarchy.family_objects if processable.pipeline.parent_pipeline?
+
+      same_project_hierarchy.base_and_descendants
+    end
+
+    def same_project_hierarchy
+      ::Gitlab::Ci::PipelineSourceHierarchy.new(processable.pipeline, options: { project_condition: :same })
+    end
 
     def expanded_cross_pipeline_dependencies
       specified_cross_pipeline_dependencies.filter_map do |spec|
@@ -132,8 +166,7 @@ module Ci
 
       # Missing optional dependencies must still target the same pipeline hierarchy.
       pipeline_ids = missing_dependencies.map { |spec| spec.fetch(:pipeline) }.uniq
-      pipelines_in_hierarchy = same_family_pipeline_ids.where(id: pipeline_ids)
-      return false unless pipelines_in_hierarchy.count == pipeline_ids.size
+      return false unless all_pipelines_in_hierarchy?(pipeline_ids)
 
       # Optionality permits absent jobs, not existing jobs that failed.
       existing_cross_pipeline_dependencies.all?(&:success?)

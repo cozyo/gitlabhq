@@ -422,5 +422,63 @@ RSpec.describe Gitlab::DataBuilder::Pipeline, feature_category: :continuous_inte
     it 'has failure_reason' do
       expect(build_data[:failure_reason]).to eq(build.failure_reason)
     end
+
+    it 'has no exit_code when none was reported' do
+      expect(build_data[:exit_code]).to be_nil
+    end
+
+    context 'when the runner reported an exit code' do
+      let(:build) do
+        create(:ci_build, :failed, pipeline: pipeline, failure_reason: :script_failure, exit_code: 137)
+      end
+
+      it 'has exit_code' do
+        expect(build_data[:exit_code]).to eq(137)
+      end
+    end
+
+    context 'when the build never ran' do
+      let(:build) do
+        create(:ci_build, :failed, pipeline: pipeline, failure_reason: :scheduler_failure,
+          started_at: nil, runner: nil)
+      end
+
+      it 'has failure_reason without exit_code or start time' do
+        expect(build_data).to include(
+          failure_reason: 'scheduler_failure', exit_code: nil, started_at: nil, runner: nil
+        )
+        expect(build_data[:finished_at]).to be_present
+      end
+    end
+
+    context 'when the reported exit code is outside the stored range' do
+      let(:build) do
+        create(:ci_build, :failed, pipeline: pipeline, failure_reason: :script_failure, exit_code: 3_221_225_786)
+      end
+
+      it 'exposes the clamped stored value' do
+        expect(build_data[:exit_code]).to eq(Gitlab::Database::MAX_SMALLINT_VALUE)
+      end
+    end
+
+    context 'when a retried build is included' do
+      let(:build) do
+        create(:ci_build, :failed, :retried, pipeline: pipeline, failure_reason: :script_failure, exit_code: 1)
+      end
+
+      it 'has exit_code on the superseded attempt' do
+        retried_data = data.with_retried_builds[:builds].find { |b| b[:id] == build.id }
+
+        expect(retried_data).to include(failure_reason: 'script_failure', exit_code: 1)
+      end
+    end
+
+    context 'when the build succeeded' do
+      let(:build) { create(:ci_build, :success, pipeline: pipeline, exit_code: 1) }
+
+      it 'does not expose exit_code' do
+        expect(build_data[:exit_code]).to be_nil
+      end
+    end
   end
 end

@@ -101,6 +101,27 @@ RSpec.describe ResourceStateEvent, feature_category: :team_planning do
     end
   end
 
+  describe '.merged_with_event_source', feature_category: :code_review_workflow do
+    let!(:merged_from_merge_request) do
+      create(:resource_state_event, merge_request: merge_request, state: :merged, source_merge_request: merge_request)
+    end
+
+    let!(:merged_from_commit) do
+      create(:resource_state_event, merge_request: merge_request, state: :merged, source_commit: 'abcd1234')
+    end
+
+    before do
+      create(:resource_state_event, merge_request: merge_request, state: :closed, source_commit: 'abcd1234')
+      create(:resource_state_event, merge_request: merge_request, state: :merged)
+    end
+
+    subject { described_class.merged_with_event_source }
+
+    it 'returns expected events' do
+      expect(subject).to contain_exactly(merged_from_merge_request, merged_from_commit)
+    end
+  end
+
   describe '.merged_by_another_merge_request', feature_category: :compliance_management do
     let_it_be(:merged_by_another_mr_event) do
       create(:resource_state_event, merge_request: merge_request, state: :merged, source_merge_request: merge_request)

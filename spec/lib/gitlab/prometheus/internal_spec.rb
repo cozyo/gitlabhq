@@ -20,7 +20,7 @@ RSpec.describe Gitlab::Prometheus::Internal do
 
   describe '.uri' do
     shared_examples 'returns valid uri' do |uri_string|
-      it do
+      it "returns #{uri_string} as a parseable URI" do
         expect(described_class.uri).to eq(uri_string)
         expect { Addressable::URI.parse(described_class.uri) }.not_to raise_error
       end

@@ -157,8 +157,8 @@ This happens because there might have been an update on the Gemfile which your m
 
 The `e2e:test-on-cng` child pipeline runs tests against a [Cloud Native GitLab](https://gitlab.com/gitlab-org/build/CNG) installation.
 
-Deployment is managed by the [`orchestrator`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/qa/gems/gitlab-orchestrator/README.md)
-CLI tool, which you can also use to locally recreate CI/CD deployments.
+Deployment is managed by [Caproni](https://gitlab-org.gitlab.io/caproni/), which you can also use to
+[locally recreate CI/CD deployments](https://gitlab.com/gitlab-org/gitlab/-/blob/master/qa/caproni/README.md#running-it-locally).
 
 The `e2e:test-on-cng` child pipeline is executed in merge requests and is part of pre-merge validation lifecycle. If any test fails, you can't merge introduced
 code changes.
@@ -181,8 +181,8 @@ The child pipeline consists of several stages that support E2E test execution.
 
 Jobs in `test` stage perform following actions:
 
-1. local k8s cluster setup using [`kind`](https://github.com/kubernetes-sigs/kind)
-1. GitLab installation using official [`helm` chart](https://gitlab.com/gitlab-org/charts/gitlab)
+1. local k8s cluster setup using [`k3d`](https://k3d.io)
+1. GitLab installation with Caproni, using the official [`helm` chart](https://gitlab.com/gitlab-org/charts/gitlab)
 1. E2E test execution against performed deployment
 
 Jobs in `test` stage:
@@ -190,9 +190,10 @@ Jobs in `test` stage:
 - `cng-instance` runs the full e2e suite, excluding orchestrated tests, against CNG
 - `cng-registry` runs tests in the registry scenario `Test::Integration::Registry` against CNG
 - `cng-relative-url` runs the smoke suite, `Test::Instance::Smoke`, but with a relative URL set for CNG
-- `cng-oauth` runs e2e spec for authentication between GitHub and GitLab with OmniAuth enabled.
+- `cng-oauth` (non-blocking) runs the OAuth scenario `Test::Integration::OAuth` against CNG, signing in to a second GitLab instance with the first one as the identity provider
 - `cng-secrets-manager` runs the Secrets Manager scenario `Test::Integration::SecretsManager` against CNG deployed with OpenBao enabled
-- `cng-vue3-rollout` runs the Vue 3 rollout scenario `Test::Instance::Vue3Rollout` against CNG deployed with the `vue3_migrate_jobs` feature flag enabled
+- `cng-instance-ff-inverse` runs the full e2e suite with changed feature flags inverted, and only when a feature flag definition file changes
+- `cng-duo-agent-platform` runs the Duo Agent Platform scenario against CNG, only when Duo Agent Platform code or the Caproni setup changes, and on the default branch
 
 ##### report
 
@@ -202,9 +203,8 @@ This stage is responsible for [allure test report](_index.md#allure-report) gene
 
 To help with debugging:
 
-- Each test job prints a list of arguments that you can pass to the [`orchestrator`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/qa/gems/gitlab-orchestrator/README.md) to exactly recreate the same deployment for local debugging.
+- To recreate a test job's deployment locally, follow [Running it locally](https://gitlab.com/gitlab-org/gitlab/-/blob/master/qa/caproni/README.md#running-it-locally).
 - Cluster events log and all pod logs are saved in E2E test job artifacts.
-- `orchestrator` automatically outputs all cluster events with errors in the case of failed deployment.
 
 ## `e2e:test-on-omnibus-ee`
 

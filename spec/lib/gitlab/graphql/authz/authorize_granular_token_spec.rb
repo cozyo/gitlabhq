@@ -73,6 +73,22 @@ RSpec.describe Gitlab::Graphql::Authz::AuthorizeGranularToken, feature_category:
         expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
         expect(directive.arguments[:permissions]).to be_nil
         expect(directive.arguments[:boundary_type]).to be_nil
+        expect(directive.arguments[:parent_authorizes]).to be_nil
+      end
+
+      it 'applies a parent_authorizes skip with the declared permissions' do
+        test_type.authorize_granular_token parent_authorizes: :read_vulnerability
+
+        directive = test_type.directives.first
+        expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+        expect(directive.arguments[:parent_authorizes]).to eq(%w[read_vulnerability])
+        expect(directive.arguments[:permissions]).to be_nil
+      end
+
+      it 'raises when parent_authorizes is combined with a skip_reason' do
+        expect do
+          test_type.authorize_granular_token(skip_reason: :parent_authorizes, parent_authorizes: :read_vulnerability)
+        end.to raise_error(ArgumentError, /cannot be combined with `skip_reason:`/)
       end
 
       it 'raises when combined with any other authorization argument', :aggregate_failures do
@@ -132,6 +148,15 @@ RSpec.describe Gitlab::Graphql::Authz::AuthorizeGranularToken, feature_category:
         expect(directives.map { |d| d.arguments[:assignable_when] }).to eq(
           [%w[self_managed saas], %w[self_managed admin]]
         )
+      end
+    end
+
+    context 'when parent_authorizes is combined with permissions' do
+      it 'raises ArgumentError' do
+        expect do
+          test_type.authorize_granular_token(permissions: :read_project, boundary_type: :project,
+            parent_authorizes: :read_vulnerability)
+        end.to raise_error(ArgumentError, /cannot be combined with: permissions:, boundary_type:/)
       end
     end
 

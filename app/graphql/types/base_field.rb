@@ -121,12 +121,68 @@ module Types
     end
 
     def granular_token_authorized?(object, args, ctx)
-      return true if granular_scope_authorization.empty?
       # Mutations enforce their directives in BaseMutation#authorized?, where
       # the unwrapped input arguments are available (`args` here is `{ input: ... }`).
       return true if @resolver_class && @resolver_class <= GraphQL::Schema::Mutation
 
-      granular_scope_authorization.ok?(object, ctx, arguments: args)
+      authorization = granular_scope_authorization.empty? ? parent_authorizes_check(ctx) : granular_scope_authorization
+      return true unless authorization
+
+      authorization.ok?(object, ctx, arguments: args)
+    end
+
+    # A field without its own directive that returns a type declared with
+    # `parent_authorizes:` checks the type's permissions on the boundary of its parent,
+    # found through the directives of the concrete parent type.
+    def parent_authorizes_check(ctx)
+      return unless subject_to_granular_authorization?(ctx[:access_token])
+
+      permissions = parent_authorizes_permissions(ctx)
+      return unless permissions
+
+      parent_type = ctx[:current_object].class
+      @parent_authorizes_checks ||= Concurrent::Map.new
+      check = @parent_authorizes_checks.fetch_or_store(parent_type) do
+        parent_directives = granular_directives_of(parent_type)
+        next false if parent_directives.empty? || parent_directives.any? { |d| d.arguments[:skip_reason].present? }
+
+        ::Gitlab::Graphql::Authz::GranularScopeAuthorization.new(parent_directives, permissions: permissions)
+      end
+
+      check || nil
+    end
+
+    def parent_authorizes_permissions(ctx)
+      return @parent_authorizes_permissions if defined?(@parent_authorizes_permissions)
+
+      returned_type = type.unwrap
+      returned_type = returned_type.node_type if relay_wrapper_type?(returned_type)
+      candidates = returned_type.kind.abstract? ? ctx.schema.possible_types(returned_type) : [returned_type]
+      declared = candidates.map { |candidate| declared_parent_permissions(candidate) }
+
+      # Validation reports this field when the possible types of an interface or union declare
+      # different permissions, because nothing is checked then.
+      @parent_authorizes_permissions = (declared.first if declared.first && declared.uniq.one?)
+    end
+
+    def subject_to_granular_authorization?(token)
+      token.respond_to?(:granular?) && token.subject_to_granular_authorization?
+    end
+
+    def relay_wrapper_type?(type)
+      type.is_a?(Class) &&
+        (type < GraphQL::Types::Relay::ConnectionBehaviors || type < GraphQL::Types::Relay::EdgeBehaviors)
+    end
+
+    def declared_parent_permissions(type)
+      skip = granular_directives_of(type).find { |d| d.arguments[:skip_reason].present? }
+      skip&.arguments&.[](:parent_authorizes).presence&.sort
+    end
+
+    def granular_directives_of(type)
+      return [] unless type.respond_to?(:directives)
+
+      type.directives.select { |d| d.is_a?(::Directives::Authz::GranularScope) }
     end
 
     # Historically our resolvers have used declarative permission checks only
@@ -185,14 +241,10 @@ module Types
       # Resolvers may add extra complexity depending on number of items being loaded.
       return 0 if !connection? && !calculate_ext_conn_complexity
 
-      page_size   = connection_max_page_size(ctx)
+      page_size   = max_page_size || ctx.schema.default_max_page_size
       limit_value = [args[:first], args[:last], page_size].compact.min
       multiplier  = resolver&.try(:complexity_multiplier, args).to_f
       limit_value * multiplier
-    end
-
-    def connection_max_page_size(ctx)
-      max_page_size || ctx.schema.default_max_page_size
     end
   end
 end

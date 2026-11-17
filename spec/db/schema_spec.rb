@@ -21,7 +21,9 @@ RSpec.describe 'Database schema',
       # example_table: %w[example_column]
       search_namespace_index_assignments: [%w[search_index_id index_type]],
       # FKs removed here; table dropped in a follow-up MR (see https://gitlab.com/gitlab-org/gitlab/-/work_items/627149).
-      merge_request_diff_files_archived: %w[merge_request_diff_id project_id]
+      merge_request_diff_files_archived: %w[merge_request_diff_id project_id],
+      # LFK removed here; table dropped in a follow-up MR (see https://gitlab.com/groups/gitlab-org/-/epics/23545).
+      upload_states: %w[upload_id]
     }.with_indifferent_access.freeze
   end
 
@@ -34,9 +36,13 @@ RSpec.describe 'Database schema',
       conversational_development_index_metrics: %w[usage_data_id],
       ai_audit_events: %w[author_id workflow_id cloud_event_id ai_governance_session_id],
       ai_usage_events: %w[user_id],
-      ai_events_counts: %w[user_id namespace_id],
       ai_flow_schedules: %w[project_id],
+      # Sharding key copied from the integration; rows are removed via the integration cascade.
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/606453
+      ai_compliance_anthropic_sessions: %w[namespace_id],
       ai_governance_sessions: %w[project_id user_id workflow_id],
+      # Usage stays with the group after its user is deleted (see db/docs/ai_token_daily_usages.yml).
+      ai_token_daily_usages: %w[user_id],
       application_settings: %w[performance_bar_allowed_group_id slack_app_id snowplow_app_id eks_account_id
         eks_access_key_id],
       approvals: %w[user_id],
@@ -65,6 +71,7 @@ RSpec.describe 'Database schema',
       govern_policy_evaluations: %w[project_id environment_id user_id], # No FK per GOVERN-008; audit-style rows keep their scope/principal refs after deletion
       instance_audit_events: %w[author_id target_id],
       project_compliance_violations: %w[audit_event_id], # audit_events table doesn't have id as the primary key instead the primary key is btree (id, created_at)
+      authz_refresh_events: %w[target_id scope_id], # Polymorphic queue targets; events must outlive deleted records
       award_emoji: %w[awardable_id user_id],
       aws_roles: %w[role_external_id],
       # No FK: deleting a namespace must not delete billing data that has not been exported yet.
@@ -78,6 +85,10 @@ RSpec.describe 'Database schema',
       ci_build_trace_chunks: %w[project_id],
       ci_builds_runner_session: %w[project_id],
       ci_deleted_objects: %w[project_id],
+      # These entries are removed with their p_ci_builds parent instead of by separate LFKs.
+      # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262726.
+      ci_pending_builds: %w[project_id namespace_id plan_id runner_machine_id],
+      ci_running_builds: %w[project_id runner_id],
       ci_gitlab_hosted_runner_monthly_usages: %w[root_namespace_id project_id runner_id],
       ci_namespace_monthly_usages: %w[namespace_id],
       ci_pipeline_chat_data: %w[project_id],
@@ -111,8 +122,11 @@ RSpec.describe 'Database schema',
       dependency_list_export_parts: %w[start_id end_id],
       dep_ci_build_trace_sections: %w[build_id],
       deploy_keys_projects: %w[deploy_key_id],
-      deployments: %w[deployable_id],
+      deployments: %w[deployable_id user_id],
       draft_notes: %w[discussion_id commit_id],
+      # No FK as a cascade would delete rows and leave their object storage files undeleted.
+      # Rows are removed by a cleanup worker once the workflow delete nullifies workflow_id.
+      duo_workflows_session_files: %w[namespace_id project_id],
       # No FK to preserve attribution when the trigger/schedule is deleted
       duo_workflows_workflows: %w[trigger_flow_trigger_id trigger_flow_schedule_id],
       epics: %w[updated_by_id last_edited_by_id state_id],
@@ -139,9 +153,7 @@ RSpec.describe 'Database schema',
       # backfill. It will get foreign keys after the partitioning is finished.
       merge_request_diff_commits_b5377a7a34: %w[merge_request_commits_metadata_id merge_request_diff_id project_id
         commit_author_id committer_id],
-      # file_template_project_id and custom_project_templates_group_id will be removed from namespaces
-      # as part of https://gitlab.com/gitlab-org/gitlab/-/work_items/592091
-      namespaces: %w[owner_id file_template_project_id custom_project_templates_group_id],
+      namespaces: %w[owner_id],
       namespace_descendants: %w[namespace_id],
       notes: %w[author_id commit_id updated_by_id resolved_by_id discussion_id],
       notification_settings: %w[source_id],
@@ -165,6 +177,7 @@ RSpec.describe 'Database schema',
       packages_helm_metadata_cache_states: %w[project_id],
       p_ci_builds: %w[erased_by_id scoped_user_id],
       p_ci_build_trace_metadata: %w[project_id],
+      p_ai_suggested_reviewers: %w[approval_merge_request_rule_id approval_project_rule_id],
       p_batched_git_ref_updates_deletions: %w[project_id partition_id],
       p_catalog_resource_sync_events: %w[catalog_resource_id project_id partition_id],
       p_catalog_resource_component_usages: %w[used_by_project_id], # No FK constraint because we want to preserve historical usage data
@@ -196,6 +209,7 @@ RSpec.describe 'Database schema',
       sent_notifications: %w[project_id noteable_id recipient_id commit_id in_reply_to_discussion_id namespace_id], # namespace_id FK will be added to partitioned table
       p_sent_notifications: %w[project_id noteable_id recipient_id commit_id in_reply_to_discussion_id],
       slack_integrations: %w[team_id user_id bot_user_id], # these are external Slack IDs
+      slack_workspaces: %w[team_id], # external Slack workspace ID
       snippets: %w[author_id],
       # snippet_organization_id is copied from snippets.organization_id, which has no hard FK to organizations.
       # Cleanup happens via the hard snippet_id -> snippets ON DELETE CASCADE FK.
@@ -246,6 +260,7 @@ RSpec.describe 'Database schema',
       vulnerability_finding_links: %w[project_id],
       vulnerability_historical_statistics: %w[security_project_tracked_context_id], # cannot be a foreign key yet
       vulnerability_identifiers: %w[external_id partition_id],
+      vulnerability_label_links: %w[label_id], # labels are in another database and have no loose foreign key trigger
       vulnerability_occurrences: %w[security_project_tracked_context_id], # cannot be a foreign key yet
       vulnerability_occurrence_identifiers: %w[project_id],
       vulnerability_scanners: %w[external_id],
@@ -329,13 +344,14 @@ RSpec.describe 'Database schema',
   let_it_be(:ignored_tables_with_too_many_indexes) do
     {
       deployments: 18,
+      duo_workflows_workflows: 16,
       epics: 19,
       events: 16,
       ci_runners: 16,
       group_type_ci_runners: 17,
       instance_type_ci_runners: 17,
       issues: 35,
-      members: 20, # Decrement by 1 after the removal of a temporary index https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235857
+      members: 19,
       merge_requests: 29,
       namespaces: 23,
       notes: 17, # Increased by one for the temporary cleanup BBM index https://gitlab.com/gitlab-org/gitlab/-/merge_requests/238033
@@ -346,12 +362,10 @@ RSpec.describe 'Database schema',
       project_type_ci_runners: 17,
       projects: 54, # Decrement by 2 after the removal of temporary indexes https://gitlab.com/gitlab-org/gitlab/-/merge_requests/217449
       sbom_occurrences: 25,
-      # Decrement by 2 after the removal of the temporary indexes from
-      # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/184848 and
-      # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250028
-      # Decremented to 34 after dropping index_users_on_static_object_token in
+      # Decrement by 1 after the removal of a temporary index https://gitlab.com/gitlab-org/gitlab/-/merge_requests/184848
+      # Decremented by 1 after dropping index_users_on_static_object_token in
       # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256528
-      users: 34,
+      users: 33,
       vulnerability_reads: 25 # Increased by one for tmp index on BBM https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235514
     }.with_indifferent_access.freeze
   end

@@ -57,6 +57,12 @@ func processMessages(t *testing.T, kw *KeyWatcher, numWatchers int, value string
 		return countSubscribers(kw) == numWatchers
 	}, time.Second, time.Millisecond)
 
+	// go-redis Subscribe doesn't wait for the server ack; make sure Redis registered the channel before PUBLISH.
+	require.Eventually(t, func() bool {
+		channels, err := kw.redisConn.PubSubChannels(ctx, channelPrefix+runnerKey).Result()
+		return err == nil && len(channels) == 1
+	}, time.Second, time.Millisecond)
+
 	// send message after listeners are ready
 	kw.redisConn.Publish(ctx, channelPrefix+runnerKey, value)
 
@@ -67,6 +73,11 @@ func processMessages(t *testing.T, kw *KeyWatcher, numWatchers int, value string
 	kw.mu.Unlock()
 
 	require.NoError(t, <-errC)
+
+	require.Eventually(t, func() bool {
+		channels, err := kw.redisConn.PubSubChannels(ctx, channelPrefix+runnerKey).Result()
+		return err == nil && len(channels) == 0
+	}, time.Second, time.Millisecond)
 }
 
 type keyChangeTestCase struct {

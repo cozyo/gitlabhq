@@ -635,18 +635,6 @@ RSpec.describe Repository, feature_category: :source_code_management do
           commits
         end
       end
-
-      context 'when include_shortstat is passed' do
-        let(:kwargs) { { limit: 1, include_shortstat: true } }
-
-        it 'passes include_shortstat option to perform the query' do
-          expect(Gitlab::Git::Commit).to receive(:where)
-            .with(a_hash_including(include_shortstat: true))
-            .and_call_original
-
-          commits
-        end
-      end
     end
 
     context "when 'author' is set" do
@@ -2044,7 +2032,7 @@ RSpec.describe Repository, feature_category: :source_code_management do
     end
 
     with_them do
-      it do
+      it 'returns whether the branch and tag names make any ref ambiguous' do
         allow(repository).to receive_messages(branch_names: branch_names, tag_names: tag_names)
 
         expect(repository.has_ambiguous_refs?).to eq(result)
@@ -2261,6 +2249,31 @@ RSpec.describe Repository, feature_category: :source_code_management do
     it_behaves_like 'asymmetric cached method', :has_visible_content?
   end
 
+  describe '#batched_ref_target', :request_store do
+    before do
+      Gitlab::Git::RefPreloader.collect_ref(project.id, 'refs/heads/feature')
+      Gitlab::Git::RefPreloader.collect_ref(project.id, 'refs/heads/missing')
+    end
+
+    it 'resolves the collected refs with one ListRefs call' do
+      expect(repository).to receive(:list_refs).with(%w[refs/heads/feature refs/heads/missing]).once.and_call_original
+
+      expect(repository.batched_ref_target('refs/heads/feature')).to eq(repository.commit('feature').sha)
+      expect(repository.batched_ref_target('refs/heads/missing')).to be_nil
+    end
+
+    it 'shares the ListRefs call of branch existence checks' do
+      expect(repository).to receive(:list_refs).once.and_call_original
+
+      expect(repository.branch_exists?('missing')).to be(false)
+      expect(repository.batched_ref_target('refs/heads/feature')).to eq(repository.commit('feature').sha)
+    end
+
+    it 'returns nil when the repository does not exist' do
+      expect(create(:project).repository.batched_ref_target('refs/heads/feature')).to be_nil
+    end
+  end
+
   describe '#branch_exists?' do
     let(:branch) { 'feature' }
 
@@ -2270,6 +2283,10 @@ RSpec.describe Repository, feature_category: :source_code_management do
       expect(repository).to receive(:list_refs).with(["refs/heads/#{branch}"]).and_call_original
 
       is_expected.to be(true)
+    end
+
+    it 'returns false for a missing branch' do
+      expect(repository.branch_exists?('missing')).to be(false)
     end
 
     context 'when default branch is provided' do
@@ -2369,102 +2386,16 @@ RSpec.describe Repository, feature_category: :source_code_management do
   end
 
   describe '#tag_names', :clean_gitlab_redis_cache do
-    let_it_be(:project) { create(:project, :repository) }
-    let(:repository) { project.repository }
-    let(:tag_names) { %w[v1.0.0 v1.1.0] }
+    let(:fake_tag_names) { ['foobar'] }
 
-    it 'bypasses cache and calls the uncached method directly' do
-      expect(repository).not_to receive(:cache_method_output_as_redis_set)
-      allow(repository.raw_repository).to receive(:tag_names).and_return(tag_names)
+    it 'gets cached across Repository instances', :aggregate_failures do
+      allow(repository.raw_repository).to receive(:tag_names).once.and_return(fake_tag_names)
 
-      result = repository.tag_names
-      expect(result).to match_array(tag_names)
-    end
+      expect(repository.tag_names).to match_array(fake_tag_names)
 
-    it 'does not use caching mechanism' do
-      allow(repository.raw_repository).to receive(:tag_names).and_return(tag_names)
-
-      first_call = repository.tag_names
-      second_call = repository.tag_names
-
-      # Should call raw repository each time (no caching)
-      expect(repository.raw_repository).to have_received(:tag_names).twice
-      expect(first_call).to match_array(tag_names)
-      expect(second_call).to match_array(tag_names)
-    end
-
-    context 'when avoid_tag_names_cache feature flag is disabled' do
-      before do
-        stub_feature_flags(avoid_tag_names_cache: false)
-        repository.expire_tags_cache
-      end
-
-      it 'uses caching mechanism' do
-        expect(repository).to receive(:cache_method_output_as_redis_set).and_call_original
-        allow(repository.raw_repository).to receive(:tag_names).and_return(tag_names)
-
-        repository.tag_names
-      end
-
-      it 'returns cached result on subsequent calls' do
-        allow(repository.raw_repository).to receive(:tag_names).and_return(tag_names)
-
-        first_result = repository.tag_names
-        second_result = repository.tag_names
-
-        expect(first_result).to eq(second_result)
-        # Should only call the raw repository once due to caching
-        expect(repository.raw_repository).to have_received(:tag_names).once
-      end
-    end
-
-    context 'fallback behavior' do
-      it 'returns empty array when no tags exist' do
-        allow(repository.raw_repository).to receive(:tag_names).and_return([])
-
-        result = repository.tag_names
-        expect(result).to eq([])
-      end
-    end
-  end
-
-  context 'tag_names_include? method' do
-    let_it_be(:project) { create(:project, :repository) }
-    let(:repository) { project.repository }
-    let(:tag_names) { %w[v1.0.0 v1.1.0] }
-
-    it 'bypasses cache for include check' do
-      allow(repository.raw_repository).to receive(:tag_names).and_return(tag_names)
-
-      expect(repository.tag_names_include?('v1.0.0')).to be(true)
-      expect(repository.tag_names_include?('v2.0.0')).to be(false)
-
-      # Should call tag_names for each include check when cache is bypassed
-      expect(repository.raw_repository).to have_received(:tag_names).at_least(:twice)
-    end
-
-    context 'when avoid_tag_names_cache feature flag is disabled' do
-      before do
-        stub_feature_flags(avoid_tag_names_cache: false)
-        # Stub ref_existence_check_gitaly to ensure consistent test behavior
-        # This prevents the ref existence check from interfering with our cache testing
-        # by forcing include? method to use the tag_names cache path
-        stub_feature_flags(ref_existence_check_gitaly: false)
-      end
-
-      it 'uses caching for include check' do
-        allow(repository.raw_repository).to receive(:tag_names).and_return(tag_names)
-
-        # First call should populate cache
-        repository.tag_names
-
-        # Include check should use cached data
-        expect(repository.tag_names_include?('v1.0.0')).to be(true)
-        expect(repository.tag_names_include?('v2.0.0')).to be(false)
-
-        # Should only call raw repository once due to caching
-        expect(repository.raw_repository).to have_received(:tag_names).once
-      end
+      fresh_repository = Project.find(project.id).repository
+      expect(fresh_repository.raw_repository).not_to receive(:tag_names)
+      expect(fresh_repository.tag_names).to match_array(fake_tag_names)
     end
   end
 
@@ -2628,7 +2559,7 @@ RSpec.describe Repository, feature_category: :source_code_management do
   end
 
   describe 'skip_merges option' do
-    subject { repository.commits(Gitlab::Git::BRANCH_REF_PREFIX + "'test'", limit: 100, skip_merges: true).map { |k| k.id } }
+    subject { repository.commits(Gitlab::Git::BRANCH_REF_PREFIX + "'test'", limit: 100, skip_merges: true).map(&:id) }
 
     it { is_expected.not_to include('e56497bb5f03a90a51293fc6d516788730953899') }
   end
@@ -3239,6 +3170,7 @@ RSpec.describe Repository, feature_category: :source_code_management do
           :commit_count,
           :readme_path,
           :contribution_guide,
+          :citation_blob,
           :changelog,
           :license_blob,
           :license_gitaly,
@@ -3536,6 +3468,43 @@ RSpec.describe Repository, feature_category: :source_code_management do
     end
   end
 
+  describe '#cached_tag_message', :clean_gitlab_redis_repository_cache do
+    let_it_be(:project) { create(:project, :repository) }
+
+    it 'returns the tag message' do
+      expect(repository.cached_tag_message('v1.1.0')).to eq(repository.find_tag('v1.1.0').message)
+    end
+
+    it 'looks up the tag once across repository instances' do
+      allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+      expect(Gitlab::GitalyClient)
+        .to receive(:call).with(anything, :ref_service, :find_tag, anything, anything).once.and_call_original
+
+      repository.cached_tag_message('v1.1.0')
+
+      expect(Project.find(project.id).repository.cached_tag_message('v1.1.0'))
+        .to eq(repository.cached_tag_message('v1.1.0'))
+    end
+
+    it 'returns nil and caches nothing when the tag does not exist' do
+      expect(repository.cached_tag_message('missing')).to be_nil
+      expect(repository.send(:redis_hash_cache).key?(:tag_messages, 'missing')).to be(false)
+    end
+
+    it 'returns nil for a blank name' do
+      expect(repository.cached_tag_message('')).to be_nil
+    end
+
+    it 'looks up the tag again after the tags cache expires' do
+      repository.cached_tag_message('v1.1.0')
+      repository.expire_tags_cache
+
+      expect(repository.raw_repository).to receive(:find_tag).once.and_call_original
+
+      repository.cached_tag_message('v1.1.0')
+    end
+  end
+
   describe '#find_tag' do
     let_it_be(:project) { create(:project, :repository) }
 
@@ -3661,6 +3630,20 @@ RSpec.describe Repository, feature_category: :source_code_management do
     end
   end
 
+  describe '#citation_blob', :use_clean_rails_memory_store_caching do
+    it 'returns and caches the output' do
+      expect(repository).to receive(:file_on_head)
+        .with(:citation)
+        .and_return(Gitlab::Git::Tree.new(path: 'CITATION.cff'))
+        .once
+
+      2.times do
+        expect(repository.citation_blob)
+          .to be_an_instance_of(Gitlab::Git::Tree)
+      end
+    end
+  end
+
   describe '#gitignore', :use_clean_rails_memory_store_caching do
     it 'returns and caches the output' do
       expect(repository).to receive(:file_on_head)
@@ -3748,10 +3731,10 @@ RSpec.describe Repository, feature_category: :source_code_management do
     end
 
     it 'all cache_method definitions are in the lists of method caches' do
-      methods = repository.methods.map do |method|
+      methods = repository.methods.filter_map do |method|
         match = /^_uncached_(.*)/.match(method)
         match[1].to_sym if match
-      end.compact
+      end
 
       expect(Repository::CACHED_METHODS).to include(*methods)
     end
@@ -3885,6 +3868,25 @@ RSpec.describe Repository, feature_category: :source_code_management do
 
       expect(repository.local_branches.any? { |branch| branch.name == 'remote_branch' }).to be(false)
       expect(repository.local_branches.any? { |branch| branch.name == 'local_branch' }).to be(true)
+    end
+  end
+
+  describe '#mvcc_reference_backend?' do
+    context 'when the repository exists' do
+      it 'delegates to the raw repository' do
+        expect(repository.raw_repository).to receive(:mvcc_reference_backend?).and_return(true)
+
+        expect(repository.mvcc_reference_backend?).to be(true)
+      end
+    end
+
+    context 'when the repository does not exist' do
+      before do
+        allow(repository).to receive(:exists?).and_return(false)
+        allow(repository.raw_repository).to receive(:mvcc_reference_backend?).and_return(true)
+      end
+
+      it { expect(repository.mvcc_reference_backend?).to be(false) }
     end
   end
 
@@ -5208,6 +5210,20 @@ RSpec.describe Repository, feature_category: :source_code_management do
     end
 
     it { is_expected.to be_nil }
+  end
+
+  describe '#ignore_revs_file_revision' do
+    subject { repository.ignore_revs_file_revision }
+
+    it { is_expected.to eq('refs/heads/master:.git-blame-ignore-revs') }
+
+    context 'when the default branch name starts with a dash' do
+      before do
+        allow(project).to receive(:default_branch).and_return('-foo')
+      end
+
+      it { is_expected.to eq('refs/heads/-foo:.git-blame-ignore-revs') }
+    end
   end
 
   describe '#redis_set_cache' do

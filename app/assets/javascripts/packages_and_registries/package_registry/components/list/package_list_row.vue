@@ -70,7 +70,7 @@ export default {
       return this.isGroupPage ? this.packageEntity.project?.name : '';
     },
     projectUrl() {
-      return this.isGroupPage ? this.packageEntity.project?.webUrl : '';
+      return this.isGroupPage ? this.packageEntity.project?.webPath : '';
     },
     pipelineUser() {
       return this.pipeline?.user?.name;

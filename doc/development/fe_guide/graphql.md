@@ -334,13 +334,36 @@ apollo: {
 }
 ```
 
+## Request budget and rate limits
+
+Every HTTP request a page makes counts against the user's
+[rate limit](../../user/gitlab_com/rate_limits.md). A complex page such as a
+merge request with diffs, discussions, sidebar widgets, and the merge widget can
+consume a significant portion of this budget on a single page load. A few quick
+navigations can exhaust it entirely.
+
+To stay within these limits:
+
+- **Batch GraphQL queries** with a shared `batchKey` whenever possible. See
+  [Batching similar queries](#batching-similar-queries).
+- **Split queries only when necessary**, for example when a single query exceeds
+  complexity limits or when components load data lazily on user interaction.
+- **Avoid polling when possible.** Prefer [subscriptions](#subscriptions) or
+  [ETag-based caching](../polling.md) over short-interval polling.
+
 ## Splitting queries in GraphQL
 
 Splitting queries in Apollo is often done to optimize data fetching by breaking down larger, monolithic queries into smaller, more manageable pieces.
 
+> [!warning]
+> Every split query that fires on page load is a separate HTTP request unless you
+> batch it with a `batchKey`. Before splitting a query, consider whether the split
+> is necessary and whether the resulting queries should share a
+> [batch key](#batching-similar-queries).
+
 ### Why split queries in GraphQL
 
-1. **Increased query complexity** We have [limits](../../api/graphql/_index.md#limits) for GraphQL queries which should be adhered to.
+1. **Increased query complexity** We have [limits](../../api/graphql/_index.md#limits) for GraphQL queries which should be adhered to. See [Query performance](#query-performance) for why large queries are costly on the server.
 1. **Performance** Smaller, targeted queries often result in faster response times from the server, which directly benefits the frontend by getting data to the client sooner.
 1. **Better Component Decoupling and Maintainability** Each component can handle its own data needs, making it easier to reuse components across your app without requiring access to a large, shared query.
 
@@ -450,6 +473,254 @@ query workspaceAutocompleteUsersSearch(
 
 **CAUTION** We have to be careful to make sure that we do not invalidate the existing GraphQL queries when we split queries. We should ensure to check the inspector that the same queries are not called multiple times when we split queries.
 
+## Query performance
+
+A frontend-only change to a `.graphql` file can add database queries on the server.
+The shape of a query decides how much work the server does to answer it.
+Reviewers of frontend MRs should treat query changes like any other data-fetching change.
+
+### How query shape maps to database work
+
+Every nested connection in a query is a resolver call per parent object, and field-level authorization runs a policy check per object.
+When a query selects a connection or association inside a list, the server fetches that data once per row unless the backend batches the loads.
+The cost multiplies by the page size.
+
+For example, adding a nested selection to a fragment used in a list:
+
+```graphql
+# Before: one query for the list.
+query sessions {
+  sessions(first: 20) {
+    nodes {
+      id
+      title
+    }
+  }
+}
+
+# After: the list query plus one snapshot lookup per session, and one
+# messages lookup per snapshot, unless the backend batches them.
+query sessions {
+  sessions(first: 20) {
+    nodes {
+      id
+      title
+      latestSnapshot {
+        id
+        messages {
+          nodes {
+            id
+            content
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+With a page size of 20, the "after" query can issue dozens of extra database queries per page render.
+Each returned object also goes through its own authorization check.
+The [query complexity and depth limits](../../api/graphql/_index.md#limits) (`DEFAULT_MAX_COMPLEXITY = 200`, `DEFAULT_MAX_DEPTH = 15` in `app/graphql/gitlab_schema.rb`) are a ceiling on request size, not a guarantee that a request is cheap.
+A query well under the complexity limit can still fan out into many database queries.
+
+When a list needs nested data, pick the first of these options that fits, in order of preference:
+
+1. Use a field that the backend already batches with `BatchLoader::GraphQL` or preloads with `LooksAhead`, or add batching in a paired backend MR.
+1. Paginate the nested connection or pass a `first:` argument to bound how much each parent fetches.
+1. Issue a separate query only for the row the user expands, instead of fetching nested data for every row.
+
+### Warning signs in a `.graphql` diff
+
+- Nesting deeper than roughly three connection levels.
+- A connection or sub-list inside a list without a `first:` argument.
+- Fields known to be expensive, such as checkpoints, pipelines, or diff stats.
+
+Two of these are linted in the `eslint` CI job:
+
+- Depth: `@graphql-eslint/selection-set-depth` fails a query deeper than 8 selection sets.
+- Unbounded nested connections: `local-rules/graphql-no-unbounded-nested-connection` fails a connection selected inside a list without a `first:` or `last:` argument.
+
+The rest is reviewer judgment: a plain list field nested in a list, and the expensive fields.
+
+`@graphql-eslint/selection-set-depth` counts every nested selection set, so a connection's `nodes` wrapper adds a level of its own.
+This query reports `exceeds maximum operation depth of 8`: four connection levels under `project` and `pipeline` put the leaf `name` at depth 10.
+
+```graphql
+query pipelineJobNeeds($fullPath: ID!, $iid: ID!) {
+  project(fullPath: $fullPath) {
+    id
+    pipeline(iid: $iid) {
+      id
+      stages(first: 10) {
+        nodes {
+          id
+          groups(first: 10) {
+            nodes {
+              id
+              jobs(first: 10) {
+                nodes {
+                  id
+                  needs(first: 10) {
+                    nodes {
+                      id
+                      name
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+This one passes: three connection levels put the leaf at depth 8.
+Fetch `needs` for a single job in a separate query when the user expands it.
+
+```graphql
+query pipelineJobs($fullPath: ID!, $iid: ID!) {
+  project(fullPath: $fullPath) {
+    id
+    pipeline(iid: $iid) {
+      id
+      stages(first: 10) {
+        nodes {
+          id
+          groups(first: 10) {
+            nodes {
+              id
+              jobs(first: 10) {
+                nodes {
+                  id
+                  name
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+`local-rules/graphql-no-unbounded-nested-connection` reports a connection field that is selected inside a list and has neither a `first:` nor a `last:` argument.
+This query reports `` `notes` is a connection selected inside a list without `first:` or `last:` ``, because `notes` sits under `issues.nodes`:
+
+```graphql
+query issueNotes($fullPath: ID!) {
+  project(fullPath: $fullPath) {
+    id
+    issues(first: 20) {
+      nodes {
+        id
+        notes {
+          nodes {
+            id
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+The same query passes with the nested connection bounded:
+
+```graphql
+query issueNotes($fullPath: ID!) {
+  project(fullPath: $fullPath) {
+    id
+    issues(first: 20) {
+      nodes {
+        id
+        notes(first: 5) {
+          nodes {
+            id
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+The rule's `allow` option in `eslint.config.mjs` exempts connection fields by name (currently `assignees` and `labels`), so those pass without a `first:` argument wherever they are selected.
+The local rule checks fragments as their own definitions, not at their spread sites, so a fragment that selects a connection without `first:` passes lint and is caught only when a reviewer looks at where it is spread.
+
+For the full reviewer procedure, see [frontend GraphQL fragment changes](../graphql_guide/reviewing.md#frontend-graphql-fragment-changes).
+
+### Strategies to decompose queries
+
+A lint failure means the query fetches too much in one request.
+Split the query instead of adjusting it until the rule passes.
+The strategies below are in order of preference.
+
+#### Load nested data when the user asks for it
+
+Most lists show one line per item and reveal details on expand or open.
+Fetch the detail at that moment with a second query keyed by the item's ID.
+The `pipelineJobs` and `needs` example above does this.
+The nesting disappears, so both rules pass, and the list renders with less data.
+
+#### Give nested connections a small page size
+
+Some rows need a few children on first render, such as the first labels or the latest comment.
+Bound the connection with `first:` set to the number the UI shows.
+If more can exist, show a count or a "view all" link to a paginated view.
+This bounds the fan-out but does not reduce depth, so a deep query may still need another strategy.
+
+#### Query the children from the top
+
+Fetch children through their own top-level field and pagination rather than through the parent list.
+For example, load `project.issues(first: 20)` for the list and load notes with a separate query that takes an issue ID.
+Two flat queries paginate, cache, and reuse more easily than one deep query, and each stays under the depth limit.
+This only helps when paired with the first strategy: run the child query for the item the user opened, not for every row.
+Running it per row recreates the N+1 the lint caught.
+
+#### Use a batched field
+
+A nested field is cheap when the backend batches it with `BatchLoader::GraphQL` or preloads it with `LooksAhead`.
+If the field is batched and the query is within the depth limit, leave the query as it is.
+If it is not batched, add the batching in a paired backend MR rather than reshaping the query for the lint.
+
+#### Suppressing a rule
+
+Suppress a rule only when the fan-out is bounded by something the linter cannot see, for example a parent connection with `first: 1`.
+
+- Add `# eslint-disable-next-line` in the `.graphql` file with a comment that says why, and get the reviewer's agreement.
+- Use the `.eslint_todo/` lists only for queries that predate the rules. New queries do not go there.
+- Add a field to the rule's `allow` option only when it is small and batched everywhere, like `labels`. That is a schema-wide decision, not a per-query one.
+
+### How to check locally
+
+- Request the [query complexity](../../api/graphql/getting_started.md#query-complexity) with `queryComplexity { score limit }` alongside the query.
+- Watch the [performance bar](../../administration/monitoring/performance/performance_bar.md), [Bullet](../profiling.md#bullet), or `development.log` on a page that runs the query.
+  Use test data with more than one parent record.
+- When the frontend change is paired with a backend one, add or extend a `QueryRecorder` request spec.
+  Specs live under `spec/requests/api/graphql/` or `ee/spec/requests/api/graphql/`.
+  For an example, see [testing tips and tricks](../api_graphql_styleguide.md#testing-tips-and-tricks).
+- Lint the `.graphql` file with the GraphQL lint rules.
+  They need the [schema dump](tooling.md#graphql-schema-and-operations-validation), so run `./scripts/dump_graphql_schema`, then `yarn run lint:eslint path/to/file.query.graphql`.
+  Without the dump, ESLint reports a parsing error on every `.graphql` file, as it did before these rules existed.
+  When the change is to a fragment, lint the operation files that spread it as well, because the depth rule counts `#import`ed fragments at each spread.
+
+### When to ask for a backend or database review
+
+A frontend MR that adds a nested connection or an unbounded list to an existing query needs a backend reviewer.
+Ask the owning group, or a member of `@gitlab-org/graphql-experts`.
+Anything that reads from a partitioned or large table goes through the [database review process](../database_review.md).
+
+### Related guides
+
+- [How to see N+1 problems in development](../api_graphql_styleguide.md#how-to-see-n1-problems-in-development)
+- [Batch loading](../graphql_guide/batchloader.md)
+- [GraphQL pagination](../graphql_guide/pagination.md)
+
 ## Immutability and cache updates
 
 From Apollo version 3.0.0 all the cache updates need to be immutable. It needs to be replaced entirely
@@ -506,6 +777,47 @@ new Vue({
 ```
 
 Read more about [Vue Apollo](https://github.com/vuejs/vue-apollo) in the [Vue Apollo documentation](https://vue-apollo.netlify.app/guide/).
+
+### Declare queries in the `apollo` property
+
+When a query runs as the component loads, declare it as a
+[smart query](https://apollo.vuejs.org/api/smart-query.html) in the component's `apollo` property.
+Call `this.$apollo.query()` from a lifecycle hook or method only when a smart query
+does not fit, for example to
+[fetch all pages recursively](#using-a-recursive-query-in-components) or to
+[fetch data from a subscription handler](#batch-subscription-triggered-fetches).
+To start a query on a user action, see [Manually triggering queries](#manually-triggering-queries).
+
+A smart query tracks its own loading state in `this.$apollo.queries.<name>.loading`
+and runs again when its reactive variables change.
+
+In a smart query:
+
+- Use `update()` to map the response to the value the component property holds.
+- Use `result()` only for side effects of the fetch, such as calling a method on a child component.
+- Use `skip()` to prevent the query from running.
+
+```javascript
+export default {
+  apollo: {
+    groups: {
+      query: groupsQuery,
+      variables() {
+        return { fullPath: this.fullPath };
+      },
+      update(data) {
+        return data.group?.descendantGroups?.nodes ?? [];
+      },
+      result() {
+        this.$nextTick(() => this.$refs.chart?.resize());
+      },
+      skip() {
+        return !this.fullPath;
+      },
+    },
+  },
+};
+```
 
 ### Local state with Apollo
 
@@ -1228,8 +1540,12 @@ By default, the Apollo client sends one HTTP request from the browser per query.
 batch several queries in a single outgoing request and lower the number of requests by defining a
 [batchKey](https://www.apollographql.com/docs/react/api/link/apollo-link-batch-http/#batchkey).
 
-This can be helpful when a query is called multiple times from the same component but you
-want to update the UI once. In this example we use the component name as the key:
+Batching is the primary way to reduce the number of HTTP requests a page makes and
+stay within [rate limits](#request-budget-and-rate-limits). When multiple queries
+fire on page load, batch them under a shared key so they travel as one request.
+
+Use a descriptive key scoped to the page area, for example `MRSidebarData` or
+`MRWidgetData`:
 
 ```javascript
 export default {
@@ -1238,14 +1554,32 @@ export default {
     user: {
       query: QUERY_IMPORT,
       context: {
-        batchKey: 'MyComponent',
+        batchKey: 'MRWidgetData',
       },
     }
   },
 };
 ```
 
-The batch key can be the name of the component.
+Only queries with a `batchKey` are batched. Queries that share a `batchKey` are sent in the same
+request, up to 10 queries per request. To keep a query out of a batch, don't set a `batchKey`.
+You cannot configure the batch size for a client.
+
+#### When not to batch
+
+- **Queries with explicit `featureCategory`.** `BatchHttpLink` sends one set of
+  HTTP headers per request. If queries with different `featureCategory` values
+  share a batch, only one category is sent, and the others lose their attribution.
+  Keep queries with an explicit `featureCategory` unbatched so the
+  `x-gitlab-feature-category` header stays accurate.
+
+- **Slow queries.** A batched request returns only when the slowest query in the
+  batch completes. If you batch a fast query with a slow one, the fast query's
+  data is held back until the slow one finishes. Keep slow or expensive queries
+  out of the batch so the UI can update progressively as faster responses arrive.
+
+Server-side query complexity is evaluated per query, not per batch, so batching
+does not risk hitting complexity limits.
 
 #### Polling and Performance
 

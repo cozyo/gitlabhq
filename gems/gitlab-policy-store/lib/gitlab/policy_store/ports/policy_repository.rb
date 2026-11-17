@@ -3,8 +3,8 @@
 module Gitlab
   module PolicyStore
     module Ports
-      # Contract every storage backend must satisfy. The in-memory adapter
-      # implements it today; a future remote (e.g. gRPC) adapter would implement
+      # Contract every storage backend must satisfy. The ActiveRecord adapter in the host
+      # application implements it today; a future remote (e.g. gRPC) adapter would implement
       # the same interface, keeping the facade and callers unchanged.
       class PolicyRepository
         include EnumeratedAttributeValidation
@@ -235,6 +235,14 @@ module Gitlab
 
           raise PolicyStore::ValidationError,
             "Missing required attributes: #{missing.join(', ')}"
+        end
+
+        def validate_namespace_trigger!(attributes)
+          return if attributes[:namespace_id].nil?
+          return if Triggers::NAMESPACE_SCOPED_TYPES.include?(attributes[:trigger_type])
+
+          raise PolicyStore::ValidationError,
+            "trigger_type #{attributes[:trigger_type]} cannot be used by a namespace's policy"
         end
 
         def validate_authored_text_limits!(attributes)

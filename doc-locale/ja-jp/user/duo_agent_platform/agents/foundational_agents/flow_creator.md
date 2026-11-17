@@ -1,14 +1,14 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-title: Flow Creator
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+title: フロークリエーター
 ---
 
 {{< details >}}
 
 - プラン: Premium、Ultimate
-- 提供形態: GitLab.com、GitLab Self-Managed、GitLab Dedicated
+- 提供形態: GitLab.com、GitLab Self-Managed、GitLab Dedicated、GitLab Dedicated for Government
 
 {{< /details >}}
 
@@ -18,27 +18,27 @@ title: Flow Creator
 
 {{< /history >}}
 
-Flow Creatorは、AIカタログ用の[カスタムフロー](../../flows/custom.md)を作成するのに役立つ特化型AIエージェントです。作成したいフローを平易な言語で記述すると、エージェントがAIカタログで使用できる完全なフローのYAMLを生成します。
+フロークリエーターは、AIカタログ用の[カスタムフロー](../../flows/custom.md)を作成するのに役立つ特化型AIエージェントです。作成したいフローを平易な言語で記述すると、エージェントがAIカタログで使用できる完全なフローのYAMLを生成します。
 
 エージェントは、コンポーネント、トリガー、入力、ルーティングを含むFlowレジストリフレームワークを理解しています。回答する前にライブフレームワークドキュメントを調査するため、その応答は固定されたスナップショットではなく、フレームワークの現在の機能が反映されます。
 
-Flow Creatorは以下の目的に使用します:
+フロークリエーターは以下の目的に使用します:
 
 - フローの作成: フローの目的と、どのようにトリガーされるべきかという説明から、完全なフローのYAMLを生成します。
 - フローのデバッグ: 既存のフロー設定が検証に失敗する理由、または期待どおりに動作しない理由を調べます。
 - フレームワークを理解する: どのコンポーネント、パラメータ、およびトリガーが利用可能か、それらを連携させる方法を学習します。
 
-## Flow Creatorの使用 {#use-the-flow-creator}
+## フロークリエーターの使用 {#use-the-flow-creator}
 
 前提条件: 
 
 - 基本エージェントを[有効](_index.md#turn-foundational-agents-on-or-off)にします。
 
-GitLab UIでFlow Creatorを使用するには:
+GitLab UIでフロークリエーターを使用するには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトまたはグループを見つけます。
 1. GitLab Duoサイドバーで、**新しいチャットを追加**（{{< icon name="pencil-square" >}}）を選択します。
-1. ドロップダウンリストから、**Flow Creator**を選択します。
+1. ドロップダウンリストから、**フロークリエーター**を選択します。
 
    画面右側のGitLab Duoサイドバーに、Chatの会話が表示されます。
 1. 作成したいフローを記述します。最良の結果を得るには:

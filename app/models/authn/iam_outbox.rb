@@ -4,7 +4,7 @@ module Authn
   class IamOutbox < ApplicationRecord
     self.table_name = 'iam_outbox'
 
-    ALLOWED_ENTITY_TYPES = %w[oauth_application].freeze
+    ALLOWED_ENTITY_TYPES = %w[oauth_application oauth_access_token].freeze
 
     belongs_to :organization, class_name: 'Organizations::Organization', optional: false
 

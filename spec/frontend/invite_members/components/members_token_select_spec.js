@@ -54,6 +54,13 @@ describe('MembersTokenSelect', () => {
     it('renders with a taller minimum height', () => {
       expect(findTokenSelector().props('containerClass')).toContain('gl-min-h-13');
     });
+
+    it('does not mark the input invalid when exceptionState is null', () => {
+      createComponent({ props: { exceptionState: null } });
+
+      expect(findTokenSelector().props('state')).toBeNull();
+      expect(wrapper.find('input').attributes('aria-invalid')).toBeUndefined();
+    });
   });
 
   describe('when there are invalidMembers', () => {
@@ -158,6 +165,36 @@ describe('MembersTokenSelect', () => {
           await nextTick();
 
           expect(tokenSelector.props('allowUserDefinedTokens')).toBe(result);
+        });
+      });
+
+      describe('when emails are not allowed', () => {
+        beforeEach(() => {
+          createComponent({ props: { allowEmails: false, noMatchesText: 'No matching members.' } });
+          tokenSelector = findTokenSelector();
+        });
+
+        it('does not offer an email invite', async () => {
+          tokenSelector.vm.$emit('text-input', 'foo@bar.com');
+          await nextTick();
+
+          expect(tokenSelector.props('allowUserDefinedTokens')).toBe(false);
+        });
+
+        it('hides the dropdown before a search', async () => {
+          tokenSelector.vm.$emit('text-input', 'ab');
+          await nextTick();
+
+          expect(tokenSelector.props('hideDropdownWithNoItems')).toBe(true);
+        });
+
+        it('shows the given no matches text when a search finds nobody', async () => {
+          MembersUtils.searchUsers.mockResolvedValue({ data: [] });
+          tokenSelector.vm.$emit('text-input', 'nobody');
+          await waitForPromises();
+
+          expect(tokenSelector.props('hideDropdownWithNoItems')).toBe(false);
+          expect(tokenSelector.text()).toContain('No matching members.');
         });
       });
 

@@ -19,7 +19,7 @@ RSpec.describe PushEvent, feature_category: :source_code_management do
     it { is_expected.to validate_absence_of(:target_type) }
 
     context 'when target is nil' do
-      let(:push_event) { create(:push_event, target: nil) }
+      let(:push_event) { build_stubbed(:push_event, target: nil) }
 
       it 'does not raise target validation error' do
         expect { push_event.validate! }.not_to raise_error

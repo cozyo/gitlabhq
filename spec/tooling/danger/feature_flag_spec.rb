@@ -147,6 +147,12 @@ RSpec.describe Tooling::Danger::FeatureFlag, feature_category: :tooling do
       context 'when name is not nil' do
         it { expect(found.valid?).to be(true) }
       end
+
+      context 'with the optional log_state_changes and intended_to_rollout_by fields' do
+        let(:yaml) { super().merge('log_state_changes' => true, 'intended_to_rollout_by' => '2026-12-01') }
+
+        it { expect(found.valid?).to be(true) }
+      end
     end
 
     describe '#missing_group?' do

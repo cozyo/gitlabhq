@@ -12,7 +12,7 @@ import notify from '~/lib/utils/notify';
 import { sprintf, s__, __ } from '~/locale';
 import SmartInterval from '~/smart_interval';
 import { TYPENAME_MERGE_REQUEST } from '~/graphql_shared/constants';
-import { convertToGraphQLId } from '~/graphql_shared/utils';
+import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { setFaviconOverlay } from '~/lib/utils/favicon';
 import Loading from './components/loading.vue';
 import MrWidgetAlertMessage from './components/mr_widget_alert_message.vue';
@@ -71,6 +71,7 @@ export default {
       query: getStateQuery,
       notifyOnNetworkStatusChange: true,
       manual: true,
+      context: { batchKey: 'MRWidgetData' },
       skip() {
         return !this.mr;
       },
@@ -121,22 +122,30 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (mergeRequestMergeStatusUpdated) {
-            const { userPermissions, mergeabilityChecks, state } = mergeRequestMergeStatusUpdated;
+            const { userPermissions, mergeabilityChecks, state, headPipeline } =
+              mergeRequestMergeStatusUpdated;
             const stateChanged = state !== this.mr.mergeRequestState;
+            const headPipelineId = headPipeline?.id
+              ? getIdFromGraphQLId(headPipeline.id)
+              : undefined;
+            const headPipelineChanged = headPipelineId !== this.mr.pipeline?.id;
 
             this.mr.setGraphqlSubscriptionData(mergeRequestMergeStatusUpdated);
             this.mergeChecksState = { userPermissions, mergeabilityChecks };
 
-            // Whether the MR is open and its merged details only come from REST,
-            // which a push never refreshes, so fetch them when the state moves.
-            if (stateChanged) this.checkStatus(undefined, undefined, false);
+            // The open/merged details and the displayed pipeline only come from REST,
+            // which a push never refreshes, so fetch them when either moves.
+            if (stateChanged || headPipelineChanged) this.checkStatus(undefined, undefined, false);
           }
         },
       },
     },
     mergeChecksState: {
       query: mergeChecksQuery,
+      context: { batchKey: 'MRWidgetData' },
       fetchPolicy: 'no-cache',
       skip() {
         return !this.mr;
@@ -145,8 +154,12 @@ export default {
         return this.mergeRequestQueryVariables;
       },
       update: (data) => data?.project?.mergeRequest,
+      result({ data }) {
+        this.mr.setMergeabilityChecks(data?.project?.mergeRequest?.mergeabilityChecks);
+      },
       error() {
         this.mergeChecksState = {};
+        this.mr.setMergeabilityChecks(null);
       },
     },
   },
@@ -170,12 +183,13 @@ export default {
       startingPollInterval: STATE_QUERY_POLLING_INTERVAL_DEFAULT,
       pollInterval: -1,
       initialRequest: true,
-      mergeChecksState: {},
+      mergeChecksState: null,
+      isRebasePending: false,
     };
   },
   computed: {
     isLoadingMergeChecks() {
-      return this.$apollo.queries.mergeChecksState.loading;
+      return this.mergeChecksState === null;
     },
     shouldRenderApprovals() {
       return !['preparing', 'nothingToMerge'].includes(this.mr.state);
@@ -348,11 +362,17 @@ export default {
       return new MRWidgetService(this.getServiceEndpoints(store));
     },
     async refetchState(cb = () => {}) {
-      await this.$apollo.queries.state.refetch();
+      await Promise.all([
+        this.$apollo.queries.state.refetch(),
+        this.$apollo.queries.mergeChecksState.refetch(),
+      ]);
 
       cb();
     },
     checkStatus: throttle(function checkStatus(cb, isRebased, refetch = true) {
+      const rebased = isRebased || this.isRebasePending;
+      this.isRebasePending = false;
+
       if (refetch) {
         this.refetchState();
       }
@@ -362,7 +382,7 @@ export default {
         .then(({ data }) => {
           if (!Object.keys(data).length) return;
 
-          this.mr.setData(data, isRebased);
+          this.mr.setData(data, rebased);
           this.setFaviconHelper();
 
           if (cb) {
@@ -467,11 +487,15 @@ export default {
     },
     resumePolling: throttle(function resumePollingThrottled() {
       this.$apollo.queries.state.startPolling(this.pollInterval);
+      this.$apollo.queries.mergeChecksState.startPolling(this.pollInterval);
     }, STATE_QUERY_POLLING_INTERVAL_DEFAULT),
     stopPolling() {
       this.$apollo.queries.state.stopPolling();
+      this.$apollo.queries.mergeChecksState.stopPolling();
     },
     checkRebasedStatus(cb) {
+      // A later throttled checkStatus call replaces these args, so keep the rebase on the instance.
+      this.isRebasePending = true;
       this.checkStatus(cb, true);
     },
     setMergeError(mergeError) {

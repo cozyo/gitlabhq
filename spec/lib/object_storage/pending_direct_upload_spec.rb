@@ -100,6 +100,43 @@ RSpec.describe ObjectStorage::PendingDirectUpload, :direct_uploads, :clean_gitla
     end
   end
 
+  describe '.discard' do
+    let(:fog_connection) { stub_artifacts_object_storage(JobArtifactUploader, direct_upload: true) }
+
+    subject(:discard) { described_class.discard(location_identifier, path) }
+
+    before do
+      fog_connection.directories
+        .new(key: location_identifier.to_s)
+        .files
+        .create( # rubocop:disable Rails/SaveBang -- Fog API
+          key: path,
+          body: 'something'
+        )
+    end
+
+    context 'when the upload is pending' do
+      before do
+        described_class.prepare(location_identifier, path)
+      end
+
+      it 'deletes the redis entry and the object', :aggregate_failures do
+        discard
+
+        expect_not_to_have_pending_direct_upload(path)
+        expect_pending_uploaded_object_not_to_exist(path)
+      end
+    end
+
+    context 'when the upload is not pending' do
+      it 'keeps the object' do
+        discard
+
+        expect_pending_uploaded_object_to_exist(path)
+      end
+    end
+  end
+
   describe '.redis_key' do
     subject { described_class.redis_key(location_identifier, path) }
 

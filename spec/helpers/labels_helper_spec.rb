@@ -52,9 +52,9 @@ RSpec.describe LabelsHelper, feature_category: :team_planning do
 
   describe 'link_to_label' do
     let(:project) { build_stubbed(:project) }
+    let(:label_presenter) { label.present(issuable_subject: issuable_subject) }
     let(:label) { build_stubbed(:label, project: project) }
-    let(:subject) { nil }
-    let(:label_presenter) { label.present(issuable_subject: subject) }
+    let(:issuable_subject) { nil }
 
     context 'without subject' do
       it "uses the label's project" do
@@ -64,18 +64,22 @@ RSpec.describe LabelsHelper, feature_category: :team_planning do
 
     context 'with a project as subject' do
       let(:namespace) { build(:namespace) }
-      let(:subject) { build(:project, namespace: namespace) }
+      let(:issuable_subject) { build(:project, namespace: namespace) }
 
       it 'links to project issues page' do
-        expect(link_to_label(label_presenter)).to match %r{<a.*href="/#{subject.full_path}/-/issues\?label_name%5B%5D=#{label.name}".*>.*</a>}m
+        expect(link_to_label(label_presenter)).to match(
+          %r{<a.*href="/#{issuable_subject.full_path}/-/issues\?label_name%5B%5D=#{label.name}".*>.*</a>}m
+        )
       end
     end
 
     context 'with a group as subject' do
-      let(:subject) { build(:group) }
+      let(:issuable_subject) { build(:group) }
 
       it 'links to group issues page' do
-        expect(link_to_label(label_presenter)).to match %r{<a.*href="/groups/#{subject.path}/-/issues\?label_name%5B%5D=#{label.name}".*>.*</a>}m
+        expect(link_to_label(label_presenter)).to match(
+          %r{<a.*href="/groups/#{issuable_subject.path}/-/issues\?label_name%5B%5D=#{label.name}".*>.*</a>}m
+        )
       end
     end
 

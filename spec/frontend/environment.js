@@ -10,9 +10,14 @@ const { TEST_HOST } = require('./__helpers__/test_constants');
 const { createGon } = require('./__helpers__/gon_helper');
 const { setupConsoleWatcher } = require('./__helpers__/console_watcher');
 
-// Jest reads these off every value in a failing assertion: `equals` looks for `asymmetricMatch`,
-// pretty-format for React, DOM and Immutable markers. A Vue 2 instance warns about each one; Vue 3
-// does not, since its equivalent warning only fires during an actual render (see below).
+// When an assertion fails, Jest reads these properties off each value it compares or prints:
+// `equals` reads `asymmetricMatch`, and pretty-format reads the React, DOM and Immutable markers.
+// A Vue 2 instance of an SFC reaches its render proxy, which warns on each of these reads that the
+// property is "referenced during render", although nothing renders. Without this ignore, the
+// console watcher reports that warning instead of the assertion's diff. Passing tests never
+// trigger it, so CI logs show no matches. vue_render_warnings_spec.js fails without it.
+// Vue 3 warns about enumeration instead (see below).
+// https://gitlab.com/gitlab-org/gitlab/-/merge_requests/246331
 const VUE2_JEST_PROBED_PROPERTIES = [
   '\\$\\$typeof',
   '@@__IMMUTABLE_ITERABLE__@@',
@@ -36,9 +41,8 @@ class CustomEnvironment extends TestEnvironment {
     this.jestConsoleWatcher = setupConsoleWatcher(this, context.console, {
       ignores: [
         /The updateQuery callback for fetchMore is deprecated/,
-        // TODO: Remove this and replace with localized calls to `ignoreVueConsoleWarnings`
+        // TODO: Remove this and ignore the warnings locally in the specs that cause them
         // https://gitlab.com/gitlab-org/gitlab/-/issues/396779#note_1788506238
-        /^\[Vue warn\]: Missing required prop/,
         /^\[Vue warn\]: Invalid prop/,
 
         new RegExp(
@@ -52,9 +56,7 @@ class CustomEnvironment extends TestEnvironment {
         // `new Vue({ pinia })`, so a store's setup function looks for `runWithContext` there. No
         // Vue instance defines it, and Pinia already falls back to running the callback directly
         // when it is missing, so this warning does not signal an app bug.
-        /^\[Vue warn\]: Property "runWithContext" was accessed during render but is not defined on instance/,
-
-        /^\[Vue warn\]: Slot ".*" invoked outside of the render function/,
+        /^\[Vue warn\]: Property (or method )?"runWithContext" (was accessed|is not defined)/,
       ],
       // TODO: Remove this and replace with localized calls to `useConsoleWatcherThrowsImmediately`
       // https://gitlab.com/gitlab-org/gitlab/-/issues/396779#note_1788506238

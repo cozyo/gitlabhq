@@ -18,6 +18,7 @@ module Banzai
         include Concerns::HtmlWriter
         include Concerns::TextReplacer
         include Concerns::ContextAccessors
+        include Concerns::ReferenceResolving
 
         REFERENCE_TYPE_ATTRIBUTE = :reference_type
         REFERENCE_TYPE_DATA_ATTRIBUTE_NAME = "data-#{REFERENCE_TYPE_ATTRIBUTE.to_s.dasherize}".freeze

@@ -75,7 +75,7 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
     let(:diff_files) { instance_double(Gitlab::Git::DiffCollection) }
     let(:diff_collection) { instance_double(Gitlab::Diff::FileCollection::Base, diff_files: diff_files) }
     let(:collection) { diff_collection }
-    let(:expected_diff_options) { diff_options.merge(include_stats: true) }
+    let(:expected_diff_options) { diff_options.merge(include_stats: true, collapse_deleted_files: true) }
 
     subject { presenter.diffs_slice }
 
@@ -167,6 +167,20 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
       let(:request_params) { {} }
 
       it { is_expected.to be(false) }
+    end
+
+    context 'when merge request has no commits' do
+      before do
+        allow(merge_request).to receive(:has_no_commits?).and_return(true)
+      end
+
+      it { is_expected.to be(true) }
+
+      context 'when commit_id param is set' do
+        let(:request_params) { { commit_id: 'abc123' } }
+
+        it { is_expected.to be(false) }
+      end
     end
 
     context 'when request_params is nil' do
@@ -514,6 +528,26 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
     end
   end
 
+  describe '#suggestion_commit_message_values' do
+    subject(:method) { presenter.suggestion_commit_message_values }
+
+    it 'returns the values the server fills into the suggestion commit message' do
+      expect(method).to eq(
+        'branch_name' => merge_request.source_branch,
+        'project_name' => project.name,
+        'project_path' => project.path,
+        'username' => current_user.username,
+        'user_full_name' => current_user.name
+      )
+    end
+
+    context 'without a current user' do
+      let(:current_user) { nil }
+
+      it { is_expected.to include('username' => nil, 'user_full_name' => nil) }
+    end
+  end
+
   describe '#noteable_type' do
     subject(:method) { presenter.noteable_type }
 
@@ -572,7 +606,7 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
         diff_id: '10',
         start_sha: 'abc123',
         commit_id: nil,
-        only_context_commits: nil
+        only_context_commits: false
       ).and_return(entity)
       expect(entity).to receive(:as_json).and_return({ 'source_versions' => [], 'target_versions' => [] })
 
@@ -601,7 +635,7 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
         entity = instance_double(RapidDiffs::DiffCompareVersionsEntity)
         expect(RapidDiffs::DiffCompareVersionsEntity).to receive(:represent).with(
           resource,
-          hash_including(only_context_commits: 'true')
+          hash_including(only_context_commits: true)
         ).and_return(entity)
         allow(entity).to receive(:as_json).and_return({})
 

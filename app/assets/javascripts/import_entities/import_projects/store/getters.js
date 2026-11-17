@@ -1,14 +1,18 @@
 import { isProjectImportable, isIncompatible, isImporting } from '../utils';
 
-export const importingRepoCount = (state) => state.repositories.filter(isImporting).length;
+export const importingRepoCount = (state) =>
+  state.repositories.filter((repo) => isImporting(repo)).length;
 
-export const isImportingAnyRepo = (state) => state.repositories.some(isImporting);
+export const isImportingAnyRepo = (state) => state.repositories.some((repo) => isImporting(repo));
 
-export const hasIncompatibleRepos = (state) => state.repositories.some(isIncompatible);
+export const hasIncompatibleRepos = (state) =>
+  state.repositories.some((repo) => isIncompatible(repo));
 
-export const hasImportableRepos = (state) => state.repositories.some(isProjectImportable);
+export const hasImportableRepos = (state) =>
+  state.repositories.some((repo) => isProjectImportable(repo));
 
-export const importAllCount = (state) => state.repositories.filter(isProjectImportable).length;
+export const importAllCount = (state) =>
+  state.repositories.filter((repo) => isProjectImportable(repo)).length;
 
 export const getImportTarget = (state) => (repoId) => {
   if (state.customImportTargets[repoId]) {

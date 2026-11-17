@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 의존성의 동작 분석
 description: "Libbehave는 머지 리퀘스트에 추가된 새로운 종속성을 검사하여 위험한 동작을 찾고 각 동작에 위험도 점수를 할당합니다. 결과는 작업 출력, 머지 리퀘스트 댓글 및 작업 아티팩트에 표시됩니다."
 ---

@@ -28,14 +28,16 @@ module WikiActions
     before_action { respond_to :html }
 
     before_action :authorize_read_wiki!
+    before_action :check_unauthenticated_wiki_read_rate_limit!
     before_action :authorize_create_wiki!, only: [:edit, :create, :destroy]
 
     before_action :wiki
+    before_action :send_repository_upload, only: :show, if: :repository_upload?
     before_action :page, only: [:show, :edit, :update, :history, :destroy, :diff]
     before_action :load_sidebar, except: [:pages, :index]
 
     before_action do
-      push_force_frontend_feature_flag(:glql_load_on_click, !!container&.glql_load_on_click_feature_flag_enabled?)
+      push_force_frontend_feature_flag(:glql_load_on_click, Banzai::FeatureFlags.glql_load_on_click_enabled?(container))
     end
 
     before_action only: [:show] do
@@ -138,6 +140,9 @@ module WikiActions
   #   then display a create form.
   # - Otherwise show the empty wiki page and invite the user to create a page.
   #
+  # Note that the first two are *reversed* for URLs that start with
+  # "uploads/": we check for a file first, then a page.
+  #
   # rubocop:disable Gitlab/ModuleWithInstanceVariables
   def show
     if page
@@ -147,6 +152,8 @@ module WikiActions
       @ref = version_id_param
       @path = page.path
       @templates = templates_list
+      @error = flash[:error]
+      flash.delete(:error)
 
       log_wiki_page_view
 
@@ -272,14 +279,9 @@ module WikiActions
   # rubocop:disable Gitlab/ModuleWithInstanceVariables
   def history
     if page
-      if Feature.enabled?(:wiki_page_history_follow_renames, container)
-        history = Wikis::PageHistory.new(page)
-        @commits_count = history.count
-        versions = history.versions(page: pagination_params[:page].to_i)
-      else
-        @commits_count = page.count_versions
-        versions = page.versions(page: pagination_params[:page].to_i)
-      end
+      history = Wikis::PageHistory.new(page)
+      @commits_count = history.count
+      versions = history.versions(page: pagination_params[:page].to_i)
 
       @commits = Kaminari.paginate_array(versions, total_count: @commits_count).page(pagination_params[:page])
 
@@ -299,7 +301,7 @@ module WikiActions
 
     apply_diff_view_cookie!
 
-    @diffs = page.diffs(diff_options)
+    @diffs = page.diffs(diff_options, previous_path: version_page_history&.previous_path_at(version_id_param))
     @diff_notes_disabled = true
 
     render 'shared/wikis/diff'
@@ -365,6 +367,12 @@ module WikiActions
     raise NotImplementedError
   end
 
+  def check_unauthenticated_wiki_read_rate_limit!
+    return if current_user
+
+    check_rate_limit!(:wiki_read_unauthenticated, scope: Gitlab::ApplicationRateLimiter.parent_scope(container))
+  end
+
   def show_create_form?
     can?(current_user, :create_wiki, container) &&
       page.nil? &&
@@ -393,17 +401,22 @@ module WikiActions
   end
 
   def page_at_previous_slug
-    return unless %w[show diff].include?(action_name) && version_id_param.present?
-    return unless Feature.enabled?(:wiki_page_history_follow_renames, container)
+    return unless version_page_history
 
-    current_page = wiki.find_page(id_param, load_content: false)
-    return unless current_page
-
-    slug = Wikis::PageHistory.new(current_page).slug_at(version_id_param)
+    current_page = version_page_history.wiki_page
+    slug = version_page_history.slug_at(version_id_param)
     return if slug.nil? || slug == current_page.slug
 
     wiki.find_page(slug, version_id_param, load_content: load_content?)&.as_version_of(current_page)
   end
+
+  def version_page_history
+    return unless %w[show diff].include?(action_name) && version_id_param.present?
+
+    current_page = wiki.find_page(id_param, load_content: false)
+    Wikis::PageHistory.new(current_page) if current_page
+  end
+  strong_memoize_attr :version_page_history
 
   # rubocop:disable Gitlab/ModuleWithInstanceVariables
   def load_sidebar
@@ -443,11 +456,7 @@ module WikiActions
 
   def file_blob
     strong_memoize(:file_blob) do
-      commit = wiki.repository.commit(wiki.default_branch)
-
-      next unless commit
-
-      wiki.repository.blob_at(commit.id, id_param)
+      wiki.repository.blob_at(wiki.default_branch, id_param)
     end
   end
 
@@ -470,6 +479,14 @@ module WikiActions
 
   def send_wiki_file_blob(wiki, file_blob)
     send_blob(wiki.repository, file_blob)
+  end
+
+  def repository_upload?
+    id_param.start_with?("#{Wikis::CreateAttachmentService::ATTACHMENT_PATH}/")
+  end
+
+  def send_repository_upload
+    send_wiki_file_blob(wiki, file_blob) if file_blob
   end
 
   def log_wiki_page_view

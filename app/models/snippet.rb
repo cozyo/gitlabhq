@@ -18,7 +18,6 @@ class Snippet < ApplicationRecord
   include AfterCommitQueue
   extend ::Gitlab::Utils::Override
   include CreatedAtFilterable
-  include EachBatch
   include Import::HasImportSource
   include Gitlab::EncryptedAttribute
   include Cells::Claimable
@@ -42,18 +41,13 @@ class Snippet < ApplicationRecord
 
   cache_markdown_field :title, pipeline: :issuable_title
   cache_markdown_field :description
-  cache_markdown_field :content
+  cache_markdown_field :content, invalidated_by: %i[file_name],
+    if: ->(file_name:) { Gitlab::MarkupHelper.gitlab_markdown?(file_name.to_s) }
 
   redact_field :description
 
   # Alias for Editable module
   alias_attribute :last_edited_at, :updated_at
-
-  # If file_name changes, it invalidates content
-  alias_method :default_content_html_invalidator, :content_html_invalidated?
-  def content_html_invalidated?
-    default_content_html_invalidator || file_name_changed?
-  end
 
   belongs_to :author, class_name: 'User'
   belongs_to :project
@@ -95,6 +89,8 @@ class Snippet < ApplicationRecord
   scope :with_statistics, -> { joins(:statistics) }
   scope :with_repository_storage_moves, -> { joins(:repository_storage_moves) }
   scope :inc_projects_namespace_route, -> { includes(project: [:route, :namespace, :group]) }
+  scope :for_projects, ->(projects) { where(project: projects) }
+  scope :preload_repository_shard, -> { preload(snippet_repository: :shard) }
 
   scope :in_organization, ->(organization_id) do
     project_snippets_in_org = only_project_snippets
@@ -380,10 +376,6 @@ class Snippet < ApplicationRecord
   def track_snippet_repository(shard)
     snippet_repo = snippet_repository || build_snippet_repository
     snippet_repo.update!(shard_name: shard, disk_path: disk_path)
-  end
-
-  def can_cache_field?(field)
-    field != :content || Gitlab::MarkupHelper.gitlab_markdown?(file_name)
   end
 
   def hexdigest

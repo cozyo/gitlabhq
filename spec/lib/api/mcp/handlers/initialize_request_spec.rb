@@ -43,7 +43,8 @@ RSpec.describe API::Mcp::Handlers::InitializeRequest, feature_category: :mcp_ser
         event_name: 'initialize',
         ai_component: 'mcp_server',
         requested_protocol_version: '2025-06-18',
-        protocol_version: '2025-06-18'
+        protocol_version: '2025-06-18',
+        server_instructions_sent: false
       )
     end
 

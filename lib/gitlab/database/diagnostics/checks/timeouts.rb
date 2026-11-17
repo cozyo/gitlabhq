@@ -6,8 +6,11 @@ module Gitlab
       module Checks
         class Timeouts < Base
           # statement_timeout comes first because it is the only setting this check
-          # judges. The other two are reported for context.
-          SETTING_NAMES = %w[statement_timeout lock_timeout idle_in_transaction_session_timeout].freeze
+          # judges. The others are reported for context. transaction_timeout exists
+          # from PostgreSQL 17; an older server returns no row for it.
+          SETTING_NAMES = %w[
+            statement_timeout lock_timeout idle_in_transaction_session_timeout transaction_timeout
+          ].freeze
 
           UNLIMITED = 0
 

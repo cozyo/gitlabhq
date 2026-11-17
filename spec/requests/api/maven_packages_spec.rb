@@ -1180,26 +1180,81 @@ RSpec.describe API::MavenPackages, feature_category: :package_registry do
       subject { authorize_upload_with_token }
     end
 
-    context 'for use_final_store_path' do
-      it 'sends use_final_store_path with true' do
-        expect(::Packages::PackageFileUploader).to receive(:workhorse_authorize).with(
-          hash_including(use_final_store_path: true, final_store_path_config: { root_hash: project.id })
-        ).and_call_original
+    it_behaves_like 'package final store path authorize rate limit' do
+      def send_final_store_path_request(extra_headers = {})
+        authorize_upload_with_token({}, headers_with_token.merge(extra_headers))
+      end
+    end
 
-        authorize_upload_with_token
+    context 'for a checksum file over the final store path rate limit', :clean_gitlab_redis_rate_limiting do
+      before do
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:package_final_store_path_authorize, any_args)
+          .and_wrap_original { |original, key, **kwargs| original.call(key, **kwargs, threshold: 1) }
       end
 
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(skip_copy_operation_in_maven_packages_upload: false)
+      it 'does not count the checksum upload' do
+        2.times do
+          put api("/projects/#{project.id}/packages/maven/com/example/my-app/#{version}/my-app-1.0-20180724.124855-1.jar.sha1/authorize"), headers: headers_with_token
+
+          expect(response).to have_gitlab_http_status(:ok)
         end
 
-        it 'sends use_final_store_path with false and omits final_store_path_config' do
+        authorize_upload_with_token
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'for use_final_store_path' do
+      subject(:authorize_file_upload) do
+        put api("/projects/#{project.id}/packages/maven/com/example/my-app/#{version}/#{file_name}/authorize"), headers: headers_with_token
+      end
+
+      where(:file_name, :checksum_file) do
+        'my-app-1.0-20180724.124855-1.jar'        | false
+        'my-app-1.0-20180724.124855-1.jar.sha256' | false
+        'my-app-1.0-20180724.124855-1.jar.sha1'   | true
+        'my-app-1.0-20180724.124855-1.jar.md5'    | true
+        'maven-metadata.xml.sha1'                 | true
+      end
+
+      with_them do
+        it 'sends use_final_store_path only for files that are stored' do
           expect(::Packages::PackageFileUploader).to receive(:workhorse_authorize).with(
-            satisfy { |kwargs| kwargs[:use_final_store_path] == false && !kwargs.key?(:final_store_path_config) }
+            hash_including(use_final_store_path: !checksum_file, final_store_path_config: { root_hash: project.id })
           ).and_call_original
 
-          authorize_upload_with_token
+          authorize_file_upload
+        end
+      end
+
+      context 'with direct upload to object storage', :clean_gitlab_redis_shared_state do
+        before do
+          stub_package_file_object_storage(direct_upload: true)
+        end
+
+        context 'for a checksum file' do
+          let(:file_name) { 'my-app-1.0-20180724.124855-1.jar.sha1' }
+
+          it 'authorizes a temporary path and adds no pending direct upload' do
+            expect { authorize_file_upload }.not_to change { ObjectStorage::PendingDirectUpload.count }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.dig('RemoteObject', 'ID')).not_to include('@final')
+            expect(json_response.dig('RemoteObject', 'SkipDelete')).to be(false)
+          end
+        end
+
+        context 'for a package file' do
+          let(:file_name) { 'my-app-1.0-20180724.124855-1.jar' }
+
+          it 'authorizes a final path and adds a pending direct upload' do
+            expect { authorize_file_upload }.to change { ObjectStorage::PendingDirectUpload.count }.by(1)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.dig('RemoteObject', 'ID')).to include('@final')
+          end
         end
       end
     end
@@ -1308,6 +1363,12 @@ RSpec.describe API::MavenPackages, feature_category: :package_registry do
         expect(jar_file.file_name).to eq(file_upload.original_filename)
       end
 
+      it_behaves_like 'keeping a stored final store path upload', status: :ok do
+        def upload_final_store_path_file
+          upload_file_with_token(params: { file: final_store_path_file })
+        end
+      end
+
       it 'allows upload with running job token' do
         upload_file(params: params.merge(job_token: job.token))
 
@@ -1410,6 +1471,12 @@ RSpec.describe API::MavenPackages, feature_category: :package_registry do
           expect(json_response['message']).to include('Duplicate package is not allowed')
         end
 
+        it_behaves_like 'discarding a rejected final store path upload', status: :bad_request do
+          def upload_final_store_path_file
+            upload_file_with_token(params: { file: final_store_path_file })
+          end
+        end
+
         context 'when uploading to the versionless package which contains metadata about all versions' do
           let(:version) { nil }
           let(:param_path) { package_name }
@@ -1480,20 +1547,6 @@ RSpec.describe API::MavenPackages, feature_category: :package_registry do
             expect(response).to have_gitlab_http_status(:not_found)
           end
         end
-
-        context 'when the maven_checksum_upload_fast_path flag is disabled' do
-          before do
-            stub_feature_flags(maven_checksum_upload_fast_path: false)
-          end
-
-          it 'verifies the file via the find-or-create path' do
-            expect(::Packages::Maven::FindOrCreatePackageService).to receive(:new).and_call_original
-
-            upload
-
-            expect(response).to have_gitlab_http_status(:no_content)
-          end
-        end
       end
 
       context 'for md5 file' do
@@ -1511,21 +1564,6 @@ RSpec.describe API::MavenPackages, feature_category: :package_registry do
         context 'with FIPS mode enabled', :fips_mode do
           it 'returns an empty body' do
             expect(::Packages::Maven::FindOrCreatePackageService).not_to receive(:new)
-
-            subject
-
-            expect(response.body).to eq('')
-            expect(response).to have_gitlab_http_status(:ok)
-          end
-        end
-
-        context 'when the maven_checksum_upload_fast_path flag is disabled' do
-          before do
-            stub_feature_flags(maven_checksum_upload_fast_path: false)
-          end
-
-          it 'returns an empty body via the find-or-create path' do
-            expect_use_primary
 
             subject
 

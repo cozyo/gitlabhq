@@ -351,6 +351,7 @@ export default {
         <span
           :id="getStatusCellId(item)"
           class="@md/panel:gl-pr-5"
+          tabindex="0"
           data-testid="cluster-agent-connection-status"
         >
           <span :class="$options.AGENT_STATUSES[item.status].class" class="gl-mr-3">
@@ -394,7 +395,11 @@ export default {
       </template>
 
       <template #cell(version)="{ item }">
-        <span :id="getVersionCellId(item)" data-testid="cluster-agent-version">
+        <span
+          :id="getVersionCellId(item)"
+          :tabindex="isVersionMismatch(item) || hasWarnings(item) ? 0 : undefined"
+          data-testid="cluster-agent-version"
+        >
           {{ getAgentVersionString(item) }}
 
           <gl-icon
@@ -463,7 +468,7 @@ export default {
       <template #cell(project)="{ item }">
         <gl-link
           v-if="item.project"
-          :href="item.project.webUrl"
+          :href="item.project.webPath"
           data-testid="cluster-agent-project-link"
         >
           {{ item.project.fullPath }}

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Filtering outbound requests
 ---
 
@@ -66,7 +66,14 @@ Prerequisites:
 
 - You must have administrator access to the instance.
 
-[System hooks](../administration/system_hooks.md) can make requests to the local network by default. To prevent system hook requests to the local network:
+[System hooks](../administration/system_hooks.md) can make requests to the local network by default.
+
+The **Allow requests to the local network from system hooks** setting applies only to system hooks in the
+[default organization](../user/organization/_index.md#the-default-organization).
+System hooks in other organizations are managed by organization administrators. They follow the
+**Allow requests to the local network from webhooks and integrations** setting instead.
+
+To prevent system hook requests to the local network:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **Network**.

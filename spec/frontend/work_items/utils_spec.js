@@ -65,11 +65,14 @@ import {
   findCurrentUserTodosWidget,
   findCustomFieldsWidget,
   findColorWidget,
+  findDescriptionWidget,
+  findEmailParticipantsWidget,
   findHealthStatusWidget,
   findIterationWidget,
   findLabelsWidget,
   findParticipantsWidget,
   findProgressWidget,
+  findRequesterWidget,
   findWeightWidget,
   findWidgetByType,
   findStatusWidget,
@@ -99,7 +102,6 @@ import {
   createBranchMRApiPathHelper,
   getNewWorkItemAutoSaveKey,
   getNewWorkItemWidgetsAutoSaveKey,
-  getWorkItemWidgets,
   updateDraftWorkItemType,
   getDraftWorkItemType,
   setLastUsedWorkItemTypeIdForNamespace,
@@ -130,7 +132,6 @@ import {
   UPDATED_ASC,
   UPDATED_DESC,
 } from '~/work_items/list/constants';
-import { workItemQueryResponse } from './mock_data';
 
 describe('formatLabelForListbox', () => {
   const label = {
@@ -561,25 +562,6 @@ describe('getNewWorkItemWidgetsAutoSaveKey', () => {
   });
 });
 
-describe('getWorkItemWidgets', () => {
-  it('returns the correct widgets for a work item', () => {
-    const result = getWorkItemWidgets({
-      namespace: {
-        workItem: workItemQueryResponse.data.workItem,
-      },
-    });
-
-    const { widgets } = workItemQueryResponse.data.workItem;
-    expect(result).toEqual({
-      TITLE: workItemQueryResponse.data.workItem.title,
-      TYPE: workItemQueryResponse.data.workItem.workItemType,
-      [WIDGET_TYPE_DESCRIPTION]: widgets.find((widget) => widget.type === WIDGET_TYPE_DESCRIPTION),
-      [WIDGET_TYPE_ASSIGNEES]: widgets.find((widget) => widget.type === WIDGET_TYPE_ASSIGNEES),
-      [WIDGET_TYPE_HIERARCHY]: widgets.find((widget) => widget.type === WIDGET_TYPE_HIERARCHY),
-    });
-  });
-});
-
 describe('updateDraftWorkItemType', () => {
   useLocalStorageSpy();
 
@@ -906,13 +888,13 @@ describe('combineWorkItemLists', () => {
     describe('when slim list is empty', () => {
       describe('and full list is empty', () => {
         it('returns empty array', () => {
-          expect(combineWorkItemLists([], [], true)).toEqual([]);
+          expect(combineWorkItemLists([], [])).toEqual([]);
         });
       });
 
       describe('and full list has items', () => {
         it('returns the full list', () => {
-          expect(combineWorkItemLists([], baseFullList, true)).toEqual(baseFullList);
+          expect(combineWorkItemLists([], baseFullList)).toEqual(baseFullList);
         });
       });
 
@@ -924,7 +906,7 @@ describe('combineWorkItemLists', () => {
               baseFullList[1],
               baseFullList[2],
             ];
-            const result = combineWorkItemLists(baseSlimList, fullList, true);
+            const result = combineWorkItemLists(baseSlimList, fullList);
             expect(result).toEqual(fullList);
           });
         });
@@ -940,7 +922,7 @@ describe('combineWorkItemLists', () => {
               baseFullList[1],
               { id: 3, features: { milestone: { title: 'full milestone' } } },
             ];
-            const result = combineWorkItemLists(slimList, fullList, true);
+            const result = combineWorkItemLists(slimList, fullList);
             expect(result).toEqual(fullList);
           });
         });
@@ -952,95 +934,43 @@ describe('combineWorkItemLists', () => {
         const slimList = [{ id: 1, title: 'Slim title', webUrl: '/slim', features: {} }];
         const fullList = [{ id: 1, userDiscussionsCount: 3, features: {} }];
 
-        expect(combineWorkItemLists(slimList, fullList, true)).toEqual([
+        expect(combineWorkItemLists(slimList, fullList)).toEqual([
           { id: 1, title: 'Slim title', webUrl: '/slim', userDiscussionsCount: 3, features: {} },
         ]);
       });
     });
-  });
 
-  describe('with the widget data', () => {
-    const baseSlimList = [
-      { id: 1, widgets: [{ type: 'DESCRIPTION', value: 'slim desc' }] },
-      { id: 2, widgets: [{ type: 'ASSIGNEES', value: 'slim assignee' }] },
-    ];
-    const baseFullList = [
-      { id: 1, widgets: [{ type: 'DESCRIPTION', value: 'full desc' }] },
-      { id: 2, widgets: [{ type: 'ASSIGNEES', value: 'full assignee' }] },
-      { id: 3, widgets: [{ type: 'LABELS', value: 'full label' }] },
-    ];
+    describe('when a feature is null in full list', () => {
+      it('preserves null instead of converting to empty object', () => {
+        const slimList = [
+          { id: 1, title: 'Incident', features: { labels: { labels: { nodes: [] } } } },
+        ];
+        const fullList = [
+          {
+            id: 1,
+            features: {
+              labels: { labels: { nodes: [] } },
+              weight: null,
+              healthStatus: null,
+            },
+          },
+        ];
 
-    describe('when slim list is empty', () => {
-      describe('and full list is empty', () => {
-        it('returns empty array', () => {
-          expect(combineWorkItemLists([], [])).toEqual([]);
-        });
-      });
+        const result = combineWorkItemLists(slimList, fullList);
 
-      describe('and full list has items', () => {
-        it('returns the full list', () => {
-          expect(combineWorkItemLists([], baseFullList)).toEqual(baseFullList);
-        });
-      });
-    });
-
-    describe('when both lists have items', () => {
-      describe('and slim list widgets have fewer keys than full list widgets', () => {
-        it('prioritizes full list widgets', () => {
-          const fullList = [
-            { ...baseFullList[0], widgets: [{ ...baseFullList[0].widgets[0], otherProp: true }] },
-            baseFullList[1],
-            baseFullList[2],
-          ];
-
-          const result = combineWorkItemLists(baseSlimList, fullList);
-
-          expect(result).toEqual([
-            { ...fullList[0], widgets: [fullList[0].widgets[0]] },
-            { ...fullList[1], widgets: [fullList[1].widgets[0]] },
-            fullList[2],
-          ]);
-        });
-      });
-
-      describe('and full list widgets have more keys than slim list widgets', () => {
-        it('prioritizes full list widgets', () => {
-          const fullList = [
-            { ...baseFullList[0], widgets: [{ ...baseFullList[0].widgets[0], otherProp: true }] },
-            { ...baseFullList[1], widgets: [{ ...baseFullList[1].widgets[0], otherProp: true }] },
-            baseFullList[2],
-          ];
-
-          const result = combineWorkItemLists(baseSlimList, fullList);
-
-          expect(result).toEqual([
-            { ...fullList[0], widgets: [fullList[0].widgets[0]] },
-            { ...fullList[1], widgets: [fullList[1].widgets[0]] },
-            fullList[2],
-          ]);
-        });
-      });
-
-      describe('and slim list has items not in full list', () => {
-        it('includes items from both lists', () => {
-          const slimList = [
-            ...baseSlimList,
-            { id: 4, widgets: [{ type: 'LABELS', value: 'slim label' }] },
-          ];
-          const fullList = [
-            baseFullList[0],
-            baseFullList[1],
-            { id: 3, widgets: [{ type: 'MILESTONE', value: 'full milestone' }] },
-          ];
-
-          const result = combineWorkItemLists(slimList, fullList);
-
-          expect(result).toEqual([
-            { ...fullList[0], widgets: [fullList[0].widgets[0]] },
-            { ...fullList[1], widgets: [fullList[1].widgets[0]] },
-            fullList[2],
-          ]);
-        });
+        expect(result).toEqual([
+          {
+            id: 1,
+            title: 'Incident',
+            features: {
+              labels: { labels: { nodes: [] } },
+              weight: null,
+              healthStatus: null,
+            },
+          },
+        ]);
+        expect(result[0].features.weight).toBeNull();
+        expect(result[0].features.healthStatus).toBeNull();
       });
     });
   });
@@ -1158,6 +1088,15 @@ describe('getMetadataWidgetsFromWorkItem', () => {
         [WIDGET_TYPE_LABELS]: { type: WIDGET_TYPE_LABELS, ...featuresLabels },
         [WIDGET_TYPE_WEIGHT]: { type: WIDGET_TYPE_WEIGHT, ...featuresWeight },
         [WIDGET_TYPE_MILESTONE]: milestoneWidget,
+      });
+    });
+
+    it('reads the hierarchy widget from `features`', () => {
+      const featuresHierarchy = { parent: { id: 'parent-1' }, rolledUpCountsByType: [] };
+      const workItem = { features: { hierarchy: featuresHierarchy } };
+
+      expect(getMetadataWidgetsFromWorkItem(workItem)).toEqual({
+        [WIDGET_TYPE_HIERARCHY]: { type: WIDGET_TYPE_HIERARCHY, ...featuresHierarchy },
       });
     });
 
@@ -1710,6 +1649,56 @@ describe('findWeightWidget', () => {
   });
 });
 
+describe('findEmailParticipantsWidget', () => {
+  const emailParticipantsWidget = {
+    type: 'EMAIL_PARTICIPANTS',
+    emailParticipants: { nodes: [{ email: 'widget@example.com' }] },
+  };
+  const featuresEmailParticipants = {
+    type: 'EMAIL_PARTICIPANTS',
+    emailParticipants: { nodes: [{ email: 'feature@example.com' }] },
+  };
+
+  describe('when both features and widgets are present', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = {
+        features: { emailParticipants: featuresEmailParticipants },
+        widgets: [emailParticipantsWidget],
+      };
+    });
+
+    it('returns features.emailParticipants', () => {
+      expect(findEmailParticipantsWidget(workItem)).toBe(featuresEmailParticipants);
+    });
+  });
+
+  describe('when features is not present', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = { widgets: [emailParticipantsWidget] };
+    });
+
+    it('returns the widget from widgets', () => {
+      expect(findEmailParticipantsWidget(workItem)).toBe(emailParticipantsWidget);
+    });
+  });
+
+  describe('when neither features nor widgets has the widget', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = { widgets: [] };
+    });
+
+    it('returns undefined', () => {
+      expect(findEmailParticipantsWidget(workItem)).toBeUndefined();
+    });
+  });
+});
+
 describe('findWidgetByType', () => {
   const datesWidget = { type: 'START_AND_DUE_DATE', dueDate: '2026-10-01' };
   const featuresDates = { dueDate: '2026-11-01', startDate: null };
@@ -1944,6 +1933,71 @@ describe('findProgressWidget', () => {
 
   it('returns undefined when neither exists', () => {
     expect(findProgressWidget({ widgets: [] })).toBeUndefined();
+  });
+});
+
+describe('findRequesterWidget', () => {
+  const featuresRequester = {
+    email: 'features-requester@example.com',
+  };
+
+  it('returns features.requester when present', () => {
+    const workItem = { features: { requester: featuresRequester } };
+
+    expect(findRequesterWidget(workItem)).toBe(featuresRequester);
+  });
+
+  it('returns undefined when it does not exist', () => {
+    expect(findRequesterWidget({ widgets: [] })).toBeUndefined();
+  });
+});
+
+describe('findDescriptionWidget', () => {
+  const descriptionWidget = {
+    type: WIDGET_TYPE_DESCRIPTION,
+    description: 'From widgets',
+  };
+  const featuresDescription = {
+    description: 'From features',
+  };
+
+  describe('when both features and widgets are present', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = {
+        features: { description: featuresDescription },
+        widgets: [descriptionWidget],
+      };
+    });
+
+    it('returns features.description', () => {
+      expect(findDescriptionWidget(workItem)).toBe(featuresDescription);
+    });
+  });
+
+  describe('when features is not present', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = { widgets: [descriptionWidget] };
+    });
+
+    it('returns the widget from widgets', () => {
+      expect(findDescriptionWidget(workItem)).toBe(descriptionWidget);
+    });
+  });
+
+  describe('when neither features nor widgets has the widget', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = { widgets: [] };
+    });
+
+    it('returns undefined', () => {
+      expect(findDescriptionWidget(workItem)).toBeUndefined();
+    });
   });
 });
 

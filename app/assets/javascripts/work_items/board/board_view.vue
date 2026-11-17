@@ -1,11 +1,13 @@
 <script>
-import { GlButton, GlEmptyState, GlLoadingIcon, GlToastMixin } from '@gitlab/ui';
+import { GlButton, GlEmptyState, GlIcon, GlLoadingIcon, GlSprintf, GlToastMixin } from '@gitlab/ui';
 import { omit } from 'lodash-es';
 import { __, s__, sprintf } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { InternalEvents } from '~/tracking';
 import { getParameterByName } from '~/lib/utils/url_utility';
+import { isLoggedIn } from '~/lib/utils/common_utils';
+import { waitForElement } from '~/lib/utils/dom_utils';
 import DraggableCompat from '~/lib/utils/vue3compat/draggable_compat.vue';
 import { defaultSortableOptions, DRAG_DELAY } from '~/sortable/constants';
 import { getDraft, updateDraft } from '~/lib/utils/autosave';
@@ -23,15 +25,18 @@ import CreateWorkItemModal from '~/work_items/components/create_work_item_modal.
 import getWorkItemsCountOnlyQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_count_only.query.graphql';
 import {
   findDetailPanelWorkItem,
+  getDisplayReference,
   getNewWorkItemWidgetsAutoSaveKey,
   getWorkItemsConnection,
 } from '../utils';
 import updateBoardWorkItemMutation from './graphql/update_board_work_item.mutation.graphql';
-import { DEFAULT_GROUP_BY, groupingStrategyFor, getGroupId, getGroupValueId } from './grouping';
+import { DEFAULT_GROUP_BY, groupingStrategyFor, getGroupId } from './grouping';
 import {
   MAX_VISIBLE_GROUPS,
   SHOW_ALL_GROUPS,
+  effectiveVisibleGroups,
   exceedsGroupLimit,
+  isGroupVisible,
   toggleGroupVisibility,
 } from './grouping/visibility';
 import { applyGroupSort, reorderGroupIds } from './grouping/ordering';
@@ -52,7 +57,10 @@ import {
 import {
   I18N_MOVE_ERROR,
   I18N_MOVE_SUCCESS,
+  I18N_MOVE_TO_START_SUCCESS,
+  I18N_MOVE_TO_END_SUCCESS,
   I18N_GROUP_MOVED,
+  I18N_GROUP_HIDDEN,
   I18N_GROUP_MOVED_LEFT,
   I18N_GROUP_MOVED_RIGHT,
   MOVE_IN_PROGRESS_INDICATOR_DELAY,
@@ -60,6 +68,7 @@ import {
   BOARD_COLUMN_CLASS,
   BOARD_COLUMN_DRAG_HANDLE_CLASS,
   BOARD_COLUMN_NO_DRAG_CLASS,
+  i18nItemsLoaded,
 } from './constants';
 import { INHERITED_WIDGET_TYPES, resolveInheritedWidgetsDraft } from './filter_inheritance';
 import BoardColumn from './components/board_column.vue';
@@ -72,7 +81,9 @@ export default {
   components: {
     GlButton,
     GlEmptyState,
+    GlIcon,
     GlLoadingIcon,
+    GlSprintf,
     BoardColumn,
     BoardColumnCount,
     DraggableCompat,
@@ -90,11 +101,13 @@ export default {
     delayOnTouchOnly: true,
   },
   mixins: [glFeatureFlagMixin(), InternalEvents.mixin(), GlToastMixin],
+  inject: {
+    duoRemoteFlowsAvailability: { default: false },
+  },
   i18n: {
-    groupSelectionTitle: s__('WorkItemBoard|Choose which groups to show'),
-    chooseGroups: s__('WorkItemBoard|Choose groups'),
-    groupSelectionPromptDescription: s__(
-      'WorkItemBoard|Boards show up to %{maxGroups} groups at a time, choose groups to build your board.',
+    allGroupsHiddenTitle: s__('WorkItemBoard|All groups are hidden'),
+    allGroupsHiddenDescription: s__(
+      'WorkItemBoard|Show groups using the %{boldStart}Display%{boldEnd} options.',
     ),
   },
   props: {
@@ -161,11 +174,6 @@ export default {
       required: false,
       default: null,
     },
-    preselectedWorkItemType: {
-      type: String,
-      required: false,
-      default: null,
-    },
     canCreateWorkItem: {
       type: Boolean,
       required: false,
@@ -199,11 +207,12 @@ export default {
     'reorder-groups',
     'hide-group',
     'work-item-created',
-    'open-group-by-settings',
+    'open-display-settings',
+    'group-limit-change',
   ],
   data() {
     return {
-      groupValues: [],
+      allGroupValues: [],
       gateData: null,
       // Keyed by group value id. A missing entry means the count hasn't loaded
       // yet; `null` means the count query failed (see BoardColumnCount).
@@ -212,6 +221,8 @@ export default {
       // The column value a new item targets; also gates the create modal's
       // mount so it re-reads the freshly-seeded draft each time it opens.
       createColumnValue: null,
+      // Column whose create button gets focus back after the modal is cancelled.
+      focusCreateButtonColumnId: null,
       // Column standing a placeholder in for a just-created item while we refetch it.
       insertingInColumnId: null,
       // Columns the dragged item can't be dropped into.
@@ -222,6 +233,9 @@ export default {
       // Only true once the lock above has been held longer than
       // MOVE_IN_PROGRESS_INDICATOR_DELAY, so a quick move doesn't flash the columns grey.
       showMoveInProgressIndicator: false,
+      announcement: '',
+      hiddenColumn: null,
+      focusedColumnId: null,
     };
   },
   computed: {
@@ -232,32 +246,20 @@ export default {
       return groupingStrategyFor(this.groupBy.property);
     },
     isLoading() {
-      return this.$apollo.queries.groupValues.loading;
+      return this.$apollo.queries.allGroupValues.loading;
     },
     noGroupsSelected() {
       return Array.isArray(this.visibleGroups) && this.visibleGroups.length === 0;
     },
-    // Returning undefined (not null) skips the ids variable, since Apollo treats null as a
-    // real filter. Skip it the same way when nothing's selected, so the fetch stays unfiltered
-    // and groupValues still reports the true group count (see groupSelectionPromptDescription).
-    idsToFetch() {
-      if (this.visibleGroups === SHOW_ALL_GROUPS || this.noGroupsSelected) {
-        return undefined;
-      }
-      return this.visibleGroups
-        .map((groupId) => getGroupValueId({ groupBy: this.groupBy, groupId }))
-        .filter((valueId) => valueId !== null);
+    groupValues() {
+      return this.allGroupValues.filter((value) =>
+        isGroupVisible(this.visibleGroups, this.groupBy, value),
+      );
     },
-    tooManyGroups() {
-      return exceedsGroupLimit(this.groupValues.length);
-    },
-    needsGroupSelection() {
-      return this.tooManyGroups || this.noGroupsSelected;
-    },
-    groupSelectionPromptDescription() {
-      return sprintf(this.$options.i18n.groupSelectionPromptDescription, {
-        maxGroups: MAX_VISIBLE_GROUPS,
-      });
+    overLimitGroupCount() {
+      return !this.noGroupsSelected && exceedsGroupLimit(this.groupValues.length)
+        ? this.groupValues.length
+        : 0;
     },
     columnQuery() {
       return boardColumnQuery(this.glFeatures);
@@ -265,15 +267,22 @@ export default {
     useRestApi() {
       return this.glFeatures.workItemRestApiFrontendUsers;
     },
+    includeAiSessions() {
+      return (
+        Boolean(this.glFeatures.planningViewBoardAiSessions) &&
+        this.duoRemoteFlowsAvailability &&
+        isLoggedIn()
+      );
+    },
     // Relative position only means anything under Manual sort — any other sort
     // would immediately override a reorder, so we don't bother persisting it then.
     isManualSort() {
       return this.queryVariables.sort === RELATIVE_POSITION_ASC;
     },
-    // Already scoped to the selected groups server-side, so just apply the
+    // Already scoped to the selected groups by `groupValues`, so just apply the
     // persisted sort (grouping/ordering.js sends new groups to the end and
     // drops stale ids under manual sort).
-    orderedGroupValues() {
+    sortedGroupValues() {
       return applyGroupSort({
         groupSort: this.groupSort,
         groupOrder: this.groupOrder,
@@ -281,10 +290,20 @@ export default {
         values: this.groupValues,
       });
     },
+    expandedColumns() {
+      return this.renderedColumns.filter((value) => !this.isColumnCollapsed(value));
+    },
+    focusableColumnId() {
+      const isExpanded = this.expandedColumns.some(({ id }) => id === this.focusedColumnId);
+      return isExpanded ? this.focusedColumnId : (this.expandedColumns[0]?.id ?? null);
+    },
+    orderedGroupValues() {
+      return this.sortedGroupValues.slice(0, MAX_VISIBLE_GROUPS);
+    },
     // A failed count (see BoardColumnCount) still counts as arrived, so one
     // bad request can't stall the board forever.
     countsPending() {
-      if (this.showEmptyGroups || this.needsGroupSelection) {
+      if (this.showEmptyGroups || this.noGroupsSelected) {
         return false;
       }
       return this.orderedGroupValues.some((value) => !(value.id in this.groupCounts));
@@ -293,7 +312,7 @@ export default {
       return (
         this.hasActiveFilters &&
         !this.showEmptyGroups &&
-        !this.needsGroupSelection &&
+        !this.noGroupsSelected &&
         this.orderedGroupValues.length > 0 &&
         this.orderedGroupValues.every((value) => this.groupCounts[value.id] === 0)
       );
@@ -303,6 +322,12 @@ export default {
         return this.orderedGroupValues;
       }
       return this.orderedGroupValues.filter((value) => this.groupCounts[value.id] !== 0);
+    },
+    allGroupsHidden() {
+      return this.orderedGroupValues.length > 0 && this.displayedGroupValues.length === 0;
+    },
+    moveTargets() {
+      return this.renderedColumns.filter((value) => !this.isColumnCollapsed(value));
     },
     canReorderColumns() {
       return this.canManageColumns && this.orderedGroupValues.length > 1;
@@ -332,6 +357,12 @@ export default {
     updatedWorkItem(workItem) {
       this.syncCardWithBoard(workItem);
     },
+    overLimitGroupCount: {
+      immediate: true,
+      handler(count) {
+        this.$emit('group-limit-change', count);
+      },
+    },
     realtimeMatches(matches) {
       if (matches) {
         this.applyRealtimeMatches(matches);
@@ -341,6 +372,13 @@ export default {
       immediate: true,
       handler(values) {
         this.renderedColumns = values;
+
+        const hiddenColumnRemoved =
+          this.noGroupsSelected || !values.some((value) => value.id === this.hiddenColumn?.id);
+        if (this.hiddenColumn && hiddenColumnRemoved) {
+          this.onHiddenColumnRemoved(this.hiddenColumn);
+          this.hiddenColumn = null;
+        }
       },
     },
   },
@@ -348,17 +386,16 @@ export default {
     this.trackEvent('view_work_item_board', { label: this.groupBy.property });
   },
   apollo: {
-    groupValues() {
+    allGroupValues() {
       return {
         query: this.strategy?.valuesQuery,
-        // Waits for the persisted selection so the first fetch is already scoped, not
-        // fetch-then-refetch. Fetching everything when nothing's selected is safe too,
-        // since columns don't render without a selection, so this can't over-render.
+        // Waits for the persisted selection so the first render shows only the selected
+        // columns, rather than every column and then the trimmed set.
         skip() {
           return !this.strategy || !this.visibleGroupsLoaded;
         },
         variables() {
-          return { fullPath: this.rootPageFullPath, ids: this.idsToFetch };
+          return { fullPath: this.rootPageFullPath };
         },
         update: (data) => this.strategy?.extractValues(data) ?? [],
         error: (error) => {
@@ -394,6 +431,21 @@ export default {
     },
   },
   methods: {
+    async focusAdjacentColumn(value, delta) {
+      const columns = this.expandedColumns;
+      const target = columns[columns.findIndex(({ id }) => id === value.id) + delta];
+      if (!target) {
+        return;
+      }
+
+      this.focusedColumnId = target.id;
+      await this.$nextTick();
+      const body = this.$el.querySelector(`[data-column-body-id="${target.id}"]`);
+      body?.focus();
+      body
+        ?.closest(`.${BOARD_COLUMN_CLASS}`)
+        .scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    },
     groupId(value) {
       return getGroupId({ groupBy: this.groupBy, value });
     },
@@ -425,7 +477,14 @@ export default {
           ...inheritedFilters,
         }),
       );
+      this.focusCreateButtonColumnId = null;
       this.createColumnValue = value;
+    },
+    // After a create, handleWorkItemCreated has already cleared createColumnValue, so focus
+    // is left for the created toast instead.
+    handleCreateModalHide() {
+      this.focusCreateButtonColumnId = this.createColumnValue?.id ?? null;
+      this.createColumnValue = null;
     },
     async handleWorkItemCreated(workItem) {
       const clickedColumn = this.createColumnValue;
@@ -534,8 +593,7 @@ export default {
       }
     },
     showWorkItemCreatedToast(workItem, shownOnBoard) {
-      const workItemType =
-        workItem?.workItemType?.name || this.preselectedWorkItemType || s__('WorkItem|Work item');
+      const workItemType = workItem?.workItemType?.name || s__('WorkItem|Work item');
       const message = shownOnBoard
         ? sprintf(s__('WorkItem|%{workItemType} created.'), { workItemType })
         : sprintf(
@@ -543,7 +601,7 @@ export default {
             { workItemType },
           );
 
-      this.$toast.show(message, {
+      const toast = this.$toast.show(message, {
         autoHideDelay: 10000,
         action: {
           text: __('View details'),
@@ -555,6 +613,11 @@ export default {
           },
         },
       });
+      // Screen readers skip a live region that is added with its content already in it,
+      // so focus the toast to have it read out.
+      waitForElement(`#${toast.id}`)
+        .then((el) => el.focus())
+        .catch(() => {});
     },
     // Each column loads separately, so this runs every time one resolves. If the
     // item isn't in this batch we leave the param alone, since it may still turn
@@ -581,6 +644,7 @@ export default {
         rootPageFullPath: this.rootPageFullPath,
         baseQueryVariables: this.queryVariables,
         groupFilter: this.strategy.groupFilter(value),
+        includeAiSessions: this.includeAiSessions,
       });
     },
     columnCountVariables(value) {
@@ -895,28 +959,70 @@ export default {
     },
     // `delta` is how many positions to shift by: -1 for left, +1 for right.
     // moveColumn ignores an out-of-range target, so this is safe on edge columns.
-    onColumnShift({ value, delta }) {
+    async onColumnShift({ value, delta }) {
       const oldIndex = this.renderedColumns.findIndex((column) => column.id === value.id);
       if (oldIndex === -1) {
         return;
       }
       const moved = this.moveColumn(oldIndex, oldIndex + delta, 'reorder_menu');
       if (moved) {
+        await this.$nextTick();
+        this.focusColumn(oldIndex + delta);
         const message = delta < 0 ? I18N_GROUP_MOVED_LEFT : I18N_GROUP_MOVED_RIGHT;
-        this.$toast.show(sprintf(message, { groupName: moved.name }, false));
+        const text = sprintf(message, { groupName: moved.name }, false);
+        this.$toast.show(text);
+        this.announce(text);
       }
     },
     onColumnHide(value) {
       const visibleGroups = toggleGroupVisibility({
-        visibleGroups: this.visibleGroups,
+        visibleGroups: effectiveVisibleGroups({
+          visibleGroups: this.visibleGroups,
+          groupBy: this.groupBy,
+          values: this.sortedGroupValues,
+        }),
         groupBy: this.groupBy,
         value,
-        allGroups: this.groupValues,
+        allGroups: this.allGroupValues,
       });
 
       this.trackEvent('configure_columns_on_work_item_board', { label: 'hide_group' });
 
+      this.hiddenColumn = {
+        id: value.id,
+        name: value.name,
+        index: this.renderedColumns.findIndex((column) => column.id === value.id),
+      };
       this.$emit('hide-group', visibleGroups);
+    },
+    async onHiddenColumnRemoved({ name, index }) {
+      await this.$nextTick();
+      if (!this.noGroupsSelected && this.renderedColumns.length) {
+        this.focusColumn(Math.min(index, this.renderedColumns.length - 1));
+      } else {
+        this.$refs.displayButton?.$el.focus();
+      }
+      this.announce(sprintf(I18N_GROUP_HIDDEN, { groupName: name }, false));
+    },
+    focusColumn(index) {
+      const column = this.$el.querySelectorAll(`.${BOARD_COLUMN_CLASS}`)[index];
+      const target =
+        column?.querySelector('[data-testid="column-actions-menu"] button') ||
+        column?.querySelector('[data-testid="column-collapse-toggle"]');
+      target?.focus();
+    },
+    focusCard(workItemId) {
+      this.$el
+        .querySelector(`[data-work-item-id="${workItemId}"] [data-testid="work-item-link"]`)
+        ?.focus();
+    },
+    onItemsLoaded(value, count) {
+      this.announce(sprintf(i18nItemsLoaded(count), { count, groupName: value.name }, false));
+    },
+    async announce(message) {
+      this.announcement = '';
+      await this.$nextTick();
+      this.announcement = message;
     },
     isDropAllowed({ item, value }) {
       return this.strategy?.isDropAllowed?.({ item, value, gateData: this.gateData }) ?? true;
@@ -939,7 +1045,7 @@ export default {
 
       this.moveCard({ fromValue, toValue, workItemId, oldIndex, newIndex, source: 'drag' });
     },
-    // A menu move is always a same-column reorder, so fromValue and toValue are
+    // Move to start/end is a same-column reorder, so fromValue and toValue are
     // the same column — moveCard already handles that case for drag reorders.
     onCardMoveToPosition(value, { workItemId, oldIndex, newIndex }) {
       if (!workItemId) {
@@ -954,6 +1060,12 @@ export default {
         newIndex,
         source: 'menu',
       });
+    },
+    onCardMoveToList(fromValue, { workItemId, oldIndex, toValue }) {
+      if (this.moveInProgress) {
+        return;
+      }
+      this.moveCard({ fromValue, toValue, workItemId, oldIndex, newIndex: 0, source: 'menu' });
     },
     async moveCard({ fromValue, toValue, workItemId, oldIndex, newIndex, source }) {
       const valueChanged = fromValue.id !== toValue.id;
@@ -1010,6 +1122,8 @@ export default {
 
       const moveKind = valueChanged ? 'column' : 'position';
 
+      let message = '';
+      this.announcement = '';
       this.moveInProgress = true;
       const indicatorTimer = setTimeout(() => {
         this.showMoveInProgressIndicator = true;
@@ -1057,12 +1171,23 @@ export default {
         this.trackEvent('move_card_on_work_item_board', { label: moveKind, property: source });
 
         if (valueChanged) {
-          this.$toast.show(
-            sprintf(
-              I18N_MOVE_SUCCESS,
-              { reference: node.reference, targetGroup: toValue.name },
-              false,
-            ),
+          const text = sprintf(
+            I18N_MOVE_SUCCESS,
+            { reference: node.reference, targetGroup: toValue.name },
+            false,
+          );
+          this.$toast.show(text);
+          if (source === 'menu') {
+            message = text;
+          }
+        } else if (source === 'menu') {
+          message = sprintf(
+            newIndex === 0 ? I18N_MOVE_TO_START_SUCCESS : I18N_MOVE_TO_END_SUCCESS,
+            {
+              reference: getDisplayReference(this.rootPageFullPath, node.reference),
+              groupName: toValue.name,
+            },
+            false,
           );
         }
       } catch (error) {
@@ -1074,6 +1199,12 @@ export default {
         this.moveInProgress = false;
         this.showMoveInProgressIndicator = false;
       }
+
+      if (source === 'menu') {
+        await this.$nextTick();
+        this.focusCard(workItemId);
+        this.announcement = message;
+      }
     },
   },
 };
@@ -1081,10 +1212,10 @@ export default {
 
 <template>
   <div
-    class="gl-flex gl-w-full gl-overflow-x-auto gl-py-5"
+    class="-gl-mx-2 gl-flex gl-scroll-px-2 gl-overflow-x-auto gl-px-2 gl-py-5"
     style="height: calc(100dvh - 220px - 2rem)"
   >
-    <template v-if="!needsGroupSelection">
+    <template v-if="!noGroupsSelected">
       <board-column-count
         v-for="value in orderedGroupValues"
         :key="`count-${value.id}`"
@@ -1108,15 +1239,30 @@ export default {
       <slot name="empty-state"></slot>
     </div>
     <gl-empty-state
-      v-else-if="needsGroupSelection"
-      class="gl-m-auto"
-      :title="$options.i18n.groupSelectionTitle"
-      :description="groupSelectionPromptDescription"
-      data-testid="group-selection-prompt"
+      v-else-if="noGroupsSelected || allGroupsHidden"
+      class="gl-mx-auto gl-mt-5"
+      data-testid="all-groups-hidden-prompt"
     >
+      <template #title>
+        <div
+          class="board-empty-state-icon gl-mx-auto gl-mb-5 gl-flex gl-h-11 gl-w-11 gl-items-center gl-justify-center gl-rounded-full"
+        >
+          <gl-icon name="eye-slash" :size="24" />
+        </div>
+        <h2 class="h4 gl-my-0 gl-text-size-h-display gl-leading-36">
+          {{ $options.i18n.allGroupsHiddenTitle }}
+        </h2>
+      </template>
+      <template #description>
+        <gl-sprintf :message="$options.i18n.allGroupsHiddenDescription">
+          <template #bold="{ content }">
+            <strong>{{ content }}</strong>
+          </template>
+        </gl-sprintf>
+      </template>
       <template #actions>
-        <gl-button variant="confirm" @click="$emit('open-group-by-settings')">
-          {{ $options.i18n.chooseGroups }}
+        <gl-button ref="displayButton" icon="preferences" @click="$emit('open-display-settings')">
+          {{ __('Display') }}
         </gl-button>
       </template>
     </gl-empty-state>
@@ -1125,7 +1271,7 @@ export default {
       :value="renderedColumns"
       item-key="id"
       tag="div"
-      class="gl-flex gl-h-full gl-w-full gl-gap-3"
+      class="gl-flex gl-h-full gl-min-w-full gl-shrink-0 gl-gap-3"
       v-bind="$options.columnSortableOptions"
       :group="$options.columnDndGroup"
       :disabled="!canReorderColumns"
@@ -1140,6 +1286,7 @@ export default {
         :root-page-full-path="rootPageFullPath"
         :base-query-variables="queryVariables"
         :count="groupCounts[value.id] ?? 0"
+        :include-ai-sessions="includeAiSessions"
         :drag-disabled="moveInProgress"
         :show-busy-indicator="showMoveInProgressIndicator"
         :drop-disabled="invalidValueIds.includes(value.id)"
@@ -1149,20 +1296,28 @@ export default {
         :can-move-right="index < renderedColumns.length - 1"
         :can-hide="canManageColumns"
         :can-create-work-item="canCreateWorkItemInColumn"
+        :focus-create-button="focusCreateButtonColumnId === value.id"
         :inserting-card="insertingInColumnId === value.id"
         :hidden-metadata-keys="hiddenMetadataKeys"
         :active-item="activeItem"
         :detail-panel-enabled="detailPanelEnabled"
         :can-reorder-cards="isManualSort && !moveInProgress"
+        :move-targets="moveTargets"
+        :gate-data="gateData"
+        :focusable="focusableColumnId === value.id"
         @drag-start="onDragStart"
         @card-move="onCardMove"
         @card-move-to-position="onCardMoveToPosition(value, $event)"
+        @card-move-to-list="onCardMoveToList(value, $event)"
         @move-column="onColumnShift({ value, delta: $event })"
         @hide-column="onColumnHide(value)"
+        @items-loaded="onItemsLoaded(value, $event)"
         @set-active-item="$emit('set-active-item', $event)"
         @check-board-params="checkDetailPanelParams"
         @toggle-collapse="$emit('toggle-collapse', groupId(value))"
         @create-item="handleCreateItem"
+        @focus-adjacent="focusAdjacentColumn(value, $event)"
+        @column-focus="focusedColumnId = value.id"
       />
     </draggable-compat>
     <create-work-item-modal
@@ -1174,11 +1329,13 @@ export default {
       :full-path="rootPageFullPath"
       :hide-namespace-selector="!queryVariables.isGroup"
       :is-group="queryVariables.isGroup"
-      :preselected-work-item-type="preselectedWorkItemType"
       :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_BOARD"
       suppress-created-toast
       @work-item-created="handleWorkItemCreated"
-      @hide-modal="createColumnValue = null"
+      @hide-modal="handleCreateModalHide"
     />
+    <div aria-live="polite" aria-atomic="true" class="gl-sr-only" data-testid="board-announcement">
+      {{ announcement }}
+    </div>
   </div>
 </template>

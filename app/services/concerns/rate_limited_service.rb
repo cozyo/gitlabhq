@@ -45,7 +45,8 @@ module RateLimitedService
     private
 
     def users_allowlist
-      @users_allowlist ||= opts[:users_allowlist] ? opts[:users_allowlist].call : []
+      # Not memoized: this object is shared by the class, so a memo would keep a stale allowlist.
+      opts[:users_allowlist] ? opts[:users_allowlist].call : []
     end
 
     # opts[:scope] maps rule characteristics to service methods, e.g.
@@ -69,6 +70,11 @@ module RateLimitedService
         rate_limiter: rate_limiter
       )
     end
+
+    # Services override this to exempt a caller that never counts, for example an internal bot.
+    def rate_limit_exempt?
+      false
+    end
   end
 
   def execute_without_rate_limiting(*args, **kwargs)
@@ -81,7 +87,7 @@ module RateLimitedService
   def execute(*args, **kwargs)
     raise RateLimitedNotSetupError if rate_limiter_scoped_and_keyed.nil?
 
-    rate_limiter_scoped_and_keyed.rate_limit!(self) unless rate_limiter_bypassed
+    rate_limiter_scoped_and_keyed.rate_limit!(self) unless rate_limiter_bypassed || rate_limit_exempt?
 
     super
   end

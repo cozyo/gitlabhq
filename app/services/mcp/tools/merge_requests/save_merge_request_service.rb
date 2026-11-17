@@ -26,8 +26,11 @@ module Mcp
             Use state_event (close or reopen) to change an existing merge request's state.
           DESC
           annotations: {
+            title: 'Create or update merge request',
             readOnlyHint: false,
-            destructiveHint: false
+            destructiveHint: true,
+            idempotentHint: false,
+            openWorldHint: true
           },
           input_schema: {
             type: 'object',
@@ -59,7 +62,7 @@ module Mcp
               },
               target_project_id: {
                 type: 'integer',
-                description: 'Target project ID. Defaults to the source project. Applies when creating.'
+                description: 'Target project ID for cross-project merge requests. Applies when creating.'
               },
               labels: {
                 type: 'array',
@@ -100,7 +103,7 @@ module Mcp
               },
               milestone_id: {
                 type: 'integer',
-                description: 'Milestone ID to assign.'
+                description: 'Milestone ID to assign. On update, 0 removes the milestone.'
               },
               milestone: {
                 type: 'string',
@@ -138,7 +141,8 @@ module Mcp
           'save_merge_request'
         end
 
-        container_arguments project: %i[project_id target_project_id]
+        container_arguments project: :project_id,
+          record: { target_project_id: ->(id) { ::Project.find_by_id(id) } }
 
         override :tool_aliases
         def self.tool_aliases
@@ -156,7 +160,8 @@ module Mcp
 
           raise Base::AggregatedService::ToolNotConfiguredError, self.class.tool_name unless tool
 
-          execute_tool_with_enhanced_response(tool, operation, ignored_params(arguments, operation))
+          response = execute_tool_with_enhanced_response(tool, operation, ignored_params(arguments, operation))
+          record_dispatch(response, tool)
         end
 
         override :transform_arguments
@@ -191,6 +196,12 @@ module Mcp
             tool_name: :"#{operation}_merge_request",
             action_description: action
           )
+        end
+
+        # The REST API removes the milestone when milestone_id is 0.
+        override :arguments_where_zero_is_a_value
+        def arguments_where_zero_is_a_value
+          %w[milestone_id]
         end
 
         def ignored_params(arguments, operation)

@@ -1,7 +1,6 @@
 <script>
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { s__ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 import { updateGlobalTodoCount } from '~/sidebar/utils';
 import workItemCurrentUserTodosQuery from '../graphql/work_item_current_user_todos.query.graphql';
@@ -15,7 +14,6 @@ export default {
   components: {
     TodosToggle,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     workItemId: {
       type: String,
@@ -44,7 +42,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -68,7 +66,7 @@ export default {
         variables() {
           return {
             id: this.workItemId,
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           };
         },
         skip() {
@@ -100,7 +98,7 @@ export default {
               id: this.workItemId,
               currentUserTodosWidget: { action: isMarkingDone ? 'MARK_AS_DONE' : 'ADD' },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
         })
         .then(({ data }) => {

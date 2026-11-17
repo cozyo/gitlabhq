@@ -32,12 +32,14 @@ class ApplicationController < BaseActionController
   include Gitlab::HttpRouter::RuleMetrics
   include CookiesHelper
 
+  BACKGROUND_REQUEST_HEADER = 'X-GitLab-Background-Request'
+
   content_security_policy do |p|
     next if p.directives.blank?
     next unless Gitlab::CurrentSettings.try(:iframe_rendering_enabled?)
 
     append_to_content_security_policy(p, 'frame-src',
-      Gitlab::Markdown::IframeProviders.enabled_providers.flat_map(&:frame_src_origins))
+      Banzai::IframeProviders.enabled_providers.flat_map(&:frame_src_origins))
   end
 
   around_action :set_current_ip_address
@@ -58,6 +60,7 @@ class ApplicationController < BaseActionController
   before_action :set_usage_stats_consent_flag
   before_action :check_impersonation_availability
   before_action :increment_http_router_metrics
+  before_action :prevent_session_extension_for_background_request
 
   # Make sure the `auth_user` is memoized so it can be logged, we do this after
   # all other before filters that could have set the user.
@@ -472,10 +475,8 @@ class ApplicationController < BaseActionController
   end
 
   def set_current_context
-    # even though feature_category is pre-populated by
-    # Gitlab::Middleware::ActionControllerStaticContext
-    # using the static annotation on controllers, the
-    # controllers can override feature_category conditionally
+    # Gitlab::Middleware::ActionControllerStaticContext already sets feature_category
+    # from the static annotation, but controllers can override it conditionally.
     Gitlab::ApplicationContext.push(feature_category: feature_category) if feature_category.present?
 
     Gitlab::ApplicationContext.push(
@@ -522,6 +523,40 @@ class ApplicationController < BaseActionController
 
   def html_request?
     request.format.html?
+  end
+
+  # Background requests (polls, async fetches) are not deliberate user actions, so they
+  # must not slide the session and defeat inactivity-based expiry. Fail-closed: this only
+  # ever forgoes an extension, never shortens a session.
+  def prevent_session_extension_for_background_request
+    return unless current_user
+    return unless Feature.enabled?(:skip_session_extension_for_background_requests, current_user)
+    return unless background_request?
+    return if remembered_sign_in_allowed?
+
+    request.session_options[:skip] = true
+  end
+
+  # The remember me cookie signs these users back in once the session expires, so skipping
+  # would not log them out: each idle poll would sign in again, and the page would keep a
+  # CSRF token from the expired session.
+  def remembered_sign_in_allowed?
+    Gitlab::CurrentSettings.allow_user_remember_me? && cookies[:remember_user_token].present?
+  end
+
+  # The frontend tags requests it sends while the user is idle. Only reads honor the tag, so
+  # a write or a navigation always extends the session.
+  def background_request?
+    request.headers[BACKGROUND_REQUEST_HEADER] == '1' && data_fetch?
+  end
+
+  def data_fetch?
+    return false unless request.get? || request.head?
+
+    # Browsers send Sec-Fetch-* only to HTTPS or localhost origins, so plain-HTTP
+    # instances and non-browser clients fall back to the Accept-based format check.
+    fetch_mode = request.headers['Sec-Fetch-Mode']
+    fetch_mode.present? ? fetch_mode != 'navigate' : !html_request?
   end
 
   def json_request?

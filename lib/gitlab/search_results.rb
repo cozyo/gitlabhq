@@ -248,7 +248,7 @@ module Gitlab
     end
 
     def merge_requests
-      merge_requests = MergeRequestsFinder.new(current_user, issuable_params).execute
+      merge_requests = MergeRequestsFinder.new(current_user, merge_request_finder_params).execute
 
       unless default_project_filter
         project_ids = project_ids_relation
@@ -265,19 +265,13 @@ module Gitlab
       'projects'
     end
 
-    # Filter milestones by authorized projects.
-    # For performance reasons project_id is being plucked
-    # to be used on a smaller query.
     def filter_milestones_by_project(milestones)
       candidate_project_ids = project_ids_relation
 
       candidate_project_ids = candidate_project_ids.self_and_ancestors_non_archived unless filters[:include_archived]
 
-      project_ids = milestones.of_projects(candidate_project_ids).select(:project_id).distinct.pluck(:project_id) # rubocop: disable CodeReuse/ActiveRecord
-
-      return Milestone.none if project_ids.nil?
-
-      authorized_project_ids_relation = Project.id_in(project_ids).ids_with_issuables_available_for(current_user)
+      authorized_project_ids_relation = Project.id_in(candidate_project_ids)
+        .with_issues_or_mrs_available_for_user(current_user).select(:id)
 
       milestones.of_projects(authorized_project_ids_relation)
     end
@@ -300,6 +294,12 @@ module Gitlab
 
         params[:confidential] = filters[:confidential] if [true, false].include?(filters[:confidential])
       end
+    end
+
+    # Finder params for the merge request scope. Overridden in EE to forward the
+    # merge request filters the PostgreSQL path can apply cheaply.
+    def merge_request_finder_params
+      issuable_params
     end
 
     def current_user_authorized_group_ids

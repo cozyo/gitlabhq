@@ -127,7 +127,8 @@ RSpec.shared_examples 'protected ref access' do
 
     context 'when current_user cannot push_code to project' do
       before do
-        allow(current_user).to receive(:can?).with(:push_code, project).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(current_user, :push_code, project).and_return(false)
       end
 
       it { is_expected.to be false }

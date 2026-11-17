@@ -296,6 +296,26 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
     end
   end
 
+  describe '#release_all_connections' do
+    it 'releases the connections of the current thread to the primary and every host, without the request cache',
+      :aggregate_failures do
+      expect(lb).to receive(:release_primary_connection)
+
+      lb.host_list.hosts.each do |host|
+        host.enable_query_cache!
+        host.pool.lease_connection
+      end
+      request_cache.delete(described_class::CACHE_KEY)
+
+      lb.release_all_connections
+
+      lb.host_list.hosts.each do |host|
+        expect(host.pool.active_connection?).to be_falsey
+        expect(host.query_cache_enabled).to be(false)
+      end
+    end
+  end
+
   describe '#release_host' do
     it 'releases the cached host and its connection' do
       host = lb.host
@@ -700,6 +720,57 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
           .with('caught_up_replica_pick.load_balancing', { result: true })
 
         subject
+      end
+    end
+
+    context 'when all_hosts is false' do
+      subject { lb.select_up_to_date_host(location, all_hosts: false) }
+
+      context 'when all of the replicas are caught up' do
+        before do
+          hosts.each { |host| allow(host).to receive(:caught_up?).with(location).and_return(true) }
+        end
+
+        it 'stops at the first caught up host and returns ANY_CAUGHT_UP' do
+          expect(subject).to eq(described_class::ANY_CAUGHT_UP)
+          expect(set_host).to have_received(:caught_up?).once
+          expect((hosts - [set_host]).first).not_to have_received(:caught_up?)
+        end
+
+        context 'when load_balancer_stop_at_first_caught_up_host is disabled' do
+          before do
+            stub_feature_flags(load_balancer_stop_at_first_caught_up_host: false)
+          end
+
+          it 'checks every host and returns ALL_CAUGHT_UP' do
+            expect(subject).to eq(described_class::ALL_CAUGHT_UP)
+            expect(hosts).to all(have_received(:caught_up?).once)
+          end
+        end
+      end
+
+      context 'when only some of the replicas are caught up' do
+        before do
+          allow(hosts[0]).to receive(:caught_up?).with(location).and_return(false)
+          allow(hosts[1]).to receive(:caught_up?).with(location).and_return(true)
+        end
+
+        it 'returns ANY_CAUGHT_UP and sets the caught up host' do
+          expect(subject).to eq(described_class::ANY_CAUGHT_UP)
+          expect(set_host).to eq(hosts[1])
+        end
+      end
+
+      context 'when none of the replicas are caught up' do
+        before do
+          hosts.each { |host| allow(host).to receive(:caught_up?).with(location).and_return(false) }
+        end
+
+        it 'checks every host and returns NONE_CAUGHT_UP' do
+          expect(subject).to eq(described_class::NONE_CAUGHT_UP)
+          expect(hosts).to all(have_received(:caught_up?).once)
+          expect(set_host).to be_nil
+        end
       end
     end
   end

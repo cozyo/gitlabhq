@@ -5,20 +5,21 @@
 module Authn
   module IamReplication
     class OauthApplicationReplicator
-      # IAM accepts only this format. Older applications can still store a PBKDF2 or
-      # plaintext secret.
-      SHA512_HEX_DIGEST = /\A[0-9a-f]{128}\z/
+      def self.reconciliation_enabled?
+        Feature.enabled?(:iam_replication_reconciliation_oauth_applications, :instance, type: :ops)
+      end
 
       def self.reconciliation_scope
         ::Authn::OauthApplication.preload(:organization, :owner) # rubocop:disable CodeReuse/ActiveRecord -- scope owned by the Layer 4 reconciliation
       end
 
-      def initialize(client: nil, timeout: nil)
-        @client = client || ::Authn::IamService::GrpcClient.new(timeout: timeout)
+      def initialize(client: nil, timeout: nil, report_transient_errors: true)
+        @client = client || ::Authn::IamService::GrpcClient.new(
+          timeout: timeout, report_transient_errors: report_transient_errors
+        )
       end
 
-      # Returns a ::Authn::IamReplication::Results value: DELIVERED, SKIPPED if the record is gone,
-      # or UNSUPPORTED_SECRET_DIGEST.
+      # Returns a ::Authn::IamReplication::Results value: DELIVERED, or SKIPPED if the record is gone.
       # Raises on transport failure; callers decide what to record.
       def deliver(outbox_event)
         case outbox_event.event_type
@@ -38,12 +39,33 @@ module Authn
       end
 
       def upsert(application)
-        unless SHA512_HEX_DIGEST.match?(application.secret)
-          return ::Authn::IamReplication::Results::UNSUPPORTED_SECRET_DIGEST
-        end
-
         client.upsert_oauth_application(**upsert_attributes(application))
         ::Authn::IamReplication::Results::DELIVERED
+      end
+
+      # Layer 4 only. Returns [application, outcome, IAM message, IAM reason] for each application, in input order.
+      def bulk_upsert(applications)
+        clients = applications.map { |application| upsert_attributes(application) }
+        # IAM refuses an empty list, and a batch is empty when its rows were deleted during the pass.
+        return [] if clients.empty?
+
+        results = client.bulk_upsert_oauth_applications(clients: clients).results
+        unless results.size == clients.size
+          raise ::Authn::IamService::GrpcClient::RequestError,
+            "IAM returned #{results.size} results for #{clients.size} clients"
+        end
+
+        applications.zip(results).map do |application, result|
+          # IAM refuses a record for the checks that make UpsertClient answer INVALID_ARGUMENT.
+          outcome =
+            if result.reason == :REASON_WRITTEN
+              ::Authn::IamReplication::Results::DELIVERED
+            else
+              ::Authn::IamReplication::Results::INVALID_REQUEST
+            end
+
+          [application, outcome, result.message.presence, result.reason.to_s]
+        end
       end
 
       private
@@ -61,10 +83,7 @@ module Authn
       def upsert_attributes(application)
         {
           client_id: application.uid,
-          # application.secret is already a SHA-512 digest (Doorkeeper's
-          # Sha512Hash strategy), satisfying IAM's hashed_client_secret
-          # contract as-is; IAM stores it verbatim and never sees plaintext.
-          hashed_client_secret: application.secret,
+          hashed_client_secret: ::Authn::IamReplication::HashedSecret.of(application.secret),
           redirect_uris: application.redirect_uri.split,
           grant_types: grant_types(application),
           response_types: %w[code],
@@ -77,7 +96,8 @@ module Authn
           updated_at: timestamp(application.updated_at),
           dynamic: application.dynamic?,
           organization_id: application.organization.uuid,
-          owning_cell_id: Gitlab.config.cell.id.to_i
+          owning_cell_id: Gitlab.config.cell.id.to_i,
+          source_id: application.id
         }
       end
 

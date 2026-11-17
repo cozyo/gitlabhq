@@ -21,6 +21,13 @@ module Mcp
           detail = params[:detail].to_s
           diffs_requested = facets.include?('diffs')
 
+          # Full patches plus several facets exceed the GraphQL max complexity (307 > 250 with all seven).
+          if diffs_requested && detail == 'full_patch' && facets.uniq.size > 1
+            raise ArgumentError,
+              'detail=full_patch cannot be combined with other include facets. Request include: ["diffs"] ' \
+                'on its own, then the other facets in a second call.'
+          end
+
           {
             fullPath: full_path,
             iid: iid.to_s,
@@ -41,12 +48,6 @@ module Mcp
             pipelinesAfter: params[:pipelines_after],
             pipelinesFirst: params[:pipelines_first]
           }.compact
-        end
-
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
         end
 
         private
@@ -77,7 +78,7 @@ module Mcp
               match = ::MergeRequest.link_reference_pattern.match(params[:url])
               raise ArgumentError, "Invalid merge request URL: #{params[:url]}" unless match
 
-              ["#{match[:namespace]}/#{match[:project]}", match[:merge_request]]
+              [find_project!("#{match[:namespace]}/#{match[:project]}").full_path, match[:merge_request]]
             else
               iid = params[:merge_request_iid]
               project_id = params[:project_id]

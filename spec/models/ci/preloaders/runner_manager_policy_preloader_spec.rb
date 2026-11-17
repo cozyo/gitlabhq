@@ -29,7 +29,7 @@ RSpec.describe Ci::Preloaders::RunnerManagerPolicyPreloader, feature_category: :
   end
 
   def authorize_all_runner_managers(current_user, runner_manager_list = base_runner_managers)
-    runner_manager_list.each { |runner_manager| current_user.can?(:read_runner_manager, runner_manager) }
+    runner_manager_list.each { |runner_manager| Ability.allowed?(current_user, :read_runner_manager, runner_manager) }
   end
 
   def preload_runner_managers_for_policy(current_user, runner_manager_list = base_runner_managers)

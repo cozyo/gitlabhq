@@ -1,6 +1,6 @@
 ---
-source_checksum: 8c87bfd3ab60e89b
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: 17319123be2c6dac
+distilled_at_sha: 8f7fe15d45295205c185e1ae695f0c2522f13ac8
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 

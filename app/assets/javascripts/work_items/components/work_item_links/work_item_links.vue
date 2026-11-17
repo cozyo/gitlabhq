@@ -1,17 +1,11 @@
 <script>
-import {
-  GlAlert,
-  GlDisclosureDropdown,
-  GlDisclosureDropdownItem,
-  GlTooltipDirective,
-} from '@gitlab/ui';
+import { GlAlert, GlDisclosureDropdown, GlDisclosureDropdownItem } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import { createAlert } from '~/alert';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_ISSUE, TYPENAME_WORK_ITEM } from '~/graphql_shared/constants';
 import getIssueDetailsQuery from 'ee_else_ce/work_items/graphql/get_issue_details.query.graphql';
 import { visitUrl } from '~/lib/utils/url_utility';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import {
   FORM_TYPES,
@@ -49,10 +43,6 @@ export default {
     WorkItemChildrenLoadMore,
     WorkItemMoreActions,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
-  mixins: [glFeatureFlagsMixin()],
   inject: ['fullPath'],
   props: {
     issuableId: {
@@ -77,7 +67,7 @@ export default {
           id: this.issuableGid,
           pageSize: DEFAULT_PAGE_SIZE_CHILD_ITEMS,
           endCursor: '',
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       update(data) {

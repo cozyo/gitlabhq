@@ -1,4 +1,4 @@
-import { escape, escapeRegExp, minBy } from 'lodash-es';
+import { escapeRegExp, minBy } from 'lodash-es';
 import emojiRegexFactory from 'emoji-regex';
 import emojiAliases from 'emojis/aliases.json';
 import createApolloClient from '~/lib/graphql';
@@ -9,6 +9,7 @@ import AccessorUtilities from '../lib/utils/accessor';
 import axios from '../lib/utils/axios_utils';
 import customEmojiQuery from './queries/custom_emoji.query.graphql';
 import { CACHE_KEY, CACHE_VERSION_KEY, CATEGORY_NAMES, FREQUENTLY_USED_KEY } from './constants';
+import { buildGlEmojiTag } from './gl_emoji_tag';
 
 export const state = observable('emoji_state', {
   loading: true,
@@ -375,22 +376,7 @@ export function emojiImageTag(name, src) {
 }
 
 export function glEmojiTag(inputName, options) {
-  const opts = { sprite: false, ...options };
-  const name = normalizeEmojiName(inputName);
-  const fallbackSpriteClass = `emoji-${name}`;
-
-  const fallbackSpriteAttribute = opts.sprite
-    ? `data-fallback-sprite-class="${escape(fallbackSpriteClass)}" `
-    : '';
-
-  const fallbackUrl = opts.url;
-  const fallbackSrcAttribute = fallbackUrl
-    ? `data-fallback-src="${escape(fallbackUrl)}" data-unicode-version="custom"`
-    : '';
-
-  return `<gl-emoji ${fallbackSrcAttribute}${fallbackSpriteAttribute}data-name="${escape(
-    name,
-  )}"></gl-emoji>`;
+  return buildGlEmojiTag(normalizeEmojiName(inputName), options);
 }
 
 export const getEmojisForCategory = async (category) => {

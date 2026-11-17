@@ -1,10 +1,9 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlAlert, GlLoadingIcon, GlModal, GlKeysetPagination } from '@gitlab/ui';
+import { GlAlert, GlLoadingIcon, GlKeysetPagination } from '@gitlab/ui';
 import { createMockSubscription } from 'mock-apollo-client';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { useLocalStorageSpy } from 'helpers/local_storage_helper';
-import { stubComponent } from 'helpers/stub_component';
 import waitForPromises from 'helpers/wait_for_promises';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { createAlert } from '~/alert';
@@ -14,6 +13,7 @@ import { setupQueryPollingByVisibility } from '~/graphql_shared/utils';
 import PipelinesTable from '~/ci/common/pipelines_table.vue';
 import PipelinesEmptyState from '~/ci/common/empty_state/pipelines_empty_state.vue';
 import PipelinesErrorState from '~/ci/common/empty_state/pipelines_error_state.vue';
+import ForkPipelineWarningModal from '~/ci/merge_requests/components/fork_pipeline_warning_modal.vue';
 import PipelinesTableWrapper from '~/ci/merge_requests/components/pipelines_table_wrapper.vue';
 import RunPipelineButton from '~/ci/common/run_pipeline_button.vue';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
@@ -42,7 +42,6 @@ import {
   generateMockPipeline,
   generateMockDownstreamPipeline,
   generateSinglePipelineResponse,
-  mockPipelineUpdateResponseEmpty,
   mockPipelineUpdateResponse,
   mockDownstreamPipelineUpdateResponse,
   generatePipelinesDownstreamResponse,
@@ -77,7 +76,6 @@ let pipelineCreationRequestsHandler;
 let pipelineCreationSubscriptionHandler;
 let mockPipelineCreationSubscription;
 let apolloMock;
-const showMock = jest.fn();
 
 const defaultProvide = {
   newPipelinePath: '/group/project/-/pipelines/new',
@@ -155,13 +153,7 @@ const createComponent = ({ mountFn = shallowMountExtended, props = {}, stubs = {
     mocks: {
       $toast,
     },
-    stubs: {
-      GlModal: stubComponent(GlModal, {
-        template: '<div />',
-        methods: { show: showMock },
-      }),
-      ...stubs,
-    },
+    stubs,
   });
 
   return waitForPromises();
@@ -170,7 +162,7 @@ const createComponent = ({ mountFn = shallowMountExtended, props = {}, stubs = {
 const findEmptyState = () => wrapper.findComponent(PipelinesEmptyState);
 const findErrorEmptyState = () => wrapper.findComponent(PipelinesErrorState);
 const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
-const findModal = () => wrapper.findComponent(GlModal);
+const findForkPipelineWarningModal = () => wrapper.findComponent(ForkPipelineWarningModal);
 const findMrPipelinesDocsLink = () => wrapper.findByTestId('mr-pipelines-docs-link');
 const findPipelinesList = () => wrapper.findComponent(PipelinesTable);
 const findRunPipelineBtn = () => wrapper.findComponent(RunPipelineButton);
@@ -198,7 +190,8 @@ beforeEach(() => {
   retryPipelineMutationRequest = jest.fn();
   retryPipelineMutationRequest.mockResolvedValue({ data: { pipelineRetry: { errors: [] } } });
 
-  subscriptionHandler = jest.fn().mockResolvedValue(mockPipelineUpdateResponseEmpty);
+  // The server sends nothing until a status changes.
+  subscriptionHandler = jest.fn(() => new Promise(() => {}));
 
   pipelineCreationRequestsHandler = jest
     .fn()
@@ -445,13 +438,30 @@ describe('PipelinesTableWrapper component', () => {
         });
 
         jest.spyOn(Api, 'postMergeRequestPipeline').mockResolvedValue();
+        await findRunPipelineBtn().vm.$emit('run-pipeline');
       });
 
-      it('shows a security warning modal', async () => {
-        await findRunPipelineBtn().vm.$emit('run-pipeline');
+      it('shows the security warning modal', () => {
+        expect(findForkPipelineWarningModal().props('visible')).toBe(true);
+      });
 
-        expect(showMock).toHaveBeenCalled();
+      it('does not run the pipeline', () => {
+        expect(Api.postMergeRequestPipeline).not.toHaveBeenCalled();
+      });
+
+      it('does not show the run pipeline button as loading', () => {
         expect(findRunPipelineBtn().props('isLoading')).toBe(false);
+      });
+
+      describe('when the warning is confirmed', () => {
+        beforeEach(() => {
+          findForkPipelineWarningModal().vm.$emit('confirm');
+          return waitForPromises();
+        });
+
+        it('runs the pipeline', () => {
+          expect(Api.postMergeRequestPipeline).toHaveBeenCalledWith('5', { mergeRequestId: 1 });
+        });
       });
     });
 
@@ -470,13 +480,15 @@ describe('PipelinesTableWrapper component', () => {
         });
 
         jest.spyOn(Api, 'postMergeRequestPipeline').mockResolvedValue();
+        await findRunPipelineBtn().vm.$emit('run-pipeline');
       });
 
-      it('runs the pipeline without showing the security warning modal', async () => {
-        await findRunPipelineBtn().vm.$emit('run-pipeline');
-
-        expect(showMock).not.toHaveBeenCalled();
+      it('runs the pipeline', () => {
         expect(Api.postMergeRequestPipeline).toHaveBeenCalledWith('5', { mergeRequestId: 1 });
+      });
+
+      it('does not show the security warning modal', () => {
+        expect(findForkPipelineWarningModal().props('visible')).toBe(false);
       });
     });
 
@@ -495,13 +507,14 @@ describe('PipelinesTableWrapper component', () => {
         });
       });
 
-      it('should show security modal from empty state run pipeline button', async () => {
-        expect(findEmptyState().exists()).toBe(true);
-        expect(findModal().exists()).toBe(true);
+      describe('when the empty state run pipeline button is clicked', () => {
+        beforeEach(async () => {
+          await findEmptyState().findComponent(RunPipelineButton).vm.$emit('run-pipeline');
+        });
 
-        await findRunPipelineBtn().vm.$emit('run-pipeline');
-
-        expect(showMock).toHaveBeenCalled();
+        it('shows the security warning modal', () => {
+          expect(findForkPipelineWarningModal().props('visible')).toBe(true);
+        });
       });
     });
 
@@ -1035,7 +1048,6 @@ describe('PipelinesTableWrapper component', () => {
           ),
         ];
         mergeRequestPipelinesRequest.mockResolvedValue(response);
-        subscriptionHandler.mockResolvedValue(mockPipelineUpdateResponseEmpty);
         await createComponent();
       };
 
@@ -1180,6 +1192,125 @@ describe('PipelinesTableWrapper component', () => {
     });
 
     describe('optimistic new pipelines', () => {
+      describe.each([
+        {
+          description: 'a list containing the new pipeline',
+          count: 14,
+          includesPipeline: true,
+          expectedCount: 14,
+        },
+        {
+          description: 'a list without the new pipeline',
+          count: 14,
+          includesPipeline: false,
+          expectedCount: 15,
+        },
+        { description: 'an empty list', count: 0, includesPipeline: false, expectedCount: 1 },
+      ])(
+        'when creation requests load before $description',
+        ({ count, includesPipeline, expectedCount }) => {
+          let resolvePipelines;
+          let response;
+          let element;
+          let updatePipelineCount;
+
+          beforeEach(async () => {
+            response = generateMRPipelinesResponse({ count });
+            response.data.project.mergeRequest.pipelines.nodes.reverse();
+            if (includesPipeline) {
+              response.data.project.mergeRequest.pipelines.nodes[0] = succeededRequest.pipeline;
+            }
+            mergeRequestPipelinesRequest.mockReturnValue(
+              new Promise((resolve) => {
+                resolvePipelines = resolve;
+              }),
+            );
+            setupPipelineCreationRequestsResponse([succeededRequest]);
+
+            element = document.createElement('div');
+            updatePipelineCount = jest.fn();
+            element.addEventListener('update-pipelines-count', updatePipelineCount);
+
+            const componentReady = createComponent();
+            element.appendChild(wrapper.element);
+            await componentReady;
+          });
+
+          afterEach(() => {
+            element.remove();
+          });
+
+          it('updates the badge only after the pipeline list has loaded', async () => {
+            expect(updatePipelineCount).not.toHaveBeenCalled();
+
+            resolvePipelines(response);
+            await waitForPromises();
+
+            expect(updatePipelineCount).toHaveBeenCalledTimes(1);
+            expect(updatePipelineCount.mock.calls[0][0].detail.pipelineCount).toBe(expectedCount);
+            expect(displayedPipelines()).toHaveLength(expectedCount);
+          });
+        },
+      );
+
+      describe('while polling the pipeline list', () => {
+        let resolvePoll;
+        let element;
+        let updatePipelineCount;
+
+        beforeEach(async () => {
+          setupPipelineCreationRequestsResponse([succeededRequest]);
+          mergeRequestPipelinesRequest
+            .mockResolvedValueOnce(generateMRPipelinesResponse({ count: 1 }))
+            .mockReturnValueOnce(
+              new Promise((resolve) => {
+                resolvePoll = resolve;
+              }),
+            );
+
+          element = document.createElement('div');
+          updatePipelineCount = jest.fn();
+          element.addEventListener('update-pipelines-count', updatePipelineCount);
+
+          const componentReady = createComponent();
+          element.appendChild(wrapper.element);
+          await componentReady;
+        });
+
+        afterEach(() => {
+          element.remove();
+        });
+
+        it('continues counting new pipelines while the response is pending', async () => {
+          expect(updatePipelineCount.mock.calls[0][0].detail.pipelineCount).toBe(2);
+          updatePipelineCount.mockClear();
+
+          jest.advanceTimersByTime(60001);
+          await waitForPromises();
+
+          expect(mergeRequestPipelinesRequest).toHaveBeenCalledTimes(2);
+          expect(updatePipelineCount).not.toHaveBeenCalled();
+
+          emitSubscriptionUpdate([
+            succeededRequest,
+            generatePipelineCreationRequest({
+              status: 'SUCCEEDED',
+              pipelineId: 'gid://gitlab/Ci::Pipeline/1000',
+            }),
+          ]);
+          await waitForPromises();
+
+          expect(updatePipelineCount).toHaveBeenCalledTimes(1);
+          expect(updatePipelineCount.mock.calls[0][0].detail.pipelineCount).toBe(3);
+
+          resolvePoll(generateMRPipelinesResponse({ count: 1 }));
+          await waitForPromises();
+
+          expect(displayedPipelines()).toHaveLength(3);
+          expect(updatePipelineCount).toHaveBeenCalledTimes(1);
+        });
+      });
+
       it('shows a SUCCEEDED creation-request pipeline the server list has not returned yet', async () => {
         setupPipelineCreationRequestsResponse([succeededRequest]);
 

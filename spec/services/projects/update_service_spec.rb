@@ -550,7 +550,7 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
       context 'when repository has an ambiguous branch named "HEAD"' do
         before do
           allow(project.repository.raw).to receive(:write_ref).and_return(false)
-          allow(project.repository).to receive(:branch_names) { %w[fix master main HEAD] }
+          allow(project.repository).to receive(:branch_names).and_return(%w[fix master main HEAD])
         end
 
         it 'returns an error to the user' do
@@ -1066,7 +1066,7 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
 
       it 'does not save the project with an error if the service denies access' do
         expect(::Gitlab::ExternalAuthorization)
-          .to receive(:access_allowed?).with(user, 'new-label') { false }
+          .to receive(:access_allowed?).with(user, 'new-label').and_return(false)
 
         result = update_project(project, user, { external_authorization_classification_label: 'new-label' })
 
@@ -1076,7 +1076,7 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
 
       it 'saves the new label if the service allows access' do
         expect(::Gitlab::ExternalAuthorization)
-          .to receive(:access_allowed?).with(user, 'new-label') { true }
+          .to receive(:access_allowed?).with(user, 'new-label').and_return(true)
 
         result = update_project(project, user, { external_authorization_classification_label: 'new-label' })
 
@@ -1086,7 +1086,7 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
 
       it 'checks the default label when the classification label was cleared' do
         expect(::Gitlab::ExternalAuthorization)
-          .to receive(:access_allowed?).with(user, 'default_label') { true }
+          .to receive(:access_allowed?).with(user, 'default_label').and_return(true)
 
         update_project(project, user, { external_authorization_classification_label: '' })
 
@@ -1185,6 +1185,18 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
 
         expect(result[:status]).to eq(:success)
         expect(project.topic_list).to eq(%w[tag_list])
+      end
+
+      it 'returns the error of a topic that cannot be created', :aggregate_failures do
+        create(:topic, name: 'bx::code::c', slug: 'bxcodec', organization: project.organization)
+
+        result = update_project(project, user, { topics: 'topic1, bx::code::c++' })
+
+        expect(result).to eq(
+          status: :error,
+          message: "Topics 'bx::code::c++' is invalid: Slug has already been taken"
+        )
+        expect(project.reload.topic_list).to eq(%w[topic1 topic2])
       end
     end
 
@@ -1600,6 +1612,9 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
     subject { described_class.new(project, user).run_auto_devops_pipeline? }
 
     context 'when master contains a .gitlab-ci.yml file' do
+      let(:user) { build_stubbed(:user) }
+      let(:project) { build_stubbed(:project, creator: user, namespace: user.namespace) }
+
       before do
         allow(project).to receive(:has_ci_config_file?).and_return(true)
       end

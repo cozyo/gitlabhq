@@ -9,14 +9,16 @@ module Gitlab
     # whose cleanup repeatedly hits statement timeouts - the pending backlog grows silently and can
     # eventually break migrations that assume the orphaned child rows were already cleaned up.
     #
-    # This checker surfaces the backlog so it can be shown on /admin/database_diagnostics and alerted
+    # This checker surfaces the backlog so it can be shown on /admin/database_pre_upgrade_checks and alerted
     # on via Prometheus. See https://gitlab.com/gitlab-org/gitlab/-/issues/606252
     #
     # For every gitlab_shared connection (main, ci, sec) it returns, per parent table:
     #   - pending_records:           rows still awaiting cleanup (status = pending), capped at PENDING_RECORDS_LIMIT
     #   - capped:                    true when pending_records hit the cap (i.e. the real count is "N+")
     #   - oldest_pending_age_seconds: age of the oldest pending row (the fall-behind signal)
-    #   - deferred_records:          rows rescheduled into the future (consume_after > now)
+    #   - deferred_records:          rows rescheduled into the future (consume_after > now), clamped like
+    #                                pending_records. For a capped table it counts only the rows the capped
+    #                                scan read, so it is a lower bound.
     #
     # The count/deferred aggregate is served entirely by the `status = pending` partial index
     # (partition, fully_qualified_table_name, consume_after, id) - i.e. an index-only scan that never
@@ -113,7 +115,7 @@ module Gitlab
         }
       end
 
-      # Turns the internal accumulator into the reported shape: clamp the count to the cap (flagging
+      # Turns the internal accumulator into the reported shape: clamp the counts to the cap (flagging
       # `capped`), convert the oldest timestamp into an age, drop tables below the reporting threshold,
       # and order oldest-first.
       def finalize(aggregated)
@@ -122,6 +124,7 @@ module Gitlab
         aggregated.each_value do |entry|
           entry['capped'] = entry['pending_records'] > PENDING_RECORDS_LIMIT
           entry['pending_records'] = [entry['pending_records'], PENDING_RECORDS_LIMIT].min
+          entry['deferred_records'] = [entry['deferred_records'], PENDING_RECORDS_LIMIT].min
 
           oldest = entry.delete('oldest_pending_at')
           entry['oldest_pending_age_seconds'] = oldest ? (now - oldest).round : 0

@@ -19,6 +19,68 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
     )
   end
 
+  describe '#unauthenticated?', :allow_forgery_protection do
+    let(:user) { build_stubbed(:user) }
+    let(:warden) { instance_double(Warden::Proxy) }
+    let(:path) { '/api/graphql' }
+    let(:env) { { 'REQUEST_METHOD' => 'POST', 'warden' => warden } }
+
+    subject { request.unauthenticated? }
+
+    context 'with a session user and no valid CSRF token' do
+      before do
+        allow(warden).to receive(:user).with(:user).and_return(user)
+      end
+
+      it { is_expected.to be(false) }
+
+      it 'reads the session user without running the warden strategies' do
+        expect(warden).not_to receive(:authenticate)
+
+        request.unauthenticated?
+      end
+
+      it 'throttles the request as the session user' do
+        expect(request.throttled_identifer([:api])).to eq("user:#{user.id}")
+      end
+    end
+
+    context 'without a session user' do
+      before do
+        allow(warden).to receive(:user).with(:user).and_return(nil)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'with a session user and no valid CSRF token on a non-GraphQL path' do
+      let(:path) { '/api/v4/projects' }
+
+      it 'stays unauthenticated without reading the session, as the API serves it' do
+        expect(warden).not_to receive(:user)
+
+        is_expected.to be(true)
+      end
+    end
+
+    context 'with a token user and a different session user' do
+      let(:token) { create(:personal_access_token) }
+      let(:env) { { 'REQUEST_METHOD' => 'POST', 'warden' => warden, 'HTTP_PRIVATE_TOKEN' => token.token } }
+
+      it 'throttles the request as the token user without reading the session' do
+        expect(warden).not_to receive(:user)
+
+        expect(request.throttled_identifer([:api])).to eq("user:#{token.user_id}")
+      end
+    end
+
+    context 'without warden in the env' do
+      let(:env) { { 'REQUEST_METHOD' => 'POST' } }
+
+      it { is_expected.to be(true) }
+    end
+  end
+
   describe '#should_be_skipped?' do
     where(
       api_internal_request: [true, false],
@@ -366,6 +428,30 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
       it { is_expected.to eq expected }
     end
+
+    context 'when enforce_files_api_rate_limit feature flag is disabled on GitLab.com' do
+      before do
+        stub_feature_flags(enforce_files_api_rate_limit: false)
+        stub_application_setting(throttle_authenticated_files_api_enabled: true)
+        allow(::Gitlab).to receive(:com?).and_return(true)
+      end
+
+      let(:path) { files_api_path }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when enforce_files_api_rate_limit feature flag is disabled on self-managed' do
+      before do
+        stub_feature_flags(enforce_files_api_rate_limit: false)
+        stub_application_setting(throttle_authenticated_files_api_enabled: true)
+        allow(::Gitlab).to receive(:com?).and_return(false)
+      end
+
+      let(:path) { files_api_path }
+
+      it { is_expected.to be true }
+    end
   end
 
   describe '#throttle_unauthenticated_files_api?' do
@@ -401,12 +487,39 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
       it { is_expected.to eq expected }
     end
+
+    context 'when enforce_files_api_rate_limit feature flag is disabled on GitLab.com' do
+      before do
+        stub_feature_flags(enforce_files_api_rate_limit: false)
+        stub_application_setting(throttle_unauthenticated_files_api_enabled: true)
+        allow(request).to receive(:unauthenticated?).and_return(true)
+        allow(::Gitlab).to receive(:com?).and_return(true)
+      end
+
+      let(:path) { files_api_path }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when enforce_files_api_rate_limit feature flag is disabled on self-managed' do
+      before do
+        stub_feature_flags(enforce_files_api_rate_limit: false)
+        stub_application_setting(throttle_unauthenticated_files_api_enabled: true)
+        allow(request).to receive(:unauthenticated?).and_return(true)
+        allow(::Gitlab).to receive(:com?).and_return(false)
+      end
+
+      let(:path) { files_api_path }
+
+      it { is_expected.to be true }
+    end
   end
 
   describe '#throttle_authenticated_packages_api?' do
     let_it_be(:project) { create(:project) }
 
     let(:packages_api_path) { "/api/v4/projects/#{project.id}/packages/conan/v1/ping" }
+    let(:packages_list_path) { "/api/v4/projects/#{project.id}/packages" }
     let(:api_path) { '/api/v4/projects' }
     let(:web_path) { '/users/sign_in' }
 
@@ -416,6 +529,8 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       # Packages API paths are throttled when enabled
       ref(:packages_api_path) | true  | true
       ref(:packages_api_path) | false | false
+      ref(:packages_list_path) | true  | true
+      ref(:packages_list_path) | false | false
 
       # Regular API paths are NOT throttled by packages API throttle
       ref(:api_path) | true  | false
@@ -475,6 +590,7 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
     let(:api_path) { '/api/v4/projects' }
     let(:packages_api_path) { "/api/v4/projects/#{project.id}/packages/conan/v1/ping" }
+    let(:packages_list_path) { "/api/v4/projects/#{project.id}/packages" }
     let(:files_api_path) { "/api/v4/projects/#{project.id}/repository/files/README" }
     let(:deprecated_api_path) { '/api/v4/groups/1' }
     let(:web_path) { '/users/sign_in' }
@@ -489,6 +605,7 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       # Packages API paths are excluded (have their own throttle)
       ref(:packages_api_path) | true  | false
       ref(:packages_api_path) | false | false
+      ref(:packages_list_path) | true | false
 
       # Files API paths are excluded (have their own throttle)
       ref(:files_api_path) | true  | false
@@ -515,6 +632,20 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
       it { is_expected.to eq expected }
     end
+
+    context 'when packages_api_throttle_extended_paths is disabled' do
+      let(:path) { packages_list_path }
+
+      before do
+        stub_feature_flags(packages_api_throttle_extended_paths: false)
+        stub_application_setting(
+          throttle_authenticated_api_enabled: true,
+          throttle_authenticated_packages_api_enabled: true
+        )
+      end
+
+      it { is_expected.to be(true) }
+    end
   end
 
   describe '#throttle_unauthenticated_web?' do
@@ -522,7 +653,9 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
     let(:web_path) { '/users/sign_in' }
     let(:api_path) { '/api/v4/projects' }
-    let(:git_path) { "/#{project.full_path}.git/info/refs?service=git-upload-pack" }
+    let(:git_path) { "/#{project.full_path}.git/info/refs" }
+    let(:git_path_without_suffix) { "/#{project.full_path}/info/refs" }
+    let(:file_path_with_git) { "/#{project.full_path}/-/raw/main/file.git/info/refs" }
     let(:health_check_path) { '/-/health' }
 
     subject { request.throttle_unauthenticated_web? }
@@ -541,6 +674,8 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       # Git paths are excluded from web throttle
       ref(:git_path) | true  | true  | false
       ref(:git_path) | true  | false | false
+      ref(:git_path_without_suffix) | true | true | false
+      ref(:file_path_with_git) | true | true | true
 
       # Health check paths are skipped
       ref(:health_check_path) | true  | true  | false
@@ -620,7 +755,8 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
   describe '#throttle_authenticated_web?' do
     let_it_be(:project) { create(:project) }
 
-    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs?service=git-upload-pack" }
+    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs" }
+    let(:git_info_refs_without_suffix) { "/#{project.full_path}/info/refs" }
     let(:git_lfs_path) { "/#{project.full_path}.git/info/lfs/objects/batch" }
     let(:web_path) { '/users/sign_in' }
 
@@ -637,6 +773,7 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       ref(:git_info_refs_path) | false | false | false
       ref(:git_info_refs_path) | true  | true  | false
       ref(:git_info_refs_path) | false | true  | false
+      ref(:git_info_refs_without_suffix) | true | false | false
 
       # Git LFS paths are excluded when LFS throttle is enabled
       ref(:git_lfs_path) | true  | true  | false
@@ -660,7 +797,8 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
   describe '#throttle_unauthenticated_git_http?' do
     let_it_be(:project) { create(:project) }
 
-    let(:git_clone_project_path_get_info_refs) { "/#{project.full_path}.git/info/refs?service=git-upload-pack" }
+    let(:git_clone_project_path_get_info_refs) { "/#{project.full_path}.git/info/refs" }
+    let(:git_clone_get_info_refs_without_suffix) { "/#{project.full_path}/info/refs" }
     let(:git_clone_path_post_git_upload_pack) { "/#{project.full_path}.git/git-upload-pack" }
     let(:git_lfs_path) { "/#{project.full_path}.git/info/lfs/objects/batch" }
 
@@ -671,6 +809,9 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       ref(:git_clone_project_path_get_info_refs) | false | true  | false
       ref(:git_clone_project_path_get_info_refs) | true  | false | false
       ref(:git_clone_project_path_get_info_refs) | false | false | false
+
+      ref(:git_clone_get_info_refs_without_suffix) | true  | true  | true
+      ref(:git_clone_get_info_refs_without_suffix) | false | true  | false
 
       ref(:git_clone_path_post_git_upload_pack)  | true  | true  | true
       ref(:git_clone_path_post_git_upload_pack)  | false | false | false
@@ -700,7 +841,7 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
     let(:git_lfs_path) { "/#{project.full_path}.git/info/lfs/objects/batch" }
     let(:gitlab_lfs_path) { "/#{project.full_path}.git/gitlab-lfs/objects/abc123" }
-    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs?service=git-upload-pack" }
+    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs" }
     let(:web_path) { '/users/sign_in' }
 
     subject { request.throttle_authenticated_git_lfs? }
@@ -829,7 +970,8 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
   describe '#throttle_authenticated_git_http?' do
     let_it_be(:project) { create(:project) }
 
-    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs?service=git-upload-pack" }
+    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs" }
+    let(:git_info_refs_without_suffix) { "/#{project.full_path}/info/refs" }
     let(:git_receive_pack_path) { "/#{project.full_path}.git/git-receive-pack" }
     let(:git_upload_pack_path) { "/#{project.full_path}.git/git-upload-pack" }
     let(:git_lfs_path) { "/#{project.full_path}.git/info/lfs/objects/batch" }
@@ -841,6 +983,9 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       ref(:git_info_refs_path)     | false | true  | true
       ref(:git_info_refs_path)     | true  | false | false
       ref(:git_info_refs_path)     | false | false | false
+
+      ref(:git_info_refs_without_suffix) | true | true  | true
+      ref(:git_info_refs_without_suffix) | true | false | false
 
       ref(:git_receive_pack_path)  | true  | true  | true
       ref(:git_receive_pack_path)  | false | true  | true

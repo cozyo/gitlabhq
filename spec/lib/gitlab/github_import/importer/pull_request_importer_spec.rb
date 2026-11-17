@@ -192,6 +192,40 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestImporter, :clean_gitla
       end
     end
 
+    context 'when the pull request comes from an API response with assignees' do
+      let(:api_assignees) { [{ id: 5, login: 'bob' }, { id: 6, login: 'carol' }] }
+      let(:pull_request) do
+        Gitlab::GithubImport::Representation::PullRequest.from_api_response(
+          number: 42,
+          title: 'My Pull Request',
+          body: description,
+          state: 'closed',
+          head: { ref: 'feature', sha: source_commit.id, repo: { id: 400 }, user: { login: 'alice' } },
+          base: { ref: 'master', sha: target_commit.id, repo: { id: 200 } },
+          user: { id: 4, login: 'alice' },
+          assignees: api_assignees,
+          created_at: created_at,
+          updated_at: updated_at
+        )
+      end
+
+      it 'imports only the first assignee' do
+        importer.execute
+
+        expect(MergeRequest.last.assignees).to match_array([source_user_2.mapped_user])
+      end
+
+      context 'when there are no assignees' do
+        let(:api_assignees) { [] }
+
+        it 'creates a merge request without assignees' do
+          importer.execute
+
+          expect(MergeRequest.last.assignees).to be_empty
+        end
+      end
+    end
+
     context 'when the pull request has no author' do
       let(:pull_request_attributes) { super().merge(author: nil) }
 
@@ -386,6 +420,16 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestImporter, :clean_gitla
           .with(merge_request, source_commit.id, target_commit.id, false)
 
         importer.insert_git_data(merge_request, false)
+      end
+
+      it 'computes the merge base with the default Gitaly timeout', :request_store do
+        allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+        expect(Gitlab::GitalyClient).to receive(:call)
+          .with(anything, :repository_service, :find_merge_base, anything,
+            hash_including(timeout: Gitlab::GitalyClient.default_timeout))
+          .and_call_original
+
+        importer.insert_git_data(merge_request, true)
       end
 
       context 'when the source branch does not exist' do

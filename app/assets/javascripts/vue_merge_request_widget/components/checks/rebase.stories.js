@@ -76,6 +76,6 @@ Default.args = {
 };
 
 export default {
-  title: 'vue_merge_request_widget/merge_checks/rebase',
+  title: 'vue_merge_request_widget/components/checks/rebase',
   component: Rebase,
 };

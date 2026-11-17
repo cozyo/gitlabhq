@@ -39,18 +39,8 @@ RSpec.shared_examples 'a work item discussion notes endpoint' do
       create(:discussion_note_on_work_item, noteable: work_item, author: user, in_reply_to: root, **note_params)
     end
 
-    it 'returns one page of notes and a cursor for the next page', :aggregate_failures do
-      get api(thread_path.call(root.discussion_id), user), params: { per_page: 1 }
-
-      expect(response).to have_gitlab_http_status(:ok)
-      expect(json_response.pluck('id')).to eq([root.id])
-      expect(response.headers['X-Next-Cursor']).to be_present
-
-      get api(thread_path.call(root.discussion_id), user),
-        params: { per_page: 1, cursor: response.headers['X-Next-Cursor'] }
-
-      expect(response).to have_gitlab_http_status(:ok)
-      expect(json_response.pluck('id')).to eq([reply.id])
+    it_behaves_like 'a work item endpoint paginated by cursor' do
+      let(:api_request_path) { super().sub(comment.discussion_id, root.discussion_id) }
     end
 
     it 'returns an empty page when the cursor points past the last note', :aggregate_failures do
@@ -90,23 +80,9 @@ RSpec.shared_examples 'a work item discussion notes endpoint' do
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response.pluck('id')).to eq([visible_reply.id])
     end
-
-    it 'rejects a per_page value of 0' do
-      get api(api_request_path, user), params: { per_page: 0 }
-
-      expect(response).to have_gitlab_http_status(:bad_request)
-    end
-
-    it 'rejects a per_page value above 100' do
-      get api(api_request_path, user), params: { per_page: 101 }
-
-      expect(response).to have_gitlab_http_status(:bad_request)
-    end
   end
 
   it 'does not issue N+1 queries when the discussion has more replies', :aggregate_failures do
-    # Users::ActivityService's lease-gated write to last_activity_on would otherwise land on a random request.
-    User.find(user.id).update_column(:last_activity_on, Date.current)
     root = create(:discussion_note_on_work_item, noteable: work_item, author: user, **note_params)
     path = thread_path.call(root.discussion_id)
     other_author = create(:user, developer_of: container)
@@ -264,8 +240,7 @@ RSpec.shared_examples 'a work item endpoint replying to a discussion' do
 end
 
 # Same requirements as above, plus `locked_work_item`: a work item with a locked discussion in a public
-# parent. Kept separate because the `/namespaces/:id` route only resolves groups for members, so a
-# non-member gets 404 there instead of 403.
+# parent.
 RSpec.shared_examples 'a work item endpoint rejecting replies to a locked discussion' do
   it 'returns forbidden for a non-member', :aggregate_failures do
     root = create(:note, noteable: locked_work_item, author: user, project: locked_work_item.project,
@@ -504,6 +479,29 @@ RSpec.shared_examples 'a work item endpoint updating a discussion note' do
     put api(discussion_note_path.call(other_note.discussion_id, other_note.id), user), params: { body: 'Hello!' }
 
     expect(response).to have_gitlab_http_status(:not_found)
+  end
+
+  context 'when rate limited' do
+    before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+        .with(anything, user, :notes_update, any_args).and_return(true)
+    end
+
+    it 'returns too_many_requests without querying notes', :aggregate_failures do
+      path = api_request_path
+      recorder = ActiveRecord::QueryRecorder.new { put api(path, user), params: { body: 'Hello!' } }
+
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+      expect(recorder.log.grep(/FROM "notes"/)).to be_empty
+      expect(discussion_note.reload.note).not_to eq('Hello!')
+    end
+
+    it 'does not count resolving a thread' do
+      put api(api_request_path, user), params: { resolved: true }
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
   end
 
   it 'returns not_found when the feature flag is disabled' do

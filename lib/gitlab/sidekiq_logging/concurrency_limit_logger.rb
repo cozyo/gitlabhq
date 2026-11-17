@@ -37,13 +37,26 @@ module Gitlab
         Sidekiq.logger.info payload
       end
 
-      def worker_stats_log(worker_name, limit, queue_size, current)
+      def worker_stats_log(worker_name, limit, estimated_queue_size, current)
         payload = parse_job({
           'class' => worker_name
         })
         payload['concurrency_limit'] = limit
-        payload['concurrency_limit_queue_size'] = queue_size
+        payload['concurrency_limit_queue_size_estimate'] = estimated_queue_size
         payload['current_concurrency'] = current
+
+        Sidekiq.logger.info payload
+      end
+
+      def override_log(worker_name, action, limit, ttl)
+        payload = parse_job({
+          'class' => worker_name
+        })
+        payload['job_status'] = 'concurrency_limit_override'
+        payload['concurrency_limit_override_action'] = action
+        payload['concurrency_limit_override'] = limit
+        payload['concurrency_limit_override_ttl'] = ttl
+        payload['message'] = "#{base_message(payload)}: concurrency_limit: override #{action}"
 
         Sidekiq.logger.info payload
       end

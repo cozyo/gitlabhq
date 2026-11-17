@@ -116,6 +116,21 @@ RSpec.describe Profile::EventEntity, feature_category: :user_profile do
                     "merge_request%5Bsource_branch%5D=#{event.branch_name}"
       expect(subject[:commit][:create_mr_path]).to eq(new_mr_path)
     end
+
+    context 'for a batch push' do
+      before do
+        build(:push_event_payload, event: event, action: :created, ref: nil, ref_count: 4, commit_to: nil,
+          commit_count: 0)
+      end
+
+      it 'exposes the ref count without a ref path' do
+        expect(subject[:ref]).to include(count: 4, name: nil, path: nil, is_new: true)
+      end
+
+      it 'does not expose commit' do
+        expect(subject).not_to have_key(:commit)
+      end
+    end
   end
 
   context 'for noteable events' do

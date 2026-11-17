@@ -825,6 +825,44 @@ DIFF
     end
   end
 
+  describe '#had_binary_notice?' do
+    it 'stays true when a diff with a binary notice is collapsed twice' do
+      diff = described_class.new({ diff: "Binary files a/file.bin and b/file.bin differ\n" })
+
+      diff.collapse!
+      diff.collapse!
+
+      expect(diff.had_binary_notice?).to be(true)
+    end
+
+    it 'is false for a collapsed text diff' do
+      diff = described_class.new({ diff: "foo\nbar" })
+
+      diff.collapse!
+
+      expect(diff.had_binary_notice?).to be(false)
+    end
+
+    it 'is true for a binary diff that Gitaly collapsed' do
+      diff = described_class.new(
+        Gitlab::GitalyClient::Diff.new(
+          from_path: 'file.bin',
+          to_path: 'file.bin',
+          old_mode: 0100644,
+          new_mode: 0100644,
+          from_id: '0792c58905eff3432b721f8c4a64363d8e28d9ae',
+          to_id: 'efd587ccb47caf5f31fc954edb21f0a713d9ecc3',
+          binary: true,
+          collapsed: true,
+          patch: ''
+        )
+      )
+
+      expect(diff).to be_collapsed
+      expect(diff.had_binary_notice?).to be(true)
+    end
+  end
+
   def binary_diff(project)
     # rugged will not detect this as binary, but we can fake it
     described_class.between(project.repository, 'add-pdf-text-binary', 'add-pdf-text-binary^').first

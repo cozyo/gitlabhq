@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'Admin updates metrics and profiling settings', :request_store, :enable_admin_mode,
-  feature_category: :observability do
+  feature_category: :scalability do
   include StubENV
   include UsageDataHelpers
   include Features::SettingsHelpers

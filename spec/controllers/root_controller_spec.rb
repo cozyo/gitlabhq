@@ -230,6 +230,18 @@ RSpec.describe RootController, feature_category: :shared do
 
           expect { get :index }.to trigger_internal_events('user_views_homepage').with(user: user)
         end
+
+        context 'with the review_decision_todo_actions feature flag' do
+          render_views
+
+          it 'pushes the feature flag to the frontend' do
+            allow(user).to receive(:effective_dashboard_for_routing).and_return('homepage')
+
+            get :index
+
+            expect(response.body).to have_pushed_frontend_feature_flags(reviewDecisionTodoActions: true)
+          end
+        end
       end
 
       context 'who uses the default dashboard setting', :aggregate_failures do

@@ -33,10 +33,6 @@ module Mcp
 
         protected
 
-        def build_variables_v0_1_0
-          build_variables
-        end
-
         # Overridden in EE, where licensed filters are available.
         def agent_filters
           {
@@ -48,6 +44,7 @@ module Mcp
             'milestoneTitle' => params[:milestone_title],
             'milestoneWildcardId' => params[:milestone_wildcard_id],
             'types' => params[:types],
+            'hierarchyFilters' => hierarchy_filters,
             'createdAfter' => params[:created_after],
             'createdBefore' => params[:created_before],
             'updatedAfter' => params[:updated_after],
@@ -58,6 +55,13 @@ module Mcp
         end
 
         private
+
+        def hierarchy_filters
+          return if params[:parent_iid].blank?
+
+          parent = find_work_item_in_parent!(resolve_parent[:record], params[:parent_iid])
+          { 'parentIds' => [parent.to_global_id.to_s] }
+        end
 
         def ensure_single_parent_identifier!
           given = [:url, :project_id, :group_id].select { |key| params[key].present? }

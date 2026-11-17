@@ -881,7 +881,30 @@ RSpec.describe Groups::UpdateService, feature_category: :groups_and_projects do
           expect(subgroup.errors.full_messages.first).to match(/cannot be disabled when the parent group "Share with group lock" is enabled, except by the owner of the parent group/)
           expect(subgroup.reload.share_with_group_lock).to be_truthy
         end
+
+        it 'does not allow clearing share_with_group_lock' do
+          subgroup_owner = create(:user)
+          subgroup.add_owner(subgroup_owner)
+
+          described_class.new(subgroup, subgroup_owner, share_with_group_lock: nil).execute
+
+          expect(subgroup.reload.share_with_group_lock).to be(true)
+        end
       end
+    end
+  end
+
+  context 'when share_with_group_lock is blank' do
+    let!(:unlocked_group) { create(:group) }
+    let!(:unlocked_subgroup) { create(:group, parent: unlocked_group) }
+
+    it 'does not change the lock or lock subgroups' do
+      unlocked_group.add_owner(user)
+
+      described_class.new(unlocked_group, user, share_with_group_lock: '').execute
+
+      expect(unlocked_group.reload.share_with_group_lock).to be(false)
+      expect(unlocked_subgroup.reload.share_with_group_lock).to be(false)
     end
   end
 
@@ -925,6 +948,34 @@ RSpec.describe Groups::UpdateService, feature_category: :groups_and_projects do
       expect(DisallowTwoFactorForSubgroupsWorker).to receive(:perform_async).with(group.id)
 
       subject
+    end
+  end
+
+  context 'when removing the avatar' do
+    let(:group) { create(:group, :with_avatar) }
+
+    before do
+      group.add_owner(user)
+    end
+
+    it 'removes the avatar when an empty value is passed' do
+      expect(update_group(group, user, avatar: '')).to be(true)
+      expect(group.reload.avatar?).to be(false)
+    end
+
+    it 'removes the avatar when nil is passed' do
+      expect(update_group(group, user, avatar: nil)).to be(true)
+      expect(group.reload.avatar?).to be(false)
+    end
+
+    it 'keeps the avatar when no avatar param is passed' do
+      expect(update_group(group, user, description: 'Updated')).to be(true)
+      expect(group.reload.avatar?).to be(true)
+    end
+
+    it 'keeps the avatar when the update fails validation' do
+      expect(update_group(group, user, avatar: '', name: '')).to be(false)
+      expect(group.reload.avatar?).to be(true)
     end
   end
 

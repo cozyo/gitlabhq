@@ -145,20 +145,6 @@ RSpec.describe API::PypiPackages, feature_category: :package_registry do
     end
   end
 
-  shared_examples 'returns HTML when PEP 691 flag disabled' do
-    before do
-      stub_feature_flags(pypi_pep_691_json: false)
-    end
-
-    it 'returns HTML even when requested via PEP 691 Accept header' do
-      get api(url), headers: pep_691_headers
-
-      expect(response).to have_gitlab_http_status(:ok)
-      expect(response.headers['Content-Type']).to include('text/html')
-      expect(response.headers['Vary']).not_to include('Accept')
-    end
-  end
-
   context 'simple index API endpoint' do
     let_it_be(:package) { create(:pypi_package, project: project) }
     let_it_be(:package2) { create(:pypi_package, project: project) }
@@ -215,7 +201,6 @@ RSpec.describe API::PypiPackages, feature_category: :package_registry do
       end
 
       context 'PEP 691 Accept negotiation' do
-        include_context 'PEP 691 Accept negotiation', 'returns HTML when PEP 691 flag disabled'
         include_context 'PEP 691 Accept negotiation', 'PEP 691 JSON simple index response'
 
         it_behaves_like 'PEP 691 Accept header format selection'
@@ -255,7 +240,6 @@ RSpec.describe API::PypiPackages, feature_category: :package_registry do
       end
 
       context 'PEP 691 Accept negotiation' do
-        include_context 'PEP 691 Accept negotiation', 'returns HTML when PEP 691 flag disabled'
         include_context 'PEP 691 Accept negotiation', 'PEP 691 JSON simple index response'
 
         it_behaves_like 'PEP 691 Accept header format selection'
@@ -321,7 +305,6 @@ RSpec.describe API::PypiPackages, feature_category: :package_registry do
       end
 
       context 'PEP 691 Accept negotiation' do
-        include_context 'PEP 691 Accept negotiation', 'returns HTML when PEP 691 flag disabled'
         include_context 'PEP 691 Accept negotiation', 'PEP 691 JSON simple package response'
 
         it_behaves_like 'PEP 691 Accept header format selection'
@@ -361,7 +344,6 @@ RSpec.describe API::PypiPackages, feature_category: :package_registry do
       end
 
       context 'PEP 691 Accept negotiation' do
-        include_context 'PEP 691 Accept negotiation', 'returns HTML when PEP 691 flag disabled'
         include_context 'PEP 691 Accept negotiation', 'PEP 691 JSON simple package response'
 
         it_behaves_like 'PEP 691 Accept header format selection'

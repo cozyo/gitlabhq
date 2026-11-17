@@ -1,7 +1,7 @@
 ---
 stage: Async
 group: Async
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Reducing memory use
 ---
 
@@ -75,12 +75,12 @@ The following is an example of one of these log events in `/var/log/gitlab/sidek
   "message": "rss memory limit exceeded",
   "running_jobs": [
     {
-      jid: "83efb701c59547ee42ff7068",
-      worker_class: "Ci::DeleteObjectsWorker"
+      "jid": "83efb701c59547ee42ff7068",
+      "worker_class": "Ci::DeleteObjectsWorker"
     },
     {
-      jid: "c3a74503dc2637f8f9445dd3",
-      worker_class: "Ci::ArchiveTraceWorker"
+      "jid": "c3a74503dc2637f8f9445dd3",
+      "worker_class": "Ci::ArchiveTraceWorker"
     }
   ]
 }

@@ -12,6 +12,7 @@ import { isEmpty } from 'lodash-es';
 import { produce } from 'immer';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { getIdFromGraphQLId, convertToGraphQLId } from '~/graphql_shared/utils';
+import { isOtherToneOfSameEmoji } from '~/emoji/skin_tone';
 import AwardsList from '~/vue_shared/components/awards_list.vue';
 import { __ } from '~/locale';
 import { setUrlFragment } from '~/lib/utils/url_utility';
@@ -208,7 +209,17 @@ export default {
           },
         };
 
-        return [...this.note.awardEmoji.nodes, newEmoji];
+        // The server keeps one tone per user and emoji, so the other tones leave with the add.
+        return [
+          ...this.note.awardEmoji.nodes.filter(
+            (emoji) =>
+              !(
+                getIdFromGraphQLId(emoji.user.id) === this.currentUserId &&
+                isOtherToneOfSameEmoji(name, emoji.name)
+              ),
+          ),
+          newEmoji,
+        ];
       }
 
       // else just filter the emoji

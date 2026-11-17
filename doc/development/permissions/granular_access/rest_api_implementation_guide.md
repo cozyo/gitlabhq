@@ -119,10 +119,12 @@ Prefer to add your raw permissions to an existing assignable permission instead 
 wherever that makes sense. Assignable permissions are user-facing: each new one is displayed in the
 token creation UI, and its name is stored in the database for every token that selects it.
 If you remove or rename an assignable permission later, it is a breaking change, while a raw permission
-inside an existing assignable permission can be renamed or moved freely. Only create a new
+inside an existing assignable permission can be renamed freely. Moving a raw permission to another
+assignable permission changes what existing tokens can do. Only create a new
 assignable permission when the raw permissions represent a capability that users should be able to
-grant separately from the existing assignable permissions for that resource. For the impact of each
-kind of change, see
+grant separately from the existing assignable permissions for that resource.
+For the criteria, see [Choose the granularity](assignable_permissions.md#choose-the-granularity).
+For the impact of each kind of change, see
 [Maintaining Assignable Permissions](assignable_permissions.md#maintaining-assignable-permissions).
 
 Follow the instructions in the [Assignable Permissions](assignable_permissions.md) documentation to create or update assignable permission YAML files.
@@ -255,6 +257,8 @@ To tag GraphQL types and mutations, see
 
 Permissions listed in `config/authz/roles/public_anonymous.yml` are granted to a fine-grained PAT, even one without a matching scope, when the target Project or Group is publicly visible and the relevant feature is enabled. This mirrors the access an anonymous caller has on the same resource: `Authz::BoundaryPolicy` grants a permission on the boundary whenever `Users::Anonymous` is allowed that same permission on the underlying Project or Group.
 
+A request admitted only this way is served as anonymous, even when the token's user is a member who could see more. In REST, `current_user` returns `nil` for the request, and an endpoint that requires authentication denies it with `insufficient_granular_scope` instead of `401 Unauthorized`. In GraphQL, `context[:current_user]` is `nil` for the object the token reached this way and everything resolved below it. Logs and activity tracking still record the token's user.
+
 To opt a permission into this behavior, add it under the matching boundary (`project:` or `group:`) in `config/authz/roles/public_anonymous.yml`:
 
 ```yaml
@@ -274,6 +278,13 @@ group:
 - The permission is gated behind a `ProjectFeature` (for example `repository`, `issues`) so that disabling the feature still prevents access.
 
 The bypass is gated to `:project` and `:group` boundaries. `:user` and `:instance` boundaries do not consult `public_anonymous.yml`.
+
+Other callers of `Authz::Tokens::AuthorizeGranularScopesService` read as the token's user. They include web requests authenticated with a token instead of a session (feeds, calendars, design images), Action Cable channels, and MCP tools. For them, the service returns an error for a request that only the bypass admitted. A caller passes `allow_public_access: true` only when one of these is true:
+
+- It serves the request as anonymous, as REST and GraphQL do.
+- It returns the same data to every reader, such as a Git, LFS, repository archive, or release link download that anonymous users could make.
+
+This option is unrelated to the job token setting `allow_public_access_for_enabled_project_features`.
 
 **Important Notes:**
 
@@ -297,8 +308,7 @@ These tests verify that:
 - Users with the required permission granted in a granular PAT are allowed access
 - Users without the required permission are denied access with a 403 Forbidden response and proper error message (`insufficient_granular_scope`)
 - The authorization system correctly evaluates the granular scope against the endpoint's permission requirements
-- The feature flag `granular_personal_access_tokens` is properly enforced (denies access when disabled)
-- For `:project` and `:group` boundaries on public resources, the public-resource bypass mirrors a non-member request: a granular PAT without scope grants access to a GET endpoint exactly when a legacy non-member token does (which catches permissions missing from `public_anonymous.yml`), and never grants access through a non-GET endpoint
+- For `:project` and `:group` boundaries on public resources, a granular PAT without scope gets the same response as an anonymous request on a GET endpoint, for a non-member and for `user` (which catches permissions missing from `public_anonymous.yml` and responses that leak the member view), and never gets access through a non-GET endpoint
 
 #### Add Shared Examples for Each Endpoint
 
@@ -330,6 +340,32 @@ The "granting access" assertion expects a real success response, so supply valid
 sure any resource the request path references exists. Reuse the `let` definitions and setup of the
 `describe` block that already tests the endpoint, and place the shared example inside that block.
 
+The comparison with an anonymous request runs only when `boundary_object` is a public
+project or group. The shared example skips it on a private or internal one. Your `describe` block
+might use a private project or group. If anonymous users can reach the `GET` endpoint on a public
+one, add a second invocation with a public `boundary_object`. Without it, a permission missing
+from `public_anonymous.yml` fails no spec:
+
+```ruby
+context 'when the project is public' do
+  before do
+    project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+  end
+
+  it_behaves_like 'authorizing granular token permissions', :read_pipeline_job do
+    let(:boundary_object) { project }
+    let(:request) do
+      get api("/projects/#{project.id}/pipelines/#{pipeline.id}/jobs", personal_access_token: pat)
+    end
+  end
+end
+```
+
+If the comparison fails because only the anonymous request succeeds, check the
+[opt-in criteria](#allowing-access-on-publicly-visible-resources) before you add the permission to
+`public_anonymous.yml`. The role also grants the permission to anonymous users.
+If the permission does not meet the criteria, raise it with your reviewer instead.
+
 #### Boundary Object Mapping
 
 The `boundary_object` must match the `boundary_type`:
@@ -354,9 +390,6 @@ Use this if you want to test your endpoint and permissions in a Rails console be
 In Rails console, create a granular PAT for a user and copy a URL to test the endpoint with the token:
 
 ```ruby
-# Enable feature flag
-Feature.enable(:granular_personal_access_tokens)
-
 user = User.human.first
 
 # Create granular token

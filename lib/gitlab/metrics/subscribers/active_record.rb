@@ -202,6 +202,12 @@ module Gitlab
           end
         end
 
+        def self.load_balancing_metric_query_duration_keys
+          strong_memoize(:load_balancing_metric_query_duration_keys) do
+            load_balancing_metric_keys(%i[duration_s])
+          end
+        end
+
         def self.load_balancing_roles_metric_counter_keys
           strong_memoize(:load_balancing_roles_metric_counter_keys) do
             load_balancing_roles_metric_keys(DB_LOAD_BALANCING_COUNTERS)

@@ -11,6 +11,7 @@ import searchUserProjectsToMove from '~/work_items/graphql/search_user_projects_
 import workItemMoveTargetsQuery from '~/work_items/graphql/work_item_move_targets.query.graphql';
 import getWorkItemTreeQuery from '~/work_items/graphql/work_item_tree.query.graphql';
 import {
+  buildFeaturesTreeResponse,
   workItemHierarchyTreeResponse,
   mockHierarchyWidget,
 } from 'ee_else_ce_jest/work_items/mock_data';
@@ -50,19 +51,20 @@ const mockProjectsResponse = {
   },
 };
 
-const workItemHierarchyResponse = ({ hasChildren = false } = {}) => ({
-  data: {
-    workItem: {
-      ...workItemHierarchyTreeResponse.data.workItem,
-      widgets: [
-        {
-          ...mockHierarchyWidget,
-          hasChildren,
-        },
-      ],
+const workItemHierarchyResponse = ({ hasChildren = false } = {}) =>
+  buildFeaturesTreeResponse({
+    data: {
+      workItem: {
+        ...workItemHierarchyTreeResponse.data.workItem,
+        widgets: [
+          {
+            ...mockHierarchyWidget,
+            hasChildren,
+          },
+        ],
+      },
     },
-  },
-});
+  });
 
 const searchProjectsSuccessHandler = jest.fn().mockResolvedValue(mockProjectsResponse);
 const workItemHierarchyTreeResponseHandler = jest.fn().mockResolvedValue(workItemHierarchyResponse);

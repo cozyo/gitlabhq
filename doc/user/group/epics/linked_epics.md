@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Portfolio Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Link epics to coordinate work across teams, manage dependencies, and connect short-term execution with long-term planning in GitLab.
 title: Linked epics
 ---
@@ -127,12 +127,12 @@ Prerequisites:
 
 To link one epic to another item:
 
-1. In the **Linked items** section of an epic, select **Add**.
+1. In the {{< ui text="WorkItem|Linked items" >}} section of an epic, select {{< ui text="WorkItem|Add item" >}}.
 1. Select the relationship between the two items. Either:
 
-   - **relates to**
-   - **blocks**
-   - **is blocked by**
+   - {{< ui text="WorkItem|relates to" >}}
+   - {{< ui text="WorkItem|blocks" >}}
+   - {{< ui text="WorkItem|is blocked by" >}}
 
 1. To enter the linked item, either:
 
@@ -149,7 +149,7 @@ To link one epic to another item:
 
    Valid references are added to a temporary list that you can review.
 
-1. Select **Add**.
+1. Select {{< ui text="Add" >}}.
 
 The linked items are then displayed on the epic grouped by relationship.
 The relationship only shows in the UI if the user can see both items.
@@ -168,14 +168,14 @@ Prerequisites:
 
 To remove a linked item:
 
-1. At the bottom of the description, find the **Linked items** section of the work item.
-1. For each linked item, select **Remove** ({{< icon name="close" >}}).
+1. At the bottom of the description, find the {{< ui text="WorkItem|Linked items" >}} section of the work item.
+1. For each linked item, select {{< ui text="WorkItem|Remove" >}} ({{< icon name="close" >}}).
 
 The relationship is removed from both epics.
 
 ## Blocking epics
 
-When you [add a linked item](#add-a-linked-item), you can show that it **blocks** or
-**is blocked by** another epic.
+When you [add a linked item](#add-a-linked-item), you can show that it {{< ui text="WorkItem|blocks" >}} or
+{{< ui text="WorkItem|is blocked by" >}} another epic.
 
 If you try to close a blocked epic using the **Close epic** button, a confirmation message appears.

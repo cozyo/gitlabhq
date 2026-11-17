@@ -111,17 +111,6 @@ RSpec.describe Clusters::Agents::AuthorizeProxyUserService, feature_category: :d
             .to eq 'You must be a member of `projects` or `groups` under the `user_access` keyword.'
         end
       end
-
-      context 'when the granular_personal_access_tokens feature flag is disabled' do
-        before do
-          stub_feature_flags(granular_personal_access_tokens: false)
-        end
-
-        it 'returns forbidden', :aggregate_failures do
-          expect(service_response).to be_error
-          expect(service_response.reason).to eq :forbidden
-        end
-      end
     end
 
     context 'with a granular token scoped to the agent project group' do

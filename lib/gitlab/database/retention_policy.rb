@@ -27,8 +27,8 @@ module Gitlab
         work_item
       ].freeze
 
-      EXCLUDE_REASONS = %w[indefinite_retention technical_complexity needs_archival].freeze
-      ENFORCEMENT_STRATEGIES = %w[drop_partition delete_rows transient_data none].freeze
+      EXCLUDE_REASONS = %w[indefinite_retention technical_complexity needs_archival transient_data].freeze
+      ENFORCEMENT_STRATEGIES = %w[drop_partition delete_rows none].freeze
       PAUSE_MECHANISMS = %w[none application_setting feature_flag].freeze
 
       EXCLUDED_WINDOW = -1
@@ -115,7 +115,7 @@ module Gitlab
         errors.concat(exclude_errors)
         errors.concat(enforcement_strategy_errors)
         errors.concat(pause_mechanism_errors)
-        errors.concat(coupling_errors)
+        errors.concat(exclusion_errors)
         errors.concat(type_errors)
         errors
       end
@@ -193,21 +193,22 @@ module Gitlab
         retention_window > 0 || retention_window == EXCLUDED_WINDOW
       end
 
-      # When exclude.reason is set, retention_window and enforcement_strategy must
-      # both use their placeholders (-1 and 'none'). When it is not set, neither
-      # placeholder is allowed and both fields must carry concrete values.
-      def coupling_errors
-        if excluded?
-          return [] if retention_window == EXCLUDED_WINDOW && enforcement_strategy == EXCLUDED_STRATEGY
+      # The placeholders (-1 and 'none') are required when exclude.reason is set and not
+      # allowed otherwise. Transient data can also declare the lifespan it expects instead of -1.
+      def exclusion_errors
+        placeholder_window = retention_window == EXCLUDED_WINDOW
+        placeholder_strategy = enforcement_strategy == EXCLUDED_STRATEGY
+        placeholders = "retention_window: #{EXCLUDED_WINDOW} and enforcement_strategy: #{EXCLUDED_STRATEGY}"
 
-          return ["retention_window: #{EXCLUDED_WINDOW} and enforcement_strategy: #{EXCLUDED_STRATEGY} " \
-            "are both required when exclude.reason is set"]
+        unless excluded?
+          return [] unless placeholder_window || placeholder_strategy
+
+          return ["#{placeholders} are only allowed when exclude.reason is set"]
         end
 
-        return [] unless retention_window == EXCLUDED_WINDOW || enforcement_strategy == EXCLUDED_STRATEGY
+        return [] if placeholder_strategy && (placeholder_window || exclude_reason == 'transient_data')
 
-        ["retention_window: #{EXCLUDED_WINDOW} and enforcement_strategy: #{EXCLUDED_STRATEGY} " \
-          "are only allowed when exclude.reason is set"]
+        ["#{placeholders} are both required when exclude.reason is set"]
       end
     end
   end

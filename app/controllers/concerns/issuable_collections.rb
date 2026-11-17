@@ -23,7 +23,7 @@ module IssuableCollections
   end
 
   def set_pagination
-    pagination_result = paginate_for_collection(@issuables, row_count: finder.row_count)
+    pagination_result = paginate_for_collection(@issuables, row_count: -> { finder.row_count })
 
     @issuables = pagination_result[:collection]
     @total_pages = pagination_result[:total_pages]

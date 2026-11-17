@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab Duo에서 액세스할 수 있는 정보와 코드 검토 컨텍스트에서 민감한 콘텐츠를 제외하는 방법을 알아봅니다.
 title: GitLab Duo 컨텍스트 인식
 ---

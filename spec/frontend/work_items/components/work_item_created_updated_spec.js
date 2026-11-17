@@ -43,7 +43,6 @@ describe('work-item-createdUpdated component', () => {
     updateInProgress = false,
     movedToWorkItemUrl = null,
     duplicatedToWorkItemUrl = null,
-    provide = {},
     features = null,
   } = {}) => {
     const workItemQueryResponse = workItemByIidResponseFactory({
@@ -68,7 +67,6 @@ describe('work-item-createdUpdated component', () => {
         workItemIid,
         updateInProgress,
       },
-      provide,
       stubs: {
         GlAvatarLink,
         GlSprintf,
@@ -211,10 +209,9 @@ describe('work-item-createdUpdated component', () => {
     });
   });
 
-  describe('when workItemFeaturesField feature flag is enabled', () => {
+  describe('when data comes from features', () => {
     it('passes useWorkItemFeatures to the query and renders locked badge from features.notes', async () => {
       await createComponent({
-        provide: { glFeatures: { workItemFeaturesField: true } },
         features: {
           notes: { type: 'NOTES', discussionLocked: true, __typename: 'WorkItemWidgetNotes' },
         },
@@ -224,6 +221,19 @@ describe('work-item-createdUpdated component', () => {
         expect.objectContaining({ useWorkItemFeatures: true }),
       );
       expect(findLockedBadge().exists()).toBe(true);
+    });
+
+    it('shows "via email" when features.requester is present', async () => {
+      await createComponent({
+        features: {
+          requester: {
+            type: 'REQUESTER',
+            email: 'requester@example.com',
+          },
+        },
+      });
+
+      expect(findCreatedAtText()).toBe('created via email');
     });
   });
 });

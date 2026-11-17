@@ -6,8 +6,14 @@ module Authn
     include Doorkeeper::Concerns::TokenFallback
     include FeatureGate
     include IamReplication::Outboxable
+    include Cells::Claimable
 
     iam_replicable entity_type: 'oauth_application'
+
+    cells_claims_attribute :uid, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_OAUTH_APPLICATION_UID,
+      feature_flag: :cells_claims_oauth_applications
+
+    cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::ORGANIZATION, subject_key: :organization_id
 
     belongs_to :organization, class_name: 'Organizations::Organization', optional: false
 
@@ -17,7 +23,15 @@ module Authn
       foreign_key: :application_id, inverse_of: :application, autosave: true
     has_many :granular_scopes, through: :oauth_application_granular_scopes, class_name: 'Authz::GranularScope'
 
+    # Namespace#full_path reads the route; project namespaces have none and fall back to the parent's.
+    GRANULAR_SCOPE_PRELOADS = [
+      :oauth_application_granular_scopes,
+      { granular_scopes: { namespace: [:route, { parent: :route }] } }
+    ].freeze
+
     scope :dynamic, -> { where(dynamic: true) }
+    scope :owned_by_users, ->(users) { where(owner_type: 'User', owner_id: users) }
+    scope :owned_by_namespaces, ->(namespaces) { where(owner_type: 'Namespace', owner_id: namespaces) }
     scope :with_token_digests, ->(hashed_tokens) do
       return none if hashed_tokens.blank?
 
@@ -30,8 +44,23 @@ module Authn
     # applications should have device_code_enabled set to false.
     attribute :device_code_enabled, default: -> { false }
 
+    REVOKE_BATCH_SIZE = 100
+
     # Authorization and refresh need granular while a set is declared, and no other application may carry it.
     before_validation :sync_granular_scope
+
+    # Consents have no FK to the application. Left authorized, a deleted
+    # application would still be resolved through IAM on the Authorized applications page.
+    before_destroy :revoke_consents
+
+    # Bytes, not characters: a multibyte URL can exceed the 2704-byte btree index entry limit.
+    validates :cimd_url, bytesize: { maximum: -> { 2048 } }
+
+    # Application secrets are prefixed gloas-, so the token fallback lookup must
+    # not skip them as another token type.
+    def self.own_prefix?(plain_secret)
+      ::Authn::Tokens::OauthApplicationSecret.prefix?(plain_secret)
+    end
 
     # Hashes raw token
     def self.encode(raw_token_value)
@@ -44,6 +73,21 @@ module Authn
 
     def self.exists_for_uid?(uid)
       exists?(uid: uid)
+    end
+
+    def self.revoke_non_granular_tokens_and_grants_for(id, resource_owner)
+      [OauthAccessToken, OauthAccessGrant].each do |model|
+        model.by_resource_owner(resource_owner)
+          .where(application_id: id, revoked_at: nil)
+          .where.not("string_to_array(COALESCE(scopes, ''), ' ') @> ARRAY[?]", ::Gitlab::Auth::GRANULAR_SCOPE.to_s)
+          .each_batch(of: REVOKE_BATCH_SIZE) do |batch|
+            model.transaction do
+              # Recorded first: the batch filters on revoked_at: nil, so it matches nothing after the update.
+              model.record_iam_outbox_upserts(batch) if model.include?(IamReplication::Outboxable)
+              batch.update_all(revoked_at: Time.current)
+            end
+          end
+      end
     end
 
     # Check whether the given plain text secret matches our stored secret
@@ -74,6 +118,16 @@ module Authn
       oauth_application_granular_scopes.any?
     end
 
+    def preload_granular_scopes
+      # A just-declared set is already loaded without routes, and the preloader keeps a loaded
+      # through target while preloading nested associations on fresh copies the caller never sees
+      association(:oauth_application_granular_scopes).reset
+      association(:granular_scopes).reset
+      ActiveRecord::Associations::Preloader.new(records: [self], associations: GRANULAR_SCOPE_PRELOADS).call
+
+      self
+    end
+
     def iam_routing_enabled?
       Feature.enabled?(:proxy_oauth_requests_to_iam_service, self)
     end
@@ -83,6 +137,10 @@ module Authn
     end
 
     private
+
+    def revoke_consents
+      Authn::OauthConsent.revoke_authorized_for(client_id: uid)
+    end
 
     def sync_granular_scope
       marker = ::Gitlab::Auth::GRANULAR_SCOPE.to_s

@@ -9,6 +9,37 @@ RSpec.describe UserProjectAccessChangedService, feature_category: :system_access
 
     subject(:execute) { described_class.new(user_ids).execute(priority: priority) }
 
+    context 'when the refresh queue replaces the membership refreshes' do
+      let(:priority) { described_class::HIGH_PRIORITY }
+
+      before do
+        stub_feature_flags(authz_refresh_sidekiq_memberships: false)
+      end
+
+      it 'queues no refresh and sticks the users' do
+        expect(AuthorizedProjectsWorker).not_to receive(:bulk_perform_async)
+        expect(ApplicationRecord.sticking).to receive(:bulk_stick).with(:user, user_ids)
+
+        execute
+      end
+
+      context 'for a safety net' do
+        let(:priority) { described_class::LOW_PRIORITY }
+
+        before do
+          stub_feature_flags(do_not_run_safety_net_auth_refresh_jobs: false)
+        end
+
+        it 'queues nothing and sticks no one' do
+          expect(Authz::ProjectAuthorizationReverification).not_to receive(:queue_users)
+          expect(AuthorizedProjectUpdate::UserRefreshFromReplicaWorker).not_to receive(:bulk_perform_in)
+          expect(ApplicationRecord.sticking).not_to receive(:bulk_stick)
+
+          execute
+        end
+      end
+    end
+
     context 'for high priority operation' do
       let(:priority) { described_class::HIGH_PRIORITY }
 
@@ -23,6 +54,59 @@ RSpec.describe UserProjectAccessChangedService, feature_category: :system_access
         expect(ApplicationRecord.sticking).to receive(:bulk_stick).with(:user, user_ids)
 
         execute
+      end
+    end
+
+    context 'for a grant' do
+      let(:priority) { described_class::GRANT_PRIORITY }
+
+      it 'enqueues a medium-priority refresh' do
+        expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).to(
+          receive(:bulk_perform_async).with(user_ids.map { |id| [id] })
+        )
+        expect(AuthorizedProjectsWorker).not_to receive(:bulk_perform_async)
+
+        execute
+      end
+
+      it 'sticks the granted users' do
+        expect(ApplicationRecord.sticking).to receive(:bulk_stick).with(:user, user_ids)
+
+        execute
+      end
+
+      context 'when `resolve_project_access_from_memberships` is disabled' do
+        before do
+          stub_feature_flags(resolve_project_access_from_memberships: false)
+        end
+
+        it 'refreshes immediately and sticks the users' do
+          expect(AuthorizedProjectsWorker).to receive(:bulk_perform_async).with(user_ids.map { |id| [id] })
+          expect(ApplicationRecord.sticking).to receive(:bulk_stick).with(:user, user_ids)
+          expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).not_to receive(:bulk_perform_async)
+
+          execute
+        end
+      end
+
+      context 'when only one user resolves project access from memberships' do
+        let(:deferred_user) { users.first }
+        let(:immediate_user) { users.last }
+
+        before do
+          stub_feature_flags(resolve_project_access_from_memberships: deferred_user)
+        end
+
+        it 'refreshes each user at the priority for that user' do
+          expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).to(
+            receive(:bulk_perform_async).with([[deferred_user.id]])
+          )
+          expect(AuthorizedProjectsWorker).to receive(:bulk_perform_async).with([[immediate_user.id]])
+          expect(ApplicationRecord.sticking).to receive(:bulk_stick).with(:user, [immediate_user.id])
+          expect(ApplicationRecord.sticking).to receive(:bulk_stick).with(:user, [deferred_user.id])
+
+          execute
+        end
       end
     end
 
@@ -146,13 +230,10 @@ RSpec.describe UserProjectAccessChangedService, feature_category: :system_access
     context 'for medium priority operation' do
       let(:priority) { described_class::MEDIUM_PRIORITY }
 
-      it 'permits medium-priority operation' do
+      it 'enqueues the refresh immediately so a duplicate of a running refresh is rescheduled' do
+        expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).not_to receive(:bulk_perform_in)
         expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).to(
-          receive(:bulk_perform_in).with(
-            1.minute,
-            user_ids.map { |id| [id] },
-            { batch_delay: 30.seconds, batch_size: 100 }
-          )
+          receive(:bulk_perform_async).with(user_ids.map { |id| [id] })
         )
 
         execute
@@ -162,19 +243,6 @@ RSpec.describe UserProjectAccessChangedService, feature_category: :system_access
         expect(ApplicationRecord.sticking).not_to receive(:bulk_stick)
 
         execute
-      end
-
-      context 'without delay' do
-        subject(:execute) { described_class.new(user_ids).execute(priority: priority, delay: false) }
-
-        it 'enqueues the refresh immediately' do
-          expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).not_to receive(:bulk_perform_in)
-          expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).to(
-            receive(:bulk_perform_async).with(user_ids.map { |id| [id] })
-          )
-
-          execute
-        end
       end
     end
   end

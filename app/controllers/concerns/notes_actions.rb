@@ -3,6 +3,7 @@
 module NotesActions
   include RendersNotes
   include Gitlab::Utils::StrongMemoize
+  include Gitlab::NotesUpdateRateLimit
   extend ActiveSupport::Concern
 
   # last_fetched_at is an integer number of microseconds, which is the same
@@ -23,6 +24,7 @@ module NotesActions
         scope: { user: current_user },
         users_allowlist: Gitlab::CurrentSettings.current_application_settings.notes_create_limit_allowlist)
     }, only: [:create]
+    before_action :check_notes_update_rate_limit!, only: [:update]
   end
 
   def index
@@ -277,9 +279,10 @@ module NotesActions
       break unless discussion.can_resolve?(current_user)
 
       if resolve
-        Discussions::ResolveService.new(note.project, current_user, one_or_more_discussions: discussion).execute
+        Discussions::ResolveService.new(note.project, current_user, one_or_more_discussions: discussion)
+          .execute_without_rate_limiting
       else
-        Discussions::UnresolveService.new(discussion, current_user).execute
+        Discussions::UnresolveService.new(discussion, current_user).execute_without_rate_limiting
       end
 
       note.reset

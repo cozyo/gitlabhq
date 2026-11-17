@@ -1,6 +1,6 @@
 ---
-source_checksum: 6286e83ce0104551
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: 2d68a0afe55722ac
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -19,7 +19,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - DO NOT test that mocks work; use mocks to support tests, not as the target of assertions.
 - DO NOT use imported constants in assertions; use explicit literal values instead.
 - Prefer testing components as close to the user's flow as possible (trigger DOM events, validate markup changes).
-- DO NOT assert against `wrapper.vm` properties; assert against component behaviour through side effects: rendered HTML/components, API calls, etc.
+- DO NOT assert against `wrapper.vm` properties; assert against component behavior through side effects: rendered HTML/components, API calls, etc.
 
 ### DOM Querying
 
@@ -92,6 +92,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 
 - Ensure tests fail on unexpected `console.error` or `console.warn` calls.
 - Use `ignoreConsoleMessages` helper sparingly and only when absolutely necessary for test maintainability.
+- In the frontend integration lane, a test fails on any recorded console call even when application or Apollo code catches the error; to allow an expected message, add the spec file to a category in `ee/spec/frontend/integration/console_ignores.js` (add a new category with a pattern and a reason if none fits).
 
 ### Snapshots
 
@@ -103,37 +104,54 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 ### Frontend Integration Tests
 
 - Default to frontend integration tests (`ee/spec/frontend/integration/`, EE-only) over Capybara feature tests, including for rendering recorded unlicensed payloads; use Capybara when real backend state, navigation across server-rendered pages, server-side validations, multi-Vue-app behavior on the same page, or backend license enforcement are required. DO NOT place integration test files under `spec/frontend/integration/` — ESLint enforces EE-only placement and fails CI on violations.
+- Keep a Capybara test when the database change is what the test must prove. If a database assertion only stands in for visible behavior, assert the UI result before moving the test to frontend integration. Keep Capybara whenever authorization, backend state that fixtures cannot represent, or navigation across server-rendered pages requires it.
+- Run `tooling/bin/fe_test_janitor <spec_file_or_directory>` to find Capybara migration candidates. Treat its `migrate`, `reframe`, `keep`, and `partial` labels as suggestions, and verify each against the source guidance before moving a test.
 - Use `fullMount` from `test_helpers.js` (wraps `mount` and attaches to `document.body`) to mount the root component with the real `apolloProvider`.
+- Use `waitFor` from `@testing-library/dom` after actions that trigger API calls; boot the app in `beforeEach` with `waitForSetup` (longer timeout than test bodies), and keep waits in test bodies under two seconds (slower waits are logged as `[integration] slow wait` and listed at the end of a `yarn jest:integration` run and in the merge request test summary comment).
+- Mount before calling `waitForSetup`, and pass `waitForSetup` a callback that only checks the page is ready; DO NOT mount inside the callback (it is polled and remounts on every tick).
+- When a test body wait is logged as `[integration] slow wait`, move the operation it covers (boot, opening a view, loading data) into `waitForSetup`; DO NOT wrap the test body in `waitForSetup` to silence the log.
+- When a test body action opens a view that fetches its own data, move the action into a nested `describe` with its own `beforeEach` that waits for the view with `waitForSetup`, and keep the `it` body for the assertion.
 - Use native DOM APIs for all interactions and assertions in integration tests; DO NOT use VTU wrapper methods (`wrapper.find()`, `wrapper.trigger()`, `wrapper.text()`, etc.).
+- Use `screen.queryByTestId` / `screen.queryAllByTestId` (re-exported by `test_helpers.js`) instead of `document.querySelector` for `data-testid` lookups; reserve raw `querySelector` for scoping inside an already-found element or selectors Testing Library cannot express.
+- Scope polled queries (`waitFor`/`waitForElement` finders) with `within` on a container found by test ID, and null-guard the container; DO NOT poll unscoped `ByRole` queries in a `fullMount`. Use role queries for one-shot assertions, and query portaled content (`GlModal`, dropdowns, tooltips) from `screen`.
+- DO NOT key finders off an accessible name that changes with state; address the element once (for example by test ID) and read state from ARIA attributes.
 - DO NOT mock child components in frontend integration tests.
 - Reset the Apollo cache in `beforeEach` to prevent state leakage between tests.
-- DO NOT add `afterEach` cleanup for wrapper destruction or Apollo client teardown in integration test files; `test_setup.js` handles this globally.
+- DO NOT add `afterEach` cleanup for wrapper destruction or Apollo client teardown in integration test files; `test_setup.js` handles this globally. Exception: add your own `afterEach` for state the harness cannot reach (e.g. websocket, workflow stream, and panel storage teardown, such as `teardownDuoChatTest` in the `ai_duo_panel` specs).
+- Pass apps booted by a real page bootstrap function (not mounted with `fullMount`) to `registerBootstrappedApp` from `test_helpers.js` so the harness unmounts them and clears their Apollo cache.
 - DO NOT add `server.listen`, `server.resetHandlers`, or `server.close` in individual integration test files; these are handled globally by `test_setup.js`.
-- Add a handler for every GraphQL operation that fires during an integration test; unhandled operations return 400.
+- Use `setFeatureFlags` and `setLicensedFeatures` from `setup_utils` before mounting to enable feature flags and licensed features; DO NOT pass `glFeatures`/`glLicensedFeatures` through `provide` or assign `window.gon.licensed_features` directly.
+- Add a handler for every GraphQL operation and REST `GET` request that fires during an integration test; unhandled ones return 400 and are listed as missing operations at the end of the suite (unmocked `GET` requests are recorded with `captureMissingOperation`); unmatched requests with other HTTP methods go to the `onUnhandledRequest` option that `test_setup.js` passes to `server.listen` instead.
 - Place feature handler files in `<feature>/handlers.js` and register them in the top-level `handlers.js`.
 - Use `assignRouter` from `test_helpers.js` to create a router; DO NOT call router factory functions directly or push routes manually.
 - Use `loadFixturesMap` from `fixture_utils.js` to auto-load fixtures from a directory and map them to operation names by `camelCase` conversion.
 - Add EE-suffixed or otherwise mismatched operation names to `OPERATION_NAME_OVERRIDES` in the handler file.
-- Export new test helpers from `test_helpers.js` to make them available globally in all integration tests (auto-imported via `Object.assign(global, testHelpers)` in `test_setup.js`).
+- Export new shared test helpers from `helpers/test_helpers.js` and import them explicitly in each spec that uses them (e.g. `import { waitForElement } from 'ee_jest/integration/helpers/test_helpers';`); DO NOT rely on helpers being available as globals.
 - Name fixture files so that the `camelCase`-converted filename matches the GraphQL operation name (for example, `get_work_item_state_counts.query.graphql.json` maps to `getWorkItemStateCounts`).
 - Place integration fixture generators in `ee/spec/frontend/fixtures/`; generate their JSON output to `tmp/tests/frontend/fixtures-ee/graphql/` by running the fixture spec (`bundle exec rspec ee/spec/frontend/fixtures/<file>.rb`).
 - Use `snapshotRequests` and `expectGraphQLCalls` from `operation_helpers.js` to assert Apollo cache integrity and verify that mutations do not trigger unwanted network calls.
-- Run all frontend integration tests with `yarn jest:integration`; in CI these run in the `jest-integration` job.
+- Run all frontend integration tests with `yarn jest:integration`; in CI, tier-1 and tier-2 merge request pipelines run only specs related to the changed files, while tier-3 pipelines and `master` run the full suite.
 - Declare fixture variants using `defineFixtureVariants({ query, variants })` in a file at `ee/spec/frontend/integration/<feature>/fixture_variants/<query>.js`; always include a `BASE` key. Build variants with `setFixtureData`, `setFixtureErrors`, or `setFixtureItemsCount` from `fixture_utils.js` — each helper deep-clones its input, so DO NOT clone or mutate the imported fixture directly.
+- Use `defineRestFixtureVariants({ query, variants })` for REST endpoint variants (raw JSON bodies; `query` is only a registry key); set the variant file's default export as the endpoint descriptor's `variants` property instead of `response`, and activate it in the spec with `setQueryVariant`. DO NOT derive a REST response from which GraphQL variant is active.
+- Use `createFixturePaginator` from `fixture_utils.js` (created once per connection at module level, called on every request) with an item-count variant (for example, `setFixtureItemsCount` with `itemCount: 51`) to test pagination without recording each page; prefer recorded page fixtures when the test depends on what Rails returns for a specific page.
+- Use the fixture paginator only for GraphQL connections. For REST pagination, register a `server.use` handler in the spec that slices the rows and sets the cursor headers the client reads; a REST fixture alone serves one fixed response and fixed headers.
 - Activate a fixture variant in a test with `setQueryVariant(queryConstant).<variantKey>()` (for example, `.empty()` for `EMPTY`); the active variant resets to `BASE` automatically in `afterEach`.
 - Generate a manifest of registered queries and variant keys with `yarn integration:variants` (writes to `tmp/tests/frontend/integration_variants.manifest.json`); use it to discover which variants exist for which queries.
 - Import variant files as side-effect imports in the feature handler (not in the spec) so that `defineFixtureVariants` registers the query at module load time.
 - Use `getActiveVariant('operationName') ?? defaultFixture` in handlers so the handler's own default fixture is served when no variant is active.
 - To test a license-gated feature's unlicensed state, record a real fixture with the feature stubbed off (`stub_licensed_features(licensed_features.merge(feature: false))`), register it as a named variant, and activate it in the spec; pair the negative assertion with a positive one confirming the expected state was reached.
+- Record a combined fixture as a single variant when a scenario needs several features unlicensed at once (only one variant is active per operation); activate variants for every response feeding the component (including REST payloads and alternate operation keys a handler branches to) so another response does not reintroduce the data.
 
 ### Capybara Feature Tests
 
 - Add `:js` to specs or `describe` blocks that require JavaScript execution.
 - Assert on a visible element before asserting on backend attributes to confirm the operation has completed; DO NOT use `wait_for_requests` to gate assertions — race conditions can occur when the wait is called before the request is made.
+- Keep a Capybara test that checks the database (`.reload`, `Model.count`) in Capybara when the database change is the point of the test; when the check only stands in for what the user sees, assert the UI result instead (and the test may move to a frontend integration test).
 - Use Rails route helpers (for example, `project_pipeline_path`) instead of hardcoded URL strings.
 - Stub feature flags explicitly in a `before do` block when testing the disabled state: `stub_feature_flags(my_feature_flag: false)`.
 - DO NOT stub feature flags to `true`; they are enabled by default in the test environment.
 - Use `expect_page_to_have_no_console_errors` in an `after` block to assert no unexpected browser console errors.
+- Fix browser console errors that fail `:js` specs with `BrowserConsoleError`; when it cannot be fixed in the same MR, add an entry (with `message`, `specs`, and the tracking `issue` URL) to `spec/support/browser_console_allowlist.yml` and remove the entry when the error is fixed.
 - Prefer `data-testid` selectors over CSS class selectors; use `.js-*` or CSS class selectors only as a last resort.
 - Group back-to-back expectations using `:aggregate_failures`.
 
@@ -177,6 +195,7 @@ describe('when X', () => {
 });
 ```
 
+- Perform the setup a `describe` block's name promises (including mounting the component and context such as a signed-in user) in that block's `beforeEach`, not in each `it`.
 - When "when X" appears inside an `it` block description, extract the condition into its own `describe` block with a `beforeEach` that performs the setup; DO NOT re-create the component inside an `it` block when an outer `beforeEach` already does so — move it into its own `describe` with dedicated setup instead.
 
 ## Authoritative sources

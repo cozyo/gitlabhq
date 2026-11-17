@@ -12,7 +12,7 @@ RSpec.describe HasEnvironmentScope do
   it { is_expected.not_to allow_value('').for(:environment_scope) }
   it { is_expected.not_to allow_value('!!()()').for(:environment_scope) }
 
-  it do
+  it 'validates uniqueness of key scoped to project and environment scope' do
     is_expected.to validate_uniqueness_of(:key)
       .scoped_to(:project_id, :environment_scope)
       .with_message(/\(\w+\) has already been taken/)

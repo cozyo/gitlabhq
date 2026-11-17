@@ -13,6 +13,10 @@ RSpec.describe MergeRequests::KeepAroundRefsWorker, feature_category: :code_revi
     expect(described_class.get_deduplicate_strategy).to eq(:until_executed)
   end
 
+  it 'does not defer on database health signals' do
+    expect(described_class.defer_on_database_health_signal?).to be(false)
+  end
+
   # A Sidekiq retry is the expected outcome of a failed write, not a new fault:
   # `Gitlab::Git::KeepAround` has already reported the underlying Gitaly error.
   it 'raises an error that is kept out of Sentry and the execution SLI' do

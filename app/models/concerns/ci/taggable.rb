@@ -11,14 +11,20 @@ module Ci
       attribute :tag_list, Gitlab::Database::Type::TagListType.new
 
       scope :tagged_with, ->(tags, like_search_enabled: false) do
-        Gitlab::Ci::Tags::Parser
-          .new(tags)
-          .parse
-          .map { |tag| with_tag(tag, like_search_enabled: like_search_enabled) }
-          .reduce(:and)
+        names = Gitlab::Ci::Tags::Parser.new(tags).parse
+
+        if !like_search_enabled && names.any? && ci_runner_tag_filter_by_tag_ids_enabled?
+          with_all_tags_by_name(names)
+        else
+          names
+            .map { |tag| with_tag(tag, like_search_enabled: like_search_enabled) }
+            .reduce(:and)
+        end
       end
 
       scope :with_tag, ->(name, like_search_enabled: false) do
+        next with_all_tags_by_name([name]) if !like_search_enabled && ci_runner_tag_filter_by_tag_ids_enabled?
+
         query = taggings_join_model.scoped_taggables
 
         if like_search_enabled
@@ -28,6 +34,27 @@ module Ci
         end
 
         where_exists(query)
+      end
+
+      # The planner can't estimate a tag's taggings from its name, so we look up the IDs first. One subquery
+      # matches every tag, so planning time doesn't grow with the tag count. Tag names are unique, so fewer
+      # IDs than distinct names means a tag doesn't exist.
+      scope :with_all_tags_by_name, ->(names) do
+        names = names.uniq
+        tag_ids = Tag.named(names).limit(names.size).pluck(:id)
+        next none if tag_ids.size < names.size
+
+        taggings = taggings_join_model.scoped_taggables_in_partition.where(tag_id: tag_ids)
+        relation = where_exists(taggings)
+        next relation if tag_ids.one?
+
+        relation.where('(?) = ?', taggings.select('COUNT(*)'), tag_ids.size)
+      end
+    end
+
+    class_methods do
+      def ci_runner_tag_filter_by_tag_ids_enabled?
+        Feature.enabled?(:ci_runner_tag_filter_by_tag_ids, Feature.current_request)
       end
     end
 

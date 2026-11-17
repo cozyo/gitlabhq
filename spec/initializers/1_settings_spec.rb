@@ -311,11 +311,11 @@ RSpec.describe '1_settings', feature_category: :settings do
       load_settings
     end
 
-    it 'is enabled by default' do
+    it 'is not enabled by default' do
       Settings.ci_catalog_bundles['enabled'] = nil
       load_settings
 
-      expect(Settings.ci_catalog_bundles.enabled).to be(true)
+      expect(Settings.ci_catalog_bundles.enabled).to be_nil
     end
 
     it 'uses the configured value' do
@@ -323,6 +323,27 @@ RSpec.describe '1_settings', feature_category: :settings do
       load_settings
 
       expect(Settings.ci_catalog_bundles.enabled).to be(false)
+    end
+  end
+
+  describe 'duo_session_capsules' do
+    after do
+      Settings.duo_session_capsules['enabled'] = nil
+      load_settings
+    end
+
+    it 'is not enabled by default' do
+      Settings.duo_session_capsules['enabled'] = nil
+      load_settings
+
+      expect(Settings.duo_session_capsules.enabled).to be_nil
+    end
+
+    it 'uses the configured value' do
+      Settings.duo_session_capsules['enabled'] = false
+      load_settings
+
+      expect(Settings.duo_session_capsules.enabled).to be(false)
     end
   end
 
@@ -482,8 +503,10 @@ RSpec.describe '1_settings', feature_category: :settings do
         authn_data_retention_authentication_event_archive_worker
         authn_data_retention_oauth_access_grant_archive_worker
         authn_data_retention_oauth_access_token_archive_worker
+        authn_iam_replication_reconciliation_oauth_access_tokens
         authn_iam_replication_reconciliation_oauth_applications
         authorized_project_update_periodic_recalculate_worker
+        authz_project_authorizations_refresh_worker
         authz_reverify_project_authorizations_cron_worker
         background_operations_worker_main_database
         background_operations_worker_ci_database
@@ -496,6 +519,7 @@ RSpec.describe '1_settings', feature_category: :settings do
         batched_background_migration_worker_sec_database
         batched_git_ref_updates_cleanup_scheduler_worker
         background_operation_environments_auto_delete
+        background_operation_merge_request_cleanup_schedules_delete_completed
         background_operation_merge_requests_clear_old_merged_cached_html
         background_operation_merge_requests_clear_stale_cached_html
         background_operation_notes_clear_old_cached_html
@@ -511,6 +535,7 @@ RSpec.describe '1_settings', feature_category: :settings do
         ci_delete_unit_tests_worker
         ci_partitioning_worker
         ci_pipelines_expire_artifacts_worker
+        ci_runners_runner_manager_cap_worker
         ci_runners_stale_machines_cleanup_worker
         ci_runner_versions_reconciliation_worker
         ci_schedule_bulk_delete_job_artifact_cron_worker
@@ -543,6 +568,7 @@ RSpec.describe '1_settings', feature_category: :settings do
         issues_reschedule_stuck_issue_rebalances
         jira_import_stuck_jira_import_jobs
         loose_foreign_keys_ci_pipelines_builds_cleanup_worker
+        loose_foreign_keys_ci_runners_cleanup_worker
         loose_foreign_keys_cleanup_worker
         loose_foreign_keys_merge_request_diff_commit_cleanup_worker
         lost_transaction_recovery_worker
@@ -551,9 +577,12 @@ RSpec.describe '1_settings', feature_category: :settings do
         member_invitation_reminder_emails_worker
         members_expiring_worker
         merge_requests_process_scheduled_merge
+        ml_schedule_experiment_deletion_cron_worker
         mobile_push_prune_stale_subscriptions_worker
+        mobile_push_working_hours_resume_worker
         namespaces_process_outdated_namespace_descendants_cron_worker
         namespaces_prune_aggregation_schedules_worker
+        namespaces_state_propagation_cron_worker
         namespaces_stuck_transfers_cancel_cron_worker
         object_storage_delete_stale_direct_uploads_worker
         packages_cleanup_delete_orphaned_dependencies_worker
@@ -589,6 +618,7 @@ RSpec.describe '1_settings', feature_category: :settings do
         stuck_ci_jobs_worker
         stuck_export_jobs_worker
         stuck_merge_jobs_worker
+        terraform_state_destroy_cron_worker
         update_container_registry_info_worker
         update_locked_unknown_artifacts_worker
         users_create_statistics_worker

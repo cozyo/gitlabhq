@@ -191,7 +191,7 @@ The new security dashboards released in 18.6 are currently available on GitLab.c
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 - Add-ons: Duo Core, Duo Pro, Duo Enterprise
-- Links: [Documentation](../../user/gitlab_duo/model_context_protocol/mcp_server.md)
+- Links: [Documentation](../../user/model_context_protocol/mcp_server.md)
 
 {{< /details >}}
 

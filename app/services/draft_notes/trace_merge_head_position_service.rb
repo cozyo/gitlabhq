@@ -18,7 +18,6 @@ module DraftNotes
     end
 
     def execute
-      return unless Feature.enabled?(:draft_note_merge_head_line_code, merge_request.project)
       return unless merge_request.diffable_merge_ref?
       return unless tracer
 

@@ -51,7 +51,7 @@ module Types
 
           if latest_event_result[:status] == :success
             :success
-          elsif latest_event_result[:http_status] == :no_content
+          elsif %i[no_content too_many_requests].include?(latest_event_result[:http_status])
             :retry
           else
             :error

@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Authenticate with the GitLab REST API by using OAuth 2.0, access, and job tokens."
 title: REST API authentication
 ---
@@ -56,7 +56,7 @@ The MCP server endpoints, `/api/v4/mcp` and `/api/v4/orbit/mcp`, answer instead 
 they send when a request has no token.
 The challenge has the realm `GitLab`, the scope that an OAuth client requests for the endpoint
 (`mcp` or `mcp_orbit`), and the endpoint's protected resource metadata URL in `resource_metadata`.
-An expired or revoked token gets the same challenge with the `invalid_token` error.
+An expired, revoked, or unknown token gets the same challenge with the `invalid_token` error.
 For an `insufficient_scope` error, the challenge lists the same scopes as the response body.
 If the token has none of the scopes that the endpoint accepts:
 

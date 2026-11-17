@@ -2,6 +2,7 @@ import {
   rectUnion,
   getColumnHeaderText,
   decodePlaceholders,
+  decodeFootnoteName,
 } from '~/content_editor/services/utils';
 import { builders, doc } from '../serialization_utils';
 
@@ -209,5 +210,20 @@ describe('decodePlaceholders', () => {
     ${'http://example.com/foo%23%2fbar/%25%7Bgitlab_server%7D/'} | ${'http://example.com/foo%23%2fbar/%{gitlab_server}/'}
   `('decodes $input to $output', ({ input, output }) => {
     expect(decodePlaceholders(input)).toBe(output);
+  });
+});
+
+describe('decodeFootnoteName', () => {
+  it.each`
+    input             | output
+    ${'my-note'}      | ${'my-note'}
+    ${'%F0%9F%98%84'} | ${'😄'}
+    ${'caf%C3%A9'}    | ${'café'}
+    ${'a%25b'}        | ${'a%b'}
+    ${'100%'}         | ${'100%'}
+    ${'%E0%A4%A'}     | ${'%E0%A4%A'}
+    ${undefined}      | ${undefined}
+  `('decodes $input to $output', ({ input, output }) => {
+    expect(decodeFootnoteName(input)).toBe(output);
   });
 });

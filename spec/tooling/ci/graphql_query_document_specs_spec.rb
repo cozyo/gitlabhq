@@ -55,7 +55,9 @@ RSpec.describe CI::GraphqlQueryDocumentSpecs, feature_category: :tooling do
     let(:mapped_specs) do
       [
         'spec/requests/api/graphql/project/work_items_spec.rb',
-        'ee/spec/requests/api/graphql/project/autocomplete_users_spec.rb'
+        'ee/spec/requests/api/graphql/project/autocomplete_users_spec.rb',
+        'domains/cd/spec/requests/api/graphql/cd/environments_spec.rb',
+        'domains/cd/ee/spec/requests/api/graphql/cd/rollouts_spec.rb'
       ]
     end
 
@@ -78,7 +80,10 @@ RSpec.describe CI::GraphqlQueryDocumentSpecs, feature_category: :tooling do
       let(:scope) { 'foss' }
 
       it 'excludes EE specs' do
-        expect(instance.matching_specs).to contain_exactly('spec/requests/api/graphql/project/work_items_spec.rb')
+        expect(instance.matching_specs).to contain_exactly(
+          'spec/requests/api/graphql/project/work_items_spec.rb',
+          'domains/cd/spec/requests/api/graphql/cd/environments_spec.rb'
+        )
       end
     end
 
@@ -87,7 +92,8 @@ RSpec.describe CI::GraphqlQueryDocumentSpecs, feature_category: :tooling do
 
       it 'only returns EE specs' do
         expect(instance.matching_specs).to contain_exactly(
-          'ee/spec/requests/api/graphql/project/autocomplete_users_spec.rb'
+          'ee/spec/requests/api/graphql/project/autocomplete_users_spec.rb',
+          'domains/cd/ee/spec/requests/api/graphql/cd/rollouts_spec.rb'
         )
       end
     end

@@ -21,8 +21,6 @@ import { TYPE_MERGE_REQUEST } from '~/issues/constants';
 import DiscussionCounter from '~/notes/components/discussion_counter.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import SubmitReviewButton from '~/batch_comments/components/submit_review_button.vue';
-import RapidDiffsToggle from '~/rapid_diffs/app/rapid_diffs_toggle.vue';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { badgeState } from '~/merge_requests/badge_state';
 import { useMrNotes } from '~/mr_notes/store/legacy_mr_notes';
 import { useNotes } from '~/notes/store/legacy_notes';
@@ -48,6 +46,8 @@ export default {
           return !this.issuableId;
         },
         result({ data: { mergeRequestMergeStatusUpdated } }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (mergeRequestMergeStatusUpdated) {
             this.titleHtml = mergeRequestMergeStatusUpdated.titleHtml;
           }
@@ -66,13 +66,11 @@ export default {
     StatusBadge,
     ImportedBadge,
     ClipboardButton,
-    RapidDiffsToggle,
   },
   directives: {
     SafeHtml,
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagMixin()],
   inject: {
     defaultBranchName: { default: '' },
     projectPath: { default: null },
@@ -275,7 +273,6 @@ export default {
             </li>
           </ul>
           <div class="gl-flex gl-shrink-0 gl-flex-nowrap gl-items-center gl-gap-3">
-            <rapid-diffs-toggle v-if="glFeatures.rapidDiffsOnMrShow && activeTab === 'diffs'" />
             <discussion-counter
               :blocks-merge="blocksMerge"
               :can-resolve-discussion="canResolveDiscussion"

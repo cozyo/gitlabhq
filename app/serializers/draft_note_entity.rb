@@ -10,9 +10,8 @@ class DraftNoteEntity < Grape::Entity
   expose :position, if: ->(note, _) { note.on_diff? }
   expose :original_position, if: ->(note, _) { note.on_diff? }
 
-  # An array to match `positions` on DiscussionEntity, which the rapid diffs renderer iterates. The flag is checked
-  # here too so the payload cannot change unless it is on; the nil check first keeps the flag-off path free.
-  expose :positions, if: ->(note, _) { expose_merge_head_position?(note) } do |note|
+  # An array to match `positions` on DiscussionEntity, which the rapid diffs renderer iterates.
+  expose :positions, if: ->(note, _) { note.merge_head_position.present? } do |note|
     [note.merge_head_position]
   end
   expose :line_code
@@ -44,11 +43,5 @@ class DraftNoteEntity < Grape::Entity
 
   def current_user
     request.current_user
-  end
-
-  def expose_merge_head_position?(note)
-    return false unless note.merge_head_position.present?
-
-    Feature.enabled?(:draft_note_merge_head_line_code, note.project)
   end
 end

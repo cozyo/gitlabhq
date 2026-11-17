@@ -35,6 +35,8 @@ module Gitlab
               @project.merge_requests.set_latest_merge_request_diff_ids!
             end
 
+            ::Projects::ImportExport::AfterImportCiPipelinesWorker.perform_async(@project.id)
+
             true
           else
             false

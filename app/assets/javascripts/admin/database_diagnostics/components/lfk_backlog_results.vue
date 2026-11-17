@@ -65,6 +65,11 @@ export default {
       <template #cell(oldest_pending_age_seconds)="{ value }">
         {{ formattedAge(value) }}
       </template>
+
+      <template #cell(deferred_records)="{ item, value }">
+        <!-- A capped table's deferred count covers only the rows the scan read, so it's a lower bound. -->
+        {{ value }}<span v-if="item.capped" data-testid="deferred-capped">+</span>
+      </template>
     </gl-table-lite>
 
     <p v-else class="gl-m-0 gl-text-sm gl-text-subtle" data-testid="lfk-no-backlog">

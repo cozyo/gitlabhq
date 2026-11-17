@@ -43,7 +43,10 @@ module Mcp
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get merge request notes',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

@@ -1,12 +1,12 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Security report ingestion overview
 ---
 
 > [!warning]
-> The `Vulnerability::Feedback` model is currently undergoing deprecation and should be actively avoided in all further development. It is currently maintained with feature parity to enable revert should any issues arise, but is intended to be removed in 16.0. Any interactions relating to the Feedback model are superseded by the `StateTransition`, `IssueLink`, and `MergeRequestLink` models. You can find out more [in this epic](https://gitlab.com/groups/gitlab-org/-/work_items/5629).
+> The `Vulnerability::Feedback` model is currently undergoing deprecation and should be actively avoided in all further development. It is currently maintained with feature parity to enable revert should any issues arise. Any interactions relating to the Feedback model are superseded by the `StateTransition`, `IssueLink`, and `MergeRequestLink` models. You can find out more [in this epic](https://gitlab.com/groups/gitlab-org/-/work_items/5629).
 
 ## Commonly used terms
 
@@ -24,7 +24,7 @@ An instance of `Vulnerabilities::MergeRequestLink` class. They are used to link 
 
 ### Security Finding
 
-An instance of `Security::Finding` class. These serve as a meta-data store of a specific vulnerability detected in a specific `Security::Scan`. They store all the required scan information necessary for the [pipeline security report](../../user/application_security/detect/security_scanning_results.md#pipeline-security-report), the [pipeline.securityReportFindings](../../api/graphql/reference/_index.md#pipelinesecurityreportfindings) GraphQL field, and the [Vulnerability Findings](../../api/vulnerability_findings.md) REST API.
+An instance of `Security::Finding` class. These serve as a meta-data store of a specific vulnerability detected in a specific `Security::Scan`. They store all the required scan information necessary for the [pipeline security report](../../user/application_security/detect/security_scanning_results.md#pipeline-security-report), the [pipeline.securityReportFindings](../../api/graphql/reference/objects.md#pipeline) GraphQL field, and the [Vulnerability Findings](../../api/vulnerability_findings.md) REST API.
 
 ### Security Scan
 

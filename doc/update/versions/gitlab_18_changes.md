@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab 18 upgrade notes
 ---
 
@@ -41,6 +41,10 @@ apply only to that method. All other items apply to all installation methods.
 
 ### Upgrade to 18.11
 
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
+
 Before upgrading to GitLab 18.11, review the following:
 
 - [18.11.0 - 18.11.2] - [Geo blob sync failures with `log_error` NoMethodError on file storage](#geo-blob-sync-failures-with-log_error-nomethoderror-on-file-storage) (Geo)
@@ -48,7 +52,10 @@ Before upgrading to GitLab 18.11, review the following:
 - [18.11.0 - 18.11.1] - [CI job token regression pulling container images from internal and public projects](#ci-job-token-regression-pulling-container-images-from-internal-and-public-projects)
 - [18.11.0] - [Upgrading to 18.11 triggers a PostgreSQL 17.7 version upgrade](#postgresql-version-177-upgrade-on-gitlab-1811) (Linux package, Docker, Geo)
 - [18.11.0] - [Mattermost and Spamcheck removed from SLES 12.5 packages](#mattermost-and-spamcheck-removed-from-sles-125-packages) (Linux package)
+- [18.11.0] - [Gitaly cgroup metrics changed and some were removed](#gitaly-cgroup-metrics-changed-and-some-were-removed)
 - [18.11.0] - [Compiled per-job config is subject to a 1 MiB size limit](#compiled-per-job-config-is-subject-to-a-1-mib-size-limit)
+
+Also review the [GitLab 18.11 release notes](../../releases/18/gitlab-18-11-released.md).
 
 ### Upgrade to 18.10
 
@@ -65,6 +72,8 @@ Before upgrading to GitLab 18.10, review the following:
 - [18.10.0] - [Custom webhook template with unquoted placeholders cannot be saved](#custom-webhook-template-with-unquoted-placeholders-cannot-be-saved)
 - [18.10.0] - [Dotenv variables in pipeline execution policies respect `variables_override`](#dotenv-variables-in-pipeline-execution-policies-respect-variables_override)
 
+Also review the [GitLab 18.10 release notes](../../releases/18/gitlab-18-10-released.md).
+
 ### Upgrade to 18.9
 
 Before upgrading to GitLab 18.9, review the following:
@@ -76,7 +85,13 @@ Before upgrading to GitLab 18.9, review the following:
 - [18.9.0] - [Upgrade to 18.9 fails with PostgreSQL CheckViolation](#upgrade-to-189-fails-with-postgresql-checkviolation)
 - [18.9.0] - [Custom webhook template with unquoted placeholders cannot be saved](#custom-webhook-template-with-unquoted-placeholders-cannot-be-saved)
 
+Also review the [GitLab 18.9 release notes](../../releases/18/gitlab-18-9-released.md).
+
 ### Upgrade to 18.8
+
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
 
 Before upgrading to GitLab 18.8, review the following:
 
@@ -86,6 +101,8 @@ Before upgrading to GitLab 18.8, review the following:
 - [18.8.0] - [Batched background migration for CI data reintroduced](#batched-background-migration-for-ci-data-reintroduced)
 - [18.8.0] - [Custom webhook template with unquoted placeholders cannot be saved](#custom-webhook-template-with-unquoted-placeholders-cannot-be-saved)
 
+Also review the [GitLab 18.8 release notes](../../releases/18/gitlab-18-8-released.md).
+
 ### Upgrade to 18.7
 
 Before upgrading to GitLab 18.7, review the following:
@@ -93,6 +110,8 @@ Before upgrading to GitLab 18.7, review the following:
 - [18.7.2] - [Deploy keys and personal access tokens for blocked users invalidated](#deploy-keys-and-personal-access-tokens-for-blocked-users-invalidated)
 - [18.7.0] - [CI builds metadata migration](#ci-builds-metadata-migration)
 - [18.7.0] - [Geo ActionCable allowed origins setting](#geo-actioncable-allowed-origins-setting) (Geo)
+
+Also review the [GitLab 18.7 release notes](../../releases/18/gitlab-18-7-released.md).
 
 ### Upgrade to 18.6
 
@@ -103,7 +122,14 @@ Before upgrading to GitLab 18.6, review the following:
 - [18.6.2] - [Commits and Files API size and rate limits](#commits-and-files-api-size-and-rate-limits)
 - [18.6.2] - [Duo Agent Platform runner restrictions](#duo-agent-platform-runner-restrictions)
 
+Also review the [GitLab 18.6 release notes](../../releases/18/gitlab-18-6-released.md)
+and the [deprecations and removals for GitLab 18.6](../deprecations.md#gitlab-186).
+
 ### Upgrade to 18.5
+
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
 
 Before upgrading to GitLab 18.5, review the following:
 
@@ -111,6 +137,9 @@ Before upgrading to GitLab 18.5, review the following:
 - [18.5.0 - 18.5.1] - [Geo log cursor migration fix](#geo-log-cursor-migration-fix) (Geo)
 - [18.5.0] - [Finalize design management designs backfill](#finalize-design-management-designs-backfill)
 - [18.5.0] - [NGINX routing changes cause 404 errors](#nginx-routing-changes-cause-404-errors) (Linux package)
+
+Also review the [GitLab 18.5 release notes](../../releases/18/gitlab-18-5-released.md)
+and the [deprecations and removals for GitLab 18.5](../deprecations.md#gitlab-185).
 
 ### Upgrade to 18.4
 
@@ -122,6 +151,9 @@ Before upgrading to GitLab 18.4, review the following:
 - [18.4.0 - 18.4.3] - [Geo log cursor migration fix](#geo-log-cursor-migration-fix) (Geo)
 - [18.4.0 - 18.4.1] - [Geo replication TypeError](#geo-replication-typeerror) (Geo)
 
+Also review the [GitLab 18.4 release notes](../../releases/18/gitlab-18-4-released.md)
+and the [deprecations and removals for GitLab 18.4](../deprecations.md#gitlab-184).
+
 ### Upgrade to 18.3
 
 Before upgrading to GitLab 18.3, review the following:
@@ -131,7 +163,14 @@ Before upgrading to GitLab 18.3, review the following:
 - [18.3.0] - [Geo Rake check fix](#geo-rake-check-fix) (Geo)
 - [18.3.0 - 18.3.2] - [Geo Pages filename fix](#geo-pages-filename-fix) (Geo)
 
+Also review the [GitLab 18.3 release notes](../../releases/18/gitlab-18-3-released.md)
+and the [deprecations and removals for GitLab 18.3](../deprecations.md#gitlab-183).
+
 ### Upgrade to 18.2
+
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
 
 Before upgrading to GitLab 18.2, review the following:
 
@@ -139,6 +178,8 @@ Before upgrading to GitLab 18.2, review the following:
 - [18.2.0] - [Zero-downtime upgrade push errors between 18.1 and 18.2](#zero-downtime-upgrade-push-errors-between-181-and-182)
 - [18.2.0 - 18.2.1] - [Geo VerificationStateBackfillService `ci_job_artifact_states`](#geo-verificationstatebackfillservice-ci_job_artifact_states) (Geo)
 - [18.2.0 - 18.2.6] - [Geo Pages filename fix](#geo-pages-filename-fix) (Geo)
+
+Also review the [GitLab 18.2 release notes](../../releases/18/gitlab-18-2-released.md).
 
 ### Upgrade to 18.1
 
@@ -150,6 +191,9 @@ Before upgrading to GitLab 18.1, review the following:
 - [18.1.0] - [Geo HTTP 500 proxy errors](#geo-http-500-proxy-errors) (Geo)
 - [18.1.0 - 18.1.3] - [Geo VerificationStateBackfillService `ci_job_artifact_states`](#geo-verificationstatebackfillservice-ci_job_artifact_states) (Geo)
 - [18.1.0] - [Geo Pages filename fix](#geo-pages-filename-fix) (Geo)
+
+Also review the [GitLab 18.1 release notes](../../releases/18/gitlab-18-1-released.md)
+and the [deprecations and removals for GitLab 18.1](../deprecations.md#gitlab-181).
 
 ### Upgrade to 18.0
 
@@ -164,6 +208,9 @@ Before upgrading to GitLab 18.0, review the following:
 - [18.0.0 - 18.0.5] - [Geo VerificationStateBackfillService `ci_job_artifact_states`](#geo-verificationstatebackfillservice-ci_job_artifact_states) (Geo)
 - [18.0.0] - [PRNG is not seeded error on Docker installations](#prng-is-not-seeded-error-on-docker-installations) (Docker)
 - [17.11.0] - [Bitnami PostgreSQL and Redis image deprecation](#bitnami-postgresql-and-redis-image-deprecation) (Helm chart)
+
+Also review the [GitLab 18.0 release notes](../../releases/18/gitlab-18-0-released.md)
+and the [deprecations and removals for GitLab 18.0](../deprecations.md#gitlab-180).
 
 ## Upgrade notes
 
@@ -347,6 +394,34 @@ If you rely on Mattermost on SLES 12.5, you can
 [migrate Mattermost to a standalone deployment](https://docs.mattermost.com/administration-guide/onboard/migrate-gitlab-omnibus.html).
 If you use Spamcheck on SLES 12.5, you can
 [deploy it using Docker](../../administration/reporting/spamcheck.md).
+
+### Gitaly cgroup metrics changed and some were removed
+
+- Affects: All installation methods
+- Affected versions:
+
+  | Release      | Affected patch releases | Fixed patch level |
+  | ------------ | ------------------------ | ------------------ |
+  | 18.11 - 19.2 | All patch releases       | 19.3.0             |
+
+In GitLab 18.11, Gitaly's cgroup metrics moved to a new `LoadMonitor` component
+(see [Gitaly!8639](https://gitlab.com/gitlab-org/gitaly/-/merge_requests/8639)). As a result:
+
+- Metrics are now reported for the parent Gitaly cgroup only, instead of per repository cgroup.
+- The `metrics_enabled` setting under `[cgroups]` no longer has any effect.
+- The following metrics were removed: `gitaly_cgroup_cpu_usage_total`, `gitaly_cgroup_procs_total`,
+  `gitaly_cgroup_cpu_cfs_periods_total`, `gitaly_cgroup_cpu_cfs_throttled_periods_total`,
+  `gitaly_cgroup_cpu_cfs_throttled_seconds_total`, `gitaly_cgroup_memory_reclaim_attempts_total`,
+  `gitaly_cgroup_memory_events_oom_total`, `gitaly_cgroup_memory_pgfault_total`, and
+  `gitaly_cgroup_memory_pgmajfault_total`.
+
+Additionally, due to [Gitaly issue 7280](https://gitlab.com/gitlab-org/gitaly/-/work_items/7280), no
+Gitaly cgroup metrics of any kind were exported in GitLab 18.11 through 19.2. This was fixed in GitLab 19.3.
+
+If you rely on the removed metrics, use a cgroup-aware exporter such as
+[cAdvisor](https://github.com/google/cadvisor). For the current list of metrics and a mapping of
+removed metrics to their cAdvisor equivalents, see
+[Monitor Gitaly cgroups](../../administration/gitaly/monitoring.md#monitor-gitaly-cgroups).
 
 ### Geo secondary throttled jobs not draining
 
@@ -936,6 +1011,8 @@ In GitLab 18.0 and later, you can no longer use the `git_data_dirs` setting to c
 
 If you are still using `git_data_dirs`, you must
 [migrate your Gitaly configuration](https://docs.gitlab.com/omnibus/settings/configuration/#migrating-from-git_data_dirs) before upgrading to GitLab 18.0.
+
+For more information, see the [deprecation notice](../deprecations.md#git_data_dirs-for-configuring-gitaly-storages).
 
 ### Geo CE to EE revert migration errors
 

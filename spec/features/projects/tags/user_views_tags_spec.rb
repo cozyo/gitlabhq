@@ -54,7 +54,7 @@ RSpec.describe 'User views tags', :feature, feature_category: :source_code_manag
 
   context 'rss' do
     shared_examples 'has access to the tags RSS feed' do
-      it do
+      it 'responds with ok for the tags atom feed' do
         visit project_tags_path(project, format: :atom)
 
         expect(page).to have_gitlab_http_status(:ok)
@@ -62,7 +62,7 @@ RSpec.describe 'User views tags', :feature, feature_category: :source_code_manag
     end
 
     shared_examples 'does not have access to the tags RSS feed' do
-      it do
+      it 'redirects the tags atom feed to the sign-in page' do
         visit project_tags_path(project, format: :atom)
 
         expect(page).to have_current_path("/users/sign_in")

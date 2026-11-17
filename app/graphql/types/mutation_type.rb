@@ -102,6 +102,7 @@ module Types
     mount_mutation Mutations::Members::Projects::BulkUpdate
     mount_mutation Mutations::MergeRequests::Accept
     mount_mutation Mutations::MergeRequests::Create
+    mount_mutation Mutations::MergeRequests::CSV::Export, experiment: { milestone: '19.6' }
     mount_mutation Mutations::MergeRequests::Update
     mount_mutation Mutations::MergeRequests::SetLabels
     mount_mutation Mutations::MergeRequests::SetLocked
@@ -112,6 +113,8 @@ module Types
     mount_mutation Mutations::MergeRequests::SetReviewers, scopes: [:api, :ai_workflows]
     mount_mutation Mutations::MergeRequests::ReviewerRereview
     mount_mutation Mutations::MergeRequests::RequestChanges
+    mount_mutation Mutations::MergeRequests::ResolveConflicts, scopes: [:api, :ai_workflows], calls_gitaly: true,
+      experiment: { milestone: '19.6' }
     mount_mutation Mutations::MergeRequests::SavedViews::Create, experiment: { milestone: '19.4' }
     mount_mutation Mutations::MergeRequests::SavedViews::Update, experiment: { milestone: '19.4' }
     mount_mutation Mutations::MergeRequests::SavedViews::Delete, experiment: { milestone: '19.4' }
@@ -160,6 +163,8 @@ module Types
     mount_mutation Mutations::ReleaseAssetLinks::Update
     mount_mutation Mutations::ReleaseAssetLinks::Delete
     mount_mutation Mutations::Terraform::State::Delete
+    mount_mutation Mutations::Terraform::State::DeletePermanently, experiment: { milestone: '19.6' }
+    mount_mutation Mutations::Terraform::State::Restore, experiment: { milestone: '19.5' }
     mount_mutation Mutations::Terraform::State::Lock
     mount_mutation Mutations::Terraform::State::Unlock
     mount_mutation Mutations::Terraform::StateProtectionRule::Create, experiment: { milestone: '19.1' }
@@ -247,6 +252,7 @@ module Types
     mount_mutation Mutations::Groups::Transfer, experiment: { milestone: '19.3' }
     mount_mutation Mutations::Groups::Update
     mount_mutation Mutations::UserCallouts::Create
+    mount_mutation Mutations::Users::Callouts::Delete, experiment: { milestone: '19.6' }
     mount_mutation Mutations::Users::GroupCallouts::Create
     mount_mutation Mutations::UserPreferences::Update
     mount_mutation Mutations::Packages::Destroy

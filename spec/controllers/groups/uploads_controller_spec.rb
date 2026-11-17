@@ -79,6 +79,31 @@ RSpec.describe Groups::UploadsController, feature_category: :portfolio_managemen
         end
       end
     end
+
+    context 'when signed out on a public group with a public project', :clean_gitlab_redis_rate_limiting do
+      include_context 'with a 1 MB markdown upload byte budget'
+
+      let_it_be(:public_group) { create(:group, :public) }
+      let_it_be(:public_project) { create(:project, :public, group: public_group) }
+
+      let(:params) { { group_id: public_group } }
+
+      it 'budgets each IP address separately' do
+        spend_markdown_upload_bytes(1.megabyte, scope: { ip: '10.0.0.1' })
+        request.remote_addr = '10.0.0.2'
+
+        expect { create_upload }.to change { Upload.count }.by(1)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'rejects an upload over the budget from the same IP address' do
+        spend_markdown_upload_bytes(1.megabyte - file.size + 1, scope: { ip: '10.0.0.1' })
+        request.remote_addr = '10.0.0.1'
+
+        expect { create_upload }.not_to change { Upload.count }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+    end
   end
 
   describe "GET #show" do

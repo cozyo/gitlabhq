@@ -10,7 +10,8 @@ import {
   GlOutsideDirective as Outside,
   GlTooltipDirective,
 } from '@gitlab/ui';
-import { HIDDEN_NAV_ITEM_CLASS, DEFAULT_PIN_CONTEXT } from '../constants';
+import { DEFAULT_PIN_CONTEXT } from '../constants';
+import { isNavItemHidden } from '../utils';
 import NavItem from './nav_item.vue';
 import FlyoutMenu from './flyout_menu.vue';
 import DisclosureNavItem from './disclosure_nav_item.vue';
@@ -80,16 +81,33 @@ export default {
       required: false,
       default: false,
     },
+    // Hides the chevron until the header is hovered or keyboard-focused, on devices
+    // that can hover. Touch devices always show it.
+    revealChevronOnHover: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     asyncCount: {
       type: Object,
       required: false,
       default: () => ({}),
     },
+    // Collapses the section even when it holds the active page. The header
+    // then shows the active indicator instead. Changing it only affects an
+    // active section; other sections keep their state.
+    collapseActive: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: ['collapse-toggle', 'nav-link-click', 'pin-add', 'pin-remove'],
   data() {
     return {
-      isExpanded: Boolean(this.headerless || this.expanded || this.item.is_active),
+      isExpanded: Boolean(
+        this.headerless || this.expanded || (this.item.is_active && !this.collapseActive),
+      ),
       isMouseOverSection: false,
       isMouseOverFlyout: false,
       keepFlyoutClosed: false,
@@ -97,12 +115,7 @@ export default {
   },
   computed: {
     navItems() {
-      return this.item.items.filter((item) => {
-        if (item.link_classes) {
-          return !item.link_classes.includes(HIDDEN_NAV_ITEM_CLASS);
-        }
-        return true;
-      });
+      return this.item.items.filter((item) => !isNavItemHidden(item));
     },
     buttonProps() {
       return {
@@ -114,6 +127,7 @@ export default {
     computedLinkClasses() {
       return {
         'with-mouse-over-flyout': this.isMouseOverFlyout,
+        'super-sidebar-category-toggle': this.revealChevronOnHover,
       };
     },
     isActive() {
@@ -181,8 +195,13 @@ export default {
       // the header reappears, re-sync to the actual expanded prop so the group
       // honors its own collapse state instead of staying stuck open.
       if (!newHeaderless) {
-        this.isExpanded = Boolean(this.expanded || this.item.is_active);
+        this.isExpanded = Boolean(this.expanded || (this.item.is_active && !this.collapseActive));
       }
+    },
+    collapseActive(newCollapseActive) {
+      if (this.headerless || this.disclosure || !this.item.is_active) return;
+
+      this.isExpanded = !newCollapseActive;
     },
   },
   methods: {
@@ -302,6 +321,7 @@ export default {
       @nav-pin-keydown-esc="handleClickOutside"
     />
 
+    <!-- Hide with a class, not `visible`: GlCollapse's transitions set inline `display`. -->
     <gl-collapse
       v-if="!disclosure"
       :id="itemId"
@@ -322,6 +342,7 @@ export default {
             hide-icon
             @pin-add="(itemId, itemTitle) => $emit('pin-add', itemId, itemTitle)"
             @pin-remove="(itemId, itemTitle) => $emit('pin-remove', itemId, itemTitle)"
+            @nav-link-click="$emit('nav-link-click')"
           />
         </ul>
       </slot>

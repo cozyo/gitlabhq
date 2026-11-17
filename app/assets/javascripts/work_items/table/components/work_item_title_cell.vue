@@ -1,163 +1,152 @@
 <script>
-import { GlButton, GlFormInput, GlLoadingIcon, GlToastMixin, GlTruncate } from '@gitlab/ui';
-import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { s__ } from '~/locale';
+import { GlIcon, GlTooltipDirective } from '@gitlab/ui';
+import { titleInLinkSafeHtmlConfig } from '~/lib/dompurify';
+import SafeHtml from '~/vue_shared/directives/safe_html';
+import TooltipOnTruncate from '~/vue_shared/directives/tooltip_on_truncate';
 import { TITLE_LENGTH_MAX } from '~/issues/constants';
+import { visitUrl } from '~/lib/utils/url_utility';
 import WorkItemTypeIcon from '~/work_items/components/work_item_type_icon.vue';
-import updateWorkItemMutation from '../../graphql/update_work_item.mutation.graphql';
+import CellTextEditor from './editable_cell/cell_text_editor.vue';
+import WorkItemEditableCell from './editable_cell/work_item_editable_cell.vue';
 
 export default {
   name: 'WorkItemTitleCell',
   components: {
-    GlButton,
-    GlFormInput,
-    GlLoadingIcon,
-    GlTruncate,
+    CellTextEditor,
+    GlIcon,
+    WorkItemEditableCell,
     WorkItemTypeIcon,
   },
-  mixins: [GlToastMixin],
+  directives: {
+    GlTooltip: GlTooltipDirective,
+    SafeHtml,
+    TooltipOnTruncate,
+  },
+  inject: {
+    getWorkItemTypeConfiguration: {
+      default: null,
+    },
+  },
   props: {
     item: {
       type: Object,
       required: true,
     },
-  },
-  data() {
-    return {
-      isEditing: false,
-      isSaving: false,
-      editedTitle: '',
-    };
-  },
-  computed: {
-    canEdit() {
-      return this.item.userPermissions?.updateWorkItem;
+    isActive: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
-    isValid() {
-      return this.editedTitle.trim().length > 0 && this.editedTitle.length <= TITLE_LENGTH_MAX;
+    detailPanelEnabled: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+  },
+  emits: ['set-active-item'],
+  computed: {
+    workItemType() {
+      return this.item.workItemType?.name;
+    },
+    workItemConfig() {
+      return this.getWorkItemTypeConfiguration
+        ? this.getWorkItemTypeConfiguration(this.workItemType)
+        : {};
+    },
+    useIssueView() {
+      return this.workItemConfig?.useIssueView;
     },
   },
   methods: {
-    startEditing() {
-      if (!this.canEdit) return;
-
-      this.editedTitle = this.item.title;
-      this.isEditing = true;
-      this.$nextTick(() => {
-        this.$refs.titleInput?.$el?.focus();
-      });
-    },
-    cancelEditing() {
-      this.isEditing = false;
-      this.editedTitle = '';
-      this.$nextTick(() => {
-        this.$refs.editButton?.$el?.focus();
-      });
-    },
-    async saveTitle() {
-      if (!this.isValid || this.isSaving) return;
-
-      const trimmedTitle = this.editedTitle.trim();
-
-      if (trimmedTitle === this.item.title) {
-        this.cancelEditing();
+    handleTitleClick(event) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) {
         return;
       }
 
-      this.isSaving = true;
+      event.preventDefault();
 
-      try {
-        const { data } = await this.$apollo.mutate({
-          mutation: updateWorkItemMutation,
-          variables: {
-            input: {
-              id: this.item.id,
-              title: trimmedTitle,
-            },
-          },
-        });
+      // When detail panel is disabled (bulk edit mode or unsupported view), do nothing on regular click
+      // The link's href will work for modifier-key clicks (cmd+click, ctrl+click, middle-click)
+      if (!this.detailPanelEnabled) {
+        return;
+      }
 
-        const errors = data?.workItemUpdate?.errors;
-        if (errors?.length) {
-          this.$toast.show(s__('WorkItem|Something went wrong while updating the title.'));
-          Sentry.captureException(new Error(`Work item title update failed: ${errors.join(', ')}`));
-        } else {
-          this.cancelEditing();
-        }
-      } catch (error) {
-        this.$toast.show(s__('WorkItem|Something went wrong while updating the title.'));
-        Sentry.captureException(error);
-      } finally {
-        this.isSaving = false;
+      // Unsupported types (incidents, tickets, test cases) should navigate instead of opening drawer
+      if (this.useIssueView) {
+        visitUrl(this.item.webPath);
+        return;
       }
+
+      this.$emit('set-active-item', this.isActive ? null : this.item);
     },
-    handleBlur() {
-      if (!this.isEditing) return;
-      this.saveTitle();
+    isValidTitle(title) {
+      return title.trim().length > 0 && title.length <= TITLE_LENGTH_MAX;
     },
-    handleKeydown(event) {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        this.saveTitle();
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        this.cancelEditing();
-      }
+    titleInput(editedValue) {
+      const title = editedValue.trim();
+      return title === this.item.title ? null : { title };
     },
   },
   TITLE_LENGTH_MAX,
+  titleInLinkSafeHtmlConfig,
 };
 </script>
 
 <template>
-  <span class="gl-flex gl-items-center gl-gap-2" :class="{ 'gl-group': !isEditing }">
-    <work-item-type-icon
-      v-if="item.workItemType"
-      :work-item-type="item.workItemType.name"
-      :type-icon-name="item.workItemType.iconName"
-      icon-variant="subtle"
-      class="gl-shrink-0"
-    />
-
-    <template v-if="!isEditing">
-      <a
-        :href="item.webPath"
-        class="gl-min-w-0 gl-text-default hover:gl-text-default"
-        data-testid="work-item-link"
-      >
-        <gl-truncate :text="item.title" with-tooltip />
-      </a>
-      <gl-button
-        v-if="canEdit"
-        ref="editButton"
-        icon="pencil"
-        category="tertiary"
-        size="small"
-        :aria-label="s__('WorkItem|Edit title')"
-        class="gl-ml-auto gl-shrink-0 gl-opacity-0 gl-transition-opacity focus:gl-opacity-10 group-hover:gl-opacity-10"
-        data-testid="edit-title-button"
-        @click.stop="startEditing"
+  <work-item-editable-cell
+    :item="item"
+    :edit-label="s__('WorkItem|Edit title')"
+    :saving-text="s__('WorkItem|Saving title')"
+    :error-message="s__('WorkItem|Something went wrong while updating the title.')"
+    class="gl-cursor-pointer"
+    @cell-click="handleTitleClick"
+  >
+    <template #prefix>
+      <work-item-type-icon
+        v-if="item.workItemType"
+        :work-item-type="item.workItemType.name"
+        :type-icon-name="item.workItemType.iconName"
+        icon-variant="subtle"
+        class="gl-shrink-0"
+      />
+      <gl-icon
+        v-if="item.confidential"
+        v-gl-tooltip
+        :title="__('Confidential')"
+        :aria-label="__('Confidential')"
+        name="eye-slash"
+        variant="warning"
+        class="gl-shrink-0"
+        data-testid="confidential-icon"
       />
     </template>
 
-    <template v-else>
-      <span class="gl-contents" @click.stop>
-        <gl-form-input
-          ref="titleInput"
-          v-model="editedTitle"
-          :state="isValid"
-          :disabled="isSaving"
-          :maxlength="$options.TITLE_LENGTH_MAX"
-          class="-gl-ml-1 gl-min-w-0 gl-flex-grow !gl-px-1 !gl-py-2 !gl-text-sm"
-          @keydown="handleKeydown"
-          @blur="handleBlur"
-        />
-      </span>
-      <gl-loading-icon v-if="isSaving" size="sm" inline class="gl-shrink-0" />
-      <span v-if="isSaving" class="gl-sr-only" aria-live="polite">
-        {{ s__('WorkItem|Saving title') }}
-      </span>
+    <template #display>
+      <a
+        :href="item.webPath"
+        class="gl-min-w-0 gl-font-bold gl-text-default hover:gl-text-default"
+        data-testid="work-item-link"
+        @click.stop="handleTitleClick"
+      >
+        <span
+          v-safe-html:[$options.titleInLinkSafeHtmlConfig]="item.titleHtml"
+          v-tooltip-on-truncate="item.title"
+          dir="auto"
+          class="gl-block gl-truncate"
+          data-testid="work-item-title"
+        ></span>
+      </a>
     </template>
-  </span>
+
+    <template #editor="{ save, cancel, isSaving }">
+      <cell-text-editor
+        :value="item.title"
+        :is-saving="isSaving"
+        :validator="isValidTitle"
+        :maxlength="$options.TITLE_LENGTH_MAX"
+        @submit="save(titleInput($event))"
+        @cancel="cancel"
+      />
+    </template>
+  </work-item-editable-cell>
 </template>

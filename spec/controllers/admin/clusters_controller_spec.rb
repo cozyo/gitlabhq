@@ -29,7 +29,7 @@ RSpec.describe Admin::ClustersController, feature_category: :deployment_manageme
         end
 
         include_examples ':certificate_based_clusters feature flag controller responses' do
-          let(:subject) { get_index }
+          subject { get_index }
         end
 
         it 'lists available clusters and displays html' do
@@ -123,7 +123,7 @@ RSpec.describe Admin::ClustersController, feature_category: :deployment_manageme
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { post_create_user }
+      subject { post_create_user }
     end
 
     describe 'functionality' do
@@ -207,7 +207,7 @@ RSpec.describe Admin::ClustersController, feature_category: :deployment_manageme
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { go }
+      subject { go }
     end
 
     it 'deletes the namespaces associated with the cluster' do
@@ -240,7 +240,7 @@ RSpec.describe Admin::ClustersController, feature_category: :deployment_manageme
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { go }
+      subject { go }
     end
 
     it 'calls the cluster migration service to create a new agent and token' do
@@ -294,7 +294,7 @@ RSpec.describe Admin::ClustersController, feature_category: :deployment_manageme
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { get_cluster_status }
+      subject { get_cluster_status }
     end
 
     describe 'functionality' do
@@ -325,7 +325,7 @@ RSpec.describe Admin::ClustersController, feature_category: :deployment_manageme
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { get_show }
+      subject { get_show }
     end
 
     describe 'security' do
@@ -359,7 +359,7 @@ RSpec.describe Admin::ClustersController, feature_category: :deployment_manageme
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { put_update }
+      subject { put_update }
     end
 
     it 'updates and redirects back to show page' do
@@ -454,7 +454,7 @@ RSpec.describe Admin::ClustersController, feature_category: :deployment_manageme
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { delete_destroy }
+      subject { delete_destroy }
     end
 
     describe 'functionality' do

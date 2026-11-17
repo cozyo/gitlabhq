@@ -50,5 +50,21 @@ RSpec.describe JiraConnect::JiraCloudAppDeactivationWorker, feature_category: :i
       expect(other_jira_cloud_app_project_integration.reload).to be_active
       expect(other_jira_cloud_app_group_integration.reload).to be_active
     end
+
+    context 'when the namespace is a user namespace' do
+      let_it_be(:user_namespace) { create(:user_namespace) }
+      let_it_be(:user_namespace_integration) do
+        create(:jira_cloud_app_integration, project: nil, group_id: user_namespace.id)
+      end
+
+      subject(:perform) { described_class.new.perform(user_namespace.id) }
+
+      it 'deactivates only the user namespace integration' do
+        perform
+
+        expect(user_namespace_integration.reload).not_to be_active
+        expect(group_integration.reload).to be_active
+      end
+    end
   end
 end

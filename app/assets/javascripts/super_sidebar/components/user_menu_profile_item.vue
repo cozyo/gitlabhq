@@ -3,6 +3,7 @@ import { GlBadge, GlDisclosureDropdownItem, GlTooltip } from '@gitlab/ui';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { userPath } from '~/lib/utils/path_helpers/user';
 import { s__ } from '~/locale';
+import UserStatusBubble from '~/vue_shared/components/user_status_bubble.vue';
 import { USER_MENU_TRACKING_DEFAULTS } from '../constants';
 
 export default {
@@ -16,6 +17,7 @@ export default {
     GlBadge,
     GlDisclosureDropdownItem,
     GlTooltip,
+    UserStatusBubble,
   },
   directives: {
     SafeHtml,
@@ -57,14 +59,18 @@ export default {
 
         <span class="gl-break-all gl-text-subtle">@{{ user.username }}</span>
 
-        <span
+        <user-status-bubble
           v-if="user.status.customized"
           ref="statusTooltipTarget"
           data-testid="user-menu-status"
-          class="gl-mt-2 gl-flex gl-items-baseline gl-text-sm"
+          class="gl-mt-3"
         >
-          <gl-emoji :data-name="user.status.emoji" class="gl-mr-1" />
-          <span v-safe-html="user.status.message_html" class="gl-truncate"></span>
+          <gl-emoji :data-name="user.status.emoji" class="gl-tracking-normal" />
+          <span
+            v-if="user.status.message_html"
+            v-safe-html="user.status.message_html"
+            class="gl-truncate"
+          ></span>
           <gl-tooltip
             v-if="user.status.message_html"
             :target="() => $refs.statusTooltipTarget"
@@ -73,7 +79,7 @@ export default {
           >
             <span v-safe-html="user.status.message_html"></span>
           </gl-tooltip>
-        </span>
+        </user-status-bubble>
       </span>
     </template>
   </gl-disclosure-dropdown-item>

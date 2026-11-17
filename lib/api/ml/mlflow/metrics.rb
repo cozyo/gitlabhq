@@ -34,11 +34,10 @@ module API
 
             finder = ::Projects::Ml::MetricHistoryFinder.new(candidate, params[:metric_key])
             paginator = finder.execute.keyset_paginate(cursor: params[:page_token], per_page: max_results)
+            result = { metrics: paginator.records, next_page_token: paginator.cursor_for_next_page }
+            track_mlflow_event('get_mlflow_metric_history')
 
-            present(
-              { metrics: paginator.records, next_page_token: paginator.cursor_for_next_page },
-              with: Entities::Ml::Mlflow::GetMetricHistory
-            )
+            present result, with: Entities::Ml::Mlflow::GetMetricHistory
           end
         end
       end

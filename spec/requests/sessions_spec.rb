@@ -40,6 +40,32 @@ RSpec.describe 'Sessions', feature_category: :system_access do
     end
   end
 
+  context 'when the session cookie may belong to another cell' do
+    let_it_be(:organization) { create(:organization) }
+
+    def overwrite_allowed?
+      Gitlab::Middleware::PreventCrossCellSessionOverwrite.overwrite_allowed?(request.env)
+    end
+
+    it 'lets the sign-in page write the session' do
+      get new_user_session_path
+
+      expect(overwrite_allowed?).to be(true)
+    end
+
+    it 'lets the organization-scoped sign-in page write the session' do
+      get "/o/#{organization.path}/users/sign_in"
+
+      expect(overwrite_allowed?).to be(true)
+    end
+
+    it 'does not let the sign-in submission write the session' do
+      post user_session_path, params: { user: { login: user.username, password: user.password } }
+
+      expect(overwrite_allowed?).to be(false)
+    end
+  end
+
   context 'when user has pending invitations' do
     it 'accepts the invitations and stores a user location' do
       create(:group_member, :invited, invite_email: user.email)
@@ -170,6 +196,15 @@ RSpec.describe 'Sessions', feature_category: :system_access do
       allow(Authn::IamAuthService).to receive(:enabled?).and_return(true)
     end
 
+    def sign_in_with_password
+      post user_session_path, params: { user: { login: user.username, password: user.password } }
+    end
+
+    def sign_in_within_iam_challenge_flow
+      get new_user_session_path, params: { login_challenge: valid_challenge }
+      sign_in_with_password
+    end
+
     context 'when storing the challenge' do
       it 'stores a valid challenge in session' do
         get new_user_session_path, params: { login_challenge: valid_challenge }
@@ -188,6 +223,19 @@ RSpec.describe 'Sessions', feature_category: :system_access do
         get new_user_session_path
 
         expect(request.session[:login_challenge]).to be_nil
+      end
+
+      it 'stores the client_id that came with the challenge' do
+        get new_user_session_path, params: { login_challenge: valid_challenge, client_id: 'test-app' }
+
+        expect(request.session[:login_challenge_client_id]).to eq('test-app')
+      end
+
+      it 'clears a stored client_id when a new challenge arrives without one' do
+        get new_user_session_path, params: { login_challenge: valid_challenge, client_id: 'test-app' }
+        get new_user_session_path, params: { login_challenge: valid_challenge }
+
+        expect(request.session[:login_challenge_client_id]).to be_nil
       end
 
       context 'when iam_svc_login feature flag is disabled' do
@@ -236,11 +284,6 @@ RSpec.describe 'Sessions', feature_category: :system_access do
     end
 
     context 'when signing in with a login challenge' do
-      def sign_in_within_iam_challenge_flow
-        get new_user_session_path, params: { login_challenge: valid_challenge }
-        post user_session_path, params: { user: { login: user.username, password: user.password } }
-      end
-
       context 'when the IAM service accepts the challenge' do
         include_context 'with IAM accept challenge succeeding'
 
@@ -249,6 +292,21 @@ RSpec.describe 'Sessions', feature_category: :system_access do
 
           expect(response).to redirect_to(iam_redirect_url)
           expect(request.session[:login_challenge]).to be_nil
+        end
+
+        it 'passes the stored client_id to the accept service and clears it', :aggregate_failures do
+          service = instance_double(
+            Authn::IamService::AcceptLoginChallengeService,
+            execute: ServiceResponse.success(payload: { redirect_to: iam_redirect_url })
+          )
+          expect(Authn::IamService::AcceptLoginChallengeService).to receive(:new)
+            .with(challenge: valid_challenge, user: user, client_id: 'test-app').and_return(service)
+
+          get new_user_session_path, params: { login_challenge: valid_challenge, client_id: 'test-app' }
+          post user_session_path, params: { user: { login: user.username, password: user.password } }
+
+          expect(response).to redirect_to(iam_redirect_url)
+          expect(request.session[:login_challenge_client_id]).to be_nil
         end
       end
 
@@ -325,6 +383,235 @@ RSpec.describe 'Sessions', feature_category: :system_access do
 
           expect(response).to redirect_to(root_path)
           expect(flash[:alert]).to eq('An error occurred. Please try again.')
+        end
+      end
+    end
+
+    context 'when IAM asks for a new sign-in' do
+      let(:sign_in_again_path) { new_user_session_path(login_challenge: valid_challenge) }
+
+      before do
+        services = [
+          ServiceResponse.success(payload: { reauthenticate: true }),
+          ServiceResponse.success(payload: { redirect_to: iam_redirect_url })
+        ].map { |result| instance_double(Authn::IamService::AcceptLoginChallengeService, execute: result) }
+
+        allow(Authn::IamService::AcceptLoginChallengeService).to receive(:new).and_return(*services)
+      end
+
+      context 'when already authenticated' do
+        before do
+          login_as(user)
+        end
+
+        it 'resets the session, so admin mode does not pass to the next sign-in', :clean_gitlab_redis_sessions do
+          stub_session(session_data: { 'current_user_mode' => { 'admin_mode' => Time.current } })
+
+          get new_user_session_path, params: { login_challenge: valid_challenge }
+
+          expect(request.session['current_user_mode']).to be_nil
+        end
+
+        it 'signs the user out once and accepts after the next sign-in', :aggregate_failures do
+          get new_user_session_path, params: { login_challenge: valid_challenge }
+
+          expect(response).to redirect_to(sign_in_again_path)
+          expect(request.env['warden'].authenticated?(:user)).to be(false)
+
+          get sign_in_again_path
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(request.session[:login_challenge]).to eq(valid_challenge)
+
+          sign_in_with_password
+
+          expect(response).to redirect_to(iam_redirect_url)
+          expect(Authn::IamService::AcceptLoginChallengeService).to have_received(:new).twice
+        end
+      end
+
+      # Like Doorkeeper with prompt=login: a user without a session signs in, is
+      # signed out once, and signs in again.
+      context 'when signing in' do
+        it 'signs the user out once and accepts after the next sign-in', :aggregate_failures do
+          sign_in_within_iam_challenge_flow
+
+          expect(response).to redirect_to(sign_in_again_path)
+          expect(request.env['warden'].authenticated?(:user)).to be(false)
+
+          get sign_in_again_path
+          sign_in_with_password
+
+          expect(response).to redirect_to(iam_redirect_url)
+        end
+
+        it 'keeps the client_id for the next sign-in', :aggregate_failures do
+          get new_user_session_path, params: { login_challenge: valid_challenge, client_id: 'test-app' }
+          sign_in_with_password
+
+          expect(response).to redirect_to(
+            new_user_session_path(login_challenge: valid_challenge, client_id: 'test-app')
+          )
+
+          get response.location
+          sign_in_with_password
+
+          expect(response).to redirect_to(iam_redirect_url)
+          expect(Authn::IamService::AcceptLoginChallengeService).to have_received(:new)
+            .with(challenge: valid_challenge, user: user, client_id: 'test-app').twice
+        end
+
+        it 'checks the first sign-in for an unknown device' do
+          stub_application_setting(notify_on_unknown_sign_in: true)
+
+          sign_in_within_iam_challenge_flow
+
+          expect(response.cookies['known_sign_in']).to be_present
+        end
+
+        context 'with two-factor authentication' do
+          let(:user) { create(:user, :two_factor) }
+
+          it 'signs the user out after the OTP step and checks it for an unknown device', :aggregate_failures do
+            stub_application_setting(notify_on_unknown_sign_in: true)
+
+            sign_in_within_iam_challenge_flow
+            post user_session_path, params: {
+              user: { login: user.username, password: user.password, otp_attempt: user.current_otp }
+            }
+
+            expect(response).to redirect_to(sign_in_again_path)
+            expect(request.env['warden'].authenticated?(:user)).to be(false)
+            expect(response.cookies['known_sign_in']).to be_present
+          end
+        end
+      end
+    end
+
+    context 'with a silent login request' do
+      let(:silent_params) { { login_challenge: valid_challenge, silent: 'true' } }
+      let(:reject_result) { ServiceResponse.success(payload: { redirect_to: iam_redirect_url }) }
+      let(:reject_service) { instance_double(Authn::IamService::RejectLoginChallengeService, execute: reject_result) }
+
+      before do
+        allow(Authn::IamService::RejectLoginChallengeService).to receive(:new).and_return(reject_service)
+      end
+
+      context 'without a session' do
+        it 'rejects the challenge without rendering the sign-in page', :aggregate_failures do
+          get new_user_session_path, params: silent_params
+
+          expect(response).to redirect_to(iam_redirect_url)
+          expect(Authn::IamService::RejectLoginChallengeService).to have_received(:new).with(challenge: valid_challenge)
+          expect(request.session[:login_challenge]).to be_nil
+        end
+
+        context 'when the IAM service is unavailable' do
+          let(:reject_result) { ServiceResponse.error(message: 'unavailable', reason: :service_unavailable) }
+
+          it 'responds with an empty bad gateway response that Workhorse keeps', :aggregate_failures do
+            get new_user_session_path, params: silent_params
+
+            expect(response).to have_gitlab_http_status(:bad_gateway)
+            expect(response.body).to be_empty
+            expect(response.headers['X-GitLab-Custom-Error']).to eq('1')
+          end
+        end
+
+        where(reason: %i[invalid_request invalid_redirect_url])
+
+        with_them do
+          let(:reject_result) { ServiceResponse.error(message: 'failed', reason: reason) }
+
+          it 'responds with an empty bad request response', :aggregate_failures do
+            get new_user_session_path, params: silent_params
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(response.body).to be_empty
+          end
+        end
+
+        context 'when the request is rate limited' do
+          before do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:iam_silent_login_reject, scope: { ip: anything }).and_return(true)
+          end
+
+          it 'responds with an empty too many requests response without calling IAM', :aggregate_failures do
+            get new_user_session_path, params: silent_params
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(response.body).to be_empty
+            expect(response.headers['X-GitLab-Custom-Error']).to eq('1')
+            expect(Authn::IamService::RejectLoginChallengeService).not_to have_received(:new)
+          end
+        end
+
+        context 'without a login challenge' do
+          it 'renders the sign-in page without calling IAM', :aggregate_failures do
+            get new_user_session_path, params: { silent: 'true' }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(Authn::IamService::RejectLoginChallengeService).not_to have_received(:new)
+          end
+        end
+
+        context 'with auto sign-in through a provider' do
+          before do
+            stub_omniauth_setting(auto_sign_in_with_provider: :saml)
+          end
+
+          it 'rejects the challenge before the provider redirect' do
+            get new_user_session_path, params: silent_params
+
+            expect(response).to redirect_to(iam_redirect_url)
+          end
+        end
+      end
+
+      context 'with a session' do
+        include_context 'with IAM accept challenge succeeding'
+
+        before do
+          login_as(user)
+        end
+
+        it 'accepts the challenge', :aggregate_failures do
+          get new_user_session_path, params: silent_params
+
+          expect(response).to redirect_to(iam_redirect_url)
+          expect(Authn::IamService::RejectLoginChallengeService).not_to have_received(:new)
+        end
+
+        it 'does not reject the challenge for a non-navigational format' do
+          get new_user_session_path(format: :json), params: silent_params
+
+          expect(Authn::IamService::RejectLoginChallengeService).not_to have_received(:new)
+        end
+      end
+
+      context 'when IAM login is not enabled' do
+        before do
+          stub_feature_flags(iam_svc_login: false)
+        end
+
+        it 'renders the sign-in page' do
+          get new_user_session_path, params: silent_params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(Authn::IamService::RejectLoginChallengeService).not_to have_received(:new)
+        end
+
+        it 'ignores a challenge stored before the flag was disabled', :aggregate_failures do
+          stub_feature_flags(iam_svc_login: true)
+          get new_user_session_path, params: { login_challenge: valid_challenge }
+          stub_feature_flags(iam_svc_login: false)
+
+          get new_user_session_path, params: silent_params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(Authn::IamService::RejectLoginChallengeService).not_to have_received(:new)
         end
       end
     end

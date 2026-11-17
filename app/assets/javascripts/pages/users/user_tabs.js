@@ -2,7 +2,6 @@
 // See https://gitlab.com/gitlab-org/gitlab/-/issues/435899.
 
 import $ from 'jquery';
-import initReadMore from '~/read_more';
 import Activities from '~/activities';
 import AjaxCache from '~/lib/utils/ajax_cache';
 import axios from '~/lib/utils/axios_utils';
@@ -111,8 +110,6 @@ export default class UserTabs {
   }
 
   loadOverviewPage() {
-    initReadMore();
-
     this.loadActivityCalendar();
 
     UserTabs.renderMostRecentBlocks('#js-legacy-tabs-container .activities-block', {

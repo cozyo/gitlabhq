@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::CleanupPackageFileWorker, type: :worker, feature_category: :package_registry do
+RSpec.describe Packages::CleanupPackageFileWorker, feature_category: :package_registry do
   let_it_be_with_reload(:package) { create(:generic_package) }
 
   let(:worker) { described_class.new }
@@ -106,6 +106,71 @@ RSpec.describe Packages::CleanupPackageFileWorker, type: :worker, feature_catego
         expect { subject }
           .to change { Packages::PackageFile.count }.by(-1)
           .and not_change { Packages::Package.count }
+      end
+
+      context 'when the package is pending destruction' do
+        before do
+          package.pending_destruction!
+        end
+
+        it 'deletes the package file and the package' do
+          expect { subject }
+            .to change { Packages::PackageFile.count }.by(-1)
+            .and change { Packages::Package.count }.by(-1)
+        end
+
+        context 'when the package has another file' do
+          before do
+            create(:package_file, package: package)
+          end
+
+          it 'deletes the package file but keeps the package' do
+            expect { subject }
+              .to change { Packages::PackageFile.count }.by(-1)
+              .and not_change { Packages::Package.count }
+          end
+        end
+
+        context 'when a run uses the package' do
+          let!(:candidate) { create(:ml_candidates, project: package.project, package: package) }
+
+          it 'deletes the package and clears the package of the run', :aggregate_failures do
+            expect { subject }.to change { Packages::Package.count }.by(-1)
+
+            expect(candidate.reload.package_id).to be_nil
+          end
+        end
+
+        context 'when a model version uses the package' do
+          before do
+            create(:ml_model_versions, package: package, model: create(:ml_models, project: package.project,
+              name: package.name), version: package.version)
+          end
+
+          it 'deletes the package file but keeps the package' do
+            expect { subject }
+              .to change { Packages::PackageFile.count }.by(-1)
+              .and not_change { Packages::Package.count }
+          end
+        end
+
+        context 'when the model version was deleted and created again' do
+          let!(:new_package) do
+            create(:ml_model_package, project: package.project, name: package.name, version: package.version)
+          end
+
+          before do
+            create(:ml_model_versions, package: new_package, model: create(:ml_models, project: package.project,
+              name: package.name), version: package.version)
+          end
+
+          it 'deletes the old package and keeps the new one', :aggregate_failures do
+            expect { subject }.to change { Packages::Package.count }.by(-1)
+
+            expect(Packages::Package.find_by(id: package.id)).to be_nil
+            expect(new_package.reload).to be_default
+          end
+        end
       end
     end
 

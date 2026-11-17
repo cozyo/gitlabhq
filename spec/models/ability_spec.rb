@@ -91,7 +91,7 @@ RSpec.describe Ability, feature_category: :system_access do
         user2 = build_stubbed(:user, external: true)
         users = [user1, user2]
 
-        allow(project).to receive_message_chain(:namespace, :owner_id).and_return(user1.id)
+        allow(project.namespace).to receive(:owner_id).and_return(user1.id)
 
         expect(described_class.users_that_can_read_project(users, project))
           .to eq([user1])
@@ -140,7 +140,7 @@ RSpec.describe Ability, feature_category: :system_access do
         user2 = build_stubbed(:user, external: true)
         users = [user1, user2]
 
-        allow(project).to receive_message_chain(:namespace, :owner_id).and_return(user1.id)
+        allow(project.namespace).to receive(:owner_id).and_return(user1.id)
 
         expect(described_class.users_that_can_read_project(users, project))
           .to eq([user1])
@@ -358,6 +358,97 @@ RSpec.describe Ability, feature_category: :system_access do
     end
   end
 
+  describe '.filter_allowed', :request_store do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:guest_project) { create(:project, :private, guests: user) }
+    let_it_be(:other_project) { create(:project, :private) }
+    let_it_be(:public_project) { create(:project, :public, group: create(:group, :public)) }
+
+    let_it_be(:readable_issue) { create(:issue, project: guest_project) }
+    let_it_be(:own_confidential_issue) { create(:issue, :confidential, project: guest_project, author: user) }
+    let_it_be(:confidential_issue) { create(:issue, :confidential, project: guest_project) }
+    let_it_be(:assigned_confidential_issue) do
+      create(:issue, :confidential, project: guest_project, assignee_ids: [user.id])
+    end
+
+    let_it_be(:other_project_issue) { create(:issue, project: other_project) }
+    let_it_be(:public_issue) { create(:issue, project: public_project) }
+
+    let(:projects) { [guest_project, other_project, public_project] }
+
+    def readable_issues(as: user)
+      described_class.filter_allowed(as, :read_issue, Issue.where(project: projects).to_a)
+    end
+
+    def readable_issues_checked_one_by_one(as: user)
+      Issue.where(project: projects).select { |issue| described_class.allowed?(as, :read_issue, issue) }
+        .tap { RequestStore.clear! }
+    end
+
+    it 'returns the same subjects as checking each one' do
+      expected = readable_issues_checked_one_by_one
+
+      expect(readable_issues).to match_array(expected)
+      expect(expected).to contain_exactly(readable_issue, own_confidential_issue, assigned_confidential_issue,
+        public_issue)
+    end
+
+    it 'returns the same subjects as checking each one for an anonymous user' do
+      expected = readable_issues_checked_one_by_one(as: nil)
+
+      expect(readable_issues(as: nil)).to match_array(expected)
+      expect(expected).to contain_exactly(public_issue)
+    end
+
+    it 'does not query per subject' do
+      control = ActiveRecord::QueryRecorder.new { readable_issues }
+
+      RequestStore.clear!
+      create_list(:issue, 2, project: guest_project)
+      new_project = create(:project, :public, group: create(:group, :public))
+      create_list(:issue, 2, project: new_project)
+      projects << new_project
+
+      expect { readable_issues }.not_to exceed_query_limit(control)
+    end
+
+    it 'returns an empty array for no subjects' do
+      expect(described_class.filter_allowed(user, :read_issue, Issue.none)).to eq([])
+    end
+
+    it 'does not preload for a single subject' do
+      expect(IssuePolicy).not_to receive(:preload_for_batch_checks)
+
+      expect(described_class.filter_allowed(user, :read_issue, [readable_issue])).to eq([readable_issue])
+    end
+
+    it 'counts the preload in the authz metrics' do
+      expect(IssuePolicy).to receive(:preload_for_batch_checks).and_wrap_original do |method, *args|
+        expect(Gitlab::SafeRequestStore[Gitlab::Instrumentation::Authz::STATS][:depth]).to eq(1)
+        method.call(*args)
+      end
+
+      readable_issues
+    end
+  end
+
+  describe '.preload_for_batch_checks', :request_store do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:issues) { create_list(:issue, 2) }
+
+    it 'preloads through the subjects policy for callers that check each subject themselves' do
+      expect(IssuePolicy).to receive(:preload_for_batch_checks).with(issues, user)
+
+      described_class.preload_for_batch_checks(user, issues)
+    end
+
+    it 'does not preload for a single subject' do
+      expect(IssuePolicy).not_to receive(:preload_for_batch_checks)
+
+      described_class.preload_for_batch_checks(user, issues.first(1))
+    end
+  end
+
   describe '.issues_readable_by_user' do
     it 'is aliased to .work_items_readable_by_user' do
       expect(described_class.method(:issues_readable_by_user))
@@ -377,7 +468,7 @@ RSpec.describe Ability, feature_category: :system_access do
         allow(described_class).to receive(:allowed?).with(user, :read_cross_project, any_args).and_return(false)
       end
 
-      it 'excludes issues from other projects whithout checking separatly when passing a scope' do
+      it 'excludes issues from other projects without checking separately when passing a scope' do
         expect(described_class).not_to receive(:allowed?).with(user, :read_issue, other_project_issue)
 
         filters = { read_cross_project: ->(issues) { issues.where(project: project) } }
@@ -392,8 +483,8 @@ RSpec.describe Ability, feature_category: :system_access do
     let_it_be(:user) { create(:user) }
     let_it_be(:member_project) { create(:project, :private, reporters: user) }
     let_it_be(:non_member_project) { create(:project, :private) }
-    let_it_be(:readable_pipeline) { create(:ci_empty_pipeline, project: member_project, user: user) }
-    let_it_be(:unreadable_pipeline) { create(:ci_empty_pipeline, project: non_member_project, user: user) }
+    let_it_be(:readable_pipeline) { create(:ci_pipeline, project: member_project, user: user) }
+    let_it_be(:unreadable_pipeline) { create(:ci_pipeline, project: non_member_project, user: user) }
 
     subject(:readable_pipelines) do
       described_class.pipelines_readable_by_user([readable_pipeline, unreadable_pipeline], user)
@@ -496,6 +587,24 @@ RSpec.describe Ability, feature_category: :system_access do
     let_it_be(:scoped_user) { create(:user) }
 
     let(:request_store_key) { format(::Gitlab::Auth::Identity::COMPOSITE_IDENTITY_KEY_FORMAT, primary_user.id) }
+
+    context 'with a scope' do
+      before_all do
+        group.add_developer(scoped_user)
+      end
+
+      it 'checks the ability in the user scope' do
+        expect(DeclarativePolicy).to receive(:user_scope).and_call_original
+
+        expect(described_class.allowed?(scoped_user, :read_group, group, scope: :user)).to be(true)
+      end
+
+      it 'checks the ability in the subject scope' do
+        expect(DeclarativePolicy).to receive(:subject_scope).and_call_original
+
+        expect(described_class.allowed?(scoped_user, :read_group, group, scope: :subject)).to be(true)
+      end
+    end
 
     context 'with composite identity', :request_store do
       before do
@@ -680,6 +789,29 @@ RSpec.describe Ability, feature_category: :system_access do
       it 'allows us to have re-entrant evaluation of admin-only permissions' do
         expect { Gitlab::Auth::CurrentUserMode.bypass_session!(user.id) }
           .to change { check_ability }.from(false).to(true)
+      end
+    end
+
+    context 'when an ability checked inside the block checks an admin-only ability' do
+      let(:user) { build_stubbed(:admin) }
+      let(:thing) { ForgettingTestThing.new(1) }
+
+      before do
+        stub_const('ForgettingTestThing', Struct.new(:id))
+        stub_const('ForgettingTestThingPolicy', Class.new(BasePolicy) do
+          # `&` keeps the `can?` from being inlined, so it is checked separately
+          rule { can?(:admin_all_resources) & default }.enable :manage_thing
+        end)
+      end
+
+      it 'discards the result of the inner check too' do
+        inside = described_class.forgetting(/admin/) { described_class.allowed?(user, :manage_thing, thing) }
+        expect(inside).to be(false)
+
+        Gitlab::Auth::CurrentUserMode.bypass_session!(user.id)
+
+        expect(described_class.allowed?(user, :admin_all_resources, thing)).to be(true)
+        expect(described_class.allowed?(user, :manage_thing, thing)).to be(true)
       end
     end
   end

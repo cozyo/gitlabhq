@@ -16,6 +16,8 @@ module Gitlab
       API_INTERNAL_PATH_REGEX = %r{^/api/v\d+/internal/}
       HEALTH_CHECK_PATH_REGEX = %r{^/-/(health|liveness|readiness|metrics)}
       CONTAINER_REGISTRY_EVENT_PATH_REGEX = %r{^/api/v\d+/container_registry_event/}
+      OAUTH_TOKEN_CHECK_PATH_REGEX = %r{\A(?:/o/[^/]+)?/oauth/(?:token/info|userinfo)(?:\.json)?\z}
+      GRAPHQL_PATH_REGEX = %r{^/api/graphql/?$}
 
       # The widest list, so one resolution covers every caller.
       REQUESTER_FORMATS = [:api, :rss, :ics].freeze
@@ -73,11 +75,24 @@ module Gitlab
       end
 
       # Memoized per format list: the callers above and EE's plan facts both need
-      # the record, and a second call would re-run token and session auth.
+      # the record, and a second call would re-run token and session auth. That auth
+      # is not read-only: a personal access token updates its last-used state here.
       def authenticated_requester(request_formats = REQUESTER_FORMATS)
+        # Not in REQUESTER_FORMATS: this format accepts any token on any path, so only these paths may add it.
+        request_formats += [:oauth_token_check] if oauth_token_check_path?
+
         strong_memoize_with(:authenticated_requester, request_formats) do
-          request_authenticator.find_authenticated_requester(request_formats)
+          request_authenticator.find_authenticated_requester(request_formats) || session_user
         end
+      end
+
+      # The authenticator skips the session without a valid CSRF token, but GraphqlController still serves
+      # read-only queries from it. Other paths serve such requests anonymously, so only GraphQL falls back.
+      # #user never runs the warden strategies, so a password POST without a token cannot sign anyone in.
+      def session_user
+        return unless matches?(GRAPHQL_PATH_REGEX)
+
+        env['warden']&.user(:user)
       end
 
       def request_authenticator
@@ -109,16 +124,23 @@ module Gitlab
       end
 
       def packages_api_path?
-        matches?(::Gitlab::Regex::Packages::API_PATH_REGEX)
+        return true if matches?(::Gitlab::Regex::Packages::API_PATH_REGEX)
+
+        # Checked only for paths the narrower regex misses, so other requests skip the flag lookup.
+        matches?(::Gitlab::Regex::Packages::API_PATH_EXTENDED_REGEX) &&
+          ::Feature.enabled?(:packages_api_throttle_extended_paths, ::Feature.current_request)
       end
+      strong_memoize_attr :packages_api_path?
 
       def mcp_path?
         matches?(MCP_PATH_REGEX)
       end
 
+      # Memoized: several facts ask for it per request.
       def git_path?
-        matches?(::Gitlab::PathRegex.repository_git_route_regex)
+        matches?(::Gitlab::PathRegex.repository_git_http_route_regex)
       end
+      strong_memoize_attr :git_path?
 
       def git_lfs_path?
         matches?(::Gitlab::PathRegex.repository_git_lfs_route_regex)
@@ -126,6 +148,10 @@ module Gitlab
 
       def dependency_proxy_path?
         matches?(::Gitlab::PathRegex.dependency_proxy_route_regex)
+      end
+
+      def oauth_token_check_path?
+        matches?(OAUTH_TOKEN_CHECK_PATH_REGEX)
       end
 
       def files_api_path?

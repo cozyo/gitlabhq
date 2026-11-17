@@ -27,7 +27,7 @@ RSpec.describe Gitlab::Graphql::NegatableArguments do
 
     # TODO: suffers from the `DuplicateNamesError` error. skip until we upgrade
     # to the graphql 2.0 gem https://gitlab.com/gitlab-org/gitlab/-/issues/363131
-    xit 'defines all arguments passed as block even if called multiple times' do
+    it 'defines all arguments passed as block even if called multiple times', skip: 'DuplicateNamesError' do
       test_resolver.negated do
         argument :foo, GraphQL::Types::String, required: false
       end

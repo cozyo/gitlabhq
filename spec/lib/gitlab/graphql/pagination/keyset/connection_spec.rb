@@ -329,6 +329,32 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
           expect { subject.sliced_nodes }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
         end
       end
+
+      context 'when the cursor is valid JSON but not an object' do
+        let(:arguments) { { after: Base64.urlsafe_encode64('50', padding: false) } }
+
+        it 'raises an error' do
+          expect { connection.sliced_nodes }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+        end
+      end
+
+      context 'when the cursor is JSON null' do
+        let(:arguments) { { after: Base64.urlsafe_encode64('null', padding: false) } }
+
+        it 'raises an error' do
+          expect { connection.sliced_nodes }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+        end
+      end
+
+      context 'when the cursor does not match the sort order' do
+        let(:arguments) { { after: Base64.urlsafe_encode64({ foo: 1 }.to_json, padding: false) } }
+
+        it 'raises an error that names the mismatched keys' do
+          expect { connection.sliced_nodes }.to raise_error(
+            Gitlab::Graphql::Errors::ArgumentError, /Incorrect cursor values were given. Extra items: foo/
+          )
+        end
+      end
     end
 
     describe '#nodes' do

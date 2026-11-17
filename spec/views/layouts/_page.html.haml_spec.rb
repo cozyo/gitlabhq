@@ -72,23 +72,46 @@ RSpec.describe 'layouts/_page', :with_current_organization, feature_category: :g
   end
 
   describe '_broadcast' do
-    context 'when broadcast messages are hidden' do
-      before do
-        view.content_for(:hide_broadcast_messages, true)
-      end
+    it 'renders broadcast messages' do
+      render
 
-      it 'does not render broadcast messages' do
+      expect(rendered).to render_template('layouts/_broadcast')
+    end
+  end
+
+  describe '_flash' do
+    context 'when @no_container is not set' do
+      it 'does not add the container class to the flash container' do
         render
 
-        expect(rendered).not_to render_template('layouts/_broadcast')
+        expect(rendered).to have_css('.flash-container-page')
+        expect(rendered).not_to have_css('.flash-container-page.container-fluid')
       end
     end
 
-    context 'when `:hide_broadcast_messages` is not present' do
-      it 'renders broadcast messages' do
+    context 'when @no_container is true' do
+      before do
+        assign(:no_container, true)
+      end
+
+      it 'adds the container class to the flash container' do
         render
 
-        expect(rendered).to render_template('layouts/_broadcast')
+        expect(rendered).to have_css('.flash-container-page.container-fluid')
+        expect(rendered).not_to have_css('.flash-container-page.container-limited')
+      end
+    end
+
+    context 'when @flash_container_class is set' do
+      before do
+        assign(:no_container, true)
+        assign(:flash_container_class, %w[container-fluid container-limited])
+      end
+
+      it 'adds those classes to the flash container' do
+        render
+
+        expect(rendered).to have_css('.flash-container-page.container-fluid.container-limited')
       end
     end
   end

@@ -227,7 +227,7 @@ RSpec.configure do |config|
   # flaky tests. When transactional tests are enabled, the web server threads
   # share the same query cache which can lead to unstable query counts.
   config.around(:each, :js) do |example|
-    Gitlab::QueryLimiting.with_suppressed { example.run }
+    Gitlab::QueryLimiting.with_suppressed_globally { example.run }
   end
 
   # The :capybara_ignore_server_errors metadata means unhandled exceptions raised

@@ -43,7 +43,10 @@ module Mcp
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'List repository tree',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

@@ -1,4 +1,4 @@
-import { GlLink, GlSprintf } from '@gitlab/ui';
+import { GlButton, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import TooLargeViewer from '~/repository/components/blob_viewers/too_large_viewer.vue';
 
@@ -19,13 +19,14 @@ describe('Too Large Viewer', () => {
     href: DEFAULT_BLOB_DATA.rawPath,
   };
 
-  const createComponent = (blobData = {}) => {
+  const createComponent = (blobData = {}, props = {}) => {
     wrapper = shallowMount(TooLargeViewer, {
       propsData: {
         blob: {
           ...DEFAULT_BLOB_DATA,
           ...blobData,
         },
+        ...props,
       },
       stubs: { GlSprintf },
     });
@@ -52,6 +53,30 @@ describe('Too Large Viewer', () => {
     it('renders correct description text', () => {
       expect(wrapper.text()).toContain('You can either view the raw file or download it.');
     });
+  });
+
+  describe('when the file can be expanded', () => {
+    const findExpandButton = () => wrapper.findComponent(GlButton);
+
+    beforeEach(() => createComponent({}, { canExpand: true }));
+
+    it('renders the description with a load it anyway action', () => {
+      expect(wrapper.text()).toContain(
+        'You can load it anyway, view the raw file, or download it.',
+      );
+    });
+
+    it('emits expand when load it anyway is clicked', () => {
+      findExpandButton().vm.$emit('click');
+
+      expect(wrapper.emitted('expand')).toHaveLength(1);
+    });
+  });
+
+  it('does not render a load it anyway action by default', () => {
+    createComponent();
+
+    expect(wrapper.findComponent(GlButton).exists()).toBe(false);
   });
 
   describe('when using external storage', () => {

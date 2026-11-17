@@ -6,10 +6,8 @@ module Admin
     include IntegrationsHelper
     include DefaultBranchProtection
 
-    # NOTE: Use @application_setting in this controller when you need to access
-    # application_settings after it has been modified. This is because the
-    # ApplicationSetting model uses Gitlab::ProcessMemoryCache for caching and the
-    # cache might be stale immediately after an update.
+    # Use @application_setting to read settings after an update: the
+    # Gitlab::ProcessMemoryCache can be stale right after it.
     # https://gitlab.com/gitlab-org/gitlab-foss/-/merge_requests/30233
     before_action :set_application_setting, except: :integrations
 
@@ -123,11 +121,11 @@ module Admin
     end
 
     def slack_app_manifest_share
-      redirect_to Slack::Manifest.share_url(duo_enabled: duo_enabled_for_manifest?)
+      redirect_to Slack::Manifest.share_url(**slack_manifest_options)
     end
 
     def slack_app_manifest_download
-      send_data Slack::Manifest.to_json(duo_enabled: duo_enabled_for_manifest?),
+      send_data Slack::Manifest.to_json(**slack_manifest_options),
         type: :json, disposition: 'attachment', filename: 'slack_manifest.json'
     end
 
@@ -138,8 +136,17 @@ module Admin
       @plans = ::GitlabSubscriptions::SystemDefined::Plan.instance_plans
     end
 
+    def slack_manifest_options
+      { duo_enabled: duo_enabled_for_manifest?, mcp_enabled: mcp_enabled_for_manifest? }
+    end
+
     # Overridden in EE. GitLab Duo in Slack is an EE-only feature.
     def duo_enabled_for_manifest?
+      false
+    end
+
+    # Overridden in EE. Slack's MCP server is only used by GitLab Duo in Slack.
+    def mcp_enabled_for_manifest?
       false
     end
 
@@ -175,7 +182,7 @@ module Admin
         params[:application_setting][:required_instance_ci_template] = nil
       end
 
-      remove_blank_params_for!(:elasticsearch_aws_secret_access_key, :eks_secret_access_key)
+      remove_blank_params_for!(:elasticsearch_aws_secret_access_key, :eks_secret_access_key, :o11y_provisioner_api_key)
 
       # TODO Remove domain_denylist_raw in APIv5 (See https://gitlab.com/gitlab-org/gitlab-foss/issues/67204)
       params.delete(:domain_denylist_raw) if params[:domain_denylist_file]

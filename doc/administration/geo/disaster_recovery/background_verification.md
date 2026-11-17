@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: Automatic background verification
 ---
@@ -80,6 +80,8 @@ On the primary site:
 1. In the left sidebar, select **Geo** > **Sites**.
 1. Select **Edit** for the primary site to customize the minimum
    re-verification interval.
+
+A new interval can take up to 2 minutes to take effect.
 
 ## Reset verification for projects where verification has failed
 

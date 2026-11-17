@@ -87,7 +87,7 @@ RSpec.describe NotificationRecipient, feature_category: :team_planning do
 
   describe '#has_access?' do
     before do
-      allow(user).to receive(:can?).and_call_original
+      allow(Ability).to receive(:allowed?).and_call_original
     end
 
     context 'when external authorization service denies access' do
@@ -107,8 +107,8 @@ RSpec.describe NotificationRecipient, feature_category: :team_planning do
       let(:target) { project }
 
       it 'returns false' do
-        expect(user).to receive(:can?).with(:read_project, project).and_return(false)
-        expect(user).not_to receive(:can?).with(:read_cross_project)
+        expect(Ability).to receive(:allowed?).with(user, :read_project, project).and_return(false)
+        expect(Ability).not_to receive(:allowed?).with(user, :read_cross_project)
         expect(recipient.has_access?).to be false
       end
     end
@@ -117,7 +117,7 @@ RSpec.describe NotificationRecipient, feature_category: :team_planning do
       let(:target) { build(:ci_pipeline) }
 
       it 'returns false' do
-        expect(user).to receive(:can?).with(:read_build, target).and_return(false)
+        expect(Ability).to receive(:allowed?).with(user, :read_build, target).and_return(false)
         expect(recipient.has_access?).to be false
       end
     end
@@ -126,7 +126,7 @@ RSpec.describe NotificationRecipient, feature_category: :team_planning do
       let(:target) { build(:commit) }
 
       it 'returns false' do
-        expect(user).to receive(:can?).with(:read_commit, target).and_return(false)
+        expect(Ability).to receive(:allowed?).with(user, :read_commit, target).and_return(false)
         expect(recipient.has_access?).to be false
       end
     end
@@ -181,6 +181,34 @@ RSpec.describe NotificationRecipient, feature_category: :team_planning do
           expect(subject.notification_setting.source).to eq(moved_group)
         end
       end
+    end
+  end
+
+  describe '#notification_email' do
+    context 'when the project has no group' do
+      it 'returns the user notification email' do
+        expect(recipient.notification_email).to eq(user.notification_email_or_default)
+      end
+    end
+
+    context 'when the user set a notification email for the project group' do
+      let_it_be(:group) { create(:group, developers: user) }
+      let_it_be(:project) { create(:project, group: group) }
+      let(:group_email) { create(:email, :confirmed, user: user) }
+
+      before do
+        user.notification_settings_for(group).update!(notification_email: group_email.email)
+      end
+
+      it 'returns the group notification email' do
+        expect(recipient.notification_email).to eq(group_email.email)
+      end
+    end
+
+    it 'looks up the email once' do
+      expect(user).to receive(:notification_email_for).once.and_call_original
+
+      2.times { recipient.notification_email }
     end
   end
 

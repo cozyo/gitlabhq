@@ -81,6 +81,12 @@ class SearchController < ApplicationController
   def count
     params.require([:search, :scope])
 
+    # JSON body, not `head`, to match the timeout handler for this same action:
+    # the sidebar count fetcher parses every response as JSON.
+    unless search_service.valid_date_params? && search_service.valid_assignee_ids?
+      return render(json: {}, status: :bad_request)
+    end
+
     @scope = search_service.scope
     @search_level = search_service.level
     @search_type = search_type
@@ -97,15 +103,13 @@ class SearchController < ApplicationController
               end
     end
 
-    # Users switching tabs will keep fetching the same tab counts so it's a
-    # good idea to cache in their browser just for a short time. They can still
-    # clear cache if they are seeing an incorrect count but inaccurate count is
-    # not such a bad thing.
+    # Short cache: tab switches re-fetch the same counts, and a briefly
+    # stale count is an acceptable tradeoff.
     expires_in 1.minute
 
     render json: { count: count }
 
-    record_search_apdex
+    record_search_apdex(observe_duration: false)
   ensure
     record_search_error
   end
@@ -166,12 +170,24 @@ class SearchController < ApplicationController
     action_name == 'opensearch'
   end
 
-  def record_search_apdex
+  def record_search_apdex(observe_duration: true)
     Gitlab::Metrics::GlobalSearchSlis.record_apdex(
       elapsed: @global_search_duration_s,
       search_type: @search_type,
       search_level: @search_level,
-      search_scope: @scope
+      search_scope: @scope,
+      observe_duration: observe_duration
+    )
+  end
+
+  # Click position counters fire from click_search_result's extra_trackers: hook,
+  # not here, so this never double-counts a click against its originating search.
+  def record_search_relevancy_counters
+    Gitlab::Metrics::GlobalSearchRelevancyCounters.record_search(
+      search_type: @search_type,
+      scope: @scope,
+      zero_results: @search_objects.blank?,
+      source: 'web'
     )
   end
 
@@ -218,6 +234,7 @@ class SearchController < ApplicationController
     record_search_apdex
 
     increment_search_counters
+    record_search_relevancy_counters
   ensure
     record_search_error
   end
@@ -237,6 +254,26 @@ class SearchController < ApplicationController
 
     unless search_service.valid_terms_count?
       flash[:alert] = t('errors.messages.search_terms_too_long', count: Search::Params::SEARCH_TERM_LIMIT)
+      return false
+    end
+
+    unless search_service.valid_date_params?
+      flash[:alert] = t('errors.messages.search_dates_invalid',
+        params: search_service.invalid_date_params.join(', '))
+      return false
+    end
+
+    unless search_service.valid_assignee_ids?
+      flash[:alert] =
+        if search_service.oversized_assignee_id_params.any?
+          t('errors.messages.search_assignee_ids_too_many',
+            params: search_service.oversized_assignee_id_params.join(', '),
+            count: Search::Params::MAX_ASSIGNEE_IDS)
+        else
+          t('errors.messages.search_assignee_ids_malformed',
+            params: search_service.malformed_assignee_id_params.join(', '))
+        end
+
       return false
     end
 
@@ -284,18 +321,25 @@ class SearchController < ApplicationController
       @search_request_id = SecureRandom.uuid
 
       track_internal_event('perform_search', user: current_user,
-        additional_properties: { property: @search_request_id })
+        additional_properties: search_event_properties.merge(property: @search_request_id))
     else
-      # No additional_properties: the flag-off payload must stay byte-identical to what
-      # this event emitted before the join key existed, so turning the flag off is a
-      # true rollback. `property` is optional in the event definition. Only the join key
-      # is flag-gated: any unflagged property added here later belongs in both branches.
-      track_internal_event('perform_search', user: current_user)
+      # Only the join key is flag-gated, so a rollback keeps the segmentation.
+      # `property` is optional in the event definition.
+      track_internal_event('perform_search', user: current_user,
+        additional_properties: search_event_properties)
     end
 
     return if search_params[:nav_source] != 'navbar'
 
     track_internal_event('perform_navbar_search', user: current_user)
+  end
+
+  def search_event_properties
+    {
+      label: @scope,
+      search_type: @search_type,
+      search_level: @search_level
+    }
   end
 
   # The actor is the request, not current_user: anonymous search is supported, and a nil
@@ -421,14 +465,14 @@ class SearchController < ApplicationController
 
   def settings_for_project(project_id)
     project = Project.find_by_id(project_id)
-    return [] unless project && current_user.can?(:admin_project, project)
+    return [] unless project && Ability.allowed?(current_user, :admin_project, project)
 
     Search::ProjectSettings.new(project).all
   end
 
   def settings_for_group(group_id)
     group = Group.find_by_id(group_id)
-    return [] unless group && current_user.can?(:admin_group, group)
+    return [] unless group && Ability.allowed?(current_user, :admin_group, group)
 
     Search::GroupSettings.new(group).all
   end

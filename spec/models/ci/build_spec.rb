@@ -195,7 +195,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
 
     describe 'with_secure_reports_from_config_options' do
-      let_it_be(:pipeline) { create(:ci_empty_pipeline) }
+      let_it_be(:pipeline) { create(:ci_pipeline) }
       let!(:build) { create(:ci_build, pipeline: pipeline, options: {}) }
       let(:job_types) { %w[sast secret_detection] }
 
@@ -263,50 +263,22 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       end
     end
 
-    describe '.with_erasable_artifacts' do
-      subject { described_class.with_erasable_artifacts }
+    describe '.with_any_artifacts_lateral' do
+      subject { described_class.where(project: project).with_any_artifacts_lateral }
 
-      context 'when job does not have any artifacts' do
-        let!(:job) { create(:ci_build, pipeline: pipeline) }
+      context 'with jobs with and without artifacts' do
+        let!(:job_without_artifacts) { create(:ci_build, project: project) }
+        let!(:job_with_artifact) { create(:ci_build, project: project) }
+        let!(:job_with_artifacts) { create(:ci_build, project: project) }
 
-        it 'does not return the job' do
-          is_expected.not_to include(job)
+        before do
+          create(:ci_job_artifact, job: job_with_artifact)
+          create(:ci_job_artifact, :archive, job: job_with_artifacts)
+          create(:ci_job_artifact, :trace, job: job_with_artifacts)
         end
-      end
 
-      ::Ci::JobArtifact.erasable_file_types.each do |type|
-        context "when job has a #{type} artifact" do
-          it 'returns the job' do
-            job = create(:ci_build, pipeline: pipeline)
-            create(
-              :ci_job_artifact,
-              file_format: ::Enums::Ci::JobArtifact.type_and_format_pairs[type.to_sym],
-              file_type: type,
-              job: job
-            )
-
-            is_expected.to include(job)
-          end
-        end
-      end
-
-      context 'when job has a non-erasable artifact' do
-        let!(:job) { create(:ci_build, :trace_artifact, pipeline: pipeline) }
-
-        it 'does not return the job' do
-          is_expected.not_to include(job)
-        end
-      end
-    end
-
-    describe '.with_any_artifacts' do
-      subject { described_class.with_any_artifacts }
-
-      context 'when job does not have any artifacts' do
-        it 'does not return the job' do
-          job = create(:ci_build, project: project)
-
-          is_expected.not_to include(job)
+        it 'returns each job with artifacts once' do
+          is_expected.to contain_exactly(job_with_artifact, job_with_artifacts)
         end
       end
 
@@ -372,6 +344,25 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         it 'does not select the build' do
           is_expected.to be_empty
         end
+      end
+    end
+
+    describe '.stale_with_keys' do
+      let!(:stale_build) { create(:ci_build, :success, finished_at: 1.day.ago, pipeline: pipeline) }
+      let!(:recent_build) { create(:ci_build, :success, finished_at: 1.hour.ago, pipeline: pipeline) }
+      let!(:other_stale_build) { create(:ci_build, :success, finished_at: 1.day.ago, pipeline: pipeline) }
+
+      def keys(*builds)
+        builds.map { |build| [build.id, build.partition_id] }
+      end
+
+      it 'returns the stale builds among the keys, ordered by id' do
+        expect(described_class.stale_with_keys(keys(other_stale_build, recent_build, stale_build)))
+          .to eq([stale_build, other_stale_build])
+      end
+
+      it 'does not return a build when the partition does not match' do
+        expect(described_class.stale_with_keys([[stale_build.id, stale_build.partition_id + 1]])).to be_empty
       end
     end
 
@@ -531,25 +522,22 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       context 'with rate limiting enabled' do
         before do
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-                                                     .with(:ci_job_processed_subscription, scope: { project: build.project })
+                                                     .with(:ci_job_processed_subscription, scope: { project: build.project.id.to_s })
                                                      .and_return(true)
         end
 
-        %w[cancel! drop! run! skip! success!].each do |action|
-          shared_examples "when build receives #{action} event" do
-            it 'does not trigger GraphQL subscription ciJobProcessed' do
-              expect(GraphqlTriggers).not_to receive(:ci_job_processed).with(build)
+        it 'drops and counts the GraphQL subscription ciJobProcessed events' do
+          expect(Gitlab::Graphql::Subscriptions::DroppedEvents).to receive(:count)
+            .with(:ci_job_processed, :rate_limited).twice
 
-              build.public_send(action)
-            end
-          end
+          build.drop!
         end
       end
 
       context 'without rate limiting enabled' do
         before do
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-                                                     .with(:ci_job_processed_subscription, scope: { project: build.project })
+                                                     .with(:ci_job_processed_subscription, scope: { project: build.project.id.to_s })
                                                      .and_return(false)
         end
 
@@ -564,22 +552,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
             end
 
             it_behaves_like "when build receives #{action} event"
-          end
-        end
-
-        context 'with ci_job_created_subscription feature flag turned off' do
-          before do
-            stub_feature_flags(ci_job_created_subscription: false)
-          end
-
-          %w[cancel! drop! run! skip! success!].each do |action|
-            shared_examples "when build receives #{action} event" do
-              it 'does not trigger GraphQL subscription ciJobProcessed' do
-                expect(GraphqlTriggers).not_to receive(:ci_job_processed).with(build)
-
-                build.public_send(action)
-              end
-            end
           end
         end
       end
@@ -1982,6 +1954,32 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         expect(build.test_report_readable_by?(maintainer)).to be(false)
       end
     end
+
+    context 'when the build is a duo_workflow job with a public JUnit report' do
+      let_it_be(:public_project) { create(:project, :public) }
+      let_it_be(:public_guest) { create(:user, guest_of: public_project) }
+      let_it_be(:public_developer) { create(:user, developer_of: public_project) }
+
+      let(:build) do
+        create(:ci_build, :success, pipeline: create(:ci_pipeline, project: public_project, source: :duo_workflow))
+      end
+
+      let(:push_build) do
+        create(:ci_build, :success, pipeline: create(:ci_pipeline, project: public_project, source: :push))
+      end
+
+      before do
+        create(:ci_job_artifact, :junit, job: build)
+        create(:ci_job_artifact, :junit, job: push_build)
+      end
+
+      it 'is readable only by developers', :aggregate_failures do
+        expect(build.test_report_readable_by?(public_developer)).to be(true)
+        expect(build.test_report_readable_by?(public_guest)).to be(false)
+        expect(build.test_report_readable_by?(nil)).to be(false)
+        expect(push_build.test_report_readable_by?(nil)).to be(true)
+      end
+    end
   end
 
   describe '#hide_secrets' do
@@ -2248,8 +2246,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
   describe '#runner_manager' do
     let_it_be(:runner) { create(:ci_runner) }
     let_it_be(:runner_manager) { create(:ci_runner_machine, runner: runner) }
-    let_it_be(:ci_stage) { create(:ci_stage) }
-    let_it_be(:build) { create(:ci_build, runner_manager: runner_manager, ci_stage: ci_stage) }
+    let_it_be(:build) { create(:ci_build, runner_manager: runner_manager) }
 
     subject(:build_runner_manager) { described_class.find(build.id).runner_manager }
 
@@ -2371,7 +2368,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
       before do
         project.add_developer(user) # -- Does not work in before_all
-        allow(build).to receive(:auto_retry_allowed?) { true }
+        allow(build).to receive(:auto_retry_allowed?).and_return(true)
       end
 
       it 'creates a deployment when a build is dropped' do
@@ -3143,7 +3140,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
             end
 
             stub_ci_job_definition(build, yaml_variables: [build_yaml_var.except(:masked)])
-            allow(build).to receive(:persisted_variables) { [] }
+            allow(build).to receive(:persisted_variables).and_return([])
             allow(build).to receive(:job_jwt_variables) { [job_jwt_var] }
             allow(build).to receive(:dependency_variables) { [job_dependency_var] }
             allow(build).to receive(:dependency_proxy_variables) { [dependency_proxy_var] }
@@ -4258,12 +4255,10 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
     shared_examples 'calculates scoped_variables' do
       context 'when build has not been persisted yet' do
-        let(:ci_stage) { create(:ci_stage) }
         let(:build) do
           FactoryBot.build(
             :ci_build,
             name: 'rspec',
-            ci_stage: ci_stage,
             ref: 'feature',
             project: project,
             pipeline: pipeline,
@@ -5859,9 +5854,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
     context 'when `upload_multiple_artifacts` feature is required by build' do
       before do
-        expect(build).to receive(:runner_required_feature_names) do
-          [:upload_multiple_artifacts]
-        end
+        expect(build).to receive(:runner_required_feature_names).and_return([:upload_multiple_artifacts])
       end
 
       context 'when runner provides given feature' do
@@ -5883,7 +5876,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
     context 'when `refspecs` feature is required by build' do
       before do
-        allow(build).to receive(:merge_request_ref?) { true }
+        allow(build).to receive(:merge_request_ref?).and_return(true)
       end
 
       context 'when runner provides given feature' do
@@ -5901,9 +5894,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
     context 'when `multi_build_steps` feature is required by build' do
       before do
-        expect(build).to receive(:runner_required_feature_names) do
-          [:multi_build_steps]
-        end
+        expect(build).to receive(:runner_required_feature_names).and_return([:multi_build_steps])
       end
 
       context 'when runner provides given feature' do
@@ -6529,8 +6520,27 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       expect(Ci::BuildTraceMetadata)
         .to receive(:find_or_upsert_for!)
         .with(build.id, build.partition_id, build.project_id)
+        .and_call_original
 
       build.ensure_trace_metadata!
+    end
+
+    it 'returns a record whose build association is this build' do
+      metadata = build.ensure_trace_metadata!
+
+      expect(metadata.association(:build)).to be_loaded
+      expect(metadata.build).to be(build)
+    end
+
+    it 'does not query the build again when the metadata is updated' do
+      trace_artifact = create(:ci_job_artifact)
+      metadata = build.ensure_trace_metadata!
+
+      recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        metadata.track_archival!(trace_artifact.id, SecureRandom.hex)
+      end
+
+      expect(recorder.log).not_to include(a_string_matching(/FROM "p_ci_builds"/))
     end
   end
 
@@ -6664,7 +6674,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
   describe 'loose foreign keys' do
     it_behaves_like 'it has loose foreign keys' do
-      let(:worker_class) { LooseForeignKeys::CiPipelinesBuildsCleanupCronWorker }
       let(:factory_name) { :ci_build }
     end
 

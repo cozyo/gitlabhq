@@ -162,6 +162,67 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
       end
     end
 
+    context 'when a squash commit message was saved with auto-merge' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:saved_message) { 'Saved with auto-merge' }
+      let(:merge_request) do
+        create(
+          :merge_request,
+          :simple,
+          author: user2,
+          assignees: [user2],
+          squash: true,
+          source_branch: 'improve/awesome',
+          target_branch: 'fix',
+          merge_params: { 'squash_commit_message' => saved_message }
+        )
+      end
+
+      let(:merge_params) do
+        { sha: merge_request.diff_head_sha, squash_commit_message: request_message }.compact.with_indifferent_access
+      end
+
+      let(:request_message) { nil }
+
+      let(:committed_squash_message) do
+        project.commit(merge_request.reload.squash_commit_sha).message.chomp
+      end
+
+      where(:merge_method, :automatic_rebase_enabled, :uses_saved_message) do
+        :merge        | false | false
+        :merge        | true  | false
+        :ff           | true  | true
+        :rebase_merge | true  | true
+      end
+
+      with_them do
+        before do
+          project.update!(merge_method: merge_method)
+          project.project_setting.update!(automatic_rebase_enabled: automatic_rebase_enabled)
+        end
+
+        it 'commits the saved message only when the merge request is rebased automatically' do
+          service.execute(merge_request)
+
+          expect(merge_request.reload).to be_merged
+
+          expected_message = uses_saved_message ? saved_message : merge_request.default_squash_commit_message.chomp
+          expect(committed_squash_message).to eq(expected_message)
+        end
+
+        context 'when the request sends a squash commit message' do
+          let(:request_message) { 'Sent with the merge request' }
+
+          it 'commits the message from the request' do
+            service.execute(merge_request)
+
+            expect(committed_squash_message).to eq(request_message)
+          end
+        end
+      end
+    end
+
     context 'running the service once' do
       let(:ref) { merge_request.to_reference(full: true) }
       let(:jid) { SecureRandom.hex }
@@ -703,7 +764,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
 
       context 'when source is missing' do
         it 'logs and saves error' do
-          allow(merge_request).to receive(:diff_head_sha) { nil }
+          allow(merge_request).to receive(:diff_head_sha).and_return(nil)
 
           error_message = 'No source for merge'
 
@@ -932,7 +993,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
 
         context 'with failing CI' do
           before do
-            allow(merge_request.project).to receive(:only_allow_merge_if_pipeline_succeeds) { true }
+            allow(merge_request.project).to receive(:only_allow_merge_if_pipeline_succeeds).and_return(true)
             allow_next_instance_of(MergeRequests::Mergeability::CheckCiStatusService) do |check|
               allow(check).to receive(:mergeable_ci_state?).and_return(false)
             end
@@ -952,8 +1013,8 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
 
         context 'with unresolved discussions' do
           before do
-            allow(merge_request.project).to receive(:only_allow_merge_if_all_discussions_are_resolved) { true }
-            allow(merge_request).to receive(:mergeable_discussions_state?) { false }
+            allow(merge_request.project).to receive(:only_allow_merge_if_all_discussions_are_resolved).and_return(true)
+            allow(merge_request).to receive(:mergeable_discussions_state?).and_return(false)
           end
 
           it 'logs and saves error' do

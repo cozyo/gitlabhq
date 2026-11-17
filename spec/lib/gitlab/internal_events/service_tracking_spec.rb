@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::InternalEvents::ServiceTracking, feature_category: :product_analytics do
+RSpec.describe Gitlab::InternalEvents::ServiceTracking, feature_category: :application_instrumentation do
   let(:user) { build_stubbed(:user) }
   let(:project) { build_stubbed(:project) }
   let(:namespace) { build_stubbed(:namespace) }

@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Resync and reverify Geo data
 description: "Manually resync and reverify individual Geo components or multiple components in bulk from the UI or the Rails console."
 ---
@@ -189,7 +189,7 @@ relevant data and is replicated by Geo to secondary sites.
   - `Packages::PackageFile`
   - `PagesDeployment`
   - `Terraform::StateVersion`
-  - `Upload`
+  - `Upload`. In GitLab 19.6 and later, each upload data type has its own model class, such as `Geo::ProjectUpload`.
   - `DependencyProxy::Manifest`
   - `DependencyProxy::Blob`
 - **Git Repository types**:
@@ -226,7 +226,7 @@ models that correspond to Geo registry tables that can be queried are:
   - `Geo::ProjectWikiRepositoryRegistry`
   - `Geo::SnippetRepositoryRegistry`
   - `Geo::TerraformStateVersionRegistry`
-  - `Geo::UploadRegistry`
+  - `Geo::UploadRegistry`. In GitLab 19.6 and later, each upload data type has its own registry class, such as `Geo::ProjectUploadRegistry`.
 - **Git Repository types**:
   - `Geo::DesignManagementRepositoryRegistry`
   - `Geo::ProjectRepositoryRegistry`

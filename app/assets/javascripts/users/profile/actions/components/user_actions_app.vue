@@ -87,7 +87,8 @@ export default {
   <span>
     <gl-disclosure-dropdown
       data-testid="user-profile-actions"
-      icon="ellipsis_v"
+      icon="ellipsis_h"
+      size="small"
       category="tertiary"
       no-caret
       text-sr-only

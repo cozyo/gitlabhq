@@ -115,7 +115,7 @@ RSpec.describe Ci::PipelineTriggerService, feature_category: :continuous_integra
 
           context 'when commit message has [ci skip]' do
             before do
-              allow_next(Ci::Pipeline).to receive(:git_commit_message) { '[ci skip]' }
+              allow_next(Ci::Pipeline).to receive(:git_commit_message).and_return('[ci skip]')
             end
 
             it 'ignores [ci skip] and create as general' do
@@ -176,7 +176,7 @@ RSpec.describe Ci::PipelineTriggerService, feature_category: :continuous_integra
     end
 
     context 'with a pipeline job token' do
-      let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project) }
+      let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
       let(:job) { create(:ci_build, :running, pipeline: pipeline, user: user) }
 
       context 'when job user does not have a permission to read a project' do
@@ -221,7 +221,7 @@ RSpec.describe Ci::PipelineTriggerService, feature_category: :continuous_integra
           context 'when commit message has [ci skip]' do
             before do
               allow_next_instance_of(Ci::Pipeline) do |instance|
-                allow(instance).to receive(:git_commit_message) { '[ci skip]' }
+                allow(instance).to receive(:git_commit_message).and_return('[ci skip]')
               end
             end
 

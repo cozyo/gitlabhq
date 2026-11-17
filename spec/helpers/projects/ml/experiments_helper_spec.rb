@@ -108,7 +108,7 @@ RSpec.describe Projects::Ml::ExperimentsHelper, feature_category: :mlops do
   describe '#experiment_as_data' do
     subject { Gitlab::Json.parse(helper.experiment_as_data(project, experiment)) }
 
-    it do
+    it 'returns the experiment attributes with its model id and creator' do
       is_expected.to eq({
         'id' => experiment.id,
         'name' => experiment.name,
@@ -130,7 +130,7 @@ RSpec.describe Projects::Ml::ExperimentsHelper, feature_category: :mlops do
 
     let(:experiment) { build_stubbed(:ml_experiments, user: project.creator, project: project) }
 
-    it do
+    it 'returns the experiment attributes with a nil model_id' do
       is_expected.to include({
         'id' => experiment.id,
         'name' => experiment.name,

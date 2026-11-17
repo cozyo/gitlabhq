@@ -370,7 +370,7 @@ describe('ProjectsListItem', () => {
         href: `${project.relativeWebUrl}/-/issues`,
         tooltipText: 'Issues',
         a11yText: `${project.avatarLabel} has ${project.openIssuesCount} open issues`,
-        iconName: 'issues',
+        iconName: 'work-item-issue',
         stat: project.openIssuesCount.toString(),
       });
     });

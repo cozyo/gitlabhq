@@ -20,6 +20,62 @@ RSpec.describe API::FeatureFlagsUserLists, feature_category: :feature_flags do
     )
   end
 
+  shared_examples 'a write charged with its user_xids bytes' do
+    context 'with a per-user bytes limit', :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(feature_flag_user_list_write_bytes_limit_per_user: 10)
+      end
+
+      it 'rate limits writes past the bytes limit', :aggregate_failures do
+        write_list('user1')
+
+        expect(response).to have_gitlab_http_status(:success)
+
+        write_list('user22')
+
+        # 11 bytes in 2 requests: over a bytes limit of 10, but not a request limit
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['RateLimit-Name']).to eq('feature_flag_user_list_write_bytes')
+        expect(project.operations_feature_flags_user_lists.pluck(:user_xids)).to eq(['user1'])
+      end
+
+      it 'rate limits a single write larger than the limit', :aggregate_failures do
+        # 11 bytes in the user's first request of the minute
+        expect { write_list('user1,user2') }
+          .not_to change { project.operations_feature_flags_user_lists.pluck(:user_xids) }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['RateLimit-Name']).to eq('feature_flag_user_list_write_bytes')
+      end
+
+      context 'when rate_limit_feature_flag_user_list_write_bytes is disabled' do
+        before do
+          stub_feature_flags(rate_limit_feature_flag_user_list_write_bytes: false)
+        end
+
+        it 'does not rate limit' do
+          write_list('user1')
+          write_list('user22')
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+      end
+
+      context 'when the limit is 0' do
+        before do
+          stub_application_setting(feature_flag_user_list_write_bytes_limit_per_user: 0)
+        end
+
+        it 'does not rate limit' do
+          write_list('user1')
+          write_list('user22')
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+      end
+    end
+  end
+
   describe 'GET /projects/:id/feature_flags_user_lists' do
     it_behaves_like 'authorizing granular token permissions', :read_feature_flag_user_list do
       let(:boundary_object) { project }
@@ -300,6 +356,14 @@ RSpec.describe API::FeatureFlagsUserLists, feature_category: :feature_flags do
       expect(other_project.operations_feature_flags_user_lists.count).to eq(0)
       expect(project.operations_feature_flags_user_lists.count).to eq(0)
     end
+
+    it_behaves_like 'a write charged with its user_xids bytes' do
+      def write_list(user_xids)
+        post api("/projects/#{project.id}/feature_flags_user_lists", developer), params: {
+          name: "list-#{user_xids}", user_xids: user_xids
+        }
+      end
+    end
   end
 
   describe 'PUT /projects/:id/feature_flags_user_lists/:iid' do
@@ -388,6 +452,34 @@ RSpec.describe API::FeatureFlagsUserLists, feature_category: :feature_flags do
 
       expect(response).to have_gitlab_http_status(:not_found)
       expect(json_response).to eq({ 'message' => '404 Not found' })
+    end
+
+    it_behaves_like 'a write charged with its user_xids bytes' do
+      let_it_be(:list) { create_list(name: 'original_name') }
+
+      def write_list(user_xids)
+        put api("/projects/#{project.id}/feature_flags_user_lists/#{list.iid}", developer), params: {
+          user_xids: user_xids
+        }
+      end
+    end
+
+    context 'without user_xids', :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(feature_flag_user_list_write_bytes_limit_per_user: 1)
+      end
+
+      it 'does not charge the rate limit' do
+        list = create_list(name: 'original_name')
+
+        2.times do |i|
+          put api("/projects/#{project.id}/feature_flags_user_lists/#{list.iid}", developer), params: {
+            name: "name-#{i}"
+          }
+        end
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
     end
   end
 

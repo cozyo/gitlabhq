@@ -26,7 +26,6 @@ Rails/TimeZone:
     - 'lib/gitlab/instrumentation/elasticsearch_transport.rb'
     - 'lib/gitlab/instrumentation_helper.rb'
     - 'lib/gitlab/lfs_token.rb'
-    - 'lib/gitlab/loop_helpers.rb'
     - 'lib/gitlab/prometheus_client.rb'
     - 'lib/gitlab/task_helpers.rb'
     - 'lib/json_web_token/token.rb'

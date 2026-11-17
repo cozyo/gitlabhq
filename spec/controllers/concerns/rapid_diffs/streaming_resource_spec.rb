@@ -41,6 +41,46 @@ RSpec.describe RapidDiffs::StreamingResource, feature_category: :source_code_man
     end
   end
 
+  # ActionController::TestCase makes the streaming thread run its block inline
+  describe '#new_controller_thread' do
+    let(:controller_instance) { controller.new }
+    let(:events) { [] }
+
+    before do
+      allow(controller_instance).to receive(:release_database_connections) { events << :released }
+    end
+
+    it 'releases the database connections once the streaming thread finishes' do
+      controller_instance.send(:new_controller_thread) { events << :streamed }
+
+      expect(events).to eq([:streamed, :released])
+    end
+
+    it 'releases the database connections when the streaming thread raises' do
+      expect { controller_instance.send(:new_controller_thread) { raise ArgumentError } }.to raise_error(ArgumentError)
+
+      expect(events).to eq([:released])
+    end
+  end
+
+  describe '#release_database_connections' do
+    it 'releases the connections of the current thread to every host and the primary', :aggregate_failures do
+      expect(Gitlab::Database::LoadBalancing).to receive(:release_all_connections).with(no_args)
+      expect(ApplicationRecord.connection_handler).to receive(:clear_active_connections!).with(no_args)
+
+      controller.new.send(:release_database_connections)
+    end
+
+    it 'tracks an error raised while releasing the connections instead of raising it' do
+      error = StandardError.new('release failed')
+      allow(Gitlab::Database::LoadBalancing).to receive(:release_all_connections).and_raise(error)
+
+      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error)
+
+      expect { controller.new.send(:release_database_connections) }.not_to raise_error
+    end
+  end
+
   describe '#current_user' do
     let(:controller_instance) { controller.new }
     let(:user) { nil }
@@ -250,9 +290,11 @@ RSpec.describe RapidDiffs::StreamingResource, feature_category: :source_code_man
     let(:diff_html) { '<diff-file></diff-file>' }
 
     before do
+      stub_feature_flags(rapid_diffs_diff_blobs: false)
       controller_instance.rapid_diffs_presenter = mock_presenter
       allow(controller_instance).to receive_messages(
         response: response,
+        current_user: nil,
         rapid_diffs_enabled?: true,
         view_context: nil,
         stream_headers: nil,
@@ -386,15 +428,12 @@ RSpec.describe RapidDiffs::StreamingResource, feature_category: :source_code_man
       end
     end
 
-    context 'with diff_blobs flag enabled' do
+    context 'with rapid_diffs_diff_blobs flag enabled' do
       let(:user) { create(:user) }
 
       before do
-        stub_feature_flags(rapid_diffs_debug: true)
-        allow(controller_instance).to receive_messages(
-          current_user: user,
-          params: ActionController::Parameters.new(diff_blobs: 'true')
-        )
+        stub_feature_flags(rapid_diffs_diff_blobs: user)
+        allow(controller_instance).to receive(:current_user).and_return(user)
       end
 
       context 'when diff files are present' do

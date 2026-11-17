@@ -45,4 +45,14 @@ RSpec.describe Tooling::Helpers::PredictiveTestsHelper, feature_category: :tooli
       end
     end
   end
+
+  describe '#with_domain_folders' do
+    it 'adds the matching folders that exist inside domains' do
+      allow(Dir).to receive(:[]).with('domains/*/app/views', sort: true).and_return([])
+      allow(Dir).to receive(:[]).with('domains/*/ee/app/views', sort: true).and_return(['domains/cd/ee/app/views'])
+
+      expect(instance.with_domain_folders(['app/views', 'ee/app/views']))
+        .to eq(['app/views', 'ee/app/views', 'domains/cd/ee/app/views'])
+    end
+  end
 end

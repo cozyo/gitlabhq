@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Learn how documentation review apps work.
 title: Documentation review apps
 ---
@@ -69,14 +69,12 @@ You might get an error in a review app deployment job that states:
 Server responded with code 401, message: 401 Unauthorized.
 ```
 
-This issue occurs when the `DOCS_HUGO_PROJECT_API_TOKEN` has either:
-
-- Expired or been revoked and must be regenerated.
-- Been recreated, but the CI/CD variable in the projects that use it wasn't updated.
+This issue occurs when the `DOCS_PROJECT_API_TOKEN` has either expired or been revoked and must be
+[regenerated](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/doc/maintenance.md?ref_type=heads#review-app-tokens).
 
 These conditions result in the deployment job for the documentation review app being unable to query the downstream project for
 the status of the downstream pipeline.
 
-To resolve this issue, contact the [Technical Writing team](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#contact-us).
+To resolve this issue, contact the [Technical Writing team](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#contact-us).
 For more information on documentation review app tokens,
 see [GitLab docs site maintenance](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/doc/maintenance.md).

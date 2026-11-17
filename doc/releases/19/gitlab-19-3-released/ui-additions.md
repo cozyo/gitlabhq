@@ -12,13 +12,9 @@ level: secondary
 
 Improvements to the interface in this release include:
 
-- You can press <kbd>Esc</kbd> to cancel a list item drag in an issue, work item, or epic
-  description, instead of being stuck completing the move.
+- Press <kbd>Esc</kbd> to cancel a list item drag in an issue, work item, or epic description,
+  instead of being stuck completing the move. ([Radek Antoniuk](https://gitlab.com/rantoniuk), [MR](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248854))
 - Pipeline test report summary columns are now sortable, defaulting to most failures first.
-- And archived labels say **Archived** in their tooltip, so you can tell at a glance why one looks different.
-
-Thank you to the following users for these contributions!
-
-- [Radek Antoniuk](https://gitlab.com/rantoniuk)
-- [Saurav Kumar](https://gitlab.com/arcesium-kumsaura)
-- [Nicholas Wittstruck](https://gitlab.com/nwittstruck)
+  ([Saurav Kumar](https://gitlab.com/arcesium-kumsaura), [MR](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248358))
+- Archived labels say **Archived** in their tooltip, so you can tell at a glance why one looks
+  different. ([Nicholas Wittstruck](https://gitlab.com/nwittstruck), [MR](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244270))

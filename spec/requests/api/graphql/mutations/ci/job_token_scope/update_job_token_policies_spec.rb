@@ -126,6 +126,33 @@ RSpec.describe 'CiJobTokenScopeUpdatePolicies', feature_category: :continuous_in
     end
   end
 
+  context 'when the current project is reset to default permissions without policies' do
+    let_it_be(:current_user) { create(:user, maintainer_of: project) }
+
+    let(:target_path) { project.full_path }
+    let(:policies) { [] }
+
+    before do
+      create(
+        :ci_job_token_project_scope_link,
+        source_project: project,
+        target_project: project,
+        default_permissions: false,
+        job_token_policies: %w[read_deployments],
+        direction: :inbound
+      )
+    end
+
+    it 'removes the job token scope for the current project', :aggregate_failures do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(mutation_response['errors']).to be_empty
+      expect(mutation_response['ciJobTokenScopeAllowlistEntry']).to be_nil
+      expect(Ci::JobToken::ProjectScopeLink.for_source_and_target(project, project)).to be_nil
+    end
+  end
+
   context 'when policies are updated for a target group' do
     let_it_be(:target_group) { create(:group, :private) }
     let_it_be(:target_path) { target_group.full_path }

@@ -16,12 +16,13 @@ module Gitlab
       gon.relative_url_root             = Gitlab.config.gitlab.relative_url_root
       gon.user_color_mode               = Gitlab::ColorModes.for_user(current_user).css_class
       gon.user_color_scheme             = Gitlab::ColorSchemes.for_user(current_user).css_class
+      gon.user_dark_color_scheme        = Gitlab::ColorSchemes.dark_for_user(current_user).css_class
       gon.markdown_surround_selection   = current_user&.markdown_surround_selection
       gon.markdown_automatic_lists      = current_user&.markdown_automatic_lists
       gon.markdown_maintain_indentation = current_user&.markdown_maintain_indentation
       gon.math_rendering_limits_enabled = Gitlab::CurrentSettings.math_rendering_limits_enabled
       if Gitlab::CurrentSettings.iframe_rendering_enabled?
-        gon.iframe_rendering_providers = Gitlab::Markdown::IframeProviders.frontend_config
+        gon.iframe_rendering_providers = Banzai::IframeProviders.frontend_config
       end
 
       # Sentry configurations for the browser client are done
@@ -63,10 +64,7 @@ module Gitlab
         gon.instance_token_prefix = Authn::TokenField::PrefixHelper.instance_prefix
       end
 
-      # Unset, the frontend keeps the schema default page size the backend falls back to.
-      if Feature.enabled?(:larger_clickhouse_aggregation_pages, current_user)
-        gon.aggregation_max_page_size = Gitlab::Database::Aggregation::ClickHouse::Engine.max_page_size
-      end
+      gon.aggregation_max_page_size = Gitlab::Database::Aggregation::ClickHouse::Engine.max_page_size
 
       gon.fluid_layout = false
       if current_user
@@ -81,6 +79,9 @@ module Gitlab
         current_user ? Gitlab::Routing.url_helpers.broadcast_message_dismissals_path : nil
 
       gon.diagramsnet_url = Gitlab::CurrentSettings.diagramsnet_url if Gitlab::CurrentSettings.diagramsnet_enabled
+
+      kroki_formats = Gitlab::Kroki.formats(Gitlab::CurrentSettings.current_application_settings)
+      gon.kroki_mermaid_enabled = true if kroki_formats.include?('mermaid')
 
       add_gon_user_specific
       add_gon_organization_specific
@@ -99,6 +100,8 @@ module Gitlab
       gon.time_display_format = current_user.time_display_format
 
       gon.fluid_layout = current_user.fluid?
+
+      gon.emoji_skin_tone = current_user.emoji_skin_tone if Feature.enabled?(:emoji_skin_tone_preference, current_user)
 
       return unless current_user.user_preference
 
@@ -130,9 +133,7 @@ module Gitlab
       push_frontend_feature_flag(:work_items_client_side_boards, current_user)
       push_frontend_feature_flag(:hide_unpinned_sidebar_items, current_user)
       # Needed for globally-rendered components such as work item reference popovers.
-      push_frontend_feature_flag(:work_item_features_field, current_user)
-      # eTag-cached GraphQL queries are polled from many pages, so the flag must be global.
-      push_frontend_feature_flag(:etag_caching_post_requests, current_user)
+      push_force_frontend_feature_flag(:work_item_features_field, true)
     end
 
     # Exposes the state of a feature flag to the frontend code.

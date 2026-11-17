@@ -95,7 +95,7 @@ RSpec.describe Groups::GroupLinksController, feature_category: :system_access do
       end
 
       it 'updates project permissions', :sidekiq_inline do
-        expect { subject }.to change { group_member.can?(:create_release, project) }.from(true).to(false)
+        expect { subject }.to change { Ability.allowed?(group_member, :create_release, project) }.from(true).to(false)
       end
     end
 
@@ -139,7 +139,7 @@ RSpec.describe Groups::GroupLinksController, feature_category: :system_access do
       end
 
       it 'updates project permissions', :sidekiq_inline do
-        expect { subject }.to change { group_member.can?(:create_release, project) }.from(true).to(false)
+        expect { subject }.to change { Ability.allowed?(group_member, :create_release, project) }.from(true).to(false)
       end
     end
 

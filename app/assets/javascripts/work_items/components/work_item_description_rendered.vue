@@ -1,5 +1,5 @@
 <script>
-import { GlButton, GlTooltipDirective } from '@gitlab/ui';
+import { GlButton } from '@gitlab/ui';
 import Vue, { defineAsyncComponent } from 'vue';
 import Sortable from 'sortablejs';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
@@ -15,7 +15,7 @@ import {
   enableTaskListItem,
   extractTaskTitleAndDescription,
   insertNextToTaskListItemText,
-  taskListSortableOptions,
+  listSortableOptions,
 } from '~/issues/show/utils';
 import { getSortableDefaultOptions, isDragging } from '~/sortable/utils';
 import { installRevertOnEscapePlugin } from '~/sortable/plugins/revert_on_escape';
@@ -40,7 +40,6 @@ export default {
   CREATION_CONTEXT_DESCRIPTION_CHECKLIST,
   directives: {
     SafeHtml,
-    GlTooltip: GlTooltipDirective,
   },
   components: {
     CreateWorkItemModal: defineAsyncComponent(
@@ -85,11 +84,6 @@ export default {
     canEdit: {
       type: Boolean,
       required: true,
-    },
-    withoutHeadingAnchors: {
-      type: Boolean,
-      required: false,
-      default: false,
     },
   },
   emits: ['description-updated', 'task-item-toggled'],
@@ -236,7 +230,7 @@ export default {
               forceFallback: true,
               revertOnEscape: true,
               handle: '.drag-icon',
-              ...taskListSortableOptions,
+              ...listSortableOptions,
               onUpdate: (event) => {
                 const description = convertDescriptionWithNewSort(this.descriptionText, event.to);
                 this.$emit('description-updated', description);
@@ -425,7 +419,6 @@ export default {
         :class="{
           truncated: isTruncated,
           'has-task-list-item-actions': hasTaskListItemActions,
-          '[&_a.anchor]:gl-hidden': withoutHeadingAnchors,
         }"
         @change="toggleCheckboxes"
       ></div>

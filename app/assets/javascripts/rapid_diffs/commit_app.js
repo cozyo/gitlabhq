@@ -10,6 +10,7 @@ import { useDiffsView } from '~/rapid_diffs/stores/diffs_view';
 import { INLINE_DIFF_VIEW_TYPE } from '~/diffs/constants';
 import { initTimeline } from '~/rapid_diffs/app/init_timeline';
 import { initHotkeys } from '~/rapid_diffs/app/init_hotkeys';
+import { initFileFinder } from '~/rapid_diffs/app/init_file_finder';
 import TaskList from '~/task_list';
 import { UPDATE_COMMENT_FORM } from '~/notes/i18n';
 
@@ -19,8 +20,9 @@ class CommitRapidDiffsApp extends RapidDiffsFacade {
   async init() {
     super.init();
     this.#initViewModeResize();
-    await this.#initDiscussions();
     initHotkeys({ mergeRequestShortcuts: false });
+    initFileFinder();
+    await this.#initDiscussions();
   }
 
   /**

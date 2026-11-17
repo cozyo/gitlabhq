@@ -104,6 +104,27 @@ RSpec.describe Compare, feature_category: :source_code_management do
     end
   end
 
+  describe '#generated_files' do
+    let(:base_sha) { start_commit.id }
+    let(:compare) { described_class.new(raw_compare, project, base_sha: base_sha, straight: straight) }
+
+    it 'passes the known merge base' do
+      expect(raw_compare).to receive(:generated_files).with(diffs: nil, merge_base: base_sha)
+
+      compare.generated_files
+    end
+
+    context 'when the comparison is straight' do
+      let(:straight) { true }
+
+      it 'does not pass a merge base' do
+        expect(raw_compare).to receive(:generated_files).with(diffs: nil, merge_base: nil)
+
+        compare.generated_files
+      end
+    end
+  end
+
   describe '#commits' do
     subject { compare.commits }
 
@@ -331,14 +352,15 @@ RSpec.describe Compare, feature_category: :source_code_management do
       end
 
       it 'returns affected file paths, without duplication' do
-        expect(subject.modified_paths).to contain_exactly(
-          *%w[
+        expect(subject.modified_paths).to match_array(
+          %w[
             foo/for_move.txt
             foo/bar/for_move.txt
             foo/for_create.txt
             foo/for_delete.txt
             foo/for_edit.txt
-          ])
+          ]
+        )
       end
     end
 

@@ -9,6 +9,11 @@ class DeploymentMergeRequest < ApplicationRecord
   belongs_to :project
   belongs_to :environment
 
+  # An environment links each merge request once, so the unique index orders its links by `merge_request_id`
+  def self.each_batch_for_environment(environment, of:, &block)
+    where(environment: environment).each_batch(of: of, column: :merge_request_id, &block)
+  end
+
   def self.join_deployments_for_merge_requests
     joins(deployment: :environment)
       .where('deployment_merge_requests.merge_request_id = merge_requests.id')

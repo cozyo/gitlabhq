@@ -90,7 +90,7 @@ module Mutations
           branch_name: branch,
           start_branch: args[:start_sha] ? nil : (args[:start_branch] || branch),
           start_sha: args[:start_sha],
-          start_project: fetch_start_project(project, args[:start_project_path]),
+          start_project: fetch_start_project(args[:start_project_path]),
           actions: actions.map(&:to_h)
         }.compact
 
@@ -108,22 +108,15 @@ module Mutations
 
       private
 
-      # Mirrors the REST commits endpoint contract, with one uniform error so
-      # an unreadable start project is indistinguishable from a missing one.
-      def fetch_start_project(project, full_path)
+      # Mirrors the REST endpoint's lookup: a start project the user cannot see reads as missing.
+      # Whether it may seed the commit is decided in Commits::CreateService.
+      def fetch_start_project(full_path)
         return unless full_path
 
         start_project = find_object(full_path)
+        return start_project if start_project && Ability.allowed?(current_user, :read_project, start_project)
 
-        allowed = start_project && Ability.allowed?(current_user, :read_code, start_project) &&
-          (start_project == project || project.forked_from?(start_project))
-
-        unless allowed
-          raise_resource_not_available_error!(
-            'startProjectPath is not the project or a member of its fork network, or you cannot read its code.')
-        end
-
-        start_project
+        raise_resource_not_available_error!('startProjectPath does not exist or you cannot read it.')
       end
 
       def track_ci_config_creation(project, actions)

@@ -24,6 +24,16 @@ const (
 
 	// reasonServerShutdown is reported when this workhorse instance is draining.
 	reasonServerShutdown = "WORKHORSE_SERVER_SHUTDOWN"
+
+	// reasonRunLimit is reported when a detached run reaches its time limit.
+	// Duo Workflow Service must list it in INFRA_STOP_REASONS, or it marks the
+	// workflow stopped as if the user had stopped it.
+	reasonRunLimit = "WORKHORSE_RUN_LIMIT"
+
+	// reasonStopRequested is reported when Rails signals that a server-side
+	// run's workflow was stopped. Duo Workflow Service must not list it in
+	// INFRA_STOP_REASONS, so that it stops the workflow for good.
+	reasonStopRequested = "WORKHORSE_STOP_REQUESTED"
 )
 
 // errActionUnsupported is returned by WriteAction when the client on the other

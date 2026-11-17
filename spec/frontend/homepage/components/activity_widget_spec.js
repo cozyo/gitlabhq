@@ -9,6 +9,7 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import axios from '~/lib/utils/axios_utils';
 import { localTimeAgo } from '~/lib/utils/datetime_utility';
 import BaseWidget from '~/homepage/components/base_widget.vue';
+import { markHomepageWidgetLoaded } from '~/homepage/utils/performance';
 import { InternalEvents } from '~/tracking';
 import {
   EVENT_USER_CLICKS_LINK_ON_ACTIVITY_FEED,
@@ -20,6 +21,7 @@ import {
 
 jest.mock('~/sentry/sentry_browser_wrapper');
 jest.mock('~/lib/utils/datetime_utility');
+jest.mock('~/homepage/utils/performance');
 
 describe('ActivityWidget', () => {
   let wrapper;
@@ -90,6 +92,45 @@ describe('ActivityWidget', () => {
     expect(findEventsList().exists()).toBe(false);
     expect(Sentry.captureException).toHaveBeenCalled();
     expect(findErrorMessage().exists()).toBe(true);
+  });
+
+  describe('performance marks', () => {
+    const activityUrl = `/users/${MOCK_CURRENT_USERNAME}/activity?limit=5&is_personal_homepage=1`;
+
+    describe('while the request is pending', () => {
+      beforeEach(() => {
+        mockAxios.onGet(activityUrl).reply(200, { html: '<li>Some event</li>' });
+        createWrapper();
+      });
+
+      it('does not mark the widget as loaded yet', () => {
+        expect(markHomepageWidgetLoaded).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the request resolves', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(activityUrl).reply(200, { html: '<li>Some event</li>' });
+        createWrapper();
+        await waitForPromises();
+      });
+
+      it('marks the widget as loaded', () => {
+        expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-activity-loaded');
+      });
+    });
+
+    describe('when the request fails', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(activityUrl).reply(500);
+        createWrapper();
+        await waitForPromises();
+      });
+
+      it('marks the widget as loaded', () => {
+        expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-activity-loaded');
+      });
+    });
   });
 
   it('shows an empty state if the user has no activity yet', async () => {

@@ -64,8 +64,13 @@ CREATE UNIQUE INDEX index_on_deploy_keys_id_and_type_and_public ON keys USING bt
 
 CREATE INDEX index_users_on_public_email_excluding_null_and_empty ON users USING btree (public_email) WHERE (((public_email)::text <> ''::text) AND (public_email IS NOT NULL));
 
+CREATE INDEX invalid_index ON events USING btree (author_id);
+
+CREATE INDEX redefined_invalid_index ON events USING btree (created_at);
+
 CREATE TABLE test_table (
   id bigint NOT NULL,
+  iid bigint DEFAULT nextval('test_table_iid_seq'::regclass) NOT NULL,
   integer_column integer,
   integer_with_default_column integer DEFAULT 1,
   smallint_column smallint,
@@ -85,10 +90,12 @@ CREATE TABLE test_table (
   text_with_default_column text DEFAULT ''::text NOT NULL,
   array_column character varying(255)[] NOT NULL,
   array_with_default_column character varying(255)[] DEFAULT '{one,two}'::character varying[] NOT NULL,
+  array_with_empty_default_column bigint[] DEFAULT ARRAY[]::bigint[] NOT NULL,
   jsonb_column jsonb,
   jsonb_with_default_column jsonb DEFAULT '[]'::jsonb NOT NULL,
   timestamptz_column timestamp with time zone,
   timestamptz_with_default_column timestamp(6) with time zone DEFAULT now(),
+  timestamptz_with_current_timestamp_column timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
   timestamp_column timestamp(6) without time zone NOT NULL,
   timestamp_with_default_column timestamp(6) without time zone DEFAULT '2022-01-23 00:00:00+00'::timestamp without time zone NOT NULL,
   date_column date,
@@ -133,6 +140,17 @@ CREATE TABLE missing_table_columns (
   email character varying(255) NOT NULL
 );
 
+CREATE TABLE sliding_list_table (
+  id bigint NOT NULL,
+  partition bigint DEFAULT 1 NOT NULL
+) PARTITION BY LIST (partition);
+
+CREATE TABLE wrong_partitioned_table (
+  id bigint NOT NULL,
+  partition bigint DEFAULT 1 NOT NULL,
+  name character varying(255) NOT NULL
+) PARTITION BY LIST (partition);
+
 CREATE TABLE operations_user_lists (
   id bigint NOT NULL,
   project_id bigint NOT NULL,
@@ -162,6 +180,12 @@ ALTER TABLE ONLY issues
 
 ALTER TABLE ONLY bulk_import_configurations
     ADD CONSTRAINT fk_rails_536b96bff1 FOREIGN KEY (bulk_import_id) REFERENCES bulk_imports(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY instance_type_ci_runner_machines
+    ADD CONSTRAINT shared_name_fk FOREIGN KEY (runner_id) REFERENCES instance_type_ci_runners(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY group_type_ci_runner_machines
+    ADD CONSTRAINT shared_name_fk FOREIGN KEY (runner_id) REFERENCES group_type_ci_runners(id) ON DELETE CASCADE;
 
 ALTER INDEX index_partitioned_table_on_id ATTACH PARTITION gitlab_partitions_static.partition_index;
 

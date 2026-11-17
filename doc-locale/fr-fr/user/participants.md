@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Utilisateurs ayant interagi avec les éléments de travail et les merge requests GitLab, notamment les auteurs, les personnes assignées et les utilisateurs qui ont commenté, ajouté des réactions ou été mentionnés."
 title: Participants
 ---

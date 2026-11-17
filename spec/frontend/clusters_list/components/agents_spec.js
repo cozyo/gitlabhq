@@ -70,7 +70,6 @@ describe('Agents', () => {
   };
 
   const createWrapper = async ({
-    props = {},
     glFeatures = {},
     isGroup = false,
     agentQueryResponse = jest.fn().mockResolvedValue(clusterAgentsResponse),
@@ -90,9 +89,6 @@ describe('Agents', () => {
 
     wrapper = shallowMount(Agents, {
       apolloProvider,
-      propsData: {
-        ...props,
-      },
       provide: {
         ...provideData,
         isGroup,
@@ -294,7 +290,7 @@ describe('Agents', () => {
           project: {
             id: projectId,
             fullPath: provideData.fullPath,
-            webUrl: `https://gdl.test/${provideData.fullPath}`,
+            webPath: `/${provideData.fullPath}`,
           },
         },
       };

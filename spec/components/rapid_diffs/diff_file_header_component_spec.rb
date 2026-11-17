@@ -59,16 +59,131 @@ RSpec.describe RapidDiffs::DiffFileHeaderComponent, feature_category: :code_revi
     expect(header).to have_css("h2[aria-label=\"File moved from #{old} to #{new}\"] a", text: "#{old}→#{new}")
   end
 
-  it "renders mode change" do
-    allow(diff_file).to receive(:mode_changed?).and_return(true)
+  it "allows moved paths to wrap after each '/' while marking the changed parts", :aggregate_failures do
+    allow(diff_file).to receive_messages(
+      renamed_file?: true, old_path: 'app/a&b/old.rb', new_path: 'app/lib/a&b/new.rb'
+    )
+
     render_component
-    expect(header).to have_css('small', text: "#{diff_file.a_mode} → #{diff_file.b_mode}")
+
+    title = header.find('h2 a')
+    break_points = title.native.xpath('.//text() | .//wbr').map { |node| node.text? ? node.text : '|' }.join
+    expect(break_points).to eq('app/|a&b/|old.rb→app/|lib/|a&b/|new.rb')
+    expect(title.all('.idiff.deletion').map(&:text)).to eq(['old'])
+    expect(title.all('.idiff.addition').map(&:text)).to eq(['lib/', 'new'])
   end
 
-  it "renders deleted message" do
-    allow(diff_file).to receive(:deleted_file?).and_return(true)
-    render_component
-    expect(header).to have_text('deleted')
+  describe 'file status and mode' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:mode_selector) { '[data-testid="rd-file-mode-change"]' }
+
+    def stub_status(a_mode, b_mode)
+      allow(diff_file).to receive_messages(
+        a_mode: a_mode,
+        b_mode: b_mode,
+        new_file?: a_mode == '0',
+        deleted_file?: b_mode == '0'
+      )
+    end
+
+    it 'marks a new file path and labels the heading', :aggregate_failures do
+      stub_status('0', '100644')
+      render_component
+      path = diff_file.file_path
+      expect(header).to have_css("h2.rd-diff-file-title-added[aria-label=\"New file #{path}\"]", text: path)
+      expect(header).to have_no_css(mode_selector)
+    end
+
+    it 'escapes the path in the heading label only once' do
+      stub_status('0', '100644')
+      allow(diff_file).to receive(:file_path).and_return('new&<i>x</i>.txt')
+      render_component
+      expect(page.find('h2.rd-diff-file-title')['aria-label']).to eq('New file new&<i>x</i>.txt')
+    end
+
+    it 'marks a deleted file path and labels the heading', :aggregate_failures do
+      stub_status('100644', '0')
+      render_component
+      path = diff_file.file_path
+      expect(header).to have_css(
+        "h2.rd-diff-file-title-removed[aria-label=\"Deleted file #{path}\"]", text: path
+      )
+      expect(header).to have_no_text('deleted')
+      expect(header).to have_no_css(mode_selector)
+    end
+
+    where(:a_mode, :b_mode) do
+      '100644' | '100644'
+      '100755' | '100755'
+      '120000' | '120000'
+      '0'      | '100644'
+      '100644' | '0'
+      '0'      | '120000'
+      '120000' | '0'
+      '0'      | '160000'
+      '160000' | '0'
+    end
+
+    with_them do
+      it 'shows no mode change' do
+        stub_status(a_mode, b_mode)
+        render_component
+        expect(header).to have_no_css(mode_selector)
+      end
+    end
+
+    where(:a_mode, :b_mode, :text, :state_class, :label) do
+      '100644' | '100755' | '+x' | 'gained' | 'File made executable: 100644 → 100755'
+      '100755' | '100644' | '−x' | 'lost'   | 'File no longer executable: 100755 → 100644'
+      '0'      | '100755' | '+x' | 'gained' | 'New executable file: 100755'
+      '100755' | '0'      | '−x' | 'lost'   | 'Deleted executable file: 100755'
+    end
+
+    with_them do
+      it 'shows the executable bit change next to the line counts', :aggregate_failures do
+        stub_status(a_mode, b_mode)
+        render_component
+        indicator = find_by_testid('rd-file-mode-change')
+        expect(indicator).to have_text(text, exact: true)
+        expect(indicator[:class]).to include("rd-file-mode-change-#{state_class}")
+        expect(indicator[:title]).to eq(label)
+        expect(indicator['aria-label']).to eq(label)
+        expect(page).to have_css("[data-testid=\"rd-diff-file-stats\"] #{mode_selector}")
+      end
+    end
+
+    where(:a_mode, :b_mode, :symlink) do
+      '0'      | '120000' | true
+      '120000' | '0'      | true
+      '120000' | '120000' | true
+      '100644' | '120000' | true
+      '0'      | '100644' | false
+      '100644' | '0'      | false
+      '120000' | '100644' | false
+    end
+
+    with_them do
+      it 'marks a symlink with an icon before the path' do
+        stub_status(a_mode, b_mode)
+        render_component
+        icon = 'svg.rd-symlink-icon[aria-label="Symlink"] use[href$="#symlink"]'
+        if symlink
+          expect(header).to have_css(".rd-diff-file-header-main #{icon}")
+        else
+          expect(header).to have_no_css(icon)
+        end
+      end
+    end
+
+    it 'falls back to the old and new mode', :aggregate_failures do
+      stub_status('100664', '100755')
+      render_component
+      indicator = find_by_testid('rd-file-mode-change')
+      expect(indicator.tag_name).to eq('code')
+      expect(indicator.text).to eq("100664\u00a0→\u00a0100755")
+      expect(indicator['aria-label']).to eq('File mode changed from 100664 to 100755.')
+    end
   end
 
   it "renders LFS message" do
@@ -81,6 +196,30 @@ RSpec.describe RapidDiffs::DiffFileHeaderComponent, feature_category: :code_revi
     render_component
     selector = "[aria-label=\"Added #{diff_file.added_lines} lines. Removed #{diff_file.removed_lines} lines.\"]"
     expect(page.find(selector)).to have_text("+#{diff_file.added_lines} −#{diff_file.removed_lines}")
+  end
+
+  it "hides the removed line count when no lines are removed", :aggregate_failures do
+    allow(diff_file).to receive_messages(added_lines: 3, removed_lines: 0)
+    render_component
+    stats = find_by_testid('rd-diff-file-stats')
+    expect(stats['aria-label']).to eq('Added 3 lines.')
+    expect(stats).to have_text('+3', exact: true)
+  end
+
+  it "hides the added line count when no lines are added", :aggregate_failures do
+    allow(diff_file).to receive_messages(added_lines: 0, removed_lines: 2)
+    render_component
+    stats = find_by_testid('rd-diff-file-stats')
+    expect(stats['aria-label']).to eq('Removed 2 lines.')
+    expect(stats).to have_text('−2', exact: true)
+  end
+
+  it "hides both line counts when no lines changed", :aggregate_failures do
+    allow(diff_file).to receive_messages(added_lines: 0, removed_lines: 0)
+    render_component
+    stats = find_by_testid('rd-diff-file-stats')
+    expect(stats['aria-label']).to be_nil
+    expect(stats).to have_text('', exact: true)
   end
 
   context 'with a submodule diff' do
@@ -105,6 +244,23 @@ RSpec.describe RapidDiffs::DiffFileHeaderComponent, feature_category: :code_revi
         render_inline(instance)
         expect(page.find('[data-testid="rd-diff-file-header-submodule"] svg use')['href']).to include('folder-git')
         expect(page.find('[data-testid="rd-diff-file-header-submodule"] h2')).to have_text('submodule-link')
+      end
+
+      it 'marks a new submodule path and labels the heading' do
+        allow(diff_file).to receive_messages(new_file?: true, deleted_file?: false)
+        render_inline(instance)
+        expect(page).to have_css(
+          "h2.rd-diff-file-title-added[aria-label=\"New file #{diff_file.file_path}\"]", text: 'submodule-link'
+        )
+      end
+
+      it 'marks a deleted submodule path and labels the heading' do
+        allow(diff_file).to receive_messages(new_file?: false, deleted_file?: true)
+        render_inline(instance)
+        expect(page).to have_css(
+          "h2.rd-diff-file-title-removed[aria-label=\"Deleted file #{diff_file.file_path}\"]",
+          text: 'submodule-link'
+        )
       end
     end
 
@@ -242,6 +398,7 @@ RSpec.describe RapidDiffs::DiffFileHeaderComponent, feature_category: :code_revi
 
       expect(options_menu_items.first['text']).to eq('View file at %{codeStart}%{commit}%{codeEnd}')
       expect(options_menu_items.first['messageData']['commit']).to eq(diff_file.content_sha[0..7])
+      expect(options_menu_items.first['icon']).to eq('document')
     end
 
     it 'renders additional menu items with respective order' do
@@ -293,6 +450,7 @@ RSpec.describe RapidDiffs::DiffFileHeaderComponent, feature_category: :code_revi
         expect(view_on_env_item).not_to be_nil
         expect(view_on_env_item['text']).to include('test.example.com')
         expect(view_on_env_item['href']).to eq(environment_path)
+        expect(view_on_env_item['icon']).to eq('external-link')
         expect(view_on_env_item['extraAttrs']['target']).to eq('_blank')
         expect(view_on_env_item['extraAttrs']['rel']).to eq('noopener noreferrer')
       end
@@ -358,6 +516,7 @@ RSpec.describe RapidDiffs::DiffFileHeaderComponent, feature_category: :code_revi
           render_component
           options_menu_items = Gitlab::Json.parse(page.find('script', visible: false).text)
           item = options_menu_items.find { |item| item['text'].match?('View plain diff') }
+          expect(item['icon']).to eq('code')
           expect(item['extraAttrs']['data-click']).to eq('toggleRichView')
           expect(Gitlab::Json.parse(item['extraAttrs']['data-rendered'])).to be_truthy
         end
@@ -372,6 +531,7 @@ RSpec.describe RapidDiffs::DiffFileHeaderComponent, feature_category: :code_revi
           render_component
           options_menu_items = Gitlab::Json.parse(page.find('script', visible: false).text)
           item = options_menu_items.find { |item| item['text'].match?('View rich diff') }
+          expect(item['icon']).to eq('doc-text')
           expect(item['extraAttrs']['data-click']).to eq('toggleRichView')
           expect(Gitlab::Json.parse(item['extraAttrs']['data-rendered'])).to be_falsy
         end
@@ -389,6 +549,7 @@ RSpec.describe RapidDiffs::DiffFileHeaderComponent, feature_category: :code_revi
         options_menu_items = Gitlab::Json.parse(page.find('script', visible: false).text)
         item = options_menu_items.find { |item| item['text']&.match?('Show full file') }
 
+        expect(item['icon']).to eq('doc-expand')
         expect(item['extraAttrs']['data-full']).to be_falsy
       end
 
@@ -403,6 +564,7 @@ RSpec.describe RapidDiffs::DiffFileHeaderComponent, feature_category: :code_revi
           options_menu_items = Gitlab::Json.parse(page.find('script', visible: false).text)
           item = options_menu_items.find { |item| item['text']&.match?('Show changes only') }
 
+          expect(item['icon']).to eq('doc-changes')
           expect(item['extraAttrs']['data-full']).to be_truthy
         end
       end

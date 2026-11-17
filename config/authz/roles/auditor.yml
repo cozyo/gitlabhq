@@ -34,6 +34,7 @@ project:
   - export_work_items
   - read_advanced_dependency_management
   - read_agent_artifacts
+  - read_ai_agent_governance
   - read_ai_catalog_item_consumer
   - read_ai_tool_rule
   - read_alert_management_alert
@@ -68,6 +69,7 @@ project:
   - read_composer_package
   - read_confidential_issues
   - read_container_image
+  - read_container_repository_protection_rule
   - read_contribution_analytics
   - read_cycle_analytics
   - read_dependency
@@ -76,7 +78,9 @@ project:
   - read_external_status_check_response
   - read_feature_flag
   - read_fork
+  - read_github_update
   - read_go_module
+  - read_govern_policy
   - read_incident_management_escalation_policy
   - read_incident_management_oncall_schedule
   - read_insights
@@ -95,6 +99,7 @@ project:
   - read_licenses
   - read_merge_request
   - read_merge_request_approval_rule
+  - read_merge_request_approval_setting
   - read_merge_request_approval_state
   - read_merge_request_closes_issue
   - read_merge_request_commit
@@ -146,8 +151,10 @@ project:
   - read_repository_tag_signature
   - read_repository_tree
   - read_resource_access_tokens
+  - read_runner
+  - read_runner_job
   - read_runners
-  - read_saved_replies
+  - read_saved_reply
   - read_saved_view
   - read_security_attribute
   - read_security_inventory
@@ -163,6 +170,8 @@ project:
   - read_timelog_category
   - read_upload
   - read_vulnerability
+  - read_webhook
+  - read_webhook_event
   - read_wiki
   - read_work_item
   - update_work_item_user_preference
@@ -175,6 +184,7 @@ group:
   - read_advanced_dependency_management
   - read_agent_artifacts
   - read_ai_domain_settings
+  - read_anthropic_compliance_integration
   - read_any_audit_event
   - read_approval_rule
   - read_audit_event
@@ -186,7 +196,9 @@ group:
   - read_compliance_adherence_report
   - read_compliance_dashboard
   - read_compliance_framework
+  - read_compliance_pipeline_configuration
   - read_compliance_violations_report
+  - read_compute_minutes
   - read_confidential_issues
   - read_container_image
   - read_contribution_analytics
@@ -206,6 +218,7 @@ group:
   - read_group_security_dashboard
   - read_group_stage
   - read_licenses
+  - read_merge_request_approval_setting
   - read_namespace_cluster_agent_mapping
   - read_orbit_trial
   - read_package
@@ -213,9 +226,11 @@ group:
   - read_placeholder_reassignment
   - read_protected_branch
   - read_provisioned_user
+  - read_runner
+  - read_runner_job
   - read_runners
   - read_saml_user
-  - read_saved_replies
+  - read_saved_reply
   - read_saved_view
   - read_security_attribute
   - read_security_inventory
@@ -224,6 +239,8 @@ group:
   - read_security_scan_profiles
   - read_vulnerability
   - read_vulnerability_statistics
+  - read_webhook
+  - read_webhook_event
   - read_wiki
   - update_work_item_user_preference
   - view_group_ci_cd_analytics

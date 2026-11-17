@@ -17,7 +17,7 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsTool, feature_category: :mcp_
   let_it_be(:closed_work_item) { create(:work_item, :closed, project: project, title: 'A closed issue') }
 
   let(:arguments) { {} }
-  let(:tool) { described_class.new(current_user: user, params: arguments, version: '0.1.0') }
+  let(:tool) { described_class.new(current_user: user, params: arguments, version: '0.1.0', access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -112,6 +112,17 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsTool, feature_category: :mcp_
         expect(tool.build_variables).to include(milestoneWildcardId: 'NONE')
       end
     end
+
+    context 'with parent_iid filter' do
+      it 'resolves parent_iid in project and populates hierarchyFilters.parentIds' do
+        arguments = { project_id: project.id.to_s, parent_iid: issue_work_item.iid }
+        tool = described_class.new(current_user: user, params: arguments, version: '0.1.0', access_token: nil)
+
+        expect(tool.build_variables[:hierarchyFilters]).to eq(
+          'parentIds' => [issue_work_item.to_global_id.to_s]
+        )
+      end
+    end
   end
 
   describe '#execute' do
@@ -175,6 +186,29 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsTool, feature_category: :mcp_
       end
     end
 
+    context 'with a parent_iid filter' do
+      let_it_be(:child_task) { create(:work_item, :task, project: project, title: 'Child task') }
+      let(:arguments) { { project_id: project.id.to_s, parent_iid: issue_work_item.iid } }
+
+      before_all do
+        create(:parent_link, work_item_parent: issue_work_item, work_item: child_task)
+      end
+
+      it 'narrows the result to direct children' do
+        titles = result[:structuredContent]['work_items'].pluck('title')
+
+        expect(titles).to contain_exactly('Child task')
+      end
+    end
+
+    context 'when parent_iid does not exist' do
+      let(:arguments) { { project_id: project.id.to_s, parent_iid: non_existing_record_iid } }
+
+      it 'raises a not-found error' do
+        expect { result }.to raise_error(StandardError, /not found or inaccessible/)
+      end
+    end
+
     context 'with cursor pagination' do
       let(:arguments) { { project_id: project.id.to_s, first: 2 } }
 
@@ -186,7 +220,8 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsTool, feature_category: :mcp_
         second_tool = described_class.new(
           current_user: user,
           params: { project_id: project.id.to_s, first: 2, after: first_page['pageInfo']['endCursor'] },
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil
         )
         second_page = second_tool.execute[:structuredContent]
 
@@ -230,7 +265,9 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsTool, feature_category: :mcp_
       let_it_be(:non_member_user) { create(:user) }
 
       let(:arguments) { { project_id: private_project.id.to_s } }
-      let(:tool) { described_class.new(current_user: non_member_user, params: arguments, version: '0.1.0') }
+      let(:tool) do
+        described_class.new(current_user: non_member_user, params: arguments, version: '0.1.0', access_token: nil)
+      end
 
       it 'denies access' do
         expect { result }.to raise_error(StandardError, /not found or inaccessible/)
@@ -245,7 +282,9 @@ RSpec.describe Mcp::Tools::WorkItems::ListWorkItemsTool, feature_category: :mcp_
       let_it_be(:non_member_user) { create(:user) }
 
       let(:arguments) { { project_id: project.id.to_s } }
-      let(:tool) { described_class.new(current_user: non_member_user, params: arguments, version: '0.1.0') }
+      let(:tool) do
+        described_class.new(current_user: non_member_user, params: arguments, version: '0.1.0', access_token: nil)
+      end
 
       it 'omits it from the result' do
         titles = result[:structuredContent]['work_items'].pluck('title')

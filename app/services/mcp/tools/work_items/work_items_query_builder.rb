@@ -35,6 +35,7 @@ module Mcp
               { key: 'dueBefore',            type: 'Time' },
               { key: 'updatedAfter',         type: 'Time' },
               { key: 'updatedBefore',        type: 'Time' },
+              { key: 'relativeDateFilters',  type: 'WorkItemRelativeDateFiltersInput' },
               { key: 'subscribed',           type: 'SubscriptionStatus' },
               { key: 'releaseTag',           type: '[String!]' },
               { key: 'releaseTagWildcardId', type: 'ReleaseTagWildcardId' },

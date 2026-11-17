@@ -86,6 +86,8 @@ RSpec.describe Gitlab::Json::StreamValidator do
       "-1.23E-1" | 8
       "1.5E1000" | 8
       "-2.0e123456789" | 14
+      "123".b | 3
+      "-1.23e10".b | 8
       '"simple"' | 8
       '"hello world"' | 13
       '""' | 2
@@ -423,6 +425,24 @@ RSpec.describe Gitlab::Json::StreamValidator do
 
         it 'does not raise' do
           expect { parse }.not_to raise_error
+        end
+      end
+
+      context 'when a negative integer has exactly the digit limit' do
+        let(:json) { '{"key":-12345}' } # 5 digits, limit is 5; the sign is not a digit
+
+        it 'does not raise' do
+          expect { parse }.not_to raise_error
+        end
+      end
+
+      context 'when a negative integer exceeds the digit limit' do
+        let(:json) { '{"key":-123456}' } # 6 digits, limit is 5
+
+        it 'raises NumericValueTooLargeError before invoking Oj' do
+          expect(::Oj).not_to receive(:sc_parse)
+
+          expect { parse }.to raise_error(described_class::NumericValueTooLargeError, 'Numeric value too large')
         end
       end
 

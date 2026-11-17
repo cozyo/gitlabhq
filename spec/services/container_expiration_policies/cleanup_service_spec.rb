@@ -182,7 +182,7 @@ RSpec.describe ContainerExpirationPolicies::CleanupService, feature_category: :c
 
       context 'with cleanups started_at around policy next_run_at' do
         before do
-          repository3.update!(expiration_policy_started_at: policy.next_run_at + 10.minutes.ago)
+          repository3.update!(expiration_policy_started_at: policy.next_run_at + 10.minutes)
         end
 
         it_behaves_like 'not scheduling the next run'

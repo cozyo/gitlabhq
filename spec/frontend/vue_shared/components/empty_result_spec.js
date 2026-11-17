@@ -85,4 +85,18 @@ describe('Empty result', () => {
       });
     });
   });
+
+  describe('svgHeight', () => {
+    it('defaults to the standard illustration size', () => {
+      createComponent();
+
+      expect(findEmptyState().props('svgHeight')).toBe(144);
+    });
+
+    it('passes a custom size to the illustration', () => {
+      createComponent({ svgHeight: 72 });
+
+      expect(findEmptyState().props('svgHeight')).toBe(72);
+    });
+  });
 });

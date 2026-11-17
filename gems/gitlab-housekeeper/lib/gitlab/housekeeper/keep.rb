@@ -17,9 +17,10 @@ module Gitlab
     class Keep
       attr_reader :filter_identifiers
 
-      def initialize(logger: nil, filter_identifiers: nil)
+      def initialize(logger: nil, filter_identifiers: nil, target_branch: 'master')
         @logger = logger || Logger.new(nil)
         @filter_identifiers = filter_identifiers
+        @target_branch = target_branch
       end
 
       # This method is used to filter for each change at more granular level. For example:
@@ -76,10 +77,11 @@ module Gitlab
       # @param [Boolean] push_when_conflict Global flag to allow pushing when MR has conflicts (default: true)
       # @return [Boolean] Whether to push code
       def should_push_code?(change, push_when_approved, push_when_conflict: true)
+        return false unless change.update_required?(:code)
         return true if change.has_conflicts && push_when_conflict
         return false if change.already_approved? && !push_when_approved
 
-        change.update_required?(:code)
+        true
       end
 
       # By default a change is skipped when a closed MR already exists for its branch, so a human closing
@@ -93,7 +95,7 @@ module Gitlab
 
       private
 
-      attr_reader :logger
+      attr_reader :logger, :target_branch
     end
   end
 end

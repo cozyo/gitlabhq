@@ -159,7 +159,8 @@ module Notes
     end
 
     def message_for_status(message, update_error, update_params)
-      return message unless update_error && update_params[:work_item_type]
+      return message if update_error.blank?
+      return message unless update_params[:work_item_type] || update_params[:promote_to_epic]
 
       quick_actions_service.remove_type_change_success_message(message)
     end
@@ -239,15 +240,6 @@ module Notes
         track_note_creation(note.noteable.issue,
           Gitlab::WorkItems::Instrumentation::EventActions::DESIGN_NOTE_CREATE)
       end
-    end
-
-    def tracking_data_for(note)
-      label = Gitlab.ee? && note.author == Users::Internal.visual_review_bot ? 'anonymous_visual_review_note' : 'note'
-
-      {
-        label: label,
-        value: note.id
-      }
     end
 
     def track_note_creation_usage_for_issues(note)

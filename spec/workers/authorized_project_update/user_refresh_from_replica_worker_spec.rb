@@ -5,7 +5,8 @@ require 'spec_helper'
 RSpec.describe AuthorizedProjectUpdate::UserRefreshFromReplicaWorker, feature_category: :permissions do
   subject(:execute_worker) { described_class.new.perform(user.id) }
 
-  let_it_be(:project) { create(:project) }
+  # Older than the window in which safety-net refreshes skip new projects
+  let_it_be(:project) { create(:project, created_at: 1.day.ago) }
   let_it_be(:user) { project.namespace.owner }
 
   before do
@@ -33,7 +34,7 @@ RSpec.describe AuthorizedProjectUpdate::UserRefreshFromReplicaWorker, feature_ca
     context 'when the feature flag `do_not_run_safety_net_auth_refresh_jobs` is disabled' do
       it 'runs the safety net refresh' do
         expect(AuthorizedProjectUpdate::FindRecordsDueForRefreshService).to(
-          receive(:new).with(user).and_call_original)
+          receive(:new).with(user, skip_projects_pending_refresh: true, skip_deleted_projects: true).and_call_original)
 
         execute_worker
       end
@@ -53,6 +54,21 @@ RSpec.describe AuthorizedProjectUpdate::UserRefreshFromReplicaWorker, feature_ca
 
     context 'when there are no additions or removals to be made to project authorizations for a specific user' do
       it 'does not enqueue a new project authorization update job for the user' do
+        expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).not_to receive(:perform_async)
+
+        execute_worker
+      end
+    end
+
+    context 'when the user is blocked and their project authorizations are stale' do
+      let(:user) { create(:user, :blocked) }
+
+      before do
+        create(:project_authorization, user: user, project: project)
+      end
+
+      it 'neither checks nor refreshes the user' do
+        expect(AuthorizedProjectUpdate::FindRecordsDueForRefreshService).not_to receive(:new)
         expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).not_to receive(:perform_async)
 
         execute_worker

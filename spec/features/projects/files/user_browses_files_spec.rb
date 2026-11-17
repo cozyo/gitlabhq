@@ -26,6 +26,28 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
     end
   end
 
+  describe 'last commit query' do
+    where(:path, :params) do
+      [
+        ['', {}],
+        ['', { ref_type: 'heads' }],
+        ['files/ruby', {}],
+        ['files/ruby', { ref_type: 'heads' }]
+      ]
+    end
+
+    with_them do
+      it 'renders from the startup call without sending its own' do
+        allow(GitlabSchema).to receive(:execute).and_call_original
+
+        visit(project_tree_path(project, File.join(project.repository.root_ref, path), **params))
+
+        expect(page).to have_selector('.commit-detail')
+        expect(GitlabSchema).to have_received(:execute).with(a_string_including('query pathLastCommit('), any_args).once
+      end
+    end
+  end
+
   context "when browsing a branch", :js do
     before do
       visit(tree_path_root_ref)

@@ -55,6 +55,26 @@ RSpec.describe Sidebars::Projects::Menus::SettingsMenu, feature_category: :navig
       let(:item_id) { :webhooks }
 
       it_behaves_like 'access rights checks'
+
+      context 'when the user cannot admin the project' do
+        let(:user) { build_stubbed(:user) }
+        let(:can_read_webhook) { true }
+
+        before do
+          allow(Ability).to receive(:allowed?).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :read_webhook, project).and_return(can_read_webhook)
+        end
+
+        it 'shows the menu item when the user has read_webhook' do
+          is_expected.not_to be_nil
+        end
+
+        context 'without read_webhook' do
+          let(:can_read_webhook) { false }
+
+          it { is_expected.to be_nil }
+        end
+      end
     end
 
     describe 'Access tokens' do

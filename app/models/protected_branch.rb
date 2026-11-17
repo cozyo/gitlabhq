@@ -4,7 +4,6 @@ class ProtectedBranch < ApplicationRecord
   include ProtectedRef
   include Gitlab::SQL::Pattern
   include FromUnion
-  include EachBatch
   include Presentable
 
   belongs_to :group, foreign_key: :namespace_id, touch: true, inverse_of: :protected_branches, optional: true
@@ -44,8 +43,7 @@ class ProtectedBranch < ApplicationRecord
 
   def self.protected_ref_accessible_to?(ref, user, project:, action:, protected_refs: nil)
     if project.empty_repo?
-      # Admins are always allowed to create the default branch
-      return true if user.admin? || user.can?(:admin_project, project)
+      return true if Ability.allowed?(user, :admin_project, project)
 
       member_access = project.team.max_member_access(user.id)
       branch_protection = Gitlab::Access::DefaultBranchProtection.new(
@@ -150,4 +148,4 @@ class ProtectedBranch < ApplicationRecord
   end
 end
 
-ProtectedBranch.prepend_mod_with('ProtectedBranch')
+ProtectedBranch.prepend_mod

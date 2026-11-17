@@ -24,7 +24,6 @@ export default {
   <div>
     <gl-button
       v-gl-tooltip
-      class="@md/panel:gl-hidden"
       icon="preferences"
       :title="__('Display')"
       :aria-label="__('Display')"
@@ -32,14 +31,5 @@ export default {
       data-testid="display-settings-icon-button"
       @click="$emit('click')"
     />
-    <gl-button
-      class="gl-hidden @md/panel:gl-inline-flex"
-      icon="preferences"
-      :selected="selected"
-      data-testid="display-settings-label-button"
-      @click="$emit('click')"
-    >
-      {{ __('Display') }}
-    </gl-button>
   </div>
 </template>

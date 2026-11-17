@@ -12,7 +12,7 @@ RSpec.describe Projects::ErrorTracking::StackTracesController do
 
   describe 'GET #index' do
     let(:issue_id) { non_existing_record_id }
-    let(:issue_latest_event_service) { instance_double('ErrorTracking::IssueLatestEventService') }
+    let(:issue_latest_event_service) { instance_double(ErrorTracking::IssueLatestEventService) }
 
     subject(:get_stack_trace) do
       get :index, params: { namespace_id: project.namespace, project_id: project, issue_id: issue_id, format: :json }
@@ -52,6 +52,15 @@ RSpec.describe Projects::ErrorTracking::StackTracesController do
       end
 
       it_behaves_like 'sets the polling header'
+    end
+
+    context 'when the Sentry cache entry limit is reached' do
+      let(:service_response) { { status: :error, message: 'limited', http_status: :too_many_requests } }
+
+      it 'responds with too many requests' do
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['message']).to eq('limited')
+      end
     end
 
     context 'when service result is erroneous' do

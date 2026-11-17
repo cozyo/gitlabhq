@@ -40,7 +40,7 @@ module Authn
       private
 
       def deliver(rows, latest)
-        result = ::Authn::IamReplication::OauthApplicationReplicator.new.deliver(latest)
+        result = ::Authn::IamReplication.replicator_for(latest.entity_type).new.deliver(latest)
 
         rows.update_all(l0_delivered_at: Time.current, updated_at: Time.current)
         log(latest, result: result, attempts: latest.l0_attempts)

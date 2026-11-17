@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 'Development Guidelines: learn about organization when developing GitLab.'
 title: Organization
 ---
@@ -133,7 +133,9 @@ context to conditionally scope queries to that organization.
 - Grape API: a global `before_validation` hook in `lib/api/api.rb` runs for every endpoint.
   The hook resolves the organization from the `X-GitLab-Organization-ID` header, then from the
   organization of the authenticated user, and falls back to the default organization.
-- Sidekiq: set from the organization context captured when the job is enqueued.
+- Sidekiq: jobs get it from the organization context captured when the job is enqueued.
+  Cron workers are the exception: the Sidekiq cron scheduler enqueues them with no context, so
+  `Current.organization` is not set while they run. See [Cron workers](#cron-workers).
 
 You must set `Current.organization` yourself in these cases:
 
@@ -154,6 +156,28 @@ You must set `Current.organization` yourself in these cases:
   ```
 
 - Code that runs outside a request or Sidekiq context, such as Rake tasks and the Rails console.
+
+### Cron workers
+
+Cron workers (workers that include `CronjobQueue`) are enqueued by the Sidekiq cron scheduler with no
+application context. The job has no `organization_id`, so `Current.organization` is not set while the
+worker runs.
+
+A cron worker may read data of every organization. It may write to organization-owned tables (tables
+whose `gitlab_schema` requires a sharding key) only inside an organization context.
+
+Use `with_context(organization: organization) { ... }` (from `WorkerContext`) to set `Current.organization`
+for the block. It restores the previous value afterwards. Jobs enqueued inside the block carry the
+`organization_id`, so `Current.organization` is set when they run.
+
+```ruby
+with_context(namespace: group, user: user, organization: group.organization) do
+  # ...
+end
+```
+
+For Cells compatibility requirements for cron jobs, see
+[Sidekiq Cells compatibility](../sidekiq/_index.md#cells-compatibility).
 
 ### Passing organization context
 
@@ -178,21 +202,36 @@ For more information, see [Organization data isolation](query_scoping.md).
 ## Organization routing
 
 Organization-scoped routes use the `/o/:organization_path/` pattern (for example, `/o/my-org/projects`).
-These URL helpers exist so a feature's views and links work globally and inside an organization, without maintaining two versions.
+Pages that read the organization from the URL are organization-scoped.
+These pages include the dashboard, explore, search, user settings, profile, help, import, uploads, snippets, `new` and `create` for groups and projects, root, invites, sign-in, and the organization admin area.
+Each of these routes is drawn twice: once globally and once under `/o/:organization_path/`.
+
+Routes for routable resources are drawn once and are not organization-scoped.
+Routable resources are groups, projects, personal user profiles, ActivityPub, and the ID redirects such as `/-/g/:id` and `/-/p/:id`.
+Git over HTTP is still organization-scoped, because its routes resolve no container and so cannot tell a prefixed repository path from a legacy one.
+A group or project created in a non-default organization stores the organization prefix in its own route path, as `o/<organization-path>/<group>` in `routes.path`.
+Its URL is therefore `/o/<organization-path>/<group>/<project>`, and `group_path` and `project_path` produce that URL without any organization context.
+This prefix is planned in [work item 632163](https://gitlab.com/gitlab-org/gitlab/-/work_items/632163).
+
+The URL helpers for organization-scoped pages exist so a feature's views and links work globally and inside an organization, without maintaining two versions.
 Use regular, unscoped Rails URL helpers like `projects_path` and `project_issues_path(@project)`.
-The routing layer decides at call time whether to nest the generated URL under an organization path, or return the plain global URL.
+For organization-scoped pages, the routing layer decides at call time whether to nest the generated URL under an organization path, or return the plain global URL.
+For groups, projects, and users, the record's own route path decides the URL.
 
 ```ruby
 projects_path                    # /projects, or /o/my-org/projects if the request resolves to organization my-org
-project_issues_path(@project)    # /namespace/project/-/issues, or /o/my-org/namespace/project/-/issues
+project_issues_path(@project)    # /namespace/project/-/issues, or /o/my-org/namespace/project/-/issues if the project's route path carries the prefix
 ```
+
+Requests for a group, project, or user page in the former organization-scoped form, for example `/o/my-org/groups/my-group` or `/o/my-org/my-group/my-project`, redirect to the canonical URL: `GET` with status `302`, other methods with status `307` so that the method and body are kept.
+The redirects are drawn by `redirect_organization_scoped` in `config/routes.rb`.
 
 ### Route pairing
 
 The implementation lives in [`Routing::OrganizationsHelper::MappedHelpers`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/helpers/routing/organizations_helper.rb).
 When routes load, it:
 
-1. Scans all routes to find organization-scoped ones, those whose path includes `/o/:organization_path`.
+1. Scans the routes under `/o/:organization_path`, which no longer include groups, projects, and users.
 1. Pairs each organization-scoped route with a global route of the same name, by stripping the `organization_` or `organizations_` prefix from the organization route's name. For example, `organization_projects_path` pairs with `projects_path`. Only names present on both sides are paired.
 1. Overrides each paired global URL helper, both the `_path` and `_url` variant, so it can nest the generated URL or fall back to the plain global route.
 1. Preserves the original `root_url`, `root_path`, `group_canonical_url`, and `group_canonical_path` helpers as `unscoped_root_url`, `unscoped_root_path`, `unscoped_group_canonical_url`, and `unscoped_group_canonical_path`.
@@ -229,6 +268,9 @@ It exposes:
 
 ### Deciding which organization to nest under
 
+This applies only to paired helpers.
+Group, project, and user helpers are never paired.
+
 For each paired helper call, the organization path to nest under is decided in this order, stopping at the first step that applies:
 
 1. `Current.data_context`, if it resolves to organization context (its `type` is `:organization`). Use that organization's path.
@@ -247,14 +289,20 @@ Also use them when a caller needs an organization other than the one automatic r
 
 ```ruby
 organization_projects_path(organization_path: 'my-org')                 # /o/my-org/projects
-organization_project_issues_path(@project, organization_path: 'my-org') # /o/my-org/namespace/project/-/issues
+organization_dashboard_projects_path(organization_path: 'my-org')       # /o/my-org/dashboard/projects
 projects_path(organization_path: nil)                                   # /projects, even inside an organization-scoped request
 ```
 
-### Routes not yet organization-scoped
+Group, project, and user helpers have no explicit organization variant.
+The record's own path decides the URL.
 
-Some routes are not currently available under the organization scope:
+### Routes that are not organization-scoped
 
+Some routes are not available under the organization scope:
+
+- **Routable resources (groups, projects, and users)** - These routes are drawn once. Their organization prefix lives in `routes.path` instead.
+- **Pages that take a full group or project path as a parameter** - The profile notification settings' `groups/*id` scope is drawn once for the same reason. A cloned twin would repeat the organization, as in `/o/my-org/-/profile/groups/o/my-org/my-group/notifications`.
+- **The Web IDE** - The whole `/-/ide` scope is drawn once. `BlobHelper#ide_edit_path` builds Web IDE links by joining onto `ide_path`, so a paired `/-/ide` prefixes them with the organization, and the IDE's single registered OAuth callback no longer matches the one derived from the page URL. See [work item 637683](https://gitlab.com/gitlab-org/gitlab/-/work_items/637683).
 - **Devise OmniAuth callbacks** - Devise does not support scoping OmniAuth callbacks under a dynamic segment, so these remain at the global level
 - **API routes** - API endpoints are not yet organization-scoped
 
@@ -263,7 +311,7 @@ Some routes are not currently available under the organization scope:
 Enable the following feature flags to test organizations:
 
 - `ui_for_organizations`
-- `org_stage_experimental`, which enables the Experimental-stage organization flags, such as `org_creation`
+- `org_stage_experimental`, which enables the Experimental-stage organization flags, such as `org_switcher`
 
 For more information on organization flags, see the [organizations release process](../organizations/release_process.md).
 

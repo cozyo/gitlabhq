@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Discover, enable, and manage agents and flows from a central catalog.
 title: AI Catalog
 ---
@@ -216,6 +216,18 @@ To make your group or project use the latest version of an agent or flow:
 1. Select the agent or flow you want to update.
 1. Review the latest version carefully. To update, select **View latest version** > **Update to `<x.y.z>`**.
 
+### Maximum number of versions
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/635191) in GitLab 19.6.
+
+{{< /history >}}
+
+An AI Catalog item can have a maximum of 1,000 versions.
+When an item reaches this limit, GitLab displays an error and does not save a new version.
+To make more changes, create a new item.
+
 ## Configuration size limits
 
 {{< history >}}
@@ -252,6 +264,9 @@ When you create an agent or flow, you select a project to manage it and choose w
 public, private, or restricted.
 Visibility controls who can view, enable, and run the item.
 These rules apply to custom agents, external agents, and flows.
+They also apply when a custom flow uses an agent as a subagent.
+The agent must be at least as visible as the flow that references it.
+For more information, see [`include`](flows/custom_flows_schema.md#include).
 
 ### Public items
 
@@ -332,9 +347,11 @@ To confine the AI Catalog to your group hierarchy:
 
 ## Delete an item
 
-When you delete an agent or flow, GitLab removes it from the instance. If a project other than the managing
-project has turned on the item, GitLab hides the item instead. The item is no longer listed in the AI Catalog,
-and no project can enable it. For the steps, see
+When you delete an agent or flow, GitLab removes it from the instance.
+If a project other than the managing project has turned on the item,
+or a custom flow uses the item as a subagent, GitLab hides the item instead.
+The item is no longer listed in the AI Catalog, and no project can enable it.
+For the steps, see
 [delete an agent](agents/custom.md#delete-an-agent) and [delete a flow](flows/custom.md#delete-a-flow).
 
 ## Related topics

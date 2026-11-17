@@ -39,3 +39,23 @@ allowed_committed_files:
   # PostgresAI Database Lab clones. Source of truth is this repo; the
   # gitlab-org/ai/skills project syncs it from here.
   - .claude/skills/postgresai/
+  # Project-scope gitlab-query-plans skill. Produces raw SQL and Database Lab
+  # query plans for database review; the directory prefix allows all of the
+  # skill's files.
+  - .claude/skills/gitlab-query-plans/
+  # Project-scope gitlab-backport skill. Guides backporting bug fixes to
+  # maintained stable branches. Source of truth is this repo.
+  - .claude/skills/gitlab-backport/
+  # Project-scope fe-test-janitor skill. Documents the CLI at
+  # tooling/bin/fe_test_janitor, which classifies RSpec feature spec examples as
+  # migrate/reframe/partial/keep candidates for MSW migration. The directory prefix
+  # allows all of the skill's files.
+  - .claude/skills/fe-test-janitor/
+  # Project-scope fixture-coverage skill. Turns gitlab:seed:value_class_report
+  # output into a development fixture for a table that has no seed data. The
+  # directory prefix allows all of the skill's files.
+  - .claude/skills/fixture-coverage/
+  # Project-scope feature-flag skill. Documents creating feature flag
+  # definitions with bin/feature-flag --non-interactive. The directory prefix
+  # allows all of the skill's files.
+  - .claude/skills/feature-flag/

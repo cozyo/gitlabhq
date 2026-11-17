@@ -19,6 +19,7 @@ module API
         detail 'Lists all variables for a specified group. Use the `page` and `per_page` pagination parameters to ' \
           'control the pagination of results.'
         success Entities::Ci::Variable
+        is_array true
         tags %w[ci_variables]
       end
       params do
@@ -66,13 +67,15 @@ module API
         requires :key, type: String, desc: 'Key of the group variable. Must be 255 characters or fewer and contain only `A-Z`, `a-z`, `0-9`, and `_`.'
         requires :value, type: String, desc: 'Value of the variable.'
         optional :protected, type: Boolean, desc: 'If `true`, the variable is protected.'
-        optional :masked_and_hidden, type: Boolean, desc: 'If `true`, the variable is masked and hidden.'
+        optional :masked_and_hidden, type: Boolean,
+          desc: 'If `true`, the variable is masked and hidden. Default is `false`. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/29674) in GitLab 17.4.'
         optional :masked, type: Boolean, desc: 'If `true`, the variable is masked.'
         optional :raw, type: Boolean, desc: 'If `true`, the variable is treated as a raw string. If `false`, the value is [expanded](https://docs.gitlab.com/ci/variables/#allow-cicd-variable-expansion).'
         optional :variable_type, type: String, values: ::Ci::GroupVariable.variable_types.keys, default: 'env_var',
           desc: 'The type of the variable.'
         optional :environment_scope, type: String, desc: 'The environment scope of a variable'
-        optional :description, type: String, desc: 'Description of the variable. Limited to 255 characters.'
+        optional :description, type: String, desc: 'Description of the variable. Limited to 255 characters. Default is `null`.'
 
         use :optional_group_variable_params_ee
       end
@@ -97,7 +100,8 @@ module API
 
       desc 'Update a group variable' do
         detail 'Updates a specified group variable. If there are multiple variables with the same key, use `filter` ' \
-          'to select the correct `environment_scope`.'
+          'to select the correct `environment_scope`. If the `environment_scope` in `filter` does not exist, the ' \
+          'endpoint updates a variable with the same key but a different environment scope.'
         success Entities::Ci::Variable
         failure [{ code: 400, message: '400 Bad Request' }, { code: 404, message: 'Group Variable Not Found' }]
         tags %w[ci_variables]

@@ -11,6 +11,7 @@ module Banzai
       prepend Concerns::PipelineTimingCheck
       include Gitlab::Utils::StrongMemoize
       include Concerns::ContextAccessors
+      include Concerns::ReferenceResolving
 
       NUMBER_OF_SUMMARY_ASSIGNEES = 2
       VISIBLE_STATES = %w[closed merged].freeze
@@ -20,7 +21,8 @@ module Banzai
         return doc unless context[:issuable_reference_expansion_enabled]
 
         options = { extended_preload: doc.xpath(EXTENDED_FORMAT_XPATH).present? }
-        extractor_context = RenderContext.new(project, current_user, options: options)
+        extractor_context = RenderContext.new(project, current_user, options: options,
+          reference_resolver: reference_resolver)
 
         extractor = Banzai::IssuableExtractor.new(extractor_context)
         issuables = extractor.extract([doc])
@@ -87,7 +89,9 @@ module Banzai
       end
 
       def issuable_state_text(issuable)
-        moved_issue?(issuable) ? s_("IssuableStatus|moved") : issuable.state
+        return s_("IssuableStatus|moved") if moved_issue?(issuable)
+
+        issuable.state == 'merged' ? s_("IssuableStatus|merged") : s_("IssuableStatus|closed")
       end
 
       def moved_issue?(issuable)

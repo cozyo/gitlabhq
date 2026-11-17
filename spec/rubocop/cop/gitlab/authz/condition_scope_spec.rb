@@ -350,6 +350,44 @@ RSpec.describe RuboCop::Cop::Gitlab::Authz::ConditionScope, feature_category: :s
     end
   end
 
+  context 'when alias is defined in a parent class in a domain' do
+    let(:parent_path) { 'domains/cd/ee/app/policies/cd/base_policy.rb' }
+
+    before do
+      parent_processed_source = RuboCop::ProcessedSource.new(
+        <<~RUBY,
+          module Cd
+            class BasePolicy
+              alias_method :project, :subject
+            end
+          end
+        RUBY
+        RUBY_VERSION.to_f,
+        parent_path
+      )
+
+      allow(Dir).to receive(:pwd).and_return('/project')
+      allow(Dir).to receive(:[]).and_call_original
+      allow(Dir).to receive(:[]).with('domains/*/{,ee/}app/policies').and_return(['domains/cd/ee/app/policies'])
+      allow(File).to receive(:exist?).and_call_original
+      allow(File).to receive(:exist?).with("/project/#{parent_path}").and_return(true)
+      allow(RuboCop::ProcessedSource).to receive(:from_file)
+        .with("/project/#{parent_path}", RUBY_VERSION.to_f)
+        .and_return(parent_processed_source)
+    end
+
+    it 'respects subject alias from a parent policy in a domain' do
+      expect_no_offenses(<<~RUBY)
+        module Cd
+          class ApplicationPolicy < Cd::BasePolicy
+            with_scope :subject
+            condition(:open) { project.open? }
+          end
+        end
+      RUBY
+    end
+  end
+
   # --- Methods with arguments ---
 
   context 'when methods with arguments are used' do

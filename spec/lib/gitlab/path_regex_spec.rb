@@ -189,7 +189,7 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
       ]
 
       expect(described_class::TOP_LEVEL_ROUTES + test_only_top_level_routes)
-        .to contain_exactly(*top_level_words), failure_block
+        .to match_array(top_level_words), failure_block
     end
 
     # We ban new items in this list, see https://gitlab.com/gitlab-org/gitlab/-/issues/215362
@@ -208,7 +208,7 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
       end
 
       expect(described_class::GROUP_ROUTES)
-        .to contain_exactly(*paths_after_group_id), failure_block
+        .to match_array(paths_after_group_id), failure_block
     end
 
     # We ban new items in this list, see https://gitlab.com/gitlab-org/gitlab/-/issues/215362
@@ -283,6 +283,24 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
 
   describe '.full_namespace_path_regex' do
     subject { described_class.full_namespace_path_regex }
+
+    context 'with an organization scope' do
+      it 'accepts organization-scoped namespace paths' do
+        expect(subject).to match('o/acme/gitlab-org/')
+        expect(subject).to match('o/acme/gitlab-org/subgroup/')
+      end
+
+      it 'rejects the scope without a namespace, or a reserved organization path' do
+        expect(subject).not_to match('o/')
+        expect(subject).not_to match('o/acme/')
+        expect(subject).not_to match('o/admin/gitlab-org/')
+      end
+
+      it 'applies the same reserved words to the namespace inside the scope' do
+        expect(subject).not_to match('o/acme/admin/')
+        expect(subject).not_to match('o/acme/gitlab-org/-/')
+      end
+    end
 
     context 'at the top level' do
       context 'when the final level' do
@@ -409,6 +427,16 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
 
   describe '.full_project_path_regex' do
     subject { described_class.full_project_path_regex }
+
+    context 'with an organization scope' do
+      it 'accepts organization-scoped project paths' do
+        expect(subject).to match('o/acme/root/project/')
+      end
+
+      it 'applies the same reserved words to the project inside the scope' do
+        expect(subject).not_to match('o/acme/root/blob/')
+      end
+    end
 
     it 'accepts top level routes' do
       expect(subject).to match('root/admin/')
@@ -538,6 +566,15 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
       end
     end
 
+    describe '.without_organization_scope' do
+      subject { %r{\A#{described_class.without_organization_scope(described_class.repository_git_route_regex)}\z} }
+
+      it 'rejects organization-scoped paths and keeps the rest' do
+        expect_route_match(git_paths + wiki_git_paths)
+        expect_no_route_match(%w[o/acme/group/project.git o/acme/project.git])
+      end
+    end
+
     describe '.repository_git_lfs_route_regex' do
       subject { %r{\A#{described_class.repository_git_lfs_route_regex}\z} }
 
@@ -545,6 +582,78 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
         expect_route_match(git_lfs_paths)
         expect_no_route_match(container_paths + invalid_paths + git_paths + invalid_git_paths)
       end
+    end
+
+    describe '.repository_git_http_route_regex' do
+      subject { described_class.repository_git_http_route_regex }
+
+      it { is_expected.to match('/group/project.git/info/refs') }
+      it { is_expected.to match('/group/project.git/git-upload-pack') }
+      it { is_expected.to match('/group/project.git/info/lfs/objects/batch') }
+      it { is_expected.to match('/group/project.git') }
+      it { is_expected.to match('/group/project.wiki.git/info/refs') }
+      it { is_expected.to match('/group/project/info/refs') }
+      it { is_expected.to match('/group/subgroup/project/info/refs') }
+      it { is_expected.to match('/group/project.wiki/info/refs') }
+      it { is_expected.to match('/group.wiki/info/refs') }
+      it { is_expected.to match('/snippets/1/info/refs') }
+      it { is_expected.to match('/group/project/snippets/1/info/refs') }
+
+      it { is_expected.not_to match('/group/project') }
+      it { is_expected.not_to match('/group/project/info/refs/extra') }
+      it { is_expected.not_to match('/group/project/info/refs/') }
+      it { is_expected.not_to match('/group/project/-/info/refs') }
+      it { is_expected.not_to match('/group/project/git-upload-pack') }
+      it { is_expected.not_to match('/group/project/info/lfs/objects/batch') }
+      it { is_expected.not_to match('/group/project/-/blob/main/info/refs') }
+      it { is_expected.not_to match('/group/project/blob/main/info/refs') }
+      it { is_expected.not_to match('/api/v4/projects/1/info/refs') }
+      it { is_expected.not_to match('/info/refs') }
+
+      context 'with .git inside a path the router does not send to Git' do
+        it { is_expected.not_to match('/group/project/-/raw/main/file.git/info/refs') }
+        it { is_expected.not_to match('/group/project/-/blob/main/file.git') }
+        it { is_expected.not_to match('/api/v4/projects/1/repository/branches/feature.git/info') }
+        it { is_expected.not_to match('/-/ide/project/group/project.git') }
+      end
+
+      context 'with .git at the start of a namespace or project name' do
+        it { is_expected.not_to match('/user/user.gitlab.io/-/raw/main/index.html') }
+        it { is_expected.not_to match('/user/user.gitlab.io/-/merge_requests/1') }
+        it { is_expected.not_to match('/user/user.github.io/-/blob/main/README.md') }
+        it { is_expected.not_to match('/bob.gitx/proj/-/archive/main/proj-main.zip') }
+        it { is_expected.not_to match('/grp/proj.gitx/-/jobs/1/artifacts/download') }
+        it { is_expected.not_to match('/user/user.gitlab.io') }
+      end
+
+      context 'with every route the router serves after .git' do
+        it { is_expected.to match('/group/project.git/git-receive-pack') }
+        it { is_expected.to match('/group/project.git/ssh-upload-pack') }
+        it { is_expected.to match('/group/project.git/ssh-receive-pack') }
+        it { is_expected.to match('/group/project.git/info/lfs/objects') }
+        it { is_expected.to match('/group/project.git/info/lfs/locks/verify') }
+        it { is_expected.to match("/group/project.git/gitlab-lfs/objects/#{'a' * 64}") }
+        it { is_expected.to match('/user/user.gitlab.io.git/info/refs') }
+
+        it { is_expected.not_to match('/group/project.git/info/refs/extra') }
+        it { is_expected.not_to match('/group/project.git/-/merge_requests') }
+      end
+    end
+
+    describe '.repository_git_lfs_object_route_regex' do
+      subject { described_class.repository_git_lfs_object_route_regex }
+
+      it { is_expected.to match("/group/project.git/gitlab-lfs/objects/#{'a' * 64}") }
+      it { is_expected.to match("/group/project.git/gitlab-lfs/objects/#{'a' * 64}/123") }
+      it { is_expected.to match("/group/project.git/gitlab-lfs/objects/#{'a' * 64}/123/authorize") }
+      it { is_expected.to match("/group/subgroup/project.wiki.git/gitlab-lfs/objects/#{'a' * 64}") }
+      it { is_expected.to match("/snippets/1.git/gitlab-lfs/objects/#{'a' * 64}") }
+
+      it { is_expected.not_to match('/group/project.git/info/lfs/objects/batch') }
+      it { is_expected.not_to match('/group/project.git/info/refs') }
+      it { is_expected.not_to match("/group/project/gitlab-lfs/objects/#{'a' * 64}") }
+      it { is_expected.not_to match("/group/project/-/raw/main/file.git/gitlab-lfs/objects/#{'a' * 64}") }
+      it { is_expected.not_to match("/api/v4/projects/1/repository/x.git/gitlab-lfs/objects/#{'a' * 64}") }
     end
 
     describe '.repository_wiki_git_route_regex' do

@@ -107,6 +107,34 @@ RSpec.describe 'CI configuration validation - branch pipelines', feature_categor
     end
   end
 
+  ['.rubocop.yml', '.rubocop_todo/rspec/feature_category.yml'].each do |changed_file|
+    context "when unlabeled MR is changing only #{changed_file}" do
+      let(:changed_files) { [changed_file] }
+      let(:expected_job_name) { 'rubocop' }
+
+      it_behaves_like 'merge request pipeline'
+
+      it 'does not trigger gem pipelines, because gems do not use this configuration' do
+        expect(jobs).not_to include(a_string_starting_with('gems:'))
+      end
+    end
+  end
+
+  context 'when unlabeled MR is changing only a custom cop' do
+    let(:changed_files) { ['rubocop/cop/gitlab/json.rb'] }
+    # Gems load the custom cops.
+    let(:expected_job_name) { 'gems:test' }
+
+    it_behaves_like 'merge request pipeline'
+  end
+
+  context 'when unlabeled MR is changing only the RuboCop configuration the gems inherit' do
+    let(:changed_files) { ['gems/config/rubocop.yml'] }
+    let(:expected_job_name) { 'gems:test' }
+
+    it_behaves_like 'merge request pipeline'
+  end
+
   context 'when MR targeting a stable branch is changing app/models/user.rb' do
     let(:target_branch)     { '16-10-stable-ee' }
     let(:changed_files)     { ['app/models/user.rb'] }

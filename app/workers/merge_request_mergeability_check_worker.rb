@@ -10,6 +10,11 @@ class MergeRequestMergeabilityCheckWorker
   feature_category :code_review_workflow
   idempotent!
 
+  # One push re-arms a check for every open merge request on the branch, so cap each top-level
+  # group at 15% of the worker limit, above the busiest group's peak on GitLab.com.
+  concurrency_limit_scope(:root_namespace, max_percentage: 0.15,
+    enabled: -> { Feature.enabled?(:mergeability_check_concurrency_limit_scope, :instance) })
+
   def logger
     @logger ||= Sidekiq.logger
   end
@@ -22,12 +27,16 @@ class MergeRequestMergeabilityCheckWorker
       return
     end
 
-    MergeRequest.batch_mark_as_checking([merge_request.id])
+    # Behind the flag, the check marks it once it holds the lease (see MergeabilityCheckService#check_running?).
+    mark_under_lease = Feature.enabled?(
+      :mergeability_check_skip_enqueue_while_running, Project.actor_from_id(merge_request.target_project_id)
+    )
+    MergeRequest.batch_mark_as_checking([merge_request.id]) unless mark_under_lease
 
     result =
       ::MergeRequests::MergeabilityCheckService
         .new(merge_request)
-        .execute(recheck: false, retry_lease: false)
+        .execute(recheck: false, retry_lease: false, mark_as_checking: mark_under_lease)
 
     return unless result.error?
 

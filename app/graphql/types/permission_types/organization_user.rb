@@ -5,6 +5,8 @@ module Types
     class OrganizationUser < BasePermissionType
       graphql_name 'OrganizationUserPermissions'
 
+      authorize_granular_token parent_authorizes: :read_organization_user
+
       abilities :delete_organization_user, :admin_organization
 
       def admin_organization

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to create, manage, and monitor CI/CD pipelines.
 title: Pipelines API
 ---
@@ -155,6 +155,7 @@ Example of response
 {{< history >}}
 
 - Support for returning child pipelines with `source` set to `parent_pipeline` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/39503) in GitLab 17.0.
+- `iids` and `ids` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/637864) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -162,6 +163,7 @@ Lists pipelines in a project.
 
 By default, [child pipelines](../ci/pipelines/downstream_pipelines.md#parent-child-pipelines)
 are not included in the results. To return child pipelines, set `source` to `parent_pipeline`.
+Child pipelines are also returned when you request them by `iids` or `ids`.
 
 ```plaintext
 GET /projects/:id/pipelines
@@ -181,6 +183,8 @@ control the pagination of results.
 | `sort`           | string            | No       | The sort order: `asc` or `desc` (default: `desc`). |
 | `source`         | string            | No       | Return pipelines with the specified [source](../ci/jobs/job_rules.md#ci_pipeline_source-predefined-variable). |
 | `status`         | string            | No       | Return pipelines with the specified status: `created`, `waiting_for_resource`, `preparing`, `waiting_for_callback`, `pending`, `running`, `success`, `failed`, `canceling`, `canceled`, `skipped`, `manual`, or `scheduled`. |
+| `ids`            | integer array     | No       | Return pipelines, including child pipelines, with the specified IDs. |
+| `iids`           | integer array     | No       | Return pipelines, including child pipelines with the specified IIDs. |
 | `updated_after`  | datetime          | No       | Return pipelines updated after the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
 | `updated_before` | datetime          | No       | Return pipelines updated before the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
 | `created_after`  | datetime          | No       | Return pipelines created after the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
@@ -381,6 +385,8 @@ GET /projects/:id/pipelines/:pipeline_id/variables
 | `id`          | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) |
 | `pipeline_id` | integer        | Yes      | The ID of a pipeline |
 
+If the pipeline variables file is missing from storage, returns [`404`](rest/troubleshooting.md#status-codes).
+
 ```shell
 curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -394,11 +400,14 @@ Example of response
   {
     "key": "RUN_NIGHTLY_BUILD",
     "variable_type": "env_var",
-    "value": "true"
+    "value": "true",
+    "raw": false
   },
   {
     "key": "foo",
-    "value": "bar"
+    "variable_type": "env_var",
+    "value": "bar",
+    "raw": false
   }
 ]
 ```
@@ -595,11 +604,9 @@ Example of response
 {{< history >}}
 
 - `409 Conflict` response for concurrent retries of the same pipeline [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/627233) in GitLab 19.5 [with a feature flag](../administration/feature_flags/_index.md) named `lock_concurrent_pipeline_retries`. Disabled by default.
+- `409 Conflict` response for concurrent retries [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/632226) in GitLab 19.6. Feature flag `lock_concurrent_pipeline_retries` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of the `409 Conflict` response is controlled by a feature flag. For more information, see the history.
 
 Retries failed or canceled jobs in a pipeline. If there are no failed or canceled jobs in the pipeline, calling this endpoint has no effect.
 
@@ -662,21 +669,21 @@ Response:
 
 ## Cancel all jobs for a pipeline
 
+If you exceed the [pipeline cancellation rate limits](../administration/cicd/limits.md#pipeline-cancellation-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
+
 ```plaintext
 POST /projects/:id/pipelines/:pipeline_id/cancel
 ```
-
-> [!note]
-> This endpoint returns a success response `200` regardless of the pipeline's state.
-> For more information, see [issue 414963](https://gitlab.com/gitlab-org/gitlab/-/issues/414963).
-
-If you exceed the [pipeline cancellation rate limits](../administration/cicd/limits.md#pipeline-cancellation-rate-limits),
-this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
 
 | Attribute     | Type           | Required | Description |
 |---------------|----------------|----------|-------------|
 | `id`          | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) |
 | `pipeline_id` | integer        | Yes      | The ID of a pipeline |
+
+> [!note]
+> This endpoint returns a success response `200` regardless of the pipeline's state.
+> For more information, see [issue 414963](https://gitlab.com/gitlab-org/gitlab/-/issues/414963).
 
 ```shell
 curl --request POST \

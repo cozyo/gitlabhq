@@ -1,14 +1,15 @@
 cells-routes:up-to-date:
   variables:
     SETUP_DB: "false"
-    GIT_DEPTH: "1"
   extends:
     - .default-retry
     - .ruby-cache
     - .default-before_script
     - .cells:rules:routes-up-to-date
+    - .repo-from-artifacts
   stage: lint
   needs:
+    - !reference [.repo-from-artifacts, needs]
     - job: cache:ruby-gems
       optional: true
   script:
@@ -29,8 +30,5 @@ cells-routes:router-in-sync:
     - .cells:rules:routes-router-in-sync
   stage: lint
   needs: []
-  # Non-blocking until a check of how the router classifies new routes replaces it:
-  # https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/954
-  allow_failure: true
   script:
     - scripts/cells/check_router_routes_sync.rb

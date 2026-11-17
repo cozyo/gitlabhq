@@ -22,7 +22,10 @@ module Mcp
               'the tag message, commit diff, or file contents. When metadata.has_next_page is true, ' \
               'pass metadata.end_cursor as after to fetch the next page.',
             annotations: {
-              readOnlyHint: true
+              title: 'List tags',
+              readOnlyHint: true,
+              idempotentHint: true,
+              openWorldHint: false
             },
             input_schema: {
               type: 'object',
@@ -50,8 +53,7 @@ module Mcp
                   type: 'integer',
                   minimum: 1,
                   maximum: MAX_FIRST,
-                  description: "Number of tags to return. Default is #{DEFAULT_FIRST}, " \
-                    "maximum is #{MAX_FIRST}."
+                  description: "Number of tags to return; maximum is #{MAX_FIRST}."
                 }
               }
             }
@@ -61,6 +63,10 @@ module Mcp
 
           def auth_ability
             :read_code
+          end
+
+          def granular_permissions
+            [:read_repository_tag]
           end
 
           def auth_target(params)

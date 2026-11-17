@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn about the rate limits that apply to GitLab.com, including the limits proposed for each subscription plan.
 title: GitLab.com rate limits
 ---
@@ -30,8 +30,9 @@ of the instance controls. If you do not use GitLab.com, see
 > the new limit affects your workloads.
 
 Rate limits are becoming tier-aware. Instead of a single number for everyone, limits reflect your
-plan and apply for each user. Authenticated requests receive your plan's full allowance. Anonymous
-requests receive a much lower allowance, in line with similar platforms.
+plan and apply for each user and for each top-level group. Authenticated requests receive your
+plan's full allowance. Anonymous requests receive a much lower allowance, in line with similar
+platforms.
 
 Each plan has two limits for authenticated traffic, and the sustained limit takes precedence:
 
@@ -52,9 +53,13 @@ Some unauthenticated requests do not count against the unauthenticated limit of 
 each hour from an IP address:
 
 - Git over HTTPS requests
-- Container image requests to the [dependency proxy](../packages/dependency_proxy/_index.md)
+- Requests to the home page (`/`)
 - Sign-in requests, including [SAML SSO](../group/saml_sso/_index.md) and sign-in with a
   third-party provider such as Google or GitHub
+- Sign-up requests, including username availability checks and identity verification
+- Requests to reset a password, confirm an email address, or unlock an account
+- Free trial sign-up requests
+- Container image requests to the [dependency proxy](../packages/dependency_proxy/_index.md)
 - [OAuth 2.0](../../api/oauth2.md) authorization, access token, device authorization, and dynamic client
   registration requests
 - [OpenID Connect](../../integration/openid_connect_provider.md) discovery requests, such as the ones
@@ -67,6 +72,8 @@ each hour from an IP address:
 - [SCIM](../group/saml_sso/scim_setup.md) provisioning requests from an identity provider
 - Requests that Jira Cloud sends to the [GitLab for Jira Cloud app](../../integration/jira/connect-app.md),
   such as searching for and linking repositories
+- Create-branch links from Jira that GitLab.com
+  [redirects to a GitLab Self-Managed or GitLab Dedicated instance](../../administration/settings/jira_cloud_app.md#gitlabcom-handling-of-branch-creation)
 - Requests from the [GitLab for Slack app](../project/integrations/gitlab_slack_application.md)
 - Requests that [trigger a pipeline with a pipeline trigger token](../../ci/triggers/_index.md)
 - [Alerts](../../operations/incident_management/integrations.md) that monitoring tools send to an
@@ -81,13 +88,24 @@ minute.
 | Rate limit                                 | Free            | Premium          | Ultimate         |
 | ------------------------------------------ | --------------- | ---------------- | ---------------- |
 | Authenticated traffic for a user           | 5,000 each hour | 15,000 each hour | 25,000 each hour |
+| Traffic for a top-level group              | 5,000 each hour | Not yet confirmed | Not yet confirmed |
 | Unauthenticated traffic from an IP address | 60 each hour    | 60 each hour     | 60 each hour     |
 
 ### Burst limits
 
-| Rate limit                       | Free            | Premium           | Ultimate          |
-| -------------------------------- | --------------- | ----------------- | ----------------- |
-| Authenticated traffic for a user | 100 each minute | 1,250 each minute | 2,000 each minute |
+| Rate limit                       | Free                                              | Premium           | Ultimate           |
+| -------------------------------- | ------------------------------------------------- | ----------------- | ------------------ |
+| Authenticated traffic for a user | 100 each minute, 300 for web traffic[^free-burst] | 1,250 each minute | 2,000 each minute  |
+| Traffic for a top-level group    | 400 each minute                                   | 5,000 each minute | 10,000 each minute |
+
+[^free-burst]: In Free, the burst limit for a user is counted separately for each kind of traffic:
+
+    - Web traffic: 300 requests each minute. Web traffic is what your browser sends while
+      you use GitLab, such as page loads and the GraphQL queries the pages make.
+    - Avatars, the web app manifest, and files attached to issues, merge requests, comments,
+      and wiki pages: 300 requests each minute.
+    - API traffic: 100 requests each minute.
+    - Git over HTTPS, Git LFS, and dependency proxy traffic: 100 requests each minute, shared.
 
 ## When you exceed a limit
 
@@ -124,8 +142,39 @@ If you reach a limit regularly, you have several options, from least to most com
    gives you your plan's full limits.
 1. Upgrade your plan. Premium and Ultimate carry higher limits.
 
-For sustained needs above your plan's limits, an option to purchase additional headroom is in
-design. Details are published closer to availability.
+Advanced Capacity will provide the option to raise the limits for a top-level group.
+
+### Advanced Capacity
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+- Offering: GitLab.com
+
+{{< /details >}}
+
+> [!disclaimer]
+> This page contains information related to upcoming products, features, and functionality. It is important to note that the information presented is for informational purposes only. Please do not rely on this information for purchasing or planning purposes. The development, release, and timing of any products, features, or functionality may be subject to change or delay and remain at the sole discretion of GitLab Inc.
+
+Advanced Capacity raises the rate limits for a top-level group.
+
+The Advanced Capacity Pack is a flat annual add-on for a group with a sustained need above
+its plan's limits. This add-on has no usage charges.
+
+Overage covers occasional spikes above your limit.
+On each day your group exceeds its plan or Advanced Capacity Pack limit, you pay a fixed daily price.
+Your group cannot exceed the overage band you select when you buy or renew. For the bands, see
+[GitLab pricing](https://about.gitlab.com/pricing/).
+Overage is on by default when you buy or renew a subscription. An Owner of the top-level group can
+turn off overage at any time, which keeps the group at its plan or Advanced Capacity Pack limit.
+
+The Enterprise Capacity Pack covers sustained needs above the Advanced Capacity Pack.
+For more information, contact your account team or [GitLab sales](https://about.gitlab.com/sales/).
+
+If your usage is already above a new plan limit, requests above that limit are not rate-limited
+through your current subscription term. The new Premium and Ultimate limits are planned to take
+effect in January 2027, and GitLab does not enforce them until Advanced Capacity is available to buy.
+For more information, see [GitLab pricing](https://about.gitlab.com/pricing/).
 
 ## Current rate limits
 
@@ -164,6 +213,7 @@ the burst limit is also 2,000 requests each minute, so the two limits are the sa
 | GitLab Pages TLS connections for a GitLab Pages domain                                                        | 400 requests every 10 seconds   |
 | Pipeline creation requests for a project, user, or commit                                                     | 25 requests each minute         |
 | Pipeline creation requests for a user                                                                         | 2,000 requests each minute      |
+| [CI Lint](../../ci/yaml/lint.md) requests for a user                                                          | 400 requests each minute        |
 | Alert integration endpoint requests for a project                                                             | 3,600 requests every hour       |
 | GitLab Duo `aiAction` requests                                                                                | 160 requests every 8 hours      |
 | [Pull mirroring](../project/repository/mirror/pull.md) intervals                                              | 5 minutes                       |
@@ -250,6 +300,32 @@ a top-level group can send each hour and each day:
 
 For details, see
 [Service Desk email rate limit](../../administration/instance_limits.md#service-desk-email-rate-limit).
+
+### Limits for new paid top-level groups
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265987) in GitLab 19.6 [with a flag](../../administration/feature_flags/_index.md) named `service_desk_paid_namespace_probation`. Enabled on GitLab.com.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+When a top-level group moves to a paid plan, the Free plan limits apply to its Service Desk emails for seven days.
+After seven days, the limits for the group's plan apply.
+These reduced limits also apply to groups on the Ultimate and Ultimate trial paid customer plans,
+which otherwise have no limit.
+
+The seven days start when the group moves to a paid plan, including from a Premium trial or Ultimate trial:
+
+- Renewing a subscription does not restart the seven days.
+- If a group moves back to the Free plan and later to a paid plan again, the seven days start again.
+
+Groups on the Open Source, Premium trial, or Ultimate trial plans keep the limits for their plan.
+
+To request an exception for a top-level group, contact [GitLab Support](https://support.gitlab.com).
 
 ## Group and project import by uploading export files
 

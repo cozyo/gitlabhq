@@ -203,9 +203,7 @@ module CreatesCommit
   # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
   def create_merge_request?
-    # Even if the field is set, if we're checking the same branch
-    # as the target branch in the same project,
-    # we don't want to create a merge request.
+    # Skip the merge request when the source is the target branch in the same project.
     # FIXME: We should use either 1 or true, not both.
     ActiveModel::Type::Boolean.new.cast(create_merge_request_param) &&
       (@different_project || @start_branch != @branch_name) # rubocop:disable Gitlab/ModuleWithInstanceVariables

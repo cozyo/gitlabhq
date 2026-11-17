@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Ci::PipelineArtifact, feature_category: :job_artifacts do
-  let(:coverage_report) { create(:ci_pipeline_artifact, :with_coverage_report) }
+  let(:coverage_report) { build(:ci_pipeline_artifact, :with_coverage_report) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:pipeline) }
@@ -119,7 +119,7 @@ RSpec.describe Ci::PipelineArtifact, feature_category: :job_artifacts do
     end
 
     context 'when file contains multi-byte characters' do
-      let(:coverage_report_multibyte) { create(:ci_pipeline_artifact, :with_coverage_multibyte_characters) }
+      let(:coverage_report_multibyte) { build_stubbed(:ci_pipeline_artifact, :with_coverage_multibyte_characters) }
 
       it 'sets the size in bytesize' do
         expect(coverage_report_multibyte.size).to eq(14)
@@ -264,7 +264,7 @@ RSpec.describe Ci::PipelineArtifact, feature_category: :job_artifacts do
   end
 
   describe '.create_or_replace_for_pipeline!' do
-    let_it_be(:pipeline) { create(:ci_empty_pipeline) }
+    let_it_be(:pipeline) { create(:ci_pipeline) }
 
     let(:file_type) { :code_coverage }
     let(:file) { CarrierWaveStringFile.new_file(file_content: 'content', filename: 'file.json', content_type: 'json') }
@@ -362,7 +362,7 @@ RSpec.describe Ci::PipelineArtifact, feature_category: :job_artifacts do
     end
 
     context 'when file_type is code_quality_mr_diff' do
-      let(:report) { create(:ci_pipeline_artifact, :with_codequality_mr_diff_report) }
+      let(:report) { build_stubbed(:ci_pipeline_artifact, :with_codequality_mr_diff_report) }
 
       it 'uses code codequality mr diff presenter' do
         expect(presenter).to be_kind_of(Ci::PipelineArtifacts::CodeQualityMrDiffPresenter)
@@ -385,7 +385,6 @@ RSpec.describe Ci::PipelineArtifact, feature_category: :job_artifacts do
       []                                                    | false | false
       'public'                                              | false | false
       [%w[unknown cobertura]]                               | false | false
-      [%w[public unknown]]                                  | false | false
       [%w[public cobertura]]                                | true  | true
       [%w[public cobertura], %w[maintainer cobertura]]      | false | true
       [%w[public cobertura], %w[none cobertura]]            | false | false
@@ -410,8 +409,8 @@ RSpec.describe Ci::PipelineArtifact, feature_category: :job_artifacts do
   describe 'partitioning' do
     include Ci::PartitioningHelpers
 
-    let(:pipeline) { create(:ci_pipeline) }
-    let(:pipeline_artifact) { create(:ci_pipeline_artifact, pipeline: pipeline) }
+    let(:pipeline) { build_stubbed(:ci_pipeline) }
+    let(:pipeline_artifact) { build_stubbed(:ci_pipeline_artifact, pipeline: pipeline) }
 
     before do
       stub_current_partition_id(ci_testing_partition_id)

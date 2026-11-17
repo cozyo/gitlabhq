@@ -1,7 +1,9 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
 exports[`Repository last commit component renders commit widget 1`] = `
-<div>
+<div
+  data-testid="last-commit"
+>
   <commit-info-stub
     class="@sm/panel:gl-flex gl-hidden"
     commit="[object Object]"

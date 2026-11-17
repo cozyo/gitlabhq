@@ -1,5 +1,5 @@
 <script>
-import { GlFormCheckbox, GlTableLite, GlTooltipDirective, GlSkeletonLoader } from '@gitlab/ui';
+import { GlFormCheckbox, GlTableLite, GlSkeletonLoader } from '@gitlab/ui';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { __, s__ } from '~/locale';
 import { InternalEvents } from '~/tracking';
@@ -43,9 +43,6 @@ export default {
     RunnerSummaryCell,
     RunnerStatusCell,
     RunnerOwnerCell,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   mixins: [glSlotsMixin, InternalEvents.mixin()],
   apollo: {

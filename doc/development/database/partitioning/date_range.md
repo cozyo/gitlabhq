@@ -149,7 +149,7 @@ partitioned_by :created_at, strategy: :monthly, retain_for: 3.months, analyze_in
 
 - `column`: The column to partition on (required, must be a timestamp or date column)
 - `strategy`: One of `:daily`, `:weekly`, or `:monthly` (required)
-- `retain_for`: How long to retain partitions: a duration, or `:ever` (required, see [Retention](#retention))
+- `retain_for`: How long to retain partitions: a duration, `:ever`, or a callable that returns either (required, see [Retention](#retention))
 - `analyze_interval`: How often to run ANALYZE on new partitions (optional)
 - `retain_detached_partitions_for`: How long to keep a detached partition before dropping it: a duration (optional,
   see [Post-detach retention](#post-detach-retention))
@@ -176,14 +176,37 @@ explains why:
 partitioned_by :created_at, strategy: :monthly, retain_for: :ever
 ```
 
-`retain_for` must be a duration or `:ever`. Omitting it, or passing any other value
-such as `nil`, raises an `ArgumentError`.
+To read the retention period at run time, for example from an application setting,
+pass a callable that returns a duration or `:ever`.
+The partition manager calls it on every run, so a changed value applies at the next run:
+
+```ruby
+partitioned_by :created_at, strategy: :monthly,
+  retain_for: -> { ::ApplicationSetting.current&.example_retention_days&.days || :ever }
+```
+
+The example reads `::ApplicationSetting.current` because, during an upgrade's `db:migrate`,
+`Gitlab::CurrentSettings` can omit the stored value, and the partition manager would prune by the fallback.
+
+Lowering the value detaches the partitions older than the new period at the next run,
+and drops them after the [post-detach retention](#post-detach-retention) period.
+
+`retain_for` must be a duration, `:ever`, or a callable.
+Omitting it, or passing any other value such as `nil`, raises an `ArgumentError`.
+A callable that returns any other value raises the same error when the partition manager calls it.
 
 ### Post-detach retention
 
 After the partition manager detaches a partition, it keeps the detached table around for a
 grace period before dropping it, in case the data is still needed. `PartitionManager` defaults
 this grace period to `RETAIN_DETACHED_PARTITIONS_FOR` (one week) for every partitioned table.
+
+Raising `retain_for`, or setting it to `:ever`, does not restore partitions that are already
+detached. They are still dropped when their grace period ends. Until a detached table is
+dropped, the partition manager does not create a partition with its name, such as the one that
+starts at `MINVALUE`. Writes in that range fail until the partition manager creates the
+partition, empty, on its first run after the drop. To keep the detached data, re-attach the
+detached tables with their original bounds before the grace period ends.
 
 To use a shorter or longer grace period for a specific table, pass `retain_detached_partitions_for`:
 

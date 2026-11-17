@@ -3,8 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'searchAnalyticsDashboardNamespacesGlobal query',
-  feature_category: :custom_dashboards_foundation,
-  quarantine: { issue: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/633929', type: :broken } do
+  feature_category: :custom_dashboards_foundation do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -26,12 +25,21 @@ RSpec.describe 'searchAnalyticsDashboardNamespacesGlobal query',
     create(:project, :private, name: 'Analytics zeta reporting', group: project_parent, developers: user)
   end
 
+  # Match the search and have the user as a member, but sit outside the current organization.
+  let_it_be(:other_organization_group) do
+    create(:group, :private, name: 'Zeta elsewhere', organization: create(:organization), developers: user)
+  end
+
+  let_it_be(:other_organization_project) do
+    create(:project, :private, name: 'Zeta elsewhere', group: other_organization_group, developers: user)
+  end
+
   let(:query) do
     get_graphql_query_as_string('explore/analytics_dashboards/graphql/search_namespaces_global.query.graphql')
   end
 
-  let(:returned_group_paths) { graphql_data.dig('groups', 'nodes').pluck('fullPath') }
-  let(:returned_project_paths) { graphql_data.dig('projects', 'nodes').pluck('fullPath') }
+  let(:returned_group_paths) { graphql_data.dig('organization', 'groups', 'nodes').pluck('fullPath') }
+  let(:returned_project_paths) { graphql_data.dig('organization', 'projects', 'nodes').pluck('fullPath') }
 
   before do
     post_graphql(query, current_user: user, variables: { 'search' => 'zeta' })
@@ -45,9 +53,13 @@ RSpec.describe 'searchAnalyticsDashboardNamespacesGlobal query',
     expect(returned_group_paths).to eq([closest_group.full_path, distant_group.full_path])
   end
 
-  # `Query.projects` sorts by similarity whenever `search` is given, so the document
+  # `Organization.projects` sorts by similarity whenever `search` is given, so the document
   # passes no sort on this half.
   it 'ranks the closest project match first without an explicit sort' do
     expect(returned_project_paths).to eq([closest_project.full_path, distant_project.full_path])
+  end
+
+  it 'leaves out projects outside the current organization' do
+    expect(returned_project_paths).not_to include(other_organization_project.full_path)
   end
 end

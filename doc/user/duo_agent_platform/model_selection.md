@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure large language models for GitLab Duo features.
 title: Agent Platform AI models
 ---
@@ -31,6 +31,7 @@ For some features, you can select a different model, which persists until you ch
 - [Separate model setting](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258913) for Recommend Reviewers Flow introduced in GitLab 19.5.
 - Default LLM for GitLab Duo Agentic Chat, GitLab Duo Developer, and all other agents [updated](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7346) to Claude Sonnet 5.5 Gemini Enterprise Agent Platform on October 7, 2026.
 - Default LLM for Recommend Reviewers Flow [updated](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7370) to Claude Haiku 5.5 Gemini Enterprise Agent Platform on October 8, 2026.
+- Default LLM for Business Logic Security Scan [updated](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7534) to Claude Sonnet 5.5 Gemini Enterprise Agent Platform on October 19, 2026.
 
 {{< /history >}}
 
@@ -41,14 +42,13 @@ This table lists the default model for each feature in the Agent Platform.
 | GitLab Duo Agentic Chat | Claude Sonnet 5.5 Gemini Enterprise Agent Platform |
 | Code Review Flow[^earlier-code-review] | Claude Sonnet 5.5 Gemini Enterprise Agent Platform |
 | Security Review Flow | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
-| Business Logic Security Scan[^bl-security-experiment] | Claude Sonnet 5 Gemini Enterprise Agent Platform |
+| Business Logic Security Scan | Claude Sonnet 5.5 Gemini Enterprise Agent Platform |
 | Recommend Reviewers Flow | Claude Haiku 5.5 Gemini Enterprise Agent Platform |
 | GitLab Duo Developer | Claude Sonnet 5.5 Gemini Enterprise Agent Platform |
 | All other agents | Claude Sonnet 5.5 Gemini Enterprise Agent Platform |
 
 [^earlier-code-review]: For GitLab 19.0 or earlier, Code Review Flow uses the [default LLM](../gitlab_duo/model_selection.md#default-models)
     set for GitLab Duo Code Review, the non-agentic version.
-[^bl-security-experiment]: [Business Logic Security Scan](../application_security/business_logic_scanning/_index.md) is an [experiment](../../policy/development_stages_support.md#experiment). It's available only when the `bl_security_analyzer` feature flag is enabled and [experiment and beta features](../gitlab_duo/turn_on_off.md#turn-on-beta-and-experimental-features) are turned on.
 
 ## Supported models
 
@@ -65,6 +65,15 @@ This table lists the default model for each feature in the Agent Platform.
 - Claude Sonnet 5.5 and Claude Sonnet 5.5 Gemini Enterprise Agent Platform [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7238) as supported models for Code Review Flow on October 5, 2026.
 - Claude Haiku 5.5 [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7364) as a supported model for GitLab Duo Agentic Chat and all other agents on October 7, 2026.
 - Claude Haiku 5.5 [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7370) as a supported model for Recommend Reviewers Flow on October 8, 2026.
+- Gemini 4 Argon [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7445) as a supported model for GitLab Duo Agentic Chat and all other agents on October 13, 2026.
+- Claude Opus 5.5 [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7475) as a supported model for Security Review Flow on October 15, 2026.
+- Claude Opus 5.5 and Claude Sonnet 5.5 [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7279) as supported models for Business Logic Security Scan on October 15, 2026.
+- Claude Mythos 5.1 [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7628) as a supported model for Business Logic Security Scan on October 23, 2026.
+- GPT-6.1 Terra [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7672) as a supported model for GitLab Duo Agentic Chat and all other agents on October 26, 2026.
+- Kimi K3.1 Pro [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7879) as a supported model for GitLab Duo Agentic Chat and all other agents on November 6, 2026.
+- Claude Fable 5.2 [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7916) as a supported model for GitLab Duo Agentic Chat and all other agents on November 9, 2026.
+- Claude Mythos 5.2 [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7949) as a supported model for Business Logic Security Scan on November 12, 2026.
+- Gemini 4 Carbon and Gemini 4 Hydrogen [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/8014) as supported models for GitLab Duo Agentic Chat and all other agents on November 12, 2026.
 
 {{< /history >}}
 
@@ -75,14 +84,17 @@ Model availability can vary by subscription and trial status.
 For information about model availability during trials, see
 [GitLab Duo Agent Platform trials](../../subscriptions/free_trials.md#gitlab-duo-agent-platform-trials).
 
-| Model                       | GitLab Duo<br> Agentic Chat | Code Review Flow[^supported-models-earlier-code-review] | Security Review Flow | Business Logic Security Scan[^bl-security-experiment] | Recommend Reviewers Flow | All other agents |
+| Model                       | GitLab Duo<br> Agentic Chat | Code Review Flow[^supported-models-earlier-code-review] | Security Review Flow | Business Logic Security Scan | Recommend Reviewers Flow | All other agents |
 |-----------------------------|-------------------------|------------------|----------------------|------------------------------|--------------------------|------------------|
 | Claude Fable 5[^model-subject-limited] | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | Claude Fable 5.1[^model-subject-limited] | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
+| Claude Fable 5.2[^model-subject-limited] | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
+| Claude Mythos 5.1[^model-subject-limited], [^mythos-availability] | {{< no >}}              | {{< no >}}       | {{< no >}}           | {{< yes >}}                  | {{< no >}}               | {{< no >}}       |
+| Claude Mythos 5.2[^model-subject-limited], [^mythos-availability] | {{< no >}}              | {{< no >}}       | {{< no >}}           | {{< yes >}}                  | {{< no >}}               | {{< no >}}       |
 | Claude Sonnet 4.5           | {{< yes >}}             | {{< no >}}      | {{< yes >}}          | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | Claude Sonnet 4.6           | {{< yes >}}             | {{< yes >}}      | {{< yes >}}          | {{< yes >}}                  | {{< no >}}               | {{< yes >}}      |
 | Claude Sonnet 5             | {{< yes >}}             | {{< yes >}}      | {{< no >}}           | {{< yes >}}                  | {{< yes >}}              | {{< yes >}}      |
-| Claude Sonnet 5.5           | {{< yes >}}             | {{< yes >}}       | {{< no >}}           | {{< no >}}                   | {{< yes >}}              | {{< yes >}}      |
+| Claude Sonnet 5.5           | {{< yes >}}             | {{< yes >}}       | {{< no >}}           | {{< yes >}}                  | {{< yes >}}              | {{< yes >}}      |
 | Claude Haiku 4.5            | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< yes >}}              | {{< yes >}}      |
 | Claude Haiku 5.5            | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< yes >}}              | {{< yes >}}      |
 | Claude Opus 4.5             | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
@@ -90,11 +102,14 @@ For information about model availability during trials, see
 | Claude Opus 4.7             | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | Claude Opus 4.8             | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | Claude Opus 5               | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
-| Claude Opus 5.5             | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
+| Claude Opus 5.5             | {{< yes >}}             | {{< no >}}       | {{< yes >}}          | {{< yes >}}                  | {{< no >}}               | {{< yes >}}      |
 | Gemini 3.5 Flash            | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | Gemini 3.6 Flash            | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | Gemini 3.7 Flash            | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | Gemini 3.8 Flash            | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
+| Gemini 4 Argon              | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
+| Gemini 4 Carbon             | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
+| Gemini 4 Hydrogen           | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | GLM 5.3                     | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | GPT-5                       | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | GPT-5.1                     | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
@@ -113,12 +128,19 @@ For information about model availability during trials, see
 | GPT-6 Sol[^model-subject-limited]      | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | GPT-6 Luna[^model-subject-limited]     | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< yes >}}              | {{< yes >}}      |
 | GPT-6.1 Sol[^model-subject-limited]    | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
+| GPT-6.1 Terra[^model-subject-limited]  | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | Kimi K3                     | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
+| Kimi K3.1 Pro               | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 | MiniMax M3                  | {{< yes >}}             | {{< no >}}       | {{< no >}}           | {{< no >}}                   | {{< no >}}               | {{< yes >}}      |
 
 [^supported-models-earlier-code-review]: For GitLab 19.0 or earlier, Code Review Flow can only use the [models available](../gitlab_duo/model_selection.md#gitlab-duo-for-merge-requests)
     for GitLab Duo Code Review, the non-agentic version.
 [^model-subject-limited]: This model is subject to [limited vendor-side data retention](../gitlab_duo/data_usage.md#data-retention).
+[^mythos-availability]: Available only for top-level groups that GitLab has enabled.
+    If this model is not listed for your group, it is not enabled.
+    To request access, contact your GitLab account team.
+    To set up the scan, see
+    [business logic scanning](../application_security/business_logic_scanning/_index.md).
 
 ## Select a model for a feature
 
@@ -141,7 +163,7 @@ For information about model availability during trials, see
 - [Separate model setting](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/236876) for Code Review Flow introduced in GitLab 19.1, using the **Agentic Code Review** setting.
 - Ability to restrict GitLab Duo Agentic Chat to specific models [added](https://gitlab.com/groups/gitlab-org/-/work_items/22028) in GitLab 19.1.
 - Security Review Flow [added](https://gitlab.com/gitlab-org/gitlab/-/issues/603981) to model selection in GitLab 19.2.
-- Business Logic Security Scan [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257092) to model selection in GitLab 19.5 as an [experiment](../../policy/development_stages_support.md#experiment) with a [flag](../../administration/feature_flags/_index.md) named `bl_security_analyzer`. Disabled by default.
+- Business Logic Security Scan [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257092) to model selection in GitLab 19.5.
 
 {{< /history >}}
 
@@ -164,6 +186,7 @@ Prerequisites:
 - Restricting Agentic Chat to specific models [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/22028) in GitLab 19.1 [with a feature flag](../../administration/feature_flags/_index.md) named `model_selection_allowlist`. Enabled by default.
 - Restricting Agentic Chat to specific models [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/600369) in GitLab 19.2. Feature flag `model_selection_allowlist` removed.
 - Restricting Agentic Chat to specific models [extended](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259163) to external agents and third-party tools in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `third_party_agent_token_model_allowlist`. Disabled by default.
+- Restricting Agentic Chat to specific models for external agents and third-party tools [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/632588) in GitLab 19.6. Feature flag `third_party_agent_token_model_allowlist` removed.
 
 {{< /history >}}
 
@@ -195,10 +218,6 @@ To select a model for Agentic Chat:
    > [!note]
    > To restrict Agentic Chat to specific models, you must select a GitLab-managed
    > model as the default model.
-
-> [!flag]
-> The availability of this restriction for external agents and third-party tools is controlled by a feature flag.
-> For more information, see the history.
 
 The restriction also applies to [external agents](agents/external.md)
 that use GitLab-managed credentials.

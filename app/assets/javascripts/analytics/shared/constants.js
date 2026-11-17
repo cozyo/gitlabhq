@@ -26,6 +26,9 @@ const SAME_DAY_OFFSET = 1;
 
 export const LAST_30_DAYS = nDaysBefore(TODAY, 30 - SAME_DAY_OFFSET, { utc: true });
 
+// VSA and the DORA dashboard only show the last 2 years.
+export const DATE_RANGE_MIN_DATE = nDaysBefore(TODAY, 730, { utc: true });
+
 const lastXDays = __('Last %{days} days');
 const lastWeek = nWeeksBefore(TODAY, 1, { utc: true });
 const last90Days = nDaysBefore(TODAY, 90 - SAME_DAY_OFFSET, { utc: true });

@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab Dedicated for GovernmentでGitLab Duoが正しく設定され、動作していることを確認します。
 title: GitLab DuoをGitLab Dedicated for Governmentで設定します。
 gitlab_dedicated: yes

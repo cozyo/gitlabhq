@@ -60,4 +60,20 @@ RSpec.describe ForkNamespaceEntity do
   it 'exposes marked_for_deletion state' do
     expect(json[:marked_for_deletion]).to be false
   end
+
+  context 'when namespace is scheduled for deletion' do
+    let_it_be(:namespace) { create(:group, :deletion_scheduled) }
+
+    it 'exposes marked_for_deletion and self_deletion_scheduled as true' do
+      expect(json).to include(marked_for_deletion: true, self_deletion_scheduled: true)
+    end
+  end
+
+  context 'when namespace deletion is in progress' do
+    let_it_be(:namespace) { create(:group, state: :deletion_in_progress) }
+
+    it 'exposes marked_for_deletion as true and self_deletion_scheduled as false' do
+      expect(json).to include(marked_for_deletion: true, self_deletion_scheduled: false)
+    end
+  end
 end

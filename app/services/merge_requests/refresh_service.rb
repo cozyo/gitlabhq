@@ -21,11 +21,21 @@ module MergeRequests
       refresh_merge_requests!
     end
 
+    # Counts from {#execute}, for the worker's done log. They size the bound on inline diff
+    # reloads: https://gitlab.com/gitlab-org/gitlab/-/work_items/635705
+    #
+    # @return [Hash{Symbol => Integer, Float}] empty when the push isn't a branch push
+    def refresh_stats
+      @refresh_stats ||= {}
+    end
+
     private
 
     def refresh_merge_requests!
       # n + 1: https://gitlab.com/gitlab-org/gitlab-foss/issues/60289
       Gitlab::GitalyClient.allow_n_plus_1_calls { find_new_commits }
+      refresh_stats[:pushed_commits] = @commits.size
+
       # Be sure to close outstanding MRs before reloading them to avoid generating an
       # empty diff during a manual merge
       close_upon_missing_source_branch_ref
@@ -90,81 +100,81 @@ module MergeRequests
     # and close if push to master include last commit from merge request
     # We need this to close(as merged) merge requests that were merged into
     # target branch manually
-    # rubocop: disable CodeReuse/ActiveRecord
     def post_merge_manually_merged
-      commit_ids = @commits.map(&:id)
-      merge_requests = post_merge_candidates
-        .where(target_branch: @push.branch_name).to_a
-        # Filter on the cheap persisted columns (diff_head_sha, diff state) first so the
-        # Gitaly-backed `diff_head_commit` lookup only runs for the handful of MRs whose
-        # head is actually part of this push, instead of every open MR targeting the branch.
-        .select do |merge_request|
-          commit_ids.include?(merge_request.diff_head_sha) &&
-            merge_request.merge_request_diff.state != 'empty'
-        end
-        .select(&:diff_head_commit)
-      merge_requests = filter_merge_requests(merge_requests)
-
-      return if merge_requests.empty?
-
-      analyzer = Gitlab::BranchPushMergeCommitAnalyzer.new(
-        @commits.reverse,
-        relevant_commit_ids: merge_requests.map(&:diff_head_sha)
+      mark_manually_merged(
+        Gitlab::MergeRequests::ManualMergeDetector
+          .new(project: @project, branch_name: @push.branch_name, commits: @commits)
+          .execute
       )
+    end
 
-      merge_commit_sha_by_diff_head_sha = merge_requests
-        .map(&:diff_head_sha)
-        .uniq
-        .index_with { |diff_head_sha| analyzer.get_merge_commit(diff_head_sha) }
+    # retryable: false for the emptied diff path, which is best effort: errors are only tracked,
+    # so the rest of the refresh still runs.
+    def mark_manually_merged(merge_commit_sha_by_merge_request, retryable: true)
+      return if merge_commit_sha_by_merge_request.empty?
 
-      merge_commit_shas = merge_commit_sha_by_diff_head_sha.values.compact.uniq
-      commits_by_sha = @project.repository.commits_by(oids: merge_commit_shas).index_by(&:id)
+      commits_by_sha = merge_commits_by_sha(merge_commit_sha_by_merge_request.values, retryable: retryable)
 
+      # A source branch push can land a merge request's head on its target branch.
+      merge_source_resolvers = Hash.new do |resolvers, branch_name|
+        resolvers[branch_name] = Gitlab::MergeRequests::MergeSourceResolver
+          .new(project: @project, branch_name: branch_name, newrev: @push.newrev)
+      end
       first_error = nil
 
-      merge_requests.each do |merge_request|
-        sha = merge_commit_sha_by_diff_head_sha[merge_request.diff_head_sha]
+      merge_commit_sha_by_merge_request.each do |merge_request, sha|
         merge_request.merge_commit_sha = sha
         merge_request.merged_commit_sha = sha
 
-        # Look for a merged MR that includes the SHA to associate it with
-        # the MR we're about to mark as merged.
-        # Only the merged MRs without the event source would be considered
-        # to avoid associating it with other MRs that we may have marked as merged here.
-        source_merge_request = MergeRequestsFinder.new(
-          @current_user,
-          project_id: @project.id,
-          merged_without_event_source: true,
-          state: 'merged',
-          sort: 'merged_at',
-          commit_sha: sha
-        ).execute.first
-
-        source = source_merge_request || commits_by_sha[sha]
+        source = source_merge_request(merge_source_resolvers[merge_request.target_branch], sha) ||
+          commits_by_sha[sha]
 
         MergeRequests::PostMergeService
           .new(project: merge_request.target_project, current_user: @current_user)
           .execute(merge_request, source)
       rescue StandardError => e
         # One failing merge request must not leave the rest of the batch
-        # unprocessed. Re-raised after the loop so the worker retries the ones
-        # still open; an MR that failed after mark_as_merged is not retried.
+        # unprocessed. When retryable, re-raised after the loop so the worker retries
+        # the ones still open; an MR that failed after mark_as_merged is not retried.
         Gitlab::ErrorTracking.track_exception(
           e,
           { merge_request_id: merge_request.id, project_id: @project.id },
-          { merged_manually_detection: 'post_merge_batch' }
+          { merged_manually_detection: retryable ? 'post_merge_batch' : 'emptied_diff_post_merge' }
         )
         first_error ||= e
       end
 
-      raise first_error if first_error
+      raise first_error if first_error && retryable
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
-    def post_merge_candidates
-      @project.merge_requests.opened
-        .preload_project_and_latest_diff
-        .preload_merge_data(@project)
+    # The commits only credit the merged state event, so on the best-effort path a failed
+    # lookup falls back to none instead of aborting the refresh.
+    def merge_commits_by_sha(shas, retryable:)
+      @project.repository.commits_by(oids: shas.compact.uniq).index_by(&:id)
+    rescue StandardError => e
+      raise if retryable
+
+      Gitlab::ErrorTracking.track_exception(
+        e,
+        { project_id: @project.id },
+        { merged_manually_detection: 'emptied_diff_merge_commits' }
+      )
+      {}
+    end
+
+    def source_merge_request(merge_source_resolver, sha)
+      return merge_source_resolver.resolve(sha) if Feature.enabled?(:merge_source_resolver, @project)
+
+      # Only the merged MRs without the event source would be considered
+      # to avoid associating it with other MRs that we may have marked as merged here.
+      MergeRequestsFinder.new(
+        @current_user,
+        project_id: @project.id,
+        merged_without_event_source: true,
+        state: 'merged',
+        sort: 'merged_at',
+        commit_sha: sha
+      ).execute.first
     end
 
     # Link LFS objects that exists in forks but does not exists in merge requests
@@ -193,8 +203,11 @@ module MergeRequests
 
       merge_requests_array = merge_requests.to_a + merge_requests_from_forks.to_a
       filtered_merge_requests = filter_merge_requests(merge_requests_array)
+      diffs_before_reload = filtered_merge_requests.index_with(&:merge_request_diff)
 
       recheck_merge_requests_batched(filtered_merge_requests)
+
+      mark_manually_merged(merged_by_emptied_diff(diffs_before_reload), retryable: false)
 
       # Upcoming method calls need the refreshed version of
       # @source_merge_requests diffs (for MergeRequest#commit_shas for instance).
@@ -209,14 +222,19 @@ module MergeRequests
       filtered_merge_requests.each do |merge_request|
         all_mr_ids << merge_request.id
 
-        if branch_and_project_match?(merge_request) || @push.force_push?
-          merge_request.reload_diff(current_user)
-          schedule_duo_code_review(merge_request) if branch_and_project_match?(merge_request)
+        if branch_and_project_match?(merge_request)
+          reload_diff_and_record(merge_request, :source_branch)
+          schedule_duo_code_review(merge_request)
+          source_branch_or_force_pushed_mrs << merge_request
+        elsif @push.force_push?
+          reload_diff_and_record(merge_request, :force_push)
           source_branch_or_force_pushed_mrs << merge_request
         elsif diff_ids_to_reload.include?(merge_request.merge_request_diff.id)
-          merge_request.reload_diff(current_user)
+          reload_diff_and_record(merge_request, :target_branch)
         end
       end
+
+      record_reload_stats(filtered_merge_requests.size)
 
       MergeRequest.batch_mark_as_unchecked(all_mr_ids, mrs_to_trigger: source_branch_or_force_pushed_mrs)
 
@@ -228,6 +246,39 @@ module MergeRequests
       enqueue_auto_merge_for_unchecked(filtered_merge_requests)
     end
 
+    # Catches a merge outside GitLab that post_merge_manually_merged couldn't match because
+    # the stored diff head was stale: reloading empties the diff once the head is on the target.
+    # Returns merge request => merge commit SHA.
+    def merged_by_emptied_diff(diffs_before_reload)
+      return {} unless Feature.enabled?(:detect_manual_merge_by_emptied_diff, @project)
+
+      diffs_before_reload.each_with_object({}) do |(merge_request, previous_diff), merged|
+        merge_commit_sha = Gitlab::MergeRequests::EmptiedDiffMergeDetector
+          .new(merge_request: merge_request, previous_diff: previous_diff)
+          .execute
+        next unless merge_commit_sha
+
+        keep_as_latest_diff(merge_request, previous_diff)
+        merged[merge_request] = merge_commit_sha
+      rescue StandardError => e
+        # Best effort: a failure leaves this merge request open, as before this detection, and
+        # must not abort the refresh for the others. A retry can't re-detect it: its diff is empty.
+        Gitlab::ErrorTracking.track_exception(
+          e,
+          { merge_request_id: merge_request.id, project_id: @project.id },
+          { merged_manually_detection: 'emptied_diff' }
+        )
+      end
+    end
+
+    # The reload's empty diff has no changes to show, and PostMergeService deletes the files of
+    # every diff that isn't the latest, so the diff with the changes becomes the latest again.
+    def keep_as_latest_diff(merge_request, diff)
+      merge_request.update_column(:latest_merge_request_diff_id, diff.id)
+      # The reload loaded the association, which returns the newest diff whatever the column says.
+      merge_request.association(:merge_request_diff).reset
+    end
+
     def enqueue_auto_merge_for_unchecked(merge_requests)
       auto_merge_mrs = merge_requests.select(&:auto_merge_enabled?)
       return if auto_merge_mrs.empty?
@@ -236,6 +287,45 @@ module MergeRequests
         delay = index * AUTO_MERGE_DELAY_INTERVAL
         AutoMergeProcessWorker.perform_in(delay.seconds, { 'merge_request_id' => mr.id })
       end
+    end
+
+    # Reloads the diff and adds it to the count and duration of the given refresh path.
+    #
+    # @param merge_request [MergeRequest]
+    # @param path [Symbol] :source_branch, :target_branch or :force_push
+    # @return [void]
+    def reload_diff_and_record(merge_request, path)
+      start = ::Gitlab::Metrics::System.monotonic_time
+      merge_request.reload_diff(current_user)
+
+      reload_counts[path] += 1
+      reload_durations[path] += ::Gitlab::Metrics::System.monotonic_time - start
+      nil
+    end
+
+    # Adds the reload counts and durations for each path to {#refresh_stats}.
+    #
+    # @param considered_count [Integer] open merge requests the push could reload
+    # @return [void]
+    def record_reload_stats(considered_count)
+      refresh_stats.merge!(
+        merge_requests_considered: considered_count,
+        source_branch_reloads: reload_counts[:source_branch],
+        source_branch_reload_duration_s: reload_durations[:source_branch].round(6),
+        target_branch_reloads: reload_counts[:target_branch],
+        target_branch_reload_duration_s: reload_durations[:target_branch].round(6),
+        force_push_reloads: reload_counts[:force_push],
+        force_push_reload_duration_s: reload_durations[:force_push].round(6)
+      )
+      nil
+    end
+
+    def reload_counts
+      @reload_counts ||= Hash.new(0)
+    end
+
+    def reload_durations
+      @reload_durations ||= Hash.new(0.0)
     end
 
     # A merge request the push only reaches through its target branch needs its diff

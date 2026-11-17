@@ -1,12 +1,11 @@
 <script>
 import { GlButton } from '@gitlab/ui';
-import { __ } from '~/locale';
 
 /**
  * Port of detail_behavior expand button.
  *
  * @example
- * <expand-button>
+ * <expand-button expand-label="Expand details" collapse-label="Collapse details">
  *   <template #expanded>
  *      Text goes here.
  *    </template>
@@ -17,15 +16,20 @@ export default {
   components: {
     GlButton,
   },
+  props: {
+    expandLabel: {
+      type: String,
+      required: true,
+    },
+    collapseLabel: {
+      type: String,
+      required: true,
+    },
+  },
   data() {
     return {
       isCollapsed: true,
     };
-  },
-  computed: {
-    ariaLabel() {
-      return __('Click to expand text');
-    },
   },
   destroyed() {
     this.isCollapsed = true;
@@ -40,8 +44,7 @@ export default {
 <template>
   <span>
     <gl-button
-      v-show="isCollapsed"
-      :aria-label="ariaLabel"
+      :aria-label="isCollapsed ? expandLabel : collapseLabel"
       type="button"
       class="js-text-expander-prepend"
       icon="ellipsis_h"
@@ -50,14 +53,5 @@ export default {
     />
     <span v-if="isCollapsed"> <slot name="short"></slot> </span>
     <span v-if="!isCollapsed"> <slot name="expanded"></slot> </span>
-    <gl-button
-      v-show="!isCollapsed"
-      :aria-label="ariaLabel"
-      type="button"
-      class="js-text-expander-append"
-      icon="ellipsis_h"
-      category="tertiary"
-      @click="onClick"
-    />
   </span>
 </template>

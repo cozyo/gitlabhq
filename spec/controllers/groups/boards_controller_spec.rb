@@ -27,7 +27,7 @@ RSpec.describe Groups::BoardsController, feature_category: :planning_views do
 
       context 'with unauthorized user' do
         before do
-          expect(Ability).to receive(:allowed?).with(user, :log_in, :global).and_call_original
+          expect(Ability).to receive(:allowed?).with(user, :log_in).and_call_original
           allow(Ability).to receive(:allowed?).with(user, :read_cross_project, :global).and_return(true)
           allow(Ability).to receive(:allowed?).with(user, :read_group, group).and_return(true)
           allow(Ability).to receive(:allowed?).with(user, :read_issue_board, group).and_return(false)
@@ -82,7 +82,7 @@ RSpec.describe Groups::BoardsController, feature_category: :planning_views do
 
       context 'with unauthorized user' do
         before do
-          expect(Ability).to receive(:allowed?).with(user, :log_in, :global).and_call_original
+          expect(Ability).to receive(:allowed?).with(user, :log_in).and_call_original
           allow(Ability).to receive(:allowed?).with(user, :read_cross_project, :global).and_return(true)
           allow(Ability).to receive(:allowed?).with(user, :read_group, group).and_return(true)
           allow(Ability).to receive(:allowed?).with(user, :read_issue_board, group).and_return(false)

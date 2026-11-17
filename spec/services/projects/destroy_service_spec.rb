@@ -281,6 +281,15 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
       expect { destroy_project(project, user, {}) }.to change { MergeRequestDiffFile.count }.by(-records_count)
     end
 
+    it 'deletes diff rows without referencing merge_requests in the same statement', :aggregate_failures do
+      recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+      diff_table_statements = recorder.log.grep(/\bmerge_request_diff(s|_files)\b/)
+
+      expect(diff_table_statements).not_to be_empty
+      expect(diff_table_statements.grep(/\bmerge_requests\b/)).to be_empty
+    end
+
     it "does not delete MergeRequestDiffCommit records directly (handled by loose foreign key worker)" do
       merge_request_diffs = merge_request.merge_request_diffs
       expect(merge_request_diffs.size).to eq(1)
@@ -331,6 +340,125 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
 
     it 'deletes deployments' do
       expect { destroy_project(project, user, {}) }.to change { Deployment.count }.by(-1)
+    end
+  end
+
+  context 'deleting a project with ML records' do
+    let!(:project) { create(:project, namespace: user.namespace) }
+
+    it 'deletes the rows of every ml_* table for the project and keeps the rows of other projects' do
+      other_project = create(:project)
+      create_ml_records(project, candidate_count: 2)
+      create_ml_records(other_project, candidate_count: 1)
+      other_project_counts = ml_row_counts(other_project)
+      expect(ml_row_counts(project).values).to all(be > 0)
+
+      allow(Gitlab::AppLogger).to receive(:info)
+      expect(Gitlab::AppLogger).to receive(:info).with(
+        class: described_class.name,
+        project_id: project.id,
+        message: 'Deleting ML records completed',
+        deleted_ml_record_counts: ml_row_counts(project)
+      )
+
+      destroy_project(project, user, {})
+
+      expect(ml_row_counts(project).values).to all(eq(0))
+      expect(ml_row_counts(other_project)).to eq(other_project_counts)
+    end
+
+    it 'deletes each table in (rows // batch size) + 1 statements' do
+      batch_size = 2
+      stub_const("#{described_class}::ML_DELETE_BATCH_SIZES",
+        described_class::ML_DELETE_BATCH_SIZES.transform_values { batch_size })
+      create_ml_records(project, candidate_count: 3)
+      expected_statements = ml_row_counts(project).transform_values { |count| (count / batch_size) + 1 }
+      expect(expected_statements.values.max).to be > 2
+
+      recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+      expect(ml_delete_statement_counts(recorder)).to eq(expected_statements)
+    end
+
+    it 'keeps deleting a table after a short batch while rows of the project remain' do
+      batch_size = 2
+      stub_const("#{described_class}::ML_DELETE_BATCH_SIZES",
+        described_class::ML_DELETE_BATCH_SIZES.transform_values { batch_size })
+      create_ml_records(project, candidate_count: 3)
+      # The first ml_candidates statement deletes one row less than the batch size, as when another
+      # transaction deletes a row the LIMIT subquery selected.
+      allow(::Ml::Candidate).to receive(:where).and_wrap_original do |where, *args|
+        where.call(*args).tap do |scope|
+          allow(scope).to receive(:limit).and_return(scope.limit(batch_size - 1), scope.limit(batch_size))
+        end
+      end
+
+      recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+      expect(ml_delete_statement_counts(recorder)['ml_candidates']).to eq(3)
+      expect(ml_row_counts(project).values).to all(eq(0))
+    end
+
+    it 'issues the same number of ML statements regardless of the number of rows within a batch' do
+      control_project = create(:project, namespace: user.namespace)
+      create_ml_records(control_project, candidate_count: 1)
+      create_ml_records(project, candidate_count: 4)
+
+      control = ActiveRecord::QueryRecorder.new { destroy_project(control_project, user, {}) }
+      recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+      expect(ml_statement_count(recorder)).to eq(ml_statement_count(control))
+      expect(ml_delete_statement_counts(recorder).values).to all(eq(1))
+    end
+
+    it 'runs only the two existence checks for a project without ML rows' do
+      allow(Gitlab::AppLogger).to receive(:info)
+      expect(Gitlab::AppLogger).not_to receive(:info).with(hash_including(message: 'Deleting ML records completed'))
+
+      recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+      expect(ml_statement_count(recorder)).to eq(2)
+      expect(ml_delete_statement_counts(recorder).values).to all(eq(0))
+    end
+
+    context 'when the batch_delete_ml_records_on_project_destroy flag is disabled' do
+      before do
+        stub_feature_flags(batch_delete_ml_records_on_project_destroy: false)
+      end
+
+      it 'leaves the ML rows to the cascade of the project row' do
+        create_ml_records(project, candidate_count: 1)
+
+        recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+        expect(ml_delete_statement_counts(recorder).values).to all(eq(0))
+        expect(ml_row_counts(project).values).to all(eq(0))
+      end
+    end
+
+    def create_ml_records(project, candidate_count:)
+      experiment = create(:ml_experiments, :with_metadata, project: project)
+      create_list(:ml_candidates, candidate_count, :with_metrics_and_params, :with_metadata,
+        experiment: experiment, project: project)
+      model = create(:ml_models, :with_metadata, project: project)
+      model_version = create(:ml_model_versions, model: model, project: project)
+      create(:ml_model_version_metadata, model_version: model_version, project: project)
+    end
+
+    def ml_row_counts(project)
+      described_class::ML_DELETE_BATCH_SIZES.each_key.to_h do |model|
+        [model.table_name, model.where(project_id: project.id).count]
+      end
+    end
+
+    def ml_delete_statement_counts(recorder)
+      described_class::ML_DELETE_BATCH_SIZES.each_key.to_h do |model|
+        [model.table_name, recorder.log.count { |sql| sql.start_with?(%(DELETE FROM "#{model.table_name}")) }]
+      end
+    end
+
+    def ml_statement_count(recorder)
+      recorder.log.count { |sql| sql.include?('"ml_') }
     end
   end
 
@@ -1025,7 +1153,7 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
       let!(:pipeline_artifact) { create(:ci_pipeline_artifact, pipeline: pipeline) }
 
       before do
-        destroy_pipeline_double = instance_double('::Ci::DestroyPipelineService')
+        destroy_pipeline_double = instance_double(::Ci::DestroyPipelineService)
 
         allow(::Ci::DestroyPipelineService)
           .to receive(:new)

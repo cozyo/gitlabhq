@@ -91,6 +91,26 @@ class GroupImportState < ApplicationRecord
           request_channel: (request_channel if action == 'start_group_import')
         }.compact
       )
+
+      track_relation_failure_events unless action == 'start_group_import'
+    end
+  end
+
+  def track_relation_failure_events
+    failure_groups = group.import_failures.counts_by_relation_and_exception
+
+    failure_groups.each do |(relation_key, exception_class), count|
+      track_internal_event(
+        'fail_import_relation',
+        namespace: group,
+        user: user,
+        additional_properties: {
+          label: IMPORT_LABEL,
+          property: exception_class,
+          value: count,
+          relation_key: relation_key
+        }.compact
+      )
     end
   end
 

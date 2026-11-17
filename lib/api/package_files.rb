@@ -66,7 +66,10 @@ module API
       end
 
       desc 'Delete a package file' do
-        detail 'Deletes a specified package file.'
+        detail 'Deletes a specified package file. Deleting a package file can corrupt the package, making it ' \
+          'unusable or unpullable from your package manager client. Deleting a file of a package protected by a ' \
+          'protection rule is forbidden. The protection check is behind a feature flag named ' \
+          '`packages_protected_packages_delete`, disabled by default.'
         success code: 204
         failure [
           { code: 403, message: 'Forbidden' },

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Measure and compare application backend performance across branches using k6 load tests.
 title: Load performance testing
 ---
@@ -36,11 +36,11 @@ target branches, and shows the results in the merge request.
 
 The key metrics shown in the merge request widget are:
 
-- **Checks**: The percentage pass rate of the [checks](https://grafana.com/docs/k6/latest/using-k6/checks/) configured in the k6 test.
-- **TTFB P90**: The 90th percentile of how long it took to start receiving responses,
+- {{< ui text="ciReport|Checks" >}}: The percentage pass rate of the [checks](https://grafana.com/docs/k6/latest/using-k6/checks/) configured in the k6 test.
+- {{< ui text="ciReport|TTFB P90" >}}: The 90th percentile of how long it took to start receiving responses,
   also known as [Time to First Byte](https://en.wikipedia.org/wiki/Time_to_first_byte) (TTFB).
-- **TTFB P95**: The 95th percentile for TTFB.
-- **RPS**: The average requests per second (RPS) rate the test achieves.
+- {{< ui text="ciReport|TTFB P95" >}}: The 95th percentile for TTFB.
+- {{< ui text="ciReport|RPS" >}}: The average requests per second (RPS) rate the test achieves.
 
 > [!note]
 > The widget doesn't display until the job has run at least once on the target branch.

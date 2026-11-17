@@ -103,6 +103,150 @@ make sure you have applied the `~database` label and rerun the
 `danger-review` CI job, or pick someone from the
 [`@gl-database` team](https://gitlab.com/groups/gl-database/-/group_members).
 
+#### When to request a database review
+
+If the merge request also needs a backend review, request the database review after the backend
+reviewer approves.
+You don't need to wait for the backend maintainer.
+Backend feedback can change the code, which may then need another database review round, and
+database review capacity is limited.
+
+Request the database review immediately if:
+
+- The merge request doesn't need a backend review.
+- The merge request skips the backend reviewer and goes straight to a backend maintainer.
+- The merge request is time-sensitive, such as a security fix, an incident follow-up, or a release
+  blocker.
+
+If your backend reviewer is also a database reviewer, they can review both in one pass.
+
+If the merge request adds a table, changes the schema, or introduces a new query pattern, you can
+get early design feedback.
+Ask a database reviewer or maintainer, or ask in `#database`.
+This doesn't replace the database review.
+
+If the suggested database reviewer is no longer available when you request the review, rerun the
+`danger-review` job to get a new suggestion.
+
+### Automated database review
+
+The Database MR Reviewer is a GitLab Duo Agent Platform flow.
+It reviews the database side of a merge request and posts one internal, advisory note.
+The note lists the problems a database maintainer would block the merge request for, and the missing
+artifacts.
+
+The flow does not replace the human database review.
+The database reviewer and maintainer still review and approve the merge request.
+
+The flow is the [Database MR Reviewer](https://gitlab.com/explore/ai-catalog/flows/1020673) item
+in the AI Catalog.
+Its definition lives in the [`gitlab-org/ai/flows`](https://gitlab.com/gitlab-org/ai/flows) project,
+in `flows/db-review.yml`.
+
+#### How a review starts
+
+The flow runs as the service account `@ai-database-mr-reviewer-gitlab-org`.
+A review starts when that account is mentioned, assigned, or requested as a reviewer on a merge
+request in `gitlab-org/gitlab`.
+
+To start a review, mention the service account in a comment or request a review from it in the
+merge request sidebar.
+
+#### What the flow checks
+
+The flow runs these steps:
+
+1. Adds the `~"db-review-flow-status::started"` label to the merge request.
+1. Reads the merge request, its notes, the queries and plan links in the description, the
+   `db:gitlabcom-database-testing` results, and the rollout issue of each feature flag.
+1. Reads the `rspec:merge-auto-explain-logs` query log of the newest pipeline, and the
+   `db:check-migrations` output.
+1. Maps the callers of each changed query: the query shape, the request or Sidekiq context, and the
+   feature flag branch.
+1. Reviews the queries, plans, bulk writes, locks, workers, flag rollout, specs, and migrations.
+1. Checks each finding against the code, then posts one internal note.
+1. Adds the `~"db-review-flow-status::completed"` label.
+   A run that fails keeps the `started` label.
+
+The review prompts read the distilled database principles in the `.ai/principles/distilled/`
+directory of `gitlab-org/gitlab`: `database-fundamentals.md`, `database-queries.md`,
+`database-schema.md`, `database-migrations.md`, `testing-migrations.md`, and `workers.md`.
+
+#### Limits
+
+The flow cannot:
+
+- Run Database Lab plans.
+  The note lists the plans for a human reviewer to run, and marks index and rewrite suggestions as
+  untested.
+- Open `console.postgres.ai` links.
+  The flow reads only plan text that the author pasted into the description.
+- Run specs.
+  The flow uses only the new queries in the CI query log, and marks the callers that the specs do
+  not cover.
+- Search the merge request branch.
+  Code search reads the default branch, so the flow adds the callers from the diff.
+
+#### Rate a review
+
+To rate a review, add one of these labels to the merge request:
+
+- `~"db-review-flow::helpful"`
+- `~"db-review-flow::unhelpful"`
+
+The ratings guide the next changes to the flow.
+
+#### Contribute to the flow
+
+The flow definition is a YAML file reviewed in merge requests like any other code.
+Database maintainers own the file through `CODEOWNERS`.
+
+##### Change the review rules
+
+Some review rules come from the distilled principles files in `gitlab-org/gitlab`.
+The prompts of the flow define the rest, including the timing limits and the worst-case plans.
+To change what the flow treats as a problem, update the source documentation or the baseline file
+that the principle is distilled from.
+Do not edit the files in `.ai/principles/distilled/`, because the weekly sync overwrites them.
+After the sync merge request merges, the next review run reads the new principle.
+No flow release is needed.
+
+##### Change the flow
+
+To change the steps, the tools, or the prompts:
+
+1. Clone the `gitlab-org/ai/flows` project and edit `flows/db-review.yml`.
+   For the YAML syntax, see the [custom flow YAML schema](../user/duo_agent_platform/flows/custom_flows_schema.md).
+1. Run `scripts/catalog-sync --check`.
+   The check verifies three things.
+   The file is a `version: v1` flow.
+   Each `context:<component>.` input names a component of the flow.
+   The `catalog.json` file maps the file to a catalog item.
+   The gateway validator does not check the component references.
+1. Test the change.
+   Create a private flow in a test project with the edited YAML and enable it in the project.
+   Then mention its service account on a merge request with database changes.
+   For the steps, see [Create a flow](../user/duo_agent_platform/flows/custom.md#create-a-flow).
+1. Open a merge request.
+   The `check` job runs the same check as step 2.
+1. After the merge request merges, the `sync` job on `main` releases a new minor version of the
+   catalog item.
+   The `gitlab-org/ai/flows` project uses the new version at once.
+   Other projects and groups, including `gitlab-org/gitlab`, keep their pinned version until a
+   Maintainer updates it.
+   For the steps, see [Update to the latest version](../user/duo_agent_platform/ai_catalog.md#update-to-the-latest-version).
+
+The sync job updates existing items only.
+To add a flow, create the catalog item once, then add its ID to `catalog.json` in the same merge
+request as the flow file.
+The project README documents the mutation to use.
+
+##### Report a problem
+
+To report a wrong or missing finding, open an issue in
+[`gitlab-org/ai/flows`](https://gitlab.com/gitlab-org/ai/flows/-/issues) and link the merge
+request and the note.
+
 ### How to prepare the merge request for a database review
 
 To make reviewing easier and therefore faster, take
@@ -348,6 +492,7 @@ to add the raw SQL query and query plan to the merge request description, and re
 
 - Review relational modeling and design choices
   - Consider [access patterns and data layout](database/layout_and_access_patterns.md) if new tables or columns are added
+  - Check [Datastore guidance](database/datastore_guidance.md) is followed
 - Are the stated access patterns and volume reasonable? Do the assumptions they're based on seem sound? Do these patterns pose risks to stability?
 - Are the columns [ordered to conserve space](database/ordering_table_columns.md)?
 - Are there foreign keys for references to other tables?

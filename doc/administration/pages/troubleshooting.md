@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting GitLab Pages administration
 description: Diagnose and fix common errors that occur when you administer GitLab Pages.
 ---
@@ -269,7 +269,19 @@ and your Pages log shows one of these errors:
   `external_url`, but receives a plain HTTP response.
 
 To resolve, set `internal_gitlab_server` to communicate directly with the
-local GitLab Rails instance, bypassing the external URL:
+local GitLab Rails instance, bypassing the external URL.
+Domain lookups work when sent directly to Puma at `localhost:8080`,
+but artifact requests must go through GitLab Workhorse:
+
+```mermaid
+flowchart LR
+  accTitle: Requests from GitLab Pages to GitLab
+  accDescr: Domain lookups can go directly to Puma. Artifact requests must go through NGINX and GitLab Workhorse.
+  Pages[GitLab Pages] -->|internal_gitlab_server: domain lookups| Puma
+  Pages -->|artifacts_server_url: artifact requests| NGINX
+  NGINX --> Workhorse[GitLab Workhorse]
+  Workhorse --> Puma
+```
 
 1. Add the following to `/etc/gitlab/gitlab.rb`:
 
@@ -277,10 +289,41 @@ local GitLab Rails instance, bypassing the external URL:
    gitlab_pages['internal_gitlab_server'] = 'http://localhost:8080'
    ```
 
-1. Restart GitLab Pages:
+1. If `artifacts_server` is on (default), also set `artifacts_server_url`.
+
+   If left unset, Pages sends artifact requests to an address that does not work in this setup.
+   Depending on your GitLab version, the requests either go directly to Puma
+   and fail with a `403 Forbidden` error, or go to the external URL and fail with a `502 Bad Gateway` error.
+   To fix this, set `artifacts_server_url` to an address that goes through Workhorse.
+   For example, if NGINX on the same server listens on port `80`:
+
+   ```ruby
+   gitlab_pages['artifacts_server_url'] = 'http://127.0.0.1/api/v4'
+   ```
+
+   If NGINX listens on a different port, replace `<port>` with that port:
+
+   ```ruby
+   gitlab_pages['artifacts_server_url'] = 'http://127.0.0.1:<port>/api/v4'
+   ```
+
+   NGINX listens on the port in `gitlab_rails['nginx']['listen_port']`,
+   or on the `external_url` port if `listen_port` is not set.
+
+   The local NGINX address works only if NGINX accepts plain HTTP on `127.0.0.1`.
+   It does not work if NGINX:
+
+   - Serves HTTPS (`gitlab_rails['nginx']['listen_https'] = true`, or `listen_https` is not set and `external_url` uses `https`)
+   - Expects the PROXY protocol (`gitlab_rails['nginx']['proxy_protocol'] = true`)
+   - Does not listen on `127.0.0.1` (`gitlab_rails['nginx']['listen_addresses']`)
+   - Runs on another server, or is turned off (`nginx['enable'] = false`)
+
+   In these cases, use another address that goes through Workhorse.
+
+1. Reconfigure GitLab:
 
    ```shell
-   sudo gitlab-ctl restart gitlab-pages
+   sudo gitlab-ctl reconfigure
    ```
 
 ## GitLab Pages requests redirect to the sign-in page instead of loading Pages content
@@ -368,8 +411,8 @@ Upgrading to an [officially supported operating system](../../install/package/_i
 
 This problem comes from the permissions of the GitLab Pages OAuth application. To fix it:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Applications** > **GitLab Pages**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Applications" >}} > **GitLab Pages**.
 1. Edit the application.
 1. Under **Scopes**, ensure that the `api` scope is selected.
 1. Save your changes.
@@ -411,8 +454,8 @@ You may see this error if `pages_external_url` was updated at some point of time
 
 1. Check the [system OAuth application](../../integration/oauth_provider.md#create-an-instance-wide-application):
 
-   1. In the upper-right corner, select **Admin**.
-   1. Select **Applications** and then **Add new application**.
+   1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+   1. Select {{< ui text="Admin|Applications" >}} and then {{< ui text="Add new application" >}}.
    1. Ensure the **Callback URL/Redirect URI** is using the protocol (HTTP or HTTPS) that
       `pages_external_url` is configured to use.
 1. The domain and path components of `Redirect URI` are valid: they should look like `projects.<pages_external_url>/auth`.

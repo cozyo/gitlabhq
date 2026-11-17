@@ -269,7 +269,7 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
         let!(:build) { create(:ci_build, pipeline: pipeline) }
 
         let!(:delayed_job) do
-          create(:ci_build, :scheduled, pipeline: pipeline, name: 'delayed job', stage: 'test')
+          create(:ci_build, :scheduled, pipeline: pipeline, name: 'delayed job')
         end
 
         let!(:deployment) do
@@ -293,7 +293,7 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
 
         context 'when delayed job is expired already' do
           let!(:delayed_job) do
-            create(:ci_build, :expired_scheduled, pipeline: pipeline, name: 'delayed job', stage: 'test')
+            create(:ci_build, :expired_scheduled, pipeline: pipeline, name: 'delayed job')
           end
 
           it "shows 00:00:00 as the remaining time" do

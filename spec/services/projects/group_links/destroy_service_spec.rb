@@ -59,6 +59,11 @@ RSpec.describe Projects::GroupLinks::DestroyService, '#execute', feature_categor
           subject.execute(group_link)
         end
 
+        it_behaves_like 'leaves the project refresh to the refresh queue' do
+          let(:refresh_action) { subject.execute(group_link) }
+          let(:queued_refresh_event) { { target_type: :project, target_id: project.id } }
+        end
+
         it 'enqueues a safety net refresh for group members' do
           expect(AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker).to(
             receive(:perform_async).with(group_link.group.id)

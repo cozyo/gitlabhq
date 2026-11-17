@@ -13,6 +13,11 @@ export default {
     data: { control: false, description: 'Aggregated query result, as `{ nodes: [] }`.' },
     fields: { control: false, description: 'Dimension and metric fields the query selected.' },
     loading: { control: 'boolean' },
+    pageSize: {
+      control: 'number',
+      description:
+        "How many first-dimension values each page shows, from the block's `limit`. Null shows all.",
+    },
 
     // events
     error: { action: 'error' },
@@ -26,6 +31,7 @@ const Template = (args, { argTypes }) => ({
     :data="data"
     :fields="fields"
     :loading="loading"
+    :page-size="pageSize"
     v-on="{ error }"
   />`,
 });
@@ -35,6 +41,7 @@ Default.args = {
   data: MOCK_AGGREGATED_DATA_ONE_DIM,
   fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_ONE_METRIC,
   loading: false,
+  pageSize: null,
 };
 
 // One dimension plots a series per metric.
@@ -42,6 +49,13 @@ export const TwoMetrics = Template.bind({});
 TwoMetrics.args = {
   ...Default.args,
   fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_TWO_METRICS,
+};
+
+// Three languages, two to a page: Previous and Next page through them.
+export const Paged = Template.bind({});
+Paged.args = {
+  ...Default.args,
+  pageSize: 2,
 };
 
 export const Loading = Template.bind({});
@@ -54,11 +68,6 @@ export const NoData = Template.bind({});
 NoData.args = {
   ...Default.args,
   data: { nodes: [] },
-};
-// An empty chart still renders an ECharts `role="img"` container, but with no
-// data there is nothing for ECharts to describe it with.
-NoData.parameters = {
-  a11y: { config: { rules: [{ id: 'role-img-alt', enabled: false }] } },
 };
 
 // A line chart takes at most one dimension, so a second one is a block authoring error.

@@ -8,7 +8,6 @@ import {
   GlSprintf,
   GlTooltipDirective as GlTooltip,
 } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { truncate } from '~/lib/utils/text_utility';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import isLastDeployment from '../graphql/queries/is_last_deployment.query.graphql';
@@ -73,16 +72,6 @@ export default {
         return { environment: this.environment };
       },
     },
-  },
-  i18n: {
-    emptyState: s__(
-      'Environments|There are no deployments for this environment yet. %{linkStart}Learn more about setting up deployments.%{linkEnd}',
-    ),
-    autoStopIn: s__('Environment|Auto stop %{time}'),
-    tierTooltip: s__('Environment|Deployment tier'),
-    name: s__('Environments|Name'),
-    deployments: s__('Environments|Deployments'),
-    actions: s__('Environments|Actions'),
   },
   computed: {
     externalUrl() {
@@ -180,7 +169,7 @@ export default {
     >
       <strong
         class="gl-block gl-w-1/3 gl-flex-shrink-0 gl-pr-4 @md/panel:gl-w-1/4 @lg/panel:gl-hidden"
-        >{{ $options.i18n.name }}</strong
+        >{{ s__('Environments|Name') }}</strong
       >
       <gl-link v-gl-tooltip :href="environment.environmentPath" class="gl-truncate" :title="name">
         {{ displayName }}
@@ -188,7 +177,7 @@ export default {
       <gl-badge
         v-if="tier"
         v-gl-tooltip
-        :title="$options.i18n.tierTooltip"
+        :title="s__('Environment|Deployment tier')"
         class="gl-ml-3 gl-font-monospace"
         >{{ tier }}</gl-badge
       >
@@ -199,7 +188,7 @@ export default {
       <template v-if="hasDeployment">
         <strong
           class="gl-block gl-w-1/3 gl-flex-shrink-0 gl-px-4 @md/panel:gl-w-1/4 @lg/panel:gl-hidden"
-          >{{ $options.i18n.deployments }}</strong
+          >{{ s__('Environments|Deployments') }}</strong
         >
         <ul class="main-notes-list timeline gl-relative -gl-ml-4 gl-w-2/3 @lg/panel:gl-w-full">
           <deployment
@@ -215,7 +204,13 @@ export default {
         </ul>
       </template>
       <div v-else class="gl-px-4 gl-align-middle" data-testid="deployments-empty-state">
-        <gl-sprintf :message="$options.i18n.emptyState">
+        <gl-sprintf
+          :message="
+            s__(
+              'Environments|There are no deployments for this environment yet. %{linkStart}Learn more about setting up deployments.%{linkEnd}',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="helpPagePath" variant="inline">{{ content }}</gl-link>
           </template>
@@ -235,7 +230,7 @@ export default {
     <div class="gl-flex gl-flex-grow gl-items-baseline gl-p-4">
       <strong
         class="gl-block gl-w-1/3 gl-flex-shrink-0 gl-pr-4 @md/panel:gl-w-1/4 @lg/panel:gl-hidden"
-        >{{ $options.i18n.actions }}</strong
+        >{{ s__('Environments|Actions') }}</strong
       >
       <div class="gl-ml-auto">
         <gl-button-group>
@@ -312,7 +307,7 @@ export default {
           class="gl-mb-0 gl-mt-3 gl-text-sm gl-text-subtle"
           data-testid="auto-stop-time"
         >
-          <gl-sprintf :message="$options.i18n.autoStopIn">
+          <gl-sprintf :message="s__('Environment|Auto stop %{time}')">
             <template #time>
               <time-ago-tooltip :time="environment.autoStopAt" css-class="gl-font-bold" />
             </template>

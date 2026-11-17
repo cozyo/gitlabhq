@@ -41,7 +41,7 @@ module API
           end
 
           desc 'NPM registry metadata endpoint' do
-            detail 'This feature was introduced in GitLab 11.8'
+            detail 'Retrieves the metadata for a specified package. This feature was introduced in GitLab 11.8'
             success [
               { code: 200, model: ::API::Entities::NpmPackage, message: 'Ok' },
               { code: 302, message: 'Found (redirect)' }
@@ -98,13 +98,30 @@ module API
                 end
 
                 packages = available_packages_to_user
+                not_found!('Packages') if packages.empty?
+
+                include_time = npm_metadata_time_enabled?(group_or_namespace)
               else
                 authorize_read_package!(project)
+                include_time = npm_metadata_time_enabled?(group_or_namespace)
+
+                # The response is built from one project's packages, which is what its metadata cache holds.
+                if Feature.enabled?(:npm_namespace_metadata_cache, group_or_namespace.root_ancestor)
+                  metadata_cache = ::Packages::Npm::MetadataCache
+                    .find_by_package_name_and_project_id(package_name, project.id)
+
+                  if metadata_cache&.servable?(include_time: include_time)
+                    metadata_cache.touch_last_downloaded_at unless request.head?
+                    present_carrierwave_file!(metadata_cache.file)
+
+                    break
+                  end
+
+                  enqueue_sync_npm_metadata_cache_worker(project, package_name)
+                end
               end
 
-              not_found!('Packages') if packages.empty?
-
-              metadata = generate_metadata_service(packages).execute.payload
+              metadata = generate_metadata_service(packages, include_time: include_time).execute.payload
               present metadata, with: ::API::Entities::NpmPackage
             end
           end

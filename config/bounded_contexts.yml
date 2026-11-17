@@ -427,6 +427,13 @@ domains:
     feature_categories:
       - wiki
 
+  Workforce:
+    description:
+      A tenant's people and reporting structure, imported from an external HR system,
+      used to segment analytics by the customer's own organization hierarchy.
+    feature_categories:
+      - value_stream_management # Also in Analytics
+
   WorkItems:
     description: Issues, Epics, Tasks and WorkItems
     feature_categories:

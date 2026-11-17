@@ -58,7 +58,7 @@ RSpec.describe Milestoneable do
         expect(build_milestoneable(milestone.id).milestone_available?).to be(true)
       end
 
-      it 'returns true with a milestone from the the parent of the issue project group' do
+      it 'returns true with a milestone from the parent of the issue project group' do
         parent = create(:group)
         group.update!(parent: parent)
         parent_milestone = create(:milestone, group: parent)
@@ -163,7 +163,7 @@ RSpec.describe Milestoneable do
     end
 
     describe '#with_release' do
-      it 'returns the issues tied a specfic release' do
+      it 'returns the issues tied a specific release' do
         expect(items.with_release('v1.0', project.id)).to contain_exactly(issue_1, issue_2, issue_3)
       end
 

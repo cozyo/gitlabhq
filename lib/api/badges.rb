@@ -38,7 +38,7 @@ module API
         end
         params do
           use :pagination
-          optional :name, type: String, desc: 'Name of the badge.'
+          optional :name, type: String, desc: 'Name of the badges to return. Case-sensitive.'
         end
 
         route_setting :authentication, job_token_allowed: is_project
@@ -167,7 +167,8 @@ module API
         end
 
         desc "Delete a badge from a #{source_type}" do
-          detail "Deletes a specified badge from a #{source_type}."
+          detail "Deletes a specified badge from a #{source_type}." \
+            "#{' To delete group badges, use the group badges endpoint instead.' if is_project}"
           success code: 204, message: 'Resource deleted'
           tags %w[badges]
         end

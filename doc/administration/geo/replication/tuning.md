@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: Tuning Geo
 ---
@@ -30,6 +30,8 @@ On the primary site:
    - File synchronization concurrency limit
    - Container repositories synchronization concurrency limit
    - Verification concurrency limit
+
+After you save, the secondary site can take up to 2 minutes, plus any database replication lag, to start using the new settings.
 
 Increasing the concurrency values increases the number of jobs that are scheduled.
 However, this may not lead to more downloads in parallel unless the number of

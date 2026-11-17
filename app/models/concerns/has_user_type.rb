@@ -20,7 +20,8 @@ module HasUserType
     # 14: Deprecated llm_bot type (removed)
     placeholder: 15,
     duo_code_review_bot: 16,
-    import_user: 17
+    import_user: 17,
+    orbit_bot: 18
   }.with_indifferent_access.freeze
 
   BOT_USER_TYPES = %w[
@@ -34,6 +35,7 @@ module HasUserType
     admin_bot
     service_account
     duo_code_review_bot
+    orbit_bot
   ].freeze
 
   # `service_account` allows instance/namespaces to configure a user for external integrations/automations
@@ -59,9 +61,6 @@ module HasUserType
     scope :human_or_service_user, -> { where(user_type: %i[human service_user]) }
     scope :resource_access_token_bot, -> { where(user_type: 'project_bot') }
     scope :service_accounts, -> { where(user_type: 'service_account') }
-    scope :service_accounts_without_composite_identity, -> do
-      where(user_type: 'service_account', composite_identity_enforced: false)
-    end
     scope :with_user_types, ->(user_types) { where(user_type: user_types) }
     scope :without_placeholders, -> { where.not(user_type: 'placeholder') }
 
@@ -82,8 +81,9 @@ module HasUserType
     cache_key = "redacted_name:#{self.class}:#{self.id}:#{viewing_user&.id}"
 
     Gitlab::SafeRequestStore.fetch(cache_key) do
-      if (self.groups.any? && viewing_user&.can?(:read_group, self.groups.first)) ||
-          viewing_user&.can?(:read_project, self.projects.first)
+      if viewing_user &&
+          ((self.groups.any? && Ability.allowed?(viewing_user, :read_group, self.groups.first)) ||
+            Ability.allowed?(viewing_user, :read_project, self.projects.first))
         self.name
       else
         # If the requester does not have permission to read the project bot name,

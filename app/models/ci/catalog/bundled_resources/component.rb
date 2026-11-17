@@ -5,12 +5,14 @@ module Ci
     module BundledResources
       class Component < ::ApplicationRecord
         include FileStoreMounter
+        include ShaAttribute
 
         self.table_name = 'catalog_bundled_resource_components'
 
         NAME_REGEX = /\A#{::Ci::Catalog::ComponentsProject::NAME_PATTERN}\z/
 
         mount_file_store_uploader Ci::Catalog::BundledResources::ComponentUploader
+        sha256_attribute :file_sha256
 
         belongs_to :bundled_resource, class_name: 'Ci::Catalog::BundledResource',
           foreign_key: :catalog_bundled_resource_id, inverse_of: :components, optional: false

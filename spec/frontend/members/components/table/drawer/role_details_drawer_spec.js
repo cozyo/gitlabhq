@@ -135,6 +135,18 @@ describe('Role details drawer', () => {
       expect(findRoleSelector().exists()).toBe(false);
     });
 
+    it('shows role name when the current user cannot assign the role of the member', () => {
+      createWrapper({ member: { ...memberData, validRoles: { Guest: 10, Maintainer: 40 } } });
+
+      expect(findRoleText().text()).toBe('Owner');
+    });
+
+    it('shows role name when the current user can assign no role', () => {
+      createWrapper({ member: { ...memberData, validRoles: {} } });
+
+      expect(findRoleText().text()).toBe('Owner');
+    });
+
     describe('when member has inherited access (canUpdate is false)', () => {
       it('does not show the save button even when a role change is simulated', async () => {
         createWrapper({ member: memberData });

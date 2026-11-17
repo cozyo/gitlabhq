@@ -1,9 +1,9 @@
 <script>
 import { GlFormGroup, GlFormRadioGroup, GlFormRadio } from '@gitlab/ui';
 import { s__ } from '~/locale';
+import { ACCESS_SELECTED_MEMBERSHIPS_ENUM } from '~/vue_shared/access_tokens/constants';
 import {
   ACCESS_PERSONAL_PROJECTS_ENUM,
-  ACCESS_SELECTED_MEMBERSHIPS_ENUM,
   ACCESS_ALL_MEMBERSHIPS_ENUM,
 } from '~/personal_access_tokens/constants';
 

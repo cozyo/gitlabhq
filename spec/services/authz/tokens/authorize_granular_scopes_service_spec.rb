@@ -32,6 +32,20 @@ RSpec.describe ::Authz::Tokens::AuthorizeGranularScopesService, feature_category
     end
   end
 
+  describe '.access_denied_message' do
+    it 'names the token type and missing permissions' do
+      expect(described_class.access_denied_message(token: token, permissions: %i[read_project create_member_role]))
+        .to eq('Access denied: This operation requires a fine-grained personal access token ' \
+          'with the following permissions: [Member Role: Create, Project: Read].')
+    end
+
+    it 'names the boundary type when given' do
+      expect(described_class.access_denied_message(token: token, permissions: [:read_project], boundary_type: 'group'))
+        .to eq('Access denied: This operation requires a fine-grained personal access token ' \
+          'with the following group permissions: [Project: Read].')
+    end
+  end
+
   describe '#initialize' do
     context 'when the passed boundary is not an Authz::Boundary' do
       let(:boundary) { build(:project) }
@@ -63,14 +77,6 @@ RSpec.describe ::Authz::Tokens::AuthorizeGranularScopesService, feature_category
 
   describe '#execute' do
     it_behaves_like 'successful response'
-
-    context 'when the `granular_personal_access_tokens` feature flag is disabled' do
-      before do
-        stub_feature_flags(granular_personal_access_tokens: false)
-      end
-
-      it_behaves_like 'error response', 'Access denied: Fine-grained personal access tokens are not yet supported.'
-    end
 
     context 'when the token is missing' do
       let(:token) { nil }
@@ -122,8 +128,6 @@ RSpec.describe ::Authz::Tokens::AuthorizeGranularScopesService, feature_category
         let_it_be(:boundary, freeze: false) { Authz::Boundary.for(group) }
 
         before do
-          stub_feature_flags(granular_personal_access_tokens_enforcement_saas: group)
-
           group.namespace_settings.update!(
             enforce_granular_tokens: true,
             granular_tokens_enforced_after: Date.current
@@ -156,8 +160,6 @@ RSpec.describe ::Authz::Tokens::AuthorizeGranularScopesService, feature_category
           let_it_be(:project_b, freeze: false) { create(:project, group: other_group) }
 
           before do
-            stub_feature_flags(granular_personal_access_tokens_enforcement_saas: [group, other_group])
-
             other_group.namespace_settings.update!(
               enforce_granular_tokens: true,
               granular_tokens_enforced_after: Date.current
@@ -182,41 +184,6 @@ RSpec.describe ::Authz::Tokens::AuthorizeGranularScopesService, feature_category
             end.to issue_same_number_of_queries_as(control).allow_skip_cache_inconsistency.or_fewer
           end
         end
-
-        context 'when the `granular_personal_access_tokens` feature flag is disabled' do
-          before do
-            stub_feature_flags(granular_personal_access_tokens: false)
-          end
-
-          it_behaves_like 'successful response'
-        end
-
-        context 'when the `granular_personal_access_tokens_enforcement_saas` feature flag is disabled' do
-          before do
-            stub_feature_flags(granular_personal_access_tokens_enforcement_saas: false)
-          end
-
-          it_behaves_like 'successful response'
-        end
-
-        context 'when `granular_personal_access_tokens_enforcement_saas` FF is enabled for a different namespace' do
-          before do
-            stub_feature_flags(granular_personal_access_tokens_enforcement_saas: create(:group))
-          end
-
-          it_behaves_like 'successful response'
-        end
-
-        context 'when `granular_personal_access_tokens_enforcement_saas` FF is not enabled for root' do
-          let_it_be(:sub_group, freeze: false) { create(:group, parent: group) }
-          let_it_be(:boundary, freeze: false) { Authz::Boundary.for(sub_group) }
-
-          before do
-            stub_feature_flags(granular_personal_access_tokens_enforcement_saas: sub_group)
-          end
-
-          it_behaves_like 'successful response'
-        end
       end
     end
 
@@ -230,8 +197,6 @@ RSpec.describe ::Authz::Tokens::AuthorizeGranularScopesService, feature_category
         let_it_be(:boundary, freeze: false) { Authz::Boundary.for(group) }
 
         before do
-          stub_feature_flags(granular_personal_access_tokens_enforcement_saas: group)
-
           group.namespace_settings.update!(
             enforce_granular_tokens: true,
             granular_tokens_enforced_after: Date.current
@@ -268,14 +233,6 @@ RSpec.describe ::Authz::Tokens::AuthorizeGranularScopesService, feature_category
         it_behaves_like 'error response', 'Access denied: Fine-grained oauth access tokens are not yet supported.'
       end
 
-      context 'when the `granular_personal_access_tokens` feature flag is disabled' do
-        before do
-          stub_feature_flags(granular_personal_access_tokens: false)
-        end
-
-        it_behaves_like 'successful response'
-      end
-
       context 'when the consent grant does not include the required permission' do
         let(:permissions) { :read_member_role }
 
@@ -305,6 +262,100 @@ RSpec.describe ::Authz::Tokens::AuthorizeGranularScopesService, feature_category
 
       it 'exposes the missing permissions in the payload' do
         expect(service.execute.payload).to eq(denied_permissions: [:read_issue, :read_epic, :read_fork])
+      end
+    end
+
+    # A renamed assignable permission stays defined, marked deprecated, until its file is
+    # removed after the rename migration is finalized. The token form offers only the live one.
+    context 'when a deprecated assignable permission holds the missing permission' do
+      let(:permissions) { :read_member_role }
+      let(:live_assignable) { Authz::PermissionGroups::Assignable.get(:read_member_role) }
+      let(:deprecated_assignable) do
+        Authz::PermissionGroups::Assignable.new(
+          { name: 'view_member_role', deprecated: true, permissions: [:read_member_role] },
+          live_assignable.source_file.sub(/read\.yml\z/, 'view.yml')
+        )
+      end
+
+      context 'when it is defined before the live one' do
+        before do
+          allow(Authz::PermissionGroups::Assignable).to receive(:definitions)
+            .and_wrap_original { |original| [deprecated_assignable, *original.call] }
+        end
+
+        it_behaves_like 'error response',
+          'Access denied: This operation requires a fine-grained personal access token ' \
+            'with the following instance permissions: [Member Role: Read].'
+      end
+
+      context 'when no live one holds it' do
+        before do
+          allow(Authz::PermissionGroups::Assignable).to receive(:definitions).and_wrap_original do |original|
+            [deprecated_assignable, *original.call.reject { |a| a.permissions.include?(:read_member_role) }]
+          end
+        end
+
+        it_behaves_like 'error response',
+          'Access denied: This operation requires a fine-grained personal access token ' \
+            'with the following instance permissions: [Member Role: View].'
+      end
+    end
+
+    context 'when the boundary is a public project' do
+      let_it_be(:public_project, freeze: false) { create(:project, :public) }
+      let_it_be(:boundary, freeze: false) { Authz::Boundary.for(public_project) }
+      let_it_be(:permissions) { :read_code }
+
+      context 'when the token holds the permission' do
+        let_it_be(:token, freeze: false) { create(:granular_pat, boundary: boundary, permissions: :read_code) }
+
+        it 'does not mark the response as public access' do
+          result = service.execute
+
+          expect(result).to be_success
+          expect(result.payload).not_to have_key(:public_access)
+        end
+      end
+
+      context 'when only the public access rule admits the token' do
+        let_it_be(:token, freeze: false) { create(:granular_pat) }
+
+        before_all do
+          public_project.add_maintainer(token.user)
+        end
+
+        it 'denies the request with the permissions the token lacks' do
+          result = service.execute
+
+          expect(result).to be_error
+          expect(result.reason).to be_nil
+          expect(result.payload).to eq(denied_permissions: [:read_code])
+          expect(result.message).to eq('Access denied: This operation requires a fine-grained personal access ' \
+            'token with the following project permissions: [Code: Read].')
+        end
+
+        context 'when the caller allows public access' do
+          subject(:service) do
+            described_class.new(boundaries: boundary, permissions: permissions, token: token, allow_public_access: true)
+          end
+
+          it 'marks the response as public access with the denial to use for anonymous-only endpoints' do
+            result = service.execute
+
+            expect(result).to be_success
+            expect(result.payload).to eq(public_access: true, denied_permissions: [:read_code])
+            expect(result.message).to eq('Access denied: This operation requires a fine-grained personal access ' \
+              'token with the following project permissions: [Code: Read].')
+          end
+        end
+      end
+
+      context 'when the token is a legacy personal access token' do
+        let_it_be(:token, freeze: false) { create(:personal_access_token) }
+
+        it 'does not mark the response as public access' do
+          expect(service.execute.payload).not_to have_key(:public_access)
+        end
       end
     end
 
@@ -424,9 +475,10 @@ RSpec.describe ::Authz::Tokens::AuthorizeGranularScopesService, feature_category
         # In this case the authorization succeeds on the project boundary. The
         # group and instance boundaries are no longer checked.
         it 'returns result of the first successful authorization' do
-          expect(token).to receive(:can?).with(:create_member_role, project_boundary).and_call_original
-          expect(token).not_to receive(:can?).with(:create_member_role, group_boundary)
-          expect(token).not_to receive(:can?).with(:create_member_role, instance_boundary)
+          allow(Ability).to receive(:allowed?).and_call_original
+          expect(Ability).to receive(:allowed?).with(token, :create_member_role, project_boundary).and_call_original
+          expect(Ability).not_to receive(:allowed?).with(token, :create_member_role, group_boundary)
+          expect(Ability).not_to receive(:allowed?).with(token, :create_member_role, instance_boundary)
 
           result = service.execute
 
@@ -439,10 +491,15 @@ RSpec.describe ::Authz::Tokens::AuthorizeGranularScopesService, feature_category
         let_it_be(:permissions) { :delete_member_role }
 
         it 'authorizes based on boundary priority order' do
-          expect(token).to receive(:can?).with(:delete_member_role, project_boundary).and_call_original.ordered
-          expect(token).to receive(:can?).with(:delete_member_role, group_boundary).and_call_original.ordered
-          expect(token).to receive(:can?).with(:delete_member_role, user_boundary).and_call_original.ordered
-          expect(token).to receive(:can?).with(:delete_member_role, instance_boundary).and_call_original.ordered
+          allow(Ability).to receive(:allowed?).and_call_original
+          expect(Ability).to receive(:allowed?)
+            .with(token, :delete_member_role, project_boundary).and_call_original.ordered
+          expect(Ability).to receive(:allowed?)
+            .with(token, :delete_member_role, group_boundary).and_call_original.ordered
+          expect(Ability).to receive(:allowed?)
+            .with(token, :delete_member_role, user_boundary).and_call_original.ordered
+          expect(Ability).to receive(:allowed?)
+            .with(token, :delete_member_role, instance_boundary).and_call_original.ordered
 
           result = service.execute
 

@@ -17,7 +17,7 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
   end
 
   shared_examples 'accepts project paths with dots' do
-    it do
+    it 'responds with 200 OK' do
       subject
 
       expect(response).to have_gitlab_http_status(:ok)

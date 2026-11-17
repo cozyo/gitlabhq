@@ -89,8 +89,6 @@ module WebpackHelper
       route.pop
     end
 
-    chunks = webpack_entrypoint_paths("default", extension: 'js') if chunks.empty?
-
     javascript_include_tag(*chunks)
   end
 
@@ -119,16 +117,9 @@ module WebpackHelper
   end
 
   def rspack_enabled?
-    # The rollout flag's actor is the request: a nil current_user never matches a percentage_of_actors
-    # gate, which would exclude anonymous traffic. The opt-in flag takes current_user so individuals
-    # can be enabled with --user without skewing the rollout percentage.
-    default = Gitlab.config.webpack.bundler == 'rspack' ||
-      (Rails.env.production? && (
-        Feature.enabled?(:rspack_production_assets, Feature.current_request) ||
-        Feature.enabled?(:rspack_production_assets_opt_in, current_user)
-      ))
+    return true if Rails.env.production?
 
-    Gitlab::Utils.to_boolean(ENV['ENABLE_RSPACK'], default: default)
+    Gitlab::Utils.to_boolean(ENV['ENABLE_RSPACK'], default: Gitlab.config.webpack.bundler == 'rspack')
   end
 
   def bundler_manifest_filename

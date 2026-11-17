@@ -74,6 +74,14 @@ RSpec.describe Gitlab::Checks::ChangesAccess, feature_category: :source_code_man
         subject.validate!
       end
 
+      it 'logs the number of refs in the push' do
+        expect(Gitlab::Checks::ChangesAccessLogger).to receive(:new)
+          .with(project: project, total_ref_count: changes.length)
+          .and_call_original
+
+        subject.validate!
+      end
+
       it 'logs denied status on ForbiddenError' do
         allow_next_instance_of(Gitlab::Checks::PushCheck) do |instance|
           allow(instance).to receive(:validate!)

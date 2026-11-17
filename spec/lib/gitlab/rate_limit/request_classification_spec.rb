@@ -65,6 +65,65 @@ RSpec.describe Gitlab::RateLimit::RequestClassification, feature_category: :rate
     end
   end
 
+  describe 'OAUTH_TOKEN_CHECK_PATH_REGEX' do
+    subject { described_class::OAUTH_TOKEN_CHECK_PATH_REGEX }
+
+    it { is_expected.to match('/oauth/token/info') }
+    it { is_expected.to match('/oauth/token/info.json') }
+    it { is_expected.not_to match('/oauth/token/info.xml') }
+    it { is_expected.to match('/oauth/userinfo') }
+    it { is_expected.to match('/o/my-org/oauth/token/info') }
+    it { is_expected.to match('/o/my-org/oauth/userinfo') }
+    it { is_expected.not_to match('/oauth/token') }
+    it { is_expected.not_to match('/oauth/token/info/extra') }
+    it { is_expected.not_to match('/group/project/oauth/userinfo') }
+    it { is_expected.not_to match('/api/v4/oauth/userinfo') }
+  end
+
+  describe '#authenticated_requester' do
+    subject { request.send(:authenticated_requester) }
+
+    let_it_be(:user) { create(:user) }
+    let_it_be(:token) { create(:oauth_access_token, resource_owner: user, scopes: [:openid]) }
+
+    let(:env) { { 'HTTP_AUTHORIZATION' => "Bearer #{token.plaintext_token}" } }
+    let(:request) { request_class.new(Rack::MockRequest.env_for(path).merge(env)) }
+
+    where(:path) do
+      %w[/oauth/token/info /oauth/userinfo /o/my-org/oauth/token/info /o/my-org/oauth/userinfo]
+    end
+
+    with_them do
+      it { is_expected.to eq(user) }
+
+      context 'with a personal access token' do
+        let_it_be(:personal_access_token) { create(:personal_access_token, user: user, scopes: [:read_user]) }
+
+        let(:env) { { 'HTTP_AUTHORIZATION' => "Bearer #{personal_access_token.token}" } }
+
+        it { is_expected.to eq(user) }
+      end
+
+      context 'with an unknown token' do
+        let(:env) { { 'HTTP_AUTHORIZATION' => 'Bearer unknown' } }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'without a token' do
+        let(:env) { {} }
+
+        it { is_expected.to be_nil }
+      end
+    end
+
+    context 'on the token endpoint' do
+      let(:request) { request_class.new(Rack::MockRequest.env_for('/oauth/token', method: 'POST').merge(env)) }
+
+      it { is_expected.to be_nil }
+    end
+  end
+
   describe 'MCP_PATH_REGEX' do
     subject { described_class::MCP_PATH_REGEX }
 
@@ -268,6 +327,53 @@ RSpec.describe Gitlab::RateLimit::RequestClassification, feature_category: :rate
         end
 
         it { is_expected.to eq(expected) }
+      end
+    end
+  end
+
+  describe '#packages_api_path?' do
+    subject { request.send(:packages_api_path?) }
+
+    where(:path, :expected_with_flag, :expected_without_flag) do
+      '/api/v4/projects/1/packages/maven/a/file.jar'            | true  | true
+      '/api/v4/groups/1/-/packages/nuget/index'                 | true  | true
+      '/api/v4/projects/1/packages'                             | true  | false
+      '/api/v4/projects/1/packages.json'                        | true  | false
+      '/api/v4/projects/1/packages/50'                          | true  | false
+      '/api/v4/projects/1/packages/50/pipelines'                | true  | false
+      '/api/v4/projects/1/packages/50/package_files/7/download' | true  | false
+      '/api/v4/groups/1/packages'                               | false | false
+      '/api/v4/projects/1/issues'                               | false | false
+    end
+
+    with_them do
+      it { is_expected.to eq(expected_with_flag) }
+
+      context 'when the application is mounted at a relative URL' do
+        before do
+          stub_config_setting(relative_url_root: '/gitlab/root')
+        end
+
+        it { is_expected.to eq(expected_with_flag) }
+      end
+
+      context 'when packages_api_throttle_extended_paths is disabled' do
+        before do
+          stub_feature_flags(packages_api_throttle_extended_paths: false)
+        end
+
+        it { is_expected.to eq(expected_without_flag) }
+      end
+    end
+
+    context 'with a path the narrower regex matches' do
+      let(:path) { '/api/v4/projects/1/packages/npm/foo' }
+
+      it 'does not check the flag' do
+        allow(Feature).to receive(:enabled?).and_call_original
+
+        expect(request.send(:packages_api_path?)).to be(true)
+        expect(Feature).not_to have_received(:enabled?).with(:packages_api_throttle_extended_paths, anything)
       end
     end
   end

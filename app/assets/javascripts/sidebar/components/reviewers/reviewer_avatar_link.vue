@@ -1,7 +1,7 @@
 <script>
 // NOTE! For the first iteration, we are simply copying the implementation of Assignees
 // It will soon be overhauled in Issue https://gitlab.com/gitlab-org/gitlab/-/issues/233736
-import { GlTooltipDirective, GlLink } from '@gitlab/ui';
+import { GlLink } from '@gitlab/ui';
 import { TYPE_ISSUE, TYPE_MERGE_REQUEST } from '~/issues/constants';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import ReviewerAvatar from './reviewer_avatar.vue';
@@ -11,9 +11,6 @@ export default {
   components: {
     ReviewerAvatar,
     GlLink,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     user: {

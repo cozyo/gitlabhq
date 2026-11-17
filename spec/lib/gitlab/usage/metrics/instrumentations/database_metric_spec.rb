@@ -147,9 +147,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::DatabaseMetric, feature
         subject do
           database_metric_class.tap do |metric_class|
             metric_class.relation { Issue }
-            metric_class.operation(:estimate_batch_distinct_count) do |result|
-              result.foo
-            end
+            metric_class.operation(:estimate_batch_distinct_count, &:foo)
             metric_class.start { Issue.minimum(:id) }
             metric_class.finish { Issue.maximum(:id) }
           end.new(time_frame: 'all')

@@ -2,11 +2,14 @@
 import {
   GlButton,
   GlAlert,
+  GlFormCheckbox,
   GlFilteredSearchToken,
+  GlIcon,
   GlIntersectionObserver,
+  GlSprintf,
   GlToastMixin,
 } from '@gitlab/ui';
-import { debounce, isEmpty, isEqual } from 'lodash-es';
+import { debounce, isEmpty, isEqual, omit } from 'lodash-es';
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import axios from '~/lib/utils/axios_utils';
 import { s__, __, n__, formatNumber, sprintf } from '~/locale';
@@ -23,7 +26,7 @@ import {
   NAMESPACE_PROJECT,
   STATUS_CLOSED,
 } from '~/issues/constants';
-import { DEFAULT_PAGE_SIZE, issuableListTabs } from '~/vue_shared/issuable/list/constants';
+import { DEFAULT_PAGE_SIZE } from '~/vue_shared/issuable/list/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { fetchPolicies } from '~/lib/graphql';
 import { isPositiveInteger } from '~/lib/utils/number_utils';
@@ -91,8 +94,8 @@ import namespaceSavedViewQuery from '~/work_items/list/graphql/namespace_saved_v
 import getNamespaceSavedViewsQuery from '~/work_items/list/graphql/work_item_saved_views_namespace.query.graphql';
 
 import FilteredSearchBar from '~/vue_shared/components/filtered_search_bar/filtered_search_bar_root.vue';
-import NewResourceDropdown from '~/vue_shared/components/new_resource_dropdown/new_resource_dropdown.vue';
-import IssuableTabs from '~/vue_shared/issuable/list/components/issuable_tabs.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
 
 import {
   convertLegacyTypeFormat,
@@ -109,7 +112,6 @@ import {
   saveSavedView,
   getSavedViewFilterTokens,
   convertToSearchQuery,
-  updateNamespaceDisplaySettings,
 } from 'ee_else_ce/work_items/list/utils';
 import { hasBoardViewMode } from 'ee_else_ce/work_items/view_modes';
 
@@ -144,10 +146,15 @@ import {
   viewModeChanged,
   preferencesChanged,
 } from '~/work_items/list/view_change_detection';
-import { persistSortPreference } from '~/work_items/list/display_settings_preferences';
+import {
+  persistSortPreference,
+  persistMetadataPreference,
+  alertPreferenceError,
+  getSignedOutDisplaySettings,
+  saveSignedOutDisplaySettings,
+} from '~/work_items/list/display_settings_preferences';
 import { buildInitialViewState } from '~/work_items/list/saved_view_config';
 
-import searchProjectsQuery from '../list/graphql/search_projects.query.graphql';
 import namespaceWorkItemChangesSubscription from '../list/graphql/namespace_work_item_changes.subscription.graphql';
 import workItemSavedViewUpdatedSubscription from '../list/graphql/work_item_saved_view_updated.subscription.graphql';
 import {
@@ -167,10 +174,9 @@ import SavedViewsLimitWarningModal from '../list/components/work_items_saved_vie
 import SavedViewsSelectors from '../list/components/work_items_saved_views_selectors.vue';
 import ListActions from '../list/components/work_item_list_actions.vue';
 import CreateWorkItemModal from '../components/create_work_item_modal.vue';
-import EmptyStateWithAnyIssues from '../list/components/empty_state_with_any_issues.vue';
-import EmptyStateWithoutAnyIssues from '../list/components/empty_state_without_any_issues.vue';
-import EmptyStateWithAnyTickets from '../list/components/empty_state_with_any_tickets.vue';
-import EmptyStateWithoutAnyTickets from '../list/components/empty_state_without_any_tickets.vue';
+import FilterEmptyState from '../list/components/filter_empty_state.vue';
+import EmptyState from '../list/components/empty_state.vue';
+import TicketEmptyState from '../list/components/ticket_empty_state.vue';
 import InfoBanner from '../list/components/info_banner.vue';
 import NewSavedViewModal from '../list/components/work_items_new_saved_view_modal.vue';
 import WorkItemDetailPanel from '../components/work_item_detail_panel.vue';
@@ -194,6 +200,7 @@ import {
   DISPLAY_SETTINGS_PAGE_GROUP_BY,
 } from '../constants';
 import { GROUP_SORT } from '../board/grouping/ordering';
+import { MAX_VISIBLE_GROUPS } from '../board/grouping/visibility';
 
 const ListView = () => import('ee_else_ce/work_items/list/list_view.vue');
 const BoardView = () => import('~/work_items/board/board_view.vue');
@@ -224,22 +231,20 @@ const WorkItemTypeToken = () =>
 const REALTIME_DEBOUNCE_MS = 500;
 
 export default {
-  issuableListTabs,
   WORK_ITEM_CREATE_SOURCES,
   CREATION_CONTEXT_LIST_ROUTE,
-  VIEW_CONTEXT,
-  VIEW_MODE_LIST,
-  searchProjectsQuery,
-  i18n: {
-    boardFeedbackLinkText: s__('WorkItemPlanningView|Share feedback on the Board view'),
-  },
   BOARD_FEEDBACK_INTERNAL_ISSUE_URL: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/607858',
   BOARD_FEEDBACK_PUBLIC_ISSUE_URL: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/632391',
   name: 'PlanningView',
   components: {
     GlButton,
     GlAlert,
+    GlFormCheckbox,
+    GlIcon,
     GlIntersectionObserver,
+    IndexLayout,
+    PanelActionsPortal,
+    GlSprintf,
     InfoBanner,
     SavedViewsNotFoundModal,
     SavedViewsLimitWarningModal,
@@ -250,13 +255,10 @@ export default {
     WorkItemDisplaySettingsDrawer,
     WorkItemViewModeToggle,
     WorkItemDisplaySettingsButton,
-    EmptyStateWithAnyIssues,
-    EmptyStateWithoutAnyIssues,
-    EmptyStateWithAnyTickets,
-    EmptyStateWithoutAnyTickets,
-    NewResourceDropdown,
+    FilterEmptyState,
+    EmptyState,
+    TicketEmptyState,
     NewSavedViewModal,
-    IssuableTabs,
     ListView,
     BoardView,
     TableView,
@@ -265,7 +267,6 @@ export default {
   mixins: [glFeatureFlagMixin(), InternalEvents.mixin(), GlToastMixin],
   inject: [
     'isIssueRepositioningDisabled',
-    'groupId',
     'subscribedSavedViewLimit',
     'canCreateSavedView',
     'newWorkItemEmailAddress',
@@ -283,7 +284,6 @@ export default {
     'metadataLoading',
     'canAdminIssue',
     'isGroup',
-    'isGroupIssuesList',
     'isServiceDeskSupported',
     'workItemType',
     'hasEpicsFeature',
@@ -295,11 +295,6 @@ export default {
     rootPageFullPath: {
       type: String,
       required: true,
-    },
-    withTabs: {
-      type: Boolean,
-      required: false,
-      default: true,
     },
     eeSearchTokens: {
       type: Array,
@@ -351,6 +346,7 @@ export default {
       isLoggedIn: loggedIn,
       isSortKeyInitialized: !loggedIn,
       currentWorkItemsCount: 0,
+      boardOverLimitGroupCount: 0,
       currentWorkItemIds: [],
       isDisplayDrawerOpen: false,
       displayDrawerPage: DISPLAY_SETTINGS_PAGE_ROOT,
@@ -366,7 +362,15 @@ export default {
         return getWorkItemsCountOnlyQuery;
       },
       variables() {
-        return this.queryVariables;
+        // Pagination doesn't change the count. On root groups most sorts force a much slower
+        // query, but the sort also picks which search matching the backend uses, so keep it then.
+        return omit(this.queryVariables, [
+          ...(this.queryVariables.search ? [] : ['sort']),
+          'afterCursor',
+          'beforeCursor',
+          'firstPageSize',
+          'lastPageSize',
+        ]);
       },
       update(data) {
         return data?.namespace?.workItems.count || 0;
@@ -384,12 +388,13 @@ export default {
       variables() {
         return {
           fullPath: this.rootPageFullPath,
+          includeDescendants: true,
           ...this.apiTypesArgument,
         };
       },
       update(data) {
         this.hasWorkItemsFailed = false;
-        return data?.namespace?.workItems.nodes.length > 0 || false;
+        return data?.namespace?.workItems.count > 0 || false;
       },
       result({ data }) {
         // Runs with no data after an error; throwing here stops vue-apollo resubscribing,
@@ -414,8 +419,9 @@ export default {
           id: this.savedViewId,
         };
       },
+      // The not-found check depends on hasStatusFeature, which comes from the metadata query.
       skip() {
-        return !this.isSavedView;
+        return !this.isSavedView || this.metadataLoading;
       },
       update(data) {
         return data?.namespace?.savedViews?.nodes[0];
@@ -522,7 +528,7 @@ export default {
             // Sync default sort to URL on fresh load so the URL always reflects current state.
             // Guard against overwriting existing params (e.g. sv_limit_id on redirect from saved view).
             if (!Object.keys(this.$route.query).length) {
-              this.updateRouterQueryParams();
+              this.updateRouterQueryParams({ replace: true });
             }
             this.saveSessionFilters(this.filterTokens);
           }
@@ -543,8 +549,13 @@ export default {
   },
 
   computed: {
+    pageHeading() {
+      return this.isServiceDeskList ? __('Service Desk') : s__('WorkItem|Work items');
+    },
     isPlanningViewBoardEnabled() {
-      return hasBoardViewMode && Boolean(this.glFeatures.planningViewBoards);
+      return (
+        hasBoardViewMode && Boolean(this.glFeatures.planningViewBoards) && this.hasStatusFeature
+      );
     },
     isPlanningViewTableEnabled() {
       return Boolean(this.glFeatures.planningViewTable);
@@ -559,6 +570,11 @@ export default {
     },
     isTableView() {
       return this.viewMode === VIEW_MODE_TABLE && this.isPlanningViewTableEnabled;
+    },
+    // The list and table share one <component>, so table-only props go through here to keep
+    // them off the list view.
+    tableViewProps() {
+      return this.isTableView ? { canManageColumns: this.isLoggedIn } : {};
     },
     hasWorkItemsLoading() {
       return this.$apollo.queries.hasWorkItems.loading;
@@ -593,7 +609,7 @@ export default {
       return Boolean(this.glFeatures.workItemRestApiFrontendUsers);
     },
     workItemDetailPanelEnabled() {
-      return this.displaySettings?.commonPreferences?.shouldOpenItemsInSidePanel ?? true;
+      return this.displaySettingsSoT?.commonPreferences?.shouldOpenItemsInSidePanel ?? true;
     },
     isItemSelected() {
       return !isEmpty(this.activeItem);
@@ -604,9 +620,6 @@ export default {
           ? this.activeItem?.workItemType?.name
           : this.activeItem?.workItemType;
       return this.workItemType || activeWorkItemTypeName;
-    },
-    hasSearch() {
-      return Boolean(this.searchQuery);
     },
     namespace() {
       return this.isGroup ? NAMESPACE_GROUP : NAMESPACE_PROJECT;
@@ -622,15 +635,6 @@ export default {
         return false;
       }
       return this.savedViewNotFound || !this.isSubscribedToSavedView;
-    },
-    tabs() {
-      if (this.withTabs) {
-        return this.$options.issuableListTabs;
-      }
-      return [];
-    },
-    currentTabCount() {
-      return this.workItemsCount;
     },
     preferencesChanged() {
       if (!this.initialPreferences) return false;
@@ -680,15 +684,32 @@ export default {
     showSaveChanges() {
       return this.savedView?.userPermissions?.updateSavedView && this.viewConfigChanged;
     },
-    isBulkEditDisabled() {
-      return this.showBulkEditSidebar || this.currentWorkItemsCount === 0;
+    showBulkEditButton() {
+      return this.allowBulkEditing && !this.showBulkEditSidebar && this.currentWorkItemsCount > 0;
+    },
+    isBulkEditing() {
+      return this.allowBulkEditing && this.showBulkEditSidebar;
     },
     hasActiveFilters() {
       return !isEmpty(this.apiFilterParams);
     },
+    boardGroupLimitWarning() {
+      return sprintf(
+        s__(
+          'WorkItemPlanningView|Boards show up to %{maxGroups} groups at a time. Showing the first %{maxGroups} of %{totalGroups}. %{linkStart}Choose groups%{linkEnd}',
+        ),
+        { maxGroups: MAX_VISIBLE_GROUPS, totalGroups: this.boardOverLimitGroupCount },
+      );
+    },
     workItemTotalStateCount() {
       if (this.workItemsCount === null) {
         return '';
+      }
+      if (this.isBulkEditing) {
+        return sprintf(s__('WorkItem|%{totalCount} total · %{selectedCount} selected'), {
+          totalCount: formatNumber(this.workItemsCount),
+          selectedCount: formatNumber(this.checkedVisibleCount),
+        });
       }
       return n__('WorkItem|%d item', 'WorkItem|%d items', formatNumber(this.workItemsCount));
     },
@@ -727,12 +748,18 @@ export default {
         excludeProjects: hasGroupFilter,
         includeDescendants: !hasGroupFilter,
         isGroup: this.isGroup,
-        excludeGroupWorkItems: this.isGroupIssuesList,
-        useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+        useWorkItemFeatures: true,
       };
     },
     isSavedView() {
       return this.$route.name === ROUTES.savedView;
+    },
+    // Saved views keep display settings in a draft, and signed-out users cannot save them.
+    keepsDisplaySettingsLocal() {
+      return this.isSavedView || !this.isLoggedIn;
+    },
+    isSignedOutAllItems() {
+      return !this.isLoggedIn && !this.isSavedView;
     },
     urlParams() {
       return {
@@ -830,7 +857,7 @@ export default {
         },
       ];
 
-      if (this.isGroup && !this.isGroupIssuesList) {
+      if (this.isGroup) {
         tokens.push({
           order: 17,
           type: TOKEN_TYPE_GROUP,
@@ -1046,6 +1073,10 @@ export default {
       return '';
     },
     displaySettingsSoT() {
+      if (!this.isLoggedIn) {
+        return this.localDisplaySettings;
+      }
+
       return this.isSavedView
         ? {
             ...this.localDisplaySettings,
@@ -1080,10 +1111,13 @@ export default {
     savedViewId() {
       return convertToGraphQLId('WorkItems::SavedViews::SavedView', this.$route.params.view_id);
     },
+    // Ids can outlive their items, for example after a bulk edit or realtime refetch.
+    checkedVisibleCount() {
+      return this.checkedIssuableIds.filter((id) => this.currentWorkItemIds.includes(id)).length;
+    },
     allIssuablesChecked() {
       return (
-        this.currentWorkItemsCount > 0 &&
-        this.checkedIssuableIds.length === this.currentWorkItemsCount
+        this.currentWorkItemsCount > 0 && this.checkedVisibleCount === this.currentWorkItemsCount
       );
     },
     isInfoBannerVisible() {
@@ -1121,20 +1155,14 @@ export default {
         hasBlockedIssuesFeature: this.hasBlockedIssuesFeature,
         hasIssuableHealthStatusFeature: this.hasIssuableHealthStatusFeature,
         hasIssueWeightsFeature: this.hasIssueWeightsFeature,
-        hasStatusFeature: this.hasStatusFeature && !this.isServiceDeskList,
+        hasStatusFeature:
+          this.hasStatusFeature &&
+          !(this.isServiceDeskList && !this.glFeatures.workItemTicketMigration),
         hasStartDate: true,
       });
     },
-    preselectedWorkItemType() {
-      return WORK_ITEM_TYPE_NAME_ISSUE;
-    },
     canExport() {
       return !this.isGroup && this.isLoggedIn && this.currentWorkItemsCount > 0;
-    },
-    newIssueDropdownQueryVariables() {
-      return {
-        fullPath: this.rootPageFullPath,
-      };
     },
     showLimitWarningModal() {
       return Boolean(this.$route.query.sv_limit_id && !this.$route.query.sv_source_modal);
@@ -1143,9 +1171,6 @@ export default {
       // In CE, groups cannot enable create_work_items, so showNewWorkItem is always false (only enabled in EE).
       // However, we need to show the button for CE groups with projects (!hasEpicsFeature indicates CE).
       return (this.isGroup && this.hasProjects && !this.hasEpicsFeature) || this.showNewWorkItem;
-    },
-    showGroupNewWorkItem() {
-      return this.isGroupIssuesList && this.hasProjects;
     },
     isServiceDeskList() {
       return this.workItemType === WORK_ITEM_TYPE_NAME_TICKET;
@@ -1189,7 +1214,7 @@ export default {
         if (!onlyPaginationChanged) {
           this.updateData(getParameterByName(PARAM_SORT));
 
-          if (Object.keys(newValue.query).length === 0) {
+          if (this.shouldAddStateToken(newValue.query)) {
             this.addStateToken();
           }
         }
@@ -1298,11 +1323,9 @@ export default {
     if (this.isSavedView) {
       this.pageParams = getInitialPageParams(this.pageSize);
     } else {
-      const hasUrlQuery = Object.keys(this.$route.query).length > 0;
-
       this.updateData(getParameterByName(PARAM_SORT));
 
-      if (!hasUrlQuery) {
+      if (this.shouldAddStateToken(this.$route.query)) {
         this.addStateToken();
       }
     }
@@ -1316,6 +1339,9 @@ export default {
     // already known.
     if (!this.isLoggedIn) {
       this.preferencesLoaded = true;
+    }
+    if (this.isSignedOutAllItems) {
+      this.localDisplaySettings = getSignedOutDisplaySettings(this.rootPageFullPath);
     }
     // The types are provided above the keyed router-view, so on a remount they are already
     // resolved and the watcher never fires. With no type id the preferences query stays
@@ -1354,6 +1380,10 @@ export default {
       this.trackEvent('switch_view_mode_on_work_item_planning_view', { label: newViewMode });
       this.viewMode = newViewMode;
       this.displayDrawerPage = DISPLAY_SETTINGS_PAGE_ROOT;
+      if (newViewMode === VIEW_MODE_BOARD) {
+        this.showBulkEditSidebar = false;
+        this.checkedIssuableIds = [];
+      }
       if (this.isSavedView) {
         this.persistSavedViewDraft();
         return;
@@ -1404,6 +1434,10 @@ export default {
     },
     openGroupByDisplaySettings() {
       this.displayDrawerPage = DISPLAY_SETTINGS_PAGE_GROUP_BY;
+      this.isDisplayDrawerOpen = true;
+    },
+    openDisplaySettings() {
+      this.displayDrawerPage = DISPLAY_SETTINGS_PAGE_ROOT;
       this.isDisplayDrawerOpen = true;
     },
     closeDisplayDrawer() {
@@ -1482,14 +1516,19 @@ export default {
       const filteredTokens = tokens.filter(
         (token) => availableTokenTypes.includes(token.type) || token.type === FILTERED_SEARCH_TERM,
       );
-      return convertLegacyTypeFormat(filteredTokens, this.getWorkItemTypeConfiguration);
+      // Group `||` and `!=` tokens the same way the URL path does, otherwise the filter bar
+      // re-emits them as arrays and the saved view never compares equal to its baseline again.
+      return groupMultiSelectFilterTokens(
+        convertLegacyTypeFormat(filteredTokens, this.getWorkItemTypeConfiguration),
+        this.searchTokens,
+      );
     },
     handleSavedViewNotFound() {
-      this.$router.push({ name: ROUTES.index, query: { sv_not_found: true } });
+      this.$router.replace({ name: ROUTES.index, query: { sv_not_found: true } });
     },
     async handleUnsubscribedSavedView(savedView, { count, limit }) {
       if (count >= limit) {
-        this.$router.push({
+        this.$router.replace({
           name: ROUTES.index,
           query: { sv_limit_id: savedView.id, sv_source_modal: this.subscribeFromModal },
         });
@@ -1560,16 +1599,6 @@ export default {
         isDraftBoardModeUnavailable || isDraftTableModeUnavailable
           ? VIEW_MODE_LIST
           : draft.viewMode;
-    },
-    handleClickTab(state) {
-      if (this.state === state) {
-        return;
-      }
-
-      this.state = state;
-      this.pageParams = getInitialPageParams(this.pageSize);
-
-      this.updateRouterQueryParams();
     },
     navigateToAllItems() {
       let query;
@@ -1682,6 +1711,10 @@ export default {
     checkIfStateTokenExists() {
       return this.filterTokens.some((filterToken) => filterToken.type === TOKEN_TYPE_STATE);
     },
+    shouldAddStateToken(query) {
+      // A URL without `state` still filters to Open, so show that token next to any other filter.
+      return isEmpty(query) || (!query[PARAM_STATE] && this.filterTokens.length > 0);
+    },
     showIssueRepositioningMessage() {
       createAlert({
         message: s__(
@@ -1703,7 +1736,7 @@ export default {
       }
 
       let tokens = getFilterTokens(window.location.search, {
-        includeStateToken: !this.withTabs,
+        includeStateToken: true,
         hasCustomFieldsFeature: this.hasCustomFieldsFeature,
         convertTypeTokens: true,
       });
@@ -1863,12 +1896,20 @@ export default {
       }
     },
     persistSavedViewDraft() {
+      if (!this.isSavedView) return;
+
       if (!this.viewConfigChanged) {
         clearSavedViewDraft(this.draftStorageContext);
         return;
       }
 
       saveSavedViewDraft(this.draftStorageContext, this.viewDraftData);
+    },
+    async startBulkEdit() {
+      this.showBulkEditSidebar = true;
+      // The Bulk edit button unmounts on click, so move focus before it falls to the body.
+      await this.$nextTick();
+      this.$refs.selectAllCheckbox.$el.querySelector('input').focus();
     },
     handleAllIssuablesCheckedInput(value) {
       if (value) {
@@ -1888,46 +1929,54 @@ export default {
         },
       };
       this.persistSavedViewDraft();
+      this.storeSignedOutSettings();
+    },
+    handleLocalCommonPreferencesUpdate(newPreferences) {
+      this.localDisplaySettings = {
+        ...this.localDisplaySettings,
+        commonPreferences: {
+          ...this.localDisplaySettings.commonPreferences,
+          ...newPreferences,
+        },
+      };
+      this.storeSignedOutSettings();
+    },
+    storeSignedOutSettings() {
+      if (this.isSignedOutAllItems) {
+        saveSignedOutDisplaySettings(this.rootPageFullPath, this.localDisplaySettings);
+      }
+    },
+    // The one place that decides where a namespace display setting goes.
+    updateNamespacePreferences(newSettings) {
+      if (this.keepsDisplaySettingsLocal) {
+        this.handleLocalDisplayPreferencesUpdate(newSettings);
+        return;
+      }
+
+      this.persistNamespaceDisplaySettings(newSettings);
     },
     handleToggleGroupCollapse(groupId) {
       const current = this.namespacePreferences.collapsedGroups ?? [];
       const collapsedGroups = current.includes(groupId)
         ? current.filter((id) => id !== groupId)
         : [...current, groupId];
-      const newSettings = { ...this.namespacePreferences, collapsedGroups };
 
-      if (this.isSavedView) {
-        this.handleLocalDisplayPreferencesUpdate(newSettings);
-        return;
-      }
-
-      this.persistNamespaceDisplaySettings(newSettings);
+      this.updateNamespacePreferences({ ...this.namespacePreferences, collapsedGroups });
     },
     // A drag or Move left/right only means anything under Manual sort, so switch to it —
     // otherwise the very next Ascending/Descending render would undo the reorder.
     handleReorderGroups(groupOrder) {
-      const newSettings = {
+      this.updateNamespacePreferences({
         ...this.namespacePreferences,
         groupOrder,
         groupSort: GROUP_SORT.MANUAL,
-      };
-
-      if (this.isSavedView) {
-        this.handleLocalDisplayPreferencesUpdate(newSettings);
-        return;
-      }
-
-      this.persistNamespaceDisplaySettings(newSettings);
+      });
     },
     handleHideGroup(visibleGroups) {
-      const newSettings = { ...this.namespacePreferences, visibleGroups };
-
-      if (this.isSavedView) {
-        this.handleLocalDisplayPreferencesUpdate(newSettings);
-        return;
-      }
-
-      this.persistNamespaceDisplaySettings(newSettings);
+      this.updateNamespacePreferences({ ...this.namespacePreferences, visibleGroups });
+    },
+    handleUpdateTableSettings(settings) {
+      this.updateNamespacePreferences({ ...this.namespacePreferences, ...settings });
     },
     async persistNamespaceDisplaySettings(displaySettings) {
       if (!this.isLoggedIn) {
@@ -1935,23 +1984,19 @@ export default {
       }
 
       try {
-        await updateNamespaceDisplaySettings({
+        await persistMetadataPreference({
           apolloClient: this.$apollo,
-          namespacePath: this.rootPageFullPath,
+          namespace: this.rootPageFullPath,
           workItemTypeId: this.workItemTypeId,
-          isSavedView: this.isSavedView,
+          userPreferencesOnly: this.isSavedView,
           sort: this.sortKey,
           displaySettings,
         });
       } catch (error) {
-        createAlert({
-          message: __('Something went wrong while saving the preference.'),
-          captureError: true,
-          error,
-        });
+        alertPreferenceError(error);
       }
     },
-    updateRouterQueryParams() {
+    updateRouterQueryParams({ replace = false } = {}) {
       if (this.isSavedView) {
         return;
       }
@@ -1970,7 +2015,9 @@ export default {
           }) ?? undefined,
       };
 
-      this.$router.push({ query }).catch((error) => {
+      const navigation = replace ? this.$router.replace({ query }) : this.$router.push({ query });
+
+      navigation.catch((error) => {
         if (error.name !== 'NavigationDuplicated') {
           throw error;
         }
@@ -1983,6 +2030,7 @@ export default {
       this.hasStateToken = this.checkIfStateTokenExists();
       this.updateState(tokens);
       this.pageParams = getInitialPageParams(this.pageSize);
+      this.checkedIssuableIds = [];
 
       this.updateRouterQueryParams();
       this.saveSessionFilters(tokens);
@@ -1998,9 +2046,11 @@ export default {
         this.refetchItems({ refetchCounts: true });
       }
     },
-    handleSetPageParams(pageParams) {
+    handleSetPageParams(pageParams, { replace = false } = {}) {
       this.pageParams = pageParams;
-      this.updateRouterQueryParams();
+      // Bulk edit only acts on the visible page, so a selection can't carry over.
+      this.checkedIssuableIds = [];
+      this.updateRouterQueryParams({ replace });
     },
     handleSort(sortKey) {
       if (this.effectiveSortKey === sortKey) {
@@ -2014,6 +2064,7 @@ export default {
 
       this.sortKey = sortKey;
       this.pageParams = getInitialPageParams(this.pageSize);
+      this.checkedIssuableIds = [];
 
       if (this.isLoggedIn) {
         this.saveSortPreference(sortKey);
@@ -2051,7 +2102,7 @@ export default {
     },
     // `cause` is set only by the realtime paths below, so a user-driven refetch (creating an
     // item, changing filters, ...) stays untagged in the request logs.
-    async refetchItems({ refetchCounts = false, cause }) {
+    async refetchItems({ refetchCounts = false, cause } = {}) {
       if (cause) {
         markRealtimeRefetch(cause);
       }
@@ -2060,9 +2111,6 @@ export default {
         this.$apollo.queries.hasWorkItems.refetch();
       }
       this.handleEvictCache();
-    },
-    extractProjects(data) {
-      return data?.group?.projects?.nodes;
     },
     resetToDefaultView() {
       this.filterTokens = [
@@ -2106,12 +2154,7 @@ export default {
       }
     },
     subscribeToWorkItemChanges(namespaceId) {
-      if (
-        this.workItemChangesSubscription ||
-        !namespaceId ||
-        !this.glFeatures.workItemsRealtime ||
-        !this.isLoggedIn
-      ) {
+      if (this.workItemChangesSubscription || !namespaceId || !this.isLoggedIn) {
         return;
       }
 
@@ -2121,6 +2164,8 @@ export default {
           variables: { namespaceId },
         })
         .subscribe({
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           next: ({ data }) => this.recordWorkItemChange(data?.namespaceWorkItemChanges),
           error: (error) => Sentry.captureException(error),
         });
@@ -2128,7 +2173,7 @@ export default {
     // No next handler needed: Apollo caches the payload by __typename/id,
     // so the savedView query re-emits and its result hook re-applies the config.
     subscribeToSavedViewChanges(savedViewId) {
-      if (!this.glFeatures.workItemsRealtime || !this.isLoggedIn) {
+      if (!this.isLoggedIn) {
         return;
       }
       if (this.savedViewChangesSubscription?.savedViewId === savedViewId) {
@@ -2153,10 +2198,6 @@ export default {
     // A reconnect doesn't replay what was missed while disconnected, so the list can look live
     // but be stale. Reload everything rather than working out what changed.
     refetchAfterReconnect() {
-      if (!this.glFeatures.workItemsRealtime) {
-        return;
-      }
-
       this.refetchItems({ refetchCounts: true, cause: 'reconnect' });
       if (this.isSavedView) {
         this.$apollo.queries.savedView.refetch();
@@ -2273,7 +2314,27 @@ export default {
 </script>
 
 <template>
-  <div class="planning-view">
+  <index-layout :heading="pageHeading" page-heading-sr-only class="planning-view">
+    <panel-actions-portal v-if="!isServiceDeskList">
+      <create-work-item-modal
+        v-if="showProjectNewWorkItem"
+        :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
+        :full-path="rootPageFullPath"
+        :hide-namespace-selector="!isGroup"
+        :is-group="isGroup"
+        :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
+        button-size="small"
+        @work-item-created="handleWorkItemCreated"
+      />
+      <list-actions
+        :can-export="canExport"
+        :show-work-item-by-email-button="showWorkItemByEmail"
+        :work-item-count="workItemsCount"
+        :query-variables="csvExportQueryVariables"
+        :full-path="rootPageFullPath"
+        :url-params="urlParams"
+      />
+    </panel-actions-portal>
     <saved-views-not-found-modal
       :show="showSavedViewNotFoundModal"
       data-testid="view-not-found-modal"
@@ -2307,48 +2368,7 @@ export default {
           </gl-alert>
         </div>
 
-        <issuable-tabs v-if="withTabs" :tabs="tabs" :current-tab="state" @click="handleClickTab">
-          <template #nav-actions>
-            <div class="gl-flex gl-justify-end gl-gap-3">
-              <gl-button
-                v-if="allowBulkEditing"
-                :disabled="isBulkEditDisabled"
-                data-testid="bulk-edit-start-button"
-                @click="showBulkEditSidebar = true"
-              >
-                {{ __('Bulk edit') }}
-              </gl-button>
-              <create-work-item-modal
-                v-if="showProjectNewWorkItem"
-                :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
-                :full-path="rootPageFullPath"
-                :hide-namespace-selector="!isGroup"
-                :is-group="isGroup"
-                :preselected-work-item-type="preselectedWorkItemType"
-                :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
-                @work-item-created="handleWorkItemCreated"
-              />
-              <new-resource-dropdown
-                v-if="showGroupNewWorkItem"
-                :query="$options.searchProjectsQuery"
-                :query-variables="newIssueDropdownQueryVariables"
-                :extract-projects="extractProjects"
-                :group-id="groupId"
-              />
-              <list-actions
-                :can-export="canExport"
-                :show-work-item-by-email-button="showWorkItemByEmail"
-                :work-item-count="currentTabCount"
-                :query-variables="csvExportQueryVariables"
-                :full-path="rootPageFullPath"
-                :url-params="urlParams"
-                :is-group-issues-list="isGroupIssuesList"
-              />
-            </div>
-          </template>
-        </issuable-tabs>
         <saved-views-selectors
-          v-else
           :selected-saved-view="savedView"
           :full-path="rootPageFullPath"
           :saved-views="subscribedSavedViews"
@@ -2359,29 +2379,7 @@ export default {
           @reset-to-default-view="resetToDefaultView"
           @subscribe-from-modal="subscribeFromModal = true"
           @error="handleError"
-        >
-          <template #header-area>
-            <list-actions
-              :can-export="canExport"
-              :show-work-item-by-email-button="showWorkItemByEmail"
-              :work-item-count="workItemsCount"
-              :query-variables="csvExportQueryVariables"
-              :full-path="rootPageFullPath"
-              :url-params="urlParams"
-              :is-group-issues-list="isGroupIssuesList"
-            />
-            <create-work-item-modal
-              v-if="showProjectNewWorkItem"
-              :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
-              :full-path="rootPageFullPath"
-              :hide-namespace-selector="!isGroup"
-              :is-group="isGroup"
-              :preselected-work-item-type="preselectedWorkItemType"
-              :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
-              @work-item-created="handleWorkItemCreated"
-            />
-          </template>
-        </saved-views-selectors>
+        />
       </template>
       <filtered-search-bar
         ref="filteredSearchBar"
@@ -2392,13 +2390,10 @@ export default {
         :initial-filter-value="filterTokens"
         :initial-sort-by="effectiveSortKey"
         sync-filter-and-sort
-        :show-checkbox="showBulkEditSidebar"
-        :checkbox-checked="allIssuablesChecked"
         show-friendly-text
         terms-as-tokens
         class="row-content-block gl-grow gl-border-t-0 @sm/panel:gl-flex"
         data-testid="issuable-search-container"
-        @checked-input="handleAllIssuablesCheckedInput"
         @on-filter="handleFilter"
         @on-sort="handleSort"
       >
@@ -2409,6 +2404,8 @@ export default {
           >
             <work-item-view-mode-toggle
               :view-mode="viewMode"
+              :is-board-enabled="isPlanningViewBoardEnabled"
+              show-board-popover
               @toggle-view-mode="handleToggleViewMode"
             />
             <work-item-display-settings-button
@@ -2437,13 +2434,10 @@ export default {
               :initial-filter-value="filterTokens"
               :initial-sort-by="effectiveSortKey"
               sync-filter-and-sort
-              :show-checkbox="showBulkEditSidebar"
-              :checkbox-checked="allIssuablesChecked"
               show-friendly-text
               terms-as-tokens
               class="row-content-block gl-grow gl-border-t-0 @sm/panel:gl-flex"
               data-testid="issuable-sticky-search-container"
-              @checked-input="handleAllIssuablesCheckedInput"
               @on-filter="handleFilter"
               @on-sort="handleSort"
             >
@@ -2454,6 +2448,7 @@ export default {
                 >
                   <work-item-view-mode-toggle
                     :view-mode="viewMode"
+                    :is-board-enabled="isPlanningViewBoardEnabled"
                     @toggle-view-mode="handleToggleViewMode"
                   />
                   <work-item-display-settings-button
@@ -2472,23 +2467,58 @@ export default {
       <!-- state-count -->
       <div
         ref="stateCountRow"
-        class="gl-flex gl-h-8 gl-flex-wrap gl-justify-between gl-gap-y-3 gl-py-3 sm:gl-flex-nowrap"
-        :class="{ 'gl-border-b': !isTableView }"
+        class="gl-border-b gl-flex gl-min-h-8 gl-flex-wrap gl-justify-between gl-gap-3 gl-py-3 sm:gl-flex-nowrap"
+        :class="{ 'gl-border-b-transparent': isTableView }"
         data-testid="state-count-row"
       >
         <div class="gl-flex gl-items-center gl-gap-3">
-          <span data-testid="work-item-count" class="gl-mr-3">{{ workItemTotalStateCount }}</span>
+          <gl-form-checkbox
+            v-if="isBulkEditing"
+            ref="selectAllCheckbox"
+            class="gl-min-h-0"
+            :class="isTableView ? 'gl-ml-4' : 'gl-ml-5'"
+            :checked="allIssuablesChecked"
+            :indeterminate="checkedVisibleCount > 0 && !allIssuablesChecked"
+            @change="handleAllIssuablesCheckedInput"
+          >
+            <span class="gl-sr-only">{{ __('Select all') }}</span>
+          </gl-form-checkbox>
+          <span data-testid="work-item-count" class="gl-shrink-0 gl-whitespace-nowrap">{{
+            workItemTotalStateCount
+          }}</span>
+          <span
+            v-if="isBoardView && boardOverLimitGroupCount"
+            class="gl-border gl-flex gl-items-center gl-gap-2 gl-rounded-base gl-border-feedback-warning gl-bg-feedback-warning gl-px-3 gl-py-1 gl-text-sm"
+            data-testid="board-group-limit-warning"
+          >
+            <gl-icon name="warning" variant="warning" />
+            <span>
+              <gl-sprintf :message="boardGroupLimitWarning">
+                <template #link="{ content }">
+                  <gl-button
+                    variant="link"
+                    class="!gl-text-sm"
+                    data-testid="board-group-limit-link"
+                    @click="openGroupByDisplaySettings"
+                    >{{ content }}</gl-button
+                  >
+                </template>
+              </gl-sprintf>
+            </span>
+          </span>
           <gl-button
-            v-if="allowBulkEditing"
+            v-if="showBulkEditButton"
             size="small"
             category="primary"
             variant="default"
-            :disabled="isBulkEditDisabled"
             data-testid="bulk-edit-start-button"
-            @click="showBulkEditSidebar = true"
+            @click="startBulkEdit"
           >
             {{ __('Bulk edit') }}
           </gl-button>
+        </div>
+
+        <div class="gl-flex gl-items-center gl-gap-3">
           <gl-button
             v-if="isBoardView"
             size="small"
@@ -2499,62 +2529,61 @@ export default {
             rel="noopener noreferrer"
             data-testid="board-feedback-link"
           >
-            {{ $options.i18n.boardFeedbackLinkText }}
+            {{ s__('WorkItemPlanningView|Share feedback on the Board view') }}
           </gl-button>
-        </div>
-
-        <template v-if="!isSavedView">
-          <gl-button
-            v-if="shouldShowSaveView"
-            size="small"
-            category="primary"
-            variant="default"
-            data-testid="save-view-button"
-            @click="isNewViewModalVisible = true"
-          >
-            {{ s__('WorkItem|Save view') }}
-          </gl-button>
-          <new-saved-view-modal
-            v-model="isNewViewModalVisible"
-            :full-path="rootPageFullPath"
-            :title="s__('WorkItem|Save view')"
-            :sort-key="sortKey"
-            :filters="apiFilterParams"
-            :display-settings="displaySettingsToSave"
-            :show-subscription-limit-warning="isSubscriptionLimitReached"
-            @hide="isNewViewModalVisible = false"
-          />
-        </template>
-        <template v-else>
-          <div v-if="viewConfigChanged" class="gl-flex">
+          <template v-if="!isSavedView">
             <gl-button
-              v-if="isLoggedIn"
+              v-if="shouldShowSaveView"
               size="small"
-              category="tertiary"
-              class="!gl-text-sm"
-              variant="link"
-              data-testid="reset-view-button"
-              @click="resetToViewDefaults"
+              category="primary"
+              variant="default"
+              data-testid="save-view-button"
+              @click="isNewViewModalVisible = true"
             >
-              {{ s__('WorkItem|Reset to defaults') }}
+              {{ s__('WorkItem|Save view') }}
             </gl-button>
-            <template v-if="showSaveChanges">
-              <div
-                data-testid="save-changes-separator"
-                class="gl-border-r gl-mx-4 gl-h-full gl-w-1 gl-border-r-subtle"
-              ></div>
+            <new-saved-view-modal
+              v-model="isNewViewModalVisible"
+              :full-path="rootPageFullPath"
+              :title="s__('WorkItem|Save view')"
+              :sort-key="sortKey"
+              :filters="apiFilterParams"
+              :display-settings="displaySettingsToSave"
+              :show-subscription-limit-warning="isSubscriptionLimitReached"
+              @hide="isNewViewModalVisible = false"
+            />
+          </template>
+          <template v-else>
+            <div v-if="viewConfigChanged" class="gl-flex">
               <gl-button
+                v-if="isLoggedIn"
                 size="small"
-                category="primary"
-                variant="default"
-                data-testid="update-view-button"
-                @click="saveViewChanges"
+                category="tertiary"
+                class="!gl-text-sm"
+                variant="link"
+                data-testid="reset-view-button"
+                @click="resetToViewDefaults"
               >
-                {{ s__('WorkItem|Save changes') }}
+                {{ s__('WorkItem|Reset to defaults') }}
               </gl-button>
-            </template>
-          </div>
-        </template>
+              <template v-if="showSaveChanges">
+                <div
+                  data-testid="save-changes-separator"
+                  class="gl-border-r gl-mx-4 gl-h-full gl-w-1 gl-border-r-subtle"
+                ></div>
+                <gl-button
+                  size="small"
+                  category="primary"
+                  variant="default"
+                  data-testid="update-view-button"
+                  @click="saveViewChanges"
+                >
+                  {{ s__('WorkItem|Save changes') }}
+                </gl-button>
+              </template>
+            </div>
+          </template>
+        </div>
       </div>
     </template>
     <component
@@ -2562,7 +2591,6 @@ export default {
       v-if="!isBoardView"
       data-testid="list-view"
       :root-page-full-path="rootPageFullPath"
-      :with-tabs="withTabs"
       :query-variables="queryVariables"
       :skip-query="shouldSkipDueToSavedViewState || metadataLoading"
       :work-items-count="workItemsCount"
@@ -2571,12 +2599,11 @@ export default {
       :checked-issuable-ids="checkedIssuableIds"
       :display-settings="displaySettingsSoT"
       :page-size="pageSize"
-      :filter-tokens="filterTokens"
       :api-filter-params="apiFilterParams"
       :sort-key="sortKey"
       :is-sort-key-initialized="isSortKeyInitialized"
-      :state="state"
       :active-item="activeItem"
+      v-bind="tableViewProps"
       @toggle-bulk-edit-sidebar="($evt) => (showBulkEditSidebar = $evt)"
       @refetch-data="handleRefetch"
       @dismiss-alert="error = undefined"
@@ -2584,6 +2611,7 @@ export default {
       @update-tokens="($evt) => (filterTokens = $evt)"
       @set-checked-issuable-ids="($evt) => (checkedIssuableIds = $evt)"
       @set-page-params="handleSetPageParams"
+      @update-table-settings="handleUpdateTableSettings"
       @page-info="($evt) => (listPageInfo = $evt)"
       @set-page-size="($evt) => (pageSize = $evt)"
       @select-item="handleSetActiveItem"
@@ -2593,19 +2621,12 @@ export default {
     >
       <template #list-empty-state>
         <template v-if="isServiceDeskList">
-          <empty-state-with-any-tickets
-            v-if="hasWorkItems"
-            :has-search="hasSearch"
-            :is-open-tab="false"
-          />
-          <empty-state-without-any-tickets v-else />
+          <filter-empty-state v-if="hasWorkItems" />
+          <ticket-empty-state v-else />
         </template>
 
-        <empty-state-with-any-issues
-          v-else-if="hasWorkItems"
-          :has-search="hasSearch"
-          :with-tabs="false"
-        >
+        <filter-empty-state v-else-if="hasWorkItems" />
+        <empty-state v-else :has-projects="hasProjects" :has-epics-feature="hasEpicsFeature">
           <template #new-issue-button>
             <create-work-item-modal
               v-if="showProjectNewWorkItem"
@@ -2613,44 +2634,11 @@ export default {
               :full-path="rootPageFullPath"
               :hide-namespace-selector="!isGroup"
               :is-group="isGroup"
-              :preselected-work-item-type="preselectedWorkItemType"
               :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
               @work-item-created="handleWorkItemCreated"
             />
-            <new-resource-dropdown
-              v-if="showGroupNewWorkItem"
-              :query="$options.searchProjectsQuery"
-              :query-variables="newIssueDropdownQueryVariables"
-              :extract-projects="extractProjects"
-              :group-id="groupId"
-            />
           </template>
-        </empty-state-with-any-issues>
-        <empty-state-without-any-issues
-          v-else
-          :show-new-issue-dropdown="showGroupNewWorkItem"
-          :has-projects="hasProjects"
-        >
-          <template #new-issue-button>
-            <create-work-item-modal
-              v-if="showProjectNewWorkItem"
-              :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
-              :full-path="rootPageFullPath"
-              :hide-namespace-selector="!isGroup"
-              :is-group="isGroup"
-              :preselected-work-item-type="preselectedWorkItemType"
-              :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
-              @work-item-created="handleWorkItemCreated"
-            />
-            <new-resource-dropdown
-              v-if="showGroupNewWorkItem"
-              :query="$options.searchProjectsQuery"
-              :query-variables="newIssueDropdownQueryVariables"
-              :extract-projects="extractProjects"
-              :group-id="groupId"
-            />
-          </template>
-        </empty-state-without-any-issues>
+        </empty-state>
       </template>
     </component>
     <board-view
@@ -2670,7 +2658,6 @@ export default {
       :updated-work-item="boardUpdatedItem"
       :realtime-matches="boardRealtimeMatches"
       :has-active-filters="hasActiveFilters"
-      :preselected-work-item-type="preselectedWorkItemType"
       :can-create-work-item="showProjectNewWorkItem"
       :has-work-items="hasWorkItems || hasWorkItemsFailed"
       :has-work-items-loading="hasWorkItemsLoading"
@@ -2680,39 +2667,12 @@ export default {
       @reorder-groups="handleReorderGroups"
       @hide-group="handleHideGroup"
       @work-item-created="handleBoardWorkItemCreated"
-      @open-group-by-settings="openGroupByDisplaySettings"
+      @open-display-settings="openDisplaySettings"
+      @group-limit-change="boardOverLimitGroupCount = $event"
     >
       <template #empty-state>
-        <empty-state-with-any-issues
-          v-if="hasWorkItems || hasWorkItemsFailed"
-          :has-search="hasSearch"
-          :with-tabs="false"
-        >
-          <template #new-issue-button>
-            <create-work-item-modal
-              v-if="showProjectNewWorkItem"
-              always-show-work-item-type-select
-              :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
-              :full-path="rootPageFullPath"
-              :is-group="isGroup"
-              :preselected-work-item-type="preselectedWorkItemType"
-              :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_BOARD"
-              @work-item-created="handleWorkItemCreated"
-            />
-            <new-resource-dropdown
-              v-if="showGroupNewWorkItem"
-              :query="$options.searchProjectsQuery"
-              :query-variables="newIssueDropdownQueryVariables"
-              :extract-projects="extractProjects"
-              :group-id="groupId"
-            />
-          </template>
-        </empty-state-with-any-issues>
-        <empty-state-without-any-issues
-          v-else
-          :show-new-issue-dropdown="showGroupNewWorkItem"
-          :has-projects="hasProjects"
-        >
+        <filter-empty-state v-if="hasWorkItems || hasWorkItemsFailed" />
+        <empty-state v-else :has-projects="hasProjects" :has-epics-feature="hasEpicsFeature">
           <template #new-issue-button>
             <create-work-item-modal
               v-if="showProjectNewWorkItem"
@@ -2720,19 +2680,11 @@ export default {
               :full-path="rootPageFullPath"
               :hide-namespace-selector="!isGroup"
               :is-group="isGroup"
-              :preselected-work-item-type="preselectedWorkItemType"
               :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_BOARD"
               @work-item-created="handleWorkItemCreated"
             />
-            <new-resource-dropdown
-              v-if="showGroupNewWorkItem"
-              :query="$options.searchProjectsQuery"
-              :query-variables="newIssueDropdownQueryVariables"
-              :extract-projects="extractProjects"
-              :group-id="groupId"
-            />
           </template>
-        </empty-state-without-any-issues>
+        </empty-state>
       </template>
     </board-view>
     <work-item-display-settings-drawer
@@ -2740,18 +2692,21 @@ export default {
       :page="displayDrawerPage"
       :header-height="drawerTopOffset"
       :view-mode="viewMode"
+      :is-board-enabled="isPlanningViewBoardEnabled"
       :sort-options="drawerSortOptions"
       :sort-key="effectiveSortKey"
       :namespace-preferences="namespacePreferences"
-      :common-preferences="displaySettings.commonPreferences"
+      :common-preferences="displaySettingsSoT.commonPreferences"
       :full-path="rootPageFullPath"
       :is-service-desk-list="isServiceDeskList"
       :is-saved-view="isSavedView"
+      :is-signed-in="isLoggedIn"
       :work-item-type-id="workItemTypeId"
       @close="closeDisplayDrawer"
       @page-change="displayDrawerPage = $event"
       @sort="handleSort"
-      @update-settings="handleLocalDisplayPreferencesUpdate"
+      @update-settings="updateNamespacePreferences"
+      @update-common-settings="handleLocalCommonPreferencesUpdate"
     />
-  </div>
+  </index-layout>
 </template>

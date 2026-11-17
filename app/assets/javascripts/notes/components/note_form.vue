@@ -48,6 +48,11 @@ export default {
       required: false,
       default: () => ({}),
     },
+    threadParticipants: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
     lineCode: {
       type: String,
       required: false,
@@ -136,6 +141,10 @@ export default {
     };
   },
   computed: {
+    // Diff comments cannot be internal notes, so keep /internal_note out of the autocomplete.
+    excludedCommands() {
+      return this.diffParams ? 'internal_note' : null;
+    },
     ...mapState(useNotes, [
       'getDiscussionCurrentUserLastNote',
       'getNoteableData',
@@ -383,6 +392,7 @@ export default {
         <markdown-editor
           ref="markdownEditor"
           :value="updatedNoteBody"
+          :data-exclude-commands="excludedCommands"
           :render-markdown-path="markdownPreviewPath"
           :markdown-docs-path="markdownDocsPath"
           :code-suggestions-config="codeSuggestionsConfig"
@@ -391,6 +401,7 @@ export default {
           :form-field-props="formFieldProps"
           :autosave-key="autosaveKey"
           :autocomplete-data-sources="autocompleteDataSources"
+          :thread-participants="threadParticipants"
           :disabled="shouldDisableField"
           supports-quick-actions
           :supports-table-of-contents="false"

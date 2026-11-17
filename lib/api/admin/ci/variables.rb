@@ -17,6 +17,7 @@ module API
                 detail 'Lists all instance-level variables. Use the `page` and `per_page` pagination parameters to ' \
                   'control the pagination of results.'
                 success Entities::Ci::Variable
+                is_array true
                 tags %w[ci_variables]
               end
               params do

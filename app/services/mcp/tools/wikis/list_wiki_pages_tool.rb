@@ -34,12 +34,6 @@ module Mcp
           group_request? ? 'group' : 'project'
         end
 
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
-        end
-
         private
 
         def container_type

@@ -65,8 +65,17 @@ module Types
 
             params.each do |param_name, param_config|
               gql_type = adapter.graphql_type(param_config[:type])
-              gql_type = [gql_type] if param_config[:array]
-              field_definition.argument param_name, gql_type, required: false, description: param_config[:description]
+              options = { required: false, description: param_config[:description] }
+              options[:experiment] = param_config[:experiment] if param_config[:experiment]
+
+              if param_config[:array]
+                gql_type = [gql_type]
+                max_size = param_config.fetch(:max_size, ::Types::BaseArgument::MAX_ARRAY_SIZE)
+                options[:validates] = { length: { maximum: max_size } }
+                options[:description] = adapter.with_size_limit(options[:description], max_size)
+              end
+
+              field_definition.argument param_name, gql_type, **options
             end
           end
         end

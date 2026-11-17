@@ -31,6 +31,14 @@ const testWorkflowID = "4711"
 func setupExecuteHandler(t *testing.T, grpcServer *testServer) *httptest.Server {
 	t.Helper()
 
+	return setupConfiguredExecuteHandler(t, grpcServer, nil)
+}
+
+// setupConfiguredExecuteHandler is setupExecuteHandler, with configure able to
+// adjust the handler before it starts serving.
+func setupConfiguredExecuteHandler(t *testing.T, grpcServer *testServer, configure func(*Handler)) *httptest.Server {
+	t.Helper()
+
 	testhelper.ConfigureSecret()
 
 	apiServer, apiClient := setupAPIServer(t, fmt.Sprintf(`{
@@ -44,9 +52,12 @@ func setupExecuteHandler(t *testing.T, grpcServer *testServer) *httptest.Server 
 	t.Cleanup(apiServer.Close)
 
 	backend := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {})
-	handler := NewHandler(apiClient, initRdb(t), backend, "").BuildHTTP()
+	handler := NewHandler(apiClient, initRdb(t), backend, "")
+	if configure != nil {
+		configure(handler)
+	}
 
-	httpServer := httptest.NewServer(handler)
+	httpServer := httptest.NewServer(handler.BuildHTTP())
 	t.Cleanup(httpServer.Close)
 
 	return httpServer
@@ -396,7 +407,11 @@ func TestBuildHTTP_TearsDownTheDwsStreamWhenTheCallerGoesAway(t *testing.T) {
 	select {
 	case err := <-streamErrs:
 		require.Error(t, err, "DWS must observe that the run was abandoned")
-		require.Equal(t, codes.Canceled, status.Code(err))
+		// A clean half-close would reach DWS as io.EOF and read as an orderly
+		// end, hiding the abandonment. The reset can still land as Canceled or
+		// Unavailable depending on which teardown path wins under contention.
+		require.NotErrorIs(t, err, io.EOF, "an abandoned run must not look like an orderly end")
+		require.Contains(t, []codes.Code{codes.Canceled, codes.Unavailable}, status.Code(err))
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for the stream to be torn down")
 	}

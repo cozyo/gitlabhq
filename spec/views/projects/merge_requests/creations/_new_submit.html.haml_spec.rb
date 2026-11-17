@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'projects/merge_requests/creations/_new_submit.html.haml', feature_category: :code_review_workflow do
   let(:merge_request) { create(:merge_request) }
-  let!(:pipeline) { create(:ci_empty_pipeline) }
+  let!(:pipeline) { create(:ci_pipeline) }
 
   before do
     controller.prepend_view_path('app/views/projects')
@@ -36,6 +36,38 @@ RSpec.describe 'projects/merge_requests/creations/_new_submit.html.haml', featur
       render
       expect(rendered).to have_text('Pipelines 1')
       expect(rendered).not_to have_text('Builds')
+    end
+  end
+
+  describe 'summarize disabled reason' do
+    before do
+      assign(:pipelines, Ci::Pipeline.none)
+      allow(view).to receive(:summarize_new_merge_request_disabled_reason)
+        .with(merge_request).and_return('Disabled reason')
+    end
+
+    it 'renders the reason when the user can summarize' do
+      render
+
+      expect(rendered).to have_css(
+        '.js-markdown-editor[data-can-summarize="true"][data-summarize-disabled-reason="Disabled reason"]'
+      )
+    end
+
+    context 'when the user cannot summarize' do
+      before do
+        allow(view).to receive(:can?)
+          .with(merge_request.author, :access_summarize_new_merge_request, merge_request.target_project)
+          .and_return(false)
+      end
+
+      it 'does not compute the reason', :aggregate_failures do
+        render
+
+        expect(rendered).to have_css('.js-markdown-editor[data-can-summarize="false"]')
+        expect(rendered).not_to have_css('.js-markdown-editor[data-summarize-disabled-reason]')
+        expect(view).not_to have_received(:summarize_new_merge_request_disabled_reason)
+      end
     end
   end
 end

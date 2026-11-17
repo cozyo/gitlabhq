@@ -1,22 +1,22 @@
 mapping:
   # EE/FOSS app should map to respective spec
-  - source: '(?<prefix>ee/)?app/(?<rest>.+)\.rb'
+  - source: '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)app/(?<rest>.+)\.rb'
     test: '%{prefix}spec/%{rest}_spec.rb'
 
   # EE extension should also map to its FOSS class spec
-  - source: 'ee/app/(?<directory>.*/)ee/(?<rest>.+)\.rb'
+  - source: '(?<domain>(?:domains/[^/]+/)?)ee/app/(?<directory>.*/)ee/(?<rest>.+)\.rb'
     test:
-      - 'spec/%{directory}%{rest}_spec.rb'
+      - '%{domain}spec/%{directory}%{rest}_spec.rb'
       # Some EE extensions also map to its EE class spec, but this is not recommended:
       # https://docs.gitlab.com/ee/development/ee_features.html#testing-ee-features-based-on-ce-features
-      - 'ee/spec/%{directory}%{rest}_spec.rb'
+      - '%{domain}ee/spec/%{directory}%{rest}_spec.rb'
 
   # EE/FOSS lib should map to respective spec
-  - source: '(?<prefix>ee/)?lib/(?<rest>.+)\.rb'
+  - source: '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)lib/(?<rest>.+)\.rb'
     test: '%{prefix}spec/lib/%{rest}_spec.rb'
 
   # Map rake tasks to its respective specs
-  - source: '(?<prefix>ee/)?lib/tasks/(?<rest>.+)\.rake'
+  - source: '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)lib/tasks/(?<rest>.+)\.rake'
     test: '%{prefix}spec/tasks/%{rest}_rake_spec.rb'
 
   # See https://gitlab.com/gitlab-org/gitlab/-/issues/368628
@@ -43,6 +43,50 @@ mapping:
       - 'spec/tooling/lib/tooling/find_tests_spec.rb'
       - 'spec/tooling/lib/tooling/predictive_tests_spec.rb'
 
+  # CI command span helper and exporter
+  - source:
+      - 'scripts/utils\.sh'
+      - 'scripts/ci/otel_span_exporter\.rb'
+    test:
+      - 'spec/scripts/ci/otel_span_shell_function_spec.rb'
+      - 'spec/scripts/ci/otel_span_exporter_spec.rb'
+
+  # The exporter loads the failure classifier, so run both specs
+  - source: 'scripts/ci/otel_span_failure_classifier\.rb'
+    test:
+      - 'spec/scripts/ci/otel_span_failure_classifier_spec.rb'
+      - 'spec/scripts/ci/otel_span_exporter_spec.rb'
+
+  # The exporter loads the resource, disk, and network collectors, so run their specs and the exporter spec
+  - source: 'scripts/ci/otel_span_resource_usage\.rb'
+    test:
+      - 'spec/scripts/ci/otel_span_resource_usage_spec.rb'
+      - 'spec/scripts/ci/otel_span_disk_usage_spec.rb'
+      - 'spec/scripts/ci/otel_span_network_usage_spec.rb'
+      - 'spec/scripts/ci/otel_span_exporter_spec.rb'
+
+  - source: 'scripts/ci/otel_span_network_usage\.rb'
+    test:
+      - 'spec/scripts/ci/otel_span_network_usage_spec.rb'
+      - 'spec/scripts/ci/otel_span_resource_usage_spec.rb'
+      - 'spec/scripts/ci/otel_span_exporter_spec.rb'
+
+  - source: 'scripts/ci/otel_span_disk_usage\.rb'
+    test:
+      - 'spec/scripts/ci/otel_span_disk_usage_spec.rb'
+      - 'spec/scripts/ci/otel_span_resource_usage_spec.rb'
+      - 'spec/scripts/ci/otel_span_exporter_spec.rb'
+
+  # Command spans around RSpec and E2E attempts
+  - source: 'scripts/rspec_helpers\.sh'
+    test: 'spec/scripts/ci/rspec_helpers_otel_span_spec.rb'
+
+  # EE-only paths list and the script that removes them in as-if-foss jobs
+  - source:
+      - '\.gitlab/ee-only-paths\.txt'
+      - 'scripts/remove-ee-only-paths\.sh'
+    test: 'spec/scripts/remove_ee_only_paths_spec.rb'
+
   # RuboCop related specs
   - source: 'rubocop/(?<rest>.+)\.rb'
     test: 'spec/rubocop/%{rest}_spec.rb'
@@ -59,6 +103,20 @@ mapping:
       - 'scripts/generate_jest_pipeline\.rb'
     test: 'spec/scripts/generate_jest_pipeline_spec.rb'
 
+  # The gems pipeline generator selects gems from the dependency graph
+  - source:
+      - 'tooling/bin/generate_gems_pipeline'
+      - 'tooling/lib/tooling/dependency_graph/generate_gems_pipeline\.rb'
+      - 'tooling/lib/tooling/dependency_graph/graph\.rb'
+    test: 'spec/tooling/lib/tooling/dependency_graph/generate_gems_pipeline_spec.rb'
+
+  # Map config to respective specs
+  - source:
+      - '\.gitlab/ci/.+\.(yml|yaml|erb)'
+      - 'scripts/[^/]+\.sh'
+      - 'scripts/ci/otel_span_exporter\.rb'
+    test: 'spec/scripts/ci/otel_span_call_sites_spec.rb'
+
   # Map config to respective specs
   - source: 'config/(?<rest>.+)\..*'
     test: 'spec/config/%{rest}_spec.rb'
@@ -72,9 +130,24 @@ mapping:
   - source: 'config/initializers/(?<rest>.+)\.rb'
     test: 'spec/initializers/%{rest}_spec.rb'
 
+  - source: '(?<prefix>ee/)?config/routes/(?<rest>.+)\.rb'
+    test:
+      - '%{prefix}spec/routing/%{rest}_routing_spec.rb'
+      - '%{prefix}spec/routing/%{rest}_spec.rb'
+
   # DB structure should map to schema spec
   - source: 'db/structure\.sql'
     test: 'spec/db/schema_spec.rb'
+
+  # The gem CI has no database. These specs run the gem against db/structure.sql and the test database,
+  # or check the gem API that the monolith calls.
+  - source: 'gems/gitlab-schema-validation/lib/.+\.rb'
+    test:
+      - 'spec/lib/gitlab/usage_data_metrics_spec.rb'
+      - 'spec/lib/gitlab/database/schema_checker_spec.rb'
+      - 'spec/lib/gitlab/usage/metrics/instrumentations/index_inconsistencies_metric_spec.rb'
+      - 'spec/lib/gitlab/usage/metrics/instrumentations/schema_inconsistencies_metric_spec.rb'
+      - 'spec/lib/gitlab/schema/validation/sources/database_spec.rb'
 
   # Migration should map to either timestamped or non-timestamped spec
   - source: 'db/(?:post_)?migrate/(?:[0-9]+)_(?<name>.+)\.rb'
@@ -83,21 +156,21 @@ mapping:
     test: 'spec/migrations/%{rest}_spec.rb'
 
   # EE/FOSS views should map to respective spec
-  - source: '(?<prefix>ee/)?app/views/(?<rest>.+)\.haml'
+  - source: '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)app/views/(?<rest>.+)\.haml'
     test: '%{prefix}spec/views/%{rest}.haml_spec.rb'
 
   # EE/FOSS controllers should map to request specs
-  - source: '(?<prefix>ee/)?app/controllers/(?<rest>.+)\.rb'
+  - source: '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)app/controllers/(?<rest>.+)\.rb'
     test: '%{prefix}spec/requests/%{rest}_spec.rb'
 
   # EE/FOSS GraphQL resolvers map to request specs
-  - source: '(?<prefix>ee/)?app/graphql/resolvers/(?<rest>.+)_resolver\.rb'
+  - source: '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)app/graphql/resolvers/(?<rest>.+)_resolver\.rb'
     test:
       - '%{prefix}spec/requests/api/graphql/%{rest}_spec.rb'
       - '%{prefix}spec/requests/api/graphql/%{rest}_query_spec.rb'
 
   # EE/FOSS GraphQL mutations map to request specs
-  - source: '(?<prefix>ee/)?app/graphql/mutations/(?<rest>.+)\.rb'
+  - source: '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)app/graphql/mutations/(?<rest>.+)\.rb'
     test: '%{prefix}spec/requests/api/graphql/mutations/%{rest}_spec.rb'
 
   # See https://gitlab.com/gitlab-org/quality/engineering-productivity/master-broken-incidents/-/issues/22561
@@ -126,30 +199,35 @@ mapping:
     test: 'spec/%{directory}%{rest}'
 
   # Map spec support to corresponding support specs
-  - source: '(?<prefix>ee/)?spec/support/(?<rest>.+)\.rb'
+  - source: '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)spec/support/(?<rest>.+)\.rb'
     test: '%{prefix}spec/support_specs/%{rest}_spec.rb'
 
   # FOSS+EE factories map to FOSS/EE model specs
   - source:
-      - '(?<prefix>ee/)?spec/factories/(?<model>.+)\.rb'
-      - '(?<prefix>ee/)?spec/factories/(?<model>.+)s\.rb'
+      - '(?<domain>(?:domains/[^/]+/)?)(?<ee>(?:ee/)?)spec/factories/(?<model>.+)\.rb'
+      - '(?<domain>(?:domains/[^/]+/)?)(?<ee>(?:ee/)?)spec/factories/(?<model>.+)s\.rb'
     test:
-      - 'spec/factories_specs/%{model}_spec.rb'
-      - '%{prefix}spec/factories_specs/%{model}_spec.rb'
-      - 'spec/models/%{model}_spec.rb'
-      - 'ee/spec/models/ee/%{model}_spec.rb'
-      - '%{prefix}spec/models/%{model}_spec.rb'
-      - '%{prefix}spec/models/%{prefix}%{model}_spec.rb'
+      - '%{domain}spec/factories_specs/%{model}_spec.rb'
+      - '%{domain}%{ee}spec/factories_specs/%{model}_spec.rb'
+      - '%{domain}spec/models/%{model}_spec.rb'
+      - '%{domain}ee/spec/models/ee/%{model}_spec.rb'
+      - '%{domain}%{ee}spec/models/%{model}_spec.rb'
+      - '%{domain}%{ee}spec/models/%{ee}%{model}_spec.rb'
 
   # Whats New should map to its respective spec
   - source: 'data/whats_new/\w*\.yml'
     test: 'spec/lib/release_highlights/validator_spec.rb'
 
-  - source: '(?<prefix>ee/)?app/models/.+\.rb'
+  - source: '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)app/models/.+\.rb'
     test: 'spec/models/every_model_spec.rb'
 
-  - source: '(?<prefix>ee/)?app/workers/.+\.rb'
+  - source: '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)app/workers/.+\.rb'
     test: 'spec/workers/every_sidekiq_worker_spec.rb'
+
+  - source:
+      - 'ee/lib/(.+/)?api/.+\.rb'
+      - 'ee/spec/support/api/routes_without_tier\.yml'
+    test: 'ee/spec/lib/api/every_ee_api_endpoint_tier_spec.rb'
 
   # Mailer previews
   - source: '(?<prefix>ee/)?app/mailers/(?<inner_prefix>ee/)?previews/.+\.rb'
@@ -193,6 +271,12 @@ mapping:
 
   ## END Remote development GraphQL resolvers
 
+  ## BEGIN Code Suggestions GraphQL resolvers whose request spec is not named after the resolver
+  - source: 'ee/app/graphql/resolvers/ai/code_suggestions_access_resolver\.rb'
+    test:
+      - 'ee/spec/requests/api/graphql/user_code_suggestions_available_spec.rb'
+  ## END Code Suggestions GraphQL resolvers
+
   ## BEGIN Remote development GraphQL types
 
   - source: 'ee/app/graphql/types/remote_development/workspace_type\.rb'
@@ -223,6 +307,29 @@ mapping:
       - 'ee/spec/requests/api/graphql/mutations/remote_development/namespace_cluster_agent_mapping_operations/delete_spec.rb'
 
   ## END Remote development GraphQL types
+
+  ## BEGIN Duo Agent Platform session lists (request specs not named after the source file)
+  - source: 'ee/app/graphql/ee/types/merge_request_type\.rb'
+    test:
+      - 'ee/spec/requests/api/graphql/project/merge_request_spec.rb'
+
+  - source: 'ee/app/graphql/resolvers/ai/duo_workflows/pipeline_workflows_resolver\.rb'
+    test:
+      - 'ee/spec/requests/api/graphql/project/pipelines/duo_workflows_spec.rb'
+
+  - source: 'ee/app/graphql/resolvers/ai/duo_workflows/workflow_links_base_resolver\.rb'
+    test:
+      - 'ee/spec/requests/api/graphql/ai/duo_workflows/*_links_spec.rb'
+
+  - source: 'ee/app/models/work_items/widgets/ai_session\.rb'
+    test:
+      - 'ee/spec/requests/api/graphql/work_item_spec.rb'
+
+  # The page-level checkpoint primers only run through a page of sessions
+  - source: 'ee/app/graphql/types/ai/duo_workflows/workflow_type\.rb'
+    test:
+      - 'ee/spec/requests/api/graphql/ai/duo_workflows/workflows_page_reads_spec.rb'
+  ## END Duo Agent Platform session lists
 
   # Usage metric schema changes should trigger validations for all metrics and tooling
   - source: 'config/metrics/schema/.*\.json'
@@ -338,8 +445,24 @@ mapping:
   # Any change to lib/sidebars/**/*.rb should map to specs that contain the words `sidebar` or `navbar`
   #
   # See https://gitlab.com/gitlab-org/gitlab/-/issues/466068#note_1988359861
-  - source: '(?<prefix>ee/)?lib/sidebars/(?<rest>.+)\.rb'
+  - source: '(?:domains/[^/]+/)?(?<prefix>ee/)?lib/sidebars/(?<rest>.+)\.rb'
     test: '%{prefix}spec/features/**/{navbar,sidebar}_spec.rb'
+
+  # The Feature catalog drift spec compares the CE catalog with the group and project sidebars,
+  # whose tiers come from each licensed feature's plan
+  - source:
+      - 'lib/onboarding/feature_library/catalog(/.+)?\.rb'
+      - '(ee/)?lib/(ee/)?sidebars/(groups|projects)/.+\.rb'
+      - 'ee/app/models/gitlab_subscriptions/features\.rb'
+      - 'lib/sidebars/menu_item\.rb'
+      - 'ee/lib/ee/sidebars/menu\.rb'
+    test: 'ee/spec/lib/onboarding/feature_library/catalog_drift_spec.rb'
+
+  # The Explore pages endpoint serializes the Feature catalog, plan context and upgrade CTA
+  - source:
+      - 'lib/onboarding/feature_library/.+\.rb'
+      - 'ee/lib/ee/onboarding/feature_library/.+\.rb'
+    test: '{,ee/}spec/requests/onboarding/feature_library_controller_spec.rb'
 
   # See https://gitlab.com/gitlab-org/gitlab/-/issues/466068#note_2131393513
   - source: 'ee/app/policies/ee/group_policy\.rb'
@@ -432,14 +555,6 @@ mapping:
       - ee/spec/features/gitlab_subscriptions/trials/access_denied_spec.rb
       - ee/spec/features/trials/lead_creation_form_validation_spec.rb
 
-  # duo pro trials
-  - source: 'ee/app/controllers/gitlab_subscriptions/trials/duo_pro_controller\.rb'
-    test: 'ee/spec/features/gitlab_subscriptions/trials/duo_pro/*_spec.rb'
-
-  # duo enterprise trials
-  - source: 'ee/app/controllers/gitlab_subscriptions/trials/duo_enterprise_controller\.rb'
-    test: 'ee/spec/features/gitlab_subscriptions/trials/duo_enterprise/*_spec.rb'
-
   # trial status widget
   - source:
       - 'ee/app/presenters/gitlab_subscriptions/trials/status_widget_presenter\.rb'
@@ -450,7 +565,7 @@ mapping:
   # Import/Export checks
   - source:
       - 'spec/lib/gitlab/import_export/all_models\.yml'
-      - '(?<prefix>ee/)?app/models/.+\.rb'
+      - '(?<prefix>(?:domains/[^/]+/)?(?:ee/)?)app/models/.+\.rb'
     test: 'spec/lib/gitlab/import_export/model_configuration_spec.rb'
 
   # Docs related checks
@@ -460,11 +575,20 @@ mapping:
   - source: 'doc/api/glql\.md'
     test: 'spec/lib/analytics/glql/documentation_spec.rb'
 
+  - source: 'scripts/lint-doc\.sh'
+    test: 'spec/scripts/lint_doc_spec.rb'
+
   # System analytics dashboards: the definition drives its content spec and the loader spec
   - source: 'ee/lib/gitlab/analytics/dashboards/system/(?<name>.+)\.yaml'
     test:
       - 'ee/spec/lib/gitlab/analytics/dashboards/system/%{name}_spec.rb'
       - 'ee/spec/services/analytics/custom_dashboards/system_dashboards_loader_spec.rb'
+
+  # The dashboard schema: tightening it must re-validate every shipped system dashboard
+  - source: 'ee/app/validators/json_schemas/analytics_dashboard\.json'
+    test:
+      - 'ee/spec/services/analytics/custom_dashboards/system_dashboards_loader_spec.rb'
+      - 'ee/spec/validators/json_schemas/analytics_dashboard_schemas_spec.rb'
 
   # Devfile and root yaml related checks
   - source:

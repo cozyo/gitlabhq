@@ -122,6 +122,37 @@ describe('UserGroupCalloutDismisser', () => {
     });
   });
 
+  describe('when sessionStorage access is denied', () => {
+    beforeEach(() => {
+      jest.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+        throw new DOMException('Access is denied for this document.', 'SecurityError');
+      });
+      createComponent({
+        queryHandler: successHandlerFactory(),
+        mutationHandler: mutationSuccessHandlerSpy,
+      });
+
+      return waitForPromises();
+    });
+
+    it('passes expected slot props to child', () => {
+      expect(defaultScopedSlotSpy).toHaveBeenLastCalledWith(
+        initialSlotProps({ shouldShowCallout: true }),
+      );
+    });
+
+    it('hides the callout when dismissed', async () => {
+      callDismissSlotProp();
+
+      await waitForPromises();
+
+      expect(defaultScopedSlotSpy).toHaveBeenLastCalledWith(
+        initialSlotProps({ shouldShowCallout: false }),
+      );
+      expect(Sentry.captureException).not.toHaveBeenCalled();
+    });
+  });
+
   describe('when loaded with errors', () => {
     beforeEach(() => {
       createComponent({

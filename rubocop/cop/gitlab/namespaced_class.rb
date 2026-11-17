@@ -50,7 +50,7 @@ module RuboCop
         def on_class(node)
           # Add potential namespaces from compact definitions like `class Foo::Bar`.
           # Remove class name because it's not a domain namespace.
-          add_potential_domain_namespace(node) { _1.pop }
+          add_potential_domain_namespace(node, &:pop)
 
           add_offense(node.loc.name) if domain_namespaces.none?
         end

@@ -14,7 +14,7 @@ import { createRouter } from './router';
 
 Vue.use(VueApollo);
 
-export const initWorkItemsRoot = ({ workItemType, withTabs } = {}) => {
+export const initWorkItemsRoot = ({ workItemType } = {}) => {
   const el = document.querySelector('#js-work-items');
 
   if (!el) {
@@ -27,8 +27,6 @@ export const initWorkItemsRoot = ({ workItemType, withTabs } = {}) => {
     fullPath,
     defaultBranch,
     routerPath,
-    // group work items list
-    isGroupIssuesList,
     // service desk list
     isServiceDeskEnabled,
     isServiceDeskSupported,
@@ -61,8 +59,6 @@ export const initWorkItemsRoot = ({ workItemType, withTabs } = {}) => {
     provide: {
       fullPath,
       workItemType,
-      // group work items list
-      isGroupIssuesList: parseBoolean(isGroupIssuesList),
       // service desk list
       isServiceDeskEnabled: parseBoolean(isServiceDeskEnabled),
       isServiceDeskSupported: parseBoolean(isServiceDeskSupported),
@@ -85,7 +81,6 @@ export const initWorkItemsRoot = ({ workItemType, withTabs } = {}) => {
       return createElement(App, {
         props: {
           rootPageFullPath: fullPath,
-          withTabs,
         },
       });
     },

@@ -92,8 +92,9 @@ class ConfirmationsController < Devise::ConfirmationsController
     end
   end
 
+  # Signing in from an organization-scoped URL fails, see https://gitlab.com/gitlab-org/gitlab/-/work_items/605584
   def sign_in_path(_user)
-    new_session_path(:user, anchor: 'login-pane', invite_email: resource.email)
+    new_user_session_path(organization_path: nil, anchor: 'login-pane', invite_email: resource.email)
   end
 
   def check_recaptcha

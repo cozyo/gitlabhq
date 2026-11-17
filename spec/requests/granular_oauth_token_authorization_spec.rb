@@ -18,7 +18,6 @@ RSpec.describe 'Granular OAuth token authorization', feature_category: :permissi
   end
 
   def enforce_granular_tokens
-    stub_feature_flags(granular_personal_access_tokens_enforcement_saas: group)
     ::NamespaceSetting.find_by!(namespace_id: group.id).update!(
       enforce_granular_tokens: true,
       granular_tokens_enforced_after: Date.current

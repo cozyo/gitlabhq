@@ -793,6 +793,11 @@ RSpec.describe Groups::TransferService, :sidekiq_inline, feature_category: :grou
             transfer_service.execute(new_parent_group)
           end
 
+          it_behaves_like 'leaves the project refresh to the refresh queue' do
+            let(:refresh_action) { transfer_service.execute(new_parent_group) }
+            let(:queued_refresh_event) { { target_type: :namespace_subtree, target_id: group.id } }
+          end
+
           it 'logs the parent change and the authorization refresh being enqueued' do
             allow(Gitlab::AppJsonLogger).to receive(:info).and_call_original
 
@@ -958,6 +963,27 @@ RSpec.describe Groups::TransferService, :sidekiq_inline, feature_category: :grou
             expect(DisallowTwoFactorForSubgroupsWorker).to receive(:perform_async).with(group.id)
 
             transfer_service.execute(new_parent_group)
+          end
+        end
+
+        context 'when new parent is a subgroup and its root group disallows 2FA for descendants' do
+          let(:root_group) { create(:group, :public, owners: user) }
+          let(:subgroup_parent) { create(:group, :public, parent: root_group) }
+
+          before do
+            root_group.namespace_settings.update!(allow_mfa_for_subgroups: false)
+          end
+
+          it 'transfers the group and updates group two factor authentication setting' do
+            expect(transfer_service.execute(subgroup_parent)).to be(true)
+
+            expect(group.reload).to have_attributes(parent: subgroup_parent, require_two_factor_authentication: false)
+          end
+
+          it 'schedules update of group two factor authentication setting for descendants' do
+            expect(DisallowTwoFactorForSubgroupsWorker).to receive(:perform_async).with(group.id)
+
+            transfer_service.execute(subgroup_parent)
           end
         end
       end
@@ -1177,6 +1203,35 @@ RSpec.describe Groups::TransferService, :sidekiq_inline, feature_category: :grou
           it 'does not publish a GroupTransferedEvent' do
             expect { transfer_service.execute(subgroup_in_new_parent_group) }
               .not_to publish_event(Groups::GroupTransferedEvent)
+          end
+
+          context 'when the group only has organizations' do
+            before do
+              CustomerRelations::IssueContact.delete_all
+              root_group.contacts.delete_all
+            end
+
+            it 'raises error' do
+              transfer_service.execute(subgroup_in_new_parent_group)
+
+              expect(transfer_service.error).to eq(
+                "Group contains contacts/organizations and you don't have enough " \
+                  "permissions to move them to the new root group."
+              )
+            end
+          end
+
+          context 'when the group uses the CRM of another group' do
+            before do
+              create(:crm_settings, group: root_group, source_group: create(:group))
+              root_group.reload
+            end
+
+            it 'does not check permissions to move crm objects' do
+              transfer_service.execute(subgroup_in_new_parent_group)
+
+              expect(transfer_service.error).to be_nil
+            end
           end
         end
       end

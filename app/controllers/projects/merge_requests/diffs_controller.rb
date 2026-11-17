@@ -80,10 +80,9 @@ class Projects::MergeRequests::DiffsController < Projects::MergeRequests::Applic
       diff_options_hash[:expanded],
       diffs_batch_params[:page],
       diffs_batch_params[:per_page],
-      options[:merge_ref_head_diff]
+      options[:merge_ref_head_diff],
+      Feature.enabled?(:unfold_diff_note_line_range_start, @merge_request.project)
     ]
-
-    expires_in(1.day) if cache_with_max_age?
 
     return unless stale?(etag: [cache_context + diff_options_hash.fetch(:paths, []), diffs])
 
@@ -98,6 +97,8 @@ class Projects::MergeRequests::DiffsController < Projects::MergeRequests::Applic
     Gitlab::Metrics.measure(:diffs_render) do
       render json: PaginatedDiffSerializer.new(current_user: current_user).represent(diffs, options)
     end
+  rescue GRPC::DeadlineExceeded, Gitlab::Git::CommandTimedOut => e
+    render_diffs_batch_timeout(e)
   end
 
   def diffs_metadata
@@ -118,12 +119,25 @@ class Projects::MergeRequests::DiffsController < Projects::MergeRequests::Applic
     params.permit(:diff_id, :diff_head, :start_sha)
   end
 
+  # A timeout here usually means a large blob, not an unavailable Gitaly. GetBlobs
+  # loads the whole page in one call, so the slow file cannot be named.
+  def render_diffs_batch_timeout(exception)
+    Gitlab::ErrorTracking.track_exception(exception)
+
+    # stale? already ran, so keep browsers from caching the error.
+    no_store
+
+    render json: {
+      error: _('Some changes took too long to load. One of the files might be too large to display.')
+    }, status: :service_unavailable
+  end
+
   def diffs_batch_params
     @diffs_batch_params ||= params.permit(:page, :per_page, paths: [])
   end
 
   def permitted_params
-    params.permit(:file_hash, :ck)
+    params.permit(:file_hash)
   end
 
   def preloadable_mr_relations
@@ -249,7 +263,7 @@ class Projects::MergeRequests::DiffsController < Projects::MergeRequests::Applic
   end
 
   def note_positions
-    @note_positions ||= Gitlab::Diff::PositionCollection.new(renderable_notes.map(&:position))
+    @note_positions ||= Gitlab::Diff::PositionCollection.new(renderable_notes.map(&:position), project: @project)
   end
 
   def renderable_notes
@@ -287,11 +301,5 @@ class Projects::MergeRequests::DiffsController < Projects::MergeRequests::Applic
 
     Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter
       .track_mr_diffs_single_file_action(merge_request: @merge_request, user: current_user)
-  end
-
-  def cache_with_max_age?
-    @merge_request.diffs_batch_cache_with_max_age? &&
-      permitted_params[:ck].present? &&
-      render_merge_ref_head_diff?
   end
 end

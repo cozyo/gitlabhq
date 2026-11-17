@@ -3,6 +3,7 @@ name: delete_oauth_application
 description: Grants the ability to delete OAuth applications
 boundaries:
   - instance
+  - group
   - user
 available_for:
   - granular_access_token

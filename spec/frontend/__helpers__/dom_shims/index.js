@@ -1,3 +1,4 @@
+import './aria_notify';
 import './clipboard';
 import './clipboard_event';
 import './create_object_url';
@@ -13,6 +14,7 @@ import './get_client_rects';
 import './image_element_properties';
 import './inner_text';
 import './performance';
+import './popover';
 import './range';
 import './scroll_by';
 import './size_properties';

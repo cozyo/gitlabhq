@@ -40,7 +40,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::DeployMenu,
             active_routes: { controller: 'groups/packages' },
             item_id: :packages_registry,
-            description: _('Publish and share packages across your organization'),
+            description: _('Publish and share packages across teams'),
             library_icon: 'package'
           )
         end
@@ -105,7 +105,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::OperationsMenu,
             active_routes: { controller: 'groups/dependency_proxies' },
             item_id: :dependency_proxy,
-            description: _('Speed up builds by caching external dependencies locally'),
+            description: _('Speed up builds by caching dependencies'),
             library_icon: 'dependency-proxy'
           )
         end

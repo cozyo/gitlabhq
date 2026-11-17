@@ -52,6 +52,21 @@ module Files
       raise_error(_('You must provide a commit message')) if @commit_message.to_s.empty?
     end
 
+    def validate_permissions!
+      super
+
+      validate_start_project!
+    end
+
+    # A file commit may start from another project only when it is upstream of this fork and the
+    # user can read its code; the REST and GraphQL commit endpoints rely on this check.
+    def validate_start_project!
+      return if @start_project == project
+      return if project.forked_from?(@start_project) && can?(current_user, :read_code, @start_project)
+
+      raise ForbiddenError, "Project is not included in the fork network for #{@start_project.full_name}"
+    end
+
     def get_last_commit_for_path(ref:, path:)
       Gitlab::Git::Commit.last_for_path(@start_project.repository, ref, path, literal_pathspec: true)
     end

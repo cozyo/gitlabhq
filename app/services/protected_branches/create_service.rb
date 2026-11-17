@@ -2,8 +2,10 @@
 
 module ProtectedBranches
   class CreateService < ProtectedBranches::BaseService
-    def execute(skip_authorization: false)
+    def execute(skip_authorization: false, skip_rate_limit: false)
       raise Gitlab::Access::AccessDeniedError unless skip_authorization || authorized?
+
+      check_rate_limit! unless skip_rate_limit
 
       save_protected_branch
 

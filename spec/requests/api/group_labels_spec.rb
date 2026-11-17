@@ -301,6 +301,33 @@ RSpec.describe API::GroupLabels, feature_category: :team_planning do
       expect(response).to have_gitlab_http_status(:no_content)
     end
 
+    context 'when the user reaches the label delete limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(label_delete_limit: 1)
+      end
+
+      it 'returns 429 and keeps the label' do
+        delete api("/groups/#{group.id}/labels/#{create(:group_label, group: group).id}", user)
+        expect(response).to have_gitlab_http_status(:no_content)
+
+        delete api("/groups/#{group.id}/labels/#{valid_group_label_title_1_esc}", user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['message']['error'])
+          .to eq('This endpoint has been requested too many times. Try again later.')
+        expect(group.labels).to include(group_label1)
+      end
+
+      it 'does not throttle another user' do
+        other_user = create(:user, maintainer_of: group)
+
+        delete api("/groups/#{group.id}/labels/#{create(:group_label, group: group).id}", user)
+        delete api("/groups/#{group.id}/labels/#{create(:group_label, group: group).id}", other_user)
+
+        expect(response).to have_gitlab_http_status(:no_content)
+      end
+    end
+
     it 'returns 404 for non existing label' do
       delete api("/groups/#{group.id}/labels/not_exists", user)
 

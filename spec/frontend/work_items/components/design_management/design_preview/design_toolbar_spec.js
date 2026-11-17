@@ -114,6 +114,7 @@ describe('DesignToolbar', () => {
 
     expect(findWorkItemTodos().props('currentUserTodos')).toEqual([]);
     expect(findWorkItemTodos().props('isUpdating')).toBe(false);
+    expect(findWorkItemTodos().props('size')).toBe('medium');
   });
 
   it('passes isTodoUpdating down to the toggle', () => {

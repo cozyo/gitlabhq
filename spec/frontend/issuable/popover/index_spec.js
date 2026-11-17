@@ -1,6 +1,13 @@
 import { setHTMLFixture } from 'helpers/fixtures';
+import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import * as createDefaultClient from '~/lib/graphql';
+import * as initVueAppModule from '~/lib/utils/vue3compat/init_vue_app';
 import initIssuablePopovers, * as popover from '~/issuable/popover/index';
+import CommentPopover from '~/issuable/popover/components/comment_popover.vue';
+import MilestonePopover from '~/issuable/popover/components/milestone_popover.vue';
+import milestoneQuery from '~/issuable/popover/queries/milestone.query.graphql';
+import noteQuery from '~/issuable/popover/queries/note.query.graphql';
 
 createDefaultClient.default = jest.fn();
 
@@ -201,6 +208,119 @@ describe('initIssuablePopovers', () => {
     });
   });
 
+  describe('handleIssuablePopoverMount', () => {
+    const StubPopover = { render: (h) => h('div') };
+    let onMount;
+    let cancel;
+
+    beforeEach(() => {
+      onMount = jest.fn();
+      cancel = popover.handleIssuablePopoverMount({
+        componentsByReferenceType: { merge_request: StubPopover },
+        referenceType: 'merge_request',
+        target: mr1,
+        namespacePath: 'group/project',
+        iid: '1',
+        onMount,
+      });
+    });
+
+    it('mounts after the delay and reports it', () => {
+      jest.runAllTimers();
+
+      expect(mr1.dataset.popoverMounted).toBe('true');
+      expect(onMount).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when the returned cancel runs before the delay', () => {
+      beforeEach(() => {
+        cancel();
+        jest.runAllTimers();
+      });
+
+      it('does not mount', () => {
+        expect(mr1.dataset.popoverMounted).toBeUndefined();
+        expect(onMount).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when a second target arms and the pointer then leaves the first', () => {
+      beforeEach(() => {
+        popover.handleIssuablePopoverMount({
+          componentsByReferenceType: { merge_request: StubPopover },
+          referenceType: 'merge_request',
+          target: mr2,
+          namespacePath: 'group/project',
+          iid: '1',
+        });
+        mr1.dispatchEvent(new MouseEvent('mouseleave'));
+        jest.runAllTimers();
+      });
+
+      it('cancels only the target that was left', () => {
+        expect(mr1.dataset.popoverMounted).toBeUndefined();
+        expect(mr2.dataset.popoverMounted).toBe('true');
+      });
+    });
+
+    describe('when cancelOnMouseLeave is false and the pointer leaves', () => {
+      beforeEach(() => {
+        popover.handleIssuablePopoverMount({
+          componentsByReferenceType: { merge_request: StubPopover },
+          referenceType: 'merge_request',
+          target: mr2,
+          namespacePath: 'group/project',
+          iid: '1',
+          cancelOnMouseLeave: false,
+        });
+        mr2.dispatchEvent(new MouseEvent('mouseleave'));
+        jest.runAllTimers();
+      });
+
+      it('still mounts', () => {
+        expect(mr2.dataset.popoverMounted).toBe('true');
+      });
+    });
+
+    it('passes the mounted popover to onMount', () => {
+      jest.runAllTimers();
+
+      expect(onMount).toHaveBeenCalledWith(
+        expect.objectContaining({ $destroy: expect.any(Function) }),
+      );
+    });
+
+    describe('for a commit', () => {
+      let receivedProps;
+
+      beforeEach(() => {
+        const CommitStub = {
+          props: ['target', 'commitSha', 'projectPath'],
+          created() {
+            receivedProps = { commitSha: this.commitSha, projectPath: this.projectPath };
+          },
+          render: (h) => h('div'),
+        };
+
+        popover.handleIssuablePopoverMount({
+          componentsByReferenceType: { commit: CommitStub },
+          referenceType: 'commit',
+          target: commit1,
+          commitSha: 'abc123de',
+          projectPath: 'gitlab-org/gitlab-test',
+        });
+        jest.runAllTimers();
+      });
+
+      it('passes the commit sha and project path to the popover', () => {
+        expect(receivedProps).toEqual({
+          commitSha: 'abc123de',
+          projectPath: 'gitlab-org/gitlab-test',
+        });
+      });
+    });
+  });
+
   describe('commit popovers', () => {
     beforeEach(() => {
       jest.spyOn(popover, 'handleIssuablePopoverMount').mockImplementation(jest.fn());
@@ -229,7 +349,7 @@ describe('initIssuablePopovers', () => {
       expect(commit1.classList.contains('has-tooltip')).toBe(false);
     });
 
-    it('calls mount function with only commit-specific props', async () => {
+    it('passes the commit sha and project path to the mount function', async () => {
       initIssuablePopovers([commit1], popover.handleIssuablePopoverMount);
 
       await commit1.dispatchEvent(new Event('mouseenter', { target: commit1 }));
@@ -238,6 +358,8 @@ describe('initIssuablePopovers', () => {
         expect.objectContaining({
           referenceType: 'commit',
           target: commit1,
+          commitSha: 'abc123de',
+          projectPath: 'gitlab-org/gitlab-test',
         }),
       );
 
@@ -247,6 +369,123 @@ describe('initIssuablePopovers', () => {
           iid: expect.anything(),
         }),
       );
+    });
+  });
+
+  describe('handleIssuablePopoverMount with a real popover component', () => {
+    const mockMilestoneResponse = {
+      data: {
+        milestone: {
+          id: 'gid://gitlab/Milestone/1',
+          title: '12.3',
+          expired: false,
+          upcoming: false,
+          createdAt: '2024-04-08T07:40:06Z',
+          startDate: '2024-04-01',
+          dueDate: '2024-04-30',
+          groupMilestone: false,
+          group: null,
+          projectMilestone: true,
+          project: {
+            id: 'gid://gitlab/Project/1',
+            fullPath: 'group/project',
+            __typename: 'Project',
+          },
+          state: 'active',
+          stats: {
+            closedIssuesCount: 2,
+            totalIssuesCount: 3,
+            __typename: 'MilestoneStats',
+          },
+          __typename: 'Milestone',
+        },
+      },
+    };
+
+    let milestoneQueryHandler;
+    let target;
+    let initVueAppSpy;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      initVueAppSpy = jest.spyOn(initVueAppModule, 'initVueApp');
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      milestoneQueryHandler = jest.fn().mockResolvedValue(mockMilestoneResponse);
+
+      target = document.createElement('a');
+      target.href = `${window.location.href}#top`;
+      target.dataset.milestone = '1';
+      document.body.appendChild(target);
+    });
+
+    afterEach(() => {
+      document.body.querySelectorAll('.popover').forEach((el) => el.remove());
+      target.remove();
+    });
+
+    const mountMilestonePopover = async () => {
+      popover.handleIssuablePopoverMount({
+        apolloProvider: createMockApollo([[milestoneQuery, milestoneQueryHandler]]),
+        namespacePath: 'group/project',
+        milestone: '1',
+        innerText: '%12.3',
+        referenceType: 'milestone',
+        target,
+        placement: 'top',
+      });
+
+      jest.runOnlyPendingTimers();
+      await waitForPromises();
+    };
+
+    it('mounts the popover component as its own Vue app and marks the target as mounted', async () => {
+      await mountMilestonePopover();
+
+      expect(target.dataset.popoverMounted).toBe('true');
+      expect(initVueAppSpy).toHaveBeenCalledTimes(1);
+      expect(initVueAppSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          el: expect.any(HTMLDivElement),
+          component: MilestonePopover,
+          props: expect.objectContaining({
+            target,
+            milestoneId: '1',
+            cachedTitle: '%12.3',
+            namespacePath: 'group/project',
+            placement: 'top',
+          }),
+          apolloProvider: expect.anything(),
+        }),
+      );
+      expect(initVueAppSpy.mock.results[0].value).not.toBeNull();
+    });
+
+    it('mounts the comment popover component as its own Vue app', async () => {
+      target.href = `${window.location.href}#note_1`;
+
+      popover.handleIssuablePopoverMount({
+        apolloProvider: createMockApollo([
+          [noteQuery, jest.fn().mockResolvedValue({ data: { note: null } })],
+        ]),
+        target,
+      });
+
+      jest.runOnlyPendingTimers();
+      await waitForPromises();
+
+      expect(target.dataset.popoverMounted).toBe('true');
+      expect(initVueAppSpy).toHaveBeenCalledTimes(1);
+      expect(initVueAppSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          el: expect.any(HTMLDivElement),
+          component: CommentPopover,
+          props: { target },
+          apolloProvider: expect.anything(),
+        }),
+      );
+      expect(initVueAppSpy.mock.results[0].value).not.toBeNull();
     });
   });
 });

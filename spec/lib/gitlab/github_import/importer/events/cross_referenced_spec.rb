@@ -14,7 +14,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::CrossReferenced, :clean_g
     )
   end
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issue_iid) { 999 }
   let(:issuable) { create(:issue, project: project, iid: issue_iid) }
   let(:referenced_in) { build_stubbed(:issue, project: project, iid: issue_iid + 1) }

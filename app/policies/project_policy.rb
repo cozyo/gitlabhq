@@ -60,8 +60,8 @@ class ProjectPolicy < BasePolicy
   desc "Project is archived"
   condition(:archived, scope: :subject, score: 0) { project.self_or_ancestors_archived? }
 
-  desc "Project is scheduled for deletion"
-  condition(:deletion_scheduled, scope: :subject) { project.marked_for_deletion_at.present? }
+  desc "Project or one of its ancestors is scheduled for deletion"
+  condition(:deletion_scheduled, scope: :subject) { project.scheduled_for_deletion_in_hierarchy_chain? }
 
   desc "Project pipeline variables minimum override role is in a privileged state"
   condition(:project_pipeline_override_role_privileged) { project.pipeline_override_role_privileged? }
@@ -83,7 +83,7 @@ class ProjectPolicy < BasePolicy
         user.revoked? ||
         !project.container_registry_enabled?
     else
-      !access_allowed_to?(:container_registry)
+      !container_registry_access_allowed?
     end
   end
 
@@ -307,6 +307,10 @@ class ProjectPolicy < BasePolicy
     ::Gitlab.config.dependency_proxy.enabled
   end
 
+  condition(:git_rate_limit_overrides_enabled, scope: :global) do
+    Feature.enabled?(:project_git_throttle_overrides, :instance)
+  end
+
   condition(:dependency_proxy_for_packages_available) do
     @subject.licensed_feature_available?(:dependency_proxy_for_packages)
   end
@@ -343,7 +347,7 @@ class ProjectPolicy < BasePolicy
 
   rule { ~can_create_fork_in_namespace }.prevent :link_forked_project
 
-  rule { internal_pages & ~anonymous & ~external_user }.policy do
+  rule { internal_pages & ~anonymous & ~external_user & can?(:read_project) }.policy do
     enable :read_pages_content
   end
 
@@ -377,7 +381,6 @@ class ProjectPolicy < BasePolicy
     prevent :read_deployment
     prevent :create_deployment
     prevent :update_deployment
-    prevent :admin_deployment
     prevent :destroy_deployment
   end
 
@@ -412,7 +415,6 @@ class ProjectPolicy < BasePolicy
     prevent :read_release
     prevent :create_release
     prevent :update_release
-    prevent :admin_release
     prevent :destroy_release
   end
 
@@ -420,16 +422,10 @@ class ProjectPolicy < BasePolicy
     prevent :metrics_dashboard
 
     prevent :read_sentry_issue
-    prevent :create_sentry_issue
     prevent :update_sentry_issue
-    prevent :admin_sentry_issue
-    prevent :destroy_sentry_issue
 
     prevent :read_alert_management_alert
-    prevent :create_alert_management_alert
     prevent :update_alert_management_alert
-    prevent :admin_alert_management_alert
-    prevent :destroy_alert_management_alert
   end
 
   rule { infrastructure_disabled }.policy do
@@ -449,6 +445,8 @@ class ProjectPolicy < BasePolicy
     prevent :read_terraform_state
     prevent :create_terraform_state
     prevent :admin_terraform_state
+    prevent :restore_terraform_state
+    prevent :delete_terraform_state
     prevent :destroy_terraform_state
     prevent :create_terraform_state_protection_rule
     prevent :delete_terraform_state_protection_rule
@@ -456,6 +454,8 @@ class ProjectPolicy < BasePolicy
   end
 
   rule { can?(:admin_terraform_state) }.policy do
+    enable :restore_terraform_state
+    enable :delete_terraform_state
     enable :create_terraform_state_protection_rule
     enable :delete_terraform_state_protection_rule
     enable :update_terraform_state_protection_rule
@@ -545,6 +545,7 @@ class ProjectPolicy < BasePolicy
     prevent :update_merge_request
     prevent :admin_merge_request
     prevent :destroy_merge_request
+    prevent :create_merge_request_review
 
     prevent :read_merge_request_approval_rule
     prevent :read_merge_request_approval_state
@@ -571,7 +572,6 @@ class ProjectPolicy < BasePolicy
     prevent :read_pages
     prevent :create_pages
     prevent :update_pages
-    prevent :admin_pages
     prevent :destroy_pages
   end
 
@@ -585,7 +585,8 @@ class ProjectPolicy < BasePolicy
     prevent :create_milestone
     prevent :update_milestone
     prevent :admin_milestone
-    prevent :destroy_milestone
+    prevent :delete_milestone
+    prevent :promote_milestone
     prevent :read_cycle_analytics
   end
 
@@ -593,8 +594,7 @@ class ProjectPolicy < BasePolicy
     prevent :read_snippet
     prevent :create_snippet
     prevent :update_snippet
-    prevent :admin_snippet
-    prevent :destroy_snippet
+    prevent :delete_snippet
   end
 
   rule { analytics_disabled }.policy do
@@ -634,7 +634,7 @@ class ProjectPolicy < BasePolicy
     prevent :create_pipeline_schedule
     prevent :update_pipeline_schedule
     prevent :admin_pipeline_schedule
-    prevent :destroy_pipeline_schedule
+    prevent :delete_pipeline_schedule
 
     prevent :read_environment
     prevent :create_environment
@@ -645,7 +645,6 @@ class ProjectPolicy < BasePolicy
     prevent :read_deployment
     prevent :create_deployment
     prevent :update_deployment
-    prevent :admin_deployment
     prevent :destroy_deployment
 
     prevent :read_resource_group
@@ -667,22 +666,24 @@ class ProjectPolicy < BasePolicy
 
     prevent :read_commit_status
     prevent :create_commit_status
-    prevent :destroy_commit_status
   end
 
   rule { repository_disabled }.policy do
-    prevent :admin_tag
+    prevent :build_download_code
     prevent :build_push_code
+    prevent :create_repository_tag
+    prevent :delete_repository_tag
+    prevent :download_code
+    prevent :fork_project
     prevent :push_code
     prevent :read_code
-    prevent :download_code
-    prevent :build_download_code
-    prevent :fork_project
     prevent :read_pipeline
     prevent :read_pipeline_schedule
+    prevent :update_repository_tag
 
     prevent :read_branch
     prevent :read_protected_branch
+    prevent :read_protectable_branch
     prevent :read_protected_tag
 
     prevent :read_commit
@@ -726,6 +727,10 @@ class ProjectPolicy < BasePolicy
     prevent :create_container_image
     prevent :update_container_image
     prevent :admin_container_image
+    prevent :create_container_repository_protection_rule
+    prevent :read_container_repository_protection_rule
+    prevent :update_container_repository_protection_rule
+    prevent :delete_container_repository_protection_rule
     prevent :destroy_container_image
     prevent :destroy_container_image_tag
     prevent :destroy_container_registry_protection_tag_rule
@@ -762,6 +767,8 @@ class ProjectPolicy < BasePolicy
   rule { can?(:_read_public_pipeline) }.enable :read_pipeline
   rule { can?(:_read_public_pipeline_schedule) }.enable :read_pipeline_schedule
   rule { can?(:_read_public_ci_cd_analytics) }.enable :read_ci_cd_analytics
+
+  rule { ~can?(:read_build) }.prevent :read_pipeline_job, :read_pipeline_bridge
 
   # Allow upstream developers to create pipelines on a fork when the fork has
   # an open MR with "Allow commits from members who can merge to the target
@@ -823,8 +830,10 @@ class ProjectPolicy < BasePolicy
   end
 
   rule { push_code_deploy_key }.policy do
-    enable :admin_tag
+    enable :create_repository_tag
+    enable :delete_repository_tag
     enable :push_code
+    enable :update_repository_tag
   end
 
   rule { read_container_image_deploy_token }.policy do
@@ -891,8 +900,16 @@ class ProjectPolicy < BasePolicy
   rule { security_and_compliance_disabled }.policy do
     prevent :access_security_and_compliance
     prevent :admin_vulnerability
+    prevent :confirm_vulnerability
+    prevent :dismiss_vulnerability
+    prevent :_create_dismissal_vulnerability_feedback
+    prevent :resolve_vulnerability
+    prevent :revert_vulnerability
+    prevent :_destroy_dismissal_vulnerability_feedback
+    prevent :update_vulnerability_severity
     prevent :read_vulnerability
     prevent :update_vulnerability_flag
+    prevent :create_security_ai_flow_feedback
     prevent :read_security_configuration
     prevent :read_security_settings
     prevent :update_security_setting
@@ -955,22 +972,16 @@ class ProjectPolicy < BasePolicy
   rule { ~dependency_proxy_enabled }.prevent :admin_dependency_proxy_packages_settings
   rule { ~dependency_proxy_for_packages_available }.prevent :admin_dependency_proxy_packages_settings
 
-  rule { can?(:read_project) }.policy do
-    enable :read_incident_management_timeline_event_tag
-    enable :read_project_metadata
-  end
+  rule { ~git_rate_limit_overrides_enabled }.prevent :update_git_rate_limit
 
-  rule { public_project & model_registry_enabled }.policy do
-    enable :read_model_registry
+  rule { can?(:read_project) }.policy do
+    enable :read_timeline_event_tag
+    enable :read_project_metadata
   end
 
   rule { ~model_registry_enabled }.policy do
     prevent :read_model_registry
     prevent :write_model_registry
-  end
-
-  rule { public_project & model_experiments_enabled }.policy do
-    enable :read_model_experiments
   end
 
   rule { ~model_experiments_enabled }.policy do
@@ -993,6 +1004,8 @@ class ProjectPolicy < BasePolicy
   rule { guest & allow_guest_plus_roles_to_pull_packages_enabled }.enable :read_package
 
   rule { can?(:read_project) }.enable :read_attestation
+
+  rule { can?(:read_code) }.enable :read_catalog_resource
 
   VIEW_EDIT_PAGE_ABILITIES.each do |ability|
     rule { can?(ability) }.enable :view_edit_page
@@ -1050,6 +1063,10 @@ class ProjectPolicy < BasePolicy
     else
       true
     end
+  end
+
+  def container_registry_access_allowed?
+    access_allowed_to?(:container_registry)
   end
 
   def resource_access_token_feature_available?

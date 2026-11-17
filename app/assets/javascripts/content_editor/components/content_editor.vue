@@ -16,6 +16,7 @@ import ContentEditorProvider from './content_editor_provider.vue';
 import EditorStateObserver from './editor_state_observer.vue';
 import AlertBubbleMenu from './bubble_menus/alert_bubble_menu.vue';
 import CodeBlockBubbleMenu from './bubble_menus/code_block_bubble_menu.vue';
+import IframeInsertBubbleMenu from './bubble_menus/iframe_insert_bubble_menu.vue';
 import LinkBubbleMenu from './bubble_menus/link_bubble_menu.vue';
 import MediaBubbleMenu from './bubble_menus/media_bubble_menu.vue';
 import ReferenceBubbleMenu from './bubble_menus/reference_bubble_menu.vue';
@@ -33,6 +34,7 @@ export default {
     FormattingToolbar,
     AlertBubbleMenu,
     CodeBlockBubbleMenu,
+    IframeInsertBubbleMenu,
     LinkBubbleMenu,
     MediaBubbleMenu,
     EditorStateObserver,
@@ -117,6 +119,11 @@ export default {
       required: false,
       default: () => ({}),
     },
+    threadParticipants: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
     disableAttachments: {
       type: Boolean,
       required: false,
@@ -190,6 +197,9 @@ export default {
         this.contentEditor.updateAutocompleteDataSources(newDataSources);
       }
     },
+    threadParticipants(usernames) {
+      this.contentEditor.updateThreadParticipants(usernames);
+    },
     markdown(markdown) {
       // The markdown prop lags the CRDT document, so it is not reliable.
       if (this.collaborationProvider) return;
@@ -231,6 +241,7 @@ export default {
       editable,
       enableAutocomplete,
       autocompleteDataSources,
+      threadParticipants,
       codeSuggestionsConfig,
       collaborationProvider,
     } = this;
@@ -246,12 +257,14 @@ export default {
         supportsTableOfContents,
         enableAutocomplete,
         autocompleteDataSources,
+        threadParticipants,
         codeSuggestionsConfig,
         collaborationProvider,
         sidebarMediator: SidebarMediator.singleton,
         tiptapOptions: {
           autofocus,
           editable,
+          onCreate: () => this.$emit('initialized'),
           editorProps: {
             attributes: {
               'aria-controls': 'content-editor-suggestions',
@@ -264,7 +277,6 @@ export default {
     );
   },
   async mounted() {
-    this.$emit('initialized');
     await this.setSerializedContent(this.markdown);
     markdownEditorEventHub.$emit(CONTENT_EDITOR_READY_EVENT);
     markdownEditorEventHub.$on(CONTENT_EDITOR_PASTE, this.pasteContent);
@@ -432,6 +444,7 @@ export default {
               />
             </template>
           </formatting-toolbar>
+          <slot name="before-content"></slot>
         </div>
         <div v-if="showPlaceholder" class="gl-absolute gl-w-full">
           <div class="placeholder gl-pt-4 gl-text-disabled" :class="{ 'gl-px-5': !immersive }">
@@ -446,6 +459,7 @@ export default {
 
         <alert-bubble-menu />
         <code-block-bubble-menu />
+        <iframe-insert-bubble-menu v-if="contentEditor.iframeEnabled" />
         <link-bubble-menu />
         <media-bubble-menu />
         <reference-bubble-menu />

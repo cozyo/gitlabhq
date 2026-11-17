@@ -123,8 +123,14 @@ RSpec.describe ClickHouse::MigrationSupport::ExclusiveLock, feature_category: :d
   end
 
   describe '.execute_migration' do
-    it 'yields without raising error' do
-      expect { |b| described_class.execute_migration(&b) }.to yield_with_no_args
+    it 'yields a running heartbeat and stops it afterwards', :aggregate_failures do
+      yielded = nil
+      described_class.execute_migration do |heartbeat|
+        yielded = heartbeat
+        expect(heartbeat.held?).to be(true)
+      end
+
+      expect(yielded.held?).to be(false)
     end
 
     context 'when migration lock is taken' do
@@ -142,7 +148,7 @@ RSpec.describe ClickHouse::MigrationSupport::ExclusiveLock, feature_category: :d
       let!(:started_at) { Time.current }
 
       def migration
-        expect { |b| described_class.execute_migration(&b) }.to yield_with_no_args
+        expect { |b| described_class.execute_migration(&b) }.to yield_control
       end
 
       around do |example|

@@ -21,6 +21,12 @@ module Resolvers
         default_value: false,
         description: 'Return full patch text even for files that would otherwise be collapsed for size.'
 
+      argument :path, GraphQL::Types::String,
+        required: false,
+        experiment: { milestone: '19.6' },
+        description: 'File path to filter by, matched against the old or new path. ' \
+          'Returns all matching files in one page and cannot be combined with `after` or `first`.'
+
       def self.calculate_ext_conn_complexity
         true
       end
@@ -30,6 +36,8 @@ module Resolvers
       end
 
       def resolve(**args)
+        return diffs_for_path(args[:path], args) unless args[:path].nil?
+
         page = page_from_cursor(args[:after])
         per_page = per_page_from(args[:first])
 
@@ -46,6 +54,60 @@ module Resolvers
       end
 
       private
+
+      # @param path [String]
+      # @param args [Hash]
+      # @return [Gitlab::Graphql::MergeRequests::DiffsArray]
+      def diffs_for_path(path, args)
+        raise Gitlab::Graphql::Errors::ArgumentError, 'The path argument must not be blank' if path.blank?
+
+        if args[:after].present?
+          raise Gitlab::Graphql::Errors::ArgumentError, 'The path argument cannot be combined with after'
+        end
+
+        unless args[:first].nil?
+          raise Gitlab::Graphql::Errors::ArgumentError, 'The path argument cannot be combined with first'
+        end
+
+        merge_request_diff = object.merge_request_diff
+        paths = paths_for(merge_request_diff, path)
+        return empty_diffs if paths.nil?
+
+        git_diffs = merge_request_diff.diffs(paths: paths, expanded: args[:expanded]).diffs
+        # Repository comparisons use pathspecs; persisted diffs match paths exactly.
+        diffs = git_diffs.select { |diff| diff.old_path == path || diff.new_path == path }
+
+        ::Gitlab::Graphql::MergeRequests::DiffsArray.new(
+          nil, nil, *diffs, overflow: git_diffs.overflow? || (diffs.empty? && merge_request_diff.overflow?)
+        )
+      end
+
+      # @param merge_request_diff [MergeRequestDiff]
+      # @param path [String]
+      # @return [Array<String>, nil]
+      def paths_for(merge_request_diff, path)
+        return [path] unless merge_request_diff.without_files?
+
+        return [path] if Gitlab::Git.blank_ref?(merge_request_diff.diff_refs&.start_sha)
+
+        match = cleaned_changed_paths(merge_request_diff).find do |entry|
+          entry.old_path == path || entry.path == path
+        end
+        return if match.nil?
+
+        [match.old_path, match.path].compact.uniq
+      end
+
+      # @param merge_request_diff [MergeRequestDiff]
+      # @return [Array]
+      def cleaned_changed_paths(merge_request_diff)
+        merge_request_diff.diff_refs&.compare_in(merge_request_diff.project)&.changed_paths || []
+      end
+
+      # @return [Gitlab::Graphql::MergeRequests::DiffsArray]
+      def empty_diffs
+        ::Gitlab::Graphql::MergeRequests::DiffsArray.new(nil, nil, overflow: false)
+      end
 
       def per_page_from(first)
         [first || DEFAULT_PER_PAGE, MAX_PER_PAGE].min

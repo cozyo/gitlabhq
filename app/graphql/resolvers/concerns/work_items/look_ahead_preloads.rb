@@ -15,11 +15,16 @@ module WorkItems
         author: [:author],
         [:author, :gitpod_enabled] => { author: :user_preference },
         [:author, :location] => { author: :user_detail },
+        closed_by: [:closed_by],
+        moved_to_id: { moved_to: [:namespace, { project: [:project_feature, :namespace, :group] }] },
+        moved_to_work_item_url: { moved_to: [:namespace, { project: [:project_feature, :namespace, :group] }] },
         archived: {
           namespace: :namespace_settings_with_ancestors_inherited_settings,
           project: { namespace: :namespace_settings_with_ancestors_inherited_settings }
         },
         [:project, :jira_import_status] => { project: :jira_imports },
+        [:namespace, :full_path] => { namespace: [:route, { parent: :route }] },
+        reference: { namespace: [:route, { parent: :route }] },
         [:user_permissions, :update_work_item] => :assignees,
         web_url: { namespace: :route, project: [:project_namespace, {
           namespace: [:route, :namespace_settings_with_ancestors_inherited_settings]
@@ -41,7 +46,7 @@ module WorkItems
         [:widgets, :has_parent] => :work_item_parent,
         [:widgets, :last_edited_by] => :last_edited_by,
         [:widgets, :milestone] => { milestone: [:project, :group] },
-        [:widgets, :parent] => :work_item_parent,
+        [:widgets, :parent] => work_item_parent_preloads,
         [:widgets, :participants] => WorkItem.participant_includes,
         [:widgets, :severity] => :issuable_severity,
         [:widgets, :start_date] => :dates_source,
@@ -62,13 +67,18 @@ module WorkItems
           work_item_children_by_relative_position: [:author, { project: :project_feature }]
         },
         [:features, :hierarchy, :has_parent] => :work_item_parent,
-        [:features, :hierarchy, :parent] => :work_item_parent,
+        [:features, :hierarchy, :parent] => work_item_parent_preloads,
         [:features, :milestone, :milestone] => { milestone: [:project, :group] },
         [:features, :notifications, :subscribed] => WorkItem.participant_includes,
         [:features, :participants, :participants] => WorkItem.participant_includes,
         [:features, :severity, :severity] => :issuable_severity,
         [:features, :start_and_due_date] => :dates_source
       }
+    end
+
+    # Token requests authorize each parent against its project and namespace boundaries.
+    def work_item_parent_preloads
+      { work_item_parent: [:namespace, { project: :project_namespace }] }
     end
 
     def unconditional_includes

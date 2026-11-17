@@ -10,7 +10,6 @@ const defaultProps = {
   projectId: 123,
   projectFullPath: 'namespace/project',
   duoFeaturesEnabled: true,
-  duoReadinessAvailable: true,
   duoReadiness: { platformEnabled: true },
   amazonQAvailable: false,
   amazonQAutoReviewEnabled: false,
@@ -70,6 +69,14 @@ describe('GitlabDuoSettings', () => {
     wrapper.findComponentByTestId('duo-foundational-flows-enabled');
   const findDuoFoundationalFlowsCascadingLockIcon = () =>
     wrapper.findByTestId('duo-foundational-flows-cascading-lock-icon');
+  const findDuoScheduledTriggersHiddenInput = () =>
+    wrapper.find(
+      'input[name="project[project_setting_attributes][duo_scheduled_triggers_enabled]"]',
+    );
+  const findDuoScheduledTriggersToggle = () =>
+    wrapper.findComponentByTestId('duo-scheduled-triggers-enabled');
+  const findDuoScheduledTriggersCascadingLockIcon = () =>
+    wrapper.findByTestId('duo-scheduled-triggers-cascading-lock-icon');
   const findDuoSastFpDetectionToggle = () =>
     wrapper.findComponentByTestId('duo-sast-fp-detection-enabled');
   const findDuoSecretDetectionFpToggle = () =>
@@ -98,12 +105,6 @@ describe('GitlabDuoSettings', () => {
     );
   const findAuditEventsStorageCascadingLockIcon = () =>
     wrapper.findByTestId('ai-audit-events-storage-cascading-lock-icon');
-  const findGovernanceCard = () => wrapper.findByTestId('duo-governance-info-card-header');
-  const findGovernanceLink = () => wrapper.findByTestId('duo-governance-link');
-  const findRemoteFlowsDapDisabledIcon = () =>
-    wrapper.findByTestId('duo-remote-flows-dap-disabled-icon');
-  const findFoundationalFlowsDapDisabledIcon = () =>
-    wrapper.findByTestId('duo-foundational-flows-dap-disabled-icon');
 
   beforeEach(() => {
     wrapper = createWrapper();
@@ -114,92 +115,9 @@ describe('GitlabDuoSettings', () => {
     expect(findSaveButton().exists()).toBe(true);
   });
 
-  // The toggles moved into the card, so the flag-off path has to keep rendering them where
-  // they were. Losing them would silently remove two settings from every project.
-  describe('when the readiness card is off', () => {
-    beforeEach(() => {
-      wrapper = createWrapper({ duoReadinessAvailable: false });
-    });
-
-    it('hides the card and keeps the original Duo row', () => {
-      expect(findReadinessBlock().exists()).toBe(false);
-      expect(findDuoSettings().exists()).toBe(true);
-    });
-
-    it('still renders the flow toggles in the flat list', () => {
-      expect(findDuoRemoteFlowsToggle().exists()).toBe(true);
-      expect(findDuoFoundationalFlowsToggle().exists()).toBe(true);
-      expect(findDuoRemoteFlowsHiddenInput().exists()).toBe(true);
-    });
-
-    it('does not group the remaining settings under a heading', () => {
-      expect(wrapper.text()).not.toContain('Other GitLab Duo settings');
-    });
-
-    it('hides the local setup section', () => {
-      expect(findLocalSetupSection().exists()).toBe(false);
-    });
-
-    describe('when DAP is disabled at the instance level', () => {
-      beforeEach(() => {
-        wrapper = createWrapper({
-          duoReadinessAvailable: false,
-          duoFeaturesEnabled: true,
-          duoAgentPlatformEnabled: false,
-          initialDuoRemoteFlowsAvailability: true,
-        });
-      });
-
-      it('disables the Allow flow execution toggle', () => {
-        expect(findDuoRemoteFlowsToggle().props('disabled')).toBe(true);
-      });
-
-      it('disables the Allow foundational flows toggle', () => {
-        expect(findDuoFoundationalFlowsToggle().props('disabled')).toBe(true);
-      });
-
-      it('shows the DAP disabled tooltip icon on the Allow flow execution row', () => {
-        expect(findRemoteFlowsDapDisabledIcon().exists()).toBe(true);
-      });
-
-      it('shows the DAP disabled tooltip icon on the Allow foundational flows row', () => {
-        expect(findFoundationalFlowsDapDisabledIcon().exists()).toBe(true);
-      });
-    });
-
-    describe('when DAP is enabled at the instance level', () => {
-      beforeEach(() => {
-        wrapper = createWrapper({
-          duoReadinessAvailable: false,
-          duoFeaturesEnabled: true,
-          duoAgentPlatformEnabled: true,
-          initialDuoRemoteFlowsAvailability: true,
-        });
-      });
-
-      it('does not disable the Allow flow execution toggle', () => {
-        expect(findDuoRemoteFlowsToggle().props('disabled')).toBe(false);
-      });
-
-      it('does not disable the Allow foundational flows toggle', () => {
-        expect(findDuoFoundationalFlowsToggle().props('disabled')).toBe(false);
-      });
-
-      it('does not show the DAP disabled tooltip icon on the Allow flow execution row', () => {
-        expect(findRemoteFlowsDapDisabledIcon().exists()).toBe(false);
-      });
-
-      it('does not show the DAP disabled tooltip icon on the Allow foundational flows row', () => {
-        expect(findFoundationalFlowsDapDisabledIcon().exists()).toBe(false);
-      });
-    });
-  });
-
-  describe('when the readiness card is on', () => {
-    it('groups the remaining settings under a heading', () => {
-      expect(findReadinessBlock().exists()).toBe(true);
-      expect(wrapper.text()).toContain('Other GitLab Duo settings');
-    });
+  it('groups the remaining settings under a heading below the readiness card', () => {
+    expect(findReadinessBlock().exists()).toBe(true);
+    expect(wrapper.text()).toContain('Other GitLab Duo settings');
   });
 
   describe('when the Agent Platform is off above the project', () => {
@@ -477,6 +395,56 @@ describe('GitlabDuoSettings', () => {
 
           expect(findDuoFoundationalFlowsToggle().props('disabled')).toBe(true);
           expect(findDuoFoundationalFlowsCascadingLockIcon().exists()).toBe(true);
+        });
+      });
+
+      describe('when the scheduled automations toggle is rendered', () => {
+        const createFlowsOnWrapper = (props = {}) =>
+          createWrapper({
+            duoFeaturesEnabled: true,
+            amazonQAvailable: false,
+            initialDuoRemoteFlowsAvailability: true,
+            ...props,
+          });
+
+        beforeEach(() => {
+          wrapper = createFlowsOnWrapper();
+        });
+
+        it('seeds the hidden input from the project setting', () => {
+          wrapper = createFlowsOnWrapper({ initialDuoScheduledTriggersAvailability: false });
+
+          expect(parseBoolean(findDuoScheduledTriggersHiddenInput().attributes('value'))).toBe(
+            false,
+          );
+        });
+
+        it('updates the hidden input when toggled', async () => {
+          const hiddenInput = findDuoScheduledTriggersHiddenInput();
+
+          expect(parseBoolean(hiddenInput.attributes('value'))).toBe(true);
+
+          await findDuoScheduledTriggersToggle().vm.$emit('change', false);
+
+          expect(parseBoolean(hiddenInput.attributes('value'))).toBe(false);
+        });
+
+        it('is disabled when remote flows is disabled', () => {
+          wrapper = createFlowsOnWrapper({ initialDuoRemoteFlowsAvailability: false });
+
+          expect(findDuoScheduledTriggersToggle().props('disabled')).toBe(true);
+        });
+
+        it('is disabled when cascading lock is active', () => {
+          wrapper = createFlowsOnWrapper({
+            duoScheduledTriggersCascadingSettings: {
+              lockedByAncestor: true,
+              lockedByApplicationSetting: false,
+            },
+          });
+
+          expect(findDuoScheduledTriggersToggle().props('disabled')).toBe(true);
+          expect(findDuoScheduledTriggersCascadingLockIcon().exists()).toBe(true);
         });
       });
 
@@ -922,15 +890,22 @@ describe('GitlabDuoSettings', () => {
         });
       });
 
-      describe('Duo Vulnerability Context Analysis settings', () => {
-        it('shows Vulnerability Context Analysis toggle', () => {
+      describe('Duo Vulnerability Context Flow settings', () => {
+        it('shows the Vulnerability Context Flow toggle label and help text', () => {
           wrapper = createWrapper({ duoFeaturesEnabled: true, amazonQAvailable: false });
 
           expect(findDuoVulnerabilityContextAnalysisToggle().exists()).toBe(true);
+          expect(findDuoVulnerabilityContextAnalysisToggle().props('label')).toBe(
+            'Turn on Vulnerability Context Flow',
+          );
+          expect(wrapper.text()).toContain('Turn on Vulnerability Context Flow');
+          expect(wrapper.text()).toContain(
+            'Analyze project codebase to generate security context for vulnerability prioritization. Runs after the next human push that updates the default branch, at most once every 24 hours.',
+          );
           expect(findDuoVulnerabilityContextAnalysisToggle().props('disabled')).toBe(false);
         });
 
-        it('does not show Vulnerability Context Analysis toggle when ultimateFeaturesAvailable is false', () => {
+        it('does not show Vulnerability Context Flow toggle when ultimateFeaturesAvailable is false', () => {
           wrapper = createWrapper({
             duoFeaturesEnabled: true,
             amazonQAvailable: false,
@@ -940,7 +915,7 @@ describe('GitlabDuoSettings', () => {
           expect(findDuoVulnerabilityContextAnalysisToggle().exists()).toBe(false);
         });
 
-        it('does not disable Vulnerability Context Analysis toggle when Duo features are locked on', () => {
+        it('does not disable Vulnerability Context Flow toggle when Duo features are locked on', () => {
           wrapper = createWrapper({
             duoFeaturesEnabled: true,
             duoFeaturesLocked: true,
@@ -950,7 +925,7 @@ describe('GitlabDuoSettings', () => {
           expect(findDuoVulnerabilityContextAnalysisToggle().props('disabled')).toBe(false);
         });
 
-        it('does not render Vulnerability Context Analysis toggle when Duo features are not enabled', () => {
+        it('does not render Vulnerability Context Flow toggle when Duo features are not enabled', () => {
           wrapper = createWrapper({
             duoFeaturesEnabled: false,
             amazonQAvailable: false,
@@ -1160,23 +1135,6 @@ describe('GitlabDuoSettings', () => {
 
       // Verify that exclusion rules were updated
       expect(wrapper.vm.exclusionRules).toEqual(newRules);
-    });
-  });
-
-  describe('governance card', () => {
-    const governancePath = '/group/project/-/automate/governance';
-
-    it('is hidden when no governancePath is provided', () => {
-      wrapper = createWrapper();
-
-      expect(findGovernanceCard().exists()).toBe(false);
-    });
-
-    it('renders the governance card before the save button when governancePath is set', () => {
-      wrapper = createWrapper({ governancePath });
-
-      expect(findGovernanceCard().exists()).toBe(true);
-      expect(findGovernanceLink().attributes('href')).toBe(governancePath);
     });
   });
 

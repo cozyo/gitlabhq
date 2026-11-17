@@ -6,6 +6,11 @@ class DraftNote < ApplicationRecord
   include Sortable
   include ShaAttribute
   include BulkInsertSafe
+  include Limitable
+
+  self.limit_name = 'draft_notes_per_merge_request'
+  self.limit_scope = :project
+  self.limit_relation = :author_drafts_on_merge_request
 
   PUBLISH_ATTRS = %i[noteable type note internal].freeze
   DIFF_ATTRS = %i[position original_position change_position commit_id line_code].freeze
@@ -156,6 +161,11 @@ class DraftNote < ApplicationRecord
 
   def commit
     @commit ||= project.commit(commit_id) if commit_id.present?
+  end
+
+  # Public because Limitable reads it with public_send.
+  def author_drafts_on_merge_request
+    self.class.where(merge_request_id: merge_request_id, author_id: author_id)
   end
 
   private

@@ -10,6 +10,11 @@ RSpec.describe ContainerRegistry::Protection::TagRulePolicy, feature_category: :
 
   subject { described_class.new(user, rule) }
 
+  it 'delegates to the project policy' do
+    expect(described_class.new(user, build_stubbed(:container_registry_protection_tag_rule)))
+      .to delegate_to(ProjectPolicy)
+  end
+
   context 'for anonymous users' do
     let(:user) { nil }
     let_it_be(:rule) { build(:container_registry_protection_tag_rule) }

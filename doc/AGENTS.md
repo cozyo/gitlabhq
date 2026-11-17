@@ -6,6 +6,8 @@
 - Write the complete documentation.
 - Read and follow the documentation principles file before writing documentation.
   The principles file is at the repository root: open the `.ai` directory and read `principles/distilled/documentation.md`.
+- Before you finish, check each sentence you added or changed against the "Language and Grammar" checklist in the principles file.
+  Vale does not catch every case. For example, it checks for a serial comma only in lists of four or more items.
 
 ## Common mistakes to avoid in AI-generated documentation
 

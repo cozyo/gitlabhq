@@ -52,7 +52,14 @@ module Types
             Types::Analytics::CycleAnalytics::ValueStreams::StageMetricsType,
             null: false,
             resolver: Resolvers::Analytics::CycleAnalytics::ValueStreams::StageMetricsResolver,
-            description: 'Aggregated metrics for the given stage'
+            description: 'Aggregated metrics for the given stage. When the `vsa_stage_metrics_validate_timeframe` ' \
+              'feature flag is enabled, this field can only be resolved for ' \
+              "#{::Analytics::CycleAnalytics::Stage::MAX_STAGES_PER_VALUE_STREAM} stages in any single request. " \
+              'When the `vsa_stage_metrics_rate_limit` feature flag is enabled, each user, or IP address for ' \
+              'anonymous requests, can resolve this field for at most 150 stages per minute.' do
+            extension ::Gitlab::Graphql::Limit::StageMetricsFieldCallCount,
+              limit: ::Analytics::CycleAnalytics::Stage::MAX_STAGES_PER_VALUE_STREAM
+          end
 
           def start_event_identifier
             events_enum[object.start_event_identifier]

@@ -14,17 +14,18 @@ module Mcp
 
           {
             fullPath: parent_info[:full_path],
-            id: params[:saved_view_id]
+            id: saved_view_global_id
           }.compact
         end
 
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
-        end
-
         private
+
+        def saved_view_global_id
+          id = params[:saved_view_id]
+          return id unless id.to_s.match?(/\A\d+\z/)
+
+          ::Gitlab::GlobalId.build(model_name: ::WorkItems::SavedViews::SavedView.name, id: id).to_s
+        end
 
         def process_result(result)
           processed = super

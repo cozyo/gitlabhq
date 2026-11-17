@@ -63,7 +63,7 @@ module Snippets
     end
 
     def user_can_delete_snippet?(snippet)
-      can?(current_user, :admin_snippet, snippet)
+      can?(current_user, :delete_snippet, snippet)
     end
 
     def destroy_snippets_with_repositories!

@@ -60,7 +60,8 @@ module API
       end
 
       desc 'Unregister a mobile device from push notifications' do
-        detail 'Removes the calling user\'s push subscriptions for the given device token.'
+        detail 'Deletes every push subscription for the given device token, including subscriptions that ' \
+          'other users registered.'
         success code: 204
         failure [[400, 'Bad Request'], [401, 'Unauthorized'], [404, 'Not Found']]
         tags %w[mobile_push_subscriptions]
@@ -68,6 +69,9 @@ module API
       params do
         requires :device_token, type: String, desc: 'The hexadecimal APNs device token'
       end
+      # Removing a row another user registered is within this permission:
+      # holding the device token is the authority, the same trust that lets the
+      # register route above reassign another user's row to the caller.
       route_setting :authorization, permissions: :delete_mobile_push_subscription, boundary_type: :user
       # The token rides in the request body rather than the URL path: path
       # segments land in `api_json.log` and proxy access logs in cleartext,

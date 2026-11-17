@@ -86,6 +86,7 @@ node_modules
 /.gitlab_kas_secret
 /.gitlab_mailroom_secret
 /.gitlab_knowledge_graph_secret
+/.gitlab_service_ping_secret
 /.gitlab_openbao_authentication_token_secret
 /.gitlab_suggested_reviewers_secret
 /.gitlab_zoekt_username
@@ -110,7 +111,6 @@ jsdoc/
 **/tmp/rubocop_cache/**
 .projections.json
 /qa/.rakeTasks
-webpack-dev-server.json
 /.nvimrc
 .solargraph.yml
 ee/changelogs/unreleased-ee
@@ -122,6 +122,7 @@ tags.temp
 jest-snapshot-test-match.json
 jest-test-report.json
 jest-snapshot-test-report.json
+.rumdl_cache
 
 # Vite Ruby
 /public/vite*

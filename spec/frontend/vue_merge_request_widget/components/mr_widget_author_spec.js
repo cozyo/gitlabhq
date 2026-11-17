@@ -11,7 +11,7 @@ describe('MrWidgetAuthor', () => {
   const mockAuthor = {
     name: 'Administrator',
     username: 'root',
-    webUrl: 'http://localhost:3000/root',
+    webPath: '/root',
     avatarUrl: 'http://www.gravatar.com/avatar/e64c7d89f26bd1972efa854d13d7dd61?s=80&d=identicon',
   };
 
@@ -33,8 +33,8 @@ describe('MrWidgetAuthor', () => {
     window.gl = oldWindowGl;
   });
 
-  it('renders link with the author web url', () => {
-    expect(wrapper.attributes('href')).toBe('http://localhost:3000/root');
+  it('renders link with the author web path', () => {
+    expect(wrapper.attributes('href')).toBe('/root');
   });
 
   it('renders image with avatar url', () => {

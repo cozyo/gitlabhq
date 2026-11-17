@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
   let_it_be(:project, freeze: false) { create(:project, :public, group: group) }
 
   let(:service) { described_class.new(name: 'get_saved_view_work_items') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     group.add_developer(user)
@@ -52,7 +52,8 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
             },
             saved_view_id: {
               type: 'string',
-              description: 'The global ID of the saved view (format: gid://gitlab/WorkItems::SavedViews::SavedView/<id>).'
+              description: 'Numeric ID (for example, "42") or global ID ' \
+                '(gid://gitlab/WorkItems::SavedViews::SavedView/42) of the saved view.'
             },
             after: {
               type: 'string',
@@ -143,11 +144,30 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
       allow(work_items_tool).to receive_messages(execute: work_items_success, unsupported_filters: [])
     end
 
+    context 'with an access token' do
+      let(:access_token) { build_stubbed(:personal_access_token, user: user) }
+
+      before do
+        service.set_cred(current_user: user, access_token: access_token)
+      end
+
+      it 'passes the access token to both tools' do
+        expect(Mcp::Tools::WorkItems::GetSavedViewTool).to receive(:new)
+          .with(hash_including(access_token: access_token))
+        expect(Mcp::Tools::WorkItems::GetSavedViewWorkItemsTool).to receive(:new)
+          .with(hash_including(access_token: access_token))
+
+        service.send(:perform_v0_1_0, arguments)
+      end
+    end
+
     it 'executes saved view tool with correct arguments' do
       expect(Mcp::Tools::WorkItems::GetSavedViewTool).to receive(:new).with(
         current_user: user,
         params: arguments,
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: nil
       )
 
       service.send(:perform_v0_1_0, arguments)
@@ -160,7 +180,9 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
           filters: saved_view_data['filters'],
           sort: saved_view_data['sort']
         ),
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: nil
       )
 
       service.send(:perform_v0_1_0, arguments)
@@ -296,6 +318,38 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
         expect(result[:content].first[:text]).to include('current_user is not set')
       end
     end
+
+    context 'when CE edition', unless: Gitlab.ee? do
+      it_behaves_like 'an MCP tool that avoids N+1 queries' do
+        let_it_be(:view_group) { create(:group, :public) }
+        let_it_be(:query_saved_view) do
+          create(:saved_view, namespace: view_group, author: user, filter_data: { state: 'opened' })
+        end
+
+        let(:arguments) { { group_id: view_group.full_path, saved_view_id: query_saved_view.to_global_id.to_s } }
+
+        before_all do
+          view_group.add_developer(user)
+          create_view_work_items
+        end
+
+        def create_additional_records
+          2.times { |index| create_view_work_items(index + 1) }
+        end
+
+        def create_view_work_items(index = 0)
+          subgroup = create(:group, :public, parent: create(:group, :public, parent: view_group))
+          item_project = create(:project, :public, group: subgroup)
+          parent = create(:work_item, :issue, project: item_project, author: create(:user))
+          child = create(:work_item, :task, project: item_project, author: create(:user),
+            assignees: [create(:user)], milestone: create(:milestone, group: subgroup))
+          create(:label_link, label: create(:group_label, group: subgroup), target: child)
+          create(:work_items_dates_source, :fixed, work_item: child,
+            start_date: Date.current + index, due_date: 1.week.from_now.to_date + index)
+          create(:parent_link, work_item: child, work_item_parent: parent)
+        end
+      end
+    end
   end
 
   describe 'integration', :aggregate_failures do
@@ -422,6 +476,24 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
 
         structured = result[:structuredContent]
         expect(structured.keys).to contain_exactly('savedView', 'workItems')
+      end
+    end
+
+    context 'with a numeric saved view ID' do
+      let_it_be(:saved_view) { create(:saved_view, namespace: group, author: user, name: 'Numeric view') }
+
+      let(:params_arguments) { { group_id: group.id.to_s, saved_view_id: saved_view.id.to_s } }
+
+      it 'returns the saved view and its work items' do
+        result = service.execute(request: request, params: { arguments: params_arguments })
+
+        expect(result[:isError]).to be(false)
+        expect(result[:structuredContent]['savedView']).to include(
+          'id' => saved_view.to_global_id.to_s,
+          'name' => 'Numeric view',
+          'displaySettings' => {}
+        )
+        expect(result[:structuredContent]).to have_key('workItems')
       end
     end
 
@@ -1061,6 +1133,27 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
       end
     end
 
+    context 'with relative date filters' do
+      let_it_be(:saved_view) do
+        create(:saved_view,
+          namespace: group,
+          author: user,
+          name: 'Created in the last 7 days',
+          filter_data: { relative_date_filters: { created_after: { amount: -7, unit: 'DAY' } } }
+        )
+      end
+
+      let(:params_arguments) { { group_id: group.id.to_s, saved_view_id: saved_view.to_global_id.to_s } }
+
+      it 'passes relative date filters to the work items query' do
+        result = execute_and_verify_variables(
+          relativeDateFilters: { 'createdAfter' => { 'amount' => -7, 'unit' => 'DAY' } }
+        )
+
+        expect(result[:structuredContent]).not_to have_key('warnings')
+      end
+    end
+
     context 'with subscribed filter' do
       let_it_be(:saved_view) do
         create(:saved_view,
@@ -1189,6 +1282,15 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
       resolved = service.governed_containers(arguments)
 
       expect(resolved.containers).to contain_exactly(group)
+      expect(resolved.named).to eq(1)
+    end
+
+    it 'does not read the id out of a Global ID naming another model, so the call is refused',
+      :aggregate_failures do
+      arguments = { saved_view_id: "gid://gitlab/Project/#{saved_view.id}" }.with_indifferent_access
+      resolved = service.governed_containers(arguments)
+
+      expect(resolved.containers).to be_empty
       expect(resolved.named).to eq(1)
     end
 

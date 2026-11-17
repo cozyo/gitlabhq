@@ -1,6 +1,6 @@
 ---
-source_checksum: e7d1db38bb15c8fe
-distilled_at_sha: 829339e2e65aa85defcd3357097b75335668e334
+source_checksum: fb99a3370d1401f9
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -21,6 +21,8 @@ distilled_at_sha: 829339e2e65aa85defcd3357097b75335668e334
 - DO NOT execute database queries in views; move all data retrieval into the controller or a presenter and pass the result as an instance variable
 - DO NOT put business logic in views; extract conditionals that evaluate model state beyond `nil?`, `present?`, or boolean attribute checks into a helper, presenter, or ViewComponent
 - Use the abstraction table to verify that each layer only calls permitted abstractions before approving cross-layer calls
+- DO NOT put business logic in workers; load records from the job arguments with `find_by_id` (return early when the record is `nil`), call one service, and keep only Sidekiq concerns (worker attributes, job-specific log metadata, retry hooks) in the worker
+- Use `Gitlab::Metrics::RuntimeLimiter` (not the `LoopWithRuntimeLimit` worker concern) to limit runtime in a service
 
 ### Service Classes
 
@@ -59,6 +61,8 @@ distilled_at_sha: 829339e2e65aa85defcd3357097b75335668e334
 - DO NOT add new methods or data to omniscient classes (`Project`, `User`, `MergeRequest`, `Ci::Pipeline`, or any class >1000 LOC); create a dedicated class instead
 - Prefer thin domain wrapper objects (e.g., `AntiAbuse::UserTrustScore.new(user)`) over adding methods to large models
 - Use dependency inversion to encapsulate related behavior in a bounded context rather than adding it to a shared model
+- DO NOT move methods out of an omniscient class into a mixin or `ActiveSupport::Concern`; use a dedicated composed class in the bounded context that receives the record or its ID
+- DO NOT add methods to `Project`, `Group`, `User`, or `Organizations::Organization` (or their `EE::` counterparts) or to the `intrinsic_methods.yml`/`legacy_methods.yml` files under `rubocop/cop/gitlab/config/omniscient_classes/` (enforced by the `Gitlab/OmniscientClassMethods` RuboCop cop); when moving or removing a method, also remove it from `legacy_methods.yml`
 
 ### Use-Case-Oriented Design
 
@@ -102,7 +106,17 @@ distilled_at_sha: 829339e2e65aa85defcd3357097b75335668e334
 - Cover all GitLab.com plans (`default`, `free`, `premium`, `premium_trial`, `ultimate`, `ultimate_trial`, `ultimate_trial_paid_customer`, `opensource`) in limit migrations; omitting a plan causes those customers to receive the default (possibly `0`/unlimited)
 - Expose every new plan limit column through the admin Plan Limits API by adding it as an `optional` parameter on `PUT /application/plan_limits` and to the response entity in `lib/api/entities/plan_limit.rb`; `plan_limits` is cell-scoped configuration, so this API is the only way administrators can tune limits per cell
 - Use `PlanLimits#exceeded?` or the `Limitable` concern to enforce limits; DO NOT implement ad-hoc count checks
-- Use `Rack::Attack` for middleware-level rate limiting (add fields to `ApplicationSetting`'s `rate_limits` JSONB column, update the JSON schema validator, extend `Gitlab::RackAttack`, and document the new settings) and `Gitlab::ApplicationRateLimiter` for controller/API-level throttling
+- Use a LabKit request rate limit (`Gitlab::Middleware::LabkitRackRateLimit`) for limits that protect a group of routes by IP or requester, and `Gitlab::ApplicationRateLimiter` for limits on a single action, resource-based or distinct-resource counts, or work outside a web request; use `Gitlab::ApplicationRateLimiter` when either would work. DO NOT expect `Rack::Attack` to throttle requests — it remains in the middleware stack but LabKit enforces limits
+- Add a request rate limit by: adding fields to `ApplicationSetting`'s `rate_limits` JSONB column, updating the JSON schema validator, adding a throttle definition (`Gitlab::RackAttack.throttle_definitions` with a predicate in `Gitlab::RackAttack::Request`, or one `Gitlab::Throttle::REGULAR_THROTTLES` entry for an authenticated/unauthenticated pair), registering it in `ThrottleRegistry` (a spec fails otherwise), adding the Admin area form settings, and documenting the new settings
+- Make every new rate limit configurable through an application setting; if it must be non-configurable, explain why in the MR and document that exception. Add defaults to `ApplicationSetting.rate_limits_definition` (or its EE override), expose the fields through `ApplicationSettingsHelper#visible_attributes`, and declare typed, described `optional` API parameters in `lib/api/settings.rb` (or `ee/lib/ee/api/helpers/settings_helpers.rb` for EE-only limits). Document the attributes in the settings API.
+- Validate an application rate limiter setting with `greater_than_or_equal_to: 0` and JSON schema `minimum: 0` (zero disables it); validate LabKit request counts and periods with `greater_than: 0` and `minimum: 1`, and declare the enabled field as boolean. Read the setting in the application limiter's `limit` lambda or through `Gitlab::Throttle.settings` for a request throttle.
+- In `ThrottleRegistry` entries, use `ThrottleRegistry::GENERAL` as the `limiter` unless the throttle counts requests another general rule also counts; use an existing `cohort`; declare `claims` on every entry; in `match`, gate nullable characteristics on presence (e.g., `requester_id: /./`), include the throttle's `setting_*` fact, and put the `path:` regular expression last
+- Register a `Gitlab::ApplicationRateLimiter` key in `SupportedRateLimits` with a `limit_`-prefixed name and `action: :limit`; for a new key in log-mode rollout, use `staged_rule` instead, which supplies the action.
+- Check a key with `check_rate_limit!` from `CheckRateLimit` in Rails controllers or `API::Helpers::RateLimiter` in Grape endpoints; use `rate_limit` from `RateLimitedService` in services. In GraphQL mutations, call `Gitlab::ApplicationRateLimiter.throttled?` and raise `RateLimitedService::RateLimitedError` when throttled; in workers, models, and library code, call `throttled?` and handle the result. Call `throttled_request?` directly only when a request cannot use a helper.
+- Pass `scope:` keyed by the rule's characteristic names, which are bare nouns without an `_id` suffix (e.g., `:user`, `:project`); DO NOT pass unregistered scope keys, which raise in development and test; for global limits, use `scope: { scope: :global }` (the repeated name is intentional); DO NOT rename an existing characteristic, since it starts a new Redis counter
+- In `RateLimitedService`, map the rule's characteristic names to the service methods that provide their values (e.g., `rate_limit key: :issues_create, opts: { scope: { project: :project, user: :current_user } }`)
+- Choose rate-limit rollout by key type: use `staged_rule` only for a new `Gitlab::ApplicationRateLimiter` key, with a literal flag name and `default_enabled: false`. Gate enforcement on a characteristic every caller supplies in `scope:`; a `nil` actor prevents actor-list and percentage-of-actors rollout for that call. An instance-wide `enforce` lambda must accept exactly one argument (`->(_scope) { Feature.enabled?(:flag, :instance) }`), or `staged_rule` raises `ArgumentError`. After rollout, replace `staged_rule` with `Labkit::RateLimit::Rule.new`, set `action: :limit`, and remove the flag.
+- For an existing key with an instance-wide switch, return `0` from its `limit` lambda while the flag is off and check the flag against `:instance` only. For an existing key with a per-actor gate, check the flag before the rate-limit check at every call site; for `RateLimitedService`, gate inside the service or have each caller use `execute_without_rate_limiting` while disabled. LabKit request throttles use dry run mode instead of a new rollout flag.
 
 ### Backwards Compatibility Across Updates
 

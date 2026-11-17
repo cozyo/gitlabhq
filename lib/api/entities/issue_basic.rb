@@ -19,7 +19,8 @@ module API
       end
 
       expose :milestone, using: Entities::Milestone
-      expose :assignees, :author, using: Entities::UserBasic
+      expose :assignees, using: Entities::UserBasic, documentation: { is_array: true }
+      expose :author, using: Entities::UserBasic
       expose :issue_type,
         as: :type,
         format_with: :upcase,

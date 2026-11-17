@@ -13,6 +13,8 @@ additional_properties:
     description: hashed identifier of the source host and path, used to detect repeated imports of the same source
   parent_entity_id:
     description: id of the parent BulkImports::Entity when nested, null for top-level
+  fidelity_rate:
+    description: imported objects divided by source objects across all relations of the entity, omitted when the source count is 0
 product_group: import
 product_categories:
 - importers

@@ -21,8 +21,7 @@ end
 #   created_note_json  - the created note in the response, when it is nested (e.g. in a discussion)
 # Endpoints that accept `internal` also include 'a work item endpoint creating an internal note', and
 # routes that return 403 for a locked discussion include 'a work item endpoint rejecting notes on a
-# locked discussion'. Replies inherit confidentiality, and the `/namespaces/:id` route 404s for
-# non-members, so neither fits every caller.
+# locked discussion'. Replies inherit confidentiality, so the internal note example doesn't fit every caller.
 RSpec.shared_examples 'a work item endpoint creating a note' do
   let(:params) { { body: 'hi!' } }
   let(:created_note_json) { json_response }

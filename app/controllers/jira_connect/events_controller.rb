@@ -7,7 +7,13 @@ class JiraConnect::EventsController < JiraConnect::ApplicationController
   before_action :verify_asymmetric_atlassian_jwt!
 
   def installed
-    success = current_jira_installation ? update_installation : create_installation
+    if jira_connect_domain_not_allowed?
+      log_lifecycle_failure(action: :installed, errors: ['Jira domain is not allowlisted'])
+      return head :unprocessable_entity
+    end
+
+    installation = current_jira_installation || native_installation
+    success = installation ? update_installation(installation) : create_installation
 
     if success
       head :ok
@@ -17,6 +23,12 @@ class JiraConnect::EventsController < JiraConnect::ApplicationController
   end
 
   def uninstalled
+    # The Forge preUninstall hook may have destroyed the row first.
+    unless current_jira_installation
+      log_lifecycle_failure(action: :uninstall, errors: ['Installation not found'])
+      return head :ok
+    end
+
     if JiraConnectInstallations::DestroyService.execute(
       current_jira_installation,
       jira_connect_base_path,
@@ -39,11 +51,19 @@ class JiraConnect::EventsController < JiraConnect::ApplicationController
     false
   end
 
-  def update_installation
+  def native_installation
+    JiraConnectInstallation.find_native_by_cloud_id(
+      cloud_id: transformed_params[:cloud_id], organization_id: Current.organization.id
+    )
+  end
+
+  def update_installation(installation)
+    # An adopted native row has no client key yet.
+    attributes = installation.client_key? ? update_params : create_params
     response = JiraConnectInstallations::UpdateService.execute(
-      current_jira_installation,
+      installation,
       nil,
-      update_params,
+      attributes,
       skip_jira_admin_check: true
     )
     return true if response.success?
@@ -68,6 +88,22 @@ class JiraConnect::EventsController < JiraConnect::ApplicationController
     )
   end
 
+  def jira_connect_domain_not_allowed?
+    allowlist = Gitlab::CurrentSettings.jira_connect_domain_allowlist
+    return false if allowlist.empty?
+
+    allowlist.exclude?(jira_connect_base_url_host)
+  end
+
+  def jira_connect_base_url_host
+    base_url = transformed_params[:base_url]
+    return '' if base_url.blank?
+
+    URI(base_url).host.to_s.downcase
+  rescue URI::InvalidURIError
+    ''
+  end
+
   def create_params
     transformed_params
       .permit(:client_key, :shared_secret, :base_url, :display_url, :cloud_id)
@@ -90,7 +126,11 @@ class JiraConnect::EventsController < JiraConnect::ApplicationController
     token = auth_token
     return head :unauthorized unless valid_token_size?(token)
 
-    asymmetric_jwt = Atlassian::JiraConnect::Jwt::Asymmetric.new(token, jwt_verification_claims)
+    asymmetric_jwt = Atlassian::JiraConnect::Jwt::Asymmetric.new(
+      token,
+      jwt_verification_claims,
+      base_url: transformed_params[:base_url]
+    )
     return head :unauthorized unless asymmetric_jwt.valid?
 
     @current_jira_installation = JiraConnectInstallation.find_by_client_key_and_organization_id(

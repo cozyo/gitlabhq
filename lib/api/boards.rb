@@ -26,6 +26,7 @@ module API
         desc 'List all project issue boards' do
           detail 'Lists all issue boards in a specified project.'
           success Entities::Board
+          is_array true
           tags ['boards']
         end
         params do
@@ -105,6 +106,7 @@ module API
         desc 'List all board lists in an issue board' do
           detail 'Lists all lists in a specified issue board. Does not include `open` and `closed` lists.'
           success Entities::List
+          is_array true
           tags ['boards']
         end
         params do

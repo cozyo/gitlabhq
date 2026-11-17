@@ -64,6 +64,12 @@ The checks live in these places:
 - The `EnforcesWriteEntitlement` concern on GraphQL mutations. Secret delete mutations do not include it.
 - CI job pickup in `EE::Ci::RegisterJobService` and `EE::Ci::BuildRunnerPresenter`.
 
+Check authorization before you resolve the entitlement, so a user without access can't make GitLab call CustomersDot.
+The policy conditions that read the entitlement carry a high manual `score`, so the role checks run first.
+`EnforcesWriteEntitlement` checks the `read_*_secrets_manager_status` ability before it looks up the entitlement.
+Only the `EnforcesWriteEntitlement` order is behind the `secrets_manager_authorize_before_entitlement_lookup` feature flag.
+The policy `score` applies either way.
+
 ## Trials and add-ons
 
 On GitLab.com, the `SecretsManagerStartTrial` mutation starts a trial in CustomersDot.

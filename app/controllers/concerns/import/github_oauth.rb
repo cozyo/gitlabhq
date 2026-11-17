@@ -43,21 +43,11 @@ module Import
     end
 
     def oauth_client_from_config
-      @oauth_client_from_config ||= ::OAuth2::Client.new(
-        oauth_config.app_id,
-        oauth_config.app_secret,
-        oauth_options.merge(ssl: { verify: oauth_config['verify_ssl'] })
-      )
+      @oauth_client_from_config ||= Gitlab::GithubImport::OauthClient.build(oauth_config)
     end
 
     def oauth_config
-      @oauth_config ||= Gitlab::Auth::OAuth::Provider.config_for('github')
-    end
-
-    def oauth_options
-      return unless oauth_config
-
-      oauth_config.dig('args', 'client_options').to_h.deep_symbolize_keys
+      @oauth_config ||= Gitlab::GithubImport::OauthClient.config
     end
 
     def authorize_url
@@ -66,17 +56,15 @@ module Import
       session[:auth_on_failure_path] = "#{new_project_path}#import_project"
       oauth_client.auth_code.authorize_url(
         redirect_uri: callback_import_url,
-        # read:org only required for collaborator import, which is optional,
-        # but at the time of this OAuth request we do not know which optional
-        # configuration the user will select because the options are only shown
-        # after authenticating
+        # read:org is only needed for the optional collaborator import, but the user
+        # picks options after this OAuth request, so we always ask for it.
         scope: 'repo, read:org',
         state: state
       )
     end
 
     def get_token(code)
-      oauth_client.auth_code.get_token(code).token
+      oauth_client.auth_code.get_token(code)
     end
 
     def missing_oauth_config

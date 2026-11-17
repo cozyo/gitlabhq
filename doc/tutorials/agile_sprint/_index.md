@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: For assistance with this tutorial, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this tutorial, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Set up groups, iteration cadences, scoped labels, epics, and issue boards to run an Agile iteration in GitLab.
 title: 'Tutorial: Use GitLab to run an Agile iteration'
 ---

@@ -19,7 +19,13 @@ module Namespaces
     def by_search(groups)
       return groups unless params[:search].present?
 
-      groups.search(params[:search], include_parents: params[:parent].blank?)
+      groups.search(params[:search], include_parents: search_include_parents?)
+    end
+
+    # Callers that searched the relation themselves before moving the term into the finder
+    # pass false, to keep matching only a group's own path and name.
+    def search_include_parents?
+      params.fetch(:search_include_parents, params[:parent].blank?)
     end
 
     def skip_groups(groups)

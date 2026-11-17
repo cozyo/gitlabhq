@@ -14,16 +14,9 @@ module Gitlab
       UI = :ui
       CONGREGATE = :congregate
 
-      # Congregate uses gitlab-ps-utils' GitLabApi client, which defaults
-      # its User-Agent to "GitLabApiClient" (gitlab_ps_utils/api.py). Match
-      # that as a prefix so future client versions carrying a suffix
-      # (e.g. "GitLabApiClient/2.0") still resolve to :congregate.
-      #
-      # Best-effort heuristic, not a reliable identifier: any tool built on
-      # that same shared library, not just Congregate, would send this
-      # User-Agent and be misattributed to :congregate. Follow-up #630340
-      # tracks having Congregate send a dedicated header instead.
-      CONGREGATE_USER_AGENT_PATTERN = /\AGitLabApiClient\b/
+      # "GitLabApiClient" (older Congregate versions) will no longer be supported with
+      # https://gitlab.com/gitlab-org/gitlab/-/issues/638427
+      CONGREGATE_USER_AGENT_PATTERN = /\A(?:GitLabCongregate|GitLabApiClient)\b/
 
       REQUEST_STORE_KEY = :import_request_channel
 

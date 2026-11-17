@@ -4,6 +4,8 @@ module API
   module Helpers
     module NotesHelpers
       include ::RendersNotes
+      include ::Gitlab::NotesCreateRateLimit
+      include ::Gitlab::NotesUpdateRateLimit
 
       NoteableType = Data.define(
         :noteable_class, :feature_category, :noteables_str, :parent_type, :policy_base, :tier
@@ -43,6 +45,8 @@ module API
       end
 
       def update_note(noteable, note_id, noteable_class = nil)
+        check_notes_update_rate_limit!
+
         note = noteable.notes.find(note_id)
 
         authorize! :update_note, note
@@ -51,6 +55,8 @@ module API
           note: params[:body],
           confidential: params[:confidential]
         }.compact
+        opts[:scope_validator] =
+          ::Gitlab::Auth::ScopeValidator.new(current_user, Gitlab::Auth::RequestAuthenticator.new(request))
         parent = noteable_parent(noteable)
         project = parent if parent.is_a?(Project)
 
@@ -59,6 +65,8 @@ module API
         process_note_creation_result(note) do
           present_single_note(note, noteable, noteable_class)
         end
+      rescue QuickActions::InterpretService::QuickActionsNotAllowedError => error
+        forbidden!(error.message)
       end
 
       def resolve_note(noteable, note_id, resolved, noteable_class = nil)
@@ -68,11 +76,12 @@ module API
 
         bad_request!("Note is not resolvable") unless note.resolvable?
 
+        parent = noteable_parent(noteable)
+
         if resolved
-          parent = noteable_parent(noteable)
           ::Notes::ResolveService.new(parent, current_user).execute(note)
         else
-          note.unresolve!
+          ::Notes::UnresolveService.new(parent, current_user).execute(note)
         end
 
         present_single_note(note, noteable, noteable_class)
@@ -157,7 +166,7 @@ module API
 
         parent = noteable_parent(noteable)
 
-        opts.delete(:created_at) unless current_user.can?(:set_note_created_at, noteable)
+        opts.delete(:created_at) unless Ability.allowed?(current_user, :set_note_created_at, noteable)
 
         opts[:updated_at] = opts[:created_at] if opts[:created_at]
 
@@ -200,6 +209,11 @@ module API
         else
           ::Discussions::UnresolveService.new(discussion, current_user).execute
         end
+
+        discussion = noteable.discussion_notes
+          .with_api_entity_associations
+          .preload(:resolved_by, :suggestions) # rubocop:disable CodeReuse/ActiveRecord -- generic to any noteable, not model-specific
+          .find_discussion(discussion_id)
 
         present discussion, with: Entities::Discussion
       end

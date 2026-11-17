@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: User account
 description: Profile settings, preferences, authentication, and notifications.
 ---
@@ -206,7 +206,7 @@ To create a new project and add its README to your profile:
 1. Create a README file inside this project. The file can be any valid [README or index file](../project/repository/files/_index.md#readme-and-index-files).
 1. Populate the README file with [Markdown](../markdown.md), or another [supported markup language](../project/repository/files/_index.md#supported-markup-languages).
 
-GitLab displays the contents of your README below your contribution graph.
+GitLab displays the contents of your README above your contribution graph.
 
 ### From an existing project
 
@@ -341,6 +341,7 @@ A commit email is an email address displayed in every Git-related action carried
 
 Any of your own verified email addresses can be used as the commit email.
 Your primary email is used by default.
+If your commit email is no longer verified, commits made in the GitLab UI use your primary email instead.
 
 To change your commit email:
 
@@ -487,6 +488,10 @@ window, whichever comes first.
 
 GitLab administrators can
 [change this default](../../administration/settings/account_and_limit_settings.md#customize-the-default-session-duration).
+
+On GitLab Self-Managed and GitLab Dedicated, you might be prompted to sign in again after your
+session expires. For more information, see
+[session duration](../../administration/settings/account_and_limit_settings.md#session-duration).
 
 ### Stay signed in indefinitely
 

@@ -72,7 +72,10 @@ module Mcp
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'List merge requests',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

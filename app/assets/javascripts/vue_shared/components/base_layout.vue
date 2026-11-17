@@ -1,16 +1,17 @@
 <script>
 import { debounce, isEqual } from 'lodash-es';
-import { GlIntersectionObserver, GlLoadingIcon } from '@gitlab/ui';
+import { GlIntersectionObserver } from '@gitlab/ui';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import PageHeading from './page_heading.vue';
+import BaseLayoutSkeleton from './base_layout_skeleton.vue';
 
 export default {
   name: 'BaseLayout',
   components: {
     GlIntersectionObserver,
-    GlLoadingIcon,
     PageHeading,
+    BaseLayoutSkeleton,
   },
   mixins: [glSlotsMixin],
   SCROLL_CONTAINER_SELECTOR: '.panel-content-inner',
@@ -41,6 +42,13 @@ export default {
       default: null,
     },
     pageHeadingSrOnly: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    // Skips the page heading entirely, for example when a surrounding modal
+    // already provides the heading. Prefer `pageHeadingSrOnly` otherwise.
+    hidePageHeading: {
       type: Boolean,
       required: false,
       default: false,
@@ -100,6 +108,22 @@ export default {
     this.debouncedSyncObserverOptions?.cancel();
   },
   methods: {
+    // Methods rather than computeds: glSlots() is not reactive (see gl_slots_mixin).
+    showSkeleton() {
+      // A custom #loading slot replaces all skeletons.
+      return this.loading && !this.glSlots().loading;
+    },
+    showHeadingSkeleton() {
+      return (
+        this.showSkeleton() &&
+        !this.heading &&
+        !this.glSlots().heading &&
+        !this.glSlots()['heading-wrapper']
+      );
+    },
+    showDescriptionSkeleton() {
+      return this.showSkeleton() && !this.description && !this.glSlots().description;
+    },
     syncObserverOptions() {
       const root = this.$el.closest(this.$options.SCROLL_CONTAINER_SELECTOR);
       const options = {};
@@ -155,13 +179,20 @@ export default {
     <slot name="before"></slot>
 
     <page-heading
+      v-if="!hidePageHeading"
       :heading="heading"
       :heading-tag="headingTag"
       :class="{ 'gl-sr-only': pageHeadingSrOnly }"
       inline-actions
     >
-      <template v-if="glSlots()['heading-wrapper']" #heading-wrapper>
-        <slot name="heading-wrapper"></slot>
+      <template v-if="showHeadingSkeleton() || glSlots()['heading-wrapper']" #heading-wrapper>
+        <div
+          v-if="showHeadingSkeleton()"
+          class="gl-animate-skeleton-loader gl-my-2 gl-h-8 gl-w-88 gl-max-w-full gl-rounded-base"
+          aria-hidden="true"
+          data-testid="base-layout-heading-skeleton"
+        ></div>
+        <slot v-else name="heading-wrapper"></slot>
       </template>
       <template v-if="glSlots().heading" #heading>
         <slot name="heading"></slot>
@@ -169,8 +200,17 @@ export default {
       <template v-if="glSlots().actions" #actions>
         <slot name="actions"></slot>
       </template>
-      <template v-if="glSlots().description || description" #description>
-        <slot v-if="glSlots().description" name="description"></slot>
+      <template
+        v-if="showDescriptionSkeleton() || glSlots().description || description"
+        #description
+      >
+        <div
+          v-if="showDescriptionSkeleton()"
+          class="gl-animate-skeleton-loader gl-my-2 gl-h-4 gl-w-3/4 gl-rounded-base"
+          aria-hidden="true"
+          data-testid="base-layout-description-skeleton"
+        ></div>
+        <slot v-else-if="glSlots().description" name="description"></slot>
         <template v-else>{{ description }}</template>
       </template>
     </page-heading>
@@ -205,9 +245,16 @@ export default {
       <slot name="alerts"></slot>
     </div>
     <div data-testid="base-layout-content">
-      <slot v-if="loading" name="loading">
-        <gl-loading-icon class="gl-base-layout-loading-icon" size="lg" />
-      </slot>
+      <template v-if="loading">
+        <slot v-if="glSlots().loading" name="loading"></slot>
+        <div v-else role="status" data-testid="base-layout-skeleton">
+          <span class="gl-sr-only">{{ __('Loading') }}</span>
+          <!-- Extension point for layouts built on BaseLayout (e.g. DetailLayout). -->
+          <slot name="loading-skeleton">
+            <base-layout-skeleton />
+          </slot>
+        </div>
+      </template>
       <slot v-else name="content">
         <slot></slot>
       </slot>

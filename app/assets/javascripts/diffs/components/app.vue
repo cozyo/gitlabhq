@@ -17,10 +17,10 @@ import {
 import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
 import { createAlert } from '~/alert';
 import { InternalEvents } from '~/tracking';
-import { helpPagePath } from '~/helpers/help_page_helper';
 import { getScrollingElement } from '~/lib/utils/panels';
 import { handleLocationHash, getCookie } from '~/lib/utils/common_utils';
-import { BV_HIDE_TOOLTIP, DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
+import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
+import { hideGlTooltip } from '~/vue_shared/utils/tooltips';
 import { Mousetrap } from '~/lib/mousetrap';
 import { updateHistory, getLocationHash } from '~/lib/utils/url_utility';
 import { __ } from '~/locale';
@@ -313,7 +313,7 @@ export default {
     hideTooltips() {
       const hide = () => {
         if (!this.shouldShow) return;
-        this.$root.$emit(BV_HIDE_TOOLTIP);
+        hideGlTooltip(this);
       };
       return throttle(hide, 100);
     },
@@ -812,9 +812,6 @@ export default {
       this.goToFile({ path: file.path });
     },
   },
-  howToMergeDocsPath: helpPagePath('user/project/merge_requests/merge_request_troubleshooting.md', {
-    anchor: 'check-out-merge-requests-locally-through-the-head-ref',
-  }),
 };
 </script>
 

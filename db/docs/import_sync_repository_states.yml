@@ -5,7 +5,7 @@ classes:
 feature_categories:
 - importers
 description: One row per repository per continuous-sync domain (inventory, source,
-  work_items), holding the generation counters and sanitized health used to detect
+  work_items, lfs), holding the generation counters and sanitized health used to detect
   lagging or degraded sync.
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255079
 milestone: '19.5'

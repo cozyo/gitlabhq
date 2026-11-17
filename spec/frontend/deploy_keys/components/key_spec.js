@@ -20,6 +20,7 @@ describe('Deploy keys key', () => {
   let wrapper;
   let currentScopeMock;
 
+  // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
   const findTextAndTrim = (selector) => wrapper.find(selector).text().trim();
 
   const createComponent = async (propsData) => {

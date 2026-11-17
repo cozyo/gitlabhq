@@ -17,10 +17,13 @@ module API
 
       resource :runners do
         desc 'Create a runner' do
-          detail 'Creates a runner.'
+          detail 'Creates a runner with a runner registration token. Runner registration tokens are deprecated and ' \
+            'disabled by default in GitLab 17.0 and later. If registration with runner registration tokens is ' \
+            'disabled in the instance, project, or group settings, returns `410 Gone`. Use `POST /user/runners` to ' \
+            'create runners instead.'
           tags ['ci_runners']
           success Entities::Ci::RunnerRegistrationDetails
-          failure [[400, 'Bad Request'], [403, 'Forbidden'], [410, 'Gone']]
+          failure [[400, 'Bad Request'], [403, 'Invalid runner registration token'], [410, 'Runner registration disabled']]
         end
         params do
           requires :token, type: String, desc: 'Registration token.'
@@ -28,7 +31,8 @@ module API
           optional :maintainer_note, type: String, desc: 'Free-form maintenance notes for the runner. Deprecated. Use `maintenance_note` instead.'
           optional :maintenance_note, type: String,
             desc: 'Free-form maintenance notes for the runner (1024 characters).'
-          optional :info, type: Hash, desc: "Runner's metadata" do
+          optional :info, type: Hash,
+            desc: "Runner's metadata. Accepts the keys `name`, `version`, `revision`, `platform`, and `architecture`." do
             optional :name, type: String, desc: "Runner's name"
             optional :version, type: String, desc: "Runner's version"
             optional :revision, type: String, desc: "Runner's revision"
@@ -81,7 +85,7 @@ module API
         end
 
         desc 'Delete a registered runner' do
-          detail 'Deletes a specified registered runner.'
+          detail 'Deletes a registered runner by using its authentication token.'
           summary "Delete a runner by authentication token"
           success code: 204, message: 'Resource deleted'
           failure [[403, 'Forbidden']]
@@ -100,6 +104,7 @@ module API
         end
 
         desc 'Delete a registered runner manager' do
+          detail 'Deletes a runner manager identified by the runner authentication token and system ID.'
           summary 'Internal endpoint that deletes a runner manager by authentication token and system ID.'
           success code: 204, message: 'Runner manager was deleted'
           failure [[400, 'Bad Request'], [403, 'Forbidden'], [404, 'Not Found']]
@@ -128,7 +133,7 @@ module API
         desc 'Verify authentication for a registered runner' do
           detail 'Verifies authentication for a registered runner.'
           success code: 200, model: Entities::Ci::RunnerRegistrationDetails, message: 'Credentials are valid'
-          failure [[403, 'Forbidden'], [422, 'Runner is orphaned']]
+          failure [[403, 'Credentials are invalid'], [422, 'Runner is orphaned']]
           tags ['ci_runners']
         end
         params do
@@ -170,11 +175,11 @@ module API
 
           desc 'Discover Job Router information' do
             detail 'Discovers Job Router information for a runner. You must provide a valid runner ' \
-              'authentication token.'
+              'authentication token. This feature was introduced in GitLab 18.7.'
             success Entities::Ci::JobRouter::DiscoveryInformation
             failure [
               { code: 403, message: '403 Forbidden' },
-              { code: 501, message: '501 Not Implemented' }
+              { code: 501, message: 'Job Router is not available' }
             ]
             tags ['ci_runners']
           end
@@ -239,6 +244,7 @@ module API
         end
 
         desc 'Update a job' do
+          detail 'Updates the state and other attributes of a job. Used by runners while executing a job.'
           success [
             { code: 200, message: 'Job was updated' },
             { code: 202, message: 'Update accepted' }
@@ -310,7 +316,8 @@ module API
           present job, with: Entities::Ci::RuntimeEnvironmentKey
         end
 
-        desc 'Append a patch to the job trace' do
+        desc 'Update the trace of a job' do
+          detail 'Updates the trace of a job by appending a chunk of log output. Used by runners while executing a job.'
           success code: 202, message: 'Trace was patched'
           failure [[400, 'Missing Content-Range header'],
             [403, 'Forbidden'],

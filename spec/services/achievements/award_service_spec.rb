@@ -95,7 +95,7 @@ RSpec.describe Achievements::AwardService, feature_category: :user_profile do
       end
 
       context 'when the achievement is not persisted' do
-        let(:user_achievement) { instance_double('Achievements::UserAchievement') }
+        let(:user_achievement) { instance_double(Achievements::UserAchievement) }
 
         it 'returns the correct error' do
           allow(user_achievement).to receive_messages(persisted?: false, errors: nil)

@@ -58,7 +58,7 @@ module Resolvers
         end_cursor = Base64.strict_encode64(response.next_cursor) if has_next_page
 
         Gitlab::Graphql::ExternallyPaginatedArray.new(nil, end_cursor, *commits, has_next_page: has_next_page)
-      rescue Gitlab::Git::CommandError => e
+      rescue Gitlab::Git::CommandError, Gitlab::Git::Repository::CommitNotFound => e
         raise Gitlab::Graphql::Errors::BaseError.new(
           "ListCommits: Gitlab::Git::CommandError",
           extensions: { code: e.code, gitaly_code: e.status, service: e.service }
@@ -89,7 +89,6 @@ module Resolvers
 
       def follow?(path)
         path.present? &&
-          Feature.enabled?(:list_commits_follow, repository.project) &&
           Feature.disabled?(:remove_file_commit_history_following, type: :ops) # rubocop:disable Gitlab/FeatureFlagWithoutActor -- Instance-level
       end
 

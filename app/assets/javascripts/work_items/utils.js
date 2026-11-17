@@ -1,4 +1,4 @@
-import { camelCase, escapeRegExp, kebabCase, snakeCase, isEmpty, unionBy, union } from 'lodash-es';
+import { camelCase, escapeRegExp, kebabCase, snakeCase, isEmpty, union } from 'lodash-es';
 import { ref } from 'vue';
 import { parseBoolean } from '@gitlab/frontend-utils';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
@@ -14,6 +14,7 @@ import {
   NAME_TO_ENUM_MAP,
   NEW_WORK_ITEM_GID,
   STATE_CLOSED,
+  WIDGET_TYPE_AI_SESSION,
   WIDGET_TYPE_ASSIGNEES,
   WIDGET_TYPE_AWARD_EMOJI,
   WIDGET_TYPE_COLOR,
@@ -95,6 +96,7 @@ export const findCustomFieldsWidget = (workItem) =>
   workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_CUSTOM_FIELDS);
 
 export const findDescriptionWidget = (workItem) =>
+  workItem?.features?.description ||
   workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_DESCRIPTION);
 
 export const findDesignsWidget = (workItem) =>
@@ -106,6 +108,7 @@ export const findDevelopmentWidget = (workItem) =>
   workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_DEVELOPMENT);
 
 export const findEmailParticipantsWidget = (workItem) =>
+  workItem?.features?.emailParticipants ||
   workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_EMAIL_PARTICIPANTS);
 
 export const findErrorTrackingWidget = (workItem) =>
@@ -164,9 +167,15 @@ export const findProgressWidget = (workItem) =>
   workItem?.features?.progress ||
   workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_PROGRESS);
 
+export const findRequesterWidget = (workItem) => workItem?.features?.requester;
+
 export const findStartAndDueDateWidget = (workItem) =>
   workItem?.features?.startAndDueDate ||
   workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_START_AND_DUE_DATE);
+
+export const findAiSessionWidget = (workItem) =>
+  workItem?.features?.aiSession ||
+  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_AI_SESSION);
 
 export const findStatusWidget = (workItem) =>
   workItem?.features?.status ||
@@ -517,21 +526,6 @@ export const getWorkItemFeatures = (draftData) => {
   };
 };
 
-export const getWorkItemWidgets = (draftData) => {
-  if (!draftData?.namespace?.workItem) return {};
-
-  const widgets = {};
-  for (const widget of draftData.namespace.workItem.widgets || []) {
-    if (widget.type) {
-      widgets[widget.type] = widget;
-    }
-  }
-  widgets.TITLE = draftData.namespace.workItem.title;
-  widgets.TYPE = draftData.namespace.workItem.workItemType;
-
-  return widgets;
-};
-
 export const updateDraftWorkItemType = ({ fullPath, context, workItemType, relatedItemId }) => {
   const widgetsAutosaveKey = getNewWorkItemWidgetsAutoSaveKey({
     fullPath,
@@ -678,62 +672,43 @@ export function getLastUsedWorkItemTypeIdForNamespace(namespaceFullPath) {
   return null;
 }
 
-const combineWidgets = (fullItem, slimItem) => {
-  const combinedWidgets = unionBy(fullItem.widgets, slimItem?.widgets, 'type');
-
-  return {
-    widgets: combinedWidgets.reduce((acc, widget) => {
-      const slimWidget = slimItem?.widgets.find((w) => w.type === widget.type);
-      const widgetToUse =
-        slimWidget && Object.keys(slimWidget).length > Object.keys(widget).length
-          ? slimWidget
-          : widget;
-      acc.push(widgetToUse);
-      return acc;
-    }, []),
-  };
-};
-
 /**
- *
  * @param {Object} fullItem - The WorkItem query that has all the data
  * @param {Object} slimItem - The WorkItem query that is leaner to get a faster response
  * @returns {Object} - For each feature key, we return the version that has the most data inside a single object.
  */
 const combineFeatures = (fullItem, slimItem) => {
-  const fullItemFeaturesKeys = fullItem?.features ? Object.keys(fullItem.features) : [];
-  const slimItemFeaturesKeys = slimItem?.features ? Object.keys(slimItem.features) : [];
+  const featureNames = union(
+    Object.keys(fullItem?.features ?? {}),
+    Object.keys(slimItem?.features ?? {}),
+  );
 
-  const featuresUnion = union(fullItemFeaturesKeys, slimItemFeaturesKeys);
-
-  // For each feature, check if the full or slim has more data and use that one.
   return {
-    features: featuresUnion.reduce((acc, featureName) => {
-      const fullItemData = fullItem?.features[featureName] || {};
-      const slimItemData = slimItem?.features[featureName] || {};
+    features: Object.fromEntries(
+      featureNames.map((name) => {
+        const fullData = fullItem?.features?.[name];
+        const slimData = slimItem?.features?.[name];
+        const fullCount = fullData ? Object.keys(fullData).length : 0;
+        const slimCount = slimData ? Object.keys(slimData).length : 0;
 
-      const dataToUse =
-        Object.keys(slimItemData).length > Object.keys(fullItemData).length
-          ? slimItemData
-          : fullItemData;
-      return { ...acc, [featureName]: dataToUse };
-    }, {}),
+        return [name, (slimCount > fullCount ? slimData : fullData) ?? null];
+      }),
+    ),
   };
 };
 
-export function combineWorkItemLists(slimList, fullList, workItemFeaturesField = false) {
+export function combineWorkItemLists(slimList, fullList) {
   if (isEmpty(fullList)) return slimList;
 
   return fullList.map((fullItem) => {
     const slimVersion = slimList.find((item) => item.id === fullItem.id);
-    const combineFeatureFn = workItemFeaturesField ? combineFeatures : combineWidgets;
 
     // The full query only selects the fields the slim query does not, to keep it under the
     // anonymous GraphQL complexity cap, so the shared scalars come from the slim item.
     return {
       ...slimVersion,
       ...fullItem,
-      ...combineFeatureFn(fullItem, slimVersion),
+      ...combineFeatures(fullItem, slimVersion),
     };
   });
 }

@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Engagement
-info: For assistance with this tutorial, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this tutorial, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: 'Tutorial: Use the personal homepage'
 ---
 
@@ -21,6 +21,8 @@ title: 'Tutorial: Use the personal homepage'
 - Recently viewed wiki pages:
   - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233014) in GitLab 19.0 [with a feature flag](../../administration/feature_flags/_index.md) named `recently_viewed_wiki_pages`. Disabled by default.
   - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/597889) in GitLab 19.1. Feature flag `recently_viewed_wiki_pages` removed.
+- Use GitLab locally widget:
+  - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/627891) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -58,6 +60,12 @@ The **Follow the latest updates** feed shows your activity across GitLab,
 and the activity of specific projects and users you're interested in.
 
 Go to the right side of the homepage to access quick links to items you've recently viewed and projects you frequently visit.
+
+For new accounts, the {{< ui text="Homepage|Use GitLab locally" >}} widget shows how to use GitLab from your editor or terminal.
+The widget links to [editor extensions](../../editor_extensions/_index.md)
+and the [GitLab CLI](https://gitlab.com/gitlab-org/cli#installation).
+The widget is displayed until you've signed in five times, or for 30 days after you create your account, whichever comes first.
+To remove the widget, select {{< ui text="Remove" >}} ({{< icon name="close" >}}).
 
 ## Use the homepage to start your day
 

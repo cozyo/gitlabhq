@@ -43,17 +43,24 @@ RSpec.describe TodoService, feature_category: :notifications do
       should_not_create_any_todo { service.send(described_method, target_assigned, author) }
     end
 
-    it 'creates a todo if new assignee is the current user' do
+    it 'does not create a todo if new assignee is the current user' do
       target_assigned.assignees = [john_doe]
-      service.send(described_method, target_assigned, john_doe)
+
+      should_not_create_any_todo { service.send(described_method, target_assigned, john_doe) }
+    end
+
+    it 'creates a todo only for other new assignees when the current user also assigns themselves' do
+      target_unassigned.assignees = [john_doe, assignee]
+      service.send(described_method, target_unassigned, john_doe)
 
       should_create_todo(
-        user: john_doe,
-        target: target_assigned,
+        user: assignee,
+        target: target_unassigned,
         author: john_doe,
         action: Todo::ASSIGNED,
         **additional_todo_attributes
       )
+      should_not_create_todo(user: john_doe, target: target_unassigned, action: Todo::ASSIGNED)
     end
 
     it 'does not create a todo for guests' do
@@ -93,11 +100,10 @@ RSpec.describe TodoService, feature_category: :notifications do
         should_not_create_any_todo { service.send(described_method, target, author) }
       end
 
-      it 'creates a todo if new reviewer is the current user' do
+      it 'does not create a todo if new reviewer is the current user' do
         target.reviewers = [john_doe]
-        service.send(described_method, target, john_doe)
 
-        should_create_todo(user: john_doe, target: target, author: john_doe, action: Todo::REVIEW_REQUESTED)
+        should_not_create_any_todo { service.send(described_method, target, john_doe) }
       end
 
       it 'does not create a todo if already assigned' do
@@ -125,11 +131,10 @@ RSpec.describe TodoService, feature_category: :notifications do
         should_not_create_any_todo { service.new_issue(unassigned_issue, author) }
       end
 
-      it 'creates a todo if assignee is the current user' do
+      it 'does not create a todo if assignee is the current user' do
         unassigned_issue.assignees = [john_doe]
-        service.new_issue(unassigned_issue, john_doe)
 
-        should_create_todo(user: john_doe, target: unassigned_issue, author: john_doe, action: Todo::ASSIGNED)
+        should_not_create_any_todo { service.new_issue(unassigned_issue, john_doe) }
       end
 
       it 'creates a todo for each valid mentioned user' do
@@ -362,11 +367,12 @@ RSpec.describe TodoService, feature_category: :notifications do
       end
 
       describe 'cached counts' do
-        it 'updates when todos change' do
+        it 'expires the cached count when todos change', :use_clean_rails_memory_store_caching do
           create(:todo, :assigned, user: john_doe, project: project, target: issue, author: author)
 
           expect(john_doe.todos_pending_count).to eq(1)
-          expect(john_doe).to receive(:update_todos_count_cache).and_call_original
+          expect(john_doe).to receive(:invalidate_todos_cache_counts).and_call_original
+          expect(john_doe).not_to receive(:update_todos_count_cache)
 
           service.resolve_todos_for_target(issue, john_doe)
 
@@ -628,6 +634,45 @@ RSpec.describe TodoService, feature_category: :notifications do
           .not_to receive(:track_work_item_todo_marked_action)
         end
       end
+
+      context 'with a note' do
+        let(:note) { create(:note, project: project, noteable: unassigned_issue, author: author) }
+
+        it 'creates a todo targeting the noteable and referencing the note' do
+          service.mark_todo(unassigned_issue, author, note: note)
+
+          should_create_todo(user: author, target: unassigned_issue, action: Todo::MARKED, note: note)
+        end
+
+        it 'creates the todo even when a pending todo without a note exists' do
+          service.mark_todo(unassigned_issue, author)
+
+          expect { service.mark_todo(unassigned_issue, author, note: note) }
+            .to change { Todo.where(note: note).count }.by(1)
+        end
+
+        it 'creates todos for different notes on the same noteable' do
+          other_note = create(:note, project: project, noteable: unassigned_issue, author: author)
+          service.mark_todo(unassigned_issue, author, note: other_note)
+
+          expect { service.mark_todo(unassigned_issue, author, note: note) }
+            .to change { Todo.where(note: note).count }.by(1)
+        end
+
+        it 'does not create a duplicate todo for the same note' do
+          service.mark_todo(unassigned_issue, author, note: note)
+
+          expect { service.mark_todo(unassigned_issue, author, note: note) }
+            .not_to change { Todo.count }
+        end
+
+        it 'does not create a duplicate todo without a note when one exists' do
+          service.mark_todo(unassigned_issue, author)
+
+          expect { service.mark_todo(unassigned_issue, author) }
+            .not_to change { Todo.count }
+        end
+      end
     end
 
     describe '#todo_exists?' do
@@ -734,11 +779,12 @@ RSpec.describe TodoService, feature_category: :notifications do
       end
 
       describe 'cached counts' do
-        it 'updates when todos change' do
+        it 'expires the cached count when todos change', :use_clean_rails_memory_store_caching do
           create(:todo, :assigned, user: john_doe, project: project, target: work_item, author: author)
 
           expect(john_doe.todos_pending_count).to eq(1)
-          expect(john_doe).to receive(:update_todos_count_cache).and_call_original
+          expect(john_doe).to receive(:invalidate_todos_cache_counts).and_call_original
+          expect(john_doe).not_to receive(:update_todos_count_cache)
 
           service.resolve_todos_for_target(work_item, john_doe)
 
@@ -830,10 +876,14 @@ RSpec.describe TodoService, feature_category: :notifications do
         should_not_create_any_todo { service.new_merge_request(unassigned_mr, author) }
       end
 
-      it 'creates a todo if assignee is the current user' do
-        service.new_merge_request(assigned_mr, john_doe)
+      it 'does not create a todo if assignee is the current user' do
+        should_not_create_any_todo { service.new_merge_request(assigned_mr, john_doe) }
+      end
 
-        should_create_todo(user: john_doe, target: assigned_mr, author: john_doe, action: Todo::ASSIGNED)
+      it 'does not create a todo if reviewer is the current user' do
+        unassigned_mr.reviewers = [john_doe]
+
+        should_not_create_any_todo { service.new_merge_request(unassigned_mr, john_doe) }
       end
 
       it 'creates a todo for each valid mentioned user' do
@@ -1265,6 +1315,84 @@ RSpec.describe TodoService, feature_category: :notifications do
         should_create_todo(user: assigned_mr.author, author: member, target: assigned_mr, action: Todo::REVIEW_SUBMITTED)
       end
 
+      describe 'the review decision' do
+        let(:review_todos) { Todo.where(target: assigned_mr, author: member, action: Todo::REVIEW_ACTIONS) }
+
+        it 'raises review_approved to-do items for an approval' do
+          service.new_review(assigned_mr, member, review_state: 'approved')
+
+          expect(review_todos.count).to eq(2)
+          expect(review_todos.pluck(:action).uniq).to eq([Todo::REVIEW_APPROVED])
+        end
+
+        it 'raises review_changes_requested to-do items for a change request' do
+          service.new_review(assigned_mr, member, review_state: 'requested_changes')
+
+          expect(review_todos.pluck(:action).uniq).to eq([Todo::REVIEW_CHANGES_REQUESTED])
+        end
+
+        it 'raises review_submitted to-do items for a plain review' do
+          service.new_review(assigned_mr, member, review_state: 'reviewed')
+
+          expect(review_todos.pluck(:action).uniq).to eq([Todo::REVIEW_SUBMITTED])
+        end
+
+        it 'raises review_submitted to-do items when no state is submitted, whatever the author holds as a reviewer' do
+          create(:merge_request_reviewer, merge_request: assigned_mr, reviewer: member, state: :approved)
+
+          service.new_review(assigned_mr, member)
+
+          expect(review_todos.pluck(:action).uniq).to eq([Todo::REVIEW_SUBMITTED])
+        end
+
+        it 'raises review_submitted to-do items when no state is known' do
+          service.new_review(assigned_mr, member, review_state: 'bogus')
+
+          expect(review_todos.pluck(:action).uniq).to eq([Todo::REVIEW_SUBMITTED])
+        end
+
+        it 'supersedes the pending to-do item of an earlier decision' do
+          earlier = create(:todo, :pending, :review_changes_requested, user: author, project: project,
+            target: assigned_mr, author: member, created_at: 11.minutes.ago)
+
+          service.new_review(assigned_mr, member, review_state: 'approved')
+
+          expect(earlier.reload).to be_done
+          should_create_todo(user: author, author: member, target: assigned_mr, action: Todo::REVIEW_APPROVED)
+        end
+
+        it 'supersedes a younger pending to-do item that names another decision' do
+          earlier = create(:todo, :pending, :review_changes_requested, user: author, project: project,
+            target: assigned_mr, author: member, created_at: 1.minute.ago)
+
+          service.new_review(assigned_mr, member, review_state: 'approved')
+
+          expect(earlier.reload).to be_done
+          should_create_todo(user: author, author: member, target: assigned_mr, action: Todo::REVIEW_APPROVED)
+        end
+
+        it 'lets a younger pending to-do item with the same decision stand' do
+          create(:todo, :pending, :review_approved, user: author, project: project, target: assigned_mr,
+            author: member, created_at: 1.minute.ago)
+          create(:todo, :pending, :review_approved, user: john_doe, project: project, target: assigned_mr,
+            author: member, created_at: 1.minute.ago)
+
+          should_not_create_any_todo { service.new_review(assigned_mr, member, review_state: 'approved') }
+        end
+
+        context 'when the review_decision_todo_actions flag is disabled' do
+          before do
+            stub_feature_flags(review_decision_todo_actions: false)
+          end
+
+          it 'raises review_submitted to-do items whatever the decision' do
+            service.new_review(assigned_mr, member, review_state: 'approved')
+
+            expect(review_todos.pluck(:action).uniq).to eq([Todo::REVIEW_SUBMITTED])
+          end
+        end
+      end
+
       context 'when merge request author is the review author' do
         it 'does not create a pending todo for reviewed merge request author' do
           service.new_review(assigned_mr, assigned_mr.author)
@@ -1280,6 +1408,106 @@ RSpec.describe TodoService, feature_category: :notifications do
 
           should_not_create_todo(user: john_doe, author: john_doe, target: assigned_mr, action: Todo::REVIEW_SUBMITTED)
           should_create_todo(user: assigned_mr.author, author: john_doe, target: assigned_mr, action: Todo::REVIEW_SUBMITTED)
+        end
+      end
+
+      context 'when a review by the same reviewer already raised a pending todo' do
+        def pending_review_todo(reviewer, created_at:, user: author)
+          create(
+            :todo, :pending, :review_submitted,
+            user: user, project: project, target: assigned_mr, author: reviewer, created_at: created_at
+          )
+        end
+
+        it 'supersedes it: the earlier todo is done by the system and a fresh one is pending' do
+          earlier = pending_review_todo(member, created_at: 11.minutes.ago)
+
+          service.new_review(assigned_mr, member)
+
+          expect(earlier.reload).to be_done
+          expect(earlier.resolved_by_action).to eq('system_done')
+          should_create_todo(user: author, author: member, target: assigned_mr, action: Todo::REVIEW_SUBMITTED)
+          expect(Todo.pending.where(user: author, author: member, target: assigned_mr).first).not_to eq(earlier)
+        end
+
+        it 'folds a review within the same-review window into the pending todo (a batched publish)' do
+          # Both recipients, the author and the assignee, already have the
+          # first batch's to-do.
+          earlier = pending_review_todo(member, created_at: 1.minute.ago)
+          pending_review_todo(member, created_at: 1.minute.ago, user: john_doe)
+
+          expect(Todo).not_to receive(:transaction)
+          should_not_create_any_todo { service.new_review(assigned_mr, member) }
+
+          expect(earlier.reload).to be_pending
+        end
+
+        it 'keeps the first review on a todo that folds a later review of the same window' do
+          first_review = create(:review, merge_request: assigned_mr, project: project, author: member)
+          earlier = pending_review_todo(member, created_at: 1.minute.ago)
+          create(:todo_review_link, todo: earlier, review: first_review)
+          pending_review_todo(member, created_at: 1.minute.ago, user: john_doe)
+          later_review = create(:review, merge_request: assigned_mr, project: project, author: member)
+
+          should_not_create_any_todo { service.new_review(assigned_mr, member, review: later_review) }
+
+          expect(earlier.reload.review).to eq(first_review)
+          expect(Todos::ReviewLink.where(review_id: later_review.id)).to be_empty
+        end
+
+        it 'refreshes the pending count cache of a recipient whose younger todo deduplicates the new one' do
+          pending_review_todo(member, created_at: 11.minutes.ago)
+          pending_review_todo(member, created_at: 1.minute.ago)
+          pending_review_todo(member, created_at: 1.minute.ago, user: john_doe)
+
+          allow(Users::UpdateTodoCountCacheService).to receive(:new).and_call_original
+          expect(Users::UpdateTodoCountCacheService).to receive(:new).with([author.id]).and_call_original
+
+          should_not_create_any_todo { service.new_review(assigned_mr, member) }
+        end
+
+        it 'raises a todo of its own for another reviewer and leaves the first one pending' do
+          other = pending_review_todo(skipped, created_at: 11.minutes.ago)
+
+          service.new_review(assigned_mr, member)
+
+          expect(other.reload).to be_pending
+          should_create_todo(user: author, author: member, target: assigned_mr, action: Todo::REVIEW_SUBMITTED)
+        end
+      end
+
+      context 'when recording the review on the new todos' do
+        let(:review) { create(:review, merge_request: assigned_mr, project: project, author: member) }
+
+        it 'links every new todo to the review that raised it' do
+          todos = service.new_review(assigned_mr, member, review: review)
+
+          expect(todos.map(&:user)).to contain_exactly(john_doe, assigned_mr.author)
+          expect(todos.map { |todo| todo.review_link.attributes.symbolize_keys }).to all(
+            include(project_id: project.id, review_id: review.id)
+          )
+          expect(todos.map(&:review)).to all(eq(review))
+        end
+
+        it 'records nothing, and opens no transaction, when the todo was raised without a review' do
+          expect(Todo).not_to receive(:transaction)
+
+          todos = service.new_review(assigned_mr, member)
+
+          expect(todos).to be_present
+          expect(Todos::ReviewLink.where(todo_id: todos.map(&:id))).to be_empty
+        end
+
+        it 'writes the links inside the todos transaction' do
+          expect(Todo).to receive(:transaction).once.and_call_original
+
+          service.new_review(assigned_mr, member, review: review)
+        end
+
+        it 'opens no transaction for todos that record nothing alongside' do
+          expect(Todo).not_to receive(:transaction)
+
+          service.mark_todo(assigned_mr, author)
         end
       end
     end
@@ -1393,15 +1621,29 @@ RSpec.describe TodoService, feature_category: :notifications do
     end
 
     describe 'cached counts' do
-      it 'updates when todos change' do
+      it 'expires the cached count when todos change', :use_clean_rails_memory_store_caching do
         expect(john_doe.todos.where(state: new_state).count).to eq(0)
         expect(john_doe.todos.where(state: state).count).to eq(2)
-        expect(john_doe).to receive(:update_todos_count_cache).and_call_original
+        expect(john_doe).to receive(:invalidate_todos_cache_counts).and_call_original
+        expect(john_doe).not_to receive(:update_todos_count_cache)
 
         method_call
 
         expect(john_doe.todos.where(state: new_state).count).to eq(2)
         expect(john_doe.todos.where(state: state).count).to eq(0)
+      end
+
+      context 'when todos_pending_count_invalidate_on_write is disabled' do
+        before do
+          stub_feature_flags(todos_pending_count_invalidate_on_write: false)
+        end
+
+        it 'recounts the cached count right away' do
+          expect(john_doe).to receive(:update_todos_count_cache).and_call_original
+          expect(john_doe).not_to receive(:invalidate_todos_cache_counts)
+
+          method_call
+        end
       end
     end
   end
@@ -1410,6 +1652,29 @@ RSpec.describe TodoService, feature_category: :notifications do
     it_behaves_like 'updating todos state', :pending, :done, 'mark_done' do
       subject(:method_call) do
         service.resolve_todos(collection, john_doe, resolution: :done, resolved_by_action: :mark_done)
+      end
+    end
+
+    context 'when expiring the cached count', :use_clean_rails_memory_store_caching do
+      let_it_be(:todo) { create(:todo, :pending, user: john_doe) }
+      let(:cache_key) { ['users', john_doe.id, 'todos_pending_count'] }
+
+      it 'expires it only after the surrounding transaction commits' do
+        john_doe.todos_pending_count
+
+        ApplicationRecord.transaction do
+          service.resolve_todos(Todo.id_in(todo.id), john_doe)
+
+          expect(Rails.cache.exist?(cache_key)).to be(true)
+        end
+
+        expect(Rails.cache.exist?(cache_key)).to be(false)
+      end
+
+      it 'sticks the user to the primary database' do
+        expect(ApplicationRecord.sticking).to receive(:stick).with(:user, john_doe.id).and_call_original
+
+        service.resolve_todos(Todo.id_in(todo.id), john_doe)
       end
     end
 
@@ -1468,13 +1733,29 @@ RSpec.describe TodoService, feature_category: :notifications do
     end
 
     context 'cached counts' do
-      it 'updates when todos change' do
+      it 'expires the cached count when todos change', :use_clean_rails_memory_store_caching do
         expect(john_doe.todos_pending_count).to eq(1)
-        expect(john_doe).to receive(:update_todos_count_cache).and_call_original
+        expect(john_doe).to receive(:invalidate_todos_cache_counts).and_call_original
+        expect(john_doe).not_to receive(:update_todos_count_cache)
 
         service.resolve_todo(todo, john_doe)
 
         expect(john_doe.todos_pending_count).to eq(0)
+      end
+
+      context 'when todos_pending_count_invalidate_on_write is disabled' do
+        before do
+          stub_feature_flags(todos_pending_count_invalidate_on_write: false)
+        end
+
+        it 'recounts the cached count right away' do
+          expect(john_doe.todos_pending_count).to eq(1)
+          expect(john_doe).to receive(:update_todos_count_cache).and_call_original
+
+          service.resolve_todo(todo, john_doe)
+
+          expect(john_doe.todos_pending_count).to eq(0)
+        end
       end
     end
   end
@@ -1558,13 +1839,29 @@ RSpec.describe TodoService, feature_category: :notifications do
     end
 
     context 'cached counts' do
-      it 'updates when todos change' do
+      it 'expires the cached count when todos change', :use_clean_rails_memory_store_caching do
         expect(john_doe.todos_pending_count).to eq(0)
-        expect(john_doe).to receive(:update_todos_count_cache).and_call_original
+        expect(john_doe).to receive(:invalidate_todos_cache_counts).and_call_original
+        expect(john_doe).not_to receive(:update_todos_count_cache)
 
         service.restore_todo(todo, john_doe)
 
         expect(john_doe.todos_pending_count).to eq(1)
+      end
+
+      context 'when todos_pending_count_invalidate_on_write is disabled' do
+        before do
+          stub_feature_flags(todos_pending_count_invalidate_on_write: false)
+        end
+
+        it 'recounts the cached count right away' do
+          expect(john_doe.todos_pending_count).to eq(0)
+          expect(john_doe).to receive(:update_todos_count_cache).and_call_original
+
+          service.restore_todo(todo, john_doe)
+
+          expect(john_doe.todos_pending_count).to eq(1)
+        end
       end
     end
   end
@@ -1577,6 +1874,10 @@ RSpec.describe TodoService, feature_category: :notifications do
       service.create_request_review_todo(target, author, reviewer)
 
       should_create_todo(user: reviewer, target: target, action: Todo::REVIEW_REQUESTED)
+    end
+
+    it 'does not create a todo if reviewer is the current user' do
+      should_not_create_any_todo { service.create_request_review_todo(target, reviewer, reviewer) }
     end
   end
 
@@ -1716,6 +2017,14 @@ RSpec.describe TodoService, feature_category: :notifications do
         expect(todo.author).to eq(service_account)
       end
 
+      it 'creates an assignment todo when the service account assigns the human it acts for' do
+        issue.assignees = [human]
+        service.reassigned_assignable(issue, human)
+
+        todo = Todo.find_by(user: human, target: issue, action: Todo::ASSIGNED)
+        expect(todo.author).to eq(service_account)
+      end
+
       it 'attributes mention todo to the service account' do
         note = create(:note, project: project, noteable: issue, author: service_account,
           note: "FYI #{assignee_user.to_reference}")
@@ -1737,6 +2046,12 @@ RSpec.describe TodoService, feature_category: :notifications do
 
         todo = Todo.find_by(user: service_account, target: issue, action: Todo::ASSIGNED)
         expect(todo.author).to eq(human)
+      end
+
+      it 'does not create an assignment todo when the human assigns themselves' do
+        issue.assignees = [human]
+
+        should_not_create_any_todo { service.reassigned_assignable(issue, human) }
       end
     end
   end
@@ -1799,6 +2114,146 @@ RSpec.describe TodoService, feature_category: :notifications do
       service.send(:enqueue_push_notifications, [subscribed_todo, unsubscribed_todo])
 
       expect(::Todos::PushNotificationWorker).to have_received(:perform_async).with([subscribed_todo.id])
+    end
+  end
+
+  describe 'badge sync dispatch' do
+    let_it_be(:issue) { create(:issue, project: project) }
+
+    let(:service) { described_class.new }
+
+    before do
+      allow(::Todos::BadgeSyncWorker).to receive(:perform_in)
+    end
+
+    context 'when the user has a registered device' do
+      before do
+        create(:mobile_device_push_subscription, user: john_doe)
+      end
+
+      it 'schedules one badge re-send when a todo is resolved' do
+        todo = create(:todo, user: john_doe, project: project, target: issue)
+
+        service.resolve_todo(todo, john_doe)
+
+        expect(::Todos::BadgeSyncWorker)
+          .to have_received(:perform_in).with(::Todos::BadgeSyncWorker::DELAY, john_doe.id).once
+      end
+
+      it 'schedules nothing when resolving an already done todo' do
+        todo = create(:todo, :done, user: john_doe, project: project, target: issue)
+
+        service.resolve_todo(todo, john_doe)
+
+        expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
+      end
+
+      it 'schedules once per bulk resolve' do
+        create_list(:todo, 2, user: john_doe, project: project, target: issue)
+
+        service.resolve_todos(john_doe.todos.pending, john_doe)
+
+        expect(::Todos::BadgeSyncWorker).to have_received(:perform_in).once
+      end
+
+      it 'schedules nothing when a bulk resolve changes no todo' do
+        service.resolve_todos(john_doe.todos.pending, john_doe)
+
+        expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
+      end
+
+      it 'schedules when a todo is restored' do
+        todo = create(:todo, :done, user: john_doe, project: project, target: issue)
+
+        service.restore_todo(todo, john_doe)
+
+        expect(::Todos::BadgeSyncWorker).to have_received(:perform_in).with(anything, john_doe.id)
+      end
+
+      it 'schedules nothing when the resolve update fails' do
+        todo = create(:todo, user: john_doe, project: project, target: issue)
+        allow(todo).to receive(:update).and_return(false)
+
+        service.resolve_todo(todo, john_doe)
+
+        expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
+      end
+
+      it 'schedules nothing when the restore update fails' do
+        todo = create(:todo, :done, user: john_doe, project: project, target: issue)
+        allow(todo).to receive(:update).and_return(false)
+
+        service.restore_todo(todo, john_doe)
+
+        expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
+      end
+
+      it 'schedules for every affected user when a target resolves todos for all users' do
+        create(:mobile_device_push_subscription, user: author, device_token: 'b' * 64)
+        create(:todo, user: john_doe, project: project, target: issue)
+        create(:todo, user: author, project: project, target: issue)
+
+        service.send(:resolve_todos_with_attributes_for_target, issue, {})
+
+        expect(::Todos::BadgeSyncWorker).to have_received(:perform_in).with(anything, john_doe.id)
+        expect(::Todos::BadgeSyncWorker).to have_received(:perform_in).with(anything, author.id)
+      end
+
+      it 'schedules when the target is destroyed' do
+        create(:todo, user: john_doe, project: project, target: issue)
+
+        service.destroy_target(issue) { |_target| nil }
+
+        expect(::Todos::BadgeSyncWorker).to have_received(:perform_in).with(anything, john_doe.id)
+      end
+
+      it 'does not schedule when the dispatch feature flag is disabled' do
+        stub_feature_flags(mobile_push_notifications_dispatch: false)
+        todo = create(:todo, user: john_doe, project: project, target: issue)
+
+        service.resolve_todo(todo, john_doe)
+
+        expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
+      end
+
+      it 'does not schedule when the badge sync feature flag is disabled' do
+        stub_feature_flags(mobile_push_badge_sync: false)
+        todo = create(:todo, user: john_doe, project: project, target: issue)
+
+        service.resolve_todo(todo, john_doe)
+
+        expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
+      end
+
+      it 'looks up registered devices in batches' do
+        user_ids = (1..(described_class::BATCH_SIZE + 1)).to_a
+        allow(::Notifications::MobileDevicePushSubscription).to receive(:subscribed_user_ids).and_return([])
+
+        service.enqueue_badge_sync(user_ids)
+
+        expect(::Notifications::MobileDevicePushSubscription)
+          .to have_received(:subscribed_user_ids).with(user_ids.first(described_class::BATCH_SIZE)).ordered
+        expect(::Notifications::MobileDevicePushSubscription)
+          .to have_received(:subscribed_user_ids).with(user_ids.last(1)).ordered
+      end
+
+      it 'defers the enqueue until an open transaction commits' do
+        Todo.transaction do
+          service.enqueue_badge_sync(john_doe.id)
+
+          expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
+        end
+
+        expect(::Todos::BadgeSyncWorker).to have_received(:perform_in).with(anything, john_doe.id)
+      end
+    end
+
+    it 'does not schedule for users without a registered device' do
+      todo = create(:todo, user: john_doe, project: project, target: issue)
+
+      service.resolve_todo(todo, john_doe)
+
+      expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
     end
   end
 

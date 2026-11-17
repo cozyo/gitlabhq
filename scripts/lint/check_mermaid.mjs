@@ -5,7 +5,6 @@
 
 import fs from 'node:fs';
 import glob from 'glob';
-import mermaidV11 from 'mermaid-v11';
 import mermaidV12 from 'mermaid-v12';
 import DOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
@@ -30,7 +29,7 @@ const mdFiles = argv.flatMap((arg) => glob.sync(arg));
 
 console.log(`Checking ${mdFiles.length} markdown files...`);
 
-const mermaidVersions = { 11: mermaidV11, 12: mermaidV12 };
+const mermaidVersions = { 12: mermaidV12 };
 
 // Mimicking app/assets/javascripts/lib/mermaid_sandbox.js
 const mermaidConfig = {

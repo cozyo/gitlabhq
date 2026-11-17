@@ -14,6 +14,7 @@ import {
 import { union } from 'lodash-es';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import { scrollTo, scrollToElement } from '~/lib/utils/scroll_utils';
+import { toISODateFormat } from '~/lib/utils/datetime_utility';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { getParameterByName } from '~/lib/utils/url_utility';
 import { s__, __, sprintf } from '~/locale';
@@ -24,23 +25,24 @@ import { InternalEvents } from '~/tracking';
 import createGranularPersonalAccessTokenMutation from '~/personal_access_tokens/graphql/create_granular_personal_access_token.mutation.graphql';
 import getSourcePersonalAccessToken from '~/personal_access_tokens/graphql/get_source_personal_access_token.query.graphql';
 import {
-  ACCESS_SELECTED_MEMBERSHIPS_ENUM,
   MAX_NAME_LENGTH,
   MAX_DESCRIPTION_LENGTH,
-  ACCESS_USER_ENUM,
-  ACCESS_INSTANCE_ENUM,
   NAMESPACE_ACCESS_TYPES,
   COMPLETE_FINE_GRAINED_PERSONAL_ACCESS_TOKEN_FORM,
   ABANDON_FINE_GRAINED_PERSONAL_ACCESS_TOKEN_FORM,
 } from '~/personal_access_tokens/constants';
+import {
+  ACCESS_USER_ENUM,
+  ACCESS_INSTANCE_ENUM,
+  ACCESS_SELECTED_MEMBERSHIPS_ENUM,
+} from '~/vue_shared/access_tokens/constants';
 import ConfirmUnsavedChangesDialog from '~/vue_shared/components/confirm_unsaved_changes_dialog.vue';
-import { defaultDate } from '~/vue_shared/access_tokens/utils';
-import { emptyByScope } from '~/personal_access_tokens/utils';
+import { defaultDate, emptyByScope } from '~/vue_shared/access_tokens/utils';
+import GranularPermissionsSelector from '~/vue_shared/access_tokens/components/granular_permissions_selector.vue';
 import CreatedPersonalAccessToken from '../created_personal_access_token.vue';
 import PersonalAccessTokenExpirationDate from './personal_access_token_expiration_date.vue';
 import PersonalAccessTokenScopeSelector from './personal_access_token_scope_selector.vue';
 import PersonalAccessTokenNamespaceSelector from './personal_access_token_namespace_selector.vue';
-import PersonalAccessTokenPermissionsSelector from './personal_access_token_permissions_selector.vue';
 
 export default {
   name: 'CreateGranularPersonalAccessTokenForm',
@@ -53,7 +55,7 @@ export default {
     PersonalAccessTokenExpirationDate,
     PersonalAccessTokenScopeSelector,
     PersonalAccessTokenNamespaceSelector,
-    PersonalAccessTokenPermissionsSelector,
+    GranularPermissionsSelector,
     GlButton,
     ConfirmUnsavedChangesDialog,
     CreatedPersonalAccessToken,
@@ -293,7 +295,9 @@ export default {
             input: {
               name: this.form.name,
               description: this.form.description,
-              expiresAt: this.form.expirationDate,
+              expiresAt: this.form.expirationDate
+                ? toISODateFormat(this.form.expirationDate)
+                : null,
               sudo: this.form.sudo,
               granularScopes: this.granularScopes,
             },
@@ -471,7 +475,7 @@ export default {
               </template>
             </gl-sprintf>
           </p>
-          <personal-access-token-permissions-selector
+          <granular-permissions-selector
             v-model="form.permissions"
             :error="errors.permissions"
             :ai-permissions="aiPermissions"
@@ -484,7 +488,7 @@ export default {
                 @permissions-cleared="handlePermissionsCleared"
               />
             </template>
-          </personal-access-token-permissions-selector>
+          </granular-permissions-selector>
         </section>
 
         <div class="settings-sticky-footer gl-flex gl-flex-wrap gl-gap-3">

@@ -71,6 +71,14 @@ RSpec.describe Resolvers::Users::GroupsResolver, feature_category: :groups_and_p
         )
       end
 
+      context 'when the user has a group in another organization' do
+        let_it_be(:other_organization_group) { create(:group, organization: create(:organization), developers: user) }
+
+        it 'includes the group' do
+          is_expected.to include(other_organization_group)
+        end
+      end
+
       context 'when search is provided' do
         let(:group_arguments) { { search: 'maintainer' } }
 
@@ -155,6 +163,16 @@ RSpec.describe Resolvers::Users::GroupsResolver, feature_category: :groups_and_p
             ]
           )
         end
+
+        context 'when the user has a group in another organization' do
+          let_it_be(:other_organization_group) do
+            create(:group, organization: create(:organization), developers: user)
+          end
+
+          it 'excludes the group' do
+            is_expected.not_to include(other_organization_group)
+          end
+        end
       end
 
       context 'when current_user is admin' do
@@ -174,6 +192,16 @@ RSpec.describe Resolvers::Users::GroupsResolver, feature_category: :groups_and_p
               guest_group
             ]
           )
+        end
+
+        context 'when the user has a group in another organization' do
+          let_it_be(:other_organization_group) do
+            create(:group, organization: create(:organization), developers: user)
+          end
+
+          it 'includes the group' do
+            is_expected.to include(other_organization_group)
+          end
         end
       end
     end

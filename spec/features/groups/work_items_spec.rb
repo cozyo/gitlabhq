@@ -22,7 +22,7 @@ RSpec.describe 'Group work items page', feature_category: :planning_views do
 
       before do
         visit path
-        click_button 'Actions'
+        click_button 'More actions'
       end
 
       context 'when signed in' do

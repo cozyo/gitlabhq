@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Réactions par émoji
 description: "Réagissez avec des émojis sur les tickets, les commentaires et d'autres éléments pour donner votre avis sans rédiger un long fil de discussion."
 ---

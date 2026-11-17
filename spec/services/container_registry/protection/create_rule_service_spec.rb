@@ -15,7 +15,7 @@ RSpec.describe ContainerRegistry::Protection::CreateRuleService, '#execute', fea
     it_behaves_like 'returning a success service response' do
       it { is_expected.to have_attributes(errors: be_blank) }
 
-      it do
+      it 'returns the created protection rule with the given attributes in the payload' do
         is_expected.to have_attributes(
           payload: {
             container_registry_protection_rule:
@@ -45,7 +45,7 @@ RSpec.describe ContainerRegistry::Protection::CreateRuleService, '#execute', fea
 
   shared_examples 'an erroneous service response without side effects' do |message: nil|
     it_behaves_like 'returning an error service response', message: message do
-      it do
+      it 'returns errors and no protection rule in the payload' do
         is_expected.to have_attributes(errors: be_present, payload: include(container_registry_protection_rule: nil))
       end
     end

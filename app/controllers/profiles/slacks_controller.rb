@@ -30,3 +30,5 @@ module Profiles
     end
   end
 end
+
+Profiles::SlacksController.prepend_mod

@@ -8,7 +8,6 @@ query groupWorkItems(
   $iid: String = null
   $searchByIid: Boolean = false
   $searchByText: Boolean = true
-  $useWorkItemFeatures: Boolean = false
   $workItemTypeIds: [WorkItemsTypeID!]
 ) {
   namespace: group(fullPath: $fullPath) {
@@ -37,19 +36,8 @@ query groupWorkItems(
           name
           iconName
         }
-        widgets {
-          type
-          ... on WorkItemWidgetMilestone {
-            milestone {
-              id
-              dueDate
-              startDate
-              title
-              webPath
-            }
-          }
-        }
-        features @include(if: $useWorkItemFeatures) {
+
+        features {
           milestone {
             milestone {
               id

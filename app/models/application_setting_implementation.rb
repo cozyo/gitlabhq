@@ -78,6 +78,7 @@ module ApplicationSettingImplementation
         default_project_creation: Settings.gitlab['default_project_creation'],
         default_project_visibility: Settings.gitlab.default_projects_features['visibility_level'],
         default_projects_limit: Settings.gitlab['default_projects_limit'],
+        default_remove_source_branch_after_merge: true,
         default_snippet_visibility: Settings.gitlab.default_projects_features['visibility_level'],
         default_syntax_highlighting_theme: 1,
         default_dark_syntax_highlighting_theme: 2,
@@ -329,8 +330,17 @@ module ApplicationSettingImplementation
         gitlab_environment_toolkit_instance: false,
         ci_max_includes: 150,
         ci_max_caches_per_job: 4,
+        ci_max_runner_managers_per_runner: 100_000,
+        ci_runner_manager_cap_deletions_per_run: 1_000,
+        ci_runner_manager_cap_cleanup_backlog_limit: 10_000,
+        ci_runner_manager_creation_ceiling: 150_000,
+        release_evidence_max_size_bytes: 2.megabytes,
+        ci_stale_runner_managers_cleanup_deletions_per_run: 500,
+        ci_stale_runner_managers_cleanup_backlog_limit: 5_000,
         allow_account_deletion: true,
+        git_push_per_project_limit: 600,
         gitlab_shell_operation_limit: 600,
+        gitlab_shell_operation_per_actor_limit: 6000,
         project_jobs_api_rate_limit: 600,
         security_txt_content: nil,
         allow_project_creation_for_guest_and_below: true,
@@ -349,10 +359,12 @@ module ApplicationSettingImplementation
         create_organization_api_limit: 10,
         project_api_limit: 400,
         project_invited_groups_api_limit: 60,
+        project_repository_commits_api_limit: 5000,
         projects_api_limit: 2000,
         runner_jobs_request_api_limit: 2000,
         runner_jobs_patch_trace_api_limit: 200,
         runner_jobs_endpoints_api_limit: 200,
+        runner_manager_creation_limit: 1000,
         user_contributed_projects_api_limit: 100,
         user_projects_api_limit: 300,
         user_starred_projects_api_limit: 100,
@@ -363,8 +375,19 @@ module ApplicationSettingImplementation
         users_api_limit_ssh_key: 120,
         users_api_limit_gpg_keys: 120,
         users_api_limit_gpg_key: 120,
+        group_hooks_create_limit: 10,
+        discussions_resolve_limit: 120,
+        merge_requests_create_limit: 0,
+        merge_requests_rebase_limit: 30,
+        draft_notes_create_limit: 0,
+        pages_domain_create_limit: 20,
+        pages_domain_verify_limit: 5,
+        project_hooks_create_limit: 5,
+        system_hooks_create_limit: 5,
         web_hook_event_resend_limit: 5,
         web_hook_test_limit: 5,
+        github_gists_import_limit: 6,
+        ipv6_rate_limit_prefix_length: Gitlab::RateLimit::IpBucket::DEFAULT_IPV6_PREFIX_LENGTH,
         nuget_skip_metadata_url_validation: false,
         helm_max_packages_count: 1000,
         ai_action_api_rate_limit: 160,
@@ -431,7 +454,15 @@ module ApplicationSettingImplementation
     end
 
     def create_from_defaults
-      build_from_defaults.tap(&:save)
+      build_from_defaults.tap do |setting|
+        # Checking whether a new row's Markdown cache is stale reads a feature flag via Redis during a cache
+        # rollout, which isn't available yet while Rails boots. A new row needs its cache rendered anyway.
+        setting.refresh_markdown_cache
+        setting.skip_markdown_cache_validation = true
+        setting.save
+      ensure
+        setting.skip_markdown_cache_validation = false
+      end
     end
 
     def human_attribute_name(attr, _options = {})
@@ -555,6 +586,24 @@ module ApplicationSettingImplementation
 
   def iframe_rendering_allowlist_raw=(values)
     self.iframe_rendering_allowlist = strings_to_array(values)
+  end
+
+  def jira_connect_domain_allowlist_raw
+    array_to_string(jira_connect_domain_allowlist)
+  end
+
+  def jira_connect_domain_allowlist_raw=(values)
+    self.jira_connect_domain_allowlist = strings_to_array(values)
+  end
+
+  def coerce_jira_connect_domain_allowlist
+    self.jira_connect_domain_allowlist = jira_connect_domain_allowlist.map do |entry|
+      entry
+        .sub(%r{\Ahttps?://}i, '')
+        .sub(%r{/+\z}, '')
+        .sub(%r{:\d+\z}, '')
+        .downcase
+    end.sort
   end
 
   def asset_proxy_whitelist=(values)
@@ -715,15 +764,6 @@ module ApplicationSettingImplementation
     static_objects_external_storage_url.present?
   end
 
-  def ensure_key_restrictions!
-    return if Gitlab::Database.read_only?
-    return unless Gitlab::FIPS.enabled?
-
-    Gitlab::SSHPublicKey.supported_types.each do |key_type|
-      set_max_key_restriction!(key_type)
-    end
-  end
-
   def repository_storages_with_default_weight
     # config file config/gitlab.yml becomes SSOT for this API
     # see https://gitlab.com/gitlab-org/gitlab/-/issues/426091#note_1675160909
@@ -735,24 +775,6 @@ module ApplicationSettingImplementation
   end
 
   private
-
-  def set_max_key_restriction!(key_type)
-    attr_name = "#{key_type}_key_restriction"
-    current = attributes[attr_name].to_i
-
-    return if current == KeyRestrictionValidator::FORBIDDEN
-
-    min_size = self.class.default_min_key_size(key_type)
-
-    new_value =
-      if min_size == KeyRestrictionValidator::FORBIDDEN
-        min_size
-      else
-        [min_size, current].max
-      end
-
-    assign_attributes({ attr_name => new_value })
-  end
 
   def separate_allowlists(string_array)
     string_array.reduce([[], []]) do |(ip_allowlist, domain_allowlist), string|

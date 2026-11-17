@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: DAST(동적 애플리케이션 보안 테스팅)
 description: "자동화된 침투 테스팅, 취약성 감지, 웹 애플리케이션 스캔, 보안 평가 및 CI/CD 통합입니다."
 ---

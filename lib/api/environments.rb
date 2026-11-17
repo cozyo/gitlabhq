@@ -13,6 +13,17 @@ module API
 
     MIN_SEARCH_LENGTH = 3
 
+    helpers do
+      def render_environment_delete_error!(response)
+        case response.reason
+        when :throttled then too_many_requests!(response.message)
+        when :incomplete then conflict!(response.message)
+        when :not_stopped then forbidden!(response.message)
+        else unprocessable_entity!(response.message)
+        end
+      end
+    end
+
     params do
       requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
@@ -194,11 +205,20 @@ module API
       end
 
       desc 'Delete an environment' do
-        detail 'Deletes an environment from a project. The environment must be stopped first.'
+        detail 'Deletes an environment from a project. The environment must be stopped first. ' \
+          'When the `environment_delete_in_batches` feature flag is enabled, a large environment is deleted ' \
+          'over several requests: each request returns `409` until the environment is gone, and the rows ' \
+          'deleted count toward a per-user rate limit (`environment_delete_rows_limit_per_user` application ' \
+          'setting). Until the `rate_limit_environment_delete_rows` feature flag is enabled, requests over ' \
+          'this limit are logged but not blocked.'
         success Entities::Environment
         failure [
           { code: 401, message: 'Unauthorized' },
-          { code: 404, message: 'Not found' }
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' },
+          { code: 409, message: 'Conflict' },
+          { code: 422, message: 'Unprocessable entity' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags %w[environments]
       end
@@ -214,7 +234,13 @@ module API
 
         authorize! :destroy_environment, environment
 
-        destroy_conditionally!(environment)
+        next destroy_conditionally!(environment) unless Feature.enabled?(:environment_delete_in_batches, user_project)
+
+        destroy_conditionally!(environment) do |env|
+          response = ::Environments::DestroyService.new(user_project, current_user).execute(env)
+
+          render_environment_delete_error!(response) if response.error?
+        end
       end
 
       desc 'Stop an environment' do

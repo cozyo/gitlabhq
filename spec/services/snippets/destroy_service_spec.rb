@@ -138,6 +138,15 @@ RSpec.describe Snippets::DestroyService, feature_category: :source_code_manageme
         it_behaves_like 'a successful destroy'
         it_behaves_like 'deletes the snippet repository'
 
+        context 'without delete_snippet' do
+          before do
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?).with(user, :delete_snippet, snippet).and_return(false)
+          end
+
+          it_behaves_like 'an unauthorized destroy'
+        end
+
         it 'schedules a namespace statistics update' do
           expect(Namespaces::ScheduleAggregationWorker).to receive(:perform_async).with(author.namespace_id)
 

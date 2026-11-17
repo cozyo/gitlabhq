@@ -70,7 +70,6 @@ resources :merge_requests, concerns: :awardable, except: [:new, :create, :show],
   collection do
     get :diff_for_path
     post :bulk_update
-    post :export_csv
   end
 
   scope module: :merge_requests do

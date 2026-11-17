@@ -78,8 +78,8 @@ RSpec.describe WorkItems::ReorderService, feature_category: :team_planning do
       end
 
       before do
-        allow(user).to receive(:can?).and_call_original
-        allow(user).to receive(:can?).with(:update_work_item, work_item).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_work_item, work_item).and_return(true)
       end
 
       it 'passes the work item resource_parent (namespace) as container to UpdateService' do

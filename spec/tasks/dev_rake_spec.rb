@@ -141,7 +141,10 @@ RSpec.describe 'dev rake tasks' do
     end
 
     context 'with a valid database' do
-      described_class = Gitlab::Database.all_database_connections.select { |_, db| db.fallback_database }.keys
+      # dev:copy_db tasks exist only for databases configured in config/database.yml
+      described_class = Gitlab::Database.all_database_connections
+        .select { |name, db| db.fallback_database && Gitlab::Database.has_config?(name) }
+        .keys
 
       described_class.each do |db_name|
         describe "copy_db:#{db_name}" do

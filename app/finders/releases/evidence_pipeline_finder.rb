@@ -20,10 +20,23 @@ module Releases
 
       return unless sha
 
-      project.ci_pipelines.for_sha(sha).last
+      # Building the relation reads the project's features from main, which the read-only block below rejects
+      pipelines = project.ci_pipelines.for_sha(sha)
+
+      return pipelines.last unless Feature.enabled?(:release_evidence_bounded_pipeline_lookup, project)
+
+      last_pipeline_with_fast_read_timeout(pipelines)
     end
 
     private
+
+    # A commit with many pipelines can make this lookup slow, and the evidence is still collected without one
+    def last_pipeline_with_fast_read_timeout(pipelines)
+      ::Ci::ApplicationRecord.with_fast_read_statement_timeout { pipelines.last } # rubocop:disable Performance/ActiveRecordSubtransactionMethods -- this is called outside a transaction
+    rescue ActiveRecord::QueryCanceled => e # rubocop:disable Database/RescueQueryCanceled -- used with fast_read_statement_timeout so a slow lookup doesn't block evidence collection
+      Gitlab::ErrorTracking.log_exception(e, Labkit::Fields::GL_PROJECT_ID => project.id)
+      nil
+    end
 
     def repository
       strong_memoize(:repository) do

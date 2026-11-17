@@ -68,6 +68,16 @@ RSpec.describe 'Update a work item', feature_category: :team_planning do
       let(:mutation_class) { ::Mutations::WorkItems::Update }
     end
 
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :work_item_update, graphql: true do
+      def request
+        post_graphql_mutation(mutation, current_user: planner)
+      end
+
+      def request_with_second_scope
+        post_graphql_mutation(mutation, current_user: developer)
+      end
+    end
+
     it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item do
       let(:user) { current_user }
       let(:boundary_object) { project }
@@ -1016,6 +1026,35 @@ RSpec.describe 'Update a work item', feature_category: :team_planning do
 
             expect(mutation_response['workItem']).to be_nil
             expect(mutation_response['errors']).to match_array([error])
+          end
+        end
+
+        context 'when children ids are null' do
+          let(:children_ids) { nil }
+
+          it 'returns response with errors' do
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            expect(response).to have_gitlab_http_status(:success)
+            expect(mutation_response['errors'])
+              .to contain_exactly('No matching work item found. Make sure that you are adding a valid work item ID.')
+          end
+        end
+
+        context 'when more children than the per request cap are given' do
+          let(:children_ids) { [valid_child1.to_global_id.to_s, valid_child2.to_global_id.to_s] }
+
+          before do
+            stub_const('WorkItems::Callbacks::Hierarchy::MAX_CHILDREN_PER_REQUEST', 1)
+          end
+
+          it 'returns a top level error and does not add any children' do
+            expect do
+              post_graphql_mutation(mutation, current_user: current_user)
+              work_item.reload
+            end.not_to change { work_item.work_item_children.count }
+
+            expect_graphql_errors_to_include('No more than 1 child items can be added at the same time.')
           end
         end
 
@@ -2144,6 +2183,45 @@ RSpec.describe 'Update a work item', feature_category: :team_planning do
             )
           end
         end
+      end
+    end
+
+    context 'with severity widget input' do
+      let_it_be_with_reload(:work_item) { create(:work_item, :incident, project: project) }
+
+      let(:current_user) { reporter }
+      let(:input) { { 'severityWidget' => { 'severity' => 'CRITICAL' } } }
+      let(:fields) do
+        <<~FIELDS
+          workItem {
+            widgets {
+              type
+              ... on WorkItemWidgetSeverity {
+                severity
+              }
+            }
+          }
+          errors
+        FIELDS
+      end
+
+      it 'updates the severity and creates a system note' do
+        expect(::IncidentManagement::AddSeveritySystemNoteWorker).to receive(:perform_async)
+          .with(work_item.id, current_user.id)
+
+        expect do
+          post_graphql_mutation(mutation, current_user: current_user)
+        end.to change { work_item.reload.severity }.from('unknown').to('critical')
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(widgets_response).to include({ 'type' => 'SEVERITY', 'severity' => 'CRITICAL' })
+      end
+
+      context 'when the work item type does not support the severity widget' do
+        let_it_be(:work_item) { create(:work_item, project: project) }
+
+        it_behaves_like 'a mutation that returns top-level errors',
+          errors: ["Following widget keys are not supported by Issue type: [:severity_widget]"]
       end
     end
 

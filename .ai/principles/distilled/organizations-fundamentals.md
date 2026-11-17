@@ -1,6 +1,6 @@
 ---
-source_checksum: 407cdd100d960bf1
-distilled_at_sha: 586530a94f045df52e8ae3e37a72e449e7dd1e43
+source_checksum: 010387416a039ab4
+distilled_at_sha: 2019a7ae51d6a06150b080b619b0d33e1f8d50ac
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -39,10 +39,11 @@ distilled_at_sha: 586530a94f045df52e8ae3e37a72e449e7dd1e43
 - For Grape API classes that opt out of the global hook with `skip_global_organization_setup!`, derive the organization from the authenticated entity and set `Current.organization` explicitly in a `before` block.
 - Set `Current.organization` explicitly in code that runs outside a request or Sidekiq context (Rake tasks, Rails console).
 - Pass `Current.organization` from the request layer into service objects and other application logic that requires it (for example, `group_params.with_defaults(organization_id: Current.organization.id)`).
+- DO NOT pass `organization_id` as a Sidekiq worker parameter just to carry organization context; workers inherit the current organization from the scheduling context.
 
 ### Query Scoping and Data Isolation
 
-- Ensure `Current.organization` is assigned before queries run against tables with a sharding key; the `gitlab-database-data_isolation` gem injects an additional `WHERE organization_id = ?` clause automatically when isolation is enabled.
+- Ensure `Current.organization` is assigned before queries run against tables with a sharding key; the `gitlab-database-data_isolation` gem injects an additional `WHERE organization_id = ?` clause automatically when isolation is enabled (the `data_isolation` feature flag is enabled and the current organization is marked as isolated).
 - Use `Gitlab::Database::DataIsolation::ScopeHelper.without_data_isolation` only for intentional cross-organization data access (for example, admin tooling) or when the query modification causes poor performance.
 - Note that `UPDATE`, `DELETE`, and `INSERT` statements are not isolated by the gem; only `SELECT` queries processed by ActiveRecord are scoped.
 
@@ -51,6 +52,8 @@ distilled_at_sha: 586530a94f045df52e8ae3e37a72e449e7dd1e43
 - Use regular, unscoped Rails URL helpers (for example, `projects_path`, `project_issues_path(@project)`) in views and links; the routing layer automatically nests the URL under the organization path when appropriate.
 - Use explicit organization helpers (for example, `organization_projects_path(organization_path: 'my-org')`) outside the request layer — in services, workers, or Rake tasks — or when a caller needs an organization other than the one automatic resolution would pick.
 - Pass `organization_path: nil` to a helper to force the plain global path only when `Current.data_context` does not resolve to an isolated organization; an isolated organization boundary takes precedence over this override.
+- DO NOT expect Devise OmniAuth callbacks or API routes to be organization-scoped; they remain at the global level.
+- Treat organization-scoped forms of group, project, and user pages (for example, `/o/my-org/groups/my-group`) as redirects to the canonical URL, drawn by `redirect_organization_scoped` in `config/routes.rb`: `302` for `GET`, `307` for other methods so the method and body are kept.
 - DO NOT hardcode or construct URLs on the frontend; follow the [URLs in GitLab frontend guidelines](https://docs.gitlab.com/development/urls_in_gitlab/#frontend-guidelines) to generate URLs correctly.
 
 ### `Current.data_context` and Isolation Boundary

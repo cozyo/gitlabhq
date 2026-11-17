@@ -239,19 +239,54 @@ Guidelines:
   Try to define behavior in the bounded context where it belongs, not where the data (or some of it) is.
   This helps creating facets of the omniscient object that are much more relevant in the bounded context than
   having generic and overloaded objects which bring more coupling and complexity.
+- Do not move methods out of an omniscient class into a mixin, for example an `ActiveSupport::Concern`, that the
+  class includes. A mixin still uses inheritance: its methods are still part of the omniscient class. It hides
+  the problem and keeps the coupling. Use composition instead: a dedicated class in the bounded context that
+  receives the record or its ID, for example `project_id`, in `initialize` and wraps it with domain-specific
+  methods. See [Example: Define a thin domain object around a generic model](#example-define-a-thin-domain-object-around-a-generic-model).
 
 ### RuboCop enforcement
 
-The `Gitlab/OmniscientClassMethods` RuboCop cop prevents new instance and class methods in `Project`, `Group`, and `User`, and in their `EE::Project`, `EE::Group`, and `EE::User` counterparts.
+The `Gitlab/OmniscientClassMethods` RuboCop cop prevents new instance and class methods in `Project`, `Group`, `User`, and `Organizations::Organization`, and in their `EE::Project`, `EE::Group`, `EE::User`, and `EE::Organizations::Organization` counterparts.
 The cop source is in [`omniscient_class_methods.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/rubocop/cop/gitlab/omniscient_class_methods.rb).
-The [baseline](https://gitlab.com/gitlab-org/gitlab/-/blob/master/rubocop/cop/gitlab/config/omniscient_classes_baseline.yml) lists, for each class, the methods it can define. It has two lists:
+For each class, the cop reads the methods it can define from two files in [`rubocop/cop/gitlab/config/omniscient_classes/<class_name>/`](https://gitlab.com/gitlab-org/gitlab/-/tree/master/rubocop/cop/gitlab/config/omniscient_classes):
 
-- `intrinsic`: methods that are fundamental to the identity of the record. These stay in the class.
-  A method enters this list only when it moves from `legacy` after agreement with the domain owners. Never add a new method to it.
-- `legacy`: methods that existed when the cop was added. These should move to the bounded context where they belong.
+- `intrinsic_methods.yml`: methods that are fundamental to the identity of the record. These stay in the class.
+  A method enters this list primarily when it moves from `legacy_methods.yml` after agreement with the domain owners.
+  Brand new methods added to this list should be considered rare exceptions. Changes to this file need approval from its code owners.
+- `legacy_methods.yml`: methods that existed when the cop was added. These should move to the bounded context where they belong.
 
-Do not add methods to the baseline. Instead, define the behavior in a dedicated class in the bounded context, as described in the guidelines above.
-When you remove or move a method out of one of these classes, also remove it from `legacy`. The cop reports baseline entries for methods that the class no longer defines, so the list only gets shorter.
+In these files, class methods have a `self.` prefix (for example `self.cached_count`), and instance methods have no prefix.
+
+What makes a method intrinsic depends on the class.
+`Project`, `Group` and `User` are generic concepts that every domain uses, so keep them as identity objects as much as possible.
+A method is intrinsic when it is one of these:
+
+- It reads an attribute defined in the database table that the class represents.
+- It is a derived method strongly linked to the identity of the record, for example the project full path (`full_path`).
+
+A method is not intrinsic when it is a responsibility linked to a domain, or to a cross-functional concept that can have its own class.
+
+Do not add methods to these files. Instead, define the behavior in a dedicated class in the bounded context, as described in the guidelines above.
+When you remove or move a method out of one of these classes, also remove it from `legacy_methods.yml`. The cop reports baseline entries for methods that the class no longer defines, so the list only gets shorter.
+
+#### Protect another class
+
+To protect another omniscient class, add it to the cop and to the baseline.
+
+1. Add the model file, and its EE module file if one exists, to the `Include` list of `Gitlab/OmniscientClassMethods` in `.rubocop.yml`.
+1. Run the baseline task:
+
+   ```shell
+   bundle exec rake rubocop:omniscient_classes:baseline
+   ```
+
+1. Add the new `intrinsic_methods.yml` files to `.gitlab/CODEOWNERS`, with the team that owns the class.
+1. Commit `.rubocop.yml`, `.gitlab/CODEOWNERS`, and the new baseline files in the same merge request.
+
+The task adds a directory for every class from the `Include` list that does not have one. It puts all current methods of the class in `legacy_methods.yml` and creates an empty `intrinsic_methods.yml`. It does not change classes that already have a directory.
+
+The task takes the class name from the file path, following the Zeitwerk naming convention. For example, `app/models/organizations/organization.rb` defines `Organizations::Organization`, stored in `organizations_organization/`, and `ee/app/models/ee/project.rb` defines `EE::Project`, stored in `ee_project/`.
 
 ### Example: Define a thin domain object around a generic model
 
@@ -395,6 +430,29 @@ end
 ```
 
 Real example of [similar refactoring](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92985).
+
+## Extract classes that own a decision
+
+Moving behavior out of a large class only helps when the new class owns a decision.
+A class that holds a table or a mapping while the caller still decides what to do with it
+splits one responsibility across two files.
+
+Two signs that an extraction has gone wrong:
+
+- A method's return value is only passed back into the same class by the caller.
+- A public method has one caller, and that caller only forwards the result.
+
+In both cases the state belongs inside the class.
+Give the class its inputs in `initialize`, move the decision into it, and let the caller ask once.
+
+```ruby
+# bad - Report decides, Renderer only hands state back and forth
+names = Renderer.active_names(format)
+Renderer.render(data, names)
+
+# good - Renderer owns the decision for one format
+Renderer.new(format).render(data)
+```
 
 ## Design software around use-cases, not entities
 

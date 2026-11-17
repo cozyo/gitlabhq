@@ -68,31 +68,6 @@ function convertPoToJed(data, locale) {
   const { parse } = require('gettext-parser/lib/poparser');
   const DEFAULT_CONTEXT = '';
 
-  /**
-   * TODO: This replacer might be unnecessary _or_ even cause bugs.
-   *   due to potential unnecessary double escaping.
-   *   But for now it is here to ensure that the old and new output
-   *   are equivalent.
-   *
-   *   NOTE: The replacements of `\n` and `\t` need to be iterated on,
-   *   because: In the cases where we see those chars, they:
-   *     - likely need or could be trimmed because they do nothing
-   *     - they seem to escaped in a way that is broken anyhow
-   * @param str
-   * @returns {string}
-   */
-  function escapeMsgstr(str) {
-    return `${str}`.replace(/[\t\n"\\]/g, (match) => {
-      if (match === '\n') {
-        return '\\n';
-      }
-      if (match === '\t') {
-        return '\\t';
-      }
-      return `\\${match}`;
-    });
-  }
-
   const { headers = {}, translations: parsed } = parse(data);
 
   const translations = Object.values(parsed[DEFAULT_CONTEXT] ?? {}).reduce((acc, entry) => {
@@ -107,7 +82,7 @@ function convertPoToJed(data, locale) {
      }
     */
 
-    acc[msgid] = msgstr.map(escapeMsgstr);
+    acc[msgid] = msgstr;
 
     return acc;
   }, {});

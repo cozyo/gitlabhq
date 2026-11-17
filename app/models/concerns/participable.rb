@@ -85,11 +85,19 @@ module Participable
   #
   # Returns a Boolean.
   def participant?(user)
-    can_read_participable?(user) &&
-      all_participants_hash[user].include?(user)
+    return false unless can_read_participable?(user)
+
+    direct_participant?(user) || all_participants_hash[user].include?(user)
   end
 
   private
+
+  # Cheap check for users that `raw_participants` always includes, so that
+  # `participant?` can skip reference extraction. Must never return true for a
+  # user that `raw_participants` would leave out.
+  def direct_participant?(_user)
+    false
+  end
 
   def all_participants_hash
     @all_participants_hash ||= Hash.new do |hash, user|
@@ -183,15 +191,15 @@ module Participable
   def can_read_participable?(participant)
     case self
     when PersonalSnippet
-      participant.can?(:read_snippet, self)
+      Ability.allowed?(participant, :read_snippet, self)
     else
-      return participant.can?(:read_project, project) if project
+      return Ability.allowed?(participant, :read_project, project) if project
 
       # handling group level work items(issues) that would have a namespace,
       # We need to make sure that scenarios where some models that do not have a project set and also do not have
       # a namespace are also handled and exceptions are avoided.
       namespace_level_participable = respond_to?(:namespace) && namespace.present?
-      return participant.can?(:read_group, namespace) if namespace_level_participable
+      return Ability.allowed?(participant, :read_group, namespace) if namespace_level_participable
 
       false
     end

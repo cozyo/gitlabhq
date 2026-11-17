@@ -21,6 +21,7 @@ module API
           detail 'Lists all variables for a project. Use the `page` and `per_page` pagination parameters to control ' \
             'the pagination of results.'
           success Entities::Ci::Variable
+          is_array true
           tags %w[ci_variables]
         end
         params do
@@ -44,7 +45,7 @@ module API
         end
         params do
           requires :key, type: String, desc: 'Key of the project variable. Must be 255 characters or fewer and contain only `A-Z`, `a-z`, `0-9`, and `_`.'
-          optional :filter, type: Hash, desc: 'Filter results when multiple variables share the same key.' do
+          optional :filter, type: Hash, desc: 'Filter results when multiple variables share the same key. Supports `filter[environment_scope]`.' do
             optional :environment_scope, type: String, desc: 'Environment scope of the variable.'
           end
         end
@@ -70,13 +71,13 @@ module API
         params do
           requires :key, type: String, desc: 'Key of the project variable. Must be 255 characters or fewer and contain only `A-Z`, `a-z`, `0-9`, and `_`.'
           requires :value, type: String, desc: 'Value of the variable.'
-          optional :protected, type: Boolean, desc: 'If `true`, the variable is protected.'
-          optional :masked, type: Boolean, desc: 'If `true`, the variable is masked.'
-          optional :masked_and_hidden, type: Boolean, desc: 'If `true`, the variable is masked and hidden. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/29674) in GitLab 17.4.'
+          optional :protected, type: Boolean, desc: 'If `true`, the variable is protected. Default is `false`.'
+          optional :masked, type: Boolean, desc: 'If `true`, the variable is masked. Default is `false`.'
+          optional :masked_and_hidden, type: Boolean, desc: 'If `true`, the variable is masked and hidden. Default is `false`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/29674) in GitLab 17.4.'
           optional :raw, type: Boolean, desc: 'If `true`, the variable is treated as a raw string. If `false`, the value is [expanded](https://docs.gitlab.com/ci/variables/#allow-cicd-variable-expansion).'
           optional :variable_type, type: String, default: 'env_var', values: ::Ci::Variable.variable_types.keys, desc: 'The type of the variable.'
           optional :environment_scope, type: String, desc: 'Environment scope of the variable. Defaults to `*`.'
-          optional :description, type: String, desc: 'Description of the variable. Limited to 255 characters.'
+          optional :description, type: String, desc: 'Description of the variable. Limited to 255 characters. Default is `null`.'
         end
         route_setting :authorization, permissions: :create_variable, boundary_type: :project
         post ':id/variables' do
@@ -109,7 +110,7 @@ module API
           optional :environment_scope, type: String, desc: 'Environment scope of the variable.'
           optional :raw, type: Boolean, desc: 'If `true`, the variable is treated as a raw string. If `false`, the value is [expanded](https://docs.gitlab.com/ci/variables/#allow-cicd-variable-expansion).'
           optional :variable_type, type: String, values: ::Ci::Variable.variable_types.keys, desc: 'The type of the variable. Default: env_var'
-          optional :filter, type: Hash, desc: 'Filter results when multiple variables share the same key.' do
+          optional :filter, type: Hash, desc: 'Filter results when multiple variables share the same key. Supports `filter[environment_scope]`.' do
             optional :environment_scope, type: String, desc: 'Environment scope of the variable.'
           end
           optional :description, type: String, desc: 'Description of the variable. Limited to 255 characters.'
@@ -141,7 +142,7 @@ module API
         end
         params do
           requires :key, type: String, desc: 'Key of the project variable. Must be 255 characters or fewer and contain only `A-Z`, `a-z`, `0-9`, and `_`.'
-          optional :filter, type: Hash, desc: 'Filter results when multiple variables share the same key.' do
+          optional :filter, type: Hash, desc: 'Filter results when multiple variables share the same key. Supports `filter[environment_scope]`.' do
             optional :environment_scope, type: String, desc: 'Environment scope of the variable.'
           end
         end

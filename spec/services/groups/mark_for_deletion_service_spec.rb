@@ -145,6 +145,30 @@ RSpec.describe Groups::MarkForDeletionService, feature_category: :groups_and_pro
     end
   end
 
+  context 'when group deletion is in progress' do
+    before do
+      group.start_deletion!(transition_user: user)
+    end
+
+    it 'returns error without marking the group for deletion' do
+      expect(result).to be_error
+      expect(result.message).to eq('Group deletion is already in progress')
+      expect(group.reload).not_to be_self_deletion_scheduled
+    end
+
+    context 'when the group is also scheduled for deletion' do
+      before do
+        stub_feature_flags(replace_group_deletion_schedule: false)
+        create(:group_deletion_schedule, group: group)
+      end
+
+      it 'returns the deletion in progress error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Group deletion is already in progress')
+      end
+    end
+  end
+
   context 'when group ancestor is already marked for deletion', :freeze_time do
     let(:deletion_date) { 3.days.ago }
     let(:group_ancestor) do

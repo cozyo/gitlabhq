@@ -1,4 +1,4 @@
-import { GlCollapsibleListbox, GlDaterangePicker, GlIcon } from '@gitlab/ui';
+import { GlBadge, GlCollapsibleListbox, GlDaterangePicker, GlFormGroup, GlIcon } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import DateRangeFilter from '~/explore/analytics_dashboards/components/date_range_filter.vue';
@@ -23,6 +23,7 @@ describe('DateRangeFilter', () => {
       directives: {
         GlTooltip: createMockDirective('gl-tooltip'),
       },
+      stubs: { GlFormGroup },
       propsData: {
         ...props,
       },
@@ -31,7 +32,10 @@ describe('DateRangeFilter', () => {
 
   const findDateRangePicker = () => wrapper.findComponent(GlDaterangePicker);
   const findCollapsibleListBox = () => wrapper.findComponent(GlCollapsibleListbox);
-  const findHelpIcon = () => wrapper.findComponent(GlIcon);
+  const findFormGroup = () => wrapper.findComponent(GlFormGroup);
+  const findHelpIcon = () => findFormGroup().findComponent(GlIcon);
+  const findDateRangeText = () => wrapper.findByTestId('date-range-text');
+  const findLimitBadge = () => wrapper.findComponent(GlBadge);
 
   describe('default behaviour', () => {
     beforeEach(() => {
@@ -56,7 +60,24 @@ describe('DateRangeFilter', () => {
       expect(wrapper.emitted('change')).toStrictEqual([[dateRangeOptionToFilter(dateRangeOption)]]);
     });
 
-    it('should show an icon with a tooltip explaining dates are in UTC', () => {
+    it('labels the dropdown "Date range"', () => {
+      expect(findFormGroup().text()).toContain('Date range');
+    });
+
+    it('shows the selected range as text', () => {
+      expect(findDateRangeText().text()).toBe(
+        new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).formatRange(
+          DATE_RANGE_OPTIONS[DEFAULT_SELECTED_DATE_RANGE_OPTION].startDate,
+          DATE_RANGE_OPTIONS[DEFAULT_SELECTED_DATE_RANGE_OPTION].endDate,
+        ),
+      );
+    });
+
+    it('does not show the date range limit badge', () => {
+      expect(findLimitBadge().exists()).toBe(false);
+    });
+
+    it('shows an icon next to the label with a tooltip explaining dates are in UTC', () => {
       const helpIcon = findHelpIcon();
       const tooltip = getBinding(helpIcon.element, 'gl-tooltip');
 
@@ -134,6 +155,7 @@ describe('DateRangeFilter', () => {
           toLabel: 'To',
           fromLabel: 'From',
           tooltip: '',
+          defaultMinDate: null,
           defaultMaxDate: TODAY,
           maxDateRange: 0,
           value: {
@@ -176,41 +198,68 @@ describe('DateRangeFilter', () => {
       });
     });
 
+    describe('with a custom range selected', () => {
+      // The picker works in local time, so the custom range arrives at local midnight.
+      const startDate = new Date(2026, 0, 1);
+      const endDate = new Date(2026, 1, 1);
+
+      beforeEach(async () => {
+        createWrapper({ startDate, endDate });
+        await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
+      });
+
+      it('shows the custom range as text, keeping the calendar days the picker shows', () => {
+        expect(findDateRangeText().text()).toBe('Jan 1\u2009–\u2009Feb 1, 2026');
+      });
+
+      it('does not show the limit badge when there is no limit', () => {
+        expect(findLimitBadge().exists()).toBe(false);
+      });
+    });
+
     describe.each([
-      { dateRangeLimit: 0, expectedTooltip: 'Dates and times are displayed in the UTC timezone.' },
-      {
-        dateRangeLimit: 1,
-        expectedTooltip:
-          'Dates and times are displayed in the UTC timezone. Date range is limited to 1 day.',
-      },
-      {
-        dateRangeLimit: 12,
-        expectedTooltip:
-          'Dates and times are displayed in the UTC timezone. Date range is limited to 12 days.',
-      },
-      {
-        dateRangeLimit: 31,
-        expectedTooltip:
-          'Dates and times are displayed in the UTC timezone. Date range is limited to 31 days.',
-      },
-    ])(
-      'when given a date range limit of $dateRangeLimit',
-      ({ dateRangeLimit, expectedTooltip }) => {
-        beforeEach(() => {
-          createWrapper({ dateRangeLimit });
-        });
+      { dateRangeLimit: 1, expectedText: 'Limited to 1 day' },
+      { dateRangeLimit: 12, expectedText: 'Limited to 12 days' },
+      { dateRangeLimit: 180, expectedText: 'Limited to 180 days' },
+    ])('when given a date range limit of $dateRangeLimit', ({ dateRangeLimit, expectedText }) => {
+      beforeEach(() => {
+        createWrapper({ dateRangeLimit });
+      });
 
-        it('shows the date range picker with date range limit applied', async () => {
-          expect(findDateRangePicker().exists()).toBe(false);
+      it('does not show the limit badge for a preset range', () => {
+        expect(findLimitBadge().exists()).toBe(false);
+      });
 
+      describe('when a custom range is selected', () => {
+        beforeEach(async () => {
           await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
-
-          expect(findDateRangePicker().props()).toMatchObject({
-            maxDateRange: dateRangeLimit,
-          });
-          expect(findHelpIcon().attributes('title')).toBe(expectedTooltip);
         });
-      },
-    );
+
+        it('applies the limit to the date range picker', () => {
+          expect(findDateRangePicker().props('maxDateRange')).toBe(dateRangeLimit);
+        });
+
+        it('shows the limit in a badge', () => {
+          expect(findLimitBadge().text()).toBe(expectedText);
+        });
+
+        it('keeps the tooltip to the UTC note', () => {
+          expect(findHelpIcon().attributes('title')).toBe(
+            'Dates and times are displayed in the UTC timezone.',
+          );
+        });
+      });
+    });
+
+    describe('when given a date range history limit', () => {
+      beforeEach(async () => {
+        createWrapper({ dateRangeHistoryLimit: 730 });
+        await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
+      });
+
+      it('does not allow a custom range to start more than that many days ago', () => {
+        expect(findDateRangePicker().props('defaultMinDate')).toEqual(new Date(2018, 6, 7));
+      });
+    });
   });
 });

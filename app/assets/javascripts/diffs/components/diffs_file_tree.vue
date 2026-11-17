@@ -50,7 +50,7 @@ export default {
       default: null,
     },
   },
-  emits: ['click-file', 'toggle-folder'],
+  emits: ['click-file', 'select-file', 'toggle-folder'],
   data() {
     return {
       treeWidth: INITIAL_TREE_WIDTH,
@@ -65,7 +65,7 @@ export default {
   },
   computed: {
     hideFileStats() {
-      return this.treeWidth <= TREE_HIDE_STATS_WIDTH;
+      return (this.newWidth || this.treeWidth) <= TREE_HIDE_STATS_WIDTH;
     },
     applyNewWidthDebounced() {
       return debounce(this.applyNewWidth, 250);
@@ -177,6 +177,7 @@ export default {
         :current-diff-file-id="currentDiffFileId"
         :linked-file-path="linkedFilePath"
         @click-file="onFileClick"
+        @select-file="$emit('select-file', $event)"
         @toggle-folder="$emit('toggle-folder', $event)"
       />
     </div>

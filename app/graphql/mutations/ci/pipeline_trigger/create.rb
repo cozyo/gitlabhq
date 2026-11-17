@@ -38,7 +38,7 @@ module Mutations
 
           {
             pipeline_trigger: trigger,
-            errors: trigger.errors.full_messages
+            errors: trigger ? trigger.errors.full_messages : response.errors
           }
         end
       end

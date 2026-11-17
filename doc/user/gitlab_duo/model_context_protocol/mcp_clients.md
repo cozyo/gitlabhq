@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Describes Model Context Protocol and how to use it
 title: GitLab MCP clients
 ---
@@ -311,40 +311,6 @@ Other example servers are [Smithery.ai](https://smithery.ai/) and [Awesome MCP S
   }
 }
 ```
-
-#### GitLab Knowledge Graph server
-
-The [GitLab Knowledge Graph](https://gitlab-org.gitlab.io/rust/knowledge-graph/) provides code intelligence
-through MCP. You can approve all tools or specific ones:
-
-```json
-{
-  "mcpServers": {
-    "knowledge-graph": {
-      "type": "sse",
-      "url": "http://localhost:27495/mcp/sse",
-      "approvedTools": true
-    }
-  }
-}
-```
-
-Or approve only specific tools:
-
-```json
-{
-  "mcpServers": {
-    "knowledge-graph": {
-      "type": "sse",
-      "url": "http://localhost:27495/mcp/sse",
-      "approvedTools": ["list_projects", "search_codebase_definitions", "get_references", "get_definition"]
-    }
-  }
-}
-```
-
-For more information about available tools, see the
-[Knowledge Graph MCP tools documentation](https://gitlab-org.gitlab.io/rust/knowledge-graph/mcp/tools/).
 
 #### HTTP server
 

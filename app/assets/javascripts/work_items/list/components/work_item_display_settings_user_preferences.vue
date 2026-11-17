@@ -40,7 +40,12 @@ export default {
       required: false,
       default: false,
     },
+    isSignedIn: {
+      type: Boolean,
+      required: true,
+    },
   },
+  emits: ['update-common-settings'],
   data() {
     return {
       isLoading: false,
@@ -54,6 +59,11 @@ export default {
   methods: {
     async toggleSidePanelPreference() {
       const isEnabled = this.shouldOpenItemsInSidePanel;
+
+      if (!this.isSignedIn) {
+        this.$emit('update-common-settings', { shouldOpenItemsInSidePanel: !isEnabled });
+        return;
+      }
 
       this.isLoading = true;
 

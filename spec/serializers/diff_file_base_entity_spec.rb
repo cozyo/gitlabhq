@@ -90,7 +90,7 @@ RSpec.describe DiffFileBaseEntity do
     let(:options) { { request: {} } }
     let(:diff_file) { commit.diffs.diff_files.to_a.second }
 
-    it do
+    it 'exposes the old and new blob sizes' do
       expect(entity[:old_size]).to eq(1219696)
       expect(entity[:new_size]).to eq(132)
     end
@@ -102,7 +102,7 @@ RSpec.describe DiffFileBaseEntity do
     let(:params) { {} }
 
     shared_examples 'a diff file edit path to the source branch' do
-      it do
+      it 'returns the blob edit path on the source branch' do
         expect(entity[:edit_path]).to eq(Gitlab::Routing.url_helpers.project_edit_blob_path(project, File.join(merge_request.source_branch, diff_file.new_path), params))
       end
     end
@@ -132,7 +132,7 @@ RSpec.describe DiffFileBaseEntity do
           allow(merge_request).to receive(:source_branch_exists?).and_return(false)
         end
 
-        it do
+        it 'does not expose an edit path' do
           expect(entity[:edit_path]).to be_nil
         end
       end
@@ -141,7 +141,7 @@ RSpec.describe DiffFileBaseEntity do
     context 'merged' do
       let(:merge_request) { create(:merge_request, source_project: project, state: :merged) }
 
-      it do
+      it 'returns the blob edit path on the target branch' do
         expect(entity[:edit_path]).to eq(Gitlab::Routing.url_helpers.project_edit_blob_path(project, File.join(merge_request.target_branch, diff_file.new_path), {}))
       end
     end

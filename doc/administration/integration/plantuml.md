@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: Configure PlantUML integration with GitLab Self-Managed.
 title: PlantUML
@@ -130,7 +130,7 @@ To run a PlantUML container in Docker, run this command:
 docker run -d --name plantuml -p 8005:8080 plantuml/plantuml-server:tomcat
 ```
 
-The **PlantUML URL** is the hostname of the server running the container.
+The {{< ui text="PlantUML URL" >}} is the hostname of the server running the container.
 
 When running GitLab in Docker, it must have access to the PlantUML container.
 To achieve that, use [Docker Compose](https://docs.docker.com/compose/).
@@ -460,11 +460,11 @@ This configuration prevents potentially malicious diagram code from executing in
 After configuring your local PlantUML server, you're ready to enable the PlantUML integration:
 
 1. Sign in to GitLab as an [Administrator](../../user/permissions.md) user.
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, go to **Settings** > **General** and expand the **PlantUML** section.
-1. Select the **Enable PlantUML** checkbox.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, go to {{< ui text="Admin|Settings" >}} > {{< ui text="General" >}} and expand the {{< ui text="PlantUML" >}} section.
+1. Select the {{< ui text="Enable PlantUML" >}} checkbox.
 1. Set the PlantUML instance as `https://gitlab.example.com/-/plantuml/`,
-   and select **Save changes**.
+   and select {{< ui text="Save changes" >}}.
 
 To prevent browsers from sending diagram content to the external PlantUML service,
 use the [diagram proxy](diagram_proxy.md).

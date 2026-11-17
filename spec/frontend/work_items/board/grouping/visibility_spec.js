@@ -52,21 +52,36 @@ describe('work_items/board/grouping/visibility', () => {
   });
 
   describe('effectiveVisibleGroups', () => {
+    const manyValues = Array.from({ length: 26 }, (_, index) => ({
+      id: `${index}`,
+      name: `${index}`,
+    }));
+
     describe('when visibleGroups is null', () => {
       it('stays null while the group count is within the limit', () => {
-        expect(effectiveVisibleGroups(null, 25)).toBeNull();
+        expect(
+          effectiveVisibleGroups({
+            visibleGroups: null,
+            groupBy,
+            values: manyValues.slice(0, 25),
+          }),
+        ).toBeNull();
       });
 
-      it('becomes an empty list once the group count passes the limit', () => {
-        expect(effectiveVisibleGroups(null, 26)).toEqual([]);
+      it('becomes the first 25 group ids once the group count passes the limit', () => {
+        expect(
+          effectiveVisibleGroups({ visibleGroups: null, groupBy, values: manyValues }),
+        ).toEqual(manyValues.slice(0, 25).map((value) => groupId(value)));
       });
     });
 
     describe('when visibleGroups is an explicit list', () => {
       it('returns the list unchanged whatever the group count', () => {
-        const visibleGroups = [groupId(values[0])];
+        const visibleGroups = [groupId(manyValues[0])];
 
-        expect(effectiveVisibleGroups(visibleGroups, 26)).toBe(visibleGroups);
+        expect(effectiveVisibleGroups({ visibleGroups, groupBy, values: manyValues })).toBe(
+          visibleGroups,
+        );
       });
     });
   });

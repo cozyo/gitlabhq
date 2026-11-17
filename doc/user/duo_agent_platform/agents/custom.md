@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Custom agents
 ---
 
@@ -170,20 +170,22 @@ The agent appears in the AI Catalog. To use the agent with Chat, you must enable
 
 - Enabling a public agent for multiple projects [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/600526) in GitLab 19.2 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_bulk_item_consumer_create`. Enabled by default.
 - Feature flag `ai_catalog_bulk_item_consumer_create` removed in GitLab 19.4.
+- Enabling an agent for all projects in a top-level group [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/627512) in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_group_inherited_consumers`. Disabled by default.
 
 {{< /history >}}
 
 Enable an agent to use it with Chat.
 
 When you enable an agent in a project, it is enabled in the top-level group for that project at the same time.
-
-Prerequisites:
-
-- You must have the Maintainer or Owner role for the project.
+You can enable an agent or flow up to 30 times per minute.
 
 {{< tabs >}}
 
 {{< tab title="From the managing project" >}}
+
+Prerequisites:
+
+- Have the Maintainer or Owner role for the project.
 
 To enable an agent:
 
@@ -196,7 +198,45 @@ To enable an agent:
 
 {{< /tab >}}
 
+{{< tab title="From the top-level group" >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+When you enable an agent in a top-level group, the agent is enabled for all projects in the group.
+Projects that you create in or transfer to the group later also get access to the agent.
+You do not have to enable the agent in each project.
+
+Prerequisites:
+
+- Have the Maintainer or Owner role for the top-level group.
+- The agent is public, or restricted to the same top-level group.
+
+To enable an agent for all projects in a top-level group:
+
+1. In the top bar, select **Search or go to** and find your top-level group.
+1. In the left sidebar, select **AI** > **Agents**.
+1. Select the agent you want to enable.
+1. In the upper-right corner, select **Enable for all projects**.
+1. Select **Enable for all projects**.
+
+   If the agent is already enabled in one or more projects in the group,
+   select **Replace and enable for all projects**.
+   The project configurations are deleted and the group configuration is used instead.
+
+In the group, the agent is labeled **Enabled for all projects**.
+In each project, the agent is labeled **Enabled by** followed by the group name.
+
+To disable the agent for all projects, on the agent's page, select **Disable for all projects**, then select **Disable**.
+
+{{< /tab >}}
+
 {{< tab title="From the AI Catalog" >}}
+
+Prerequisites:
+
+- Have the Maintainer or Owner role for the project.
 
 To enable an agent:
 
@@ -208,6 +248,7 @@ To enable an agent:
 
    To turn on a public or restricted agent for multiple projects, from the **Project** dropdown list,
    select the relevant projects. You can select up to 100 projects.
+   You can enable an agent for multiple projects up to 10 times per minute.
 
 1. Select **Enable**.
 
@@ -216,35 +257,15 @@ To enable an agent:
 {{< /tabs >}}
 
 The agent appears in the group and project **AI** > **Agents** pages.
-Members of any project in the top-level group can now enable the agent in their project.
+If you enabled the agent in a project, maintainers of other projects in the top-level group
+can also enable the agent in their projects following the steps above.
 
 In the project, you can start a new chat with the agent.
 For more information, see [select an agent](../../gitlab_duo_chat/agentic_chat.md#select-an-agent).
 
-### Enable in a project
-
-If an agent is already enabled in a top-level group, you can enable it in the group's projects.
-
-Prerequisites:
-
-- You must have the Maintainer or Owner role for the project.
-- The agent must be enabled in the project's top-level group.
-
-To enable an agent in a project:
-
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **AI** > **Agents**.
-1. In the upper-right corner, select **Enable agent from group**.
-1. From the dropdown list, select the agent you want to enable.
-1. Select **Enable**.
-
-The agent appears in the project's **AI** > **Agents** page.
-
-In the project, you can start a new chat with the agent.
-
 ## Use an agent
 
-You can use a custom agent in the GitLab UI, VS Code, and JetBrains IDEs.
+You can use a custom agent in the GitLab UI, VS Code, JetBrains IDEs, and as a subagent in a custom flow.
 
 ### In the GitLab UI
 
@@ -302,6 +323,20 @@ Then, to use a custom agent:
    **New chat** ({{< icon name="duo-chat-new" >}}) dropdown list, select the custom agent.
 1. Enter your question or request.
 
+### In a custom flow
+
+A custom flow can use the agent as a subagent.
+This feature is in [beta](../../../policy/development_stages_support.md#beta).
+The flow lists the agent by item ID and exact version in its YAML, and a component of the flow
+delegates tasks to it.
+The agent does not have to be enabled in the project of the flow.
+For the YAML, the rules, and the flag, see [`include`](../flows/custom_flows_schema.md#include).
+
+When the agent is a subagent, the model that runs the flow reads its name and its description.
+The model uses them to decide when to delegate a task to the agent.
+Write the description so that a model can tell what the agent does and when to use it.
+A description written only for people to read in the AI Catalog might not be enough.
+
 ## Disable an agent
 
 Prerequisites:
@@ -317,6 +352,7 @@ To disable an agent:
 1. On the confirmation dialog, select **Disable**.
 
 The agent no longer appears in the project, and is not available in Chat.
+You can disable an agent or flow up to 30 times per minute.
 
 ## Duplicate an agent
 
@@ -356,6 +392,10 @@ Hide an agent to remove it from the AI Catalog.
 
 After you hide an agent, users can't enable it. However, they can still interact with the agent in the groups and projects it is already enabled in.
 
+When a custom flow uses the agent as a subagent, hiding the agent stops that flow.
+The flow stops at run time because the subagent can no longer be used.
+To run the flow again, remove the agent from the `include` list of the flow, or replace it with a different agent.
+
 Prerequisites:
 
 - You must be a member of the managing project and have the Maintainer or Owner role.
@@ -369,8 +409,21 @@ To hide an agent:
 
 ## Delete an agent
 
-Delete an agent to remove it from the instance. If a project other than the managing project has turned off
-the agent, the agent is hidden instead of removed.
+Delete an agent to remove it from the instance.
+
+When you delete an agent, you can choose one of two deletion methods:
+
+- **Delete permanently**: The agent is removed from the instance. This action cannot be undone.
+- **Hide from the AI Catalog**: The agent is hidden instead of removed. Users can continue to use
+  the agent in the groups and projects it is enabled in.
+
+If a project other than the managing project has turned on the agent,
+or a custom flow uses the agent as a subagent, the agent is always hidden instead of removed,
+even when you choose **Delete permanently**.
+
+When a flow uses a hidden agent as a subagent, a save that changes its YAML or increases its visibility fails.
+The error shows the item ID and version of the agent, not its name.
+To save the flow, remove the agent from the `include` list of the flow, or replace it with a different agent.
 
 Prerequisites:
 
@@ -379,7 +432,8 @@ Prerequisites:
 1. In the top bar, select **Search or go to** and find your group or project.
 1. Select **AI** > **Agents**.
 1. Find the agent you want to delete and select **Actions** ({{< icon name="ellipsis_v" >}}) > **Delete**.
-1. In the confirmation dialog, select **Delete**.
+1. In the confirmation dialog, under **Deletion method**, select **Delete permanently** or **Hide from the AI Catalog**.
+1. Select **Confirm**.
 
 ## Turn custom agents on or off
 

@@ -7,7 +7,11 @@ import FileIcon from '~/vue_shared/components/file_icon.vue';
 import HighlightedText from '~/vue_shared/components/highlighted_text.vue';
 import { s__ } from '~/locale';
 import { InternalEvents } from '~/tracking';
-import { EVENT_CLICK_CLIPBOARD_BUTTON, EVENT_CLICK_HEADER_LINK } from '~/search/results/tracking';
+import {
+  EVENT_CLICK_CLIPBOARD_BUTTON,
+  EVENT_CLICK_HEADER_LINK,
+  EVENT_CLICK_SEARCH_RESULT,
+} from '~/search/results/tracking';
 import { GL_LIGHT } from '~/constants';
 import { CODE_THEME_DEFAULT, CODE_THEME_DARK, DEFAULT_HEADER_LABEL_COLOR } from '../constants';
 
@@ -47,6 +51,10 @@ export default {
       type: String,
       required: true,
     },
+    position: {
+      type: Number,
+      required: true,
+    },
   },
   i18n: {
     fileLink: s__('GlobalSearch|Open file in repository'),
@@ -76,6 +84,12 @@ export default {
     },
     trackHeaderClick() {
       this.trackEvent(EVENT_CLICK_HEADER_LINK);
+      // Zoekt blob results render here, not via search_result_tracking_attrs in haml.
+      this.trackEvent(EVENT_CLICK_SEARCH_RESULT, {
+        label: 'blobs',
+        value: this.position,
+        search_type: 'zoekt',
+      });
     },
   },
   DEFAULT_HEADER_LABEL_COLOR,

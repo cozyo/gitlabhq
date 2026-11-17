@@ -1,10 +1,12 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-title: Code intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+title: Code intelligence (deprecated)
 description: Set up code intelligence using LSIF or SCIP indexers.
 ---
+
+<!--- start_remove The following content will be removed on remove_date: '2027-08-20' -->
 
 {{< details >}}
 
@@ -12,6 +14,11 @@ description: Set up code intelligence using LSIF or SCIP indexers.
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
+
+> [!warning]
+> This feature was [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/638863) in GitLab 19.7
+> and is planned for removal in 20.0. Use [code navigation](code_navigation.md) instead.
+> This change is a breaking change.
 
 Code intelligence adds features common to interactive
 development environments (IDE), including:
@@ -35,13 +42,6 @@ GitLab does not natively support SCIP for code intelligence. However, you can us
 [SCIP CLI](https://github.com/scip-code/scip/blob/main/docs/CLI.md) to convert
 indexes generated with SCIP tooling into a LSIF-compatible file. For discussions on native
 SCIP support, see [issue 412981](https://gitlab.com/gitlab-org/gitlab/-/issues/412981).
-
-For progress on upcoming code intelligence enhancements, see
-[epic 4212](https://gitlab.com/groups/gitlab-org/-/work_items/4212).
-
-GitLab also provides [code navigation](code_navigation.md), which reads the knowledge graph
-that GitLab Orbit builds from your code instead of an LSIF file, so it doesn't need an
-indexer or a CI/CD job.
 
 ## Configure code intelligence
 
@@ -136,8 +136,8 @@ To enable code intelligence for a project, add GitLab CI/CD jobs to your project
 
    ```yaml
    code_navigation:
-      rules:
-      - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH # the job only needs to run against the default branch
+     rules:
+       - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH # the job only needs to run against the default branch
      image: sourcegraph/lsif-go:v1
      allow_failure: true # recommended
      script:
@@ -171,7 +171,7 @@ After the job succeeds, browse your repository to see code intelligence informat
    - In the upper right, select **Find file**.
 1. Point to lines of code. Items on that line with information from code intelligence display a dotted line underneath them:
 
-   ![Code intelligence](img/code_intelligence_v17_0.png)
+   ![A code file with dotted underlines under a type definition, indicating that code intelligence information is available.](img/code_intelligence_v17_0.png)
 
 1. Select the item to learn more about it.
 
@@ -190,3 +190,5 @@ Use code intelligence to see all uses of an object:
    - **References** to view a list of the files that use this object.
 
    ![This variable is referenced twice in this project.](img/code_intelligence_refs_v17_6.png)
+
+<!--- end_remove -->

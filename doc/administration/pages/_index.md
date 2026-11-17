@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pages administration
 description: Configure and administer GitLab Pages, including storage, size limits, and logging.
 ---
@@ -485,10 +485,10 @@ adding a GitLab-controlled verification code to the DNS records for that domain.
 If your user base is private or otherwise trusted, you can turn off the
 verification requirement:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **Preferences**.
-1. Expand **Pages**.
-1. Clear the **Require users to prove ownership of custom domains** checkbox.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="Preferences" >}}.
+1. Expand {{< ui text="Pages" >}}.
+1. Clear the {{< ui text="AdminSettings|Require users to prove ownership of custom domains" >}} checkbox.
    This setting is turned on by default.
 
 ### Let's Encrypt integration
@@ -500,11 +500,11 @@ sites served under a custom domain.
 To turn it on:
 
 1. Choose an email address to receive notifications about expiring domains.
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **Preferences**.
-1. Expand **Pages**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="Preferences" >}}.
+1. Expand {{< ui text="Pages" >}}.
 1. Enter the email address for receiving notifications and accept the Terms of Service for Let's Encrypt.
-1. Select **Save changes**.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Global settings
 
@@ -555,7 +555,7 @@ For more information, see
 | `headers`                               | Not applicable                                        | Specify any additional HTTP headers that should be sent to the client with each response. Multiple headers can be given as an array, header and value as one string. For example `['my-header: myvalue', 'my-other-header: my-other-value']`. |
 | `enable_disk`                           | Not applicable                                        | Allows the GitLab Pages daemon to serve content from disk. Turn off if shared disk storage is not available. |
 | `insecure_ciphers`                      | Not applicable                                        | Use default list of cipher suites, which may contain insecure ones like 3DES and RC4. |
-| `internal_gitlab_server`                | GitLab `external_url`                                 | Internal GitLab server address used exclusively for API requests. Use if you want to send that traffic over an internal load balancer. |
+| `internal_gitlab_server`                | GitLab `external_url`                                 | Internal GitLab server address for API requests, such as domain lookups. Use if you want to send that traffic over an internal load balancer. If this address bypasses GitLab Workhorse (for example, `http://localhost:8080`) and `artifacts_server` is on, also set `artifacts_server_url`. For more information, see the [troubleshooting guide](troubleshooting.md#unable-to-access-gitlab-pages). |
 | `listen_proxy`                          | Not applicable                                        | The addresses to listen on for reverse-proxy requests. Pages binds to these addresses' network sockets and receives incoming requests from them. Sets the value of `proxy_pass` in `$nginx-dir/conf/gitlab-pages.conf`. |
 | `log_directory`                         | Not applicable                                        | Absolute path to a log directory. |
 | `log_format`                            | Not applicable                                        | The log output format: `text` or `json`. |
@@ -653,18 +653,18 @@ Prerequisites:
 
 To change the scope Pages uses:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Applications**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Applications" >}}.
 1. Expand **GitLab Pages**.
 1. Clear the `api` scope's checkbox and select the desired scope's checkbox (for example,
    `read_api`).
-1. Select **Save changes**.
+1. Select {{< ui text="Save application" >}}.
 
 ### Disable public access to all Pages sites
 
 You can enforce access control for all GitLab Pages websites hosted
 on your GitLab instance. When you turn on this setting, only authenticated users
-can access Pages websites. All projects lose the **Everyone** visibility level option
+can access Pages websites. All projects lose the {{< ui text="ProjectSettings|Everyone" >}} visibility level option
 and are restricted to project members or everyone with access, depending on the
 project's visibility setting.
 
@@ -678,11 +678,11 @@ Prerequisites:
 
 To turn off public access to all Pages sites:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **Preferences**.
-1. Expand **Pages**.
-1. Select the **Disable public access to Pages sites** checkbox.
-1. Select **Save changes**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="Preferences" >}}.
+1. Expand {{< ui text="Pages" >}}.
+1. Select the {{< ui text="AdminSettings|Disable public access to Pages sites" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 ### Disable unique domains by default
 
@@ -709,11 +709,11 @@ Prerequisites:
 
 To turn off unique domains by default:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **Preferences**.
-1. Expand **Pages**.
-1. Clear the **Enable unique domains by default** checkbox.
-1. Select **Save changes**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="Preferences" >}}.
+1. Expand {{< ui text="Pages" >}}.
+1. Clear the {{< ui text="AdminSettings|Enable unique domains by default" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 This setting only affects new Pages sites.
 Existing sites maintain their current unique domain configuration.
@@ -861,11 +861,11 @@ Prerequisites:
 
 To set the global maximum pages size for a project:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **Preferences**.
-1. Expand **Pages**.
-1. In **Maximum size of pages**, enter a value. The default is `100`.
-1. Select **Save changes**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="Preferences" >}}.
+1. Expand {{< ui text="Pages" >}}.
+1. In {{< ui text="Maximum size of pages (MiB)" >}}, enter a value. The default is `100`.
+1. Select {{< ui text="Save changes" >}}.
 
 ### Set maximum size of each GitLab Pages site in a group
 
@@ -882,11 +882,11 @@ Prerequisites:
 
 To set the maximum size of each GitLab Pages site in a group, overriding the inherited setting:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **Pages**.
-1. Enter a value under **Maximum size** in MB.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Pages" >}}.
+1. Enter a value under {{< ui text="GitLabPages|Maximum size (MB)" >}}.
+1. Select {{< ui text="GitLabPages|Save changes" >}}.
 
 ### Set maximum size of GitLab Pages site in a project
 
@@ -903,10 +903,10 @@ Prerequisites:
 
 To set the maximum size of a GitLab Pages site in a project, overriding the inherited setting:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. In **Maximum size of pages**, enter the size in MB.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. In {{< ui text="GitLabPages|Maximum size (MB)" >}}, enter the size.
+1. Select {{< ui text="GitLabPages|Save changes" >}}.
 
 ### Set maximum number of GitLab Pages custom domains for a project
 
@@ -916,11 +916,11 @@ Prerequisites:
 
 To set the maximum number of GitLab Pages custom domains for a project:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **Preferences**.
-1. Expand **Pages**.
-1. Enter a value for **Maximum number of custom domains per project**. Use `0` for unlimited domains.
-1. Select **Save changes**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="Preferences" >}}.
+1. Expand {{< ui text="Pages" >}}.
+1. Enter a value for {{< ui text="AdminSettings|Maximum number of custom domains per project" >}}. Use `0` for unlimited domains.
+1. Select {{< ui text="Save changes" >}}.
 
 ### Set maximum number of files per GitLab Pages website
 
@@ -961,12 +961,12 @@ Prerequisites:
 To configure the default duration after
 [parallel deployments](../../user/project/pages/_index.md#parallel-deployments) are deleted:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **Preferences**.
-1. Expand **Pages**.
-1. Enter a value for **Default expiration for parallel deployments in seconds**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="Preferences" >}}.
+1. Expand {{< ui text="Pages" >}}.
+1. Enter a value for {{< ui text="AdminSettings|Default expiration time for parallel deployments (in seconds)" >}}.
    Use `0` if parallel deployments should not expire by default.
-1. Select **Save changes**.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Storage
 

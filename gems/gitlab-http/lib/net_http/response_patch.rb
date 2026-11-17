@@ -27,10 +27,10 @@ module Net
         break if line.empty?
         if line[0] == ?\s or line[0] == ?\t and value
           # rubocop:disable Gitlab/NoCodeCoverageComment
-          # :nocov:
+          # simplecov:disable
           value << ' ' unless value.empty?
           value << line.strip
-          # :nocov:
+          # simplecov:enable
           # rubocop:enable Gitlab/NoCodeCoverageComment
         else
           yield key, value if key

@@ -339,6 +339,50 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
       end
     end
 
+    context 'when include:local is not a string' do
+      let(:config) do
+        <<~YAML
+        include:
+          - local: true
+        job:
+          script: exit 0
+        YAML
+      end
+
+      it 'fails with a config error' do
+        expect(pipeline).to be_persisted
+        expect(pipeline.error_messages.map(&:content)).to include(
+          'Included file `true` does not have YAML extension!'
+        )
+      end
+    end
+
+    context 'when a remote file includes a local file with a wildcard path' do
+      include StubRequests
+
+      let(:remote_url) { 'https://example.com/ci-template.yml' }
+
+      let(:config) do
+        <<~YAML
+        include:
+          - remote: #{remote_url}
+        job:
+          script: exit 0
+        YAML
+      end
+
+      before do
+        stub_full_request(remote_url).to_return(body: "include:\n  - local: 'templates/*.yml'\n")
+      end
+
+      it 'fails with a config error' do
+        expect(pipeline).to be_persisted
+        expect(pipeline.error_messages.map(&:content)).to include(
+          'Local file `templates/*.yml` does not have project!'
+        )
+      end
+    end
+
     context 'when a nested include filters out all of its includes leaving no visible jobs' do
       let(:config) do
         <<~YAML

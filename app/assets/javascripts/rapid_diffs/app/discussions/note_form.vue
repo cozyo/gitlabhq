@@ -77,6 +77,11 @@ export default {
       required: false,
       default: '',
     },
+    threadParticipants: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
     autofocus: {
       type: Boolean,
       required: false,
@@ -164,6 +169,10 @@ export default {
     append(value) {
       this.$refs.markdownEditor.append(value);
     },
+    // eslint-disable-next-line vue/no-unused-properties -- public method
+    focus() {
+      this.$refs.markdownEditor.focus();
+    },
     editMyLastNote() {
       if (!this.requestLastNoteEditing || this.editedNoteBody !== '') return;
       if (this.requestLastNoteEditing()) this.cancel();
@@ -240,7 +249,8 @@ export default {
 </script>
 
 <template>
-  <div>
+  <!-- data-note-form lets the diff file lift itself and stop clipping the editor's popups -->
+  <div data-note-form="true">
     <gl-alert v-if="conflictWhileEditing" variant="danger" class="gl-mb-3">
       <gl-sprintf
         :message="$options.i18n.editingConflictMessage"
@@ -254,9 +264,11 @@ export default {
     </gl-alert>
     <div class="flash-container gl-mb-5"></div>
     <form ref="form" class="edit-note common-note-form js-quick-submit gfm-form">
+      <!-- Diff comments cannot be internal notes, so keep /internal_note out of the autocomplete. -->
       <markdown-editor
         ref="markdownEditor"
         v-model="editedNoteBody"
+        data-exclude-commands="internal_note"
         :code-suggestions-config="codeSuggestionsConfig"
         :render-markdown-path="renderMarkdownPath"
         :markdown-docs-path="endpoints.markdownDocs"
@@ -264,6 +276,7 @@ export default {
         :form-field-props="formFieldProps"
         :autosave-key="autosaveKey"
         :autocomplete-data-sources="autocompleteDataSources"
+        :thread-participants="threadParticipants"
         :disabled="isSubmitting"
         supports-quick-actions
         :autofocus="autofocus"

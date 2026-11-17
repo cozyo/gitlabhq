@@ -265,33 +265,6 @@ $command-palette-spacing: px-to-rem(14px);
     padding-left: $gl-padding;
     padding-right: $gl-padding;
   }
-
-  &.gl-modal .modal-footer {
-    padding-top: 0;
-    padding-bottom: $gl-spacing-scale-3;
-  }
-
-  .feature-library-gemini-button {
-    &.gl-button.gl-button {
-      background-color: var(--gl-background-color-default);
-      background-image: linear-gradient(
-        90deg,
-        color-mix(in srgb, var(--gl-color-purple-500) 12%, transparent),
-        color-mix(in srgb, var(--gl-color-blue-500) 12%, transparent)
-      );
-      border-color: color-mix(in srgb, var(--gl-color-purple-500) 60%, transparent);
-    }
-
-    &.gl-button.gl-button:hover,
-    &.gl-button.gl-button:focus,
-    &.gl-button.gl-button:active {
-      background-image: linear-gradient(
-        90deg,
-        color-mix(in srgb, var(--gl-color-purple-500) 24%, transparent),
-        color-mix(in srgb, var(--gl-color-blue-500) 24%, transparent)
-      );
-    }
-  }
 }
 
 /**
@@ -311,12 +284,6 @@ $command-palette-spacing: px-to-rem(14px);
   @include gl-media-breakpoint-up(sm) {
     padding: var(--performance-bar-height) 1rem 0;
   }
-
-  .vertical-align-normalization {
-    margin-top: -$gl-spacing-scale-3;
-    margin-bottom: -$gl-spacing-scale-3;
-  }
-
 
   .show-focus-layover {
     &:focus-visible,
@@ -429,6 +396,24 @@ $command-palette-spacing: px-to-rem(14px);
   }
 }
 
+// Touch devices can't hover, so only hide the category chevron where hover exists.
+@media (hover: hover) {
+  .super-sidebar-category-toggle {
+    .gl-nav-item-chevron {
+      @include gl-prefers-reduced-motion-transition;
+      transition: opacity .1s linear;
+      opacity: 0;
+    }
+
+    &:hover,
+    &:focus-visible {
+      .gl-nav-item-chevron {
+        opacity: 1;
+      }
+    }
+  }
+}
+
 .show-on-focus-or-hover--context {
   .show-on-focus-or-hover--target {
     opacity: 0;
@@ -486,67 +471,6 @@ $command-palette-spacing: px-to-rem(14px);
   }
 }
 
-// Styles for the ScrollScrim component.
-// Should eventually be moved to gitlab-ui.
-// See https://gitlab.com/gitlab-org/gitlab-services/design.gitlab.com/-/issues/2688
-
-$scroll-scrim-height: 2.25rem;
-
-.gl-scroll-scrim {
-  .top-scrim-wrapper,
-  .bottom-scrim-wrapper {
-    height: $scroll-scrim-height;
-    opacity: 0;
-    position: sticky;
-    z-index: 1;
-    display: block;
-    left: 0;
-    right: 0;
-    pointer-events: none;
-    transition: opacity 0.1s;
-  }
-
-  .top-scrim-wrapper {
-    top: 0;
-    margin-bottom: -$scroll-scrim-height;
-
-    .top-scrim {
-      background: linear-gradient(180deg, var(--gl-color-alpha-dark-8) 0%, $transparent-rgba 100%);
-
-      .gl-dark & {
-        background: linear-gradient(180deg, var(--gl-color-alpha-dark-24) 0%, $transparent-rgba 100%);
-      }
-    }
-  }
-
-  .bottom-scrim-wrapper {
-    bottom: 0;
-    margin-top: -$scroll-scrim-height;
-
-    .bottom-scrim {
-      background: linear-gradient(180deg, $transparent-rgba 0%, var(--gl-color-alpha-dark-8));
-
-      .gl-dark & {
-        background: linear-gradient(180deg, $transparent-rgba 0%, var(--gl-color-alpha-dark-24));
-      }
-    }
-  }
-
-  .top-scrim,
-  .bottom-scrim {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-  }
-
-  &.top-scrim-visible .top-scrim-wrapper,
-  &.bottom-scrim-visible .bottom-scrim-wrapper {
-    opacity: 1;
-  }
-}
-
 // Tweaks to the dropdown styles width to match the
 // dropdown width
 .super-sidebar-org-switcher-dropdown .gl-new-dropdown-panel,
@@ -564,20 +488,6 @@ $scroll-scrim-height: 2.25rem;
 // Applies to both the header and footer placements of the disclosure.
 .super-sidebar-settings-dropdown .gl-nav-item.selected::before {
   @apply gl-hidden;
-}
-
-// Tweaks to the styles for the ScrollScrim component above (line 418)
-// are leaking into the collapsible list box dropdowns
-// https://gitlab.com/gitlab-org/gitlab/-/issues/435538
-
-.gl-new-dropdown {
-  .top-scrim-wrapper {
-    margin-bottom: 0;
-  }
-
-  .bottom-scrim-wrapper {
-    margin-top: 0;
-  }
 }
 
 .custom-gradient-progress .gl-progress {
@@ -621,12 +531,31 @@ $scroll-scrim-height: 2.25rem;
   }
 }
 
+// Skipped while focused: GlNavItem draws its focus ring as an inset box-shadow
+// at the same specificity as this rule, so setting one here would hide it.
+.gl-nav-item.super-sidebar-feature-library-trigger:not(:focus-visible) {
+  box-shadow: inset 0 0 0 $gl-border-size-1 var(--super-sidebar-hr-border-color);
+}
+
 .feature-library-shimmer {
-  --super-sidebar-shimmer-base-color: hsla(from var(--gl-color-blue-500) h s l / 32%);
-  --super-sidebar-shimmer-peak-color: hsla(from var(--gl-color-blue-500) h s l / 8%);
-  --super-sidebar-shimmer-border-color: hsla(from var(--gl-color-blue-500) h s l / 24%);
+  // Tinted themes override this token, so the sweep follows the sidebar accent.
+  --super-sidebar-shimmer-accent-color: var(--gl-nav-item-selected-indicator-color);
+
+  // The accent sits closer to the light backdrop, where dark mode's alpha reads
+  // as a fill and washes out the label.
+  --super-sidebar-shimmer-base-alpha: 16%;
+  --super-sidebar-shimmer-peak-alpha: 4%;
+
+  --super-sidebar-shimmer-base-color: hsla(from var(--super-sidebar-shimmer-accent-color) h s l / var(--super-sidebar-shimmer-base-alpha));
+  --super-sidebar-shimmer-peak-color: hsla(from var(--super-sidebar-shimmer-accent-color) h s l / var(--super-sidebar-shimmer-peak-alpha));
+  --super-sidebar-shimmer-border-color: hsla(from var(--super-sidebar-shimmer-accent-color) h s l / 24%);
 
   position: relative;
+
+  .gl-dark & {
+    --super-sidebar-shimmer-base-alpha: 32%;
+    --super-sidebar-shimmer-peak-alpha: 8%;
+  }
 
   // Raise the nav item's icon and label above the overlay so the content stays
   // visible while the pseudo-element is drawn on top of the nav item's own

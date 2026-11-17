@@ -7,7 +7,13 @@ module API
 
     resource :avatar do
       desc 'Return avatar url for a user' do
+        detail 'Returns the avatar URL for the user with the given public email address. If no account is ' \
+          'associated with the email address, returns the URL from an external avatar service. This endpoint ' \
+          'does not require authentication.'
         success Entities::Avatar
+        failure [
+          { code: 403, message: 'Public visibility is restricted and the request is not authenticated' }
+        ]
         tags %w[avatars]
       end
       params do

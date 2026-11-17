@@ -1,4 +1,5 @@
 <script>
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import { s__ } from '~/locale';
 import axios from '~/lib/utils/axios_utils';
 import { joinPaths } from '~/lib/utils/url_utility';
@@ -79,7 +80,9 @@ export default {
         .get(this.terraformReportsPath)
         .then((res) => {
           this.collapsedData = res.data;
-          this.$emit('loaded', terraformInvalidCount(res.data), this.$options.WARNING_ICON);
+          if (!normalizeHeaders(res.headers)['POLL-INTERVAL']) {
+            this.$emit('loaded', terraformInvalidCount(res.data), this.$options.WARNING_ICON);
+          }
 
           return res;
         })

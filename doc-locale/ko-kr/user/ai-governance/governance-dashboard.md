@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: AI Governance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "조직 전체에서 AI 에이전트 세션, 감사 로그 및 개발자 노출 현황을 중앙 대시보드에서 모니터링합니다."
 title: AI Governance Dashboard
 ---

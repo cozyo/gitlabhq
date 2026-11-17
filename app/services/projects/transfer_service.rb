@@ -97,7 +97,7 @@ module Projects
 
     private
 
-    attr_reader :old_path, :new_path, :new_namespace, :old_namespace
+    attr_reader :new_namespace, :old_namespace
 
     def log_transfer(project, new_namespace, error = nil)
       action = error.nil? ? "was" : "was not"
@@ -179,7 +179,6 @@ module Projects
       @visibility_before_transfer = project.visibility_level
       @old_path = project.full_path
       @old_group = project.group
-      @new_path = File.join(@new_namespace.try(:full_path) || '', project.path)
       @old_namespace = project.namespace
 
       if conflicting_project_namespace_from_pending_deletion?
@@ -385,11 +384,11 @@ module Projects
     end
 
     def allowed_transfer_project?(current_user, project)
-      current_user.can?(:change_namespace, project)
+      Ability.allowed?(current_user, :change_namespace, project)
     end
 
     def allowed_to_transfer_to_namespace?(current_user, namespace)
-      current_user.can?(:transfer_projects, namespace)
+      Ability.allowed?(current_user, :transfer_projects, namespace)
     end
 
     def update_namespace_and_visibility(to_namespace)
@@ -416,6 +415,8 @@ module Projects
     end
 
     def refresh_permissions
+      return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+
       # This ensures we only schedule 1 job for every user that has access to
       # the namespaces.
       user_ids = @old_namespace.user_ids_for_project_authorizations |
@@ -449,22 +450,6 @@ module Projects
         @old_namespace.full_path,
         @new_namespace.full_path
       )
-    end
-
-    def old_wiki_repo_path
-      "#{old_path}#{::Gitlab::GlRepository::WIKI.path_suffix}"
-    end
-
-    def new_wiki_repo_path
-      "#{new_path}#{::Gitlab::GlRepository::WIKI.path_suffix}"
-    end
-
-    def old_design_repo_path
-      "#{old_path}#{::Gitlab::GlRepository::DESIGN.path_suffix}"
-    end
-
-    def new_design_repo_path
-      "#{new_path}#{::Gitlab::GlRepository::DESIGN.path_suffix}"
     end
 
     def update_integrations

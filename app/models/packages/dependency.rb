@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class Packages::Dependency < ApplicationRecord
-  include EachBatch
-
   has_many :dependency_links, class_name: 'Packages::DependencyLink'
   belongs_to :project
 

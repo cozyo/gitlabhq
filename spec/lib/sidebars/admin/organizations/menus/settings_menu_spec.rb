@@ -88,6 +88,46 @@ RSpec.describe Sidebars::Admin::Organizations::Menus::SettingsMenu, feature_cate
         it { is_expected.to be_present }
       end
     end
+
+    describe 'Webhooks item' do
+      subject(:hooks_item) do
+        menu.renderable_items.find { |item| item.item_id == :organization_admin_settings_hooks }
+      end
+
+      it 'links to the organization webhooks page' do
+        expect(hooks_item.title).to eq(_('Webhooks'))
+        expect(hooks_item.link)
+          .to eq(Rails.application.routes.url_helpers.organization_admin_settings_hooks_path(organization))
+      end
+
+      context 'when the org_admin_hooks feature flag is disabled' do
+        before do
+          stub_feature_flags(org_admin_hooks: false)
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when on GitLab.com', :saas do
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the current organization is the default organization' do
+        let_it_be(:organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- Default organization org-level hooks are only managed by instance admin in /admin/hooks
+        let_it_be(:user) { create(:user, owner_of: organization) }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the user cannot read webhooks' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :read_webhook, organization).and_return(false)
+        end
+
+        it { is_expected.to be_nil }
+      end
+    end
   end
 end
 # rubocop:enable RSpec/FactoryBot/AvoidCreate

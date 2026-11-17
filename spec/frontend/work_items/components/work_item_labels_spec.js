@@ -76,7 +76,6 @@ describe('WorkItemLabels component', () => {
     workItemId = mockWorkItemId,
     workItemIid = '1',
     workItemType = mockWorkItemType,
-    provide = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemLabels, {
       apolloProvider: createMockApollo([
@@ -90,7 +89,6 @@ describe('WorkItemLabels component', () => {
         issuesListPath: `${fullPath}/issues`,
         epicsListPath: 'groups/some-group/-/epics',
         labelsManagePath: `${fullPath}/labels`,
-        ...provide,
       },
       propsData: {
         workItemId,
@@ -268,32 +266,6 @@ describe('WorkItemLabels component', () => {
           removeLabelIds: [],
         },
       },
-      useWorkItemFeatures: false,
-    });
-  });
-
-  it('passes useWorkItemFeatures as true to mutation when workItemFeaturesField feature flag is enabled', async () => {
-    createComponent({
-      workItemQueryHandler: workItemQuerySuccess,
-      updateWorkItemMutationHandler: successUpdateWorkItemMutationHandler,
-      provide: { glFeatures: { workItemFeaturesField: true } },
-    });
-
-    await waitForPromises();
-
-    showDropdown();
-    updateLabels([label1Id]);
-
-    await waitForPromises();
-
-    expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith({
-      input: {
-        id: mockWorkItemId,
-        labelsWidget: {
-          addLabelIds: [label1Id],
-          removeLabelIds: [],
-        },
-      },
       useWorkItemFeatures: true,
     });
   });
@@ -323,7 +295,7 @@ describe('WorkItemLabels component', () => {
           removeLabelIds: [label2Id, label3Id],
         },
       },
-      useWorkItemFeatures: false,
+      useWorkItemFeatures: true,
     });
   });
 
@@ -371,7 +343,7 @@ describe('WorkItemLabels component', () => {
           removeLabelIds: [label2Id],
         },
       },
-      useWorkItemFeatures: false,
+      useWorkItemFeatures: true,
     });
   });
 
@@ -400,7 +372,7 @@ describe('WorkItemLabels component', () => {
           removeLabelIds: [label1Id, label2Id, label3Id],
         },
       },
-      useWorkItemFeatures: false,
+      useWorkItemFeatures: true,
     });
   });
 
@@ -427,11 +399,7 @@ describe('WorkItemLabels component', () => {
       { color: label3.color, text: label3.title, value: label3.id },
     ];
 
-    const unselected = [
-      { color: label1.color, text: label1.title, value: label1.id },
-      { color: label2.color, text: label2.title, value: label2.id },
-      { color: label3.color, text: label3.title, value: label3.id },
-    ];
+    const unselected = [{ color: label2.color, text: label2.title, value: label2.id }];
 
     expect(findWorkItemSidebarDropdownWidget().props('listItems')).toEqual([
       { options: selected, text: 'Selected' },

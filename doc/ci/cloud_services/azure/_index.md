@@ -1,7 +1,7 @@
 ---
-stage: Software Supply Chain Security
-group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Platform
+group: Secrets Manager Application
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure OpenID Connect in Azure to retrieve temporary credentials
 ---
 
@@ -210,7 +210,7 @@ you should verify:
   - For the `gitlab-group/gitlab-project` project and `main` branch it would be:
     `project_path:gitlab-group/gitlab-project:ref_type:branch:ref:main`.
   - The correct values of `mygroup` and `myproject` can be retrieved by checking the URL
-    when accessing your GitLab project or, in the upper-right corner of the project's overview page, selecting **Code**.
+    when accessing your GitLab project or, in the upper-right corner of the project's overview page, selecting {{< ui text="Code" >}}.
 - The `Audience` defined in the Entra ID federated identity credentials, for example `https://gitlab.com`
   or your own GitLab URL.
 

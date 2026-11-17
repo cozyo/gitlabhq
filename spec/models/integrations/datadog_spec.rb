@@ -63,6 +63,12 @@ RSpec.describe Integrations::Datadog, feature_category: :continuous_integration 
 
   it_behaves_like Integrations::HasAvatar
 
+  describe '#execution_budget_key' do
+    it 'uses its own budget bucket, separate from the shared one' do
+      expect(instance.execution_budget_key).to eq(:integration_executions_datadog)
+    end
+  end
+
   describe 'validations' do
     subject { instance }
 

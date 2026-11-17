@@ -11,8 +11,8 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
   end
 
   describe '#execute' do
-    let(:event_service) { instance_double('EventCreateService', open_mr: true) }
-    let(:notification_service) { instance_double('NotificationService', new_merge_request: true) }
+    let(:event_service) { instance_double(EventCreateService, open_mr: true) }
+    let(:notification_service) { instance_double(NotificationService, new_merge_request: true) }
 
     before do
       allow(after_create_service).to receive_messages(
@@ -49,8 +49,8 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
       execute_service
     end
 
-    it 'enqueues a worker to write diffs to the cache' do
-      expect(MergeRequests::WriteDiffsCacheWorker).to receive(:perform_async).with(merge_request.id)
+    it 'does not enqueue a worker to write diffs to the cache' do
+      expect(MergeRequests::WriteDiffsCacheWorker).not_to receive(:perform_async)
 
       execute_service
     end
@@ -82,21 +82,40 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
       execute_service
     end
 
-    it 'calls GroupMentionWorker' do
-      expect(Integrations::GroupMentionWorker).to receive(:perform_async)
+    it 'does not call GroupMentionWorker' do
+      expect(Integrations::GroupMentionWorker).not_to receive(:perform_async)
 
       execute_service
     end
 
-    it 'enqueues GroupMentionWorker with native JSON argument types' do
-      expect(Integrations::GroupMentionWorker).to receive(:perform_async) do |args|
-        # Sidekiq rejects job arguments that are not native JSON types (e.g. symbols or
-        # Time objects). `as_json` is idempotent only on fully JSON-native structures, so
-        # equality here proves the enqueued arguments contain no non-JSON types.
-        expect(args).to eq(args.as_json)
+    context 'when the description mentions a group with group mention integrations' do
+      let_it_be(:mentioned_group) { create(:group, :public) }
+
+      before_all do
+        create(:integrations_slack, :group, group: mentioned_group, group_mention_events: true,
+          group_confidential_mention_events: true)
       end
 
-      execute_service
+      before do
+        merge_request.update!(description: mentioned_group.to_reference)
+      end
+
+      it 'calls GroupMentionWorker' do
+        expect(Integrations::GroupMentionWorker).to receive(:perform_async)
+
+        execute_service
+      end
+
+      it 'enqueues GroupMentionWorker with native JSON argument types' do
+        expect(Integrations::GroupMentionWorker).to receive(:perform_async) do |args|
+          # Sidekiq rejects job arguments that are not native JSON types (e.g. symbols or
+          # Time objects). `as_json` is idempotent only on fully JSON-native structures, so
+          # equality here proves the enqueued arguments contain no non-JSON types.
+          expect(args).to eq(args.as_json)
+        end
+
+        execute_service
+      end
     end
 
     context 'when merge request is in unchecked state' do

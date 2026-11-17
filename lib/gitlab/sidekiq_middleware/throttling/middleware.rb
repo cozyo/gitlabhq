@@ -28,6 +28,7 @@ module Gitlab
           end
 
           try_obtain_lease do
+            next if concurrency_limit_service.override_active?(worker_name)
             next if already_throttled?
 
             decision = throttling_decision
@@ -71,7 +72,7 @@ module Gitlab
           return if current == 0
 
           new_limit = strategy.concurrency_operator.call(current)
-          set_current_limit!(limit: new_limit)
+          return if set_current_limit!(limit: new_limit) == 0
 
           Sidekiq.logger.info(
             class: worker_name,
@@ -90,7 +91,7 @@ module Gitlab
         end
 
         def current_limit
-          concurrency_limit_service.current_limit(worker_name)
+          concurrency_limit_service.adaptive_limit(worker_name)
         end
 
         def set_current_limit!(limit:)

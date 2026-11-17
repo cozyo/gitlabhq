@@ -217,7 +217,13 @@ RSpec.describe RuboCop::Cop::Migration::EnsureFactoryForTable, feature_category:
   end
 
   describe '.factories' do
-    let(:table_names) { %w[unnested_ce nested_ce_factory unnested_ee nested_ee_factory unnested_jh nested_jh_factory] }
+    let(:table_names) do
+      %w[
+        unnested_ce nested_ce_factory unnested_ee nested_ee_factory unnested_jh nested_jh_factory
+        unnested_domain nested_domain_ee_factory
+      ]
+    end
+
     let(:factories) do
       %w[
         spec/factories/unnested_ce.rb
@@ -226,6 +232,8 @@ RSpec.describe RuboCop::Cop::Migration::EnsureFactoryForTable, feature_category:
         ee/spec/factories/nested/ee_factory.rb
         jh/spec/factories/unnested_jh.rb
         jh/spec/factories/nested_jh/factory.rb
+        domains/cd/spec/factories/unnested_domain.rb
+        domains/cd/ee/spec/factories/nested/domain_ee_factory.rb
       ]
     end
 

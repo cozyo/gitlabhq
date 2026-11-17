@@ -302,6 +302,21 @@ RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feat
       end
     end
 
+    context 'when the old and new organization are the same' do
+      let(:service) do
+        described_class.new(group: group, old_organization: old_organization, new_organization: old_organization)
+      end
+
+      let!(:old_topic) { create(:topic, name: 'same-org', organization: old_organization, slug: 'same-org') }
+      let!(:project_topic) { create(:project_topic, project: topic_project, topic: old_topic) }
+
+      it 'leaves the topic and its project assignments unchanged' do
+        expect { service.execute }.not_to change { Projects::Topic.count }
+
+        expect(project_topic.reload.topic_id).to eq(old_topic.id)
+      end
+    end
+
     context 'when projects have no topics' do
       it 'completes without error' do
         expect { service.execute }.not_to raise_error
@@ -325,6 +340,104 @@ RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feat
         new_topic = Projects::Topic.find_by(organization_id: new_organization.id, name: 'nested')
         expect(new_topic).to be_present
         expect(deep_project_topic.reload.topic_id).to eq(new_topic.id)
+      end
+    end
+
+    context 'with source topics that fail current validations' do
+      def create_unvalidated_topic(name, **attributes)
+        build(:topic, name: name, organization: old_organization, **attributes).tap do |topic|
+          topic.save!(validate: false)
+        end
+      end
+
+      context 'when the topic name is not ASCII' do
+        let!(:old_topic) { create_unvalidated_topic('⚠️DEPRECATED⚠️', title: nil, slug: 'deprecated') }
+        let!(:project_topic) { create(:project_topic, project: topic_project, topic: old_topic) }
+
+        it 'copies the topic as-is and repoints the project_topic' do
+          service.execute
+
+          new_topic = Projects::Topic.find_by(organization_id: new_organization.id, name: '⚠️DEPRECATED⚠️')
+          expect(new_topic).to have_attributes(title: nil, slug: 'deprecated')
+          expect(project_topic.reload.topic_id).to eq(new_topic.id)
+        end
+      end
+
+      context 'when source topic names differ only in case' do
+        let!(:upper_topic) { create_unvalidated_topic('Docker') }
+        let!(:lower_topic) { create_unvalidated_topic('docker') }
+        let!(:upper_project_topic) { create(:project_topic, project: topic_project, topic: upper_topic) }
+        let!(:lower_project_topic) { create(:project_topic, project: topic_subgroup_project, topic: lower_topic) }
+
+        it 'copies both topics and repoints each project_topic' do
+          service.execute
+
+          new_upper = Projects::Topic.find_by(organization_id: new_organization.id, name: 'Docker')
+          new_lower = Projects::Topic.find_by(organization_id: new_organization.id, name: 'docker')
+          expect(upper_project_topic.reload.topic_id).to eq(new_upper.id)
+          expect(lower_project_topic.reload.topic_id).to eq(new_lower.id)
+        end
+      end
+    end
+
+    context 'with several batches mixing inserted, reused and slug-conflicting topics' do
+      let!(:inserted_topic) { create(:topic, name: 'alpha', organization: old_organization, slug: 'alpha') }
+      let!(:reused_topic) { create(:topic, name: 'beta', organization: old_organization, slug: 'beta') }
+      let!(:slug_conflict_topic) { create(:topic, name: 'gamma', organization: old_organization, slug: 'g') }
+      let!(:last_batch_topic) { create(:topic, name: 'delta', organization: old_organization, slug: 'delta') }
+
+      let!(:existing_beta) { create(:topic, name: 'beta', organization: new_organization, slug: 'beta') }
+      let!(:slug_owner) { create(:topic, name: 'other', organization: new_organization, slug: 'g') }
+
+      before do
+        stub_const("#{described_class}::BATCH_SIZE", 3)
+
+        [inserted_topic, reused_topic, slug_conflict_topic, last_batch_topic].each do |topic|
+          create(:project_topic, project: topic_project, topic: topic)
+        end
+      end
+
+      it 'maps each source topic to the right copy' do
+        service.execute
+
+        copies = Projects::Topic.where(organization_id: new_organization.id).index_by(&:name)
+        expect(copies['alpha']).to have_attributes(slug: 'alpha')
+        expect(copies['beta']).to eq(existing_beta)
+        expect(copies['gamma']).to have_attributes(slug: nil)
+        expect(copies['delta']).to have_attributes(slug: 'delta')
+        expect(slug_owner.reload.slug).to eq('g')
+
+        expect(topic_project.reload.topics).to contain_exactly(
+          copies['alpha'], copies['beta'], copies['gamma'], copies['delta']
+        )
+      end
+    end
+
+    context 'when a previous run copied the topic but did not repoint the project_topic' do
+      let!(:old_topic) { create(:topic, name: 'kotlin', organization: old_organization, slug: 'kotlin') }
+      let!(:project_topic) { create(:project_topic, project: topic_project, topic: old_topic) }
+      let!(:copied_topic) { create(:topic, name: 'kotlin', organization: new_organization, slug: 'kotlin') }
+
+      it 'reuses the copy and does not create another on re-runs' do
+        expect { 2.times { service.execute } }.not_to change { Projects::Topic.count }
+
+        expect(project_topic.reload.topic_id).to eq(copied_topic.id)
+        expect(copied_topic.reload.total_projects_count).to eq(1)
+      end
+    end
+
+    context 'when the slug is taken by another topic in the target org' do
+      let!(:old_topic) { create(:topic, name: 'rails', organization: old_organization, slug: 'rails') }
+      let!(:slug_owner) { create(:topic, name: 'ruby-on-rails', organization: new_organization, slug: 'rails') }
+      let!(:project_topic) { create(:project_topic, project: topic_project, topic: old_topic) }
+
+      it 'copies the topic without a slug' do
+        service.execute
+
+        new_topic = Projects::Topic.find_by(organization_id: new_organization.id, name: 'rails')
+        expect(new_topic.slug).to be_nil
+        expect(project_topic.reload.topic_id).to eq(new_topic.id)
+        expect(slug_owner.reload.slug).to eq('rails')
       end
     end
 

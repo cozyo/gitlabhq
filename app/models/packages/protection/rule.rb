@@ -21,7 +21,7 @@ module Packages
       }.freeze
 
       enum :package_type, Packages::Package.package_types.slice(
-        :cargo, :conan, :generic, :helm, :maven, :npm, :nuget, :pypi, :terraform_module
+        :cargo, :conan, :generic, :helm, :maven, :npm, :nuget, :pypi, :rubygems, :terraform_module
       )
       enum :minimum_access_level_for_delete, Gitlab::Access.sym_options_with_admin.slice(:owner, :admin),
         prefix: :minimum_access_level_for_delete

@@ -973,10 +973,11 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
         sign_in(user)
       end
 
-      it 'renders the merge requests index template' do
-        get merge_requests_group_path(group)
+      it 'renders the merge requests index template without querying the merge request list' do
+        recorder = ActiveRecord::QueryRecorder.new { get merge_requests_group_path(group) }
 
         expect(response).to render_template('groups/merge_requests')
+        expect(recorder.log).not_to include(a_string_matching(/SELECT "merge_requests"\.\* FROM "merge_requests"/))
       end
     end
   end

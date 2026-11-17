@@ -43,7 +43,7 @@ module API
               current_user, Gitlab::Auth::RequestAuthenticator.new(request)
             )
           }
-          opts.delete(:created_at) unless current_user.can?(:set_note_created_at, parent_work_item)
+          opts.delete(:created_at) unless Ability.allowed?(current_user, :set_note_created_at, parent_work_item)
           opts[:updated_at] = opts[:created_at] if opts[:created_at]
 
           disable_query_limiting

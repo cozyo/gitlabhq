@@ -67,6 +67,17 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       end
     end
 
+    describe '.for_projects' do
+      let_it_be(:project) { create(:project) }
+      let_it_be(:project_snippet) { create(:project_snippet, project: project) }
+      let_it_be(:other_project_snippet) { create(:project_snippet) }
+      let_it_be(:personal_snippet) { create(:personal_snippet) }
+
+      it 'returns snippets belonging to the given projects' do
+        expect(described_class.for_projects([project.id])).to contain_exactly(project_snippet)
+      end
+    end
+
     describe '.in_organization' do
       let_it_be(:organization) { create(:organization) }
       let_it_be(:other_organization) { create(:organization) }
@@ -115,7 +126,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
 
     it { is_expected.to validate_presence_of(:content) }
 
-    it do
+    it 'limits the content length to the snippet size limit' do
       allow(Gitlab::CurrentSettings).to receive(:snippet_size_limit).and_return(1)
 
       is_expected
@@ -347,6 +358,73 @@ RSpec.describe Snippet, feature_category: :source_code_management do
 
     it "invalidates the HTML cache of content when the filename changes" do
       expect { snippet.file_name = "foo.rb" }.to change { snippet.content_html_invalidated? }.from(false).to(true)
+    end
+  end
+
+  describe '#refresh_markdown_cache!' do
+    let(:file_name) { 'foo.txt' }
+    let(:content) { '# Monday' }
+    let!(:snippet) do
+      created = create(:project_snippet, file_name: file_name, content: content)
+      created.update_columns(cached_markdown_version: nil)
+
+      described_class.find(created.id)
+    end
+
+    def content_html_in_database
+      described_class.find(snippet.id).content_html
+    end
+
+    def heading_in_database
+      Nokogiri::HTML.fragment(content_html_in_database).at_css('h1')&.text
+    end
+
+    context 'when the file is not Markdown' do
+      let(:content) { 'unrendered snippet content' }
+
+      it 'does not send the content to the database' do
+        recorder = ActiveRecord::QueryRecorder.new { snippet.refresh_markdown_cache! }
+
+        expect(recorder.log).to all(exclude(content))
+      end
+    end
+
+    context 'when the file has been renamed to Markdown with new content since the record was loaded' do
+      before do
+        described_class.find(snippet.id).update!(file_name: 'foo.md', content: '# Tuesday')
+      end
+
+      it 'does not overwrite the newer HTML' do
+        expect(snippet.refresh_markdown_cache!).to be(false)
+
+        expect(heading_in_database).to eq('Tuesday')
+      end
+    end
+
+    context 'when the file has been renamed to Markdown since the record was loaded' do
+      before do
+        described_class.find(snippet.id).update!(file_name: 'foo.md')
+      end
+
+      it 'does not overwrite the newer HTML' do
+        expect(snippet.refresh_markdown_cache!).to be(false)
+
+        expect(heading_in_database).to eq('Monday')
+      end
+    end
+
+    context 'when the file has been renamed away from Markdown since the record was loaded' do
+      let(:file_name) { 'foo.md' }
+
+      before do
+        described_class.find(snippet.id).update!(file_name: 'foo.txt')
+      end
+
+      it 'does not overwrite the newer HTML' do
+        expect(snippet.refresh_markdown_cache!).to be(false)
+
+        expect(content_html_in_database).to be_nil
+      end
     end
   end
 

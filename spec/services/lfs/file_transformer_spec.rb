@@ -177,7 +177,7 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
         end
 
         shared_examples 'a new LfsObject is not created' do
-          it do
+          it 'does not change the number of LfsObjects in the project' do
             expect do
               second_service.new_file(file_path, file_content)
             end.not_to change { project.lfs_objects.count }

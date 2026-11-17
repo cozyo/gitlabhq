@@ -162,6 +162,18 @@ RSpec.describe Projects::Members::EffectiveAccessLevelFinder, '#execute' do
         expect(effective_access_levels).not_to include([user_from_shared_with_group.id, anything])
       end
     end
+
+    context 'when the share lock is NULL' do
+      before do
+        project.namespace.update_column(:share_with_group_lock, nil)
+      end
+
+      it 'treats it as locked, like the per-user calculation' do
+        expect(effective_access_levels).not_to include([user_from_shared_with_group.id, anything])
+        expect(Gitlab::ProjectAuthorizations.new(user_from_shared_with_group).calculate.map(&:project_id))
+          .not_to include(project.id)
+      end
+    end
   end
 
   context 'a combination of all possible avenues of membership' do

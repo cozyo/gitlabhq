@@ -3,7 +3,7 @@
 module Gitlab
   module Ci
     class Lint
-      # Raised when a linting request is throttled and enforcement is enabled.
+      # Raised when a linting request is throttled.
       # Entry points rescue this to respond with a 429 instead of a lint result.
       RateLimitError = Class.new(StandardError)
 
@@ -114,23 +114,18 @@ module Gitlab
         { lint_surface: surface, Labkit::Fields::GL_PROJECT_ID.to_sym => project&.id }
       end
 
-      # Increments the :ci_lint counter and logs when over the limit, but only reports the request
-      # as rate limited (so callers can reject it) when the ci_enforce_ci_lint_rate_limit flag
-      # is enabled. This keeps lint rate limiting in log-only mode until the flag is turned on.
       def ci_lint_rate_limited?
         return false unless ::Gitlab::ApplicationRateLimiter.throttled?(:ci_lint, scope: { user: current_user })
-
-        enforce = ::Feature.enabled?(:ci_enforce_ci_lint_rate_limit, project, type: :gitlab_com_derisk)
 
         ::Gitlab::AppJsonLogger.info(
           Labkit::Fields::CLASS_NAME => self.class.name,
           Labkit::Fields::GL_PROJECT_ID => project&.id,
           Labkit::Fields::GL_USER_ID => current_user&.id,
           message: 'CI Lint rate limit exceeded',
-          throttled: enforce
+          throttled: true
         )
 
-        enforce
+        true
       end
 
       def simulate_pipeline_creation(content, ref)

@@ -3,9 +3,8 @@ include:
 
 .db:setup pg17:
   stage: prepare
-  variables:
-    GIT_DEPTH: 1
   needs:
+    - !reference [.repo-from-artifacts, needs]
     - job: cache:ruby-gems
       optional: true
   extends:
@@ -13,6 +12,7 @@ include:
     - .default-before_script
     - .ruby-cache
     - .rails:rules:setup-test-env
+    - .repo-from-artifacts
   script:
     - source scripts/utils.sh
     - pg_dumpall -h postgres -U postgres > pg_dumpall.sql
@@ -32,6 +32,22 @@ clickhouse:check-schema:
   script:
     - !reference [.clickhouse-setup, script]
     - ruby scripts/validate_clickhouse_schema.rb
+
+# https://docs.gitlab.com/development/database/clickhouse/multi_version_upgrade_job/
+clickhouse:migrate:multi-version-upgrade:
+  variables:
+    DISABLE_WEBMOCK: "true"
+    ENABLE_CLICKHOUSE_DB_DUMP: "true"
+    CLICKHOUSE_DATABASE: "$CLICKHOUSE_DB"
+  extends:
+    - .rspec-base
+    - .use-pg17-clickhouse25
+    - .rails:rules:clickhouse:migrate:multi-version-upgrade
+  # Allowed to fail until it proves stable: https://gitlab.com/gitlab-org/gitlab/-/work_items/635169
+  allow_failure: true
+  script:
+    - !reference [.clickhouse-setup, script]
+    - scripts/click_house/multi_version_upgrade.sh
 
 db:setup pg17:
   extends:
@@ -161,9 +177,7 @@ db:check-migrations:
     - .use-pg17  # Should match the db same version used by GDK
     - .rails:rules:ee-and-foss-mr-with-migration
   script:
-    # The clone-gitlab-repo artifact has no job token in .git/config, and the private
-    # security mirror rejects anonymous fetches, so fetch through the token URL.
-    - git fetch "$CI_REPOSITORY_URL" "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME:$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth 20
+    - set_migrations_diff_base
     - scripts/validate_migration_timestamps
     - scripts/validate_migration_schema
 
@@ -178,7 +192,7 @@ db:post_deployment_migrations_validator:
     - .db-job-base
     - .rails:rules:ee-and-foss-mr-with-migration
   script:
-    - git fetch "$CI_REPOSITORY_URL" "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME:$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth 20
+    - set_migrations_diff_base
     - scripts/post_deployment_migrations_validator
   allow_failure: true
 
@@ -191,7 +205,7 @@ db:post_deployment_migrations_validator-single-db:
 db:migrate-non-superuser:
   extends:
     - .db-job-base
-    - .rails:rules:ee-and-foss-mr-with-migration
+    - .rails:rules:db:migrate-non-superuser
   script: bundle exec rake gitlab:db:reset_as_non_superuser
 
 db:gitlabcom-database-testing:
@@ -254,7 +268,7 @@ db:invalidate-old-pipeline-results:
       optional: true
     - !reference [.repo-from-artifacts, needs]
   script:
-    - |
-      git fetch "$CI_REPOSITORY_URL" "+$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME:refs/remotes/origin/$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"
-      export MOST_RECENT_COMMIT_TIMESTAMP="$(git log origin/$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME --pretty=format:"%at" | head -n 1)"
-      bundle exec ruby scripts/database/mark_pipeline_comments.rb $CI_MERGE_REQUEST_IID $MOST_RECENT_COMMIT_TIMESTAMP
+    # The script resolves the source branch tip itself, with a shallow fetch, and only once
+    # it has found a note that could be invalidated. Most runs find none, so fetching here
+    # spent a full-depth fetch of the branch on every run to read one timestamp.
+    - bundle exec ruby scripts/database/mark_pipeline_comments.rb $CI_MERGE_REQUEST_IID

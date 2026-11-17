@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planning Views
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to create, manage, and delete group issue boards and their lists.
 title: Group issue boards API
 ---
@@ -329,6 +329,7 @@ PUT /groups/:id/boards/:board_id
 | `milestone_id`               | integer        | no       | The milestone the board should be scoped to. Premium and Ultimate only. |
 | `labels`                     | string         | no       | Comma-separated list of label names which the board should be scoped to. Premium and Ultimate only. |
 | `weight`                     | integer        | no       | The weight range from 0 to 9, to which the board should be scoped to. Premium and Ultimate only. |
+{.sortable}
 
 ```shell
 curl --request PUT \
@@ -497,6 +498,12 @@ Example response:
 
 ## Create a group issue board list
 
+{{< history >}}
+
+- `status_id` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/557140) in GitLab 19.6.
+
+{{< /history >}}
+
 Creates a group issue board list for a specified board.
 
 ```plaintext
@@ -511,6 +518,12 @@ POST /groups/:id/boards/:board_id/lists
 | `assignee_id` | integer | no | The ID of a user. Premium and Ultimate only. |
 | `milestone_id` | integer | no | The ID of a milestone. Premium and Ultimate only. |
 | `iteration_id` | integer | no | The ID of an iteration. Premium and Ultimate only. |
+| `status_id` | integer | no | The ID of a status. If the top-level group uses custom statuses, use the ID of a custom status. Premium and Ultimate only. |
+{.sortable}
+
+> [!note]
+> Label, assignee, milestone, iteration, and status arguments are mutually exclusive.
+> Only one of them is accepted in a request.
 
 ```shell
 curl --request POST \
@@ -537,6 +550,25 @@ Example response:
     "due_date": null,
     "start_date": null,
     "web_url": "https://gitlab.example.com/groups/issue-reproduce/-/milestones/3"
+  }
+}
+```
+
+For status lists, every board list response includes a `status` object. For example:
+
+```json
+{
+  "id": 10,
+  "label": null,
+  "position": 2,
+  "status": {
+    "id": 2,
+    "name": "In progress",
+    "icon_name": "status-running",
+    "color": "#1f75cb",
+    "position": 0,
+    "description": null,
+    "category": "in_progress"
   }
 }
 ```

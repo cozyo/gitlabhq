@@ -27,16 +27,18 @@ module PersonalAccessTokens
       lb = @personal_access_token.load_balancer
 
       try_obtain_lease do
-        ip_unseen = unseen_ip?
+        Gitlab::QueryLimiting.without_counting do
+          ip_unseen = unseen_ip?
 
-        Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
-          url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670') do
-          ::Gitlab::Database::LoadBalancing::SessionMap.current(lb).without_sticky_writes do
-            update_pat_ip if last_used_ip_needs_update?
-            update_timestamp if last_used_at_needs_update?
+          Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+            url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670') do
+            ::Gitlab::Database::LoadBalancing::SessionMap.current(lb).without_sticky_writes do
+              update_pat_ip if last_used_ip_needs_update?
+              update_timestamp if last_used_at_needs_update?
+            end
+
+            log_audit_event_for_unseen_ip if ip_unseen
           end
-
-          log_audit_event_for_unseen_ip if ip_unseen
         end
       end
     end
@@ -112,9 +114,9 @@ module PersonalAccessTokens
     strong_memoize_attr def last_used_ip_needs_update?
       return false unless Gitlab::IpAddressState.current
       return true if @personal_access_token.last_used_at.nil?
-      return false if last_used_ip_exists?
+      return false if @personal_access_token.last_used_at > LAST_USED_IP_TIMEOUT.ago
 
-      @personal_access_token.last_used_at <= LAST_USED_IP_TIMEOUT.ago
+      !last_used_ip_exists?
     end
     # rubocop:enable CodeReuse/ActiveRecord
 

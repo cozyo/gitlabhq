@@ -50,7 +50,7 @@ module Admin
     def users_from_search_query(users)
       users.search(
         safe_params[:search_query],
-        with_private_emails: current_user.can?(:read_admin_users, :global),
+        with_private_emails: Ability.allowed?(current_user, :read_admin_users, :global),
         partial_email_search: partial_email_search?
       )
     end

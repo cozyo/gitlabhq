@@ -17,7 +17,7 @@ RSpec.describe Keeps::Helpers::PostgresAi, feature_category: :tooling do
 
   describe '#initialize' do
     shared_examples 'no credentials supplied' do
-      it do
+      it 'raises a "No credentials supplied" error' do
         expect { described_class.new }.to raise_error(described_class::Error, "No credentials supplied")
       end
     end
@@ -231,6 +231,18 @@ RSpec.describe Keeps::Helpers::PostgresAi, feature_category: :tooling do
 
         expect(result).to be(false)
       end
+    end
+  end
+
+  describe '#host' do
+    subject(:host) { described_class.new.host }
+
+    it { is_expected.to eq('localhost') }
+
+    context 'when the connection string has no host' do
+      let(:connection_string) { 'user=user dbname=dbname' }
+
+      it { is_expected.to be_nil }
     end
   end
 

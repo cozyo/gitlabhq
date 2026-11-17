@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create, download, browse, and manage job artifacts in GitLab CI/CD.
 title: Job artifacts
 ---
@@ -188,10 +188,10 @@ pdf:
     expire_in: 1 week
 ```
 
-If `expire_in` is not defined, the [**Default artifacts expiration**](../../administration/settings/continuous_integration.md#set-default-artifacts-expiration)
+If `expire_in` is not defined, the [{{< ui text="Default artifacts expiration" >}}](../../administration/settings/continuous_integration.md#set-default-artifacts-expiration)
 instance setting is used.
 
-To prevent artifacts from expiring, you can select **Keep** from the job details page.
+To prevent artifacts from expiring, you can select {{< ui text="Job|Keep" >}} from the job details page.
 The option is not available when an artifact has no expiry set.
 
 By default, artifacts from the most recently completed pipeline and the most recent
@@ -324,7 +324,7 @@ job:
 
 ## View all job artifacts in a project
 
-You can view all artifacts stored in a project from the **Build** > **Artifacts** page.
+You can view all artifacts stored in a project from the {{< ui text="Navigation|Build" >}} > {{< ui text="Artifacts" >}} page.
 This list displays all jobs and their associated artifacts. Expand an entry to access
 all artifacts associated with a job, including:
 
@@ -344,12 +344,12 @@ From the GitLab UI:
 
 | Location                          | Select                                                        | Use this when                                                                                                                       |
 |-----------------------------------|---------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
-| Any **Pipelines** list            | **Download artifacts** ({{< icon name="download" >}})         | You don't yet know which job's artifacts you want. When you select this, GitLab opens a list of the pipeline's jobs to choose from. |
-| Any **Jobs** list                 | **Download artifacts** ({{< icon name="download" >}})         | You're scanning multiple jobs and want to download from one without opening it.                                                     |
-| A job's detail page               | **Download**                                                  | You're reading that job's log, for example while investigating a failure.                                                           |
-| A merge request **Overview** page | **Artifacts** ({{< icon name="download" >}})                  | You want artifacts from the merge request's latest pipeline.                                                                        |
-| The **Artifacts** page            | **Download** ({{< icon name="download" >}})                   | You're browsing the full list of artifacts in the project.                                                                          |
-| The artifacts browser             | **Download artifacts archive** ({{< icon name="download" >}}) | You're browsing an archive's contents and want to download the whole archive.                                                       |
+| Any {{< ui text="Pipelines" >}} list            | {{< ui text="Download artifacts" >}} ({{< icon name="download" >}})         | You don't yet know which job's artifacts you want. When you select this, GitLab opens a list of the pipeline's jobs to choose from. |
+| Any {{< ui text="Jobs" >}} list                 | {{< ui text="Download artifacts" >}} ({{< icon name="download" >}})         | You're scanning multiple jobs and want to download from one without opening it.                                                     |
+| A job's detail page               | {{< ui text="Job\|Download" >}}                                                  | You're reading that job's log, for example while investigating a failure.                                                           |
+| A merge request {{< ui text="Overview" >}} page | {{< ui text="Artifacts" >}} ({{< icon name="download" >}})                  | You want artifacts from the merge request's latest pipeline.                                                                        |
+| The {{< ui text="Artifacts\|Artifacts" >}} page            | {{< ui text="Download" >}} ({{< icon name="download" >}})                   | You're browsing the full list of artifacts in the project.                                                                          |
+| The artifacts browser             | {{< ui text="Download artifacts archive" >}} ({{< icon name="download" >}}) | You're browsing an archive's contents and want to download the whole archive.                                                       |
 
 To restrict who can download job artifacts, use the `artifacts:access` keyword in your `.gitlab-ci.yml` file. For example:
 
@@ -431,9 +431,9 @@ To fetch artifacts from a job in the same pipeline, use the `needs:artifacts` ke
 You can browse the contents of the artifacts from the UI without downloading the artifact locally,
 from:
 
-- Any **Jobs** list. On the right of the job, select **Browse** ({{< icon name="folder-open" >}}).
-- A job's detail page. On the right of the page, select **Browse**.
-- The **Artifacts** page. On the right of the job, select **Browse** ({{< icon name="folder-open" >}}).
+- Any {{< ui text="Jobs" >}} list. On the right of the job, select {{< ui text="Browse artifacts" >}} ({{< icon name="folder-open" >}}).
+- A job's detail page. On the right of the page, select {{< ui text="Job|Browse" >}}.
+- The {{< ui text="Artifacts|Artifacts" >}} page. On the right of the job, select {{< ui text="Artifacts|Browse" >}} ({{< icon name="folder-open" >}}).
 
 If GitLab Pages is enabled globally, even if it is disabled in the project settings,
 you can preview some artifacts file extensions directly in your browser. If the project
@@ -482,11 +482,11 @@ You can configure artifact size limits for:
 
 To change the maximum artifact size for a group or project:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. Change the value of **Maximum artifacts size** (in MB).
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. Change the value of {{< ui text="Maximum artifacts size" >}} (in MB).
+1. Select {{< ui text="Save changes" >}}.
 
 ## Delete job log and artifacts
 
@@ -504,18 +504,18 @@ Prerequisites:
 To delete a job:
 
 1. Go to a job's detail page.
-1. In the upper-right corner of the job's log, select **Erase job log and artifacts** ({{< icon name="remove" >}}).
+1. In the upper-right corner of the job's log, select {{< ui text="Job|Erase job log and artifacts" >}} ({{< icon name="remove" >}}).
 
-You can also delete individual artifacts from the **Artifacts** page.
+You can also delete individual artifacts from the {{< ui text="Artifacts|Artifacts" >}} page.
 
 ### Bulk delete artifacts
 
 You can delete multiple artifacts at the same time:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Artifacts**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Artifacts" >}}.
 1. Select the checkboxes next to the artifacts you want to delete. You can select up to 100 artifacts.
-1. Select **Delete selected**.
+1. Select {{< ui text="Artifacts|Delete selected" >}}.
 
 ## Link to job artifacts in the merge request UI
 
@@ -531,7 +531,7 @@ test:
     paths: ['file.txt']
 ```
 
-With this configuration, the **View exposed artifact** section displays a link to `file.txt` labeled **artifact 1**.
+With this configuration, the {{< ui text="View exposed artifact" >}} section displays a link to `file.txt` labeled **artifact 1**.
 
 ![A merge request widget that links to exposed artifacts.](img/mr_artifact_expose_v18_4.png)
 
@@ -560,17 +560,17 @@ Keeping the latest artifacts can use a large amount of storage space in projects
 with a lot of jobs or large artifacts. If the latest artifacts are not needed in
 a project, you can disable this behavior to save space:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Artifacts**.
-1. Clear the **Keep artifacts from most recent successful jobs** checkbox.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Artifacts" >}}.
+1. Clear the {{< ui text="Keep artifacts from most recent successful jobs" >}} checkbox.
 
 After disabling this setting, all new artifacts expire according to the `expire_in` configuration.
 Artifacts in old pipelines continue to be kept until a new pipeline runs for the same ref.
 Then the artifacts in the earlier pipeline for that ref are allowed to expire too.
 
 You can disable this behavior for all projects on GitLab Self-Managed with the
-[**Keep artifacts from latest successful pipelines**](../../administration/settings/continuous_integration.md#keep-artifacts-from-latest-successful-pipelines) instance setting.
+[{{< ui text="AdminSettings|Keep the latest artifacts for all jobs in the latest successful pipelines" >}}](../../administration/settings/continuous_integration.md#keep-artifacts-from-latest-successful-pipelines) instance setting.
 
 ## Related topics
 

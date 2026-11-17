@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Custom flows
 ---
 
@@ -116,10 +116,9 @@ For more information, see the history.
 
 You can create a flow from a project, with the AI Catalog, or with the GitLab flow builder in VS Code.
 
-> [!note]
-> You cannot define a custom flow to call a specific custom agent from a project
-> or the AI Catalog. Custom flows create and use their own agents based
-> on their YAML configuration.
+A custom flow can use AI Catalog agents as subagents.
+This feature is in [beta](../../../policy/development_stages_support.md#beta).
+For the YAML, the rules, and the flag, see [`include`](custom_flows_schema.md#include).
 
 Prerequisites:
 
@@ -202,7 +201,7 @@ In VS Code, you can use the GitLab flow builder to create a custom flow.
 
 > [!note]
 > The GitLab flow builder can publish a flow to the AI Catalog, but enabling a flow in a project
-> and attaching triggers is done in the GitLab UI only.
+> and attaching automations is done in the GitLab UI only.
 
 {{< /tab >}}
 
@@ -216,6 +215,7 @@ The flow appears in the AI Catalog.
 
 - Enabling a public flow for multiple projects [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/600526) in GitLab 19.2 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_bulk_item_consumer_create`. Enabled by default.
 - Feature flag `ai_catalog_bulk_item_consumer_create` removed in GitLab 19.4.
+- Enabling a flow for all projects in a top-level group [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/627512) in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_group_inherited_consumers`. Disabled by default.
 
 {{< /history >}}
 
@@ -224,17 +224,19 @@ Enable a flow to trigger it from an issue, merge request, or discussion.
 When you enable a flow in a project:
 
 - The flow is enabled in the top-level group for that project at the same time.
-- You add a [trigger](../triggers/_index.md) to specify which events trigger the
-  flow. Some of the trigger events involve the service account user. For more
+- You add an [automation](../automations/_index.md) to specify which events trigger the
+  flow. Some of the events involve the service account user. For more
   information, see [composite identity](../composite_identity.md).
 
-Prerequisites:
-
-- You must have the Maintainer or Owner role for the project.
+You can enable a flow or agent up to 30 times per minute.
 
 {{< tabs >}}
 
 {{< tab title="From the managing project" >}}
+
+Prerequisites:
+
+- Have the Maintainer or Owner role for the project.
 
 To enable a flow:
 
@@ -242,17 +244,63 @@ To enable a flow:
 1. In the left sidebar, select **AI** > **Flows**.
 1. Select the **Managed** tab, then select the flow you want to enable.
 1. In the upper-right corner, select **Enable**.
-1. Under **Project**, select the project you want to enable the flow in.
-1. For **Add triggers**, select:
-   - The [event types that trigger the flow](../triggers/_index.md#trigger-event-types).
-   - If needed for the trigger event type, a trigger event action.
-1. Optional. For an event, in the **Goal** field, enter text that tells the flow what to do.
-   For more information, see [Add a goal](../triggers/_index.md#add-a-goal).
+1. Optional. In the **Instructions** field, enter what the flow should do each time it runs.
+   For more information, see [Add instructions](../automations/_index.md#add-instructions).
+1. Under **Runs when**, review the [events](../automations/_index.md#event-types) that trigger the flow.
+   By default, the flow runs on **Mention**, **Assign**, and **Assign reviewer**.
+   - To add an event, select **Add trigger** > **On an event**.
+   - To change or remove an event, select the edit or delete icon next to it.
 1. Select **Enable**.
 
 {{< /tab >}}
 
+{{< tab title="From the top-level group" >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+When you enable a flow in a top-level group, the flow is enabled for all projects in the group.
+Projects that you create in or transfer to the group later also get the flow.
+You do not have to enable the flow in each project.
+
+Prerequisites:
+
+- Have the Maintainer or Owner role for the top-level group.
+- The flow is public, or restricted to the same top-level group.
+
+To enable a flow for all projects in a top-level group:
+
+1. In the top bar, select **Search or go to** and find your top-level group.
+1. In the left sidebar, select **AI** > **Flows**.
+1. Select the flow you want to enable.
+1. In the upper-right corner, select **Enable for all projects**.
+1. Under **Conditions**, review the [events](../automations/_index.md#event-types) that trigger the flow.
+   By default, the flow runs on **Mention**, **Assign**, and **Assign reviewer**.
+   - To add an event, select **Add condition** > **On an event**.
+   - To change or remove an event, select the edit or delete icon next to it.
+1. Optional. To tell the flow what to do for an event, edit the event, then enter text in the **Instructions** field.
+   For more information, see [Add instructions](../automations/_index.md#add-instructions).
+1. Select **Enable for all projects**.
+
+   If the flow is already enabled in one or more projects in the group,
+   select **Replace and enable for all projects**.
+   The project configurations are deleted and the group configuration is used instead.
+
+In the group, the flow is labeled **Enabled for all projects**.
+In each project, the flow is labeled **Enabled by** followed by the group name.
+
+The service account for the flow is added to each project in the group with the Developer role.
+
+To disable the flow for all projects, on the flow's page, select **Disable for all projects**, then select **Disable**.
+
+{{< /tab >}}
+
 {{< tab title="From the AI Catalog" >}}
+
+Prerequisites:
+
+- You must have the Maintainer or Owner role for the project.
 
 To enable a flow:
 
@@ -260,16 +308,18 @@ To enable a flow:
 1. Select **AI Catalog**, then select the **Flows** tab.
 1. Select the flow you want to enable.
 1. In the upper-right corner, select **Enable**.
-1. Under **Project**, select the project you want to enable the flow in.
+1. Under **Select projects**, select the project you want to enable the flow in.
 
-   To enable a public or restricted flow for multiple projects, from the **Project** dropdown list,
-   select the relevant projects. You can select up to 100 projects.
+   To enable a public or restricted flow for multiple projects, select the relevant projects.
+   You can select up to 100 projects.
+   You can enable a flow for multiple projects up to 10 times per minute.
 
-1. For **Add triggers**, select:
-   - The [event types that trigger the flow](../triggers/_index.md#trigger-event-types).
-   - If needed for the trigger event type, a trigger event action.
-1. Optional. For an event, in the **Goal** field, enter text that tells the flow what to do.
-   For more information, see [Add a goal](../triggers/_index.md#add-a-goal).
+1. Under **Conditions**, review the [events](../automations/_index.md#event-types) that trigger the flow.
+   By default, the flow runs on **Mention**, **Assign**, and **Assign reviewer**.
+   - To add an event, select **Add condition** > **On an event**.
+   - To change or remove an event, select the edit or delete icon next to it.
+1. Optional. For an event, in the **Instructions** field, enter text that tells the flow what to do.
+   For more information, see [Add instructions](../automations/_index.md#add-instructions).
 1. Select **Enable**.
 
 {{< /tab >}}
@@ -277,39 +327,13 @@ To enable a flow:
 {{< /tabs >}}
 
 The flow appears in the group and project **AI** > **Flows** pages.
-Members of any project in the top-level group can now enable the flow in their project.
+If you enabled the flow in a project, maintainers of other projects in the top-level group
+can also enable the flow in their projects by using the **From the AI Catalog** tab.
 
 A service account is created in the group. The name of the account
 follows this naming convention: `ai-<flow>-<group>`.
 
-### Enable in a project
-
-If a flow is already enabled in a top-level group, you can enable it in the group's projects.
-
-Prerequisites:
-
-- You must have the Maintainer or Owner role for the project.
-- The flow must be enabled in the project's top-level group.
-
-To enable a flow in a project:
-
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **AI** > **Flows**.
-1. In the upper-right corner, select **Enable flow from group**.
-1. From the dropdown list, select the flow you want to enable.
-1. For **Add triggers**, select:
-   - The [event types that trigger the flow](../triggers/_index.md#trigger-event-types).
-   - If needed for the trigger event type, a trigger event action.
-1. Optional. For an event, in the **Goal** field, enter text that tells the flow what to do.
-   For more information, see [Add a goal](../triggers/_index.md#add-a-goal).
-1. Select **Enable**.
-
-The flow appears in the project's **AI** > **Flows** list.
-
-The top-level group's service account is added to the project.
-This account is assigned the Developer role.
-
-## Manage trigger conditions
+## Manage automation conditions
 
 {{< history >}}
 
@@ -317,37 +341,37 @@ This account is assigned the Developer role.
 
 {{< /history >}}
 
-You can manage a flow's triggers from its configuration page.
+You can manage a flow's automations from its configuration page.
 
-For more information about triggers, including how to create one, see [triggers](../triggers/_index.md).
+For more information about automations, including how to create one, see [automations](../automations/_index.md).
 
 Prerequisites:
 
 - The Maintainer or Owner role for the project.
 
-### Turn a trigger on or off
+### Turn an automation on or off
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **AI** > **Flows**.
 1. Select the flow you want to manage.
-1. In the **Trigger conditions** section, for the trigger you want to turn on or off,
+1. In the **Trigger conditions** section, for the automation you want to turn on or off,
    select the toggle.
 
-### Edit a trigger
+### Edit an automation
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **AI** > **Flows**.
 1. Select the flow you want to manage.
-1. In the **Trigger conditions** section, for the trigger you want to change,
+1. In the **Trigger conditions** section, for the automation you want to change,
    select **Trigger actions** ({{< icon name="ellipsis_v" >}}) > **Edit**.
 1. Make the changes and select **Save changes**.
 
-### Delete a trigger
+### Delete an automation
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **AI** > **Flows**.
 1. Select the flow you want to manage.
-1. In the **Trigger conditions** section, for the trigger you want to delete,
+1. In the **Trigger conditions** section, for the automation you want to delete,
    select **Trigger actions** ({{< icon name="ellipsis_v" >}}) > **Delete**.
 1. On the confirmation dialog, select **Delete**.
 
@@ -365,7 +389,8 @@ To disable a flow:
 1. Find the flow you want to remove and select **Actions** ({{< icon name="ellipsis_v" >}}) > **Disable**.
 1. On the confirmation dialog, select **Disable**.
 
-The flow no longer appears in the project or group, and can't be run. Any service accounts or triggers associated with the flow are also removed.
+The flow no longer appears in the project or group, and can't be run. Any service accounts or automations associated with the flow are also removed.
+You can disable a flow or agent up to 30 times per minute.
 
 ## Use a flow
 

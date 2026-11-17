@@ -14,8 +14,6 @@ module BulkImports
     ExpiredError = Class.new(::Gitlab::SidekiqMiddleware::RetryError)
     FailedError = Class.new(::Gitlab::SidekiqMiddleware::RetryError)
 
-    CACHE_KEY_EXPIRATION = 2.hours
-    NDJSON_EXPORT_TIMEOUT = 90.minutes
     EXPORT_PENDING_TIMEOUT = 5.minutes
 
     def initialize(context)

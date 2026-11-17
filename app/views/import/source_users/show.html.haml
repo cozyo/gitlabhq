@@ -47,7 +47,7 @@
         = safe_format(s_('UserMapping|Reassigned by: %{reassigned_by_name} (%{reassigned_by_username})'), reassigned_by_name: reassigned_by_name, reassigned_by_username: reassigned_by_username)
       %p.gl-mb-0
         %strong
-          = s_('UserMapping|Approve reassignments only from users you trust. After you approve, contributions are assigned to you permanently.')
+          = s_('UserMapping|Approve reassignments only from users you trust. After you approve, contributions are assigned to you. You can revoke the reassignment later in your account settings, but contributions that were already reassigned to you are not removed.')
 
     - c.with_footer do
       .gl-flex.gl-gap-3

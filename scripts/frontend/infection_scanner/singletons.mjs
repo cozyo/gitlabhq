@@ -84,8 +84,119 @@ const topLevelExpressions = (node) => {
   }
 };
 
+// Module state written in plain JavaScript, which the callee lists above cannot name.
+const STATE_NEEDLES = ['let ', 'new ', 'import(', 'addEventListener', 'interceptors', 'class '];
+
+const COLLECTIONS = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
+const COLLECTION_WRITES = new Set(['set', 'add', 'delete', 'clear']);
+
+const isFunction = (node) =>
+  /Function|ClassMethod|ClassPrivateMethod|ObjectMethod/.test(node?.type ?? '');
+
+const walk = (node, visit, insideFunction = false) => {
+  if (!node || typeof node.type !== 'string') return;
+  visit(node, insideFunction);
+  const inside = insideFunction || isFunction(node);
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'loc' || key === 'extra' || key.endsWith('Comments')) continue;
+    if (Array.isArray(value)) value.forEach((child) => walk(child, visit, inside));
+    else if (typeof value?.type === 'string') walk(value, visit, inside);
+  }
+};
+
+const memberPath = (node) => {
+  if (node?.type === 'Identifier') return [node.name];
+  if (node?.type === 'MemberExpression' && !node.computed) {
+    const object = memberPath(node.object);
+    return object && [...object, node.property.name];
+  }
+  return null;
+};
+
+const declarationOf = (statement) =>
+  statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration'
+    ? statement.declaration
+    : statement;
+
+// The body of a function called at module scope runs at import time, so its state is module state.
+const importTimeStatements = (body) =>
+  body.flatMap((statement) => {
+    const declaration = declarationOf(statement);
+    const call = declaration?.type === 'ExpressionStatement' ? declaration.expression : declaration;
+    if (call?.type !== 'CallExpression' || !isFunction(call.callee)) return [statement];
+    return [statement, ...(call.callee.body.body ?? [])];
+  });
+
+function detectModuleState(body) {
+  const found = new Set();
+  const lets = new Set();
+  const collections = new Set();
+  const classes = new Map();
+
+  for (const statement of importTimeStatements(body)) {
+    const declaration = declarationOf(statement);
+
+    if (declaration?.type === 'VariableDeclaration') {
+      for (const { id, init } of declaration.declarations) {
+        if (id.type !== 'Identifier') continue;
+        if (declaration.kind === 'let') lets.add(id.name);
+        if (init?.type === 'NewExpression' && COLLECTIONS.has(init.callee?.name)) {
+          collections.add(id.name);
+        }
+        walk(init, (node, insideFunction) => {
+          if (insideFunction) return;
+          if (node.type === 'CallExpression' && node.callee.type === 'Import') {
+            found.add('import-at-load');
+          }
+          if (node.type === 'NewExpression' && calleeName(node.callee) === 'Vue') {
+            found.add('vue-instance');
+          }
+        });
+      }
+    }
+
+    if (declaration?.type === 'ClassDeclaration' && declaration.id) {
+      // A static setter decides where the value lives, for example in `pageSingleton`.
+      const setters = declaration.body.body
+        .filter((member) => member.static && member.kind === 'set')
+        .map((member) => member.key.name);
+      classes.set(declaration.id.name, new Set(setters));
+    }
+
+    if (declaration?.type === 'ExpressionStatement') {
+      const path = memberPath(declaration.expression.callee);
+      if (path?.at(-1) === 'addEventListener' || path?.includes('interceptors')) {
+        found.add('listener-at-load');
+      }
+    }
+  }
+
+  walk({ type: 'Program', body }, (node, insideFunction) => {
+    if (!insideFunction) return;
+
+    const target = node.type === 'UpdateExpression' ? node.argument : node.left;
+    if (node.type === 'AssignmentExpression' || node.type === 'UpdateExpression') {
+      if (target.type === 'Identifier' && lets.has(target.name)) found.add('reassigned-let');
+      const [object, property] = memberPath(target) ?? [];
+      if (classes.has(object) && !classes.get(object).has(property)) found.add('static-state');
+    }
+
+    if (node.type === 'CallExpression') {
+      const [object, method] = memberPath(node.callee) ?? [];
+      if (collections.has(object) && COLLECTION_WRITES.has(method)) {
+        found.add('mutated-collection');
+      }
+    }
+  });
+
+  return found;
+}
+
 export function detectSingletons(code) {
-  if (!code || !NEEDLES.some((needle) => code.includes(needle))) return [];
+  if (!code) return [];
+  const hasCallee = NEEDLES.some((needle) => code.includes(needle));
+  const hasState = STATE_NEEDLES.some((needle) => code.includes(needle));
+  if (!hasCallee && !hasState) return [];
 
   let ast;
   try {
@@ -102,5 +213,6 @@ export function detectSingletons(code) {
       if (id) found.add(id);
     }
   }
+  if (hasState) detectModuleState(ast.program.body).forEach((id) => found.add(id));
   return [...found];
 }

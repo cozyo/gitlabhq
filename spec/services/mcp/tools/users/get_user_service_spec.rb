@@ -7,7 +7,7 @@ RSpec.describe Mcp::Tools::Users::GetUserService, feature_category: :mcp_server 
   let_it_be(:other_user) { create(:user) }
 
   let(:service) { described_class.new(name: 'get_user') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before do
     service.set_cred(current_user: current_user)
@@ -74,7 +74,9 @@ RSpec.describe Mcp::Tools::Users::GetUserService, feature_category: :mcp_server 
       expect(Mcp::Tools::Users::GetUserTool).to receive(:new).with(
         current_user: current_user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)

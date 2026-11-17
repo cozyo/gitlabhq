@@ -31,20 +31,21 @@ RSpec.describe Gitlab::JsRoutes, feature_category: :tooling do
       end
 
       describe 'path helpers are split into multiple files by namespace' do
-        it 'generates project path helpers' do
+        # Project routes are not cloned under /o/, so the shorthand keeps its
+        # projectFullPath signature but never resolves an organization scope.
+        it 'generates project path helpers without organization scoping' do
           file_path = File.join(expected_base_path, 'project.js')
           expect(File).to exist(file_path)
 
           file_contents = File.read(file_path)
           expect(file_contents).to include("import { __jsr } from '~/lib/utils/path_helpers/core';")
           expect(file_contents).to include(
-            "import { resolveOrganizationScope, splitProjectFullPath } from '~/lib/utils/path_helpers/utils';"
+            "import { splitProjectFullPath } from '~/lib/utils/path_helpers/utils';"
           )
+          expect(file_contents).not_to include('resolveOrganizationScope')
+          expect(file_contents).not_to include('_organizationNamespaceProject')
           expect(file_contents).to include(
             "export const projectPreviewMarkdownPath = /*#__PURE__*/ (projectFullPath, ...args) => {"
-          )
-          expect(file_contents).to include(
-            "const _organizationNamespaceProjectPreviewMarkdownPath = /*#__PURE__*/ __jsr.r("
           )
           expect(file_contents).to include(
             "const _namespaceProjectPreviewMarkdownPath = /*#__PURE__*/ __jsr.r("
@@ -52,44 +53,48 @@ RSpec.describe Gitlab::JsRoutes, feature_category: :tooling do
           expect(file_contents).to include(
             <<-JS
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectPreviewMarkdownPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectPreviewMarkdownPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectPreviewMarkdownPath(namespacePath, projectPath, ...args);
             JS
           )
         end
 
-        it 'generates group path helpers' do
+        it 'generates group path helpers as unscoped' do
           file_path = File.join(expected_base_path, 'group.js')
           expect(File).to exist(file_path)
 
           file_contents = File.read(file_path)
           expect(file_contents).to include("import { __jsr } from '~/lib/utils/path_helpers/core';")
+          expect(file_contents).not_to include('resolveOrganizationScope')
+          expect(file_contents).to include("export const editGroupPath = /*#__PURE__*/ __jsr.r(")
+        end
+
+        it 'generates organization scoped path helpers for pages that stay cloned' do
+          file_path = File.join(expected_base_path, 'dashboard.js')
+          expect(File).to exist(file_path)
+
+          file_contents = File.read(file_path)
           expect(file_contents).to include(
             "import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';"
           )
           expect(file_contents).to include(
-            "export const editGroupPath = /*#__PURE__*/ (...args) => {"
+            "export const dashboardProjectsPath = /*#__PURE__*/ (...args) => {"
           )
           expect(file_contents).to include(
-            "const _organizationEditGroupPath = /*#__PURE__*/ __jsr.r("
+            "const _organizationDashboardProjectsPath = /*#__PURE__*/ __jsr.r("
           )
           expect(file_contents).to include(
-            "const _editGroupPath = /*#__PURE__*/ __jsr.r("
+            "const _dashboardProjectsPath = /*#__PURE__*/ __jsr.r("
           )
           expect(file_contents).to include(
             <<-JS
   const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
   if (organizationPath) {
-    return _organizationEditGroupPath(organizationPath, ...routeArgs);
+    return _organizationDashboardProjectsPath(organizationPath, ...routeArgs);
   }
 
-  return _editGroupPath(...routeArgs);
+  return _dashboardProjectsPath(...routeArgs);
             JS
           )
         end
@@ -105,7 +110,7 @@ RSpec.describe Gitlab::JsRoutes, feature_category: :tooling do
         end
 
         it 'documents organizationPath as an options key on organization scoped helpers' do
-          file_contents = File.read(File.join(expected_base_path, 'group.js'))
+          file_contents = File.read(File.join(expected_base_path, 'dashboard.js'))
 
           expect(file_contents).to include(
             <<-JS

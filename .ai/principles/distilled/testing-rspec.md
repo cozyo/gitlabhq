@@ -1,6 +1,6 @@
 ---
-source_checksum: 18d4e56345888662
-distilled_at_sha: 3477a0d37b5792d9979852b021dc2f157963dc7d
+source_checksum: 5b6b5ee6d4f41fcf
+distilled_at_sha: 8f7fe15d45295205c185e1ae695f0c2522f13ac8
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -40,19 +40,35 @@ distilled_at_sha: 3477a0d37b5792d9979852b021dc2f157963dc7d
 - Set feature category metadata on every RSpec example (see the feature categorization guide).
 - Verify a new test fails in the expected way before asserting it passes — invert the condition or remove the behavior under test to confirm the failure message is meaningful.
 - Add the `:eager_load` tag when a test depends on all application code being loaded.
+- Build the application CSS once with `yarn build:css` before running controller, request, feature, mailer, or view specs (RSpec stops at startup without it).
+- Use `if: Gitlab.ee?` or `unless: Gitlab.ee?` on context/spec blocks to run tests depending on whether `FOSS_ONLY=1` is set.
+
+### Matching Examples to Scenarios
+
+- Ensure each example's setup, including inherited hooks and `let` values, matches its description; override the relevant role, trait, visibility, feature flag, or configuration value explicitly when the parent group sets up a different scenario (for example, a `context 'for a private project'` must use a private project).
+- Ensure the subject or action in a `describe '#method'` / `describe '.method'` group calls the named method — a copied assertion can leave a call to the wrong method that still passes.
+- Choose assertions that distinguish the intended behavior from a neighboring case; when both cases return the same result, verify the distinguishing setup or side effect.
+- DO NOT delete an example group solely because of an `RSpec/RepeatedExampleGroupBody` offense; first check coverage. If the groups intend different scenarios, add the missing setup or action; if both exercise the same scenario, keep one group with an accurate description.
+- Verify that fixture data provides more than one possible result when testing randomized selection; assert the bounds passed to the random generator or use controlled results rather than relying on repeated random draws.
 
 ### `subject` and `let` Variables
 
 - Prefer `let_it_be` over `let` or `let!` for database-persisted objects that do not change between examples.
 - Use `let_it_be_with_reload` when the test modifies the object and needs the database state rolled back between examples; use `let_it_be_with_refind` only when `reload` is insufficient.
 - Use `let` to reduce duplication across an entire spec file; use local variables inside `it` blocks for variables used by only one test.
+- Prefer local variables over `let`, `let` over `let!`, and `let!` over instance variables.
 - DO NOT define a `let` variable inside the top-level `describe` block that is only used in a nested `context` — keep the definition as close as possible to where it is used.
 - DO NOT define a `let` variable that's only used by the definition of another — use a helper method instead.
+- DO NOT override the definition of one `let` variable with another where it can be avoided.
 - Use `let!` only when strict evaluation with defined order is required.
 - DO NOT reference `subject` directly in examples — use a named subject `subject(:name)` or a `let` variable instead.
 - Treat objects inside `let_it_be` as immutable; `freeze: true` is the project default. When an example must modify one, use `let_it_be_with_reload` or `let_it_be_with_refind` so it is restored between examples.
+- DO NOT use `freeze: false` alone to fix a mutation of a shared record — it does not restore the object between examples. Exception: use it when changes cannot leak into later examples, such as setup performed once in `before_all`.
+- Prefer `let` for inexpensive in-memory objects (`build_stubbed` objects, presenters, pagination objects), especially when examples modify them — reload restores persisted state, not unsaved attributes or children.
+- Reuse an existing outer `let_it_be` when nested groups need the same record; share setup at the narrowest common scope, remove unused (eager) `let_it_be` definitions, and DO NOT define the same memoized helper name twice in one group (`RSpec/OverwritingSetup`).
 - DO NOT use `let_it_be` when the factory uses stubs (`allow`); use `let` instead, or change the factory to avoid stubs.
 - Ensure `let_it_be` blocks do not depend on a `before` block — `let_it_be` executes in `before(:all)` before per-example `before` hooks run.
+- Decline Danger's `let` → `let_it_be` suggestion only when examples modify the object (use `let_it_be_with_reload`, or keep `let` for few examples), the factory stubs methods with `allow`, or the spec is a migration spec, Rake task spec, or tagged `:delete`; state which reason applies.
 
 ### Common Test Setup
 
@@ -70,9 +86,16 @@ distilled_at_sha: 3477a0d37b5792d9979852b021dc2f157963dc7d
 - Place factory definitions in `spec/factories/`, named using the pluralization of their corresponding model
 - Define only one top-level factory per file
 - DO NOT define attributes in a factory that are not required for the record to pass validation
+- Call `create(...)` / `build(...)` directly instead of `FactoryBot.create(...)`.
 - Use traits to clean up factory definitions and usages
-- Use implicit, explicit, or inline associations instead of `create`/`build` in callbacks for association setup
+- Use implicit, explicit, or inline associations instead of `create`/`build` in callbacks for association setup. Exception: when an association must be assigned in a callback, use `evaluator.association(...)` instead of hard-coding `create` / `create_list` (enforced by `RSpec/FactoryBot/StrategyInCallback`).
 - When creating factories with `has_many` and `belongs_to` associations, use the `instance` method to refer to the object being built (prevents unnecessary record creation via interconnected associations).
+- Use `association(:child, strategy: :build, parent: instance)` for a `has_many` / `has_one` child that references an unsaved parent; keep `after(:create)` (with a comment explaining why) only for association setup that requires a saved parent.
+- Define association defaults as factory attributes so caller-supplied values (existing record, `[]`, `nil`) replace them; DO NOT append to, replace, or modify associations supplied by the caller. Convert a raw foreign key attribute to an association only when the model declares that association.
+- Read the alternate name from `@overrides` in the default (for example `group { @overrides[:namespace] || association(:group) }`) when a model exposes one relation under two names.
+- Pass the parent from the record to a default association (for example `project: package.project`) instead of letting it build an unrelated parent.
+- Verify each supported build strategy (`build`, `build_stubbed`, `create`), caller overrides, and persisted relationships after `reload` when changing how a factory sets up associations.
+- Pass `project:` or `group:` when building membership records with `build_stubbed` (for example `build_stubbed(:project_member, project: project, user: user)`) so no additional project or group is built.
 - DO NOT use `skip_callback` in factories
 - DO NOT use `allow(object).to receive(:method)` in factories (incompatible with `let_it_be`); use `stub_method` instead, and restore with `restore_original_method` / `restore_original_methods` in `after(:create)`.
 - Use `stub_member_access_level` to stub member access levels for `build_stubbed` factory stubs; DO NOT use it when the test relies on persisted `project_authorizations` or `Member` records.
@@ -87,6 +110,12 @@ distilled_at_sha: 3477a0d37b5792d9979852b021dc2f157963dc7d
 
 - Prefer `build_stubbed` > `build` > `create`; DO NOT `create` an object when `build`, `build_stubbed`, `attributes_for`, `spy`, or `instance_double` suffices — database persistence is slow.
 - Use `instance_double` and `spy` instead of `FactoryBot.build(...)` when no real object behavior is needed.
+- Prefer `build_stubbed` unless the code under test persists the object or relies on real association records; DO NOT assume `build` avoids database writes (`create` in attribute blocks and `after(:build)` callbacks, such as user state traits `:blocked` / `:banned`, can write) — use `build_stubbed(:user, state: 'blocked')` when a test only reads the resulting state.
+- Set attributes and associations in the factory call instead of saving the record again in a hook, and build the object the code receives directly instead of creating a parent only to retrieve a child (suppress unneeded default children, such as `package_files: []`). Exception: keep persisted setup when the test exercises a query, callback, or state transition.
+- Remove unused setup before optimizing it, but check the behavior under test first — a record can be relevant without an explicit reference (for example, when a query must exclude it).
+- Pass only the factory traits the test actually exercises (a trait such as `:repository` is an expensive capability).
+- Scope capabilities such as `:sidekiq_inline` to the examples that need them instead of applying them to an entire group.
+- Pass an existing parent explicitly when several factory calls should share the same record (for example `create(:wiki_page, project: project)`), using `let_it_be_with_reload` if the shared record is modified (default `let_it_be` freezes it); keep distinct parents when their differences are part of the scenario.
 - Use `FactoryDefault` (`create_default`) with `factory_default: :keep` to reuse a single object for all calls to a named factory in implicit parent associations across a suite.
 - Run `FDOC=1 bin/rspec` (Factory Doctor) to find unnecessary database persistence; run `FPROF=1 bin/rspec` (Factory Profiler) to identify repetitive factory creation and cascades.
 - Use `bin/rspec-stackprof --speedscope=true <spec>` to generate a flamegraph and identify where a slow test spends its time.
@@ -97,10 +126,19 @@ distilled_at_sha: 3477a0d37b5792d9979852b021dc2f157963dc7d
 - Use `fast_spec_helper` instead of `spec_helper` for classes well-isolated from Rails (skips gem loading, Rails boot, Gitaly/Shell setup); use `rubocop_spec_helper` for RuboCop-related specs.
 - Add `require_dependency '<gem>'` (preferably in the library file that needs it, otherwise in the spec) when a `fast_spec_helper` spec exercises code that depends on a gem not located in `lib/` (for example `re2` via `Gitlab::UntrustedRegexp`).
 - Profile and optimize a slow shared example as a local spec before extracting it into a shared context; prefer `build_stubbed` or `build` over `create` in shared examples.
+- When remediating a slow-test issue, DO NOT treat splitting a spec file as remediation by itself; report the total runtime before and after across all affected spec files (including siblings and files involved in splits or moves) in the merge request, and list the resulting paths when splitting a file.
+
+### Minimal Test Data
+
+- Use the smallest dataset that exercises the behavior (for example, two records to show a result has more than one item; `limit` and `limit + 1` records for a limit test) — `FactoryBot/ExcessiveCreateList` flags large lists, but smaller lists can still contain unnecessary records.
+- Stub configurable pagination limits, validation limits, and batch sizes to a small value (two or three) via `stub_const` or the configuration reader when the production value is not under test; derive record counts and expected results from the stubbed limit and describe the behavior (such as 'returns at most the limit') rather than the production number.
+- Choose a small `per_page:`, `first:`, or `limit:` value and create enough records to cover the required page boundaries; include a partial final batch in batch-loop tests when it needs coverage.
+- Start N+1 tests with two or three additional records, verify the test fails when the query optimization is removed, create distinct associated records so a shared association does not hide repeated queries, and use warm-up requests rather than a larger dataset to deal with caches.
+- Explain why a limit cannot be reduced when the test needs that many records, and preserve the scenario (later pages, multiple batches) when reducing counts.
 
 ### System / Feature Tests
 
-- Name feature spec files `ROLE_ACTION_spec.rb`; use scenario titles that describe success and failure paths.
+- Use scenario titles that describe success and failure paths.
 - DO NOT use scenario titles that add no information (such as "successfully") or repeat the feature title.
 - Test a happy path and one less-happy path — test all other paths with unit or integration tests.
 - Test what is displayed on the page, not the internals of ActiveRecord models (for example, assert attributes appear on the page rather than checking `Model.count`).
@@ -110,7 +148,6 @@ distilled_at_sha: 3477a0d37b5792d9979852b021dc2f157963dc7d
 - DO NOT add exclusions to `.rubocop_todo/rspec/avoid_wait_for_requests.yml` or disable the `RSpec/AvoidWaitForRequests` cop inline; replace the helper with a page-specific waiting matcher, or a narrowly targeted `wait_for` condition when no visible outcome exists.
 - Use `have_no_link` / `have_no_*` (negative Capybara matchers) for absence checks — they return immediately when the element is absent; DO NOT use `expect(page.has_link?(...)).to be(false)` which waits the full timeout.
 - Use `have_no_testid('<id>')` (not `not_to have_testid`) to assert a `data-testid` element is absent.
-- Always confirm the page is loaded with a positive matcher before checking for absence.
 - Use `wait: 0` only in conditional logic inside a region you have already confirmed is loaded; DO NOT use it for regular absence assertions.
 - Query by element text label rather than by ID, class name, or `data-testid` where possible; use `within` with `data-testid` only for scoping to a container.
 - Use specific Capybara actions (`click_button`, `click_link`, `fill_in`, `select`, `check`, `choose`, `attach_file`) rather than `find(...).click`.
@@ -138,6 +175,13 @@ distilled_at_sha: 3477a0d37b5792d9979852b021dc2f157963dc7d
 - DO NOT include `ActiveRecord::QueryRecorder` or `exceed_query_limit` assertions in view specs — query performance belongs in request or controller specs.
 - DO NOT use deep service-object mocking chains such as `receive_message_chain` in view specs.
 
+### Helper Specs
+
+- Use `build_stubbed` in `spec/helpers/` and `ee/spec/helpers/` when the helper only reads attributes, identifiers, or paths; supply attributes usually assigned on save (such as `iid:`) and required associations (such as `source_project:`), or use `:with_namespace` for a stubbed user that needs a namespace.
+- Stub a lookup that is outside the behavior under test to return an in-memory object (for example, stub `Appearance.current` to return `build_stubbed(:appearance)`); keep real records when the lookup or persisted relationship is what the test verifies.
+- Check unnecessary persistence with `RSpec/FactoryBot/AvoidCreate`; when removing an entry from `.rubocop_todo/rspec/factory_bot/avoid_create.yml`, check all `AvoidCreate` offenses in the file first and preserve genuine persistence requirements.
+- Keep `create` when the behavior under test saves the record (for example, `user.feed_token` can save the user).
+
 ### Rake Task Tests
 
 - Use RSpec metadata tag `type: :task` or place specs in `spec/tasks/` to automatically include `RakeHelpers`.
@@ -156,10 +200,13 @@ distilled_at_sha: 3477a0d37b5792d9979852b021dc2f157963dc7d
 
 - DO NOT rely on the value of an ID or any other sequence-generated column across specs
 - Mark specs that make direct Redis calls with `:clean_gitlab_redis_cache`, `:clean_gitlab_redis_shared_state`, or `:clean_gitlab_redis_queues` as appropriate.
-- Use the `:sidekiq_inline` trait when a test requires Sidekiq to actually process jobs.
+- Use the `:sidekiq_inline` trait when a test requires Sidekiq to actually process jobs; fix tests tagged `:sidekiq_might_not_need_inline` to not rely on job processing, or change the tag to `:sidekiq_inline` when processing is expected.
+- Use `perform_enqueued_jobs` only for testing delayed mail deliveries (Sidekiq workers do not inherit from `ApplicationJob` / `ActiveJob::Base`).
 - Use `stub_const` to modify constants in specs (ensures the change is rolled back); use `stub_env` to modify `ENV`.
+- DO NOT modify global variables, class or module instance variables, or class variables in specs; prefer expectations or dependency injection with stubs, and when unavoidable, restore the value in an `around` block with `ensure`.
 - Use `:permit_dns` to bypass universal DNS stubbing when a test genuinely requires DNS resolution.
 - Mark Elasticsearch specs with `:elastic` or `:elastic_delete_by_query` metadata; use `:elastic_clean` only when the other traits cause issues (it is significantly slower)
+- Add any new Elasticsearch metadata tag to `ES_SERVICE_TAGS` in `ee/spec/support/elastic.rb` — only specs with an Elasticsearch tag run in the `rspec-ee * es9` jobs; untagged specs run against Elasticsearch 7 only.
 - Use `stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)` to enable Elasticsearch in specs; call `ensure_elasticsearch_index!` after loading data to make it searchable.
 - Add the `:prometheus` tag to RSpec tests that exercise Prometheus metrics to ensure metrics are reset before each example.
 - Use `stub_file_read` / `expect_file_read` helpers to stub `File.read`; DO NOT stub `File.read` globally without also calling the original for other paths.
@@ -244,3 +291,4 @@ For the full picture, see:
 - doc/development/testing_guide/testing_levels.md
 - doc/development/testing_guide/testing_rake_tasks.md
 - doc/development/testing_guide/unhealthy_tests.md
+

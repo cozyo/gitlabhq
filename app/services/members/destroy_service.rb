@@ -12,6 +12,7 @@ module Members
     #   - destroy_bot: Whether this is a bot member destruction.
     #   - skip_saml_identity: Whether to skip SAML identity deletion.
     #   - ip_address: IP address of the request, used for audit events.
+    #   - audit_reason: Why the member is removed, used for audit events.
     #   - skip_authorized_projects_refresh: Whether to skip the per-member authorized projects refresh.
     #     The caller then refreshes the user's authorizations itself.
     def initialize(member, current_user: nil, **options)
@@ -23,6 +24,7 @@ module Members
       @destroy_bot = options[:destroy_bot]
       @skip_saml_identity = options[:skip_saml_identity]
       @ip_address = options[:ip_address]
+      @audit_reason = options[:audit_reason]
       @skip_authorized_projects_refresh = options[:skip_authorized_projects_refresh]
     end
 
@@ -56,7 +58,7 @@ module Members
     private
 
     attr_reader :member, :skip_authorization, :skip_subresources, :unassign_issuables,
-      :destroy_bot, :skip_saml_identity, :ip_address, :skip_authorized_projects_refresh
+      :destroy_bot, :skip_saml_identity, :ip_address, :audit_reason, :skip_authorized_projects_refresh
 
     def publish_events_once
       return if recursive_call?
@@ -249,25 +251,10 @@ module Members
     def publish_destroyed_event
       member_source = member.source
       root_namespace_id = member_source.root_ancestor.id
-      member_source_id = member.source_id
-      member_source_type = member.source_type
       member_user_id = member.user_id
       event_actor = current_user
 
       member.run_after_commit_or_now do
-        # Dual-published with DestroyedCloudEvent during the transition; the legacy
-        # publish is slated for removal in 19.6 (see Members::DestroyedEvent).
-        Gitlab::EventStore.publish(
-          Members::DestroyedEvent.new(
-            data: {
-              root_namespace_id: root_namespace_id,
-              source_id: member_source_id,
-              source_type: member_source_type,
-              user_id: member_user_id
-            }
-          )
-        )
-
         Gitlab::EventStore.publish(
           Members::DestroyedCloudEvent.build(
             source: member_source,

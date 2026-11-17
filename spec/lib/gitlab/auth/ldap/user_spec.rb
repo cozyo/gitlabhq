@@ -228,7 +228,7 @@ RSpec.describe Gitlab::Auth::Ldap::User do
           configure_block(false)
         end
 
-        it do
+        it 'creates a valid, unblocked user' do
           ldap_user.save # rubocop:disable Rails/SaveBang
           expect(gl_user).to be_valid
           expect(gl_user).not_to be_blocked
@@ -240,7 +240,7 @@ RSpec.describe Gitlab::Auth::Ldap::User do
           configure_block(true)
         end
 
-        it do
+        it 'creates a valid, blocked user' do
           ldap_user.save # rubocop:disable Rails/SaveBang
           expect(gl_user).to be_valid
           expect(gl_user).to be_blocked
@@ -259,7 +259,7 @@ RSpec.describe Gitlab::Auth::Ldap::User do
           configure_block(false)
         end
 
-        it do
+        it 'keeps the user valid and unblocked' do
           ldap_user.save # rubocop:disable Rails/SaveBang
           expect(gl_user).to be_valid
           expect(gl_user).not_to be_blocked
@@ -271,7 +271,7 @@ RSpec.describe Gitlab::Auth::Ldap::User do
           configure_block(true)
         end
 
-        it do
+        it 'leaves the already active user unblocked' do
           ldap_user.save # rubocop:disable Rails/SaveBang
           expect(gl_user).to be_valid
           expect(gl_user).not_to be_blocked

@@ -1,12 +1,13 @@
 import { countBy, debounce } from 'lodash-es';
 import { __ } from '~/locale';
 import { getBaseURL, isValidURL, relativePathToAbsolute, visitUrl } from '~/lib/utils/url_utility';
-import { sandboxMermaidV11Path, sandboxMermaidV12Path } from '~/lib/utils/path_helpers/routes';
+import { sandboxMermaidV12Path } from '~/lib/utils/path_helpers/routes';
 import { darkModeEnabled } from '~/lib/utils/color_utils';
 import { setAttributes, isElementVisible } from '~/lib/utils/dom_utils';
 import { createAlert, VARIANT_WARNING } from '~/alert';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
+import { pageSingleton } from '~/lib/utils/page_singleton';
 import { unrestrictedPages } from './constants';
 import { getRenderedMermaidBlocks, incrementRenderedMermaidBlocks } from './mermaid_render_count';
 
@@ -62,7 +63,7 @@ const ALERT_CONTAINER_CLASS = 'mermaid-alert-container';
 export const LAZY_ALERT_SHOWN_CLASS = 'lazy-alert-shown';
 
 // Keep a map of mermaid blocks we've already rendered.
-const elsProcessingMap = new WeakMap();
+const elsProcessingMap = pageSingleton('render_sandboxed_mermaid_els', () => new WeakMap());
 
 /**
  * Determines whether a given Mermaid diagram is visible.
@@ -92,7 +93,7 @@ function fixElementSource(el) {
 }
 
 export function getSandboxFrameSrc() {
-  const sandboxPath = gon.features?.useMermaidV12 ? sandboxMermaidV12Path : sandboxMermaidV11Path;
+  const sandboxPath = sandboxMermaidV12Path;
   const relativeURL = darkModeEnabled() ? sandboxPath({ darkMode: true }) : sandboxPath();
 
   return relativePathToAbsolute(relativeURL, getBaseURL());

@@ -8,6 +8,20 @@ module Projects
 
     DestroyError = Class.new(StandardError)
     BATCH_SIZE = 100
+    # Deleted in this order, leaf tables first, so no statement cascades through another ml_* table.
+    # No foreign key points at the three leaf tables, so their rows take a larger batch.
+    ML_DELETE_BATCH_SIZES = {
+      ::Ml::CandidateMetric => 5000,
+      ::Ml::CandidateParam => 5000,
+      ::Ml::CandidateMetadata => 5000,
+      ::Ml::Candidate => 1000,
+      ::Ml::ExperimentMetadata => 1000,
+      ::Ml::Experiment => 1000,
+      ::Ml::ModelVersionMetadata => 1000,
+      ::Ml::ModelVersion => 1000,
+      ::Ml::ModelMetadata => 1000,
+      ::Ml::Model => 1000
+    }.freeze
 
     def async_execute
       mark_deletion_in_progress
@@ -221,6 +235,7 @@ module Projects
       delete_environments
       delete_lfs_objects_projects
       delete_notes
+      delete_ml_records
 
       # Rails attempts to load all related records into memory before
       # destroying: https://github.com/rails/rails/issues/22510
@@ -250,11 +265,13 @@ module Projects
     def destroy_mr_diff_relations!
       delete_batch_size = 1000
 
-      project.merge_requests.each_batch(column: :iid, of: BATCH_SIZE) do |relation_ids|
+      project.merge_requests.each_batch(column: :iid, of: BATCH_SIZE) do |relation|
+        merge_request_ids = relation.pluck_primary_key
+
         loop do
           inner_query = MergeRequestDiffFile
             .select(:merge_request_diff_id, :relative_order)
-            .where(merge_request_diff_id: MergeRequestDiff.where(merge_request_id: relation_ids).select(:id))
+            .where(merge_request_diff_id: MergeRequestDiff.where(merge_request_id: merge_request_ids).select(:id))
             .limit(delete_batch_size)
 
           # rubocop:disable Layout/LineLength -- complex SQL tuple condition
@@ -288,9 +305,11 @@ module Projects
       delete_batch_size = 1000
 
       project.merge_requests.each_batch(column: :iid, of: BATCH_SIZE) do |relation|
+        merge_request_ids = relation.pluck_primary_key
+
         loop do
           deleted_rows = MergeRequestDiff
-            .where(merge_request: relation)
+            .where(merge_request_id: merge_request_ids)
             .limit(delete_batch_size)
             .delete_all
 
@@ -417,6 +436,36 @@ module Projects
         project_id: project.id,
         message: 'Deleting notes completed',
         deleted_notes_count: deleted_count
+      )
+    end
+    # rubocop: enable CodeReuse/ActiveRecord
+
+    # rubocop: disable CodeReuse/ActiveRecord -- Direct AR usage required for batched DELETE without loading records into memory
+    def delete_ml_records
+      return unless Feature.enabled?(:batch_delete_ml_records_on_project_destroy, project)
+      # Every other ml_* table references ml_experiments or ml_models, so most projects stop here.
+      return unless ::Ml::Experiment.exists?(project_id: project.id) || ::Ml::Model.exists?(project_id: project.id)
+
+      deleted_counts = ML_DELETE_BATCH_SIZES.to_h do |model, batch_size|
+        deleted_count = 0
+        scope = model.where(project_id: project.id)
+
+        loop do
+          deleted_rows = scope.limit(batch_size).delete_all
+          deleted_count += deleted_rows
+          # A short batch can leave rows behind: a concurrent Ml::DestroyExperimentWorker may have
+          # deleted rows the LIMIT subquery selected, and the statement skips them.
+          break if deleted_rows < batch_size && !scope.exists?
+        end
+
+        [model.table_name, deleted_count]
+      end
+
+      Gitlab::AppLogger.info(
+        class: self.class.name,
+        project_id: project.id,
+        message: 'Deleting ML records completed',
+        deleted_ml_record_counts: deleted_counts
       )
     end
     # rubocop: enable CodeReuse/ActiveRecord

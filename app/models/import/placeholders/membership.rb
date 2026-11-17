@@ -3,8 +3,6 @@
 module Import
   module Placeholders
     class Membership < ApplicationRecord
-      include EachBatch
-
       self.table_name = 'import_placeholder_memberships'
 
       belongs_to :source_user, class_name: 'Import::SourceUser'

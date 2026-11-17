@@ -39,7 +39,16 @@ module API
       end
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc 'Retrieve job artifacts' do
-          detail 'Retrieves the artifacts archive for the latest successful job on a specified branch or tag.'
+          detail 'Retrieves the artifacts archive for the latest successful job on a specified branch or tag. The ' \
+            'latest successful pipeline is determined by its creation time. The start or end time of individual ' \
+            'jobs does not affect which pipeline is the latest. When `search_recent_successful_pipelines` is ' \
+            '`true`, the search includes up to 100 recent successful pipelines for the ref. Otherwise, for parent ' \
+            'and child pipelines, artifacts are searched in hierarchical order from parent to child. If both ' \
+            'parent and child pipelines have a job with the same name, the artifact from the parent pipeline is ' \
+            'returned. The pipeline must have completed with a `success` status, so any manual jobs in it must ' \
+            'either complete successfully or have `allow_failure: true` set. ' \
+            'On GitLab.com, the request might redirect through a CDN, so clients must follow redirects, for example ' \
+            'with the cURL `--location` option.'
           produces %w[application/octet-stream]
           success code: 200
           failure [
@@ -58,9 +67,7 @@ module API
             desc: 'CI/CD job token for multi-project pipelines. Premium and Ultimate only.'
           optional :search_recent_successful_pipelines, type: Boolean, default: false,
             desc: 'If `true`, searches across recent successful pipelines instead of just the latest one. ' \
-                  '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/515864) in GitLab 18.7 [with a ' \
-                  'feature flag](https://docs.gitlab.com/administration/feature_flags/) named ' \
-                  '`ci_search_recent_successful_pipelines`. Disabled by default.'
+                  '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/515864) in GitLab 18.7.'
           optional :download_mode, type: String, values: %w[proxy direct],
             desc: 'Requested download transfer mode (`proxy` or `direct`). Only honored when allowed by the ' \
                   'object storage configuration.'
@@ -94,7 +101,16 @@ module API
         end
 
         desc 'Download a specific file from artifacts archive from a ref' do
-          detail 'This feature was introduced in GitLab 11.5'
+          detail 'Downloads a single file from the artifacts of the latest successful job on a specified branch or ' \
+            'tag. The file is extracted from the archive and streamed to the client. When ' \
+            '`search_recent_successful_pipelines` is `true`, the search includes up to 100 recent successful ' \
+            'pipelines for the ref. Otherwise, for parent and child pipelines, artifacts are searched in ' \
+            'hierarchical order from parent to child. If both parent and child pipelines have a job with the same ' \
+            'name, the artifact from the parent pipeline is returned. The pipeline must have completed with a ' \
+            '`success` status, so any manual jobs in it must either complete successfully or have ' \
+            '`allow_failure: true` set. ' \
+            'On GitLab.com, the request might redirect through a CDN, so clients must follow redirects, for example ' \
+            'with the cURL `--location` option. This feature was introduced in GitLab 11.5'
           failure [
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
@@ -113,9 +129,7 @@ module API
             desc: 'CI/CD job token for multi-project pipelines. Premium and Ultimate only.'
           optional :search_recent_successful_pipelines, type: Boolean, default: false,
             desc: 'If `true`, searches across recent successful pipelines instead of just the latest one. ' \
-                  '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/515864) in GitLab 18.7 [with a ' \
-                  'feature flag](https://docs.gitlab.com/administration/feature_flags/) named ' \
-                  '`ci_search_recent_successful_pipelines`. Disabled by default.'
+                  '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/515864) in GitLab 18.9.'
         end
         route_setting :authentication, job_token_allowed: true
         route_setting :authorization, job_token_policies: :read_jobs,
@@ -153,7 +167,11 @@ module API
         end
 
         desc 'Download an artifact from a job' do
-          detail 'This feature was introduced in GitLab 8.5. The `file_type` attribute was added in GitLab 19.4.'
+          detail 'Downloads the artifacts archive of a specified job. To download a specific report file, such as ' \
+            'JUnit test results, use the `file_type` attribute. ' \
+            'On GitLab.com, the request might redirect through a CDN, so clients must follow redirects, for example ' \
+            'with the cURL `--location` option. This feature was introduced in GitLab 8.5. ' \
+            'The `file_type` attribute was added in GitLab 19.4.'
           produces %w[application/octet-stream]
           success code: 200
           failure [
@@ -200,7 +218,8 @@ module API
         end
 
         desc 'List all files in an artifacts archive' do
-          detail 'Lists all files in a specified artifacts archive without extracting them.'
+          detail 'Lists all files and directories in a specified artifacts archive. It reads the artifact metadata ' \
+            'without extracting the archive. This feature was introduced in GitLab 18.8.'
           success code: 200, model: Entities::Ci::JobArtifactEntry
           is_array true
           failure [
@@ -246,7 +265,10 @@ module API
         end
 
         desc 'Download a specific file from artifacts archive' do
-          detail 'This feature was introduced in GitLab 10.0'
+          detail 'Downloads a single file from the artifacts of a specified job. The file is extracted from the ' \
+            'archive and streamed to the client. ' \
+            'On GitLab.com, the request might redirect through a CDN, so clients must follow redirects, for example ' \
+            'with the cURL `--location` option. This feature was introduced in GitLab 10.0'
           failure [
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
@@ -317,7 +339,9 @@ module API
         end
 
         desc 'Delete job artifacts' do
-          detail 'Deletes job artifacts from a specified job in a project.'
+          detail 'Deletes job artifacts from a specified job in a project. This includes archived files, metadata, ' \
+            'and report artifacts such as JUnit reports. The job log is not deleted. Artifacts cannot be recovered ' \
+            'after deletion. You must have the Maintainer or Owner role for the project.'
           success code: 204
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -343,7 +367,13 @@ module API
         end
 
         desc 'Delete all job artifacts in a project' do
-          detail 'Deletes job artifacts from all jobs in a specified project.'
+          detail 'Deletes job artifacts that are eligible for deletion from all jobs in a specified project. By ' \
+            'default, artifacts from the most recently completed pipeline and the most recent successful pipeline ' \
+            'for each ref are kept, regardless of expiration. The request sets the expiry of all deletable job ' \
+            'artifacts to the current time. The files are then deleted by the regular cleanup of expired job ' \
+            'artifacts, which runs asynchronously on a schedule, so deletion might take a short time. Job logs are ' \
+            'never deleted. Artifacts cannot be recovered after deletion. You must have the Maintainer or Owner ' \
+            'role for the project.'
           success code: 202
           failure [
             { code: 401, message: 'Unauthorized' },

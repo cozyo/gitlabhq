@@ -290,7 +290,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       let(:other_issues) { project.issues.reorder(relative_position: :asc).to_a }
       let!(:previous_order) { other_issues.map(&:id) }
 
-      it 'can place any new item betwen two others' do
+      it 'can place any new item between two others' do
         new_item = create_issue(nil)
 
         subject.move(new_item, lhs, rhs)
@@ -344,7 +344,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
         project.issues.where.not(id: item.id).reorder(:relative_position).pluck(:id)
       end
 
-      it 'can place any item betwen two others' do
+      it 'can place any item between two others' do
         subject.move(item, lhs, rhs)
         item.save!
         lhs.reset

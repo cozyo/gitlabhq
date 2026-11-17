@@ -1268,6 +1268,24 @@ RSpec.shared_examples 'workhorse authorization' do
     expect(response.media_type).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
   end
 
+  context 'for the maximum file size' do
+    let(:maximum_size) { project.actual_limits.conan_max_file_size }
+
+    it_behaves_like 'sending the maximum size and its error response to Workhorse',
+      body: {
+        message: '400 Bad request - File is too large',
+        errors: [{ status: 400, message: 'Bad request - File is too large' }]
+      }.to_json
+
+    context 'when conan_structured_error_responses is disabled' do
+      before do
+        stub_feature_flags(conan_structured_error_responses: false)
+      end
+
+      it_behaves_like 'sending the maximum size and its error response to Workhorse'
+    end
+  end
+
   it 'rejects request without a valid token' do
     headers_with_token['HTTP_AUTHORIZATION'] = 'foo'
 

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to configure and manage audit event streaming in GitLab to export audit logs to external destinations for compliance monitoring.
 title: Audit event streaming for top-level groups
 ---
@@ -25,6 +25,8 @@ Each streaming destination:
 - Can have up to 20 custom HTTP headers included with each streamed event.
 - For GitLab.com, must allow traffic from the [GitLab.com IP address range](../gitlab_com/_index.md#ip-range).
 
+For the maximum number of destinations and the rate limit on creating and updating them, see [audit events streaming destination limits](../../administration/instance_limits.md#audit-events-streaming-destination-limits).
+
 GitLab can stream a single event more than once to the same destination. Use the `id` key in the payload to deduplicate
 incoming data.
 
@@ -33,6 +35,126 @@ Audit events are sent using the POST request method protocol supported by HTTP.
 > [!warning]
 > Streaming destinations receive all audit event data, which could include sensitive information. Make sure you trust
 > the streaming destination.
+
+## Batched event delivery
+
+{{< details >}}
+
+- Tier: Ultimate
+- Offering: GitLab.com
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249354) in GitLab 19.3 [with a feature flag](../../administration/feature_flags/_index.md) named `audit_event_streaming_via_nats`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+By default, GitLab sends each audit event to a streaming destination in its own request.
+When the `audit_event_streaming_via_nats` feature flag is enabled for a top-level group,
+GitLab sends the audit events of the group in batches instead.
+A batch can contain events of different types, and can contain a single event.
+The batch format applies to every delivery to the destinations of the group.
+
+If a delivery to a destination fails, GitLab redelivers the whole batch,
+which can duplicate every event in it.
+For details, see [Failed deliveries to a streaming destination](#failed-deliveries-to-a-streaming-destination).
+Deduplicate events by `id`, as described earlier on this page.
+
+The batch format depends on the destination type.
+
+### Batched HTTP requests
+
+The request body is a JSON array.
+Each element is an audit event that follows the [audit event schema](audit_event_schema.md),
+including an `event_type` field that identifies the type of that event.
+For an example, see [Batched HTTP request body](audit_event_schema.md#batched-http-request-body).
+
+Batched requests differ from single-event requests in these ways:
+
+- The request body is an array of events instead of a single event object.
+- The `X-Gitlab-Audit-Event-Type` header is not sent. Use the `event_type` field of each event instead.
+
+The `X-Gitlab-Event-Streaming-Token` header and custom HTTP headers are unchanged.
+Batched requests use the `content-type` header of the destination.
+To receive `application/json`, see [Override default content type header](#override-default-content-type-header).
+
+### Batched AWS S3 objects
+
+Each object contains a JSON array of events instead of a single event.
+Object keys have the format `YYYY/MM/DD/<timestamp>_<id>.json`, where:
+
+- `<timestamp>` is the time the object was written, in milliseconds since the Unix epoch.
+- `<id>` is the `id` of the first event in the batch.
+
+Without batched delivery, each event is written to its own object,
+with a key in the format `<entity_type>/YYYY/MM/<event_type>_<id>_<timestamp>.json`.
+Batched keys do not include the entity type or event type, because a batch can contain events of different types.
+
+### Batched Google Cloud Logging entries
+
+GitLab writes a batch as multiple log entries in a single request.
+Each log entry contains one event, in the same format as without batched delivery.
+
+## Failed deliveries to a streaming destination
+
+If deliveries to your destination keep failing, GitLab pauses that destination and drops the events
+that occur during the pause.
+GitLab does not notify you, so monitor ingestion on your side.
+
+A delivery to a streaming destination fails when:
+
+- GitLab cannot connect to the destination, or the request times out.
+- An HTTP or Google Cloud Logging destination responds with a status code outside the `2xx` range,
+  when non-2xx handling is enabled.
+  For details, see [Non-2xx responses](#non-2xx-responses).
+- AWS S3 returns an error, or a Google Cloud Logging destination rejects the credentials.
+- The destination URL is invalid, or points to a host that GitLab does not allow.
+
+GitLab does not retry a failed per-event delivery.
+With [batched event delivery](#batched-event-delivery), GitLab redelivers the whole batch,
+for a limited time, until the destination accepts the batch
+or the circuit breaker pauses the destination.
+
+Each destination has a circuit breaker:
+
+- After 25 consecutive failed deliveries to a destination, GitLab pauses that destination
+  for five minutes, then resumes.
+- A successful delivery, or five minutes without a failure, resets the failure count.
+- Events that occur while a destination is paused are dropped for that destination.
+  GitLab does not send them later.
+
+With batched event delivery, a redelivered batch goes to every destination of the group,
+including destinations that already accepted it, which can duplicate events there.
+Events of a type that is [saved to the database](audit_event_types.md) remain available in the
+[audit events](audit_events.md) of the group or instance.
+
+To detect failures, monitor the receiving side.
+Alert when the expected flow of events from GitLab stops or when your endpoint returns errors.
+
+### Non-2xx responses
+
+{{< history >}}
+
+- Failing on status codes outside the `2xx` range instead of succeeding [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266404) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `audit_event_streaming_fail_on_non_2xx_response`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> Failing on status codes outside the `2xx` range is controlled by a feature flag.
+> For more information, see the history.
+
+When an HTTP or Google Cloud Logging destination responds with a status code
+outside the `2xx` range, such as `401`, `429`, or `5xx`, GitLab counts the delivery as failed.
+The failure counts toward pausing the destination.
+
+To reduce dropped events, respond with a `2xx` status code before the request times out,
+and queue events for later processing instead of returning `429` or `5xx`.
 
 ## HTTP destinations
 

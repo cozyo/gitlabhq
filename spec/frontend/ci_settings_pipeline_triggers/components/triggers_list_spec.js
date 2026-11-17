@@ -144,8 +144,9 @@ describe('TriggersList', () => {
       expect(findRevokeBtn(0).attributes('data-confirm')).toBe(confirmWarning);
     });
 
-    it('does not display edit modal yet', () => {
-      expect(findModal().exists()).toBe(false);
+    it('renders the edit modal without a trigger until one is edited', () => {
+      expect(findModal().exists()).toBe(true);
+      expect(findModal().props('trigger')).toBe(null);
     });
 
     describe('when edit button is clicked', () => {

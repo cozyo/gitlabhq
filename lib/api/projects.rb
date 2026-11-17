@@ -57,7 +57,7 @@ module API
       end
 
       def track_high_page_offset
-        return if params[:page] * params[:per_page] <= Plan.default.actual_limits.offset_pagination_limit
+        return if params[:page] * params[:per_page] <= ::GitlabSubscriptions::SystemDefined::Plan.default.actual_limits.offset_pagination_limit
 
         track_event(
           'request_projects_api_high_offset',
@@ -108,6 +108,16 @@ module API
           'Project must be marked for deletion first.'
         elsif project.full_path != params[:full_path]
           '`full_path` is incorrect. You must enter the complete path for the project.'
+        end
+      end
+
+      # Marking for deletion still writes to the primary DB, so it gets a loose limit.
+      # Permanent removal fans out destroy jobs straight away, so it gets a strict one.
+      def project_delete_rate_limit_key
+        if ::Gitlab::Utils.to_boolean(params[:permanently_remove])
+          :project_permanent_delete_api
+        else
+          :project_delete_api
         end
       end
 
@@ -162,7 +172,7 @@ module API
         use :pagination
 
         optional :simple, type: Boolean, default: false,
-          desc: 'If `true`, returns only limited fields for each project. Without authentication, only limited fields are returned regardless of this setting.'
+          desc: 'If `true`, returns only limited fields for each project. Without authentication, only public projects with limited fields are returned, regardless of this setting.'
       end
 
       params :sort_params do
@@ -178,7 +188,7 @@ module API
         optional :visibility, type: String, values: Gitlab::VisibilityLevel.string_values,
           desc: 'Return projects with the specified visibility.'
         optional :search, type: String, desc: 'Return a list of projects with a `path`, `name`, or `description` matching the search criteria (case-insensitive, substring match). Multiple terms can be provided, separated by an escaped space, either `+` or `%20`, and are ANDed together. Example: `one+two` matches substrings `one` and `two` (in any order).'
-        optional :search_namespaces, type: Boolean, desc: 'If `true`, includes ancestor namespaces when matching search criteria.'
+        optional :search_namespaces, type: Boolean, desc: 'If `true`, includes ancestor namespaces when matching search criteria. Default is `false`.'
         optional :owned, type: Boolean, default: false, desc: 'If `true`, returns only projects explicitly owned by the current user.'
         optional :starred, type: Boolean, default: false, desc: 'If `true`, returns only projects starred by the current user.'
         optional :imported, type: Boolean, default: false, desc: 'If `true`, returns only projects that were imported from external systems by the authenticated user.'
@@ -204,15 +214,15 @@ module API
       end
 
       params :create_params do
-        optional :namespace_id, type: Integer, desc: 'Namespace ID for the new project. Default to the user namespace.'
-        optional :import_url, type: String, desc: 'URL from which the project is imported'
-        optional :template_name, type: String, desc: "Name of template from which to create project"
-        optional :template_project_id, type: Integer, desc: "Project ID of template from which to create project"
+        optional :namespace_id, type: Integer, desc: 'Namespace ID for the new project. Accepts a group or subgroup ID. Default to the user namespace.'
+        optional :import_url, type: String, desc: 'URL from which the project is imported. When set, do not set `initialize_with_readme` to `true`, or the import can fail with `not a git repository`.'
+        optional :template_name, type: String, desc: "Name of template from which to create project. Without `use_custom_template`, the name of a built-in project template. With `use_custom_template`, the name of a custom project template."
+        optional :template_project_id, type: Integer, desc: "Project ID of template from which to create project. Use with `use_custom_template` for a custom project template. Preferred over `template_name`, which can be ambiguous. Premium and Ultimate only."
         mutually_exclusive :import_url, :template_name, :template_project_id
       end
 
       def load_projects
-        project_params = project_finder_params.merge(organization: Current.organization)
+        project_params = project_finder_params
         support_order_by_similarity!(project_params)
         verify_project_filters!(project_params)
         ProjectsFinder.new(current_user: current_user, params: project_params).execute
@@ -345,8 +355,9 @@ module API
     resource :users, requirements: ::API::USER_REQUIREMENTS do
       desc 'List all personal projects for a user' do
         detail 'Lists all personal projects for a specified user. Does not return group or subgroup projects. ' \
-          'If the user profile is private, returns only an empty list.'
-        success code: 200, model: Entities::BasicProjectDetails
+          'If the user profile is private, returns only an empty list. Unauthenticated requests return only public ' \
+          'projects. Offset-based pagination returns up to 50,000 projects. Use keyset-based pagination to list more.'
+        success code: 200, model: Entities::ProjectWithAccess
         failure [{ code: 404, message: '404 User Not Found' }]
         tags %w[projects]
         is_array true
@@ -372,7 +383,7 @@ module API
       desc 'List all projects contributions for a user' do
         detail 'Lists all contributions to visible projects for a specified user. Returns only contributions in the ' \
           'past year.'
-        success code: 200, model: Entities::BasicProjectDetails
+        success code: 200, model: Entities::ProjectWithAccess
         failure [{ code: 404, message: '404 User Not Found' }]
         tags %w[projects]
         is_array true
@@ -383,7 +394,7 @@ module API
         use :pagination
 
         optional :simple, type: Boolean, default: false,
-          desc: 'If `true`, returns only limited fields for each project. Without authentication, only limited fields are returned regardless of this setting.'
+          desc: 'If `true`, returns only limited fields for each project. Without authentication, only public projects with limited fields are returned, regardless of this setting.'
       end
 
       route_setting :authorization, permissions: :read_contributed_project, boundary_type: :user
@@ -400,7 +411,7 @@ module API
       desc 'List all projects starred by a user' do
         detail 'Lists all visible projects starred by a specified user. Unauthenticated requests return only ' \
           'public projects.'
-        success code: 200, model: Entities::BasicProjectDetails
+        success code: 200, model: Entities::ProjectWithAccess
         failure [{ code: 404, message: '404 User Not Found' }]
         tags %w[projects]
         is_array true
@@ -409,6 +420,7 @@ module API
         requires :user_id, type: String, desc: 'ID or username of the user.'
         use :collection_params
         use :statistics_params
+        use :with_custom_attributes
       end
 
       route_setting :authorization, permissions: :read_starred_project, boundary_type: :user
@@ -447,10 +459,11 @@ module API
       end
 
       desc 'List all projects' do
-        detail 'Lists all projects. Unauthenticated requests return only public projects with a limited subset of ' \
-          'attributes. You can filter responses by custom attributes. To use the `updated_after` or ' \
+        detail 'Lists all projects accessible to the authenticated user. Unauthenticated requests return only public ' \
+          'projects with a limited subset of attributes. Offset-based pagination returns up to 50,000 projects. Use ' \
+          'keyset-based pagination to list more. You can filter responses by custom attributes. To use the `updated_after` or ' \
           '`updated_before` filters, you must also set `order_by` to `updated_at`.'
-        success code: 200, model: Entities::BasicProjectDetails
+        success code: 200, model: Entities::ProjectWithAccess
         failure [
           { code: 400, message: 'Bad request' }
         ]
@@ -485,13 +498,17 @@ module API
         tags %w[projects]
       end
       params do
-        optional :name, type: String, desc: 'The name of the project', documentation: { example: 'New Project' }
-        optional :path, type: String, desc: 'The path of the repository', documentation: { example: 'new_project' }
-        optional :default_branch, type: String, desc: 'The default branch of the project', documentation: { example: 'main' }
+        optional :name, type: String, desc: 'The name of the project. If not provided, defaults to `path`.', documentation: { example: 'New Project' }
+        optional :path, type: String, desc: 'The path of the repository. If not provided, generated from `name` as lowercase with dashes. Must not start or end with a special character, and must not contain consecutive special characters.', documentation: { example: 'new_project' }
+        optional :default_branch, type: String, desc: 'The default branch of the project. Accepts a branch name or a fully qualified reference such as `refs/heads/main`, from which the `refs/heads/` prefix is removed.', documentation: { example: 'main' }
         at_least_one_of :name, :path
         use :optional_create_project_params
         use :create_params
       end
+      route_setting :mcp, tool_name: :create_project,
+        params: Helpers::ProjectsHelpers.create_project_mcp_params,
+        annotations: { readOnlyHint: false, destructiveHint: false },
+        aggregators: [::Mcp::Tools::Projects::SaveProjectService]
       route_setting :authorization, permissions: :create_project, boundary_type: :user
       post urgency: :low do
         if Feature.enabled?(:namespace_create_rate_limit, current_user)
@@ -542,7 +559,7 @@ module API
       params do
         requires :name, type: String, desc: 'The name of the project', documentation: { example: 'New Project' }
         requires :user_id, type: Integer, desc: 'ID of the user to assign as the project owner.', documentation: { example: 1 }
-        optional :path, type: String, desc: 'The path of the repository', documentation: { example: 'new_project' }
+        optional :path, type: String, desc: 'The path of the repository. If not provided, generated from `name`.', documentation: { example: 'new_project' }
         optional :default_branch, type: String, desc: 'The default branch of the project', documentation: { example: 'main' }
         use :optional_project_params
         use :optional_create_project_params
@@ -583,6 +600,7 @@ module API
       desc 'List all groups available to invite to a project' do
         detail 'Lists all groups that can be invited to a project.'
         success Entities::PublicGroupDetails
+        is_array true
         tags %w[projects groups]
       end
       params do
@@ -635,12 +653,14 @@ module API
       end
 
       desc 'Create a fork of a project' do
-        detail 'Creates a fork of a project.'
+        detail 'Creates a fork of a project. The fork runs asynchronously in a background job and the request returns immediately. ' \
+          'To check whether the fork has completed, query the `import_status` of the new project.'
         success code: 201, model: Entities::Project
         failure [
           { code: 403, message: 'Unauthenticated' },
           { code: 404, message: 'Not found' },
-          { code: 409, message: 'Conflict' }
+          { code: 409, message: 'Conflict' },
+          { code: 422, message: 'Unprocessable entity' }
         ]
         tags %w[projects]
       end
@@ -651,13 +671,15 @@ module API
         optional :path, type: String, desc: 'Path assigned to the new project after forking.', documentation: { example: 'fork' }
         optional :name, type: String, desc: 'Name assigned to the new project after forking.', documentation: { example: 'Fork' }
         optional :description, type: String, desc: 'Description assigned to the new project after forking.', documentation: { example: 'Description' }
-        optional :visibility, type: String, values: Gitlab::VisibilityLevel.string_values, desc: '[Visibility level](https://docs.gitlab.com/api/projects/#project-visibility-level) assigned to the new project after forking.'
+        optional :visibility, type: String, values: Gitlab::VisibilityLevel.string_values, desc: '[Visibility level](https://docs.gitlab.com/api/projects/#project-visibility-level) assigned to the new project after forking. The resulting visibility is never less restrictive than the upstream project or the target namespace. A less restrictive value is replaced with a more restrictive one.'
         optional :mr_default_target_self, type: Boolean, desc: 'If `true`, merge requests from the forked project target this project. If `false`, they target the upstream project.'
         optional :branches, type: String, desc: 'Branches to fork. Leave empty to fork all branches.'
       end
       route_setting :mcp, tool_name: :fork_repository, toolset: :repository,
         params: [:id, :namespace_id, :namespace_path, :name, :path, :description, :visibility],
-        annotations: { readOnlyHint: false, destructiveHint: false }, resource_name: "project",
+        annotations: { title: 'Fork project', readOnlyHint: false, destructiveHint: false, idempotentHint: false,
+                       openWorldHint: false },
+        resource_name: "project",
         container_arguments: {
           record: {
             namespace_id: ->(id) { ::Namespace.without_project_namespaces.find_by_id(id) },
@@ -694,19 +716,22 @@ module API
             user_can_admin_project: can?(current_user, :admin_project, result[:project]),
             current_user: current_user
           }
+        elsif result.reason == :mvcc_reference_backend
+          unprocessable_entity!(result.message)
         else
           conflict!(result.message)
         end
       end
 
       desc 'List all forks of a project' do
-        detail 'Lists all forks of a project.'
+        detail 'Lists all forks of a project that are accessible to the authenticated user.'
         success code: 200, model: Entities::Project
         tags %w[projects]
         is_array true
       end
       params do
         use :collection_params
+        use :statistics_params
         use :with_custom_attributes
       end
       route_setting :authorization, permissions: :read_fork, boundary_type: :project
@@ -716,7 +741,8 @@ module API
         present_projects forks, request_scope: user_project
       end
 
-      desc 'Check pages access of this project' do
+      desc 'Verify Pages access to a project' do
+        detail 'Verifies if the current user can access GitLab Pages in a specified project.'
         success code: 200
         failure [
           { code: 403, message: 'Unauthenticated' }
@@ -732,7 +758,7 @@ module API
       desc 'Update a project' do
         detail 'Updates an existing project. If your HTTP repository is not publicly accessible, add authentication ' \
           'information to the URL `https://username:password@gitlab.company.com/group/project.git`, where `password` ' \
-          'is a public access key with the `api` scope.'
+          'is a public access key with the `api` scope. You must have the Maintainer or Owner role for the project.'
         success code: 200, model: Entities::Projects::WithCatalogSetting
         failure [
           { code: 400, message: 'Bad request' },
@@ -815,7 +841,8 @@ module API
       end
 
       desc 'Unarchive a project' do
-        detail 'Unarchives a specified project. You must be an administrator or have the Owner role on the project.'
+        detail 'Unarchives a specified project. You must be an administrator or have the Owner role on the project. ' \
+          'Unarchiving a project that is not archived does not change the project.'
         success code: 201, model: Entities::Project
         failure [
           { code: 403, message: 'Unauthenticated' }
@@ -899,7 +926,8 @@ module API
       end
 
       desc 'Retrieve programming language usage information' do
-        detail 'Retrieves information about all programming languages used in a specified project.'
+        detail 'Retrieves information about all programming languages used in a specified project. Returns each ' \
+          'language with its usage percentage.'
         success code: 200
         failure [
           { code: 404, message: 'Not found' }
@@ -915,7 +943,9 @@ module API
       end
 
       desc 'Delete a project' do
-        detail 'Deletes a specified project.'
+        detail 'Marks a specified project for deletion. Projects are deleted at the end of the retention period, which ' \
+          'is 30 days on GitLab.com and set in the instance settings on GitLab Self-Managed. You must be an ' \
+          'administrator or be assigned the Owner role on the project.'
         success code: 202
         failure [
           { code: 403, message: 'Unauthenticated' },
@@ -925,13 +955,18 @@ module API
       end
       route_setting :authorization, permissions: :delete_project, boundary_type: :project
       delete ":id", feature_category: :groups_and_projects do
+        if Feature.enabled?(:group_and_project_delete_rate_limit, current_user)
+          check_rate_limit!(project_delete_rate_limit_key, scope: { user: current_user })
+        end
+
         authorize! :remove_project, user_project
 
         delete_project(user_project)
       end
 
       desc 'Create a fork relationship' do
-        detail 'Creates a fork relationship between a project and an upstream project.'
+        detail 'Creates a fork relationship between a project and an upstream project. You must be an administrator or ' \
+          'be assigned the Owner role on the project.'
         success code: 201, model: Entities::Project
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -969,7 +1004,8 @@ module API
       end
 
       desc 'Delete a fork relationship' do
-        detail 'Deletes a fork relationship between projects.'
+        detail 'Deletes a fork relationship between projects. You must be an administrator or be assigned the Owner ' \
+          'role on the project.'
         success code: 204
         failure [
           { code: 304, message: 'Not modified' },
@@ -1058,7 +1094,9 @@ module API
         detail 'Imports members from another project. If the role of the importing member for the target project is ' \
           'a Maintainer, then members with the Owner role for the source project are imported with the Maintainer ' \
           'role. If the importing member is an Owner, then members with the Owner role for the source project are ' \
-          'imported with the Owner role.'
+          'imported with the Owner role. On success, returns `{"status": "success"}`. If some members cannot be ' \
+          'imported, returns `status` `error`, a `message` object with an error for each username, and ' \
+          '`total_members_count`.'
         success code: 200
         failure [
           { code: 403, message: 'Unauthenticated' },
@@ -1225,7 +1263,9 @@ module API
       end
 
       desc 'Transfer a project to another namespace' do
-        detail 'Transfers a project to another namespace.'
+        detail 'Transfers a project to another namespace. The transfer runs asynchronously. To confirm it succeeded, ' \
+          'retrieve the project until its `namespace.id` matches the ID of the new namespace. If the transfer fails, ' \
+          'the user who requested it gets a to-do item with the `transfer_failed` action.'
         success code: 200, model: Entities::Project
         failure [
           { code: 400, message: 'Bad request' },
@@ -1266,7 +1306,7 @@ module API
         args = declared_params(include_missing: false)
         args[:permission_scope] = :transfer_projects
         args[:exact_matches_first] = true
-        args[:organization] = Current.organization
+        args[:organization] = user_project.organization
 
         groups = ::Groups::UserGroupsFinder.new(current_user, current_user, args).execute
         groups = groups.excluding_groups(user_project.group).with_route

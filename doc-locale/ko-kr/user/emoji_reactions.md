@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 이모티콘 반응
 description: "이슈, 댓글 및 기타 항목에서 이모티콘으로 반응하여 긴 댓글 스레드를 작성하지 않고 피드백을 제공합니다."
 ---

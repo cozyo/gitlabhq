@@ -112,6 +112,62 @@ RSpec.describe 'projects/pipelines/show', feature_category: :pipeline_compositio
         expect(rendered).not_to have_link('Go to the pipeline editor')
       end
 
+      context 'when the pipeline was created by a schedule' do
+        before do
+          allow(pipeline).to receive(:pipeline_schedule).and_return(schedule)
+        end
+
+        context 'when the user can update the schedule' do
+          let(:schedule) { create(:ci_pipeline_schedule, project: project, owner: user) }
+
+          before_all do
+            project.add_developer(user)
+          end
+
+          it 'renders a link to the schedule' do
+            render
+
+            expect(rendered).to have_link(schedule.description,
+              href: edit_project_pipeline_schedule_path(project, schedule))
+          end
+
+          it 'renders the edit schedule button' do
+            render
+
+            expect(rendered).to have_link('Edit pipeline schedule',
+              href: edit_project_pipeline_schedule_path(project, schedule))
+          end
+        end
+
+        context 'when the user cannot update the schedule' do
+          let(:schedule) { create(:ci_pipeline_schedule, project: project) }
+
+          it 'does not render the schedule description' do
+            render
+
+            expect(rendered).not_to have_content('was created by the pipeline schedule')
+          end
+
+          it 'does not render the edit schedule button' do
+            render
+
+            expect(rendered).not_to have_link('Edit pipeline schedule')
+          end
+        end
+      end
+
+      context 'when the pipeline was not created by a schedule' do
+        before do
+          allow(pipeline).to receive(:pipeline_schedule).and_return(nil)
+        end
+
+        it 'does not render the schedule description' do
+          render
+
+          expect(rendered).not_to have_content('was created by the pipeline schedule')
+        end
+      end
+
       context 'when the failure reason is user_not_verified' do
         before do
           allow(pipeline).to receive_messages(user_not_verified?: true)

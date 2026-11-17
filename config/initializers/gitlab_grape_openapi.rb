@@ -19,6 +19,8 @@ Gitlab::GrapeOpenapi.configure do |config|
 
   config.api_version = "v4"
 
+  config.schema_paths = [Rails.root.join('lib/api/schemas').to_s]
+
   config.servers = [
     Gitlab::GrapeOpenapi::Models::Server.new(
       url: 'https://{hostname}',
@@ -152,40 +154,56 @@ Gitlab::GrapeOpenapi.configure do |config|
   # CONFIGURE EXCLUDED APIs
   # API endpoints can be excluded from OpenApi spec generation and the resulting
   # documentation by adding their API classes to the excluded_api_classes array.
+  # Only add a class when every endpoint in it must be left out. Otherwise, mark
+  # the endpoints to leave out with `hidden true`.
   # Grape API classes are not loaded when this config is intitialized.
   # Only use string names. Using class constants will cause loading errors.
   # eg.  config.excluded_api_classes = [ 'API::InternalApiClass', 'API::AdminApiClass' ]
   config.excluded_api_classes = [
-    'GitlabSubscriptions::API::Internal::Users',
-    'GitlabSubscriptions::API::Internal::UpcomingReconciliations',
-    'GitlabSubscriptions::API::Internal::Subscriptions',
-    'GitlabSubscriptions::API::Internal::Namespaces::Provision',
-    'GitlabSubscriptions::API::Internal::Namespaces',
-    'GitlabSubscriptions::API::Internal::Members',
-    'GitlabSubscriptions::API::Internal::ComputeMinutes',
-    'GitlabSubscriptions::API::Internal::AddOnPurchases',
+    # These classes mount other API classes, so their routes include their children's routes.
+    # Documenting them would publish the children even when the children are excluded.
+    'API::API',
+    'API::RemoteDevelopment::API',
     'GitlabSubscriptions::API::Internal::API',
-    'API::Internal::SecretsManager',
-    # Beta endpoint, excluded from OpenAPI until it reaches general availability.
-    'API::SecretsManagement::AccessTokens',
-    'API::Internal::Observability',
-    'API::Internal::Search::Zoekt',
-    'API::Internal::Ci::JobRouter',
-    'API::Internal::AppSec::Dast::SiteValidations',
-    'API::RemoteDevelopment::Internal::Agents::Agentw::ServerConfig',
-    'API::RemoteDevelopment::Internal::Agents::Agentw::AuthorizeUserAccess',
-    'API::RemoteDevelopment::Internal::Agents::Agentw::AgentInfo',
-    'API::Internal::Shellhorse',
-    'API::Internal::Workhorse',
-    'API::Internal::MailRoom',
-    'API::Internal::ErrorTracking',
-    'API::Internal::Kubernetes',
-    'API::Internal::Pages',
-    'API::Internal::Lfs',
-    'API::Internal::Base',
-    'API::Internal::Coverage',
-    'API::Scim::InstanceScim',
-    'API::Scim::GroupScim'
+
+    # Internal: called by other systems, not by API users. Each line names the caller.
+    'API::Ci::Minutes', # CustomersDot, deprecated path
+    'API::GitlabSubscriptions::AddOnPurchases', # CustomersDot, deprecated path
+    'API::GitlabSubscriptions::Subscriptions', # CustomersDot, deprecated path
+    'API::Internal::AppSec::Dast::SiteValidations', # DAST site validation CI job
+    'API::Internal::Base', # GitLab Shell, Gitaly
+    'API::Internal::Ci::JobRouter', # GitLab agent server (KAS), for runners
+    'API::Internal::ErrorTracking', # Error tracking backend
+    'API::Internal::Gitaly', # Gitaly
+    'API::Internal::Kubernetes', # GitLab agent server (KAS), for agentk
+    'API::Internal::Lfs', # GitLab Shell
+    'API::Internal::MailRoom', # mail_room
+    'API::Internal::Observability', # Workhorse
+    'API::Internal::Orbit', # Orbit indexer
+    'API::Internal::OrgMover', # Org mover control plane
+    'API::Internal::Pages', # GitLab Pages
+    'API::Internal::Search::Zoekt', # Zoekt
+    'API::Internal::SecretsManager', # OpenBao
+    'API::Internal::ServicePing', # Services that report Service Ping for the instance
+    'API::Internal::Shellhorse', # GitLab Shell, Workhorse
+    'API::Internal::Workhorse', # Workhorse
+    'API::RemoteDevelopment::Internal::Agents::Agentw::AgentInfo', # GitLab agent server (KAS), for agentw
+    'API::RemoteDevelopment::Internal::Agents::Agentw::AuthorizeUserAccess', # GitLab agent server (KAS), for agentw
+    'API::RemoteDevelopment::Internal::Agents::Agentw::ServerConfig', # GitLab agent server (KAS), for agentw
+    'API::Scim::GroupScim', # Identity providers (SCIM)
+    'API::Scim::InstanceScim', # Identity providers (SCIM)
+    'GitlabSubscriptions::API::Internal::AddOnPurchases', # CustomersDot
+    'GitlabSubscriptions::API::Internal::ComputeMinutes', # CustomersDot
+    'GitlabSubscriptions::API::Internal::Members', # CustomersDot
+    'GitlabSubscriptions::API::Internal::NamespaceProjects', # CustomersDot
+    'GitlabSubscriptions::API::Internal::Namespaces', # CustomersDot
+    'GitlabSubscriptions::API::Internal::Namespaces::Provision', # CustomersDot
+    'GitlabSubscriptions::API::Internal::Subscriptions', # CustomersDot
+    'GitlabSubscriptions::API::Internal::UpcomingReconciliations', # CustomersDot
+    'GitlabSubscriptions::API::Internal::Users', # CustomersDot
+
+    # Test only
+    'API::Internal::Coverage'
   ]
 
   # CONFIGURE CROSS-FIELD VALIDATION EXCEPTIONS

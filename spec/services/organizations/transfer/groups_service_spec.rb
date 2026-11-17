@@ -35,12 +35,6 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
         expect(result.message).to be_nil
       end
 
-      it 'executes within a database transaction' do
-        expect(Group).to receive(:transaction).and_call_original
-
-        service.execute
-      end
-
       it 'updates organization_id for group, all descendants and projects' do
         service.execute
 
@@ -198,8 +192,6 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           )
       end
 
-      # Organizations::ActivateService wraps this service in its own transaction and
-      # rolls it back when a later step fails.
       it 'does not publish a GroupTransferredEvent when a wrapping transaction rolls back' do
         expect do
           ApplicationRecord.transaction do
@@ -211,7 +203,7 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
       end
 
       context 'for the persisted transfer source' do
-        it 'persists the source before the transfer and retains it after success' do
+        it 'persists the source during the transfer and clears it on completion' do
           persisted_sources = []
           allow(service).to receive(:perform_transfer).and_wrap_original do |original, *args|
             persisted_sources << group.reload.state_metadata['organization_transfer_source_id']
@@ -221,7 +213,8 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           expect(service.execute).to be_success
 
           expect(persisted_sources).to eq([old_organization.id])
-          expect(group.reload.state_metadata['organization_transfer_source_id']).to eq(old_organization.id)
+          # Cleared on completion; the completion mark is the durable "done" record.
+          expect(group.reload.state_metadata['organization_transfer_source_id']).to be_nil
         end
 
         context 'when re-running after the root already moved' do
@@ -240,6 +233,213 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
         end
       end
 
+      # Phase 2 (gitlab-org/gitlab#630389): a mid-transfer failure must be recoverable by
+      # re-running the service. A completion mark is only written on a full pass, so a
+      # partial transfer is treated as incomplete and re-run to completion.
+      context 'when a prior run failed partway through' do
+        def source_namespace_ids
+          Namespace.id_in(group.self_and_descendant_ids(skope: Namespace))
+            .where.not(organization_id: new_organization.id).pluck(:id)
+        end
+
+        def source_project_ids
+          Project.in_namespace(group.self_and_descendant_ids(skope: Namespace))
+            .where.not(organization_id: new_organization.id).pluck(:id)
+        end
+
+        it 'is not considered already transferred without a completion mark' do
+          # Simulate a partial run: root moved and source recorded, but no completion mark.
+          group.update_column(:organization_id, new_organization.id)
+          group.state_metadata['organization_transfer_source_id'] = old_organization.id
+          group.namespace_details.save!
+
+          expect(service.execute).to be_success
+          expect(source_namespace_ids).to be_empty
+          expect(source_project_ids).to be_empty
+        end
+
+        it 'completes a partially transferred group on re-run' do
+          # Simulate committed partial state: the root group and one subgroup moved, but a
+          # nested subgroup and its project are still on the source. The source is recorded
+          # and no completion mark is written, matching an interrupted prior run.
+          group.update_column(:organization_id, new_organization.id)
+          subgroup.update_column(:organization_id, new_organization.id)
+          group.state_metadata['organization_transfer_source_id'] = old_organization.id
+          group.namespace_details.save!
+
+          expect(source_namespace_ids).not_to be_empty
+
+          expect(service.execute).to be_success
+          expect(source_namespace_ids).to be_empty
+          expect(source_project_ids).to be_empty
+        end
+
+        it 'reports a fully converged group as already transferred' do
+          expect(service.execute).to be_success
+
+          retry_service = described_class.new(
+            group: group.reset, new_organization: new_organization, current_user: user
+          )
+          result = retry_service.execute
+
+          expect(result).to be_error
+          expect(result.reason).to eq(:already_transferred)
+        end
+
+        it 'stamps the completion mark on a successful transfer' do
+          expect(service.execute).to be_success
+
+          details = group.reset.state_metadata
+          expect(details['organization_transfer_completed_organization_id']).to eq(new_organization.id)
+          expect(details['organization_transfer_completed_at']).to be_present
+        end
+
+        it 'does not stamp the completion mark when a side effect fails' do
+          allow(service).to receive(:publish_event).and_raise(StandardError, 'boom')
+
+          expect(service.execute).to be_error
+          expect(group.reset.state_metadata['organization_transfer_completed_organization_id']).to be_nil
+        end
+      end
+
+      # A group transferred before all tables were supported looks converged (completion
+      # mark present) but may still have newly-supported records to move. force: re-runs it.
+      context 'with force: to catch up a previously completed transfer' do
+        let(:service) do
+          described_class.new(
+            group: group, new_organization: new_organization, current_user: user, force: true
+          )
+        end
+
+        before do
+          group.update_column(:organization_id, new_organization.id)
+          group.state_metadata['organization_transfer_completed_organization_id'] = new_organization.id
+          group.state_metadata['organization_transfer_source_id'] = old_organization.id
+          group.namespace_details.save!
+        end
+
+        it 're-runs despite the completion mark' do
+          expect(service).to receive(:perform_transfer).and_call_original
+
+          expect(service.execute).to be_success
+        end
+
+        context 'when no source was recorded' do
+          before do
+            group.state_metadata['organization_transfer_source_id'] = nil
+            group.namespace_details.save!
+          end
+
+          it 'falls back to the default organization as the source' do
+            # rubocop:disable Gitlab/AvoidDefaultOrganization -- asserting the forced fallback
+            expect(service.send(:old_organization)).to eq(Organizations::Organization.default_organization)
+            # rubocop:enable Gitlab/AvoidDefaultOrganization
+          end
+        end
+      end
+
+      context 'when the source organization cannot be resolved' do
+        let(:expected_message) do
+          format(
+            s_('TransferOrganization|Group organization transfer failed: %{error_message}'),
+            error_message: s_('TransferOrganization|The source organization could not be determined.')
+          )
+        end
+
+        context 'when the recorded source organization was deleted' do
+          before do
+            # Root already on the target with a recorded source that no longer exists.
+            group.update_column(:organization_id, new_organization.id)
+            group.state_metadata['organization_transfer_source_id'] = non_existing_record_id
+            group.namespace_details.save!
+          end
+
+          it 'returns an :unresolved_source error' do
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.reason).to eq(:unresolved_source)
+            expect(result.message).to eq(expected_message)
+          end
+
+          it 'does not enqueue the worker from async_execute' do
+            expect(Organizations::Groups::TransferWorker).not_to receive(:perform_async)
+
+            expect(service.async_execute).to be_error
+          end
+
+          it 'logs and tracks the unresolved source from async_execute' do
+            expect(::Gitlab::AppLogger).to receive(:error).with(hash_including(error_message: expected_message))
+            expect(Gitlab::ErrorTracking).to receive(:track_exception)
+              .with(an_instance_of(described_class::TransferError), hash_including(group_id: group.id))
+
+            expect(service.async_execute).to be_error
+          end
+        end
+
+        context 'when forced with no recorded source and no default organization' do
+          let(:service) do
+            described_class.new(
+              group: group, new_organization: new_organization, current_user: user, force: true
+            )
+          end
+
+          before do
+            group.update_column(:organization_id, new_organization.id)
+            group.state_metadata['organization_transfer_source_id'] = nil
+            group.namespace_details.save!
+            allow(Organizations::Organization).to receive(:default_organization).and_return(nil)
+          end
+
+          it 'returns an :unresolved_source error' do
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.reason).to eq(:unresolved_source)
+            expect(result.message).to eq(expected_message)
+          end
+        end
+
+        context 'when the resolved source equals the target' do
+          let(:service) do
+            described_class.new(
+              group: group, new_organization: new_organization, current_user: user, force: true
+            )
+          end
+
+          before do
+            # Forced catch-up with no recorded source falls back to the default org; make
+            # that the target so resolution succeeds but the source matches the target.
+            group.update_column(:organization_id, new_organization.id)
+            group.state_metadata['organization_transfer_source_id'] = nil
+            group.namespace_details.save!
+            allow(Organizations::Organization).to receive(:default_organization).and_return(new_organization)
+          end
+
+          it 'returns an :unresolved_source error before any transfer runs' do
+            expect(service).not_to receive(:perform_transfer)
+
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.reason).to eq(:unresolved_source)
+            expect(result.message).to eq(expected_message)
+          end
+        end
+
+        it 'logs and tracks the unresolved source for triage' do
+          group.update_column(:organization_id, new_organization.id)
+          group.state_metadata['organization_transfer_source_id'] = non_existing_record_id
+          group.namespace_details.save!
+
+          expect(::Gitlab::AppLogger).to receive(:error).with(hash_including(error_message: expected_message))
+          expect(Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(an_instance_of(described_class::TransferError), hash_including(group_id: group.id))
+
+          service.execute
+        end
+      end
+
       context 'for runner transfers' do
         it 'enqueues TransferOrganizationWorker with correct arguments' do
           expect(Ci::Runners::TransferOrganizationWorker).to receive(:perform_async).with(
@@ -250,9 +450,7 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
         end
 
         it 'does not enqueue TransferOrganizationWorker when the transfer fails' do
-          # Raised from the last step inside the transaction, so anything scheduled
-          # before it would already have been enqueued.
-          allow(service).to receive(:publish_event).and_raise(StandardError, 'Transfer failed')
+          allow(service).to receive(:transfer_slack_api_scopes).and_raise(StandardError, 'Transfer failed')
 
           expect(Ci::Runners::TransferOrganizationWorker).not_to receive(:perform_async)
 
@@ -325,16 +523,15 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           }
         end
 
-        it 'schedules no drain when the transfer rolls back' do
+        it 'schedules no drain when the transfer fails before the applications move' do
           create(:oauth_application, owner_id: group.id, owner_type: 'Namespace',
             organization: old_organization)
 
-          # Raised after the applications are captured, but still inside the transaction.
-          allow(service).to receive(:publish_event).and_raise(ActiveRecord::Rollback)
+          allow(service).to receive(:transfer_fork_networks).and_raise(StandardError, 'Transfer failed')
 
           expect(Authn::IamReplication::DrainWorker).not_to receive(:bulk_perform_in)
 
-          service.execute
+          expect(service.execute).to be_error
         end
 
         context 'when IAM replication is disabled' do
@@ -445,6 +642,14 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           expect(oauth_app1.reload.organization_id).to eq(new_organization.id)
           expect(oauth_app2.reload.organization_id).to eq(new_organization.id)
           expect(oauth_app3.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'bounds every projects UPDATE by a primary key batch' do
+          recorder = ActiveRecord::QueryRecorder.new { service.execute }
+          project_updates = recorder.log.grep(/UPDATE\s+"projects"\s+SET\s+"organization_id"/)
+
+          expect(project_updates.size).to eq(5)
+          expect(project_updates).to all(include('"projects"."id" >='))
         end
 
         it_behaves_like 'generates batched transfer queries'
@@ -592,6 +797,36 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
             .find_by(stage_event_hash_id: old_hash.id, issue_id: other_issue.id)).to be_present
         end
 
+        it 'keeps an existing target event and removes the source event' do
+          old_hash = stage.stage_event_hash
+          target_hash = Analytics::CycleAnalytics::StageEventHash.create!(
+            organization: new_organization,
+            hash_sha256: old_hash.hash_sha256
+          )
+          merge_request = create(:merge_request, source_project: project)
+          create(:cycle_analytics_merge_request_stage_event,
+            stage_event_hash_id: old_hash.id,
+            merge_request_id: merge_request.id,
+            group_id: group.id,
+            project_id: project.id
+          )
+          target_event = create(:cycle_analytics_merge_request_stage_event,
+            stage_event_hash_id: target_hash.id,
+            merge_request_id: merge_request.id,
+            group_id: group.id,
+            project_id: project.id,
+            duration_in_milliseconds: 1
+          )
+
+          expect(service.execute).to be_success
+
+          expect(Analytics::CycleAnalytics::MergeRequestStageEvent
+            .find_by(stage_event_hash_id: old_hash.id, merge_request_id: merge_request.id)).to be_nil
+          expect(Analytics::CycleAnalytics::MergeRequestStageEvent
+            .find_by(stage_event_hash_id: target_hash.id, merge_request_id: merge_request.id)
+            .duration_in_milliseconds).to eq(target_event.duration_in_milliseconds)
+        end
+
         it 'covers all StageEventModel implementors' do
           Rails.autoloaders.main.eager_load_namespace(Analytics::CycleAnalytics)
 
@@ -666,6 +901,25 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
             expect(Analytics::CycleAnalytics::IssueStageEvent.where(stage_event_hash_id: new_hash.id).pluck(:issue_id))
               .to match_array(issues.map(&:id))
             expect(Analytics::CycleAnalytics::IssueStageEvent.where(stage_event_hash_id: old_hash.id)).to be_empty
+          end
+
+          it 'moves events of subgroups in a different batch from the stage' do
+            old_hash = stage.stage_event_hash
+            issue = create(:issue, project: nested_project)
+            create(:cycle_analytics_issue_stage_event,
+              stage_event_hash_id: old_hash.id,
+              issue_id: issue.id,
+              group_id: nested_subgroup.id,
+              project_id: nested_project.id
+            )
+
+            service.execute
+
+            new_hash = stage.reload.stage_event_hash
+            expect(Analytics::CycleAnalytics::IssueStageEvent
+              .find_by(stage_event_hash_id: new_hash.id, issue_id: issue.id)).to be_present
+            expect(Analytics::CycleAnalytics::IssueStageEvent
+              .find_by(stage_event_hash_id: old_hash.id, issue_id: issue.id)).to be_nil
           end
         end
 
@@ -836,6 +1090,54 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           expect(new_burn.reload.organization_id).to eq(new_organization.id)
         end
 
+        context 'when source-org and target-org burns for the same path name different projects' do
+          let(:path) { project.full_path }
+          let(:other_project_id) { non_existing_record_id }
+
+          def project_blocked?
+            Authn::BurnedProjectRoute.blocked_for?(
+              organization_id: new_organization.id, path: path, except_project_id: project.id
+            )
+          end
+
+          it 'keeps the source-org burn when it names the project at the path' do
+            old_burn = create(:burned_project_route, organization: old_organization, path: path, project_id: project.id)
+            new_burn = create(:burned_project_route,
+              organization: new_organization, path: path, project_id: other_project_id)
+
+            service.execute
+
+            expect { new_burn.reload }.to raise_error(ActiveRecord::RecordNotFound)
+            expect(old_burn.reload).to have_attributes(organization_id: new_organization.id, project_id: project.id)
+            expect(project_blocked?).to be(false)
+          end
+
+          it 'keeps the target-org burn when it names the project at the path' do
+            old_burn = create(:burned_project_route,
+              organization: old_organization, path: path, project_id: other_project_id)
+            new_burn = create(:burned_project_route, organization: new_organization, path: path, project_id: project.id)
+
+            service.execute
+
+            expect { old_burn.reload }.to raise_error(ActiveRecord::RecordNotFound)
+            expect(new_burn.reload.project_id).to eq(project.id)
+            expect(project_blocked?).to be(false)
+          end
+
+          it 'keeps the target-org burn when neither names the project at the path' do
+            old_burn = create(:burned_project_route,
+              organization: old_organization, path: path, project_id: other_project_id)
+            new_burn = create(:burned_project_route,
+              organization: new_organization, path: path, project_id: other_project_id + 1)
+
+            service.execute
+
+            expect { old_burn.reload }.to raise_error(ActiveRecord::RecordNotFound)
+            expect(new_burn.reload.project_id).to eq(other_project_id + 1)
+            expect(project_blocked?).to be(true)
+          end
+        end
+
         context 'when batching burned route transfers' do
           include_context 'with transfer batch size of 1'
 
@@ -878,7 +1180,69 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
             unique_routes.each { |r| expect(r.reload.organization_id).to eq(new_organization.id) }
           end
 
+          it 'deletes target-org burns across multiple batches when the source-org burn names the occupant' do
+            occupants = create_list(:project, 3, namespace: group, organization: old_organization)
+            source_burns = occupants.map do |occupant|
+              create(:burned_project_route,
+                organization: old_organization, path: occupant.full_path, project_id: occupant.id)
+            end
+            target_burns = occupants.map.with_index do |occupant, i|
+              create(:burned_project_route,
+                organization: new_organization, path: occupant.full_path, project_id: non_existing_record_id - i)
+            end
+
+            service.execute
+
+            target_burns.each { |r| expect { r.reload }.to raise_error(ActiveRecord::RecordNotFound) }
+            source_burns.each { |r| expect(r.reload.organization_id).to eq(new_organization.id) }
+          end
+
           it_behaves_like 'generates batched transfer queries'
+        end
+      end
+
+      context 'for bulk import trackers' do
+        # Mirrors an import: trackers are created while the entity is keyed by organization,
+        # then the entity is repointed to the group or project it imported.
+        def create_imported_trackers(organization:, **portable)
+          bulk_import = create(:bulk_import, user: user, organization: organization)
+          entity = create(:bulk_import_entity, bulk_import: bulk_import, organization: organization)
+          tracker = create(:bulk_import_tracker, entity: entity)
+          batch_tracker = create(:bulk_import_batch_tracker, tracker: tracker)
+          entity.update_columns(organization_id: nil, **portable) if portable.present?
+
+          [tracker, batch_tracker]
+        end
+
+        def organization_ids(records)
+          records.map { |record| record.reload.organization_id }
+        end
+
+        it 'moves trackers and batch trackers of group entities in the hierarchy' do
+          records = create_imported_trackers(organization: old_organization, namespace_id: subgroup.id)
+
+          expect { service.execute }.to change { organization_ids(records) }
+            .from([old_organization.id] * 2).to([new_organization.id] * 2)
+        end
+
+        it 'moves trackers and batch trackers of project entities in the hierarchy' do
+          records = create_imported_trackers(organization: old_organization, project_id: nested_project.id)
+
+          expect { service.execute }.to change { organization_ids(records) }
+            .from([old_organization.id] * 2).to([new_organization.id] * 2)
+        end
+
+        it 'does not move trackers of entities outside the group' do
+          other_project = create(:project, organization: old_organization)
+          records = create_imported_trackers(organization: old_organization, project_id: other_project.id)
+
+          expect { service.execute }.not_to change { organization_ids(records) }
+        end
+
+        it 'does not move trackers of entities still keyed by organization' do
+          records = create_imported_trackers(organization: old_organization)
+
+          expect { service.execute }.not_to change { organization_ids(records) }
         end
       end
 
@@ -967,6 +1331,213 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
         end
       end
 
+      context 'for group-owned bots and service accounts' do
+        let_it_be_with_reload(:group_service_account) do
+          create(:service_account, organization: old_organization).tap do |u|
+            u.user_detail.update!(provisioned_by_group: group)
+          end
+        end
+
+        let_it_be_with_reload(:project_service_account) do
+          create(:service_account, organization: old_organization).tap do |u|
+            u.user_detail.update!(provisioned_by_project: subgroup_project)
+          end
+        end
+
+        let_it_be_with_reload(:subgroup_service_account) do
+          create(:service_account, organization: old_organization).tap do |u|
+            u.user_detail.update!(provisioned_by_group: subgroup)
+          end
+        end
+
+        let_it_be_with_reload(:group_access_token_bot) do
+          create(:user, :project_bot, organization: old_organization, bot_namespace: group)
+        end
+
+        let_it_be_with_reload(:project_access_token_bot) do
+          create(:user, :project_bot, organization: old_organization,
+            bot_namespace: subgroup_project.project_namespace)
+        end
+
+        it 'moves group-, subgroup- and project-provisioned bots to the new organization' do
+          service.execute
+
+          expect(group_service_account.reload.organization_id).to eq(new_organization.id)
+          expect(subgroup_service_account.reload.organization_id).to eq(new_organization.id)
+          expect(project_service_account.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'moves group- and project-owned resource access token bots to the new organization' do
+          service.execute
+
+          expect(group_access_token_bot.reload.organization_id).to eq(new_organization.id)
+          expect(project_access_token_bot.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'moves the bots dependent personal access tokens' do
+          token = create(:personal_access_token, user: group_service_account, organization: old_organization)
+
+          service.execute
+
+          expect(token.reload.organization_id).to eq(new_organization.id)
+        end
+
+        context 'when organization_transfer_group_bots is disabled' do
+          before do
+            stub_feature_flags(organization_transfer_group_bots: false)
+          end
+
+          it 'leaves the bots in the source organization and still transfers the group' do
+            expect(Organizations::Transfer::UsersService).not_to receive(:new)
+
+            expect(service.execute).to be_success
+            expect(group_service_account.reload.organization_id).to eq(old_organization.id)
+            expect(project_access_token_bot.reload.organization_id).to eq(old_organization.id)
+            expect(subgroup.reload.organization_id).to eq(new_organization.id)
+          end
+        end
+
+        it 'does not move bots provisioned by an unrelated group' do
+          other_group = create(:group, organization: old_organization)
+          other_bot = create(:service_account, organization: old_organization).tap do |u|
+            u.user_detail.update!(provisioned_by_group: other_group)
+          end
+
+          service.execute
+
+          expect(other_bot.reload.organization_id).to eq(old_organization.id)
+        end
+
+        it 'does not move resource access token bots owned by an unrelated namespace' do
+          other_group = create(:group, organization: old_organization)
+          other_bot = create(:user, :project_bot, organization: old_organization, bot_namespace: other_group)
+
+          service.execute
+
+          expect(other_bot.reload.organization_id).to eq(old_organization.id)
+        end
+
+        it 'does not move provisioned users that are not bots' do
+          human = create(:user, organization: old_organization).tap do |u|
+            u.user_detail.update!(provisioned_by_group: group)
+          end
+
+          service.execute
+
+          expect(human.reload.organization_id).to eq(old_organization.id)
+        end
+
+        it 'succeeds when the group owns no bots' do
+          group_service_account.user_detail.update!(provisioned_by_group: nil)
+          subgroup_service_account.user_detail.update!(provisioned_by_group: nil)
+          project_service_account.user_detail.update!(provisioned_by_project: nil)
+          group_access_token_bot.user_detail.update!(bot_namespace: nil)
+          project_access_token_bot.user_detail.update!(bot_namespace: nil)
+
+          expect(Organizations::Transfer::UsersService).not_to receive(:new)
+          expect(service.execute).to be_success
+        end
+
+        context 'when a namespace owns more bots than the batch size' do
+          before do
+            stub_const("#{described_class}::BATCH_SIZE", 1)
+          end
+
+          it 'slices the resolved ids so each users relation stays within BATCH_SIZE' do
+            # group already owns group_service_account and group_access_token_bot (2 bots), so a
+            # BATCH_SIZE of 1 forces more than one slice for the group's namespace batch.
+            batch_sizes = []
+            allow(Organizations::Transfer::UsersService).to receive(:new).and_wrap_original do |original, **kwargs|
+              batch_sizes << kwargs[:users].count
+              original.call(**kwargs)
+            end
+
+            service.execute
+
+            expect(batch_sizes).to all(be <= described_class::BATCH_SIZE)
+            expect(batch_sizes.sum).to be >= 2
+          end
+
+          it 'still moves every group-owned bot' do
+            service.execute
+
+            expect(group_service_account.reload.organization_id).to eq(new_organization.id)
+            expect(group_access_token_bot.reload.organization_id).to eq(new_organization.id)
+          end
+        end
+
+        context 'when a re-run resolves bots that already moved' do
+          before do
+            # Simulate a partial prior run: the bot user_details still resolve by namespace, but
+            # the user has already moved to the target organization.
+            group_service_account.update!(organization: new_organization)
+          end
+
+          it 'succeeds instead of raising when no bots remain in the source organization' do
+            group_service_account.user_detail.update!(provisioned_by_group: group)
+            subgroup_service_account.user_detail.update!(provisioned_by_group: nil)
+            project_service_account.user_detail.update!(provisioned_by_project: nil)
+            subgroup_service_account.update!(organization: new_organization)
+            project_service_account.update!(organization: new_organization)
+            group_access_token_bot.update!(organization: new_organization)
+            project_access_token_bot.update!(organization: new_organization)
+
+            expect(service.execute).to be_success
+          end
+
+          it 'still moves bots that remain in the source organization' do
+            service.execute
+
+            expect(subgroup_service_account.reload.organization_id).to eq(new_organization.id)
+          end
+        end
+
+        context 'when the bot transfer fails' do
+          before do
+            allow_next_instance_of(Organizations::Transfer::UsersService) do |users_service|
+              allow(users_service).to receive(:prepare_bots)
+              allow(users_service).to receive(:execute)
+                .and_return(ServiceResponse.error(message: 'bot transfer failed'))
+            end
+          end
+
+          it 'surfaces the failure instead of reporting success' do
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.message).to eq('bot transfer failed')
+          end
+
+          it 'does not mark the transfer as completed, so a re-run retries' do
+            service.execute
+
+            expect(group.reload.state_metadata['organization_transfer_completed_at']).to be_nil
+          end
+        end
+
+        context 'when the bot transfer fails with an exception' do
+          let(:query_error) { ActiveRecord::QueryCanceled.new('statement timeout', sql: 'SELECT 1') }
+
+          before do
+            allow_next_instance_of(Organizations::Transfer::UsersService) do |users_service|
+              allow(users_service).to receive(:prepare_bots)
+              allow(users_service).to receive(:execute)
+                .and_return(ServiceResponse.error(message: query_error.message, payload: { exception: query_error }))
+            end
+          end
+
+          it 'tracks the transfer error with the original exception as its cause' do
+            expect(Gitlab::ErrorTracking).to receive(:track_exception) do |error, _context|
+              expect(error).to be_a(described_class::TransferError)
+              expect(error.cause).to eq(query_error)
+              expect(Gitlab::ExceptionLogFormatter.find_sql(error)).to eq('SELECT $1')
+            end
+
+            service.execute
+          end
+        end
+      end
+
       context 'when transferring topics' do
         let!(:old_topic) { create(:topic, name: 'rails', organization: old_organization) }
         let!(:project_topic) { create(:project_topic, project: project, topic: old_topic) }
@@ -993,9 +1564,8 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           end
 
           it 'does not enqueue the worker when the transfer fails' do
-            # Raised from the last step inside the transaction, so anything scheduled
-            # before it would already have been enqueued.
-            allow(service).to receive(:publish_event).and_raise(StandardError, 'Transfer failed')
+            allow(service).to receive(:transfer_namespaces_and_projects)
+              .and_raise(StandardError, 'Transfer failed')
 
             expect(Organizations::TransferTopicAvatarWorker).not_to receive(:perform_async)
 
@@ -1127,23 +1697,12 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
         end
 
         it 'does not enqueue the workers when the transfer fails' do
-          allow(service).to receive(:publish_event).and_raise(StandardError, 'Transfer failed')
+          allow(service).to receive(:transfer_slack_api_scopes).and_raise(StandardError, 'Transfer failed')
 
           expect(Namespaces::SyncEvent).not_to receive(:enqueue_worker)
           expect(Projects::SyncEvent).not_to receive(:enqueue_worker)
 
           expect(service.execute).to be_error
-        end
-
-        it 'does not enqueue the workers when a wrapping transaction rolls back' do
-          expect(Namespaces::SyncEvent).not_to receive(:enqueue_worker)
-          expect(Projects::SyncEvent).not_to receive(:enqueue_worker)
-
-          ApplicationRecord.transaction do
-            expect(service.execute).to be_success
-
-            raise ActiveRecord::Rollback
-          end
         end
       end
 
@@ -1156,7 +1715,7 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           service.execute
         end
 
-        it 'does not move the rows inside the transaction' do
+        it 'does not move the rows inline, deferring them to the worker' do
           detail = create(:user_agent_detail,
             subject: create(:issue, project: nested_project), organization: old_organization)
 
@@ -1164,23 +1723,11 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
         end
 
         it 'does not enqueue the worker when the transfer fails' do
-          allow(service).to receive(:publish_event).and_raise(StandardError, 'Transfer failed')
+          allow(service).to receive(:transfer_slack_api_scopes).and_raise(StandardError, 'Transfer failed')
 
           expect(Organizations::TransferUserAgentDetailsWorker).not_to receive(:perform_async)
 
           expect(service.execute).to be_error
-        end
-
-        # Organizations::ActivateService wraps this service in its own transaction and
-        # rolls it back when a later step fails.
-        it 'does not enqueue the worker when a wrapping transaction rolls back' do
-          expect(Organizations::TransferUserAgentDetailsWorker).not_to receive(:perform_async)
-
-          ApplicationRecord.transaction do
-            expect(service.execute).to be_success
-
-            raise ActiveRecord::Rollback
-          end
         end
       end
     end
@@ -1501,14 +2048,8 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
         service.execute
       end
 
-      it_behaves_like 'rolls back organization_id updates' do
-        let(:records) do
-          [
-            group, subgroup, nested_subgroup,
-            project, subgroup_project, nested_project,
-            project.project_namespace, subgroup_project.project_namespace, nested_project.project_namespace
-          ]
-        end
+      it 'returns an error and leaves partial state' do
+        expect(service.execute).to be_error
       end
 
       context "with runner records" do
@@ -1537,7 +2078,7 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           create(:ci_runner_tagging, runner: project_runner, tag: ci_tag)
         end
 
-        it_behaves_like "rolls back organization_id updates" do
+        it_behaves_like 'leaves organization_id unchanged on failure' do
           let(:records) do
             [
               group_runner, group_runner_manager, group_runner_tagging,
@@ -1552,7 +2093,7 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           create(:fork_network, root_project: project)
         end
 
-        it_behaves_like "rolls back organization_id updates" do
+        it_behaves_like 'leaves organization_id unchanged on failure' do
           let(:records) { [fork_network] }
         end
       end
@@ -1574,7 +2115,7 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
         end
       end
 
-      context "with visibility level changes that would have been made" do
+      context "with visibility level changes committed before the failure" do
         let_it_be(:new_organization) { create(:organization, visibility_level: Gitlab::VisibilityLevel::PRIVATE, owners: user) }
         let_it_be_with_refind(:public_subgroup) do
           create(:group, :public, parent: group, organization: old_organization)
@@ -1584,16 +2125,22 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           create(:project, :public, namespace: group, organization: old_organization)
         end
 
-        it 'rolls back visibility level changes for groups due to transaction failure' do
-          expect { service.execute }.not_to change { public_subgroup.reload.visibility_level }
+        it 'keeps the clamped visibility level for the project' do
+          service.execute
+
+          expect(public_project.reload.visibility_level).to eq(Gitlab::VisibilityLevel::PRIVATE)
         end
 
-        it 'rolls back visibility level changes for projects due to transaction failure' do
-          expect { service.execute }.not_to change { public_project.reload.visibility_level }
+        it 'keeps the clamped visibility level for the group' do
+          service.execute
+
+          expect(public_subgroup.reload.visibility_level).to eq(Gitlab::VisibilityLevel::PRIVATE)
         end
 
-        it 'rolls back visibility level changes for project namespaces due to transaction failure' do
-          expect { service.execute }.not_to change { public_project.project_namespace.reload.visibility_level }
+        it 'keeps the clamped visibility level for the project namespace' do
+          service.execute
+
+          expect(public_project.project_namespace.reload.visibility_level).to eq(Gitlab::VisibilityLevel::PRIVATE)
         end
       end
 
@@ -1727,7 +2274,8 @@ RSpec.describe Organizations::Transfer::GroupsService, :aggregate_failures, feat
           {
             'group_id' => group.id,
             'organization_id' => new_organization.id,
-            'current_user_id' => user.id
+            'current_user_id' => user.id,
+            'force' => false
           }
         )
 

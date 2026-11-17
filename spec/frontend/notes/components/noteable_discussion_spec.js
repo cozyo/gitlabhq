@@ -216,6 +216,25 @@ describe('noteable_discussion component', () => {
       expect(noteFormProps.autosaveKey).toBe(`Note/Issue/${discussionMock.id}/Reply`);
     });
 
+    it('passes the thread participants, most recent first, to the reply form', async () => {
+      createComponent({
+        discussion: {
+          ...discussionMock,
+          notes: [
+            { ...discussionMock.notes[0], author: { id: 1, username: 'arlie' } },
+            { ...discussionMock.notes[0], id: 'reply', author: { id: 2, username: 'deloras' } },
+          ],
+        },
+      });
+      wrapper.findComponent(DiscussionReplyPlaceholder).vm.$emit('focus');
+      await nextTick();
+
+      expect(wrapper.findComponent(NoteForm).props('threadParticipants')).toEqual([
+        'deloras',
+        'arlie',
+      ]);
+    });
+
     it.each`
       noteType      | isNoteInternal | saveButtonTitle
       ${'public'}   | ${false}       | ${'Reply'}

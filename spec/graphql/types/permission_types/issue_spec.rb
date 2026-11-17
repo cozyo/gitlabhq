@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Types::PermissionTypes::Issue do
-  it do
+  it 'exposes issue, design, note and issue relation permissions as fields' do
     expected_permissions = [
       :read_issue, :admin_issue, :update_issue, :reopen_issue,
       :read_design, :create_design, :destroy_design,

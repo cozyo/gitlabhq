@@ -8,6 +8,12 @@ module Integrations
 
       DUO_SLACK_DOCS_URL = 'https://docs.gitlab.com/user/project/integrations/gitlab_slack_application/#gitlab-duo'
 
+      NO_ACCESS_MESSAGES = {
+        experiment_features_disabled: 'This feature requires experiment and beta GitLab Duo features to be turned on. ',
+        no_duo_seat: 'This feature requires GitLab Duo Agent Platform. ',
+        externally_shared_channel: 'GitLab Duo is not available in channels shared with external organizations. '
+      }.freeze
+
       def initialize(params)
         @params = params.with_indifferent_access
         @slack_event = (@params[:event] || {}).with_indifferent_access
@@ -31,6 +37,12 @@ module Integrations
           return ServiceResponse.success
         end
 
+        # Checked before the user lookup, so external users get no account-linking prompt either.
+        if externally_shared_channel?
+          block_mention(nil, :externally_shared_channel)
+          return ServiceResponse.success
+        end
+
         gitlab_user = slack_gitlab_user_connection&.user
 
         unless gitlab_user
@@ -40,39 +52,10 @@ module Integrations
           return ServiceResponse.success
         end
 
-        unless gitlab_user.can?(:use_slash_commands)
+        unless Ability.allowed?(gitlab_user, :use_slash_commands)
           track_blocked_mention(gitlab_user, 'no_permission')
           return ServiceResponse.success
         end
-
-        unless Feature.enabled?(:slack_duo_agent, gitlab_user)
-          track_blocked_mention(gitlab_user, 'feature_flag_disabled')
-          post_no_access_message(
-            'You do not have access to this feature yet. ' \
-              "For more information, see #{DUO_SLACK_DOCS_URL}"
-          )
-          return ServiceResponse.success
-        end
-
-        unless experiment_features_available?(gitlab_user)
-          track_blocked_mention(gitlab_user, 'experiment_features_disabled')
-          post_no_access_message(
-            'This feature requires experiment and beta GitLab Duo features to be turned on. ' \
-              "For more information, see #{DUO_SLACK_DOCS_URL}"
-          )
-          return ServiceResponse.success
-        end
-
-        unless gitlab_user.allowed_to_use?(:duo_agent_platform)
-          track_blocked_mention(gitlab_user, 'no_duo_seat')
-          post_no_access_message(
-            'This feature requires GitLab Duo Agent Platform. ' \
-              "For more information, see #{DUO_SLACK_DOCS_URL}"
-          )
-          return ServiceResponse.success
-        end
-
-        track_internal_event('receive_slack_duo_mention', user: gitlab_user)
 
         trigger_duo_flow(gitlab_user)
 
@@ -85,6 +68,11 @@ module Integrations
 
       def valid_event?
         slack_workspace_id.present? && slack_user_id.present? && channel_id.present? && thread_ts.present?
+      end
+
+      # Fails closed: Slack documents the flag on every event callback, but older events arrived without it.
+      def externally_shared_channel?
+        params[:is_ext_shared_channel] != false
       end
 
       def track_blocked_mention(gitlab_user, reason)
@@ -112,9 +100,9 @@ module Integrations
         thread_ts != message_ts ? thread_ts : nil
       end
 
-      # Overridden in EE. GitLab Duo in Slack is an EE-only feature.
-      def experiment_features_available?(_gitlab_user)
-        false
+      def block_mention(gitlab_user, reason)
+        track_blocked_mention(gitlab_user, reason.to_s)
+        post_no_access_message("#{NO_ACCESS_MESSAGES.fetch(reason)}For more information, see #{DUO_SLACK_DOCS_URL}")
       end
 
       def post_no_access_message(text)
@@ -138,8 +126,11 @@ module Integrations
       end
       strong_memoize_attr :slack_gitlab_user_connection
 
-      # Override in EE to trigger a Duo flow.
-      def trigger_duo_flow(_gitlab_user); end
+      # Overridden in EE, which runs GitLab Duo. FOSS has none, so it refuses with the experiment setting,
+      # which EE also answers through super.
+      def trigger_duo_flow(gitlab_user)
+        block_mention(gitlab_user, :experiment_features_disabled)
+      end
 
       def ensure_user_linked
         url = ChatNames::AuthorizeUserService.new(authorize_params).execute

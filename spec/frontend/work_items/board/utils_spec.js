@@ -34,6 +34,28 @@ describe('work item board utils', () => {
       ).toMatchObject({ status: { name: 'To do' } });
     });
 
+    it('adds includeAiSessions when it is true', () => {
+      expect(
+        boardColumnQueryVariables({
+          rootPageFullPath: 'full/path',
+          baseQueryVariables,
+          groupFilter: { status: { name: 'To do' } },
+          includeAiSessions: true,
+        }),
+      ).toMatchObject({ includeAiSessions: true });
+    });
+
+    it('omits includeAiSessions when it is false', () => {
+      expect(
+        boardColumnQueryVariables({
+          rootPageFullPath: 'full/path',
+          baseQueryVariables,
+          groupFilter: { status: { name: 'To do' } },
+          includeAiSessions: false,
+        }),
+      ).not.toHaveProperty('includeAiSessions');
+    });
+
     describe('when the base variables carry List view pagination state', () => {
       it('drops the list cursors and lastPageSize', () => {
         expect(
@@ -59,7 +81,7 @@ describe('work item board utils', () => {
   });
 
   describe('boardColumnCountVariables', () => {
-    it('drops firstPageSize along with the List view pagination state', () => {
+    it('drops firstPageSize and sort along with the List view pagination state', () => {
       expect(
         boardColumnCountVariables({
           rootPageFullPath: 'full/path',
@@ -74,8 +96,25 @@ describe('work item board utils', () => {
       ).toEqual({
         fullPath: 'full/path',
         state: 'opened',
-        sort: 'CREATED_DESC',
         status: { name: 'To do' },
+        countLimit: 1000,
+      });
+    });
+
+    it('keeps sort when searching, since it changes the search matches', () => {
+      expect(
+        boardColumnCountVariables({
+          rootPageFullPath: 'full/path',
+          baseQueryVariables: { state: 'opened', search: 'bug', sort: 'RELATIVE_POSITION_ASC' },
+          groupFilter: { status: { name: 'To do' } },
+        }),
+      ).toEqual({
+        fullPath: 'full/path',
+        state: 'opened',
+        search: 'bug',
+        sort: 'RELATIVE_POSITION_ASC',
+        status: { name: 'To do' },
+        countLimit: 1000,
       });
     });
   });

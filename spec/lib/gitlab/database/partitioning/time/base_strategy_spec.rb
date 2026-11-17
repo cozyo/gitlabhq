@@ -56,6 +56,37 @@ RSpec.describe Gitlab::Database::Partitioning::Time::BaseStrategy, feature_categ
         expect { strategy }.to raise_error(ArgumentError, /retain_for must be an ActiveSupport::Duration.*got: 5/m)
       end
     end
+
+    context 'when retain_for is a callable' do
+      let(:retain_for) { -> { raise 'evaluated at initialization' } }
+
+      it 'does not evaluate it' do
+        expect { strategy }.not_to raise_error
+      end
+    end
+  end
+
+  describe '#retain_for' do
+    context 'when the callable returns a duration and then :ever' do
+      it 'evaluates the callable on every read', :aggregate_failures do
+        retention = 3.months
+        strategy = described_class.new(model, partitioning_key, retain_for: -> { retention })
+
+        expect(strategy.retain_for).to eq(3.months)
+
+        retention = :ever
+
+        expect(strategy.retain_for).to be_nil
+      end
+    end
+
+    context 'when the callable returns an unsupported value' do
+      subject(:strategy) { described_class.new(model, partitioning_key, retain_for: -> { nil }) }
+
+      it 'raises an ArgumentError' do
+        expect { strategy.retain_for }.to raise_error(ArgumentError, /or a callable returning either, got: nil/)
+      end
+    end
   end
 
   describe '#retain_detached_partitions_for' do

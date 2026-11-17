@@ -207,6 +207,20 @@ RSpec.describe ResolvesPipelines, feature_category: :source_code_management do
 
       expect(resolve_pipelines(ids: ids)).to contain_exactly(pipeline1)
     end
+
+    context 'when a child pipeline id is included' do
+      let_it_be(:child_pipeline) { create(:ci_pipeline, project: project, source: :parent_pipeline) }
+
+      it 'returns the child pipeline' do
+        ids = [pipeline1.to_global_id.to_s, child_pipeline.to_global_id.to_s]
+
+        expect(resolve_pipelines(ids: ids)).to contain_exactly(pipeline1, child_pipeline)
+      end
+
+      it 'excludes child pipelines when ids are not given' do
+        expect(resolve_pipelines).to contain_exactly(*all_pipelines, pipeline1, pipeline2, pipeline3)
+      end
+    end
   end
 
   def resolve_pipelines(args = {}, context = { current_user: current_user })

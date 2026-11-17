@@ -1,4 +1,1 @@
-status: rollout
-feature_flag: vue3_migrate_repo_settings
-group: group::source code
-migration_issue: https://gitlab.com/gitlab-org/gitlab/-/work_items/613677
+status: migrated

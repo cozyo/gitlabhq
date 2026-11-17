@@ -533,6 +533,54 @@ RSpec.describe Gitlab::GitalyClient, feature_category: :gitaly do
       end
     end
 
+    context 'when the route_gitaly_through_gitway_for_user feature flag is enabled for a user' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:other_user) { create(:user) }
+
+      let(:context) { { user: user } }
+
+      subject(:address) { Gitlab::ApplicationContext.with_context(context) { described_class.address('default') } }
+
+      before do
+        stub_storage_settings('default' => { 'gitaly_address' => gitaly_address, 'gitway_address' => gitway_address })
+        stub_feature_flags(route_gitaly_through_gitway: false)
+      end
+
+      context 'when it is enabled for the current user' do
+        before do
+          stub_feature_flags(route_gitaly_through_gitway_for_user: user)
+        end
+
+        it { is_expected.to eq(gitway_address) }
+
+        context 'when the storage has no gitway_address' do
+          before do
+            stub_storage_settings('default' => { 'gitaly_address' => gitaly_address })
+          end
+
+          it { is_expected.to eq(gitaly_address) }
+        end
+      end
+
+      context 'when it is enabled for another user' do
+        before do
+          stub_feature_flags(route_gitaly_through_gitway_for_user: other_user)
+        end
+
+        it { is_expected.to eq(gitaly_address) }
+      end
+
+      context 'when the request has no user' do
+        let(:context) { {} }
+
+        before do
+          stub_feature_flags(route_gitaly_through_gitway_for_user: user)
+        end
+
+        it { is_expected.to eq(gitaly_address) }
+      end
+    end
+
     context 'when the storage has a gitway_address and the features table is unavailable' do
       before do
         stub_storage_settings('default' => { 'gitaly_address' => gitaly_address, 'gitway_address' => gitway_address })
@@ -732,6 +780,20 @@ RSpec.describe Gitlab::GitalyClient, feature_category: :gitaly do
     end
   end
 
+  describe '.allow_slow_merge_base', :request_store do
+    it 'keeps the flag set until the outermost block returns when nested' do
+      described_class.allow_slow_merge_base do
+        described_class.allow_slow_merge_base do
+          expect(described_class.slow_merge_base_allowed?).to be(true)
+        end
+
+        expect(described_class.slow_merge_base_allowed?).to be(true)
+      end
+
+      expect(described_class.slow_merge_base_allowed?).to be(false)
+    end
+  end
+
   describe '.request_kwargs' do
     it 'sets the gitaly-session-id in the metadata' do
       results = described_class.request_kwargs('default', timeout: 1)
@@ -889,6 +951,12 @@ RSpec.describe Gitlab::GitalyClient, feature_category: :gitaly do
           expect(metadata).not_to have_key(Labkit::Fields::CALLER_ID)
         end
       end
+    end
+
+    it 'names the storage in gitaly-storage' do
+      metadata = described_class.request_kwargs('default', timeout: 1)[:metadata]
+
+      expect(metadata['gitaly-storage']).to eq('default')
     end
 
     context 'MVCC manifest pin in metadata' do

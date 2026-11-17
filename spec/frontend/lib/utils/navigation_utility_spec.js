@@ -1,6 +1,11 @@
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
-import findAndFollowLink from '~/lib/utils/navigation_utility';
-import * as navigationUtils from '~/lib/utils/navigation_utility';
+import {
+  findAndFollowLink,
+  findAndFollowChildLink,
+  initPrefetchLinks,
+  prefetchDocument,
+  registerNavShortcutLinks,
+} from '~/lib/utils/navigation_utility';
 import { visitUrl } from '~/lib/utils/url_utility';
 
 jest.mock('~/lib/utils/url_utility');
@@ -45,11 +50,11 @@ describe('registerNavShortcutLinks', () => {
   ];
 
   beforeEach(() => {
-    navigationUtils.registerNavShortcutLinks(menuItems);
+    registerNavShortcutLinks(menuItems);
   });
 
   afterEach(() => {
-    navigationUtils.registerNavShortcutLinks([]);
+    registerNavShortcutLinks([]);
     resetHTMLFixture();
   });
 
@@ -86,7 +91,7 @@ describe('registerNavShortcutLinks', () => {
   });
 
   it('does not follow registered links after they are re-registered with new items', () => {
-    navigationUtils.registerNavShortcutLinks([]);
+    registerNavShortcutLinks([]);
 
     findAndFollowLink('.shortcuts-tree');
 
@@ -94,7 +99,7 @@ describe('registerNavShortcutLinks', () => {
   });
 
   it('follows a registered link via findAndFollowChildLink when it is not rendered in the DOM', () => {
-    navigationUtils.findAndFollowChildLink('.shortcuts-tree');
+    findAndFollowChildLink('.shortcuts-tree');
 
     expect(visitUrl).toHaveBeenCalledWith('/flightjs/Flight/-/tree/master');
   });
@@ -106,7 +111,7 @@ describe('findAndFollowChildLink', () => {
 
     setHTMLFixture(`<li class="gl-disclosure-item my-shortcut"><a href="${href}">link</a></li>`);
 
-    navigationUtils.findAndFollowChildLink('.my-shortcut');
+    findAndFollowChildLink('.my-shortcut');
 
     expect(visitUrl).toHaveBeenCalledWith(href);
 
@@ -118,7 +123,7 @@ describe('findAndFollowChildLink', () => {
 
     setHTMLFixture(`<a class="my-shortcut" href="${parentHref}"><span>link</span></a>`);
 
-    navigationUtils.findAndFollowChildLink('.my-shortcut');
+    findAndFollowChildLink('.my-shortcut');
 
     expect(visitUrl).toHaveBeenCalledWith(parentHref);
 
@@ -133,7 +138,7 @@ describe('findAndFollowChildLink', () => {
       `<a class="my-shortcut" href="${parentHref}"><a href="${childHref}">link</a></a>`,
     );
 
-    navigationUtils.findAndFollowChildLink('.my-shortcut');
+    findAndFollowChildLink('.my-shortcut');
 
     expect(visitUrl).toHaveBeenCalledWith('/parent/path');
     expect(visitUrl).toHaveBeenCalledTimes(1);
@@ -141,7 +146,7 @@ describe('findAndFollowChildLink', () => {
 
   it('does not throw an exception when the selector does not exist', () => {
     // this should not throw an exception
-    navigationUtils.findAndFollowChildLink('.this-selector-does-not-exist');
+    findAndFollowChildLink('.this-selector-does-not-exist');
 
     expect(visitUrl).not.toHaveBeenCalled();
   });
@@ -154,7 +159,7 @@ describe('prefetchDocument', () => {
     jest.spyOn(document, 'createElement').mockImplementation(() => linkElement);
     jest.spyOn(document.head, 'appendChild');
 
-    navigationUtils.prefetchDocument('index.htm');
+    prefetchDocument('index.htm');
 
     expect(document.head.appendChild).toHaveBeenCalledWith(linkElement);
     expect(linkElement.href).toEqual('http://test.host/index.htm');
@@ -178,7 +183,7 @@ describe('initPrefetchLinks', () => {
 
     jest.spyOn(newLink, 'addEventListener');
 
-    navigationUtils.initPrefetchLinks('.js-test-prefetch-link');
+    initPrefetchLinks('.js-test-prefetch-link');
     newLink.dispatchEvent(mouseOverEvent);
 
     expect(newLink.addEventListener).toHaveBeenCalled();
@@ -189,13 +194,15 @@ describe('initPrefetchLinks', () => {
     const mouseOutEvent = new Event('mouseout');
 
     jest.spyOn(newLink, 'addEventListener');
-    jest.spyOn(navigationUtils, 'prefetchDocument').mockImplementation(() => true);
+    jest.spyOn(document.head, 'appendChild');
 
-    navigationUtils.initPrefetchLinks('.js-test-prefetch-link');
+    initPrefetchLinks('.js-test-prefetch-link');
     newLink.dispatchEvent(mouseOverEvent);
     newLink.dispatchEvent(mouseOutEvent);
 
-    expect(navigationUtils.prefetchDocument).not.toHaveBeenCalled();
+    jest.runAllTimers();
+
+    expect(document.head.appendChild).not.toHaveBeenCalled();
   });
 
   describe('executes correctly when hovering long enough', () => {
@@ -209,7 +216,7 @@ describe('initPrefetchLinks', () => {
     it('calls prefetchDocument which adds to document', () => {
       jest.spyOn(document.head, 'appendChild');
 
-      navigationUtils.initPrefetchLinks('.js-test-prefetch-link');
+      initPrefetchLinks('.js-test-prefetch-link');
       newLink.dispatchEvent(mouseOverEvent);
 
       jest.runAllTimers();
@@ -219,7 +226,7 @@ describe('initPrefetchLinks', () => {
     });
 
     it('removes Event Listener when fired so only done once', () => {
-      navigationUtils.initPrefetchLinks('.js-test-prefetch-link');
+      initPrefetchLinks('.js-test-prefetch-link');
       newLink.dispatchEvent(mouseOverEvent);
 
       jest.runAllTimers();

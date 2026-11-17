@@ -193,10 +193,14 @@ RSpec.describe InstanceConfiguration, feature_category: :configuration do
           create(:plan_limits,
             :default_plan,
             ci_pipeline_size: 1001,
+            ci_pipeline_variables_count: 1009,
+            ci_variable_value_size: 1010,
+            ci_variable_file_value_size: 1011,
             ci_active_jobs: 1002,
             ci_project_subscriptions: 1004,
             ci_pipeline_schedules: 1005,
             ci_needs_size_limit: 1006,
+            ci_job_variables_count: 1012,
             ci_registered_group_runners: 1007,
             ci_registered_project_runners: 1008
           )
@@ -207,9 +211,13 @@ RSpec.describe InstanceConfiguration, feature_category: :configuration do
 
           expect(ci_cd_size_limits[:Default]).to eq({
             ci_active_jobs: 1002,
+            ci_job_variables_count: 1012,
             ci_needs_size_limit: 1006,
             ci_pipeline_schedules: 1005,
             ci_pipeline_size: 1001,
+            ci_variable_file_value_size: 1011,
+            ci_variable_value_size: 1010,
+            ci_pipeline_variables_count: 1009,
             ci_project_subscriptions: 1004,
             ci_registered_group_runners: 1007,
             ci_registered_project_runners: 1008
@@ -246,6 +254,7 @@ RSpec.describe InstanceConfiguration, feature_category: :configuration do
             project_export_limit: 1015,
             project_download_export_limit: 1016,
             project_import_limit: 1017,
+            github_gists_import_limit: 1052,
             group_export_limit: 1018,
             group_download_export_limit: 1019,
             group_import_limit: 1020,
@@ -281,7 +290,11 @@ RSpec.describe InstanceConfiguration, feature_category: :configuration do
             throttle_authenticated_files_api_enabled: true,
             throttle_authenticated_files_api_requests_per_period: 1048,
             throttle_authenticated_files_api_period_in_seconds: 1049,
-            create_organization_api_limit: 1050
+            create_organization_api_limit: 1050,
+            project_relations_export_limit: 1051,
+            project_relations_export_download_limit: 1052,
+            group_relations_export_limit: 1053,
+            group_relations_export_download_limit: 1054
           )
         end
 
@@ -300,9 +313,14 @@ RSpec.describe InstanceConfiguration, feature_category: :configuration do
           expect(rate_limits[:project_export]).to eq({ enabled: true, requests_per_period: 1015, period_in_seconds: 60 })
           expect(rate_limits[:project_export_download]).to eq({ enabled: true, requests_per_period: 1016, period_in_seconds: 60 })
           expect(rate_limits[:project_import]).to eq({ enabled: true, requests_per_period: 1017, period_in_seconds: 60 })
+          expect(rate_limits[:github_gists_import]).to eq({ enabled: true, requests_per_period: 1052, period_in_seconds: 60 })
           expect(rate_limits[:group_export]).to eq({ enabled: true, requests_per_period: 1018, period_in_seconds: 60 })
           expect(rate_limits[:group_export_download]).to eq({ enabled: true, requests_per_period: 1019, period_in_seconds: 60 })
           expect(rate_limits[:group_import]).to eq({ enabled: true, requests_per_period: 1020, period_in_seconds: 60 })
+          expect(rate_limits[:project_relations_export]).to eq({ enabled: true, requests_per_period: 1051, period_in_seconds: 60 })
+          expect(rate_limits[:project_relations_export_download]).to eq({ enabled: true, requests_per_period: 1052, period_in_seconds: 60 })
+          expect(rate_limits[:group_relations_export]).to eq({ enabled: true, requests_per_period: 1053, period_in_seconds: 60 })
+          expect(rate_limits[:group_relations_export_download]).to eq({ enabled: true, requests_per_period: 1054, period_in_seconds: 60 })
           expect(rate_limits[:raw_blob]).to eq({ enabled: true, requests_per_period: 1021, period_in_seconds: 60 })
           expect(rate_limits[:search_rate_limit]).to eq({ enabled: true, requests_per_period: 1022, period_in_seconds: 60 })
           expect(rate_limits[:search_rate_limit_unauthenticated]).to eq({ enabled: true, requests_per_period: 1000, period_in_seconds: 60 })

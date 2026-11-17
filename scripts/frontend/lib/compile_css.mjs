@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { debuglog } from 'node:util';
 import autoprefixer from 'autoprefixer';
 import postcss from 'postcss';
 import postcssCustomProperties from 'postcss-custom-properties';
@@ -14,6 +15,7 @@ import IS_JH from '../../../config/helpers/is_jh_env.js';
 import { postCssColorToHex } from './postcss_color_to_hex.js';
 
 const ROOT_PATH = path.resolve(import.meta.dirname, '../../../');
+const debug = debuglog('compile_css');
 const OUTPUT_PATH = path.join(ROOT_PATH, 'app/assets/builds/');
 
 const BASE_PATH = 'app/assets/stylesheets';
@@ -80,7 +82,7 @@ export function resolveLoadPaths() {
  */
 function findSourceFiles(globPath, options = {}) {
   const { ignore = [SCSS_PARTIAL_GLOB], basePath = BASE_PATH } = options;
-  console.log('Resolving source', globPath);
+  debug('Resolving source %s', globPath);
 
   const scssPaths = path.join(ROOT_PATH, globPath);
 
@@ -170,7 +172,7 @@ function resolveCompilationTargets(filter) {
         result.set(dest, source);
       }
     }
-    console.log(`${sourcePath} resolved to:`, log);
+    debug('%s resolved to: %O', sourcePath, log);
   }
 
   /*

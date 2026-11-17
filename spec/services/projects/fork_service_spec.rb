@@ -68,6 +68,17 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
         expect(fork_of_project.squash_commit_template).to eq(project.squash_commit_template)
       end
 
+      context 'when the instance default differs from the source project setting' do
+        before do
+          project.update!(remove_source_branch_after_merge: true)
+          stub_application_setting(default_remove_source_branch_after_merge: false)
+        end
+
+        it 'uses the instance default for the fork' do
+          expect(fork_of_project.remove_source_branch_after_merge).to be(false)
+        end
+      end
+
       context 'when source project repository storage is disabled' do
         before do
           stub_application_setting(pick_repository_storage: 'storage_1')
@@ -465,6 +476,20 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
           end
         end
 
+        context 'when the source repository uses the MVCC reference backend' do
+          before do
+            allow(project.repository).to receive(:mvcc_reference_backend?).and_return(true)
+          end
+
+          it 'returns an error and does not fork' do
+            expect { response }.not_to change { Project.count }
+
+            is_expected.to be_error
+            expect(response.message).to include('MVCC reference backend')
+            expect(response.reason).to eq(:mvcc_reference_backend)
+          end
+        end
+
         context 'when a non-root project is pending pool disconnection' do
           let!(:pool_repository) { create(:pool_repository, source_project: root_project) }
           let!(:root_project) { create(:project, :public, :repository, organization: project.organization) }
@@ -572,7 +597,7 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
   describe '#valid_fork_targets' do
     subject { service.valid_fork_targets }
 
-    let(:finder_mock) { instance_double('ForkTargetsFinder', execute: ['finder_return_value']) }
+    let(:finder_mock) { instance_double(ForkTargetsFinder, execute: ['finder_return_value']) }
 
     before do
       allow(ForkTargetsFinder).to receive(:new).with(project, user).and_return(finder_mock)
@@ -605,16 +630,23 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
     let(:params) { {} }
 
     context 'when target is not passed' do
-      context 'when current user is an admin' do
+      context 'when current user is an admin in admin mode', :enable_admin_mode do
         let(:user) { build(:user, :admin) }
 
         it { is_expected.to be_truthy }
       end
 
+      context 'when current user is an admin not in admin mode' do
+        let(:user) { create(:admin) }
+        let(:params) { { namespace: create(:group) } }
+
+        it { is_expected.to be_falsey }
+      end
+
       context 'when current_user is not an admin' do
         let(:user) { create(:user) }
 
-        let(:finder_mock) { instance_double('ForkTargetsFinder', execute: [user.namespace]) }
+        let(:finder_mock) { instance_double(ForkTargetsFinder, execute: [user.namespace]) }
 
         before do
           allow(ForkTargetsFinder).to receive(:new).with(project, user).and_return(finder_mock)
@@ -639,10 +671,16 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
 
       let(:target) { create(:group) }
 
-      context 'when current user is an admin' do
+      context 'when current user is an admin in admin mode', :enable_admin_mode do
         let(:user) { build(:user, :admin) }
 
         it { is_expected.to be_truthy }
+      end
+
+      context 'when current user is an admin not in admin mode' do
+        let(:user) { create(:admin) }
+
+        it { is_expected.to be_falsey }
       end
 
       context 'when current user is not an admin' do
@@ -653,13 +691,13 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
         end
 
         context 'when target namespace is in valid fork targets' do
-          let(:finder_mock) { instance_double('ForkTargetsFinder', execute: [target]) }
+          let(:finder_mock) { instance_double(ForkTargetsFinder, execute: [target]) }
 
           it { is_expected.to be_truthy }
         end
 
         context 'when target namespace is not in valid fork targets' do
-          let(:finder_mock) { instance_double('ForkTargetsFinder', execute: [create(:group)]) }
+          let(:finder_mock) { instance_double(ForkTargetsFinder, execute: [create(:group)]) }
 
           it { is_expected.to be_falsey }
         end

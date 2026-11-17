@@ -160,6 +160,26 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
           expect(results[other_child.id].archived).to be false
         end
       end
+
+      context 'when a namespace is scheduled for deletion' do
+        before do
+          create(:group_deletion_schedule, group: child_group)
+        end
+
+        it 'marks it and its descendants as self_or_ancestors_deletion_scheduled' do
+          results = namespaces_with_ancestors_inherited_settings.index_by(&:namespace_id)
+
+          expect(results[root_group.id].self_or_ancestors_deletion_scheduled).to be false
+          expect(results[child_group.id].self_or_ancestors_deletion_scheduled).to be true
+          expect(results[grandchild_group.id].self_or_ancestors_deletion_scheduled).to be true
+        end
+      end
+    end
+
+    describe '#self_or_ancestors_deletion_scheduled' do
+      it 'returns nil when not loaded through .with_ancestors_inherited_settings' do
+        expect(namespace_settings.self_or_ancestors_deletion_scheduled).to be_nil
+      end
     end
 
     describe '.next_namespace_ids' do
@@ -951,50 +971,28 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
       )
     end
 
-    context 'when `granular_personal_access_tokens_enforcement_saas` feature flag is disabled' do
+    context 'when enforce_granular_tokens is false' do
       before do
-        stub_feature_flags(granular_personal_access_tokens_enforcement_saas: false)
+        namespace_settings.enforce_granular_tokens = false
       end
 
       it { is_expected.to be false }
     end
 
-    context 'when `granular_personal_access_tokens_enforcement_saas` is enabled for a different namespace' do
-      before do
-        stub_feature_flags(granular_personal_access_tokens_enforcement_saas: build_stubbed(:namespace))
-      end
+    context 'when granular_tokens_enforced_after is in the future' do
+      let(:enforced_after) { 1.day.from_now.to_date }
 
       it { is_expected.to be false }
     end
 
-    context 'when `granular_personal_access_tokens_enforcement_saas` feature flag is enabled' do
-      before do
-        stub_feature_flags(granular_personal_access_tokens_enforcement_saas: namespace_settings.namespace.root_ancestor)
-      end
+    context 'when granular_tokens_enforced_after is today' do
+      it { is_expected.to be true }
+    end
 
-      context 'when enforce_granular_tokens is false' do
-        before do
-          namespace_settings.enforce_granular_tokens = false
-        end
+    context 'when granular_tokens_enforced_after is in the past' do
+      let(:enforced_after) { 1.day.ago.to_date }
 
-        it { is_expected.to be false }
-      end
-
-      context 'when granular_tokens_enforced_after is in the future' do
-        let(:enforced_after) { 1.day.from_now.to_date }
-
-        it { is_expected.to be false }
-      end
-
-      context 'when granular_tokens_enforced_after is today' do
-        it { is_expected.to be true }
-      end
-
-      context 'when granular_tokens_enforced_after is in the past' do
-        let(:enforced_after) { 1.day.ago.to_date }
-
-        it { is_expected.to be true }
-      end
+      it { is_expected.to be true }
     end
   end
 

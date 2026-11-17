@@ -14,8 +14,8 @@ module API
         tags %w[suggestions]
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the suggestion'
-        optional :commit_message, type: String, desc: "A custom commit message to use instead of the default generated message or the project's default message"
+        requires :id, type: Integer, desc: 'ID of the suggestion.'
+        optional :commit_message, type: String, desc: "Custom commit message to use instead of the default generated message or the project's default message."
       end
       route_setting :authorization, permissions: :apply_suggestion,
         boundary: -> { find_suggestion&.note&.project }, boundary_type: :project
@@ -36,8 +36,8 @@ module API
         tags %w[suggestions]
       end
       params do
-        requires :ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: "An array of the suggestion IDs"
-        optional :commit_message, type: String, desc: "A custom commit message to use instead of the default generated message or the project's default message"
+        requires :ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of suggestions to apply.'
+        optional :commit_message, type: String, desc: "Custom commit message to use instead of the default generated message or the project's default message."
       end
       route_setting :authorization, permissions: :apply_suggestion,
         boundary: -> { find_suggestions.first&.note&.project }, boundary_type: :project
@@ -69,11 +69,19 @@ module API
         result = ::Suggestions::ApplyService.new(current_user, *suggestions, message: message).execute
 
         if result[:status] == :success
-          present suggestions, with: Entities::Suggestion, current_user: current_user
+          present reload_suggestions(suggestions), with: Entities::Suggestion, current_user: current_user
         else
           http_status = result[:http_status] || :bad_request
           render_api_error!(result[:message], http_status)
         end
+      end
+
+      # ApplyService marks the suggestions as applied with update_all, which
+      # leaves the records loaded here, and what they memoized, as they were.
+      def reload_suggestions(suggestions)
+        reloaded = Suggestion.id_in(Array.wrap(suggestions).map(&:id)).to_a
+
+        suggestions.is_a?(Array) ? reloaded : reloaded.first
       end
 
       def authorize_suggestions(*suggestions)

@@ -31,7 +31,7 @@ RSpec.describe 'Group settings > Advanced', :with_current_organization, feature_
       visit new_group_full_path
 
       expect(page).to have_current_path(new_group_full_path, ignore_query: true)
-      expect(find('h1.home-panel-title')).to have_content(group.name)
+      expect(page).to have_css('h1', text: group.name)
     end
 
     it 'the old group path redirects to the new path' do
@@ -39,7 +39,7 @@ RSpec.describe 'Group settings > Advanced', :with_current_organization, feature_
       visit old_group_full_path
 
       expect(page).to have_current_path(new_group_full_path, ignore_query: true)
-      expect(find('h1.home-panel-title')).to have_content(group.name)
+      expect(page).to have_css('h1', text: group.name)
     end
 
     context 'with a subgroup' do

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to create, manage, and delete project labels, and promote them to group labels.
 title: Project labels API
 ---
@@ -41,6 +41,7 @@ GET /projects/:id/labels
 | `include_ancestor_groups` | boolean | no | Include ancestor groups. Defaults to `true`. |
 | `search` | string | no | Keyword to filter labels by. |
 | `archived` | boolean | no | If `true`, returns only archived labels. If unset, returns all labels. |
+{.sortable}
 
 ```shell
 curl --request GET \
@@ -186,6 +187,7 @@ POST /projects/:id/labels
 | `description` | string  | no       | The description of the label |
 | `priority`    | integer | no       | The priority of the label. Must be greater or equal than zero or `null` to remove the priority. |
 | `archived`    | boolean | no       | If `true`, marks the label as archived. Default value: `false`. |
+{.sortable}
 
 ```shell
 curl --request POST \
@@ -216,7 +218,22 @@ Example response:
 
 ## Delete a project label
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267374) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `label_delete_rate_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Deletes a specified label from a project.
+
+By default, this endpoint is rate limited to 120 requests every minute for each user.
+The limit is shared with deleting group labels and with deleting labels in the UI.
+Administrators can change the limit with the `label_delete_limit` [application setting](settings.md#available-settings).
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 DELETE /projects/:id/labels/:label_id
@@ -253,6 +270,7 @@ PUT /projects/:id/labels/:label_id
 | `description`   | string  | no                                | The new description of the label |
 | `priority`    | integer | no       | The new priority of the label. Must be greater or equal than zero or `null` to remove the priority. |
 | `archived`    | boolean | no       | If `true`, marks the label as archived. Default value: `false`. |
+{.sortable}
 
 ```shell
 curl --request PUT \

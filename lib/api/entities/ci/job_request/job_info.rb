@@ -6,6 +6,9 @@ module API
       module JobRequest
         class JobInfo < Grape::Entity
           expose :id, :name, :stage
+          expose :tag_list, documentation: { type: 'String', is_array: true, example: %w[docker ruby] } do |build|
+            build.tag_list.sort
+          end
 
           expose :pipeline_id
 

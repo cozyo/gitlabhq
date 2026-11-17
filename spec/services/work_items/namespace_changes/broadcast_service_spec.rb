@@ -180,26 +180,25 @@ RSpec.describe WorkItems::NamespaceChanges::BroadcastService, :clean_gitlab_redi
       allow(Gitlab::ApplicationRateLimiter).to receive(:peek)
         .with(:namespace_work_item_changes_broadcast, scope: anything).and_return(false)
       allow(Gitlab::ApplicationRateLimiter).to receive(:peek)
-        .with(:namespace_work_item_changes_broadcast, scope: { group: group }).and_return(true)
+        .with(:namespace_work_item_changes_broadcast, scope: { namespace: group.id.to_s }).and_return(true)
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
         .with(:namespace_work_item_changes_broadcast, scope: anything).and_return(false)
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(:namespace_work_item_changes_broadcast, scope: { group: group }).and_return(true)
+        .with(:namespace_work_item_changes_broadcast, scope: { namespace: group.id.to_s }).and_return(true)
+      allow(GitlabSchema.subscriptions).to receive(:trigger).and_call_original
+      allow(Gitlab::Graphql::Subscriptions::DroppedEvents).to receive(:count)
     end
 
-    it 'skips only the rate limited namespace' do
+    it 'broadcasts to the other namespaces and drops the rate limited one', :aggregate_failures do
+      topics = []
+      allow(GitlabSchema.subscriptions).to receive(:execute_all) { |event, _payload| topics << event.topic }
+
       execute
 
-      expect(GitlabSchema.subscriptions).to have_received(:trigger).with(
-        'namespaceWorkItemChanges',
-        { namespace_id: project.project_namespace.to_gid },
-        { work_item_id: work_item.id, action: action }
-      )
-      expect(GitlabSchema.subscriptions).not_to have_received(:trigger).with(
-        'namespaceWorkItemChanges',
-        { namespace_id: group.to_gid },
-        anything
-      )
+      encoded_gid = Base64.urlsafe_encode64(project.project_namespace.to_gid.to_s, padding: false)
+      expect(topics).to contain_exactly(":namespaceWorkItemChanges:namespaceId:#{encoded_gid}")
+      expect(Gitlab::Graphql::Subscriptions::DroppedEvents).to have_received(:count)
+        .with('namespaceWorkItemChanges', :rate_limited).once
     end
   end
 
@@ -214,6 +213,13 @@ RSpec.describe WorkItems::NamespaceChanges::BroadcastService, :clean_gitlab_redi
 
     it 'skips the readability queries' do
       expect(work_item).not_to receive(:hidden?)
+
+      execute
+    end
+
+    it 'counts one dropped event per namespace' do
+      expect(Gitlab::Graphql::Subscriptions::DroppedEvents).to receive(:count)
+        .with(:namespace_work_item_changes, :rate_limited, 2)
 
       execute
     end

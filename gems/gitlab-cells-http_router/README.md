@@ -70,26 +70,62 @@ The snapshot is read through the Repository Files API rather than `/-/raw`, whos
 rate limit is low enough to fail the job under load. In CI the request carries `CI_JOB_TOKEN`
 through `RouterSnapshot.job_token` so it counts as authenticated.
 
+## BaseSnapshot
+
+Builds the URL of the GitLab snapshot on the merge request target. `SnapshotComparison` uses it
+to tell the routes that a branch adds or changes from the routes that the branch inherits.
+
+```ruby
+Gitlab::Cells::HttpRouter::BaseSnapshot.url
+# => "https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab/repository/files/config%2Frouting%2Fgitlab_routes.json/raw?ref=master"
+
+# Resolves CELLS_ROUTES_BASE_URL, CI_MERGE_REQUEST_PROJECT_PATH, CI_API_V4_URL, and the ref.
+Gitlab::Cells::HttpRouter::BaseSnapshot.url_from_env
+
+# CELLS_ROUTES_BASE_REF, then CI_MERGE_REQUEST_TARGET_BRANCH_SHA, then CI_MERGE_REQUEST_DIFF_BASE_SHA, then "master".
+Gitlab::Cells::HttpRouter::BaseSnapshot.ref_from_env
+```
+
+A merged results pipeline already includes newer commits from the target branch. The merge base
+would count the routes that merged after it as routes of the branch. For this reason, the ref
+is the target branch SHA first. `CELLS_ROUTES_BASE_URL` overrides the full URL.
+
 ## SnapshotComparison
 
-Compares the snapshot committed in GitLab with the copy the HTTP Router mirrors. The verdict is
-coverage: the router must have every GitLab template. Templates that only the router has are allowed.
+Checks that the HTTP Router snapshot has every route that a branch adds or changes. The comparison
+takes three payloads: the snapshot on the branch, the snapshot on the merge request target, and
+the HTTP Router snapshot.
+
+A route entry counts as added or changed when its template is not in the base snapshot, or when its
+entry differs from the base entry. The entry has the fields `template`, `example`, `acceptsFormat`,
+and `dottedExample`. The comparison is in sync when the HTTP Router snapshot has every added or
+changed entry, with the same fields.
+
+The comparison ignores these routes:
+
+- Routes that only the HTTP Router has. Other open merge requests add their routes there too,
+  and an extra route is the safe direction.
+- Routes that the branch removes.
+- Routes that the base snapshot has and the HTTP Router does not have.
+
+File formatting and key order do not matter.
 
 ```ruby
 comparison = Gitlab::Cells::HttpRouter::SnapshotComparison.new(
   gitlab_payload: File.read('config/routing/gitlab_routes.json'),
-  router_payload: downloaded_body
+  base_payload: downloaded_base_body,
+  router_payload: downloaded_router_body
 )
 
-comparison.covered?    # => false when the router lacks a GitLab template
-comparison.router_only # => templates GitLab no longer has
-comparison.gitlab_only # => templates the router has not seen
+comparison.in_sync?  # => true when the router has every route the branch adds or changes
+comparison.missing   # => templates the branch adds or changes that the router does not have
+comparison.outdated  # => templates the branch adds or changes that the router has with other fields
 ```
 
 A payload that is not a routing snapshot, such as a 404 error page, raises
 `SnapshotComparison::InvalidSnapshotError` rather than reporting every route as drifted. The error
-carries a `source` reader, `:gitlab` or `:router`, so the caller can report a bad local file
-separately from a bad download. See `scripts/cells/check_router_routes_sync.rb` in the GitLab
+carries a `source` reader, `:gitlab`, `:base`, or `:router`, so the caller can report a bad local
+file separately from a bad download. See `scripts/cells/check_router_routes_sync.rb` in the GitLab
 monorepo for the CI caller.
 
 ## Development

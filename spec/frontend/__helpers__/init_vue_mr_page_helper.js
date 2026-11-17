@@ -1,8 +1,6 @@
 import MockAdapter from 'axios-mock-adapter';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import initMRPage from '~/mr_notes';
-import { getDiffFileMock } from '../diffs/mock_data/diff_file';
 import { userDataMock, notesDataMock, noteableDataMock } from '../notes/mock_data';
 
 export default function initVueMRPage() {
@@ -18,8 +16,6 @@ export default function initVueMRPage() {
   mrTestEl.className = 'js-merge-request-test';
   containerEl.appendChild(mrTestEl);
 
-  const diffsAppEndpoint = '/diffs/app/endpoint';
-  const diffsAppProjectPath = 'testproject';
   const mrEl = document.createElement('div');
   mrEl.className = 'merge-request fixture-mr';
   mrEl.dataset.mrAction = 'diffs';
@@ -38,18 +34,8 @@ export default function initVueMRPage() {
   discussionCounterEl.id = 'js-vue-discussion-counter';
   mrTestEl.appendChild(discussionCounterEl);
 
-  const diffsAppEl = document.createElement('div');
-  diffsAppEl.id = 'js-diffs-app';
-  diffsAppEl.dataset.endpoint = diffsAppEndpoint;
-  diffsAppEl.dataset.projectPath = diffsAppProjectPath;
-  diffsAppEl.dataset.currentUserData = JSON.stringify(userDataMock);
-  mrTestEl.appendChild(diffsAppEl);
-
+  // Tab switches fire requests that the specs don't assert on; the adapter answers them with 404s.
   const mock = new MockAdapter(axios);
-  mock.onGet(diffsAppEndpoint).reply(HTTP_STATUS_OK, {
-    branch_name: 'foo',
-    diff_files: [getDiffFileMock()],
-  });
 
   initMRPage();
   return mock;

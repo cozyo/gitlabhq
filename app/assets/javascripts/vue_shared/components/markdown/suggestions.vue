@@ -97,7 +97,10 @@ export default {
       suggestionElements.forEach((suggestionEl, i) => {
         const suggestionParentEl = suggestionEl.parentElement;
         const diffComponent = this.generateDiff(i);
-        diffComponent.$mount(suggestionParentEl);
+        // Vue 2 replaces the element given to `$mount`, Vue 3 renders inside it.
+        // Mount detached and swap it in, so the suggestion never ends up inside the code block's `<pre>`.
+        diffComponent.$mount();
+        suggestionParentEl.replaceWith(diffComponent.$el);
       });
 
       this.isRendered = true;

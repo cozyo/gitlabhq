@@ -9,6 +9,7 @@ import { stubComponent } from 'helpers/stub_component';
 import waitForPromises from 'helpers/wait_for_promises';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { scrollToTargetOnResize } from '~/lib/utils/resize_observer';
+import { handleLocationHash } from '~/lib/utils/common_utils';
 import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 import { Mousetrap } from '~/lib/mousetrap';
 import { ISSUABLE_COMMENT_OR_REPLY, keysFor } from '~/behaviors/shortcuts/keybindings';
@@ -43,10 +44,16 @@ import {
   workItemNotesUpdateSubscriptionResponse,
   workItemNotesDeleteSubscriptionResponse,
   mockWorkItemNotesResponseWithComments,
+  withNotesFeatures,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 jest.mock('~/lib/utils/resize_observer', () => ({
   scrollToTargetOnResize: jest.fn(),
+}));
+
+jest.mock('~/lib/utils/common_utils', () => ({
+  ...jest.requireActual('~/lib/utils/common_utils'),
+  handleLocationHash: jest.fn(),
 }));
 
 const mockWorkItemId = workItemQueryResponse.data.workItem.id;
@@ -114,6 +121,9 @@ describe('WorkItemNotes component', () => {
   const workItemNotesWithCommentsQueryHandler = jest
     .fn()
     .mockResolvedValue(mockWorkItemNotesResponseWithComments());
+  const workItemNotesWithResolvedCommentsQueryHandler = jest
+    .fn()
+    .mockResolvedValue(mockWorkItemNotesResponseWithComments(true));
   const mockNamespacePathsHandler = jest.fn().mockResolvedValue(namespacePathsQueryResponse);
   const deleteWorkItemNoteMutationSuccessHandler = jest.fn().mockResolvedValue({
     data: { destroyNote: { note: null, __typename: 'DestroyNote' } },
@@ -155,7 +165,11 @@ describe('WorkItemNotes component', () => {
         [
           [workItemNoteQuery, workItemNoteQueryHandler],
           [namespacePathsQuery, mockNamespacePathsHandler],
-          [workItemNotesByIidQuery, defaultWorkItemNotesQueryHandler],
+          [
+            workItemNotesByIidQuery,
+            (variables) =>
+              Promise.resolve(defaultWorkItemNotesQueryHandler(variables)).then(withNotesFeatures),
+          ],
           [deleteWorkItemNoteMutation, deleteWINoteMutationHandler],
           [workItemNoteCreatedSubscription, notesCreateSubscriptionHandler],
           [workItemNoteUpdatedSubscription, notesUpdateSubscriptionHandler],
@@ -324,7 +338,7 @@ describe('WorkItemNotes component', () => {
         iid: '1',
         pageSize: DEFAULT_PAGE_SIZE_NOTES,
         sort: DISCUSSIONS_SORT_ENUM[ASC],
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
       expect(findAllSystemNotes()).toHaveLength(mockNotesWidgetResponse.discussions.nodes.length);
     });
@@ -359,7 +373,7 @@ describe('WorkItemNotes component', () => {
           iid: '1',
           pageSize: DEFAULT_PAGE_SIZE_NOTES,
           sort: DISCUSSIONS_SORT_ENUM[ASC],
-          useWorkItemFeatures: false,
+          useWorkItemFeatures: true,
         });
 
         await nextTick();
@@ -370,7 +384,7 @@ describe('WorkItemNotes component', () => {
           pageSize: DEFAULT_PAGE_SIZE_NOTES,
           after: mockMoreNotesWidgetResponse.discussions.pageInfo.endCursor,
           sort: DISCUSSIONS_SORT_ENUM[ASC],
-          useWorkItemFeatures: false,
+          useWorkItemFeatures: true,
         });
       });
 
@@ -388,7 +402,7 @@ describe('WorkItemNotes component', () => {
             iid: '1',
             pageSize: DEFAULT_PAGE_SIZE_NOTES,
             sort: DISCUSSIONS_SORT_ENUM[DESC],
-            useWorkItemFeatures: false,
+            useWorkItemFeatures: true,
           });
 
           await nextTick();
@@ -399,7 +413,7 @@ describe('WorkItemNotes component', () => {
             pageSize: DEFAULT_PAGE_SIZE_NOTES,
             after: mockMoreNotesWidgetResponse.discussions.pageInfo.endCursor,
             sort: DISCUSSIONS_SORT_ENUM[DESC],
-            useWorkItemFeatures: false,
+            useWorkItemFeatures: true,
           });
         });
       });
@@ -620,6 +634,77 @@ describe('WorkItemNotes component', () => {
       expect(findAllWorkItemDiscussions().at(0).props('isExpandedOnLoad')).toBe(false);
     });
 
+    describe('when the hash changes after load', () => {
+      const replyHash = `note_${getIdFromGraphQLId(mockDiscussions[0].notes.nodes[1].id)}`;
+
+      const changeHashTo = async (hash) => {
+        setWindowLocation(`#${hash}`);
+        window.dispatchEvent(new Event('hashchange'));
+        await waitForPromises();
+      };
+
+      beforeEach(async () => {
+        wrapper.destroy();
+        setWindowLocation('#');
+        createComponent({
+          defaultWorkItemNotesQueryHandler: workItemNotesWithResolvedCommentsQueryHandler,
+        });
+        await waitForPromises();
+        workItemNoteQueryHandler.mockClear();
+      });
+
+      it('keeps the resolved thread collapsed before the hash targets it', () => {
+        expect(findWorkItemDiscussionAtIndex(0).props('isExpandedOnLoad')).toBe(false);
+      });
+
+      describe('to a reply in a collapsed thread', () => {
+        let expandedWhenScrolled;
+
+        beforeEach(async () => {
+          expandedWhenScrolled = null;
+          handleLocationHash.mockImplementation(() => {
+            expandedWhenScrolled = findWorkItemDiscussionAtIndex(0).props('isExpandedOnLoad');
+          });
+
+          await changeHashTo(replyHash);
+        });
+
+        it('expands the thread holding the reply', () => {
+          expect(findWorkItemDiscussionAtIndex(0).props('isExpandedOnLoad')).toBe(true);
+        });
+
+        it('scrolls to the reply after the thread has expanded', () => {
+          expect(handleLocationHash).toHaveBeenCalledTimes(1);
+          expect(expandedWhenScrolled).toBe(true);
+        });
+
+        it('does not fetch the preview note again', () => {
+          expect(workItemNoteQueryHandler).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('to an anchor that is not a note', () => {
+        beforeEach(async () => {
+          await changeHashTo('some-other-anchor');
+        });
+
+        it('does not scroll', () => {
+          expect(handleLocationHash).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('after the component is destroyed', () => {
+        beforeEach(async () => {
+          wrapper.destroy();
+          await changeHashTo(replyHash);
+        });
+
+        it('no longer reacts to hash changes', () => {
+          expect(handleLocationHash).not.toHaveBeenCalled();
+        });
+      });
+    });
+
     it('should be expanded when the notes are resolved but the target note hash has note id', async () => {
       setWindowLocation('#note_174');
 
@@ -730,7 +815,7 @@ describe('WorkItemNotes component', () => {
     it('quotes selections inside the split-view panel, which is outside #content-body', async () => {
       createComponent({ canCreateNote: true, isDrawer: true });
       const panel = document.querySelector('.work-item-overview');
-      panel.classList.add('work-item-detail-panel');
+      panel.classList.add('js-paneled-view');
       jest.spyOn(CopyAsGFM, 'selectionToGfm').mockResolvedValueOnce('foo');
       jest.spyOn(wrapper.vm, 'getDiscussionIdFromSelection').mockReturnValue('discussion-1');
 

@@ -23,7 +23,7 @@ module Gitlab
         types ::Issuable
         condition do
           quick_action_target.open? &&
-            current_user.can?(:"update_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"update_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         command :close do
           @updates[:state_event] = 'close'
@@ -45,7 +45,7 @@ module Gitlab
         condition do
           quick_action_target.persisted? &&
             quick_action_target.closed? &&
-            current_user.can?(:"update_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"update_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         command :reopen do
           @updates[:state_event] = 'reopen'
@@ -62,7 +62,7 @@ module Gitlab
         types ::Issuable
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"update_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"update_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         command :title do |title_param|
           @updates[:title] = title_param
@@ -80,7 +80,7 @@ module Gitlab
         params '~label1 ~"label 2"'
         types ::Issuable
         condition do
-          current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target) &&
+          Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target) &&
             has_labels?
         end
         command :label, :labels do |labels_param|
@@ -102,7 +102,7 @@ module Gitlab
         condition do
           quick_action_target.persisted? &&
             quick_action_target.labels.any? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         command :unlabel, :remove_label do |labels_param = nil|
           if labels_param.present?
@@ -139,7 +139,7 @@ module Gitlab
         condition do
           quick_action_target.persisted? &&
             quick_action_target.labels.any? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         command :relabel do |labels_param|
           run_label_command(labels: find_labels(labels_param), command: :relabel, updates_key: :label_ids)
@@ -265,7 +265,7 @@ module Gitlab
         types ::Issuable
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:mark_note_as_internal, quick_action_target)
+            Ability.allowed?(current_user, :mark_note_as_internal, quick_action_target)
         end
         command :internal_note do
           @updates[:internal_note] = true
@@ -339,7 +339,8 @@ module Gitlab
 
           return false if confidentiality_not_supported
 
-          !quick_action_target.confidential? && current_user.can?(:set_confidentiality, quick_action_target)
+          !quick_action_target.confidential? &&
+            Ability.allowed?(current_user, :set_confidentiality, quick_action_target)
         end
 
         def confidential_execution_message

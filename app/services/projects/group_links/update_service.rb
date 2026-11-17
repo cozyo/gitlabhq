@@ -36,10 +36,12 @@ module Projects
       end
 
       def allowed_to_update?
-        current_user.can?(:update_group_link, group_link.project)
+        Ability.allowed?(current_user, :update_group_link, group_link.project)
       end
 
       def refresh_authorizations
+        return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+
         AuthorizedProjectUpdate::ProjectRecalculateWorker.perform_async(project.id)
 
         # Low-priority safety net for the specialized refresh above, to catch

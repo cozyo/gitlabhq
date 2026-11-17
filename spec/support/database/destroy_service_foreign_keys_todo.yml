@@ -9,6 +9,8 @@
 achievements:
 - user_achievements.achievement_id
 admin_roles:
+# Backstop for manual deletes only. Authz::AdminRole blocks destroy while LDAP links exist, as MemberRole does.
+- ldap_admin_role_links.admin_role_id
 - user_admin_roles.admin_role_id
 ai_catalog_item_consumers:
 - ai_catalog_item_consumers.parent_item_consumer_id
@@ -49,6 +51,12 @@ catalog_resources:
 - catalog_resource_component_last_usages.catalog_resource_id
 - catalog_resource_components.catalog_resource_id
 - catalog_resource_versions.catalog_resource_id
+ci_pipeline_schedules:
+# Both keys predate this rule. Schedule variables and inputs are plain child
+# rows with no object storage, counters or audit events, and the application
+# has always relied on the cascade when a schedule is destroyed.
+- ci_pipeline_schedule_inputs.pipeline_schedule_id
+- ci_pipeline_schedule_variables.pipeline_schedule_id
 ci_runner_controllers:
 - ci_runner_controller_instance_level_scopings.runner_controller_id
 - ci_runner_controller_runner_level_scopings.runner_controller_id
@@ -271,6 +279,8 @@ merge_requests:
 - deployment_merge_requests.merge_request_id
 - description_versions.merge_request_id
 - draft_notes.merge_request_id
+# Cascade-only by design: each row only classifies a Duo Code Review note and has no cleanup of its own.
+- duo_code_review_findings.merge_request_id
 - duo_workflows_workflow_merge_requests.merge_request_id
 - duo_workflows_workflows.merge_request_id
 - environments.merge_request_id
@@ -406,6 +416,9 @@ namespaces:
 - custom_fields.namespace_id
 - customer_relations_contacts.group_id
 - customer_relations_organizations.group_id
+# Cascade-only by design: derived per-group summary rows with nothing beyond
+# the row to clean up.
+- dependency_firewall_namespace_prevented_stats.namespace_id
 - dependency_list_export_upload_states.namespace_id
 - dependency_proxy_blobs.group_id
 - dependency_proxy_group_settings.group_id
@@ -514,6 +527,7 @@ namespaces:
 - namespace_admin_notes.namespace_id
 - namespace_aggregation_schedules.namespace_id
 - namespace_ai_settings.namespace_id
+- namespace_ai_user_memories.namespace_id # cascade: sharding key, rows deleted with the namespace
 - namespace_bans.namespace_id
 - namespace_ci_cd_settings.namespace_id
 - namespace_cluster_agent_mappings.namespace_id
@@ -599,6 +613,8 @@ namespaces:
 - sentry_issues.namespace_id
 - slack_integrations.group_id
 - slack_integrations_scopes.group_id
+# Cascade-only delete is intended: the row is the claim itself and needs no application cleanup.
+- slack_workspaces.duo_namespace_id
 - sprints.group_id
 - status_page_published_incidents.namespace_id
 - subscription_add_on_purchases.namespace_id
@@ -724,7 +740,6 @@ organizations:
 - abuse_reports.organization_id
 - admin_roles.organization_id
 - agent_organization_authorizations.organization_id
-- ai_catalog_item_consumers.organization_id
 - ai_catalog_item_stars.organization_id
 - ai_catalog_item_version_dependencies.organization_id
 - ai_catalog_item_versions.organization_id
@@ -734,8 +749,10 @@ organizations:
 - ai_catalog_mcp_servers_users.organization_id
 - ai_conversation_messages.organization_id
 - ai_conversation_threads.organization_id
-- ai_events_counts.organization_id
 - ai_settings.organization_id
+# Sharding key, cascade-only by design: daily token usage rows are aggregates
+# with nothing beyond the row to clean up when the organization is hard-deleted.
+- ai_token_daily_usages.organization_id
 - ai_usage_events.organization_id
 - analytics_cycle_analytics_stage_event_hashes.organization_id
 - artifact_registry_namespace_mappings.organization_id
@@ -806,10 +823,12 @@ organizations:
 - oauth_consent_grants.organization_id
 - oauth_device_grants.organization_id
 - oauth_openid_requests.organization_id
+- organization_ai_user_memories.organization_id # cascade: sharding key, rows deleted with the organization
 - organization_cluster_agent_mappings.organization_id
 - organization_detail_upload_states.organization_id
 - organization_details.organization_id
 - organization_foundational_agent_statuses.organization_id
+- organization_gitlab_subscriptions.organization_id
 - organization_isolations.organization_id
 - organization_push_rules.organization_id
 - organization_settings.organization_id
@@ -942,6 +961,8 @@ projects:
 - dora_daily_metrics.project_id
 - dora_performance_scores.project_id
 - draft_notes.project_id
+# Cascade-only by design: each row only classifies a Duo Code Review note and has no cleanup of its own.
+- duo_code_review_findings.project_id
 - duo_workflow_session_artifacts.project_id
 - duo_workflows_checkpoint_writes.project_id
 - duo_workflows_events.project_id
@@ -1097,8 +1118,6 @@ projects:
 - project_access_tokens.project_id
 - project_alerting_settings.project_id
 - project_aliases.project_id
-- project_authorizations.project_id
-- project_authorizations_for_migration.project_id
 - project_auto_devops.project_id
 - project_build_artifacts_size_refreshes.project_id
 - project_ci_cd_settings.project_id
@@ -1205,6 +1224,9 @@ projects:
 - terraform_state_versions.project_id
 - terraform_states.project_id
 - timelogs.project_id
+# Cascade-only by design, like todos.project_id below it: a row only links a
+# review_submitted to-do to its review and is removed with that to-do.
+- todo_review_links.project_id
 - todos.project_id
 - uploads.project_id
 - user_project_callouts.project_id
@@ -1313,7 +1335,6 @@ users:
 - boards_epic_board_recent_visits.user_id
 - boards_epic_list_user_preferences.user_id
 - boards_epic_user_preferences.user_id
-- bulk_import_exports.user_id
 - bulk_imports.user_id
 - catalog_resource_versions.published_by_id
 - cd_version_sets.created_by_id

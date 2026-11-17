@@ -1,7 +1,7 @@
 import { InMemoryCache } from '@apollo/client/core';
+import gql from 'graphql-tag';
 import possibleTypes from '~/graphql_shared/possible_types.json';
 import { typePolicies } from '~/lib/graphql';
-import hasWorkItemsQuery from '~/work_items/list/graphql/has_work_items.query.graphql';
 import getWorkItemsSlimQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_slim.query.graphql';
 import getWorkItemsRestQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_rest.query.graphql';
 import getBoardWorkItemsQuery from 'ee_else_ce/work_items/board/graphql/get_board_work_items.query.graphql';
@@ -18,6 +18,20 @@ import {
 } from '~/work_items/list/graphql/cache_updates';
 import { WI_REALTIME_TAG_KEY } from '~/work_items/list/graphql/realtime_request_tag';
 import { buildWorkItemNode, buildBoardWorkItemsResponse, mockGroupId } from '../../board/mock_data';
+
+// A small connection with `nodes`, so the real-cache tests can show items being dropped.
+const namespaceWorkItemNodesQuery = gql`
+  query namespaceWorkItemNodes($fullPath: ID!, $types: [IssueType!]) {
+    namespace(fullPath: $fullPath) {
+      id
+      workItems(types: $types) {
+        nodes {
+          id
+        }
+      }
+    }
+  }
+`;
 
 const NAMESPACE_ID = 'gid://gitlab/Group/3';
 const workItemId = (id) => `gid://gitlab/WorkItem/${id}`;
@@ -88,7 +102,7 @@ describe('work item list cache updates', () => {
       const cacheWithWorkItems = (ids) => {
         const cache = new InMemoryCache({ possibleTypes, typePolicies });
         cache.writeQuery({
-          query: hasWorkItemsQuery,
+          query: namespaceWorkItemNodesQuery,
           variables,
           data: {
             namespace: {
@@ -105,7 +119,8 @@ describe('work item list cache updates', () => {
       };
 
       const nodesIn = (cache) =>
-        cache.readQuery({ query: hasWorkItemsQuery, variables }).namespace.workItems.nodes;
+        cache.readQuery({ query: namespaceWorkItemNodesQuery, variables }).namespace.workItems
+          .nodes;
 
       it('removes the work item from a cached connection', () => {
         const cache = cacheWithWorkItems([1, 2]);
@@ -426,7 +441,7 @@ describe('work item list cache updates', () => {
         const cache = new InMemoryCache({ possibleTypes, typePolicies });
         const write = (vars) =>
           cache.writeQuery({
-            query: hasWorkItemsQuery,
+            query: namespaceWorkItemNodesQuery,
             variables: vars,
             data: {
               namespace: {
@@ -445,7 +460,8 @@ describe('work item list cache updates', () => {
       };
 
       const nodesIn = (cache, vars) =>
-        cache.readQuery({ query: hasWorkItemsQuery, variables: vars }).namespace.workItems.nodes;
+        cache.readQuery({ query: namespaceWorkItemNodesQuery, variables: vars }).namespace.workItems
+          .nodes;
 
       it('removes the work item from every cached page and filter variant', () => {
         const cache = cacheWithWorkItems([1, 2]);

@@ -7,6 +7,12 @@ module PlanLimitsHelper
       s_('AdminSettings|Maximum number of Instance-level CI/CD variables that can be defined')
     when :ci_pipeline_size
       s_('AdminSettings|Maximum number of jobs in a single pipeline')
+    when :ci_pipeline_variables_count
+      s_('AdminSettings|Maximum number of pipeline variables in a single pipeline')
+    when :ci_variable_value_size
+      s_('AdminSettings|Maximum size of a CI/CD variable value in bytes')
+    when :ci_variable_file_value_size
+      s_('AdminSettings|Maximum size of a file type CI/CD variable value in bytes')
     when :ci_active_jobs
       s_('AdminSettings|Total number of jobs in currently active pipelines')
     when :ci_project_subscriptions
@@ -17,6 +23,8 @@ module PlanLimitsHelper
       s_('AdminSettings|Maximum size of a CycloneDX artifact in MB')
     when :ci_needs_size_limit
       s_('AdminSettings|Maximum number of needs dependencies that a job can have')
+    when :ci_job_variables_count
+      s_('AdminSettings|Maximum number of job variables in a single job')
     when :ci_registered_group_runners
       s_('AdminSettings|Maximum number of runners created or active in a group during the past seven days')
     when :ci_registered_project_runners

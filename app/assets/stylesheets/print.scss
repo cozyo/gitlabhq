@@ -36,8 +36,8 @@
     // Restore real borders and remove the shadow.
     // See framework/typography.scss for the non-print declaration.
     [data-sticky-header] > table:not(.code) {
-      > thead th,
-      > tbody > tr:first-child > th {
+      > thead:first-of-type > tr:first-child > th,
+      > tbody:first-of-type > tr:first-child > th {
         border-top: 1px solid var(--gl-border-color-default);
         border-bottom: 1px solid var(--gl-border-color-default);
         box-shadow: none;
@@ -121,8 +121,7 @@
     padding-top: 0;
   }
 
-  .panels-container .panel-content-inner,
-  .panels-container .vue-portal-target .work-item-detail-panel-content {
+  .panels-container .panel-content-inner {
     height: auto !important;
     overflow: visible !important;
   }

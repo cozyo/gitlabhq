@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Enterprise users
 description: Manage organization users through domain verification and centralized enterprise controls.
 ---
@@ -53,8 +53,9 @@ Prerequisites:
 - You must have the Owner role for a top-level group.
 - You must control a custom domain `example.com` or subdomain `subdomain.example.com` that matches the email domain you want to verify.
 - You must be able to create DNS `TXT` records for your domain to prove ownership.
-- You must have a dedicated project in the top-level group that uses
-  [GitLab Pages](../project/pages/_index.md).
+- You must have a project in the top-level group with
+  [GitLab Pages](../project/pages/_index.md) enabled.
+  You do not have to deploy a site.
 
 To add a custom domain for a group:
 
@@ -187,6 +188,10 @@ reduce the security footprint of your users.
 - [Disable personal access tokens](../profile/personal_access_tokens.md#disable-personal-access-tokens-for-enterprise-users).
 - [Disable SSH Keys](../ssh_advanced.md#disable-ssh-keys-for-enterprise-users).
 - [Disable two-factor authentication](../../security/two_factor_authentication.md#enterprise-users).
+
+Before you disable password authentication, consider adding a user with the Owner role who is
+not an enterprise user of the group. This user can still sign in if your identity provider becomes
+unavailable.
 
 ### Restrict personal snippets
 

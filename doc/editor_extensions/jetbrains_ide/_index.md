@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Developer Clients
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Connect and use GitLab Duo in JetBrains IDEs.
 title: GitLab Duo plugin for JetBrains IDEs
 ---
@@ -97,7 +97,7 @@ From the IDE:
 1. Under **Authentication**, select the **1Password CLI** tab.
 1. Select **Integrate with 1Password CLI**.
 1. Optional. For **Secret reference**, paste the secret reference you copied from 1Password.
-1. Optional. To verify your credentials, select **Verify setup**.
+1. Optional. To verify your credentials, select **Verify Setup**.
 1. Select **OK** or **Save**.
 
 ## Report issues with the plugin

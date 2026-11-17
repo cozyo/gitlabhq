@@ -23,7 +23,7 @@ class IssueAggregationEngine < Gitlab::Database::Aggregation::ActiveRecord::Engi
   dimensions do
     column :author_id, :integer, description: 'Group by author'
     date_bucket :created_at, :date,
-      parameters: { granularity: { in: %i[daily weekly monthly yearly], type: :string } },
+      parameters: { granularity: { in: %w[daily weekly monthly yearly], type: :string } },
       description: 'Group by creation date'
   end
 
@@ -124,6 +124,7 @@ Filters rows by exact value match using `WHERE column IN (...)`.
 | `type` | Symbol | Yes | Data type of filter values |
 | `expression` | Proc | No | Custom Arel expression instead of column |
 | `max_size` | Integer | No | Maximum number of values allowed in filter |
+| `in` | Array or Range | No | Accepted values. A request with any other value returns an error |
 | `description` | String | No | Human-readable description |
 
 ## Defining ClickHouse Engine
@@ -144,7 +145,7 @@ class SessionAnalyticsEngine < Gitlab::Database::Aggregation::ClickHouse::Engine
   dimensions do
     column :flow_type, :string, description: 'Group by flow type'
     date_bucket :created_at, :date,
-      parameters: { granularity: { in: %i[daily weekly monthly], type: :string } },
+      parameters: { granularity: { in: %w[daily weekly monthly], type: :string } },
       description: 'Group by date'
   end
 
@@ -662,6 +663,7 @@ Filters rows by exact value match. Supports filtering on regular columns or merg
 | `expression` | Proc | No | Custom expression instead of column |
 | `merge_column` | Boolean | No | If `true`, applies filter using `HAVING` instead of `WHERE` |
 | `max_size` | Integer | No | Maximum number of values allowed in filter |
+| `in` | Array or Range | No | Accepted values. A request with any other value returns an error |
 | `description` | String | No | Human-readable description |
 
 #### `exact_not_match` filter (ClickHouse only)
@@ -691,13 +693,15 @@ Positive and negative filters combine with `AND`, so `ref: ['main']` together wi
 | `merge_column` | Boolean | No | If `true`, applies filter using `HAVING` instead of `WHERE` |
 | `formatter` | Proc | No | Transforms values before they reach the query |
 | `max_size` | Integer | No | Maximum number of values allowed in filter |
+| `in` | Array or Range | No | Accepted values. A request with any other value returns an error |
 | `description` | String | No | Human-readable description |
 
 > [!warning]
 > A `formatter` that discards values it does not recognize, for example one using `filter_map` over
 > an enum, inverts the meaning of this filter. An empty `NOT IN` matches every row, so an
 > unrecognized exclusion value makes the filter a no-op that returns everything, whereas the same
-> value passed to `exact_match` returns nothing. Validate values before passing them.
+> value passed to `exact_match` returns nothing. Set `in:` to the accepted values, so that an
+> unrecognized value returns an error instead.
 
 ##### Pair every exact_match filter with an exclusion
 
@@ -731,8 +735,7 @@ description. Because deprecation markers are appended to the raw string, end eve
 with a period.
 
 Where the column is nullable, say so in the description, because API users cannot infer the NULL
-behavior from the argument name. Where an enum `formatter` discards unrecognized values, say that
-too, for the reason in the warning above.
+behavior from the argument name.
 
 ##### Capping exclusion list size
 
@@ -740,8 +743,8 @@ Because an exclusion cannot use the sort key to skip granules, the whole scoped 
 however short the value list is. A cap therefore bounds the request and the set-membership work
 rather than the read, which is still worth having: set
 `max_size: Gitlab::Database::Aggregation::ClickHouse::Engine::MAX_EXCLUSION_VALUES` on every
-`exact_not_match`, and state the limit in the description. Do not cap the `exact_match` twin, which
-would newly reject queries that work today.
+`exact_not_match`, and leave the limit out of `description:`. Do not cap the `exact_match` twin,
+which would newly reject queries that work today.
 
 > [!note]
 > A tighter `max_size` does not restore granule pruning, so do not reach for it as a performance
@@ -792,16 +795,16 @@ end
 One PostgreSQL primary key lookup, `Group.id_in`, finds the groups, and
 `traversal_path(with_organization:)` builds each path.
 
-Validation rejects the whole request with the error "Values must be Global IDs of existing groups
-for filter `<key>`" when the value list is empty, a value is blank, a value is not a Global ID,
+Validation rejects the whole request with the error "Values for filter `<key>` must be Global IDs
+of existing groups" when the value list is empty, a value is blank, a value is not a Global ID,
 the Global ID belongs to another model such as a Project, or the group does not exist. This check
 applies even when a Project's numeric ID collides with a group ID. No value is dropped silently.
 
 `max_size` is validated first. An oversized request is rejected before the PostgreSQL lookup runs,
 so set `max_size` to bound the lookup.
 
-Every resolved path must end with `/`, or the request is rejected with the error "Values must be
-traversal paths ending with `/` for filter `<key>`". A path `1/2` would also match `1/20/`,
+Every resolved path must end with `/`, or the request is rejected with the error "Values for
+filter `<key>` must be traversal paths ending with `/`". A path `1/2` would also match `1/20/`,
 exposing rows of an unrelated group. This check guards against a broken ID-to-path transformation.
 
 Once validation passes, the filter renders one `startsWith(<path column>, '<traversal path>')`
@@ -1084,7 +1087,38 @@ The framework validates requests before execution:
 
 - At least one metric is required
 - All referenced identifiers must exist in the engine definition
-- Parameters must fit their declared validations. E.g. `granularity: { in: %i[daily weekly monthly], type: :string }` will require granularity value to be one of 3 provided strings.
+- Parameters must fit their declared validations. For example, `granularity: { in: %w[daily weekly monthly], type: :string }` requires one of the three listed values.
+- Filter values must be in the filter's `in:` list, when the filter declares one.
+
+Each plan part keeps its parameter values in a `Gitlab::Database::Aggregation::QueryPlan::ParameterSet`.
+The engine passes the set to the definition as `context[name]`, so a definition reads a value with
+`context[name][:key]`. The set validates in two phases:
+
+1. Rules from the parameter spec, checked against the values as the request sent them:
+
+   | Option | Rule |
+   |--------|------|
+   | `in:` | Every value must be allowed. In an Array, a value must equal an entry or match a Regexp entry. For any other object, such as a Range, the object must `include?` each value. |
+   | `max_size:` | The value can have at most this many elements, or characters for a String |
+   | `required:` | The parameter must be given. As in Rails, `[]` and `false` count as missing |
+
+1. Rules that combine several values. Override `validate_parameters(set)` in the definition and
+   add errors with `set.errors.add(:base, ...)`. These rules run only when every phase 1 rule passes,
+   so they can trust the allowlists.
+
+A parameter spec also accepts `type:`, `array:`, `description:`, `formatter:`, and `experiment:`.
+`experiment: { milestone: '19.6' }` marks the GraphQL argument as an experiment. A `formatter:`
+runs the first time a definition reads the value with `set[key]`, so never during phase 1.
+
+Filters have no parameters. A filter definition checks its own `in:` and `max_size:` options in
+`Gitlab::Database::Aggregation::FilterValidators`, against the values as the request sent them.
+
+The GraphQL description of an `array: true` parameter or a filter with `max_size:` ends with
+`Up to N values.`, so leave the limit out of `description:`.
+
+Rules that depend on other parts of the query plan, such as a dimension a metric requires,
+belong in `validate_part(part)`. It runs even when phase 1 fails, so return early on
+`part.errors.any?` before expensive work, such as a database lookup.
 
 ## GraphQL integration
 
@@ -1186,8 +1220,10 @@ When a user is not authorized for a part:
   pruned metric, so the caller can tell an authorization failure from an empty request.
 - A protected dimension, filter, order fails request validation with a clear error.
 
-Authorization validation errors are added with the `:unauthorized` type on the model errors,
-so callers can distinguish them from other validation errors.
+The query plan resolves part-level authorization while planning, and adds its authorization
+validation errors with the `:unauthorized` type.
+When a request fails authorization, the engine returns an error `ServiceResponse` with the
+`:unauthorized` reason, so callers can distinguish authorization failures from other validation errors.
 
 ### Example GraphQL query
 
@@ -1277,7 +1313,9 @@ schema. This is useful when you need to enforce custom runtime constraints on sp
 
 Raise a `GraphQL::ExecutionError` to reject the request with a custom error message.
 
-To add custom validations, override the `validate_request!` method in the mounting block:
+To add custom validations, override the `validate_request!` method in the mounting block and call
+`super`. The base method enforces the request limits described in the next section, so an override
+without `super` turns those limits off for the engine:
 
 ```ruby
 module Types
@@ -1288,6 +1326,8 @@ module Types
       # Other configuration options...
       # Custom validation logic
       def validate_request!(engine_request)
+        super
+
         if engine_request.dimensions.empty?
           raise GraphQL::ExecutionError, 'At least one dimension must be specified'
         end
@@ -1298,6 +1338,24 @@ end
 ```
 
 The `validate_request!` method receives a `Gitlab::Database::Aggregation::Request` object containing `dimensions`, `metrics`, `filters`, and `order` specifications.
+
+#### Request limits
+
+When the `aggregation_engine_request_limits` feature flag is enabled, the base `validate_request!`
+method rejects a request with a `Gitlab::Graphql::Errors::ArgumentError` when:
+
+- No date range filter of type `:date` or `:datetime` has a start. Engines without such a
+  filter skip this check.
+- A date range spans more than 366 days (`MAX_DATE_RANGE_SPAN`). A range without an end, such as
+  `timestamp >= -30d` in GLQL, is measured up to the current time.
+- The request selects more than 10 dimensions (`MAX_DIMENSIONS`) or more than 20 metrics
+  (`MAX_METRICS`).
+
+The constants are defined in `Resolvers::Analytics::Aggregation::EngineResolver::BaseEngineResolver`.
+The flag is checked against the top-level group of the queried project or group, or against the
+organization for the organization entry point.
+A date range on a `merge_column: true` filter counts as a start. That filter runs after the merge
+step, so the inner query still reads every row under the requested scope.
 
 ### Dimensions for ActiveRecord association
 

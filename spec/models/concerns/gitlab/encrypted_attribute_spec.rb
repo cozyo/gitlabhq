@@ -124,6 +124,38 @@ RSpec.describe Gitlab::EncryptedAttribute, feature_category: :system_access do
       end
     end
 
+    describe '.attr_encrypted_decrypt_with_keys' do
+      it 'returns the value, which key decrypted it, and that key', :aggregate_failures do
+        hook = create_with_key(old_key) { create(:project_hook, project: project, url: 'https://example.com/hook') }
+        stub_db_key_base_keys(old_key, new_key)
+        options = ProjectHook.attr_encrypted_encrypted_attributes[:url]
+        encrypted_url, encrypted_url_iv = ProjectHook.where(id: hook.id).pick(:encrypted_url, :encrypted_url_iv)
+        keys = ProjectHook.attr_encrypted_decryption_keys(options[:key])
+
+        value, key_used, key = ProjectHook.attr_encrypted_decrypt_with_keys(
+          :url, encrypted_url, options.merge(iv: encrypted_url_iv.unpack1('m')), keys)
+
+        expect(value).to eq('https://example.com/hook')
+        expect(key_used).to eq(:previous)
+        expect(key).to eq(keys.first)
+      end
+    end
+
+    describe '.attr_encrypted_decryption_keys' do
+      it 'lists the key secrets, oldest first' do
+        secrets = [old_key, new_key].map do |key|
+          create_with_key(key) { Gitlab::Encryption::KeyProvider[:db_key_base_32].encryption_key.secret }
+        end
+        stub_db_key_base_keys(old_key, new_key)
+
+        expect(ProjectHook.attr_encrypted_decryption_keys(:db_key_base_32)).to eq(secrets)
+      end
+
+      it 'returns nil for a key that is not a db_key_base key' do
+        expect(ProjectHook.attr_encrypted_decryption_keys(:otp_key)).to be_nil
+      end
+    end
+
     context 'with an aes-256-gcm attribute' do
       let(:value) { 'https://example.com/hook' }
 
@@ -286,39 +318,6 @@ RSpec.describe Gitlab::EncryptedAttribute, feature_category: :system_access do
       end
 
       it 'resets URL variables and custom headers when the URL changes' do
-        ProjectHook.find(hook.id).update!(url: 'https://example.com/other')
-
-        hook.reload
-        expect(hook.url_variables).to eq({})
-        expect(hook.custom_headers).to eq({})
-      end
-    end
-
-    context 'when the attr_encrypted_multi_key_decrypt feature flag is disabled' do
-      let!(:hook) do
-        create_with_key(old_key) do
-          create(:project_hook, project: project, url: 'https://example.com/hook',
-            url_variables: { 'abc' => 'foo' }, custom_headers: { 'X-Foo' => 'bar' })
-        end
-      end
-
-      before do
-        stub_feature_flags(attr_encrypted_multi_key_decrypt: false)
-      end
-
-      it 'decrypts once with the current key' do
-        record = ProjectHook.find(hook.id)
-
-        expect(count_decrypts(ProjectHook) { expect(record.url).to eq('https://example.com/hook') }).to eq(1)
-      end
-
-      it 'does not decrypt with a previous key' do
-        stub_db_key_base_keys(old_key, new_key)
-
-        expect { ProjectHook.find(hook.id).url }.to raise_error(OpenSSL::Cipher::CipherError)
-      end
-
-      it 'decrypts the previous URL and URL variables on update' do
         ProjectHook.find(hook.id).update!(url: 'https://example.com/other')
 
         hook.reload

@@ -240,18 +240,87 @@ back to the same JSON rule engine, at the cost of one extra Topology Service cal
 
 ### Check the HTTP Router is in sync
 
-The `cells-routes:router-in-sync` CI job downloads `test/routes/gitlab_routes.json` from the
-`main` branch of the HTTP Router repository and checks that it has every route template in
-`config/routing/gitlab_routes.json` on your branch. Where `cells-routes:up-to-date` checks the
-file in GitLab against the Rails route table, `cells-routes:router-in-sync` checks the copy in the
-HTTP Router against the file in GitLab.
+The `cells-routes:router-in-sync` CI job checks that the HTTP Router has every route that your
+merge request adds or changes. Where `cells-routes:up-to-date` checks the file in GitLab against
+the Rails route table, `cells-routes:router-in-sync` checks the copy in the HTTP Router against
+the route changes in your merge request.
 
-The job runs only on merge request pipelines, and only when the merge request changes
-`config/routing/gitlab_routes.json`. It reports a download failure separately from route drift,
-so a network problem while fetching the file from the HTTP Router is not mistaken for a route
-change. The job sets `allow_failure: true`, so it does not block the merge request today. A
-replacement check is proposed in
-[work item 954](https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/954).
+The job downloads two files through the Repository Files API:
+
+- The HTTP Router snapshot: `test/routes/gitlab_routes.json` from the `main` branch of the
+  HTTP Router repository.
+- The base snapshot: `config/routing/gitlab_routes.json` from the target of your merge request.
+
+The job compares `config/routing/gitlab_routes.json` on your branch with the base snapshot to find
+the routes that your merge request adds or changes. A route entry counts as added or changed when
+one of these is true:
+
+- Its template is not in the base snapshot.
+- One of its fields differs from the base entry. The fields are `template`, `example`,
+  `acceptsFormat`, and `dottedExample`.
+
+The job passes when the HTTP Router snapshot has every added or changed entry, with the same fields.
+The job ignores these routes:
+
+- Routes that only the HTTP Router has. Other open merge requests add their routes to the
+  HTTP Router too, and an extra route is the safe direction.
+- Routes that your merge request removes.
+- Routes that the target branch has and the HTTP Router does not have. Your merge request did not
+  cause this gap.
+
+File formatting and key order do not matter. Because the job does not require identical files,
+merge requests that change routes do not have to merge one at a time.
+
+#### Base snapshot ref
+
+The job downloads the base snapshot at the first of these refs that has a value:
+
+1. `CELLS_ROUTES_BASE_REF`, a variable that overrides the ref.
+1. `CI_MERGE_REQUEST_TARGET_BRANCH_SHA`, which has a value in merged results pipelines.
+1. `CI_MERGE_REQUEST_DIFF_BASE_SHA`.
+1. `master`.
+
+A merged results pipeline already includes newer commits from the target branch. The merge base
+would count the routes that merged after it as routes of your merge request. For this reason,
+the job uses the SHA of the target branch.
+
+The job reads the project from `CI_MERGE_REQUEST_PROJECT_PATH`. The default is `gitlab-org/gitlab`.
+To override the full download URL, set `CELLS_ROUTES_BASE_URL`.
+
+In a merge request pipeline, CI sets the `CI_MERGE_REQUEST_*` variables. A local run of
+`scripts/cells/check_router_routes_sync.rb` without a base ref compares against the tip of `master`,
+so an old branch can get false missing or outdated results. For a local run, set
+`CELLS_ROUTES_BASE_REF`:
+
+```shell
+CELLS_ROUTES_BASE_REF=$(git merge-base HEAD origin/master) scripts/cells/check_router_routes_sync.rb
+```
+
+#### Job result
+
+The job runs only in merge request pipelines, and only when the merge request changes
+`config/routing/gitlab_routes.json`. A failed job blocks the merge request.
+
+In `gitlab-org/security/gitlab`, the job can fail and the merge request can still merge. The
+HTTP Router project is public, so a merge request there would disclose the routes of a security
+fix before the release.
+
+When the HTTP Router does not have every route, the job lists two groups of route templates:
+
+- Missing: templates that are not in the HTTP Router.
+- Outdated: templates that are in the HTTP Router with different fields.
+
+The job uses these exit codes:
+
+- `0`: the HTTP Router is in sync.
+- `1`: route drift.
+- `2`: a snapshot could not be downloaded, or the download was not a snapshot. This applies to
+  both files. A download failure is not route drift.
+
+The Danger rule `tooling/danger/cells_routes.rb` uses the same verdict. It warns only when the job
+would fail. The rule still runs when the `pipeline:skip-router-sync` label skips the job.
+
+#### Fix route drift
 
 When the job fails because of route drift, open a paired merge request in the HTTP Router that
 downloads the routes from your GitLab branch:

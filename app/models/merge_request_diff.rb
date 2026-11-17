@@ -4,7 +4,6 @@ class MergeRequestDiff < ApplicationRecord
   include Sortable
   include Importable
   include ManualInverseAssociation
-  include EachBatch
   include Gitlab::Utils::StrongMemoize
   include BulkInsertableAssociations
   include ShaAttribute
@@ -156,28 +155,6 @@ class MergeRequestDiff < ApplicationRecord
     joins(arel_join.join_sources)
   end
 
-  scope :old_merged_diffs, ->(before) do
-    merge_requests = MergeRequest.arel_table
-    mr_metrics = MergeRequest::Metrics.arel_table
-    mr_diffs = arel_table
-
-    mr_join = mr_diffs
-      .join(merge_requests)
-      .on(mr_diffs[:merge_request_id].eq(merge_requests[:id]))
-
-    metrics_join_condition = mr_diffs[:merge_request_id]
-      .eq(mr_metrics[:merge_request_id])
-      .and(mr_metrics[:merged_at].not_eq(nil))
-
-    metrics_join = mr_diffs.join(mr_metrics).on(metrics_join_condition)
-
-    condition = MergeRequest.arel_table[:state_id].eq(MergeRequest.available_states[:merged])
-      .and(MergeRequest::Metrics.arel_table[:merged_at].lteq(before))
-      .and(MergeRequest::Metrics.arel_table[:merged_at].not_eq(nil))
-
-    joins(metrics_join.join_sources, mr_join.join_sources).where(condition)
-  end
-
   scope :old_closed_diffs, ->(before) do
     condition = MergeRequest.arel_table[:state_id].eq(MergeRequest.available_states[:closed])
       .and(MergeRequest::Metrics.arel_table[:latest_closed_at].lteq(before))
@@ -232,10 +209,7 @@ class MergeRequestDiff < ApplicationRecord
       # Outdated is too complex to be a single SQL query, so split into three
       before = EXTERNAL_DIFF_CUTOFF.ago
 
-      ids = files_in_database
-        .old_merged_diffs(before)
-        .limit(limit)
-        .pluck(:id)
+      ids = old_merged_diff_ids(before, limit)
 
       return ids if ids.size >= limit
 
@@ -251,6 +225,40 @@ class MergeRequestDiff < ApplicationRecord
         .limit(limit - ids.size)
         .pluck(:id)
     end
+
+    private
+
+    # The diff tables are moving to their own database, so the merge request
+    # state in `merge_requests` / `merge_request_metrics` can no longer be
+    # resolved by a join: https://gitlab.com/groups/gitlab-org/-/work_items/23182
+    def old_merged_diff_ids(before, limit)
+      merged_at = MergeRequest::Metrics.arel_table[:merged_at]
+
+      batched_outdated_diff_ids(limit) do |batch|
+        pairs = batch.pluck(:id, :merge_request_id)
+
+        merge_request_ids = MergeRequest
+          .with_state(:merged)
+          .id_in(pairs.map(&:last).uniq)
+          .joins(:metrics)
+          .where(merged_at.lteq(before))
+          .ids.to_set
+
+        pairs.filter_map { |diff_id, mr_id| diff_id if merge_request_ids.include?(mr_id) }
+      end
+    end
+
+    def batched_outdated_diff_ids(limit)
+      ids = []
+
+      files_in_database.each_batch(of: BATCH_SIZE) do |batch|
+        ids.concat(yield(batch))
+
+        break if ids.size >= limit
+      end
+
+      ids.take(limit)
+    end
   end
 
   mount_uploader :external_diff, ExternalDiffUploader
@@ -262,7 +270,7 @@ class MergeRequestDiff < ApplicationRecord
   # It allows you to override variables like head_commit_sha before getting diff.
   after_create :save_git_content, unless: :importing?
   after_create_commit :enqueue_keep_around_commits, unless: :importing?
-  after_create_commit :set_patch_id_sha, unless: :importing?
+  after_create_commit :set_patch_id_sha, unless: [:importing?, :merge_head?]
   after_create_commit :set_as_latest_diff, unless: :importing?
   after_create_commit :trigger_diff_generated_subscription, unless: :importing?
 
@@ -355,6 +363,7 @@ class MergeRequestDiff < ApplicationRecord
 
     eager_load_diff_collection
     store_external_diff_before_save
+    build_diff_file_rows_before_save
   end
 
   # Collect information about commits and diff from repository
@@ -459,11 +468,6 @@ class MergeRequestDiff < ApplicationRecord
     real_size.presence || raw_diffs.size
   end
 
-  # Uses project_id so it loads nothing and works on the unsaved fallback diff.
-  def skip_charset_detection?
-    Feature.enabled?(:diff_skip_redundant_charset_detection, Project.actor_from_id(project_id))
-  end
-
   def lines_count
     strong_memoize(:lines_count) do
       raw_diffs(limits: false).line_count
@@ -483,6 +487,19 @@ class MergeRequestDiff < ApplicationRecord
     strong_memoize(:"commits_#{limit || 'all'}_#{load_from_gitaly}_page_#{page}") do
       load_commits(limit: limit, load_from_gitaly: load_from_gitaly, page: page)
     end
+  end
+
+  # Loads one window of commits from Gitaly, in stored order. The window is cut before the
+  # metadata join so deep offsets do not join every skipped row. A commit missing from Gitaly
+  # is nil, so every commit keeps its position in the window.
+  def commits_window(offset:, limit:)
+    window = MergeRequestDiffCommit.from(
+      merge_request_diff_commits.offset(offset).limit(limit), MergeRequestDiffCommit.table_name
+    )
+    shas = window.commit_shas_from_metadata(project_id: project.id, limit: nil)
+    commits = Commit.decorate(Gitlab::Git::Commit.batch_by_oid(repository, shas), project).index_by(&:id)
+
+    commits.values_at(*shas)
   end
 
   def last_commit_sha
@@ -666,8 +683,9 @@ class MergeRequestDiff < ApplicationRecord
       )
 
       if comparison
+        # The raw diffs carry the paths and modes this needs, without rendering the files.
         diff_options.merge!(
-          generated_files: comparison.generated_files(diffs: collection.diff_files),
+          generated_files: comparison.generated_files(diffs: collection.diffs),
           paths: collection.diff_paths,
           page: collection.current_page,
           per_page: collection.limit_value,
@@ -922,13 +940,24 @@ class MergeRequestDiff < ApplicationRecord
   # transaction.
   def store_external_diff_before_save
     ensure_project_id
-    return unless Feature.enabled?(:external_diff_upload_before_save, Project.actor_from_id(project_id))
     return unless new_record? && use_external_diff?
     return if compare.commits.empty? || compare_diffs_preloaded.empty?
 
     merge_request_diff_file_rows
     external_diff.store!
     self.external_diff_store = external_diff.object_store
+  end
+
+  # Builds the diff file rows before the caller opens the save! transaction, so
+  # converting every diff doesn't hold the transaction idle. External diffs are
+  # built by store_external_diff_before_save.
+  def build_diff_file_rows_before_save
+    ensure_project_id
+    return unless new_record?
+    return if use_external_diff?
+    return if compare.commits.empty? || compare_diffs_preloaded.blank?
+
+    merge_request_diff_file_rows
   end
 
   def build_external_diff_tempfile(rows)
@@ -1032,7 +1061,7 @@ class MergeRequestDiff < ApplicationRecord
       end
 
       Gitlab::Git::DiffCollection.new(
-        collection.map(&:to_hash), options.merge(skip_charset_detection: skip_charset_detection?)
+        collection.map(&:to_hash), options.merge(skip_charset_detection: true)
       )
     end
   end
@@ -1048,10 +1077,6 @@ class MergeRequestDiff < ApplicationRecord
       commits = Commit.decorate(commits, project)
     else
       commits = diff_commits.with_users(read_new_commits_table: read_new_commits_table?).map { |commit| Commit.from_hash(commit.to_hash, project) }
-    end
-
-    MergeRequests::RestoreDiffCommitsWorker.schedule_for(self) do
-      page.to_i <= 1 && (load_from_gitaly ? shas.empty? : commits.empty?)
     end
 
     CommitCollection
@@ -1098,7 +1123,7 @@ class MergeRequestDiff < ApplicationRecord
   def compare_diffs_preloaded
     strong_memoize(:compare_diffs) do
       options = Commit.max_diff_options
-      options[:generated_files] = compare.generated_files
+      options[:generated_files] = compare.generated_files(merge_base: base_commit_sha)
 
       compare.diffs(options)
     end

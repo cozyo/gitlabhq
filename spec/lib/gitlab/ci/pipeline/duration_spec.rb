@@ -7,7 +7,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Duration, feature_category: :continuous_int
     let(:calculated_duration) { calculate(data) }
 
     shared_examples 'calculating duration' do
-      it do
+      it 'returns the total time covered by the periods, counting overlaps once' do
         expect(calculated_duration).to eq(duration)
       end
     end

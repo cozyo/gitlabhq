@@ -91,11 +91,12 @@ const initToggle = (el) => {
   });
 };
 
-const initBrowserComponent = async (el, shouldSort) => {
+const initBrowserComponent = async (el, shouldSort, provide) => {
   initVueApp({
     el,
     name: 'FileBrowserRoot',
     pinia,
+    provide,
     component: normalizeRender({
       name: 'FileBrowserApp',
       render() {
@@ -126,10 +127,11 @@ const initBrowserComponent = async (el, shouldSort) => {
   });
 };
 
-export async function initFileBrowser({ toggleTarget, browserTarget, appData }) {
+export async function initFileBrowser({ toggleTarget, browserTarget, appData, provide = {} }) {
   initToggle(toggleTarget);
   if (!keyboardShortcutsDisabled()) bindFocusShortcut();
   useFileBrowser().initTreeList();
   await loadFileBrowserData(appData.diffFilesEndpoint, appData.shouldSortMetadataFiles);
-  initBrowserComponent(browserTarget, appData.shouldSortMetadataFiles);
+  useFileBrowser().initFileBrowserVisibility({ autoHide: true });
+  initBrowserComponent(browserTarget, appData.shouldSortMetadataFiles, provide);
 }

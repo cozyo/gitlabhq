@@ -24,6 +24,7 @@ export default {
   apollo: {
     state: {
       query: draftStateQuery,
+      context: { batchKey: 'MRWidgetData' },
       variables() {
         return this.mergeRequestQueryVariables;
       },

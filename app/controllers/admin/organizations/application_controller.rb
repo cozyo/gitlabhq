@@ -20,7 +20,10 @@ module Admin
       end
 
       def authorize_access_organization_admin_area!
-        return if org_admin_area_enabled? && current_user&.can?(:access_organization_admin_area, authorization_subject)
+        if org_admin_area_enabled? &&
+            Ability.allowed?(current_user, :access_organization_admin_area, authorization_subject)
+          return
+        end
 
         access_denied!
       end

@@ -8,9 +8,11 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
+import { handleLocationHash } from '~/lib/utils/common_utils';
 
 jest.mock('~/alert');
 jest.mock('~/behaviors/markdown/render_gfm');
+jest.mock('~/lib/utils/common_utils');
 
 Vue.use(VueApollo);
 
@@ -44,18 +46,11 @@ describe('CiResourceReadme', () => {
     version: readmeMockData.data.ciCatalogResource.versions.nodes[0].name,
   };
 
-  const createComponent = ({ data = {} } = {}) => {
+  const createComponent = () => {
     const handlers = [[getCiCatalogResourceReadme, mockReadmeResponse]];
 
     wrapper = shallowMountExtended(CiResourceReadme, {
-      propsData: {
-        ...defaultProps,
-      },
-      data() {
-        return {
-          ...data,
-        };
-      },
+      propsData: defaultProps,
       apolloProvider: createMockApollo(handlers),
     });
   };
@@ -101,6 +96,12 @@ describe('CiResourceReadme', () => {
       );
     });
 
+    it('handles the URL hash', async () => {
+      await nextTick();
+
+      expect(handleLocationHash).toHaveBeenCalled();
+    });
+
     it('does not render an error', () => {
       expect(createAlert).not.toHaveBeenCalled();
     });
@@ -119,6 +120,10 @@ describe('CiResourceReadme', () => {
       expect(createAlert).toHaveBeenCalledWith({
         message: "There was a problem loading this project's readme content.",
       });
+    });
+
+    it('does not handle the URL hash', () => {
+      expect(handleLocationHash).not.toHaveBeenCalled();
     });
   });
 });

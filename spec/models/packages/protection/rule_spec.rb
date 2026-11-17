@@ -12,7 +12,7 @@ RSpec.describe Packages::Protection::Rule, feature_category: :package_registry d
   end
 
   describe 'enums' do
-    it do
+    it 'defines package_type with the package registry types' do
       is_expected.to define_enum_for(:package_type).with_values(
         cargo: Packages::Package.package_types[:cargo],
         conan: Packages::Package.package_types[:conan],
@@ -22,11 +22,12 @@ RSpec.describe Packages::Protection::Rule, feature_category: :package_registry d
         npm: Packages::Package.package_types[:npm],
         nuget: Packages::Package.package_types[:nuget],
         pypi: Packages::Package.package_types[:pypi],
+        rubygems: Packages::Package.package_types[:rubygems],
         terraform_module: Packages::Package.package_types[:terraform_module]
       )
     end
 
-    it do
+    it 'defines minimum_access_level_for_push as maintainer, owner, or admin' do
       is_expected.to(
         define_enum_for(:minimum_access_level_for_push)
           .with_values(
@@ -38,7 +39,7 @@ RSpec.describe Packages::Protection::Rule, feature_category: :package_registry d
       )
     end
 
-    it do
+    it 'defines minimum_access_level_for_delete as owner or admin' do
       is_expected.to(
         define_enum_for(:minimum_access_level_for_delete)
           .with_values(owner: Gitlab::Access::OWNER, admin: Gitlab::Access::ADMIN)
@@ -46,11 +47,11 @@ RSpec.describe Packages::Protection::Rule, feature_category: :package_registry d
       )
     end
 
-    it do
+    it 'defines pattern_type with wildcard as its only value' do
       is_expected.to define_enum_for(:pattern_type).with_values(wildcard: 0).with_prefix(:pattern_type)
     end
 
-    it do
+    it 'defines target_field with package_name as its only value' do
       is_expected.to define_enum_for(:target_field).with_values(package_name: 0).with_prefix(:target_field)
     end
   end
@@ -115,7 +116,7 @@ RSpec.describe Packages::Protection::Rule, feature_category: :package_registry d
           if params[:allowed]
             it { is_expected.to allow_value(value).for(column_name) }
           else
-            it do
+            it 'rejects the value with an invalid package name message' do
               is_expected.not_to(
                 allow_value(value)
                 .for(column_name)
@@ -141,7 +142,7 @@ RSpec.describe Packages::Protection::Rule, feature_category: :package_registry d
       it { is_expected.to validate_presence_of(:pattern) }
       it { is_expected.to validate_length_of(:pattern).is_at_most(255) }
 
-      it do
+      it 'validates uniqueness of pattern scoped to project, package type, target field, and pattern type' do
         is_expected.to validate_uniqueness_of(:pattern)
           .scoped_to(:project_id, :package_type, :target_field, :pattern_type)
       end

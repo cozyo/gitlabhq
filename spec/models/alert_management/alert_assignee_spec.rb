@@ -6,7 +6,7 @@ RSpec.describe AlertManagement::AlertAssignee do
   describe 'associations' do
     it { is_expected.to belong_to(:alert) }
 
-    it do
+    it 'belongs to a User assignee through user_id' do
       is_expected.to belong_to(:assignee).class_name('User')
         .with_foreign_key(:user_id).inverse_of(:alert_assignees)
     end

@@ -27,4 +27,19 @@ RSpec.describe Gitlab::Database::PgAsh, feature_category: :database do
       SQL
     end
   end
+
+  describe '.execute' do
+    let(:connection) { double(:connection) } # rubocop:disable RSpec/VerifiedDoubles -- fast_spec_helper does not load the adapter
+
+    it 'runs the statement with every analyzer that rejects unknown schemas suppressed' do
+      analyzers = [
+        Gitlab::Database::QueryAnalyzers::RestrictAllowedSchemas,
+        Gitlab::Database::QueryAnalyzers::GitlabSchemasValidateConnection,
+        Gitlab::Database::QueryAnalyzers::PreventCrossDatabaseModification
+      ]
+      allow(connection).to receive(:execute).with('SELECT 1') { analyzers.map(&:suppressed?) }
+
+      expect(described_class.execute(connection, 'SELECT 1')).to all(be(true))
+    end
+  end
 end

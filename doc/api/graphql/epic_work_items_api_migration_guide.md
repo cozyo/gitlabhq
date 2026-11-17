@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Portfolio Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate epic APIs to work items
 ---
 
@@ -27,7 +27,7 @@ GitLab 17.2 introduced [epics as work items](../../user/group/epics/_index.md#ep
 
 To ensure that your integrations continue working:
 
-- If you use the [epic GraphQL API](reference/_index.md#epic), migrate to the work item API before the epic GraphQL API is removed.
+- If you use the [epic GraphQL API](reference/objects.md#epic), migrate to the work item API before the epic GraphQL API is removed.
 - If you use the [epic REST API](../epics.md), you can continue using it, but you should migrate to future-proof your integrations.
 - For new features (such as assignees, health status, linked items with other types), you must
   use the `WorkItem` GraphQL API.
@@ -52,7 +52,7 @@ The `WorkItem` GraphQL API:
 - Will be [generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/500620) before GitLab 19.0
 - Is planned to exit [experimental status](https://gitlab.com/gitlab-org/gitlab/-/issues/500620) before GitLab 19.0
 
-The [epic GraphQL API](reference/_index.md#epic) is planned for removal in GitLab 19.0.
+The [epic GraphQL API](reference/objects.md#epic) is planned for removal in GitLab 19.0.
 
 ## Migrate to the Work Item API
 
@@ -69,7 +69,7 @@ around with existing queries:
    - For GitLab Self-Managed, go to `https://gitlab.example.com/-/graphql-explorer`.
      Change `gitlab.example.com` to your instance URL.
 1. Paste a query listed in an example into the left window of your GraphiQL explorer tool.
-1. Select **Play**.
+1. Select {{< external-ui text="Play" >}}.
 
 ### Query epics
 
@@ -284,7 +284,7 @@ The following example demonstrates how to query an epic's:
 - Health status
 - Start and due dates
 
-For all available widgets, see the [work item widget reference](reference/_index.md#workitemwidget).
+For all available widgets, see the [work item widget reference](reference/interfaces.md#workitemwidget).
 
 To query epics with widgets:
 

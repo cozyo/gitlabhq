@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Troubleshoot common issues with the GitLab MCP server.
 title: Troubleshooting the GitLab MCP server
 ---
@@ -38,6 +38,8 @@ To find the cause, read the message in the response body. Administrators can als
 - `MCP server not enabled for any of your groups` (`denial_reason`: `no_enabled_namespace`):
   On GitLab.com, no top-level group you belong to has the MCP server
   [turned on](../group/access_and_permissions.md#allow-access-to-the-mcp-server).
+  For a newly created group, see
+  [Error: `MCP server not enabled for any of your groups`](../group/access_and_permissions.md#error-mcp-server-not-enabled-for-any-of-your-groups).
 
 > [!note]
 > `404` errors returned by a REST-backed tool call, for example `404 Project Not Found`,

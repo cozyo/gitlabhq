@@ -2,7 +2,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { GlModal, GlSearchBoxByType, GlCollapse, GlEmptyState } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import { stubComponent, RENDER_ALL_SLOTS_TEMPLATE } from 'helpers/stub_component';
+import { stubComponent } from 'helpers/stub_component';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -14,9 +14,11 @@ import {
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
   HTTP_STATUS_TOO_MANY_REQUESTS,
 } from '~/lib/utils/http_status';
-import ScrollScrim from '~/super_sidebar/components/scroll_scrim.vue';
+import ScrollScrim from '~/vue_shared/components/scroll_scrim/scroll_scrim.vue';
 import FeatureLibraryModal from '~/super_sidebar/components/feature_library/feature_library_modal.vue';
 import FeatureLibraryItem from '~/super_sidebar/components/feature_library/feature_library_item.vue';
+import FeatureLibraryExplorePageButton from '~/super_sidebar/components/feature_library/feature_library_explore_page_button.vue';
+import FeatureLibraryExplorePage from '~/super_sidebar/components/feature_library/feature_library_explore_page.vue';
 import {
   EVENT_OPEN_FEATURE_LIBRARY_MODAL,
   EVENT_SEARCH_FEATURES_IN_FEATURE_LIBRARY_MODAL,
@@ -25,6 +27,7 @@ import {
   EVENT_UNPIN_ITEM_IN_FEATURE_LIBRARY_MODAL,
   EVENT_NAVIGATE_TO_FEATURE_FROM_FEATURE_LIBRARY_MODAL,
 } from '~/super_sidebar/tracking_constants';
+import { HIDDEN_NAV_ITEM_CLASS } from '~/super_sidebar/constants';
 
 jest.mock('~/sentry/sentry_browser_wrapper');
 jest.mock('~/lib/utils/url_utility', () => ({
@@ -33,11 +36,11 @@ jest.mock('~/lib/utils/url_utility', () => ({
 }));
 jest.mock('~/lib/utils/path_helpers/feature_library', () => ({
   onboardingFeatureLibrarySearchPath: () => '/-/onboarding/feature_library/search',
-  onboardingFeatureLibraryAiSearchPath: () => '/-/onboarding/feature_library/ai_search',
+  onboardingFeatureLibraryCatalogPath: () => '/-/onboarding/feature_library/catalog',
 }));
 
 const SEARCH_URL = '/-/onboarding/feature_library/search';
-const AI_SEARCH_URL = '/-/onboarding/feature_library/ai_search';
+const CATALOG_URL = '/-/onboarding/feature_library/catalog';
 
 // Mirrors the nav tree shape passed down from sidebar_menu.vue: sections (menu
 // groups) holding leaf nav items enriched with feature-library metadata.
@@ -125,20 +128,18 @@ describe('FeatureLibraryModal', () => {
     currentPinnedIds = [],
     panelType = 'project',
     sections = defaultSections,
-    aiSearchAvailable = false,
     resourceId = null,
     supportsPins,
+    explorePagesAvailable = false,
+    attachTo,
   } = {}) => {
     wrapper = shallowMountExtended(FeatureLibraryModal, {
       propsData: { sections, currentPinnedIds, supportsPins },
-      provide: { panelType, aiSearchAvailable, resourceId },
-      // Stub GlModal (declared props stay props, everything else surfaces as
-      // attrs) and render all its slots so footer/body content is inspectable.
+      provide: { panelType, resourceId, explorePagesAvailable },
+      attachTo,
+      // Stub GlModal: declared props stay props, everything else surfaces as attrs.
       stubs: {
-        GlModal: stubComponent(GlModal, {
-          template: RENDER_ALL_SLOTS_TEMPLATE,
-          methods: { hide: hideModal },
-        }),
+        GlModal: stubComponent(GlModal, { methods: { hide: hideModal } }),
         GlSearchBoxByType: stubComponent(GlSearchBoxByType, { methods: { focusInput } }),
         // Render collapse slot content so grouped items are inspectable.
         GlCollapse: stubComponent(GlCollapse, {
@@ -170,18 +171,7 @@ describe('FeatureLibraryModal', () => {
     const button = findCategoryFilters().wrappers.find((w) => w.text() === label);
     await button.vm.$emit('click');
   };
-  const findGeminiButton = () => wrapper.findComponentByTestId('search-with-gemini-button');
-  const findGeminiSection = () => wrapper.findByTestId('gemini-results-grid');
-  const findHideGeminiButton = () => wrapper.findComponentByTestId('hide-gemini-section');
-  const findGeminiEmptyState = () => wrapper.findByTestId('gemini-empty-state');
-  const findGeminiLoading = () => wrapper.findByTestId('gemini-loading');
-  const findGeminiError = () => wrapper.findByTestId('gemini-error');
-  const findGeminiStatusRegion = () => wrapper.findByTestId('gemini-status-region');
   const findSearchStatusRegion = () => wrapper.findByTestId('search-status-region');
-  const findGeminiItems = () =>
-    findGeminiSection().exists()
-      ? findGeminiSection().findAllComponents(FeatureLibraryItem)
-      : { wrappers: [] };
 
   const emitSearch = async (query) => {
     await findSearch().vm.$emit('input', query);
@@ -189,23 +179,6 @@ describe('FeatureLibraryModal', () => {
 
   const mockSearch = (response = { ids: [] }) =>
     mockAxios.onGet(SEARCH_URL).reply(HTTP_STATUS_OK, response);
-
-  const mockAiSearch = (response = { ids: [], ai_search_available: true }) =>
-    mockAxios.onGet(AI_SEARCH_URL).reply(HTTP_STATUS_OK, response);
-
-  const clickGeminiSearch = async () => {
-    await findGeminiButton().vm.$emit('click');
-    await waitForPromises();
-  };
-
-  // Runs the main search, waits for it to settle, then triggers the Gemini
-  // search from the resulting button. Bundles the repeated setup sequence
-  // used across Gemini describe blocks.
-  const runGeminiSearch = async (query) => {
-    await emitSearch(query);
-    await waitForPromises();
-    await clickGeminiSearch();
-  };
 
   describe('rendering', () => {
     beforeEach(() => createWrapper());
@@ -225,6 +198,10 @@ describe('FeatureLibraryModal', () => {
 
     it('renders a search input', () => {
       expect(findSearch().exists()).toBe(true);
+    });
+
+    it('names the modal "Feature catalog"', () => {
+      expect(findModal().props('ariaLabel')).toBe('Feature catalog');
     });
 
     it.each([
@@ -265,7 +242,7 @@ describe('FeatureLibraryModal', () => {
                 description: 'Break down large initiatives into smaller, manageable work items',
                 library_icon: 'epic',
                 tier: 'premium',
-                link_classes: 'js-super-sidebar-nav-item-hidden',
+                link_classes: HIDDEN_NAV_ITEM_CLASS,
               },
             ],
           },
@@ -273,7 +250,7 @@ describe('FeatureLibraryModal', () => {
       });
     });
 
-    it('excludes items hidden in the super sidebar (js-super-sidebar-nav-item-hidden)', () => {
+    it('excludes items hidden in the super sidebar', () => {
       expect(findItemIds()).toEqual(['issue_list']);
     });
   });
@@ -290,36 +267,12 @@ describe('FeatureLibraryModal', () => {
         expect(findModal().props('modalClass')).toContain('feature-library-modal');
       });
 
-      describe('footer visibility', () => {
-        describe('when the gemini search button is not available', () => {
-          beforeEach(() => {
-            createWrapper({ aiSearchAvailable: false, resourceId: 1 });
-          });
+      it('hides the footer', () => {
+        expect(findModal().attributes('hide-footer')).toBeDefined();
+      });
 
-          it('hides the footer', () => {
-            expect(findModal().attributes('hide-footer')).toBe('true');
-          });
-
-          it('removes the modal body bottom padding', () => {
-            expect(findModal().vm.$attrs['body-class']).toContainEqual({ '!gl-pb-0': true });
-          });
-        });
-
-        describe('when the gemini search button is clicked', () => {
-          beforeEach(async () => {
-            mockSearch();
-            mockAiSearch();
-
-            createWrapper({ aiSearchAvailable: true, resourceId: 1 });
-            await emitSearch('re');
-            await waitForPromises();
-            await clickGeminiSearch();
-          });
-
-          it('hides the search button / footer', () => {
-            expect(findModal().attributes('hide-footer')).toBe('true');
-          });
-        });
+      it('removes the modal body bottom padding', () => {
+        expect(findModal().vm.$attrs['body-class']).toContain('!gl-pb-0');
       });
     });
   });
@@ -758,616 +711,6 @@ describe('FeatureLibraryModal', () => {
     });
   });
 
-  describe('"Search with Gemini" button', () => {
-    describe('when aiSearchAvailable is false', () => {
-      it('does not render the button', async () => {
-        createWrapper({ aiSearchAvailable: false, resourceId: 1 });
-        await emitSearch('something');
-        expect(findGeminiButton().exists()).toBe(false);
-      });
-    });
-
-    describe('when resourceId is absent', () => {
-      it('does not render the button', async () => {
-        createWrapper({ aiSearchAvailable: true, resourceId: null });
-        await emitSearch('something');
-        expect(findGeminiButton().exists()).toBe(false);
-      });
-    });
-
-    describe('when query is shorter than 2 characters', () => {
-      it('does not render the button', async () => {
-        createWrapper({ aiSearchAvailable: true, resourceId: 1 });
-        await emitSearch('r');
-        expect(findGeminiButton().exists()).toBe(false);
-      });
-    });
-
-    describe('when modal opens with no query', () => {
-      it('does not render the button', () => {
-        createWrapper({ aiSearchAvailable: true, resourceId: 1 });
-        expect(findGeminiButton().exists()).toBe(false);
-      });
-    });
-
-    describe('when available and query is active', () => {
-      beforeEach(() => createWrapper({ aiSearchAvailable: true, resourceId: 1 }));
-
-      it('renders the button once a query of 2+ chars is entered and the endpoint resolves', async () => {
-        mockSearch();
-        await emitSearch('re');
-        await waitForPromises();
-        expect(findGeminiButton().exists()).toBe(true);
-      });
-
-      it('renders the button even on zero matches (empty state)', async () => {
-        mockSearch();
-        await emitSearch('zzznomatch');
-        await waitForPromises();
-        expect(findEmptyState().exists()).toBe(true);
-        expect(findGeminiButton().exists()).toBe(true);
-      });
-
-      it('shows the footer when the button is visible', async () => {
-        mockSearch();
-        await emitSearch('re');
-        await waitForPromises();
-        expect(findModal().attributes('hide-footer')).toBeUndefined();
-        expect(findModal().vm.$attrs['body-class']).toContainEqual({ '!gl-pb-0': false });
-      });
-
-      it('keeps the button visible while the endpoint is in flight', async () => {
-        mockAxios.onGet(SEARCH_URL).reply(() => new Promise(() => {}));
-        await emitSearch('re');
-
-        expect(findGeminiButton().exists()).toBe(true);
-      });
-    });
-
-    describe('after Gemini has been triggered', () => {
-      beforeEach(async () => {
-        mockSearch();
-        mockAiSearch();
-        createWrapper({ aiSearchAvailable: true, resourceId: 1 });
-
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-      });
-
-      it('removes the button', () => {
-        expect(findGeminiButton().exists()).toBe(false);
-      });
-
-      describe('when the query changes', () => {
-        beforeEach(async () => {
-          await emitSearch('repo');
-          await waitForPromises();
-        });
-
-        it('restores the button', () => {
-          expect(findGeminiButton().exists()).toBe(true);
-        });
-      });
-    });
-  });
-
-  describe('Gemini section top border', () => {
-    const findGeminiSectionWrapper = () => wrapper.findByTestId('gemini-section');
-
-    beforeEach(() => {
-      mockSearch();
-      createWrapper({ aiSearchAvailable: true, resourceId: 1 });
-    });
-
-    describe('while Gemini is searching', () => {
-      beforeEach(async () => {
-        mockAxios.onGet(AI_SEARCH_URL).reply(() => new Promise(() => {}));
-        await emitSearch('re');
-        await waitForPromises();
-        await findGeminiButton().vm.$emit('click');
-        await nextTick();
-      });
-
-      it('is hidden', () => {
-        expect(findGeminiSectionWrapper().classes()).not.toContain('gl-border-t');
-      });
-    });
-
-    describe('once Gemini returns results', () => {
-      beforeEach(async () => {
-        mockAiSearch({ ids: ['boards'], ai_search_available: true });
-        await runGeminiSearch('re');
-      });
-
-      it('is shown', () => {
-        expect(findGeminiSectionWrapper().classes()).toContain('gl-border-t');
-      });
-    });
-
-    describe('on the Gemini empty state', () => {
-      beforeEach(async () => {
-        mockAiSearch();
-        await runGeminiSearch('zzznomatch');
-      });
-
-      it('is hidden', () => {
-        expect(findGeminiEmptyState().exists()).toBe(true);
-        expect(findGeminiSectionWrapper().classes()).not.toContain('gl-border-t');
-      });
-    });
-
-    describe('when Gemini returns an error', () => {
-      beforeEach(async () => {
-        mockAxios.onGet(AI_SEARCH_URL).reply(HTTP_STATUS_TOO_MANY_REQUESTS);
-        await runGeminiSearch('re');
-      });
-
-      it('is shown', () => {
-        expect(findGeminiSectionWrapper().classes()).toContain('gl-border-t');
-      });
-    });
-  });
-
-  describe('Gemini status live region mount timing', () => {
-    // Some screen readers only announce *changes* to a live region already
-    // present in the DOM; content that exists the moment the region is first
-    // inserted can be silently skipped. The region must therefore be mounted
-    // before showGeminiSection becomes true, not gated behind it.
-    it('is present in the DOM even when the Gemini section is not shown', () => {
-      createWrapper();
-
-      expect(findGeminiStatusRegion().exists()).toBe(true);
-      expect(findGeminiStatusRegion().text()).toBe('');
-    });
-  });
-
-  describe('Gemini search', () => {
-    const RESOURCE_ID = 42;
-
-    beforeEach(() => {
-      mockSearch();
-      createWrapper({ aiSearchAvailable: true, resourceId: RESOURCE_ID, panelType: 'project' });
-    });
-
-    describe('while the request is in flight', () => {
-      beforeEach(async () => {
-        mockAxios.onGet(AI_SEARCH_URL).reply(() => new Promise(() => {}));
-        await emitSearch('re');
-        await waitForPromises();
-
-        await findGeminiButton().vm.$emit('click');
-        await nextTick();
-      });
-
-      it('shows the loading state and hides the button, results, and empty state', () => {
-        expect(findGeminiLoading().exists()).toBe(true);
-        expect(findGeminiButton().exists()).toBe(false);
-        expect(findGeminiSection().exists()).toBe(false);
-        expect(findGeminiEmptyState().exists()).toBe(false);
-      });
-
-      it('does not render the "Suggested by Gemini" header or Hide button', () => {
-        expect(findHideGeminiButton().exists()).toBe(false);
-      });
-
-      it('does not render the generic empty state, even though the main search has no matches', () => {
-        expect(findEmptyState().exists()).toBe(false);
-      });
-
-      it('returns keyboard focus to the search input, since the button unmounts', () => {
-        expect(focusInput).toHaveBeenCalled();
-      });
-
-      it('announces the searching state via the status live region', () => {
-        expect(findGeminiStatusRegion().attributes('aria-live')).toBe('polite');
-        expect(findGeminiStatusRegion().attributes('aria-atomic')).toBe('true');
-        expect(findGeminiStatusRegion().text()).toBe('Searching with Gemini …');
-      });
-    });
-
-    describe('when the request resolves with results', () => {
-      beforeEach(async () => {
-        mockAiSearch({ ids: ['boards'], ai_search_available: true });
-        await emitSearch('re');
-        await waitForPromises();
-
-        await clickGeminiSearch();
-      });
-
-      it('hides the loading state', () => {
-        expect(findGeminiLoading().exists()).toBe(false);
-        expect(findGeminiSection().exists()).toBe(true);
-      });
-
-      it('renders the hide button', () => {
-        expect(findGeminiSection().exists()).toBe(true);
-        expect(findHideGeminiButton().exists()).toBe(true);
-      });
-
-      it('announces the result count via the status live region', () => {
-        expect(findGeminiStatusRegion().text()).toBe('Gemini found 1 matching feature.');
-      });
-    });
-
-    describe('when the request resolves with multiple results', () => {
-      beforeEach(async () => {
-        mockAiSearch({ ids: ['boards', 'members'], ai_search_available: true });
-        await emitSearch('re');
-        await waitForPromises();
-
-        await clickGeminiSearch();
-      });
-
-      it('announces the result count in the plural form via the status live region', () => {
-        expect(findGeminiStatusRegion().text()).toBe('Gemini found 2 matching features.');
-      });
-    });
-
-    describe('when the request resolves empty', () => {
-      beforeEach(async () => {
-        mockAiSearch();
-        await emitSearch('re');
-        await waitForPromises();
-
-        await clickGeminiSearch();
-      });
-
-      it('hides the loading state', () => {
-        expect(findGeminiLoading().exists()).toBe(false);
-        expect(findGeminiEmptyState().exists()).toBe(true);
-      });
-
-      it('announces the empty state via the status live region', () => {
-        expect(findGeminiStatusRegion().text()).toBe(
-          "Gemini couldn't find a matching feature. Try different keywords.",
-        );
-      });
-    });
-
-    describe('when Gemini returns matching ids', () => {
-      beforeEach(async () => {
-        await emitSearch('repo');
-        await waitForPromises();
-        // 'boards' is in the catalog but NOT a text match for 'repo', so it surfaces as a Gemini result.
-        mockAiSearch({ ids: ['boards', 'repository'], ai_search_available: true });
-        await clickGeminiSearch();
-      });
-
-      it('sends query, panel, and resource_id to the ai_search endpoint', () => {
-        const req = mockAxios.history.get.find((r) => r.url === AI_SEARCH_URL);
-        expect(req.params).toMatchObject({
-          query: 'repo',
-          panel: 'project',
-          resource_id: RESOURCE_ID,
-        });
-      });
-
-      it('renders the Gemini results section', () => {
-        expect(findGeminiSection().exists()).toBe(true);
-      });
-
-      it('deduplicates: omits ids already shown in the main grid', () => {
-        // 'repository' is a direct text match for 'repo' so it should not appear in the Gemini section.
-        const geminiIds = findGeminiItems().wrappers.map((w) => w.props('item').id);
-        expect(geminiIds).not.toContain('repository');
-        expect(geminiIds).toContain('boards');
-      });
-    });
-
-    describe('when a category filter is active', () => {
-      beforeEach(async () => {
-        await selectCategory('Code');
-        await emitSearch('repo');
-        await waitForPromises();
-        // 'boards' (plan_menu) is outside the selected 'Code' category.
-        mockAiSearch({ ids: ['boards'], ai_search_available: true });
-        await clickGeminiSearch();
-      });
-
-      it('excludes Gemini suggestions outside the selected category', () => {
-        const geminiIds = findGeminiItems().wrappers.map((w) => w.props('item').id);
-        expect(geminiIds).not.toContain('boards');
-      });
-    });
-
-    describe('when Gemini returns no results', () => {
-      describe('and the main search also has no results', () => {
-        it('shows only the Gemini empty state, not the generic empty state', async () => {
-          mockAiSearch();
-          await emitSearch('zzznomatch');
-          await waitForPromises();
-          await clickGeminiSearch();
-
-          expect(findGeminiSection().exists()).toBe(false);
-          expect(findGeminiEmptyState().exists()).toBe(true);
-          expect(findGeminiEmptyState().text()).toBe(
-            "Gemini couldn't find a matching feature. Try different keywords.",
-          );
-          expect(findEmptyState().exists()).toBe(false);
-        });
-      });
-
-      describe('and the main search has results', () => {
-        it('shows the main grid and the Gemini empty state', async () => {
-          mockAiSearch();
-          await emitSearch('repo');
-          await waitForPromises();
-          await clickGeminiSearch();
-
-          expect(findGrid().exists()).toBe(true);
-          expect(findGeminiSection().exists()).toBe(false);
-          expect(findGeminiEmptyState().exists()).toBe(true);
-        });
-      });
-
-      it('does not render the Gemini results section', async () => {
-        mockAiSearch();
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-        expect(findGeminiSection().exists()).toBe(false);
-      });
-    });
-
-    describe('when the main search has no results but Gemini has results', () => {
-      it('shows the generic empty state and the Gemini results section', async () => {
-        await emitSearch('zzznomatch');
-        await waitForPromises();
-        expect(findEmptyState().exists()).toBe(true);
-
-        mockAiSearch({ ids: ['repository'], ai_search_available: true });
-        await clickGeminiSearch();
-
-        expect(findEmptyState().exists()).toBe(true);
-        expect(findGeminiSection().exists()).toBe(true);
-        expect(findGeminiEmptyState().exists()).toBe(false);
-      });
-    });
-
-    describe('when the ai_search rate limit is exceeded (429)', () => {
-      it('surfaces the rate limit error and does not report to Sentry', async () => {
-        mockAxios.onGet(AI_SEARCH_URL).reply(HTTP_STATUS_TOO_MANY_REQUESTS, {
-          error: 'This endpoint has been requested too many times. Try again later.',
-        });
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-
-        expect(findGeminiSection().exists()).toBe(false);
-        expect(findGeminiEmptyState().exists()).toBe(false);
-        expect(findGeminiError().exists()).toBe(true);
-        expect(findGeminiError().text()).toBe(
-          'This endpoint has been requested too many times. Try again later.',
-        );
-        expect(Sentry.captureException).not.toHaveBeenCalled();
-      });
-
-      it('announces the error via the status live region', async () => {
-        mockAxios.onGet(AI_SEARCH_URL).reply(HTTP_STATUS_TOO_MANY_REQUESTS, {
-          error: 'This endpoint has been requested too many times. Try again later.',
-        });
-        await runGeminiSearch('re');
-
-        expect(findGeminiStatusRegion().text()).toBe(
-          'This endpoint has been requested too many times. Try again later.',
-        );
-      });
-
-      it('falls back to a generic rate limit message when the server does not provide one', async () => {
-        mockAxios.onGet(AI_SEARCH_URL).reply(HTTP_STATUS_TOO_MANY_REQUESTS);
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-
-        expect(findGeminiError().text()).toBe(
-          'You have reached the search limit. Try again later.',
-        );
-      });
-    });
-
-    describe('when the request fails unexpectedly', () => {
-      it('surfaces a generic error and reports to Sentry', async () => {
-        mockAxios.onGet(AI_SEARCH_URL).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-
-        expect(findGeminiSection().exists()).toBe(false);
-        expect(findGeminiEmptyState().exists()).toBe(false);
-        expect(findGeminiError().exists()).toBe(true);
-        expect(findGeminiError().text()).toBe(
-          'Something went wrong searching with Gemini. Try again.',
-        );
-        expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
-          tags: { feature_category: 'onboarding' },
-        });
-      });
-    });
-
-    describe('retrying after an error', () => {
-      it('keeps the "Search with Gemini" button available so the user can retry', async () => {
-        mockAxios.onGet(AI_SEARCH_URL).reply(HTTP_STATUS_TOO_MANY_REQUESTS);
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-
-        expect(findGeminiError().exists()).toBe(true);
-        expect(findGeminiButton().exists()).toBe(true);
-      });
-
-      it('clears the previous error once the retry succeeds', async () => {
-        mockAxios.onGet(AI_SEARCH_URL).replyOnce(HTTP_STATUS_TOO_MANY_REQUESTS);
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-        expect(findGeminiError().exists()).toBe(true);
-
-        mockAiSearch({ ids: ['boards'], ai_search_available: true });
-        await clickGeminiSearch();
-
-        expect(findGeminiError().exists()).toBe(false);
-        expect(findGeminiSection().exists()).toBe(true);
-      });
-    });
-
-    describe('Hide button', () => {
-      beforeEach(async () => {
-        mockAiSearch({ ids: ['boards'], ai_search_available: true });
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-      });
-
-      it('renders a Hide button inside the Gemini section', () => {
-        expect(findHideGeminiButton().exists()).toBe(true);
-      });
-
-      it('dismisses the Gemini section when clicked', async () => {
-        await findHideGeminiButton().vm.$emit('click');
-        expect(findGeminiSection().exists()).toBe(false);
-      });
-
-      it('clears the status live region instead of leaving stale text', async () => {
-        await findHideGeminiButton().vm.$emit('click');
-        expect(findGeminiStatusRegion().text()).toBe('');
-      });
-
-      it('returns keyboard focus to the search input, since the Hide button unmounts', async () => {
-        focusInput.mockClear();
-        await findHideGeminiButton().vm.$emit('click');
-        expect(focusInput).toHaveBeenCalled();
-      });
-
-      it('re-offers the search CTA after Hide is clicked, without changing the query', async () => {
-        expect(findGeminiButton().exists()).toBe(false);
-
-        await findHideGeminiButton().vm.$emit('click');
-
-        expect(findGeminiSection().exists()).toBe(false);
-        expect(findGeminiButton().exists()).toBe(true);
-      });
-
-      it('re-runs the Gemini search in place when the CTA is clicked again after Hide', async () => {
-        await findHideGeminiButton().vm.$emit('click');
-        expect(findGeminiButton().exists()).toBe(true);
-
-        await clickGeminiSearch();
-
-        expect(findGeminiSection().exists()).toBe(true);
-        expect(findGeminiButton().exists()).toBe(false);
-      });
-
-      it('restores the Gemini section when the query changes and Gemini is re-triggered', async () => {
-        await findHideGeminiButton().vm.$emit('click');
-
-        await emitSearch('repo');
-        await waitForPromises();
-        await clickGeminiSearch();
-        expect(findGeminiSection().exists()).toBe(true);
-      });
-    });
-
-    describe('Hide button on the Gemini empty state', () => {
-      beforeEach(async () => {
-        mockAiSearch();
-        await emitSearch('zzznomatch');
-        await waitForPromises();
-        await clickGeminiSearch();
-      });
-
-      it('shows the Gemini empty state before Hide is clicked', () => {
-        expect(findGeminiEmptyState().exists()).toBe(true);
-        expect(findEmptyState().exists()).toBe(false);
-      });
-
-      it('shows the original (generic) empty state instead of nothing after Hide is clicked', async () => {
-        await findHideGeminiButton().vm.$emit('click');
-
-        expect(findGeminiEmptyState().exists()).toBe(false);
-        expect(findEmptyState().exists()).toBe(true);
-      });
-
-      it('re-offers the search CTA after Hide is clicked', async () => {
-        expect(findGeminiButton().exists()).toBe(false);
-
-        await findHideGeminiButton().vm.$emit('click');
-
-        expect(findGeminiButton().exists()).toBe(true);
-      });
-    });
-
-    describe('on modal hidden', () => {
-      it('resets the Gemini section, results, and button back to their initial state', async () => {
-        mockAiSearch({ ids: ['boards'], ai_search_available: true });
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-        expect(findGeminiSection().exists()).toBe(true);
-        expect(findGeminiButton().exists()).toBe(false);
-
-        findModal().vm.$emit('hidden');
-        await nextTick();
-
-        // Re-opening and re-searching should behave as if Gemini was never triggered:
-        // results are cleared and the button is offered again.
-        findModal().vm.$emit('shown');
-        await emitSearch('re');
-        await waitForPromises();
-
-        expect(findGeminiSection().exists()).toBe(false);
-        expect(findGeminiButton().exists()).toBe(true);
-      });
-    });
-
-    describe('stale response handling', () => {
-      it('ignores a stale response when the query changed mid-flight', async () => {
-        let resolveRequest;
-        mockAxios.onGet(AI_SEARCH_URL).reply(
-          () =>
-            new Promise((resolve) => {
-              resolveRequest = resolve;
-            }),
-        );
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-
-        // The user changes the query while the original request is still in flight.
-        await emitSearch('other');
-        await waitForPromises();
-
-        // The stale response for the old query lands after the query has changed.
-        resolveRequest([HTTP_STATUS_OK, { ids: ['boards'], ai_search_available: true }]);
-        await waitForPromises();
-
-        expect(findGeminiSection().exists()).toBe(false);
-        expect(findGeminiButton().exists()).toBe(true);
-      });
-
-      it('does not report a superseded response error to Sentry', async () => {
-        let rejectRequest;
-        mockAxios.onGet(AI_SEARCH_URL).reply(
-          () =>
-            new Promise((_resolve, reject) => {
-              rejectRequest = reject;
-            }),
-        );
-        await emitSearch('re');
-        await waitForPromises();
-        await clickGeminiSearch();
-
-        await emitSearch('other');
-        await waitForPromises();
-
-        rejectRequest({ response: { status: HTTP_STATUS_INTERNAL_SERVER_ERROR } });
-        await waitForPromises();
-
-        expect(Sentry.captureException).not.toHaveBeenCalled();
-      });
-    });
-  });
-
   describe('progressive reveal', () => {
     const largeSections = [
       {
@@ -1606,39 +949,6 @@ describe('FeatureLibraryModal', () => {
           expect(focusItem).toHaveBeenCalled();
           expect(visitUrl).not.toHaveBeenCalled();
           expect(hideModal).not.toHaveBeenCalled();
-        });
-      });
-
-      describe('when only Gemini has results', () => {
-        beforeEach(async () => {
-          mockSearch();
-          mockAiSearch({ ids: ['boards'], ai_search_available: true });
-          createWrapper({ aiSearchAvailable: true, resourceId: 42 });
-          await emitSearch('asdfgh');
-          await waitForPromises();
-
-          await clickGeminiSearch();
-        });
-
-        it('falls through to focus the first Gemini result', () => {
-          const event = pressKey();
-
-          expect(focusItem).toHaveBeenCalled();
-          expect(focusItem.mock.contexts[0].item.id).toBe('boards');
-          expect(event.defaultPrevented).toBe(true);
-        });
-
-        describe('and the Gemini section is hidden', () => {
-          beforeEach(async () => {
-            await findHideGeminiButton().vm.$emit('click');
-          });
-
-          it('does nothing, leaving the default key behavior intact', () => {
-            const event = pressKey();
-
-            expect(focusItem).not.toHaveBeenCalled();
-            expect(event.defaultPrevented).toBe(false);
-          });
         });
       });
     });
@@ -1885,11 +1195,6 @@ describe('FeatureLibraryModal', () => {
       findSearch().vm.$emit('input', 'repo');
       expect(trackEventSpy).toHaveBeenCalledTimes(1);
     });
-
-    // The Gemini search tracking assertion lives in the EE spec because the
-    // search_with_gemini_in_feature_library_modal event definition is EE-only
-    // (tiers: premium, ultimate) and lives in ee/config/events/:
-    // ee/spec/frontend/super_sidebar/components/feature_library_modal_spec.js
   });
 
   describe('destroy', () => {
@@ -2025,6 +1330,563 @@ describe('FeatureLibraryModal', () => {
         await nextTick();
 
         expect(findCategoryFilters().at(0).props('selected')).toBe(true);
+      });
+    });
+  });
+
+  describe('explore pages', () => {
+    const { bindInternalEventDocument } = useMockInternalEventsTracking();
+
+    const buildExploreItem = (id, label = { type: 'new', plan: 'premium' }) => ({
+      id,
+      source: 'nav_item',
+      title: id,
+      description: `${id} description`,
+      icon: 'rocket',
+      docs_url: `/help/${id}`,
+      label,
+    });
+
+    const buildExploreCatalog = ({ pages, trial = false } = {}) => ({
+      current_plan_context: {
+        edition: 'ee',
+        deployment: 'saas',
+        current_plan: 'free',
+        base_plan: 'free',
+        trial,
+      },
+      pages: pages || [
+        {
+          plan: 'premium',
+          title: 'Explore Premium features',
+          subtitle: 'Control merges and plan work across teams',
+          highlights_title: 'Premium highlights',
+          cta: { type: 'upgrade', text: 'Upgrade to Premium', url: 'https://example.com/premium' },
+          highlights: [{ id: 'merge_controls', source: 'capability', title: 'Merge controls' }],
+          credits: [],
+          categories: [
+            { id: 'secure_menu', title: 'Secure', items: [buildExploreItem('audit_events')] },
+            // The sidebar already shows Boards.
+            { id: 'plan_menu', title: 'Plan', items: [buildExploreItem('boards')] },
+          ],
+        },
+        {
+          plan: 'ultimate',
+          title: 'Explore Ultimate features',
+          subtitle: 'All of Premium, plus security, analytics, and more',
+          highlights_title: 'Ultimate highlights',
+          cta: null,
+          highlights: [],
+          credits: [],
+          categories: [
+            { id: 'secure_menu', title: 'Secure', items: [buildExploreItem('dashboard')] },
+          ],
+        },
+      ],
+    });
+
+    const findHeader = () => wrapper.findByTestId('feature-library-header');
+    const findTitle = () => wrapper.findByTestId('feature-library-title');
+    const findExplorePageButtons = () => wrapper.findAllComponents(FeatureLibraryExplorePageButton);
+    const findLoadedPageButtons = () =>
+      findExplorePageButtons().wrappers.filter((w) => !w.props('loading'));
+    const findLoadingPageButtons = () =>
+      findExplorePageButtons().wrappers.filter((w) => w.props('loading'));
+    const findPageButtonTitles = () => findLoadedPageButtons().map((w) => w.props('title'));
+    const findCategoryFilterGroup = () => wrapper.findByTestId('feature-library-category-filters');
+    const findBackButton = () => wrapper.findComponentByTestId('feature-library-back');
+    const findExplorePage = () => wrapper.findComponent(FeatureLibraryExplorePage);
+    const exploreCategoryItemIds = () =>
+      findExplorePage()
+        .props('page')
+        .categories.map(({ title, items }) => [title, items.map(({ id }) => id)]);
+    const catalogRequests = () => mockAxios.history.get.filter(({ url }) => url === CATALOG_URL);
+
+    // GlModal emits `show` before it opens, then `shown` once it's open.
+    const showModal = async () => {
+      findModal().vm.$emit('show');
+      await waitForPromises();
+      findModal().vm.$emit('shown');
+      await nextTick();
+    };
+
+    const closeModal = async () => {
+      findModal().vm.$emit('hidden');
+      await nextTick();
+    };
+
+    const openExplorePage = async (title) => {
+      findLoadedPageButtons()
+        .find((w) => w.props('title') === title)
+        .vm.$emit('select');
+      await nextTick();
+    };
+
+    const entryCardViews = (trackEventSpy) =>
+      trackEventSpy.mock.calls.filter(([name]) => name.startsWith('view_explore_entry_card'));
+
+    let exploreCatalog;
+
+    const createExploreWrapper = (options = {}) =>
+      createWrapper({ explorePagesAvailable: true, resourceId: 1, ...options });
+
+    const mockPendingCatalog = () => {
+      let respond;
+      mockAxios.onGet(CATALOG_URL).reply(
+        () =>
+          new Promise((resolve) => {
+            respond = () => resolve([HTTP_STATUS_OK, exploreCatalog]);
+          }),
+      );
+      return () => respond();
+    };
+
+    beforeEach(() => {
+      exploreCatalog = buildExploreCatalog();
+      mockAxios.onGet(CATALOG_URL).reply(() => [HTTP_STATUS_OK, exploreCatalog]);
+    });
+
+    describe('when the explore pages are not available', () => {
+      let trackEventSpy;
+
+      beforeEach(async () => {
+        createWrapper({ explorePagesAvailable: false, resourceId: 1 });
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        await showModal();
+      });
+
+      it('renders no header and no page buttons', () => {
+        expect(findHeader().exists()).toBe(false);
+        expect(findExplorePageButtons()).toHaveLength(0);
+      });
+
+      it('does not request the catalog', () => {
+        expect(catalogRequests()).toHaveLength(0);
+      });
+
+      it('keeps the spacing around the search field and category filters', () => {
+        expect(findSearch().classes()).toContain('gl-mt-3');
+        expect(findCategoryFilterGroup().classes()).toEqual(
+          expect.arrayContaining(['gl-mb-1', 'gl-mt-1']),
+        );
+      });
+
+      it('does not track page buttons being viewed', () => {
+        expect(entryCardViews(trackEventSpy)).toEqual([]);
+      });
+    });
+
+    describe('when the explore pages are available', () => {
+      describe('before the modal is shown', () => {
+        beforeEach(() => createExploreWrapper());
+
+        it('does not request the catalog or render page buttons', () => {
+          expect(catalogRequests()).toHaveLength(0);
+          expect(findExplorePageButtons()).toHaveLength(0);
+        });
+      });
+
+      describe('when the modal is shown', () => {
+        beforeEach(async () => {
+          createExploreWrapper();
+          await showModal();
+        });
+
+        it('renders a page button for each page with its title and subtitle', () => {
+          expect(findLoadedPageButtons().map((w) => w.props())).toEqual([
+            {
+              title: 'Explore Premium features',
+              subtitle: 'Control merges and plan work across teams',
+              loading: false,
+            },
+            {
+              title: 'Explore Ultimate features',
+              subtitle: 'All of Premium, plus security, analytics, and more',
+              loading: false,
+            },
+          ]);
+        });
+
+        it('renders the page buttons after the category filters', () => {
+          const pageButtons = wrapper.findByTestId('feature-library-explore-page-buttons').element;
+
+          expect(findCategoryFilterGroup().element.compareDocumentPosition(pageButtons)).toBe(
+            Node.DOCUMENT_POSITION_FOLLOWING,
+          );
+        });
+
+        it('renders the page buttons side by side', () => {
+          expect(wrapper.findByTestId('feature-library-explore-page-buttons').classes()).toContain(
+            'sm:gl-grid-cols-2',
+          );
+        });
+      });
+
+      describe('when the modal is shown with a single page', () => {
+        beforeEach(async () => {
+          exploreCatalog.pages = exploreCatalog.pages.filter(({ plan }) => plan === 'ultimate');
+          createExploreWrapper();
+          await showModal();
+        });
+
+        it('renders the page button across the full row', () => {
+          expect(findPageButtonTitles()).toEqual(['Explore Ultimate features']);
+          expect(
+            wrapper.findByTestId('feature-library-explore-page-buttons').classes(),
+          ).not.toContain('sm:gl-grid-cols-2');
+        });
+      });
+
+      describe('when the modal is shown in a group', () => {
+        beforeEach(async () => {
+          createExploreWrapper({ panelType: 'group' });
+          await showModal();
+        });
+
+        it('requests the catalog for the panel and resource', () => {
+          expect(catalogRequests()).toHaveLength(1);
+          expect(catalogRequests()[0].params).toEqual({ panel: 'group', resource_id: 1 });
+        });
+      });
+
+      describe('without a resource', () => {
+        beforeEach(async () => {
+          createExploreWrapper({ resourceId: null });
+          await showModal();
+        });
+
+        it('does not request the catalog or render the header and page buttons', () => {
+          expect(catalogRequests()).toHaveLength(0);
+          expect(findHeader().exists()).toBe(false);
+          expect(findExplorePageButtons()).toHaveLength(0);
+        });
+      });
+
+      describe.each([
+        [HTTP_STATUS_INTERNAL_SERVER_ERROR, 1, 2],
+        [HTTP_STATUS_TOO_MANY_REQUESTS, 0, 1],
+      ])('when the catalog request fails with %s', (status, sentryCalls, requestsAfterReopen) => {
+        beforeEach(async () => {
+          mockAxios.onGet(CATALOG_URL).reply(status);
+          createExploreWrapper();
+          await showModal();
+        });
+
+        it('renders no header and no page buttons', () => {
+          expect(findHeader().exists()).toBe(false);
+          expect(findExplorePageButtons()).toHaveLength(0);
+        });
+
+        it(`reports it to Sentry ${sentryCalls} time(s)`, () => {
+          expect(Sentry.captureException).toHaveBeenCalledTimes(sentryCalls);
+        });
+
+        it(`makes ${requestsAfterReopen} request(s) in total when the modal opens again`, async () => {
+          await closeModal();
+          await showModal();
+
+          expect(catalogRequests()).toHaveLength(requestsAfterReopen);
+        });
+      });
+
+      describe('when no page comes back', () => {
+        beforeEach(async () => {
+          exploreCatalog = buildExploreCatalog({ pages: [] });
+          createExploreWrapper();
+          await showModal();
+        });
+
+        it('renders no header and no page buttons', () => {
+          expect(findHeader().exists()).toBe(false);
+          expect(findExplorePageButtons()).toHaveLength(0);
+        });
+      });
+
+      describe('while the catalog loads', () => {
+        let respond;
+        let trackEventSpy;
+
+        beforeEach(async () => {
+          respond = mockPendingCatalog();
+          createExploreWrapper();
+          ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+          await showModal();
+        });
+
+        it('renders the "Feature catalog" header', () => {
+          expect(findTitle().text()).toBe('Feature catalog');
+        });
+
+        it('renders two loading page buttons', () => {
+          expect(findLoadingPageButtons()).toHaveLength(2);
+          expect(findLoadedPageButtons()).toHaveLength(0);
+        });
+
+        it('does not track the loading page buttons', () => {
+          expect(entryCardViews(trackEventSpy)).toEqual([]);
+        });
+
+        describe('when the modal is shown again', () => {
+          beforeEach(async () => {
+            await closeModal();
+            await showModal();
+          });
+
+          it('does not request the catalog again', () => {
+            expect(catalogRequests()).toHaveLength(1);
+          });
+        });
+
+        describe('when the catalog loads', () => {
+          beforeEach(async () => {
+            respond();
+            await waitForPromises();
+          });
+
+          it('replaces the loading page buttons with the pages', () => {
+            expect(findLoadingPageButtons()).toHaveLength(0);
+            expect(findLoadedPageButtons()).toHaveLength(2);
+          });
+        });
+
+        describe('when the catalog has fewer pages', () => {
+          beforeEach(async () => {
+            exploreCatalog = buildExploreCatalog({
+              pages: [buildExploreCatalog().pages[1]],
+            });
+            respond();
+            await waitForPromises();
+          });
+
+          it('renders only the pages that came back', () => {
+            expect(findPageButtonTitles()).toEqual(['Explore Ultimate features']);
+          });
+        });
+
+        describe('when the modal is closed before the catalog loads', () => {
+          beforeEach(async () => {
+            await closeModal();
+            respond();
+            await waitForPromises();
+          });
+
+          it('does not track the page buttons until the modal opens again', async () => {
+            expect(entryCardViews(trackEventSpy)).toEqual([]);
+
+            await showModal();
+
+            expect(trackEventSpy).toHaveBeenCalledWith(
+              'view_explore_entry_card_in_feature_library_modal',
+              { label: 'premium' },
+              undefined,
+            );
+          });
+        });
+      });
+
+      describe('when an entry card is selected', () => {
+        let trackEventSpy;
+
+        beforeEach(async () => {
+          mockSearch();
+          createExploreWrapper({ attachTo: document.body });
+          await showModal();
+          await emitSearch('re');
+          await waitForPromises();
+          ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+          await openExplorePage('Explore Premium features');
+        });
+
+        it('renders the page title and a back button in the header', () => {
+          expect(findTitle().text()).toBe('Explore Premium features');
+          expect(findBackButton().attributes('aria-label')).toBe('Back to all features');
+        });
+
+        it('renders the Explore page in place of the list view', () => {
+          expect(findExplorePage().props('page')).toMatchObject({ plan: 'premium' });
+          expect(wrapper.findAllComponents(ScrollScrim)).toHaveLength(0);
+          expect(findSearch().exists()).toBe(false);
+          expect(findCategoryFilterGroup().exists()).toBe(false);
+          expect(findExplorePageButtons()).toHaveLength(0);
+          expect(findScrollArea().exists()).toBe(false);
+        });
+
+        it('leaves out new items the sidebar already shows', () => {
+          expect(exploreCategoryItemIds()).toEqual([
+            ['Secure', ['audit_events']],
+            ['Plan', []],
+          ]);
+        });
+
+        it('hides the footer', () => {
+          expect(findModal().attributes('hide-footer')).toBeDefined();
+        });
+
+        it('does not announce the hidden search results', () => {
+          expect(findSearchStatusRegion().text()).toBe('');
+        });
+
+        it('moves focus to the title', () => {
+          expect(document.activeElement).toBe(findTitle().element);
+        });
+
+        it('tracks the entry card click and the page view', () => {
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'click_explore_entry_card_in_feature_library_modal',
+            { label: 'premium' },
+            undefined,
+          );
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'view_explore_page_in_feature_library_modal',
+            { label: 'premium', property: 'free' },
+            undefined,
+          );
+        });
+
+        it('tracks a Learn more click with the page plan and the feature', async () => {
+          findExplorePage().vm.$emit('learn-more', 'audit_events');
+          await nextTick();
+
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'click_learn_more_in_feature_library_modal',
+            { label: 'premium', property: 'audit_events' },
+            undefined,
+          );
+        });
+
+        describe('when the back button is clicked', () => {
+          beforeEach(async () => {
+            findBackButton().vm.$emit('click');
+            await nextTick();
+          });
+
+          it('returns to the list with the "Feature catalog" title', () => {
+            expect(findTitle().text()).toBe('Feature catalog');
+            expect(findBackButton().exists()).toBe(false);
+            expect(findPageButtonTitles()).toEqual([
+              'Explore Premium features',
+              'Explore Ultimate features',
+            ]);
+            expect(findScrollArea().exists()).toBe(true);
+          });
+
+          it('keeps the search query', () => {
+            expect(findSearch().props('value')).toBe('re');
+          });
+
+          it('moves focus to the search field', () => {
+            expect(findSearch().attributes('autofocus')).toBeDefined();
+          });
+
+          it('does not track the entry cards being viewed again', () => {
+            expect(entryCardViews(trackEventSpy)).toHaveLength(2);
+          });
+        });
+
+        describe('when the modal is hidden', () => {
+          beforeEach(() => closeModal());
+
+          it('returns to the list', () => {
+            expect(findBackButton().exists()).toBe(false);
+            expect(findSearch().exists()).toBe(true);
+            expect(findPageButtonTitles()).toEqual([
+              'Explore Premium features',
+              'Explore Ultimate features',
+            ]);
+          });
+        });
+      });
+
+      describe('when the sidebar already shows an enhanced item', () => {
+        beforeEach(async () => {
+          exploreCatalog = buildExploreCatalog();
+          exploreCatalog.pages[0].categories[1].items = [
+            buildExploreItem('boards', { type: 'enhanced', plan: 'premium' }),
+          ];
+          createExploreWrapper();
+          await showModal();
+          await openExplorePage('Explore Premium features');
+        });
+
+        it('keeps the item', () => {
+          expect(exploreCategoryItemIds()).toEqual([
+            ['Secure', ['audit_events']],
+            ['Plan', ['boards']],
+          ]);
+        });
+      });
+
+      describe('when a highlight has the id of an item in the sidebar', () => {
+        beforeEach(async () => {
+          exploreCatalog = buildExploreCatalog();
+          exploreCatalog.pages[0].highlights = [
+            { id: 'members', source: 'capability', title: 'Members' },
+          ];
+          createExploreWrapper();
+          await showModal();
+          await openExplorePage('Explore Premium features');
+        });
+
+        it('keeps the highlight', () => {
+          expect(
+            findExplorePage()
+              .props('page')
+              .highlights.map(({ id }) => id),
+          ).toEqual(['members']);
+        });
+      });
+
+      describe('during a trial', () => {
+        let trackEventSpy;
+
+        beforeEach(async () => {
+          exploreCatalog = buildExploreCatalog({ trial: true });
+          createExploreWrapper();
+          await showModal();
+          ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+          await openExplorePage('Explore Premium features');
+        });
+
+        it('tracks the page view as a trial', () => {
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'view_explore_page_in_feature_library_modal',
+            { label: 'premium', property: 'trial' },
+            undefined,
+          );
+        });
+
+        it('keeps the new items the sidebar already shows', () => {
+          expect(exploreCategoryItemIds()).toEqual([
+            ['Secure', ['audit_events']],
+            ['Plan', ['boards']],
+          ]);
+        });
+      });
+
+      describe('when the modal is shown again after the catalog loaded', () => {
+        let trackEventSpy;
+
+        beforeEach(async () => {
+          createExploreWrapper();
+          ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+          await showModal();
+          await closeModal();
+          await showModal();
+        });
+
+        it('shows the pages without loading or requesting the catalog again', () => {
+          expect(findLoadingPageButtons()).toHaveLength(0);
+          expect(catalogRequests()).toHaveLength(1);
+        });
+
+        it('tracks the page buttons being viewed on each open', () => {
+          expect(entryCardViews(trackEventSpy).map(([, { label }]) => label)).toEqual([
+            'premium',
+            'ultimate',
+            'premium',
+            'ultimate',
+          ]);
+        });
       });
     });
   });

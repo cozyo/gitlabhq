@@ -5,6 +5,8 @@ import {
   persistMetadataPreference,
   persistSortPreference,
   persistSidePanelPreference,
+  getSignedOutDisplaySettings,
+  saveSignedOutDisplaySettings,
 } from '~/work_items/list/display_settings_preferences';
 import updateWorkItemListUserPreference from '~/work_items/graphql/update_work_item_list_user_preferences.mutation.graphql';
 import updateWorkItemsDisplaySettings from '~/work_items/graphql/update_user_preferences.mutation.graphql';
@@ -54,10 +56,12 @@ describe('display_settings_preferences', () => {
   });
 
   describe('applicableMetadataFields', () => {
-    it('returns all fields for a non-service-desk list', () => {
-      expect(applicableMetadataFields({ isServiceDeskList: false })).toEqual(
-        WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS_SORTED,
-      );
+    const listFields = WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS_SORTED.filter(
+      (field) => !field.isBoardOnly,
+    );
+
+    it('returns all non board-only fields for a non-service-desk list', () => {
+      expect(applicableMetadataFields({ isServiceDeskList: false })).toEqual(listFields);
     });
 
     it('excludes the status field for a service desk list', () => {
@@ -66,10 +70,30 @@ describe('display_settings_preferences', () => {
       expect(keys).not.toContain(METADATA_KEYS.STATUS);
     });
 
-    it('returns all fields for the list view, including weight and iteration', () => {
+    it('returns all non board-only fields for the list view, including weight and iteration', () => {
       expect(
         applicableMetadataFields({ isServiceDeskList: false, viewMode: VIEW_MODE_LIST }),
-      ).toEqual(WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS_SORTED);
+      ).toEqual(listFields);
+    });
+
+    describe('AI session field', () => {
+      const keysFor = (params) => applicableMetadataFields(params).map((f) => f.key);
+
+      it('is offered in the board view when AI sessions are available', () => {
+        expect(keysFor({ viewMode: VIEW_MODE_BOARD, hasAiSessions: true })).toContain(
+          METADATA_KEYS.AI_SESSION,
+        );
+      });
+
+      it('is not offered in the board view without AI sessions', () => {
+        expect(keysFor({ viewMode: VIEW_MODE_BOARD })).not.toContain(METADATA_KEYS.AI_SESSION);
+      });
+
+      it('is not offered in the list view', () => {
+        expect(keysFor({ viewMode: VIEW_MODE_LIST, hasAiSessions: true })).not.toContain(
+          METADATA_KEYS.AI_SESSION,
+        );
+      });
     });
 
     it('excludes fields that are not available on boards for the board view', () => {
@@ -237,6 +261,48 @@ describe('display_settings_preferences', () => {
       expect(
         result.currentUser.userPreferences.workItemsDisplaySettings.shouldOpenItemsInSidePanel,
       ).toBe(false);
+    });
+  });
+
+  describe('signed-out display settings', () => {
+    const storageKey = `${namespace}-work-items-display-settings`;
+    const displaySettings = { namespacePreferences: { hiddenMetadataKeys: ['labels'] } };
+
+    afterEach(() => {
+      localStorage.clear();
+    });
+
+    it('returns an empty object when nothing is stored', () => {
+      expect(getSignedOutDisplaySettings(namespace)).toEqual({});
+    });
+
+    it('returns the stored settings for the namespace', () => {
+      saveSignedOutDisplaySettings(namespace, displaySettings);
+
+      expect(JSON.parse(localStorage.getItem(storageKey))).toEqual(displaySettings);
+      expect(getSignedOutDisplaySettings(namespace)).toEqual(displaySettings);
+      expect(getSignedOutDisplaySettings('other/namespace')).toEqual({});
+    });
+
+    it('returns an empty object when the stored value is not valid JSON', () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      localStorage.setItem(storageKey, '{not json');
+
+      expect(getSignedOutDisplaySettings(namespace)).toEqual({});
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // The availability check writes a small test value, so only the real write fails here.
+    it('does not throw when storage is too full for the settings', () => {
+      const { setItem } = Storage.prototype;
+      jest
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(function setItemOrFail(key, value) {
+          if (key === storageKey) throw new Error('QuotaExceededError');
+          return setItem.call(this, key, value);
+        });
+
+      expect(() => saveSignedOutDisplaySettings(namespace, displaySettings)).not.toThrow();
     });
   });
 });

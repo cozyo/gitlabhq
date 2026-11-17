@@ -250,6 +250,14 @@ the database may be ready.
 
 ### Warning: Before you add a new secret to application secrets
 
+These steps apply to the Rails secrets in `config/secrets.yml`, and to any new secret that another
+component requires, such as Gitaly, GitLab Shell, GitLab Workhorse, GitLab Relay (KAS), GitLab Pages,
+or the container registry.
+
+Some installations [disable the `shared-secrets` job](https://docs.gitlab.com/charts/charts/shared-secrets/#disable-functionality)
+of the GitLab chart and manage secrets themselves, as GitLab.com does. These installations don't receive
+new secrets automatically. If a required secret is missing, the deployment fails.
+
 #### Add support to Omnibus GitLab and the Cloud Native GitLab charts
 
 Before adding a new secret to
@@ -259,11 +267,20 @@ Both installation methods are responsible for writing the `config/secrets.yml` f
 If they don't know about a secret, Rails attempts to write to the file, and fails because it doesn't
 have write access.
 
+For a new secret that another component requires:
+
+- In the Linux package, generate the secret and persist it in `/etc/gitlab/gitlab-secrets.json` by adding it to
+  [`SecretsHelper.gather_gitlab_secrets`](https://gitlab.com/gitlab-org/omnibus-gitlab/-/blob/master/files/gitlab-cookbooks/package/libraries/helpers/secrets_helper.rb).
+  If the Linux package can't generate the secret, document how administrators configure it.
+- In the GitLab chart, generate the secret in the
+  [`shared-secrets` job manifest](https://gitlab.com/gitlab-org/charts/gitlab/-/blob/master/templates/shared-secrets/_manifest.tpl).
+  If the chart can't generate the secret, document how users create it.
+
 **Examples**
 
 - [Change for self-compiled installation](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/175154)
 - [Change for Linux package installation](https://gitlab.com/gitlab-org/omnibus-gitlab/-/merge_requests/8026)
-- [Change for Cloud Native installation](https://gitlab.com/gitlab-org/charts/gitlab/-/merge_requests/3988)
+- [Change for Cloud Native installation](https://gitlab.com/gitlab-org/charts/gitlab/-/merge_requests/5444)
 
 #### Populate the secrets in live environments
 
@@ -274,7 +291,10 @@ prior to changing this file.
 
 #### Document the new secrets
 
-1. Add the new secrets to this documentation file.
+1. For new Rails secrets, add them to [Secret entries](#secret-entries).
+1. For every new secret, add a section to the
+   [GitLab chart secrets documentation](https://docs.gitlab.com/charts/installation/secrets/)
+   so that users who disable the `shared-secrets` job know how to create it.
 1. Mention the new secrets in the next release upgrade notes.
    For instance, for the 17.8 release, the notes would go in `data/release_posts/17_8/17-8-upgrade.yml` and contain something like the following:
 

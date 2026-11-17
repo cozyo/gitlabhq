@@ -51,20 +51,25 @@ module Types
           null: false, description: 'Depth limit reached by allowed work item type.',
           experiment: { milestone: '17.4' }
 
-        # rubocop: disable CodeReuse/ActiveRecord
         def has_children?
           BatchLoader::GraphQL.for(object.work_item.id).batch(default_value: false) do |ids, loader|
-            links_for_parents = ::WorkItems::ParentLink.for_parents(ids)
-                                           .select(:work_item_parent_id)
-                                           .group(:work_item_parent_id)
-                                           .without_order
-
-            links_for_parents.each { |link| loader.call(link.work_item_parent_id, true) }
+            ::WorkItems::ParentLink.parent_ids_with_children(ids).each { |id| loader.call(id, true) }
           end
         end
-        # rubocop: enable CodeReuse/ActiveRecord
 
         alias_method :has_children, :has_children?
+
+        def rolled_up_counts_by_type
+          return object.rolled_up_counts_by_type unless object.batch_rolled_up_counts?
+
+          lazy_counts = BatchLoader::GraphQL.for(object.work_item.id).batch(default_value: {}) do |ids, loader|
+            ::WorkItems::ParentLink.descendant_counts_by_type_and_state(ids).each do |id, counts|
+              loader.call(id, counts)
+            end
+          end
+
+          Gitlab::Graphql::Lazy.with_value(lazy_counts) { |counts| object.rolled_up_counts_by_type(counts) }
+        end
       end
       # rubocop:enable Graphql/AuthorizeTypes
     end

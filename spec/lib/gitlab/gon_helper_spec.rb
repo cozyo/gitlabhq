@@ -85,12 +85,14 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
             'name' => 'Example',
             'matches' => [{ 'host' => 'example.com', 'path' => '/{id}' }],
             'src' => 'https://embed.example.com/{id}',
+            'view' => 'https://example.com/{id}',
             'sandbox' => %w[allow-scripts allow-popups]
           },
           'other' => {
             'name' => 'Other',
             'matches' => [{ 'host' => 'other.example.com', 'path' => '/{id}' }],
             'src' => 'https://other.example.com/embed/{id}',
+            'view' => 'https://other.example.com/{id}',
             'sandbox' => []
           })
         stub_application_setting(iframe_rendering_enabled: true, iframe_rendering_allowlist: %w[example])
@@ -100,7 +102,10 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
         expect(gon).to receive(:iframe_rendering_providers=).with({
           'example' => {
             name: 'Example',
+            match_hosts: %w[example.com],
             src_origin: 'https://embed.example.com',
+            src_template: 'https://embed.example.com/{id}',
+            view_template: 'https://example.com/{id}',
             sandbox: 'allow-scripts allow-popups',
             require_activation: true
           }
@@ -119,6 +124,36 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
         expect(gon).not_to receive(:iframe_rendering_providers=)
 
         helper.add_gon_variables
+      end
+    end
+
+    describe 'kroki_mermaid_enabled' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:kroki_enabled, :kroki_formats_mermaid, :exposed) do
+        true  | true  | true
+        true  | false | false
+        false | true  | false
+      end
+
+      with_them do
+        before do
+          stub_application_setting(
+            kroki_enabled: kroki_enabled,
+            kroki_url: 'http://kroki.example.com',
+            kroki_formats_mermaid: kroki_formats_mermaid
+          )
+        end
+
+        it 'exposes it only when Kroki renders Mermaid' do
+          if exposed
+            expect(gon).to receive(:kroki_mermaid_enabled=).with(true)
+          else
+            expect(gon).not_to receive(:kroki_mermaid_enabled=)
+          end
+
+          helper.add_gon_variables
+        end
       end
     end
 
@@ -318,6 +353,65 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
       end
     end
 
+    describe 'emoji_skin_tone' do
+      context 'when there is no current_user' do
+        it 'does not expose gon.emoji_skin_tone' do
+          expect(gon).not_to receive(:emoji_skin_tone=)
+
+          helper.add_gon_variables
+        end
+      end
+
+      context 'when there is a current_user' do
+        before do
+          allow(helper).to receive(:current_user).and_return(build_stubbed(:user, emoji_skin_tone: 'medium'))
+        end
+
+        it 'exposes the preferred tone' do
+          expect(gon).to receive(:emoji_skin_tone=).with('medium')
+
+          helper.add_gon_variables
+        end
+
+        context 'when the emoji_skin_tone_preference feature flag is disabled' do
+          before do
+            stub_feature_flags(emoji_skin_tone_preference: false)
+          end
+
+          it 'does not expose gon.emoji_skin_tone' do
+            expect(gon).not_to receive(:emoji_skin_tone=)
+
+            helper.add_gon_variables
+          end
+        end
+      end
+    end
+
+    describe 'color schemes' do
+      let(:light_scheme) { Gitlab::ColorSchemes.by_id(3) }
+      let(:dark_scheme) { Gitlab::ColorSchemes.by_id(5) }
+
+      context 'when the current_user uses the system color mode' do
+        before do
+          allow(helper).to receive(:current_user).and_return(
+            build_stubbed(
+              :user,
+              color_mode_id: Gitlab::ColorModes::APPLICATION_SYSTEM,
+              color_scheme_id: light_scheme.id,
+              dark_color_scheme_id: dark_scheme.id
+            )
+          )
+        end
+
+        it 'exposes both the light and the dark scheme' do
+          expect(gon).to receive(:user_color_scheme=).with(light_scheme.css_class)
+          expect(gon).to receive(:user_dark_color_scheme=).with(dark_scheme.css_class)
+
+          helper.add_gon_variables
+        end
+      end
+    end
+
     describe 'instance_token_prefix' do
       it 'exposes instance_token_prefix' do
         stub_application_setting(instance_token_prefix: 'instanceprefix')
@@ -357,25 +451,13 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
 
         helper.add_gon_variables
       end
-
-      context 'with feature flag larger_clickhouse_aggregation_pages disabled' do
-        before do
-          stub_feature_flags(larger_clickhouse_aggregation_pages: false)
-        end
-
-        it 'does not expose the page size cap' do
-          expect(gon).not_to receive(:aggregation_max_page_size=)
-
-          helper.add_gon_variables
-        end
-      end
     end
   end
 
   describe '#push_frontend_ability' do
     it 'pushes an ability to the frontend' do
       user = create(:user)
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       allow(helper)
         .to receive(:gon)
         .and_return(gon)
@@ -394,7 +476,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
     end
 
     it 'pushes a feature flag to the frontend' do
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       thing = stub_feature_flag_gate('thing')
 
       stub_feature_flags(my_feature_flag: thing)
@@ -413,7 +495,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
   end
 
   describe '#push_force_frontend_feature_flag' do
-    let(:gon) { class_double('Gon') }
+    let(:gon) { class_double(Gon) }
 
     before do
       allow(helper)
@@ -443,7 +525,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
   end
 
   describe '#push_frontend_organization_release' do
-    let(:gon) { class_double('Gon') }
+    let(:gon) { class_double(Gon) }
     let(:actor) { stub_feature_flag_gate('actor') }
 
     before do
@@ -486,7 +568,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
       namespace_settings = create(:namespace_settings, math_rendering_limits_enabled: false)
       group = create(:group, namespace_settings: namespace_settings)
 
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       allow(helper)
         .to receive(:gon)
         .and_return(gon)
@@ -501,7 +583,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
     it 'does not push if missing namespace setting entry' do
       group = create(:group)
 
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       allow(helper)
         .to receive(:gon)
         .and_return(gon)
@@ -518,7 +600,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
     it 'pushes an application setting to the frontend' do
       stub_application_setting(signup_enabled: true)
 
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       allow(helper)
         .to receive(:gon)
         .and_return(gon)
@@ -531,7 +613,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
     end
 
     it 'does not push if missing application setting entry' do
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       allow(helper)
         .to receive(:gon)
         .and_return(gon)

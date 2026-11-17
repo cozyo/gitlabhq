@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SAML SSO for GitLab Self-Managed
 description: Configure enterprise authentication with SAML integration for single sign-on access.
 ---
@@ -1231,9 +1231,10 @@ response, configure GitLab to identify:
 Use the `admin_groups` setting to configure GitLab to identify which groups grant
 the user administrator access.
 
-GitLab checks `admin_groups` when a user signs in with SAML, and when they use SAML
-to re-authenticate for [Admin Mode](../administration/settings/sign_in_restrictions.md#admin-mode).
-If the user is no longer in an admin group, they lose administrator access and cannot enter Admin Mode.
+When a user signs in with SAML, or uses SAML to re-authenticate for
+[Admin Mode](../administration/settings/sign_in_restrictions.md#admin-mode),
+GitLab checks whether the user is in a group defined in `admin_groups`.
+If the user is no longer in an administrator group, they lose administrator access and cannot enter Admin Mode.
 
 If the attribute specified in `groups_attribute` is incorrect or missing then users will lose their administrator access.
 
@@ -1566,7 +1567,7 @@ Example configuration:
 
 For information on automatically managing GitLab group membership, see [SAML Group Sync](../user/group/saml_sso/group_sync.md).
 
-### Customize SAML session timeout
+## Customize SAML session timeout
 
 {{< history >}}
 
@@ -1583,6 +1584,10 @@ value overrides the default SAML session timeout of 24 hours.
 If the instance has a custom [session duration](../administration/settings/account_and_limit_settings.md#session-duration) configured
 that is earlier than the `SessionNotOnOrAfter` timestamp, users must re-authenticate
 when their GitLab user session ends.
+
+Users are prompted to sign in again after their session expires from inactivity. For more
+information, see
+[sign-in prompt on SAML instances](../administration/settings/account_and_limit_settings.md#sign-in-prompt-on-saml-instances).
 
 ## Bypass two-factor authentication
 

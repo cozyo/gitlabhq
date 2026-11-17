@@ -25,7 +25,7 @@ These apply to every task without needing a trigger:
 - **Security fixes** — treat an issue as requiring a special security fix when the issue is confidential, has the `~security` label, and does NOT have the `~security-fix-in-public` label. When all three hold, DO NOT push to `gitlab-org/gitlab` (or any canonical repo); follow .ai/security-fixes.md
 - **Comment discipline** — cap comments at 1-3 lines and only add one when the why is non-obvious, like an invariant, a gotcha, or a tradeoff; delete comments that just restate the code, by default, not only when asked to trim
 - **Prose clarity** — write human-facing prose (comments, MR/issue text, docs) directly in the current session. Use concise, plain language and check facts before presenting it.
-- **Skip CI when agent pushes draft commits** — open Draft MRs with `[skip ci]` in the MR title to skip unnecessary MR pipelines. A full MR pipeline costs roughly 600 jobs across 6 pipelines. When ready for CI, remove `[skip ci]` from the title and push a commit. Editing the title alone starts no pipeline, and a manually triggered one can still be skipped: the merge ref keeps the old title until it is regenerated, which a push guarantees.
+- **Skip CI when agent pushes draft commits** — open Draft MRs with `[skip ci]` in the MR title to skip unnecessary MR pipelines. A full MR pipeline costs roughly 600 jobs across 6 pipelines. When ready for CI, remove `[skip ci]` from the title, then start a pipeline. Editing the title alone starts no pipeline.
 
 ## AI-authored GitLab comments
 
@@ -49,7 +49,7 @@ Skip the failing job whose name equals `danger-review`. Do not fetch its logs or
 When opening a merge request as part of the Fix Pipeline flow (the title contains `[FixPipeline]`), apply labels based on the source of the run. The `<fix_pipeline_source>` block in your instructions contains exactly one of `merge_request`, `default_branch`, or `branch` — use it to determine which case applies.
 
 - **`merge_request`**: apply `pipeline::tier-1`. This runs the cheaper tier-1 pipeline instead of the full default pipeline.
-- **`default_branch`**: apply both `pipeline::expedited` and `master:broken`. The expedited label fast-tracks the fix through CI by skipping non-essential jobs; the master:broken label marks the MR as a broken-master fix. Do not apply `pipeline::tier-1` in this case.
+- **`default_branch`**: apply `pipeline::expedited` and `ci-health:fix` (or `ci-health:fix-foss` when the broken pipeline is GitLab FOSS `master`). The expedited label fast-tracks the fix through CI by skipping non-essential jobs; the ci-health:fix label marks the MR as a broken-master fix and announces it in the `#ci-health-incidents` Slack channel. Do not apply `pipeline::tier-1` in this case.
 - **`branch`**: apply `pipeline::tier-1`. Same treatment as the `merge_request` case — a fix MR for a non-default branch pipeline failure with no originating MR.
 
 ### Known failures and CI health context

@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting GitLab running in a Docker container
 ---
 
@@ -200,3 +200,19 @@ the Ubuntu 22.04 Linux package, which is built with newer `glibc` versions.
 This problem does not occur in newer container runtime tools like [Docker 20.10.10](https://github.com/moby/moby/pull/42836).
 
 To resolve this issue, update Docker to version 20.10.10 or later.
+
+## SSH does not start after customizing configuration
+
+If Git over SSH stops working after you add a file to the `sshd_config.d` directory, the file might contain an invalid setting.
+
+To find the error, run the configuration check:
+
+```shell
+sudo docker exec gitlab /usr/sbin/sshd -t -f /assets/sshd_config
+```
+
+The output names the file and line. Fix or remove the dropped in file, then restart the container:
+
+```shell
+sudo docker restart gitlab
+```

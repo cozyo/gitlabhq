@@ -1,5 +1,5 @@
 # @feature_category: notifications
-query homepageTodosWidgetCounts($limit: Int!) {
+query homepageTodosWidgetCounts($limit: Int!, $reviewSubmittedActions: [TodoActionEnum!]!) {
   currentUser {
     id
     reviewRequested: todos(state: [pending], action: [review_requested]) {
@@ -14,7 +14,7 @@ query homepageTodosWidgetCounts($limit: Int!) {
     unmergeable: todos(state: [pending], action: [unmergeable]) {
       count(limit: $limit)
     }
-    reviewSubmitted: todos(state: [pending], action: [review_submitted]) {
+    reviewSubmitted: todos(state: [pending], action: $reviewSubmittedActions) {
       count(limit: $limit)
     }
   }

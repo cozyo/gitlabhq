@@ -55,6 +55,16 @@ module ErrorTracking
     # working client key so they have a DSN for Sentry SDK.
     after_save :create_client_key!
 
+    # Switch to the dedicated worker only once the flag is on, so web nodes on new code do not
+    # enqueue jobs for a class Sidekiq has not deployed yet (sidekiq/compatibility_across_updates.md).
+    def self.reactive_cache_work_type
+      if Feature.enabled?(:error_tracking_dedicated_reactive_caching_worker, :instance)
+        :error_tracking
+      else
+        :external_dependency
+      end
+    end
+
     def sentry_enabled
       enabled && !integrated_client?
     end
@@ -119,6 +129,12 @@ module ErrorTracking
       with_reactive_cache_set('list_issues', opts.stringify_keys) do |result|
         result
       end
+    end
+
+    # Mirrors the check `with_reactive_cache` makes before enqueuing a refresh,
+    # so callers can tell a free cache read from a new entry and job.
+    def sentry_cache_alive?(request, opts = {})
+      within_reactive_cache_lifetime?(request, opts.stringify_keys)
     end
 
     def list_sentry_projects

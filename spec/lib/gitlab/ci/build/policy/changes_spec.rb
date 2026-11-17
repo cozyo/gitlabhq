@@ -9,7 +9,7 @@ RSpec.describe Gitlab::Ci::Build::Policy::Changes do
     describe 'paths matching' do
       let(:pipeline) do
         build(
-          :ci_empty_pipeline,
+          :ci_pipeline,
           project: project,
           ref: 'master',
           source: :push,
@@ -42,7 +42,7 @@ RSpec.describe Gitlab::Ci::Build::Policy::Changes do
         expect(policy).to be_satisfied_by(pipeline, seed)
       end
 
-      it 'is satisfied by matching recusive pattern' do
+      it 'is satisfied by matching recursive pattern' do
         policy = described_class.new(%w[some/**/*.rb])
 
         expect(policy).to be_satisfied_by(pipeline, seed)
@@ -72,7 +72,7 @@ RSpec.describe Gitlab::Ci::Build::Policy::Changes do
         expect(policy).not_to be_satisfied_by(pipeline, seed)
       end
 
-      it 'is not satified when pattern with glob does not match' do
+      it 'is not satisfied when pattern with glob does not match' do
         policy = described_class.new(%w[invalid/*.{md,rake}])
 
         expect(policy).not_to be_satisfied_by(pipeline, seed)
@@ -96,7 +96,7 @@ RSpec.describe Gitlab::Ci::Build::Policy::Changes do
 
       let(:pipeline) do
         create(
-          :ci_empty_pipeline,
+          :ci_pipeline,
           project: project,
           ref: 'master',
           source: :push,
@@ -129,7 +129,7 @@ RSpec.describe Gitlab::Ci::Build::Policy::Changes do
 
       let(:pipeline) do
         create(
-          :ci_empty_pipeline,
+          :ci_pipeline,
           project: project,
           ref: 'feature',
           source: source,
@@ -158,13 +158,13 @@ RSpec.describe Gitlab::Ci::Build::Policy::Changes do
           )
         end
 
-        it 'is satified by changes in the merge request' do
+        it 'is satisfied by changes in the merge request' do
           policy = described_class.new(%w[files/ruby/feature.rb])
 
           expect(policy).to be_satisfied_by(pipeline, seed)
         end
 
-        it 'is not satified by changes not in the merge request' do
+        it 'is not satisfied by changes not in the merge request' do
           policy = described_class.new(%w[foo.rb])
 
           expect(policy).not_to be_satisfied_by(pipeline, seed)

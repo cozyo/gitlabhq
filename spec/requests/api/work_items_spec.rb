@@ -32,13 +32,80 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
 
   include_context 'with API work items shared helpers'
 
+  describe API::WorkItems::List do
+    it_behaves_like 'work item list routes declaring cursor pagination', 'work_items'
+  end
+
   describe 'GET /namespaces/:id/-/work_items' do
+    context 'when a project path is given' do
+      it 'logs the project in the application context' do
+        expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+          expect(data.stringify_keys).to include(
+            'meta.project' => project.full_path,
+            'meta.root_namespace' => group.full_path
+          )
+        end
+
+        get api("/namespaces/#{CGI.escape(project.full_path)}/-/work_items", user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
     context 'when listing group work items' do
       it 'returns an empty array for groups without epics license' do
         get api("/namespaces/#{CGI.escape(group.full_path)}/-/work_items", user)
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to eq([])
+      end
+
+      it 'logs the group in the application context' do
+        expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+          expect(data.stringify_keys).to include('meta.root_namespace' => group.full_path)
+          expect(data.stringify_keys).not_to include('meta.project')
+        end
+
+        get api("/namespaces/#{CGI.escape(group.full_path)}/-/work_items", user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when the user is not a member of the group' do
+        let_it_be(:non_member, freeze: false) { create(:user) }
+        let_it_be(:public_group, freeze: false) { create(:group, :public) }
+        let_it_be(:public_project, freeze: false) { create(:project, :public, group: public_group) }
+        let_it_be(:public_work_item, freeze: false) { create(:work_item, project: public_project) }
+
+        it 'returns work items of a public group' do
+          get api("/namespaces/#{CGI.escape(public_group.full_path)}/-/work_items", non_member),
+            params: { include_descendants: true }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('id')).to contain_exactly(public_work_item.id)
+        end
+
+        it 'returns work items of a public group to anonymous users' do
+          get api("/namespaces/#{CGI.escape(public_group.full_path)}/-/work_items"),
+            params: { include_descendants: true }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('id')).to contain_exactly(public_work_item.id)
+        end
+
+        it 'returns not found for a private group', :aggregate_failures do
+          get api("/namespaces/#{CGI.escape(group.full_path)}/-/work_items", non_member)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(json_response['message']).to eq('404 Namespace Not Found')
+        end
+
+        it 'returns not found for a private group to anonymous users', :aggregate_failures do
+          get api("/namespaces/#{CGI.escape(group.full_path)}/-/work_items")
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(json_response['message']).to eq('404 Namespace Not Found')
+        end
       end
     end
 
@@ -76,11 +143,6 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
         let(:request_params) { { features: 'notifications', fields: 'web_url' } }
 
         before do
-          # Users::ActivityService (API after-hook) issues a one-time write to last_activity_on that
-          # cascades to namespace / user_preference autosaves. Pin it so execute early-returns on
-          # every request and the baseline is not skewed by where the write lands.
-          user.update_column(:last_activity_on, Date.current)
-
           create(:subscription, user: user, subscribable: project_work_item, project: nil, subscribed: true)
         end
 
@@ -128,11 +190,6 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
         let(:request_params) { { features: 'hierarchy', fields: 'web_url' } }
 
         before do
-          # Users::ActivityService (API after-hook) issues a one-time write to last_activity_on that
-          # cascades to namespace/user_preference autosaves. Pin it so execute early-returns on
-          # every request and the baseline is not skewed by where the write lands.
-          user.update_column(:last_activity_on, Date.current)
-
           create(:parent_link, work_item: child_task, work_item_parent: hierarchy_parent)
         end
 
@@ -210,6 +267,135 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
         end
       end
 
+      describe 'closed_by field' do
+        let_it_be(:closer_1, freeze: false) { create(:user) }
+        let_it_be(:closer_2, freeze: false) { create(:user) }
+        let_it_be(:closed_work_item, freeze: false) do
+          create(:work_item, :closed, project: project, closed_by: closer_1)
+        end
+
+        let_it_be(:other_closed_work_item, freeze: false) do
+          create(:work_item, :closed, project: project, closed_by: closer_2)
+        end
+
+        let(:request_params) { { fields: 'closed_by' } }
+        let(:api_path) { "/namespaces/#{CGI.escape(namespace_record.full_path)}/-/work_items" }
+
+        it 'returns the user who closed each work item', :aggregate_failures do
+          get api(api_path, user), params: request_params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(work_item_json_for(closed_work_item)['closed_by']).to include(
+            'id' => closer_1.id, 'username' => closer_1.username
+          )
+          expect(work_item_json_for(other_closed_work_item)['closed_by']).to include(
+            'id' => closer_2.id, 'username' => closer_2.username
+          )
+        end
+
+        it 'avoids N+1 queries when listing closed_by' do
+          settle_user_lazy_writes(user)
+
+          # Warm-up request: primes once-per-process memoized queries so the control below
+          # records steady-state query counts, not first-hit noise.
+          get api(api_path, user), params: request_params
+
+          control = ActiveRecord::QueryRecorder.new do
+            get api(api_path, user), params: request_params
+          end
+
+          create(:work_item, :closed, project: project, closed_by: create(:user))
+
+          expect { get api(api_path, user), params: request_params }.not_to exceed_query_limit(control)
+        end
+      end
+
+      describe 'moved_to_id field' do
+        # A move always lands in another namespace: WorkItems::DataSync::MoveService returns
+        # early for a same-namespace move. The target is in its own project in the group, which
+        # the user can read through group membership. One moved item is enough to check the id;
+        # the N+1 example adds its own.
+        let_it_be(:move_target, freeze: false) { create(:work_item, project: create(:project, group: group)) }
+        let_it_be(:moved_work_item, freeze: false) do
+          create(:work_item, :closed, project: project, moved_to: move_target)
+        end
+
+        let(:request_params) { { fields: 'moved_to_id' } }
+        let(:api_path) { "/namespaces/#{CGI.escape(namespace_record.full_path)}/-/work_items" }
+
+        it 'returns the id of the work item it was moved to, and nil when not moved', :aggregate_failures do
+          get api(api_path, user), params: request_params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(work_item_json_for(moved_work_item)['moved_to_id']).to eq(move_target.id)
+          expect(work_item_json_for(project_work_item)['moved_to_id']).to be_nil
+        end
+
+        # The added target is in a new project, so a read check that loads each target's
+        # project, or isn't batched, shows up as extra queries. Cached queries count too: the
+        # listed work items share their project's creator as author, so a per-item author load
+        # in their read checks repeats as query cache hits, as do the targets' organization and group.
+        it 'avoids N+1 queries when listing moved_to_id' do
+          settle_user_lazy_writes(user)
+
+          # Warm-up request: primes once-per-process memoized queries so the control below
+          # records steady-state query counts, not first-hit noise.
+          get api(api_path, user), params: request_params
+
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+            get api(api_path, user), params: request_params
+          end
+
+          target_in_new_project = create(:work_item, project: create(:project, group: group))
+          create(:work_item, :closed, project: project, moved_to: target_in_new_project)
+
+          expect { get api(api_path, user), params: request_params }.not_to exceed_all_query_limit(control)
+        end
+      end
+
+      describe 'duplicated_to_work_item_url field' do
+        # Issues::DuplicateService accepts a duplicate target in any project, so the target is in its
+        # own project in the group, which the user can read through group membership. One duplicate is
+        # enough to check the URL; the N+1 example adds its own.
+        let_it_be(:duplicate_target, freeze: false) { create(:work_item, project: create(:project, group: group)) }
+        let_it_be(:duplicate_work_item, freeze: false) do
+          create(:work_item, :closed, project: project, duplicated_to: duplicate_target)
+        end
+
+        let(:request_params) { { fields: 'duplicated_to_work_item_url' } }
+        let(:api_path) { "/namespaces/#{CGI.escape(namespace_record.full_path)}/-/work_items" }
+
+        it 'returns the URL of the work item it duplicates, and nil when not a duplicate', :aggregate_failures do
+          get api(api_path, user), params: request_params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(work_item_json_for(duplicate_work_item)['duplicated_to_work_item_url'])
+            .to eq(::Gitlab::UrlBuilder.build(duplicate_target))
+          expect(work_item_json_for(project_work_item)['duplicated_to_work_item_url']).to be_nil
+        end
+
+        # The added target is in a new project, so a read check that loads each target's
+        # project, or isn't batched, shows up as extra queries. Cached queries count too: the
+        # listed work items share their project's creator as author, so a per-item author load
+        # in their read checks repeats as query cache hits, as do the targets' organization and group.
+        it 'avoids N+1 queries when listing duplicated_to_work_item_url' do
+          settle_user_lazy_writes(user)
+
+          # Warm-up request: primes once-per-process memoized queries so the control below
+          # records steady-state query counts, not first-hit noise.
+          get api(api_path, user), params: request_params
+
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+            get api(api_path, user), params: request_params
+          end
+
+          target_in_new_project = create(:work_item, project: create(:project, group: group))
+          create(:work_item, :closed, project: project, duplicated_to: target_in_new_project)
+
+          expect { get api(api_path, user), params: request_params }.not_to exceed_all_query_limit(control)
+        end
+      end
+
       describe 'development feature' do
         let_it_be(:closing_work_item, freeze: false) { create(:work_item, project: project) }
         let_it_be(:merge_request, freeze: false) { create(:merge_request, source_project: project) }
@@ -263,7 +449,11 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
     end
 
     context 'when a granular token is scoped to a project whose ID matches a group path' do
-      let_it_be(:numeric_group, freeze: false) { create(:group, :private, path: project.id.to_s, reporters: user) }
+      # Existing groups can keep a 1-character path, so this collision is real for any project id.
+      let_it_be(:numeric_group, freeze: false) do
+        create(:group, :private, reporters: user).tap { |group| group.update_attribute(:path, project.id.to_s) }
+      end
+
       let(:permissions) do
         [::Authz::PermissionGroups::Assignable.for_permission(:read_work_item).first.name]
       end
@@ -343,15 +533,73 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
     let(:api_request_path) { "/projects/#{project.id}/-/work_items" }
     let(:expected_work_item_ids) { [primary_work_item.id, secondary_work_item.id].uniq }
 
+    it 'logs the project in the application context' do
+      expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+        expect(data.stringify_keys).to include(
+          'meta.project' => project.full_path,
+          'meta.root_namespace' => group.full_path
+        )
+      end
+
+      get api(api_request_path, user)
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'does not log a project the user cannot read' do
+      expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+        expect(data.stringify_keys).not_to include('meta.project', 'meta.root_namespace')
+      end
+
+      get api(api_request_path, create(:user))
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
     it_behaves_like 'work item listing endpoint'
     it_behaves_like 'work item listing filters'
     it_behaves_like 'work item listing sorting'
+
+    # Not shared: the pager refuses an unordered relation, so one pass over every sort is enough to
+    # catch a sort without ORDER BY, and the loop costs about ten seconds per inclusion.
+    it 'pages every accepted sort by cursor' do
+      ::WorkItems::SortingKeys.order_by_values.each do |order_by|
+        get api(api_request_path, user), params: { order_by: order_by, sort: 'asc', per_page: 1 }
+
+        expect(response).to have_gitlab_http_status(:ok), "order_by=#{order_by}: #{response.body}"
+        expect(response.headers['X-Next-Cursor']).to be_present, "order_by=#{order_by}"
+        expect(response.headers).not_to include('X-Total', 'X-Total-Pages', 'X-Page', 'X-Next-Page',
+          'X-Prev-Page', 'X-Per-Page')
+      end
+    end
+
+    context 'when the list spans work item types' do
+      let_it_be(:task_work_item, freeze: false) { create(:work_item, :task, project: project) }
+
+      it 'omits a valid feature only from the items whose type lacks it', :aggregate_failures do
+        get api(api_request_path, user), params: { fields: 'features', features: 'designs' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(features_json_for(primary_work_item)).to have_key('designs')
+        expect(features_json_for(task_work_item)).not_to have_key('designs')
+      end
+    end
 
     it 'supports unescaped project full paths' do
       get api("/projects/#{project.full_path}/-/work_items", user)
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response.pluck('id')).to match_array(expected_work_item_ids)
+    end
+
+    it_behaves_like 'allows access with the ai_workflows scope' do
+      let(:api_request) { get api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'returns the project work items' do
+        api_request
+
+        expect(json_response.pluck('id')).to match_array(expected_work_item_ids)
+      end
     end
 
     it_behaves_like 'authorizing granular token permissions', :read_work_item do
@@ -392,6 +640,22 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
     let(:label) { project_label }
 
     it_behaves_like 'work item show endpoint'
+
+    unless Gitlab.ee?
+      it 'omits a feature that only exists on EE', :aggregate_failures do
+        get api("#{api_request_path}/#{primary_work_item.iid}", user), params: { features: 'weight' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['features']).to eq({})
+      end
+
+      it 'renders the CE features and omits the EE-only ones', :aggregate_failures do
+        get api("#{api_request_path}/#{primary_work_item.iid}", user), params: { features: 'labels,weight' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['features'].keys).to contain_exactly('labels')
+      end
+    end
 
     context 'when authenticated with a token that has the ai_workflows scope' do
       let_it_be(:oauth_token, freeze: false) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
@@ -485,6 +749,41 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['features']['notifications']).to eq('subscribed' => true)
+      end
+    end
+
+    context 'when the has_children field is requested' do
+      let_it_be(:other_project, freeze: false) { create(:project, :private) }
+      let_it_be(:parent_work_item, freeze: false) { create(:work_item, project: project) }
+      let_it_be(:hidden_child, freeze: false) { create(:work_item, :task, project: other_project) }
+
+      before_all do
+        create(:parent_link, work_item: hidden_child, work_item_parent: parent_work_item)
+      end
+
+      it 'is true when the only child is one the user cannot read' do
+        get api("/projects/#{project.id}/-/work_items/#{parent_work_item.iid}", user),
+          params: { fields: 'has_children' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include('has_children' => true)
+      end
+
+      it 'is set per row on the list endpoint' do
+        get api("/projects/#{project.id}/-/work_items", user), params: { fields: 'has_children' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        flags = json_response.to_h { |item| [item['id'], item['has_children']] }
+        expect(flags[parent_work_item.id]).to be(true)
+        expect(flags.except(parent_work_item.id).values).to all(be(false))
+      end
+
+      it 'does not render the hierarchy feature' do
+        get api("/projects/#{project.id}/-/work_items/#{parent_work_item.iid}", user),
+          params: { fields: 'has_children' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).not_to have_key('features')
       end
     end
 

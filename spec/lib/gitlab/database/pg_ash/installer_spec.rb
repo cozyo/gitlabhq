@@ -10,6 +10,7 @@ RSpec.describe Gitlab::Database::PgAsh::Installer, feature_category: :database d
 
   before do
     allow(connection).to receive(:schema_exists?).with('ash').and_return(installed)
+    allow(connection).to receive(:select_value).with(described_class::PG_STAT_ACTIVITY_READABLE_QUERY).and_return(true)
   end
 
   def statement_invalid(cause)
@@ -54,6 +55,27 @@ RSpec.describe Gitlab::Database::PgAsh::Installer, feature_category: :database d
       end
     end
 
+    context 'when the user cannot read pg_stat_activity' do
+      let(:installed) { false }
+
+      before do
+        allow(connection).to receive(:select_value)
+          .with(described_class::PG_STAT_ACTIVITY_READABLE_QUERY).and_return(false)
+      end
+
+      it 'refuses to apply the script' do
+        expect(connection).not_to receive(:execute)
+
+        expect { installer.install }
+          .to raise_error(described_class::PermissionError, /permission denied for view pg_stat_activity/)
+      end
+
+      it 'explains how to grant the privileges' do
+        expect { installer.install }
+          .to raise_error(described_class::PermissionError, /GRANT SELECT ON pg_catalog\.pg_stat_activity TO/)
+      end
+    end
+
     it 'raises a PermissionError explaining how to grant CREATE' do
       allow(connection).to receive(:execute).and_raise(statement_invalid(PG::InsufficientPrivilege.new))
 
@@ -64,6 +86,45 @@ RSpec.describe Gitlab::Database::PgAsh::Installer, feature_category: :database d
       allow(connection).to receive(:execute).and_raise(statement_invalid(PG::SyntaxError.new))
 
       expect { installer.install }.to raise_error(ActiveRecord::StatementInvalid)
+    end
+  end
+
+  describe '#sampling_error' do
+    it 'returns nil' do
+      expect(installer.sampling_error).to be_nil
+    end
+
+    context 'when the user cannot read pg_stat_activity' do
+      before do
+        allow(connection).to receive(:select_value)
+          .with(described_class::PG_STAT_ACTIVITY_READABLE_QUERY).and_return(false)
+      end
+
+      it 'explains how to grant the privileges' do
+        expect(installer.sampling_error)
+          .to match(/permission denied for view pg_stat_activity.*GRANT SELECT ON pg_catalog\.pg_stat_activity TO/m)
+      end
+    end
+  end
+
+  describe '#sampling_warning' do
+    let(:all_sessions_visible) { true }
+
+    before do
+      allow(connection).to receive(:select_value)
+        .with(described_class::ALL_SESSIONS_VISIBLE_QUERY).and_return(all_sessions_visible)
+    end
+
+    it 'returns nil' do
+      expect(installer.sampling_warning).to be_nil
+    end
+
+    context 'when the user cannot see the sessions of other users' do
+      let(:all_sessions_visible) { false }
+
+      it 'explains how to grant pg_read_all_stats' do
+        expect(installer.sampling_warning).to match(/samples only the sessions.*GRANT pg_read_all_stats TO/m)
+      end
     end
   end
 
@@ -118,6 +179,18 @@ RSpec.describe Gitlab::Database::PgAsh::Installer, feature_category: :database d
       it 'returns nil' do
         expect(installer.installed_version).to be_nil
       end
+    end
+  end
+
+  describe 'PG_STAT_ACTIVITY_READABLE_QUERY' do
+    it 'is true for the test database user' do
+      expect(ApplicationRecord.connection.select_value(described_class::PG_STAT_ACTIVITY_READABLE_QUERY)).to be(true)
+    end
+  end
+
+  describe 'ALL_SESSIONS_VISIBLE_QUERY' do
+    it 'is true for the test database user, a superuser' do
+      expect(ApplicationRecord.connection.select_value(described_class::ALL_SESSIONS_VISIBLE_QUERY)).to be(true)
     end
   end
 

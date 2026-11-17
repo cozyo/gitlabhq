@@ -10,7 +10,7 @@ import { createAlert } from '~/alert';
 import RichTimestampTooltip from '~/work_items/components/rich_timestamp_tooltip.vue';
 import WorkItemStateBadge from '~/work_items/components/work_item_state_badge.vue';
 import WorkItemLinkChildContents from '~/work_items/components/shared/work_item_link_child_contents.vue';
-import { WORK_ITEM_TYPE_NAME_OBJECTIVE } from '~/work_items/constants';
+import { WIDGET_TYPE_HIERARCHY, WORK_ITEM_TYPE_NAME_OBJECTIVE } from '~/work_items/constants';
 import WorkItemRelationshipIcons from '~/work_items/components/shared/work_item_relationship_icons.vue';
 
 import {
@@ -234,6 +234,28 @@ describe('WorkItemLinkChildContents', () => {
         reference: '#12',
         metadataWidgets: workItemObjectiveMetadataWidgets,
         namespacePath: workItemObjectiveWithoutChild.namespace.fullPath,
+      });
+    });
+
+    describe('when the hierarchy is only available on `features`', () => {
+      const rolledUpCountsByType = [
+        { countsByState: { all: 1, closed: 0 }, workItemType: { name: 'Task' } },
+      ];
+
+      beforeEach(() => {
+        createComponent({
+          childItem: {
+            ...workItemTask,
+            widgets: [],
+            features: { hierarchy: { rolledUpCountsByType } },
+          },
+        });
+      });
+
+      it('passes the rolled-up counts to the metadata component', () => {
+        expect(findMetadataComponent().props('metadataWidgets')).toMatchObject({
+          [WIDGET_TYPE_HIERARCHY]: { type: WIDGET_TYPE_HIERARCHY, rolledUpCountsByType },
+        });
       });
     });
 

@@ -19,8 +19,13 @@ class MembersFinder
     @params = params
   end
 
-  def execute(include_relations: DEFAULT_RELATIONS)
-    members = find_members(include_relations)
+  # @param include_relations [Array<Symbol>] membership relations to include
+  # @param resolve_effective_access_level [Boolean] only affects `include_relations: [:direct]`.
+  #   Direct-only results report the access level stored on each membership unless this is true,
+  #   in which case they report the enforced level from project_authorizations. All other
+  #   relation combinations always report the enforced level.
+  def execute(include_relations: DEFAULT_RELATIONS, resolve_effective_access_level: false)
+    members = find_members(include_relations, resolve_effective_access_level: resolve_effective_access_level)
 
     filter_members(members)
   end
@@ -33,7 +38,7 @@ class MembersFinder
 
   attr_reader :project, :current_user, :group
 
-  def find_members(include_relations)
+  def find_members(include_relations, resolve_effective_access_level: false)
     project_members = project.namespace_members
 
     if params[:active_without_invites_and_requests].present?
@@ -42,7 +47,11 @@ class MembersFinder
       project_members = project_members.non_invite unless can?(current_user, :admin_project, project)
     end
 
-    return project_members if include_relations == [:direct]
+    if include_relations == [:direct]
+      return project_members unless resolve_effective_access_level
+
+      return direct_members_with_effective_access_level(project_members)
+    end
 
     union_members = group_union_members(include_relations)
     union_members << project_members.select(Member.column_names) if include_relations.include?(:direct)
@@ -105,6 +114,13 @@ class MembersFinder
 
     # Return no access for invited group members when project sharing with group is disabled
     invited_group_members.coerce_to_no_access
+  end
+
+  # The early return in #find_members skips the COALESCE in #member_columns, so a direct membership reports the
+  # level stored on it rather than the level that applies. Callers that display a role opt in here.
+  # The DISTINCT ON is a no-op for this one-element union, since a source holds one row per user or invite.
+  def direct_members_with_effective_access_level(project_members)
+    distinct_union_of_members([project_members.select(Member.column_names)])
   end
 
   def distinct_union_of_members(union_members)

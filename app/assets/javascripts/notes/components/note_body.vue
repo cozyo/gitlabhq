@@ -6,6 +6,9 @@ import SafeHtml from '~/vue_shared/directives/safe_html';
 import { __, sprintf } from '~/locale';
 import Suggestions from '~/vue_shared/components/markdown/suggestions.vue';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
+import { glEmojiTag } from '~/emoji';
+import { EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN } from '~/emoji/constants';
+import { preferredVariant } from '~/emoji/skin_tone';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useMrNotes } from '~/mr_notes/store/legacy_mr_notes';
 import { useNotes } from '~/notes/store/legacy_notes';
@@ -136,7 +139,9 @@ export default {
       return this.note.type === 'DiffNote';
     },
     defaultAwardsList() {
-      return this.isDuoFirstReviewComment && this.isDiffNote ? ['thumbsup', 'thumbsdown'] : [];
+      return this.isDuoFirstReviewComment && this.isDiffNote
+        ? [EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN].map((name) => preferredVariant(name))
+        : [];
     },
     duoFeedbackText() {
       return sprintf(
@@ -148,8 +153,7 @@ export default {
           codeStart: '<code>',
           botUser: '@GitLabDuo',
           codeEnd: '</code>',
-          emoji:
-            '<gl-emoji data-name="thumbsup"></gl-emoji> <gl-emoji data-name="thumbsdown"></gl-emoji>',
+          emoji: this.defaultAwardsList.map((name) => glEmojiTag(name)).join(' '),
         },
         false,
       );

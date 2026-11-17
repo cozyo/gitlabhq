@@ -2,6 +2,7 @@ import { uniq } from 'lodash-es';
 import { createTestingPinia } from '@pinia/testing';
 import { userList } from 'jest/feature_flags/mock_data';
 import Api from '~/api';
+import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_TOO_MANY_REQUESTS } from '~/lib/utils/http_status';
 import { states } from '~/user_lists/constants/show';
 import { useUserListShow } from '~/user_lists/store/show';
 import { parseUserIds, stringifyUserIds } from '~/user_lists/store/utils';
@@ -169,6 +170,20 @@ describe('User Lists Show Store', () => {
       expect(store.state).toBe(states.ERROR);
       expect(store.userList).toEqual(userList);
       expect(store.userIds).toEqual(['user1', 'user2', 'user3']);
+    });
+
+    it.each`
+      description                                | response                                                                                       | errorMessage
+      ${'a rate limit message'}                  | ${{ status: HTTP_STATUS_TOO_MANY_REQUESTS, data: { message: { error: 'Try again later.' } } }} | ${'Try again later.'}
+      ${'a rate limit response with no message'} | ${{ status: HTTP_STATUS_TOO_MANY_REQUESTS, data: 'Retry later' }}                              | ${''}
+      ${'any other error'}                       | ${{ status: HTTP_STATUS_BAD_REQUEST, data: { message: ['User xids is invalid'] } }}            | ${''}
+    `('sets errorMessage from $description', async ({ response, errorMessage }) => {
+      Api.updateFeatureFlagUserList.mockRejectedValue({ response });
+
+      await store.updateUserList();
+
+      expect(store.state).toBe(states.ERROR);
+      expect(store.errorMessage).toBe(errorMessage);
     });
   });
 });

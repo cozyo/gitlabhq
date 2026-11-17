@@ -12,19 +12,10 @@ module Gitlab
         # - After writing metrics, we sleep for 30s until lease expires before resetting the metrics to 0.
         DEFAULT_SAMPLING_INTERVAL_SECONDS = 30
         LEASE_TIMEOUT = 300
+        DURATION_BUCKETS = [0.1, 0.5, 1, 5, 15, 30, 60, 120, 300].freeze
 
-        # The sleep ensures that:
-        # 1. Process A runs sampler and takes the lease
-        # 2. Other processes running sampler will not be able to take the lease, so they will be no-ops
-        # 3. While the lease still exists (for 5 minutes):
-        #   a. The sampler writes the metrics
-        #   b. The sampler sleeps for 30s
-        #   c. We hope scrapes happen here (occur every minute), so we expect 4 or 5 scrapes for 1 sampler
-        # 4. Reset metrics to 0
-        # 5. The first other process picks up the lease, goto 1
-        #
-        # Therefore we ensure that on every scrape, 1 process would report the correct data
-        # while the process that previously held lease report 0.
+        # One process per Redis shard and queue list reports while holding the lease.
+        # The previous holder resets its metrics so scrapes use the new holder's values.
         def sample
           try_obtain_lease do
             # Keep reporting the metrics while the lease is valid
@@ -33,7 +24,9 @@ module Gitlab
             # the sleep to be interrupted and the loop to run again
             # until the condition is false.
             while running && exclusive_lease.same_uuid?
+              start = ::Gitlab::Metrics::System.monotonic_time
               report_metrics
+              duration_metric.observe({}, ::Gitlab::Metrics::System.monotonic_time - start)
 
               # Ensure that we don't sleep if the state changed
               # after reporting metrics.
@@ -55,7 +48,10 @@ module Gitlab
         end
 
         def lease_key
-          "#{self.class.name.underscore}:queues:#{current_queues.join(',')}"
+          # rubocop:disable Cop/RedisQueueUsage -- Reading the shard-name constant does not access queue Redis.
+          shard = ENV.fetch('SIDEKIQ_SHARD_NAME', Gitlab::Redis::Queues::SIDEKIQ_MAIN_SHARD_INSTANCE_NAME)
+          # rubocop:enable Cop/RedisQueueUsage
+          "#{self.class.name.underscore}:shard:#{shard}:queues:#{current_queues.join(',')}"
         end
 
         def lease_taken_log_level
@@ -72,9 +68,13 @@ module Gitlab
 
             max_limit = w.get_concurrency_limit
             report_max_limit(w, max_limit)
+            Gitlab::SidekiqMiddleware::ConcurrencyLimit::EnqueueLimit.publish(w, max_limit)
 
             current_limit = concurrent_limit_service.current_limit(w.name)
             report_current_limit(w, current_limit)
+
+            override_limit = concurrent_limit_service.override_status(w.name)[:limit]
+            report_override_limit(w, override_limit || 0)
           end
         end
 
@@ -84,6 +84,7 @@ module Gitlab
             report_concurrent_workers(w, 0)
             report_max_limit(w, 0)
             report_current_limit(w, 0)
+            report_override_limit(w, 0)
           end
         end
 
@@ -103,6 +104,11 @@ module Gitlab
 
         def concurrent_limit_service
           Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService
+        end
+
+        def duration_metric
+          @duration_metric ||= Gitlab::Metrics.histogram(:sidekiq_concurrency_limit_sampler_duration_seconds,
+            'Time to report the concurrency limit metrics of every worker on the shard.', {}, DURATION_BUCKETS)
         end
 
         def report_queue_size(worker, queue_size)
@@ -128,6 +134,12 @@ module Gitlab
           @current_limit_metric ||= Gitlab::Metrics.gauge(:sidekiq_concurrency_limit_current_limit,
             'Number of concurrent jobs currently allowed to run subject to throttling.')
           @current_limit_metric.set({ worker: worker.name, feature_category: worker.get_feature_category }, limit)
+        end
+
+        def report_override_limit(worker, limit)
+          @override_limit_metric ||= Gitlab::Metrics.gauge(:sidekiq_concurrency_limit_override_limit,
+            'Operator override of the concurrency limit. Zero when no override is active.')
+          @override_limit_metric.set({ worker: worker.name, feature_category: worker.get_feature_category }, limit)
         end
       end
     end

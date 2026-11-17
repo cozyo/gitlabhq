@@ -113,6 +113,15 @@ RSpec.describe BulkImports::Projects::Pipelines::CiPipelinesPipeline, feature_ca
       end
 
       allow(Import::PlaceholderReferences::PushService).to receive(:from_record).and_call_original
+      allow(::Projects::ImportExport::AfterImportCiPipelinesWorker).to receive(:perform_async)
+    end
+
+    it 'enqueues AfterImportCiPipelinesWorker' do
+      pipeline.run
+
+      expect(::Projects::ImportExport::AfterImportCiPipelinesWorker)
+        .to have_received(:perform_async)
+        .with(project.id)
     end
 
     it 'imports ci pipelines and map user references to placeholder users', :aggregate_failures do

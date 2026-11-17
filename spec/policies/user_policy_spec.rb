@@ -243,6 +243,12 @@ RSpec.describe UserPolicy, feature_category: :permissions do
       it { is_expected.not_to be_allowed(:read_user_profile) }
     end
 
+    context 'when the user is blocked' do
+      let(:user) { create(:user, :blocked) }
+
+      it { is_expected.not_to be_allowed(:read_user_profile) }
+    end
+
     context 'when the user is confirmed' do
       it { is_expected.to be_allowed(:read_user_profile) }
     end

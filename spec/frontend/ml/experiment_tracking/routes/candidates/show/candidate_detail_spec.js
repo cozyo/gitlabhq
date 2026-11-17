@@ -35,6 +35,7 @@ describe('ml/experiment_tracking/routes/candidates/show/candidate_detail.vue', (
   const findMetricsTab = () => wrapper.findByTestId('metrics');
   const findMlflowIdButton = () => wrapper.findComponent(GlButton);
   const findMetricsTable = () => wrapper.findComponentByTestId('metrics-table');
+  const findMetricsTruncatedAlert = () => wrapper.findComponentByTestId('metrics-truncated-alert');
   const findMetadata = () => wrapper.findByTestId('metadata');
   const findMlflowRunId = () => wrapper.findByTestId('mlflow-run-id');
   const findCiJobPathLink = () => wrapper.findByTestId('ci-job-path');
@@ -162,7 +163,57 @@ describe('ml/experiment_tracking/routes/candidates/show/candidate_detail.vue', (
           metrics: [{ name: 'AUC', value: '.55', step: undefined }],
         },
       });
-      expect(findMetricsTab().text()).toContain('Step 0AUC');
+      const fields = findMetricsTable().props('fields');
+      expect(fields.map((e) => e.label)).toEqual(['Metric']);
+      expect(findMetricsTab().text()).toContain('AUC');
+    });
+
+    it('renders only the logged steps when steps have gaps', () => {
+      wrapper = createWrapper({
+        candidate: {
+          ...defaultProps.candidate,
+          metrics: [
+            { name: 'Loss', value: '.2', step: 2000000000 },
+            { name: 'Loss', value: '.9', step: 0 },
+          ],
+        },
+      });
+      const fields = findMetricsTable().props('fields');
+      expect(fields.map((e) => e.label)).toEqual(['Metric', 'Step 0', 'Step 2000000000']);
+    });
+
+    it('does not show the truncation alert', () => {
+      expect(findMetricsTruncatedAlert().exists()).toBe(false);
+    });
+
+    describe('when the metrics are truncated', () => {
+      beforeEach(() => {
+        wrapper = createWrapper({
+          candidate: {
+            ...defaultProps.candidate,
+            metricsTruncated: true,
+            metrics: [
+              { name: 'Accuracy', value: '.98', step: 998 },
+              { name: 'Loss', value: '.2', step: 998 },
+              { name: 'Accuracy', value: '.99', step: 999 },
+              { name: 'Test', value: '.9', step: 0 },
+              { name: 'AUC', value: '.55', step: null },
+            ],
+          },
+        });
+      });
+
+      it('renders only the logged steps', () => {
+        const fields = findMetricsTable().props('fields');
+        expect(fields.map((e) => e.label)).toEqual(['Metric', 'Step 0', 'Step 998', 'Step 999']);
+      });
+
+      it('shows an info alert that the table leaves out values', () => {
+        expect(findMetricsTruncatedAlert().props('variant')).toBe('info');
+        expect(findMetricsTruncatedAlert().text()).toBe(
+          'This run has more metric values than the page can show. The table shows the most recently logged values.',
+        );
+      });
     });
   });
 

@@ -4,9 +4,15 @@ import { GlButton, GlSearchBoxByType, GlDisclosureDropdown } from '@gitlab/ui';
 import { stubComponent } from 'helpers/stub_component';
 import waitForPromises from 'helpers/wait_for_promises';
 import VirtualList from '~/emoji/components/virtual_list.vue';
+import EmojiList from '~/emoji/components/emoji_list.vue';
 import EmojiPicker from '~/emoji/components/picker.vue';
+import SkinToneSelector from '~/emoji/components/skin_tone_selector.vue';
 import * as utils from '~/emoji/components/utils';
 import { CATEGORY_NAMES, FREQUENTLY_USED_KEY } from '~/emoji/constants';
+import { setUserSkinTone } from '~/emoji/skin_tone';
+import { updateSkinTonePreference } from '~/emoji/skin_tone_preference';
+
+jest.mock('~/emoji/skin_tone_preference', () => ({ updateSkinTonePreference: jest.fn() }));
 
 describe('Emoji Picker component', () => {
   let wrapper;
@@ -40,6 +46,8 @@ describe('Emoji Picker component', () => {
     wrapper.find('[data-testid="category-buttons"]').findAllComponents(GlButton);
   const findVirtualList = () => wrapper.findComponent(VirtualList);
   const findCreateNewEmojiLink = () => wrapper.find('[data-testid="create-new-emoji"]');
+  const findSkinToneSelector = () => wrapper.findComponent(SkinToneSelector);
+  const findEmojiList = () => wrapper.findComponent(EmojiList);
   const findReactionToggle = () => wrapper.findComponent('[data-testid="add-reaction-button"]');
 
   const showDropdown = async () => {
@@ -104,6 +112,17 @@ describe('Emoji Picker component', () => {
       it('hides search box and category buttons', () => {
         expect(findSearchBox().exists()).toBe(false);
         expect(findCategoryButtons().exists()).toBe(false);
+      });
+
+      it('reopens at the top of the list', async () => {
+        jest.spyOn(utils, 'getEmojiCategories').mockResolvedValue({});
+        jest.spyOn(utils, 'hasFrequentlyUsedEmojis').mockReturnValue(false);
+        await showDropdown();
+        await findVirtualList().vm.$emit('scroll', { offset: 500 });
+        await findDropdown().vm.$emit('hidden');
+        await showDropdown();
+
+        expect(findVirtualList().props('scrollTop')).toBe(0);
       });
     });
   });
@@ -216,6 +235,86 @@ describe('Emoji Picker component', () => {
 
       expect(findCreateNewEmojiLink().exists()).toBe(true);
       expect(findCreateNewEmojiLink().attributes('href')).toBe(mockCustomEmojiPath);
+    });
+  });
+
+  describe('skin tone selector', () => {
+    const mockCustomEmojiPath = '/groups/gitlab-org/-/custom_emoji/new';
+
+    it('is not rendered without the preference', async () => {
+      createComponent({ customEmojiPath: mockCustomEmojiPath });
+      await showDropdown();
+
+      expect(findSkinToneSelector().exists()).toBe(false);
+      expect(findCreateNewEmojiLink().exists()).toBe(true);
+    });
+
+    describe('with the preference', () => {
+      beforeEach(() => {
+        window.gon = { emoji_skin_tone: 'medium' };
+      });
+
+      it('renders the footer with the selector even without a create link', async () => {
+        createComponent();
+        await showDropdown();
+
+        expect(findSkinToneSelector().props('value')).toBe('medium');
+        expect(findCreateNewEmojiLink().exists()).toBe(false);
+      });
+
+      it('hides the create link while the selector is expanded', async () => {
+        createComponent({ customEmojiPath: mockCustomEmojiPath });
+        await showDropdown();
+
+        expect(findCreateNewEmojiLink().exists()).toBe(true);
+
+        await findSkinToneSelector().vm.$emit('expand');
+
+        expect(findCreateNewEmojiLink().exists()).toBe(false);
+
+        await findSkinToneSelector().vm.$emit('collapse');
+
+        expect(findCreateNewEmojiLink().exists()).toBe(true);
+      });
+
+      it('saves the chosen tone', async () => {
+        createComponent();
+        await showDropdown();
+
+        await findSkinToneSelector().vm.$emit('input', 'dark');
+
+        expect(updateSkinTonePreference).toHaveBeenCalledWith('dark');
+      });
+
+      it('follows the tone set on the page and rebuilds the list for it', async () => {
+        createComponent();
+        await showDropdown();
+        const listBefore = findEmojiList().vm;
+
+        setUserSkinTone('dark');
+        await nextTick();
+
+        expect(findSkinToneSelector().props('value')).toBe('dark');
+        expect(findEmojiList().vm).not.toBe(listBefore);
+      });
+
+      it('keeps the scroll position when the list is rebuilt for the new tone', async () => {
+        jest.spyOn(utils, 'getEmojiCategories').mockResolvedValue({});
+        jest.spyOn(utils, 'hasFrequentlyUsedEmojis').mockReturnValue(false);
+        updateSkinTonePreference.mockImplementation((tone) => {
+          setUserSkinTone(tone);
+          return Promise.resolve(tone);
+        });
+        createComponent();
+        await showDropdown();
+        await findVirtualList().vm.$emit('scroll', { offset: 500 });
+
+        await findSkinToneSelector().vm.$emit('input', 'dark');
+        await waitForPromises();
+
+        expect(findSkinToneSelector().props('value')).toBe('dark');
+        expect(findVirtualList().props('scrollTop')).toBe(500);
+      });
     });
   });
 });

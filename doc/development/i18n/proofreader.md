@@ -37,7 +37,7 @@ are very appreciative of the work done by translators and proofreaders!
 - Croatian
   - Proofreaders needed.
 - Czech
-  - Proofreaders needed.
+  - Přemysl Mirazh - [GitLab](https://gitlab.com/majakprotebe), [Crowdin](https://crowdin.com/profile/majakprotebe)
 - Danish
   - scootergrisen - [GitLab](https://gitlab.com/scootergrisen), [Crowdin](https://crowdin.com/profile/scootergrisen)
 - Dutch
@@ -95,7 +95,7 @@ are very appreciative of the work done by translators and proofreaders!
 - Polish
   - Proofreaders needed.
 - Portuguese
-  - Proofreaders needed.
+  - Frederico Frazão - [GitLab](https://gitlab.com/fredfrazao), [Crowdin](https://crowdin.com/profile/frederico.frazao)
 - Portuguese, Brazilian
   - Eduardo Addad de Oliveira - [GitLab](https://gitlab.com/eduardoaddad), [Crowdin](https://crowdin.com/profile/eduardoaddad)
 - Romanian
@@ -118,7 +118,7 @@ are very appreciative of the work done by translators and proofreaders!
 - Swedish
   - Johannes Nilsson - [GitLab](https://gitlab.com/pixelregn), [Crowdin](https://crowdin.com/profile/pixelregn)
 - Turkish
-  - Proofreaders needed.
+  - Gufran Yesilyurt - [GitLab](https://gitlab.com/gyesilyurt1), [Crowdin](https://crowdin.com/profile/gyesilyurt1)
 - Ukrainian
   - Andrew Vityuk - [GitLab](https://gitlab.com/3_1_3_u), [Crowdin](https://crowdin.com/profile/andruwa13)
 - Welsh

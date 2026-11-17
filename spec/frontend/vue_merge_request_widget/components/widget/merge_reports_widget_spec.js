@@ -7,11 +7,12 @@ describe('MergeReportsWidget', () => {
   let wrapper;
   let slotProps;
 
-  const createComponent = () => {
+  const createComponent = (reportKeys = []) => {
     slotProps = undefined;
     wrapper = shallowMountExtended(MergeReportsWidget, {
       propsData: {
         mr: { reportsTabPath: '/group/project/-/merge_requests/1/reports' },
+        reportKeys,
       },
       stubs: { MrWidget },
       scopedSlots: {
@@ -43,14 +44,25 @@ describe('MergeReportsWidget', () => {
   });
 
   describe('summary', () => {
-    it('counts only the reports that have reported a row', async () => {
+    it('counts every expected report, including those still loading', async () => {
+      createComponent(['MrCodeQualityWidget', 'MrTestReportWidget']);
       await loadReport('MrCodeQualityWidget', 0, 'success');
-      await loadReport('MrTestReportWidget', 0, 'success');
 
       expect(summaryTitle()).toBe('%{strong_start}Merge reports (2)%{strong_end}');
     });
 
+    it('ignores a report that is no longer expected', async () => {
+      createComponent(['MrCodeQualityWidget', 'MrSecurityWidgetEE']);
+      await loadReport('MrCodeQualityWidget', 0, 'success');
+      await loadReport('MrSecurityWidgetEE', 4, 'warning');
+
+      await wrapper.setProps({ reportKeys: ['MrCodeQualityWidget'] });
+
+      expect(summaryTitle()).toBe('%{strong_start}Merge reports (1)%{strong_end}');
+    });
+
     it('totals the changes across the reports that found one', async () => {
+      createComponent(['MrCodeQualityWidget', 'MrSecurityWidgetEE', 'MrTestReportWidget']);
       await loadReport('MrCodeQualityWidget', 13, 'warning');
       await loadReport('MrSecurityWidgetEE', 22, 'failed');
       await loadReport('MrTestReportWidget', 0, 'success');
@@ -61,6 +73,7 @@ describe('MergeReportsWidget', () => {
     });
 
     it('uses singular wording for a single change in a single report', async () => {
+      createComponent(['MrCodeQualityWidget']);
       await loadReport('MrCodeQualityWidget', 1, 'warning');
 
       expect(summaryTitle()).toBe(
@@ -69,6 +82,7 @@ describe('MergeReportsWidget', () => {
     });
 
     it('replaces the count when a report reports again', async () => {
+      createComponent(['MrLoadPerformanceWidget']);
       await loadReport('MrLoadPerformanceWidget', 2, 'warning');
       await loadReport('MrLoadPerformanceWidget', 5, 'warning');
 
@@ -86,12 +100,14 @@ describe('MergeReportsWidget', () => {
       ${['warning', 'failed', 'success']} | ${'failed'}
       ${['warning', 'error']}             | ${'error'}
     `('is $expected for $statuses', async ({ statuses, expected }) => {
+      createComponent(statuses.map((status, index) => `report-${index}`));
       await Promise.all(statuses.map((status, index) => loadReport(`report-${index}`, 0, status)));
 
       expect(findWidget().props('statusIconName')).toBe(expected);
     });
 
     it('ignores a report that reports no status', async () => {
+      createComponent(['MrStatusChecksWidget', 'MrCodeQualityWidget']);
       await loadReport('MrStatusChecksWidget', 0, undefined);
       await loadReport('MrCodeQualityWidget', 1, 'warning');
 
@@ -99,7 +115,26 @@ describe('MergeReportsWidget', () => {
     });
   });
 
+  describe('loading state', () => {
+    it.each`
+      statuses                  | loadingState
+      ${[]}                     | ${'collapsed'}
+      ${['success']}            | ${'status_icon'}
+      ${['failed']}             | ${undefined}
+      ${['success', 'warning']} | ${undefined}
+    `('is $loadingState when $statuses of 2 reports loaded', async ({ statuses, loadingState }) => {
+      createComponent(['report-0', 'report-1']);
+      await Promise.all(statuses.map((status, index) => loadReport(`report-${index}`, 0, status)));
+
+      expect(findWidget().props('loadingState')).toBe(loadingState);
+    });
+  });
+
   describe('which rows are visible', () => {
+    beforeEach(() => {
+      createComponent(['MrCodeQualityWidget', 'MrTestReportWidget', 'MrSecurityWidgetEE']);
+    });
+
     it('shows only the failed reports while collapsed', async () => {
       await loadReport('MrCodeQualityWidget', 3, 'warning');
 

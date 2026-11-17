@@ -1,6 +1,4 @@
 import { SwaggerUIBundle } from 'swagger-ui-dist';
-import { safeLoad } from 'js-yaml';
-import { isObject } from '~/lib/utils/type_utility';
 import { getParameterByName } from '~/lib/utils/url_utility';
 import { resetServiceWorkersPublicPath } from '~/lib/utils/webpack';
 
@@ -15,21 +13,12 @@ const resetWebpackPublicPath = (relativeRootPath) => {
 };
 
 const renderSwaggerUI = (spec, relativeRootPath) => {
-  /* SwaggerUIBundle accepts openapi definition
-   * in only JSON format, so we convert the YAML
-   * config to JSON if it's not JSON value
-   */
-  let parsedSpec = spec;
-  if (!isObject(parsedSpec)) {
-    parsedSpec = safeLoad(parsedSpec, { json: true });
-  }
-
   resetWebpackPublicPath(relativeRootPath);
 
   Promise.all([import(/* webpackChunkName: 'openapi' */ 'swagger-ui-dist/swagger-ui.css')])
     .then(() => {
       SwaggerUIBundle({
-        spec: parsedSpec,
+        spec,
         dom_id: '#swagger-ui',
         deepLinking: true,
         displayOperationId: Boolean(getParameterByName('displayOperationId')),

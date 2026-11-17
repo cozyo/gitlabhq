@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Troubleshooting tips for deploying GitLab Duo Self-Hosted
 title: Troubleshooting self-hosted models
 ---
@@ -149,7 +149,7 @@ If that is not the case, this might mean one of the following:
 In the GitLab Rails console, check if a user can request Code Suggestions by running:
 
 ```ruby
-User.find_by_id("<user_id>").can?(:access_code_suggestions)
+Ability.allowed?(User.find_by_id("<user_id>"), :access_code_suggestions)
 ```
 
 If this returns `false`, it means some configuration is missing, and the user
@@ -242,7 +242,8 @@ docker exec -it <ai-gateway-container> sh
 curl '<your-aigateway-endpoint>/monitoring/healthz'
 ```
 
-If the response is not `200`, this means that AI Gateway is not installed correctly. To resolve, follow the [documentation on how to install the AI Gateway](../../install/install_ai_gateway.md).
+If the response is not `200`, the AI Gateway is not installed correctly.
+To resolve this issue, see [self-hosted AI Gateway](../../install/install_ai_gateway.md).
 
 ## Check that the AI Gateway environment variables are set up correctly
 
@@ -481,6 +482,30 @@ to the Chat Completions API. These deployments then reject the requests.
 To resolve this issue, change the model identifier to the `azure/responses/<deployment name>` format.
 For more information, see [use the Responses API](supported_llm_serving_platforms.md#use-the-responses-api).
 
+## Azure OpenAI endpoint with the `/openai/v1` suffix returns an error
+
+When you use an Azure OpenAI model, a flow or agent might fail with an error similar to:
+
+```plaintext
+ModelError: Invalid value: 'any'. Supported values are: 'none', 'auto', and 'required'.
+```
+
+This error occurs when the model endpoint includes the `/openai/v1` suffix
+(for example, `https://<resource-name>.openai.azure.com/openai/v1`).
+
+To resolve this issue:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **GitLab Duo**.
+1. Select **Configure models for GitLab Duo**.
+1. Edit the relevant self-hosted model.
+1. For **Endpoint**, use the `https://<resource-name>.openai.azure.com` format instead.
+1. For **Model identifier**, use the `azure/responses/<deployment name>` format
+   (for example, `azure/responses/gpt-5.3-codex`).
+1. Select **Save changes**.
+
+For more information, see [configure Azure OpenAI](supported_llm_serving_platforms.md#configure-azure-openai).
+
 ## Feature not accessible or feature button not visible
 
 If a feature is not working or a feature button (for example, **`/troubleshoot`**) is not visible:
@@ -538,3 +563,94 @@ Chat responses require a persistent WebSocket connection between your browser an
 - The GitLab Duo Chat UI appears to process the request but never displays a response.
 
 To resolve this issue, ensure your reverse proxy is configured to meet the [inbound connection requirements](../gitlab_duo/configure/_index.md#allow-inbound-connections-from-clients-to-the-gitlab-instance).
+
+## GitLab Duo health check or model-list requests time out behind an HTTP proxy
+
+When GitLab is deployed behind an HTTP or HTTPS proxy, outbound requests such as the
+GitLab Duo health check, GitLab Credits, and model-list calls might time out.
+
+This can happen when the proxy is required to resolve public hostnames, but GitLab
+performs a DNS lookup for the destination hostname before deciding whether to route
+the request through the proxy.
+On hosts where public DNS is only reachable through the proxy, that lookup stalls for
+the operating system DNS timeout (typically tens of seconds) on every outbound request.
+
+### Symptoms
+
+- The GitLab Duo health check fails or times out.
+- GitLab Credits or model-list API calls time out.
+- Slow outbound HTTP requests when a proxy is configured.
+
+### Resolution
+
+In GitLab 19.6 and later, set `GITLAB_PROXY_NO_DNS` to `1` on your GitLab instance.
+This affects all outbound HTTP requests from GitLab Rails and Sidekiq that use proxy environment variables.
+GitLab skips the DNS lookup for the destination hostname when it selects the proxy.
+
+> [!note]
+> When `GITLAB_PROXY_NO_DNS=1` is set, CIDR entries in `no_proxy` match only literal IP destinations
+> during proxy selection. They might no longer match hostnames that resolve into those ranges when URL validation
+> skips the DNS lookup. Domain and domain-suffix entries (for example, `.internal.corp`) continue to work.
+> If you rely on CIDR entries to bypass the proxy for internal hostnames, add the hostnames or domain suffixes
+> to `no_proxy` before you enable this variable. Hostnames other than `localhost` and
+> `*.localhost` that resolve to a loopback address (for example, entries in `/etc/hosts`) are sent through the
+> proxy unless you add them to `no_proxy`.
+
+Independently of this variable, GitLab skips the outbound URL validation lookup only when
+all of these settings apply in **Admin** > **Settings** > **Network** > **Outbound requests**:
+
+- [**Allow requests to the local network from webhooks and integrations**](../../security/webhooks.md#allow-requests-to-the-local-network-from-webhooks-and-integrations)
+  is enabled.
+- [**Enforce DNS-rebinding attack protection**](../../security/webhooks.md#enforce-dns-rebinding-attack-protection)
+  is disabled.
+- [**Block all requests, except for IP addresses, IP ranges, and domain names defined in the allowlist**](../../security/webhooks.md#filter-requests)
+  is disabled.
+
+If any of these settings does not apply, GitLab still resolves the hostname
+during validation, and requests can still time out. To remove the stall
+completely, set the variable and configure these settings.
+
+> [!warning]
+> With these settings, GitLab no longer checks the IP address that a hostname
+> resolves to. GitLab no longer blocks hostnames that resolve to local network
+> addresses or to cloud metadata (IMDS) endpoints, such as `169.254.169.254`.
+> GitLab still blocks requests that target a cloud metadata IP address or
+> hostname literally. For more information, see
+> [cloud metadata endpoints are always blocked](../../security/webhooks.md#cloud-metadata-endpoints-are-always-blocked).
+> Use these settings only if the proxy itself blocks access to internal networks
+> and cloud metadata endpoints.
+
+#### Set the variable for the Linux package
+
+1. Edit `/etc/gitlab/gitlab.rb`:
+
+   ```ruby
+   gitlab_rails['env'] = {
+     'http_proxy' => 'http://proxy.example.com:8080',
+     'https_proxy' => 'http://proxy.example.com:8080',
+     'no_proxy' => 'localhost,.internal.example.com',
+     # Keep your existing entries, and add:
+     'GITLAB_PROXY_NO_DNS' => '1'
+   }
+   ```
+
+1. Save the file and reconfigure GitLab:
+
+   ```shell
+   sudo gitlab-ctl reconfigure
+   ```
+
+#### Set the variable for Docker
+
+In `GITLAB_OMNIBUS_CONFIG`, add `'GITLAB_PROXY_NO_DNS' => '1'` to your existing
+`gitlab_rails['env']` hash, as shown for the Linux package. Keep the other entries in the hash.
+
+#### Set the variable for the Helm chart
+
+Add the variable to `global.extraEnv` in your values file:
+
+```yaml
+global:
+  extraEnv:
+    GITLAB_PROXY_NO_DNS: "1"
+```

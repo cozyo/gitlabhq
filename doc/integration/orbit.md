@@ -1,7 +1,7 @@
 ---
-stage: Analytics
-group: Knowledge Graph
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+stage: Orbit
+group: Context Systems
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Orbit
 description: Configure GitLab Orbit for GitLab Self-Managed and GitLab Dedicated.
 ---
@@ -19,20 +19,19 @@ description: Configure GitLab Orbit for GitLab Self-Managed and GitLab Dedicated
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com
-- Status: Beta
 
 {{< /details >}}
 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260183) in GitLab 19.5 behind a feature flag named `orbit_trial`, disabled by default.
+- [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/633557) in GitLab 19.6. Feature flag `orbit_trial` enabled by default.
 
 {{< /history >}}
 
 > [!flag]
 > The availability of this feature is controlled by a feature flag.
 > For more information, see the history.
-> This feature is available for testing, but not ready for production use.
 
 If your top-level group is not yet licensed for Orbit, you can start a free trial.
 The trial gives the group free GitLab credits for Orbit.
@@ -46,7 +45,7 @@ Prerequisites:
 To start a free trial:
 
 1. In the left sidebar, select **Search or go to** and find your group.
-1. Select **Settings > Orbit**.
+1. Select **Settings > GitLab Orbit**.
 1. Turn on the **Turn on GitLab Orbit** toggle.
 1. On the confirmation dialog, select **Turn on GitLab Orbit**.
 
@@ -65,21 +64,19 @@ To keep using Orbit, contact sales.
 
 - Tier: Ultimate
 - Offering: GitLab Self-Managed, GitLab Dedicated
-- Status: Beta
 
 {{< /details >}}
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261678) in GitLab 19.4 behind feature flags named `orbit_trial` and `orbit_promo_access_gate`, disabled by default.
-- [Enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/633557) in GitLab 19.4.4 and 19.5.2. Feature flags `orbit_trial` and `orbit_promo_access_gate` enabled by default.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261678) in GitLab 19.6 behind feature flags named `orbit_trial` and `orbit_promo_access_gate`, disabled by default.
+- [Enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/633557) in GitLab 19.4.4, 19.5.2, and 19.6. Feature flags `orbit_trial` and `orbit_promo_access_gate` enabled by default.
 
 {{< /history >}}
 
 > [!flag]
 > The availability of this feature is controlled by feature flags.
 > For more information, see the history.
-> This feature is available for testing, but not ready for production use.
 
 When your instance is not in the Orbit beta and has not purchased Orbit, an administrator
 can start a free trial for the instance.
@@ -240,6 +237,45 @@ To turn on Orbit for an excluded group, remove the exclusion first.
 
 > [!note]
 > This setting has no effect on GitLab.com.
+
+## Configure Orbit rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/work_items/476) in GitLab 19.6.
+
+{{< /history >}}
+
+Orbit limits the number of requests each user can make in one minute.
+When a user exceeds a limit, GitLab rejects the request.
+The REST API returns a `429 Too Many Requests` error.
+
+| Limit           | Default | Applies to |
+|-----------------|---------|------------|
+| Queries         | 60      | Orbit query, context, grep, and skills requests, and the `query_graph` command, from the REST API and MCP. |
+| Indexing status | 30      | Orbit indexing status requests from the UI and the GraphQL API. |
+| Item counts     | 30      | Orbit item count requests from the UI and the GraphQL API. |
+
+Prerequisites:
+
+- You must have administrator access.
+
+To configure the Orbit rate limits:
+
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Network" >}}.
+1. Expand {{< ui text="Orbit|GitLab Orbit rate limits" >}}.
+1. Complete the fields. To turn off a limit, set it to `0`.
+1. Optional. In {{< ui text="Users to exclude from the rate limit" >}}, enter the usernames that have
+   no Orbit rate limits, for example, a bot user that sends many queries. You can enter a maximum of
+   100 usernames.
+1. Select {{< ui text="Save changes" >}}.
+
+You can also set these limits with the [application settings API](../api/settings.md).
+
+Orbit grep requests also count toward the [search rate limit](../administration/instance_limits.md#search-rate-limit).
+To exclude a user from that limit too, add the user to {{< ui text="Users to exclude from the rate limit" >}}
+in {{< ui text="Settings" >}} > {{< ui text="Network" >}} > {{< ui text="Search rate limits" >}}.
 
 ## View Orbit status
 

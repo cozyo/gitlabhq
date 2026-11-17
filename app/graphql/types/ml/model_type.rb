@@ -43,7 +43,8 @@ module Types
         resolver: ::Resolvers::Ml::FindModelVersionsResolver
 
       field :candidates, ::Types::Ml::CandidateType.connection_type, null: true,
-        description: 'Version candidates of the model.'
+        description: 'Version candidates of the model.',
+        resolver: ::Resolvers::Ml::CandidatesResolver
 
       field :default_experiment_path, ::GraphQL::Types::String,
         null: true,

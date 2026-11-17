@@ -100,14 +100,14 @@ RSpec.describe SnippetPresenter do
     end
   end
 
-  describe '#can_admin_snippet?' do
-    subject { presenter.can_admin_snippet? }
+  describe '#can_delete_snippet?' do
+    subject { presenter.can_delete_snippet? }
 
     context 'with PersonalSnippet' do
       let(:snippet) { personal_snippet }
 
-      it 'checks admin_snippet' do
-        expect(presenter).to receive(:can?).with(user, :admin_snippet, snippet)
+      it 'checks delete_snippet' do
+        expect(presenter).to receive(:can?).with(user, :delete_snippet, snippet)
 
         subject
       end
@@ -116,8 +116,8 @@ RSpec.describe SnippetPresenter do
     context 'with ProjectSnippet' do
       let(:snippet) { project_snippet }
 
-      it 'checks admin_snippet' do
-        expect(presenter).to receive(:can?).with(user, :admin_snippet, snippet)
+      it 'checks delete_snippet' do
+        expect(presenter).to receive(:can?).with(user, :delete_snippet, snippet)
 
         subject
       end

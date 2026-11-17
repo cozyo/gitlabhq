@@ -38,6 +38,22 @@ RSpec.describe ::API::Entities::MergeRequestBasic, feature_category: :code_revie
     is_expected.to include(*expected_fields)
   end
 
+  describe 'detailed_merge_status' do
+    it 'does not let the checks read batched branch heads by default' do
+      expect(MergeRequests::Mergeability::DetailedMergeStatusService).to receive(:new)
+        .with(merge_request: merge_request, batched_branch_heads: nil).and_call_original
+
+      json
+    end
+
+    it 'passes the batched_branch_heads option to the checks' do
+      expect(MergeRequests::Mergeability::DetailedMergeStatusService).to receive(:new)
+        .with(merge_request: merge_request, batched_branch_heads: true).and_call_original
+
+      described_class.new(merge_request, batched_branch_heads: true).as_json
+    end
+  end
+
   context "with :with_api_entity_associations scope" do
     let(:scope) { MergeRequest.with_api_entity_associations }
 

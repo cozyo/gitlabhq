@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class SlackIntegration < ApplicationRecord
-  include EachBatch
+  include FromUnion
   include Gitlab::EncryptedAttribute
 
   ALL_FEATURES = %i[commands notifications].freeze
@@ -12,6 +12,7 @@ class SlackIntegration < ApplicationRecord
   SCOPE_APP_MENTIONS_READ = 'app_mentions:read'
   SCOPE_CHANNELS_HISTORY = 'channels:history'
   SCOPE_GROUPS_HISTORY = 'groups:history'
+  SCOPE_SEARCH_READ_PUBLIC = 'search:read.public'
   SCOPE_REACTIONS_WRITE = 'reactions:write'
   SCOPE_IM_HISTORY = 'im:history'
   SCOPE_MPIM_HISTORY = 'mpim:history'
@@ -24,7 +25,6 @@ class SlackIntegration < ApplicationRecord
   SCOPES = [SCOPE_COMMANDS, SCOPE_CHAT_WRITE, SCOPE_CHAT_WRITE_PUBLIC].freeze
 
   # Extended scope set required for the Duo Agent (@mention) feature.
-  # Used when the `slack_duo_agent` feature flag is enabled for the installing user.
   DUO_SCOPES = [
     SCOPE_COMMANDS,
     SCOPE_CHAT_WRITE,
@@ -39,6 +39,11 @@ class SlackIntegration < ApplicationRecord
   # `slack_duo_agent_app` release flag is on, which must not happen before the
   # updated marketplace app is published, or new installs fail with invalid_scope.
   AGENT_APP_SCOPES = [SCOPE_IM_HISTORY, SCOPE_MPIM_HISTORY, SCOPE_ASSISTANT_WRITE].freeze
+
+  MCP_USER_SCOPES = [SCOPE_CHANNELS_HISTORY, SCOPE_SEARCH_READ_PUBLIC].freeze
+
+  TEAMS_LIMIT = 1000
+
   DATABASE_ATTRIBUTES = %w[
     team_id team_name user_id bot_user_id encrypted_bot_access_token encrypted_bot_access_token_iv
   ].freeze
@@ -66,6 +71,12 @@ class SlackIntegration < ApplicationRecord
   scope :with_bot, -> { where.not(bot_user_id: nil) }
   scope :by_team, ->(team_id) { where(team_id: team_id) }
   scope :by_integration, ->(integration_ids) { where(integration_id: integration_ids) }
+  # Same rows as `group_id IS NULL AND project_id IS NULL` (exactly one sharding key is set), but this form
+  # can use index_slack_integrations_on_organization_id.
+  scope :instance_level, -> { where.not(organization_id: nil) }
+  scope :instance_level_in, ->(organization) { instance_level.where(organization: organization) }
+  scope :for_groups_in, ->(group) { where(group_id: group.self_and_descendant_ids) }
+  scope :for_projects_in, ->(group) { where(project_id: group.all_project_ids) }
 
   validates :team_id, presence: true
   validates :team_name, presence: true
@@ -86,6 +97,42 @@ class SlackIntegration < ApplicationRecord
     [SlackIntegration::ORGANIZATION_ALIAS, organization_id].join('-')
   end
 
+  def self.team_ids(limit: TEAMS_LIMIT)
+    distinct.order(:team_id).limit(limit).pluck(:team_id)
+  end
+
+  # { team_id => team_name } of `team_ids`, from one install of each, the first by alias.
+  # A workspace can have thousands of copies, which carry the name of their source.
+  def self.team_names(team_ids)
+    first_install_per_team(team_ids)
+      .pluck(Arel.sql('teams.team_id'), Arel.sql('installs.team_name')).to_h
+  end
+
+  # The team IDs, of `team_ids`, whose first install by alias was granted `scope_name`. Copies share the
+  # scopes of their source, and checking every install would read thousands of rows for an old workspace.
+  def self.sampled_team_ids_with_scope(team_ids, scope_name)
+    granted = ::Integrations::SlackWorkspace::IntegrationApiScope
+      .joins(:slack_api_scope)
+      .where(slack_api_scopes: { name: scope_name })
+      .where(Arel.sql('slack_integrations_scopes.slack_integration_id = installs.id'))
+
+    first_install_per_team(team_ids).where(granted.arel.exists).pluck(Arel.sql('teams.team_id'))
+  end
+
+  # One row per team: `teams.team_id` and its first install by alias as `installs`, in this scope.
+  # One index lookup per team, however many installs it has.
+  def self.first_install_per_team(team_ids)
+    team_ids = Array.wrap(team_ids)
+    return none if team_ids.empty?
+
+    first_install = where(arel_table[:team_id].eq(Arel.sql('teams.team_id')))
+      .select(:id, :team_name).order(:alias, :id).limit(1)
+    teams = sanitize_sql_array(['unnest(ARRAY[?]::text[]) AS teams(team_id)', team_ids])
+
+    unscoped.from(Arel.sql("#{teams} CROSS JOIN LATERAL (#{first_install.to_sql}) AS installs"))
+  end
+  private_class_method :first_install_per_team
+
   def self.scopes_for(duo_enabled:)
     return SCOPES unless duo_enabled
     return DUO_SCOPES unless agent_app_enabled?
@@ -105,6 +152,8 @@ class SlackIntegration < ApplicationRecord
       true
     when :notifications
       scoped_to?(SCOPE_CHAT_WRITE, SCOPE_CHAT_WRITE_PUBLIC)
+    when :duo
+      scoped_to?(*self.class.scopes_for(duo_enabled: true))
     else
       false
     end

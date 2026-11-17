@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Comments and threads
 description: Use comments and threads to discuss and manage work item conversations.
 ---
@@ -140,15 +140,12 @@ The comment is not displayed on your project's **Code** > **Commits** page.
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242736) in GitLab 19.3 [with a flag](../../administration/feature_flags/_index.md) named `rapid_diffs_on_mr_show`. Enabled by default.
+- Feature flag `rapid_diffs_on_mr_show` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241051) in GitLab 19.6.
 
 {{< /history >}}
 
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
-
-On merge requests with [rapid diffs](../project/merge_requests/changes.md#rapid-diffs) turned on,
-when you have the comment form open, you can change which lines the comment applies to.
+On the merge request **Changes** tab, when you have the comment form open,
+you can change which lines the comment applies to.
 
 You can only change the line range when you first create a comment. The option is not available after you save.
 
@@ -234,7 +231,7 @@ To lock an issue or merge request:
 1. Go to your merge request or issue:
    - For merge requests, select **Code** > **Merge requests**, and find your merge request.
    - For issues, select **Plan** > **Work items**, and find your issue.
-1. In the upper-right corner, select **Merge request actions** or **Issue actions**
+1. In the upper-right corner, select **More actions** or **Issue actions**
    ({{< icon name="ellipsis_v" >}}), then select **Lock discussion**.
 
 GitLab adds a system note to the page details.
@@ -358,7 +355,7 @@ You can create a thread without replying to a standard comment.
 Prerequisites:
 
 - You must have the Guest, Planner, Reporter, Developer, Maintainer, or Owner role.
-- You must be in an issue, merge request, commit, or snippet.
+- You must be in a merge request, commit, or snippet.
 
 To create a thread:
 
@@ -377,10 +374,14 @@ To create a thread:
 - Resolvable threads for epics:
   - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/458818) in GitLab 17.5. [The new look for epics](../group/epics/_index.md#epics-as-work-items) must be enabled.
   - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/468310) in GitLab 18.1.
+- Resolvable threads with no replies in work items [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/632312) in GitLab 19.6.
 
 {{< /history >}}
 
 When a conversation is complete, you can resolve the thread. Resolved threads are collapsed, but users can still add comments.
+
+You can resolve a thread before anyone replies to it.
+You can't resolve a standard comment until someone replies to it and it becomes a thread.
 
 Resolved threads can be reopened later by any user who has permission to resolve threads. To reopen a resolved thread, expand the thread and select **Reopen thread**.
 
@@ -427,6 +428,7 @@ such as:
 
 - [Moved](https://gitlab.com/gitlab-org/gitlab/-/issues/454550) to GitLab Duo and changed to [beta](../../policy/development_stages_support.md#beta) in GitLab 17.3 [with a feature flag](../../administration/feature_flags/_index.md) named `summarize_notes_with_duo`. Disabled by default.
 - [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/162122) in GitLab 17.4.
+- Feature flag `summarize_notes_with_duo` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/477886) in GitLab 17.5.
 - Changed to require GitLab Duo add-on in GitLab 17.6 and later.
 - Changed to include Premium in GitLab 18.0.
 

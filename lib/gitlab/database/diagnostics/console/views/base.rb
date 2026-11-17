@@ -15,6 +15,11 @@ module Gitlab
               raise Gitlab::AbstractMethodError
             end
 
+            # The collector whose per-database payload the view renders.
+            def self.collector
+              DatabaseInformation
+            end
+
             def initialize(databases:, printer:)
               @databases = databases
               @printer = printer

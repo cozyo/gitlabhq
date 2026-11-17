@@ -33,7 +33,7 @@ Every request carries OpenBao's inline auth headers, so each call authenticates 
 | `auth_mount` | `'gitlab_rails_jwt'` | The JWT auth mount to authenticate against. |
 | `use_cel_auth` | `false` | Authenticate at the mount's `cel/login` path instead of `login`. |
 | `namespace` | `""` | The OpenBao namespace that data-plane requests are relative to. |
-| `timeout` | `nil` | Per-request open and read timeout in seconds. |
+| `timeout` | `nil` | Per-request open, read, and write timeout in seconds. |
 
 The client host and base path come from `SecretsManagerClient.configure`, set in `ee/config/initializers/secrets_manager.rb`.
 
@@ -65,13 +65,16 @@ project_client = client.with_namespace(secrets_manager.full_project_namespace_pa
 | JWT role configuration | `update_gitlab_rails_jwt_role`, `update_jwt_role`, `read_jwt_role`, `delete_jwt_role` |
 | CEL role configuration | `update_jwt_cel_role`, `read_jwt_cel_role`, `delete_jwt_cel_role`, `cel_login_jwt` |
 | Secret values and metadata | `update_kv_secret`, `update_kv_secret_metadata`, `read_secret_metadata`, `delete_kv_secret`, `list_secrets`, `count_secrets` |
-| ACL policies | `get_policy`, `set_policy`, `delete_policy`, `list_policies`, `list_project_policies` |
+| ACL policies | `get_policy`, `set_policy`, `delete_policy`, `list_policies`, `list_project_policies`, `read_policy_text`, `write_policy_text` |
 | Capability resolution | `capabilities_self` |
-| Recovery and health | `init_rotate_recovery`, `cancel_rotate_recovery`, `server_available?`, `generate_root_token_status`, `init_generate_root_token`, `update_generate_root_token`, `cancel_generate_root_token` |
+| Recovery and health | `init_rotate_recovery`, `cancel_rotate_recovery`, `server_available?`, `server_version`, `generate_root_token_status`, `init_generate_root_token`, `update_generate_root_token`, `cancel_generate_root_token` |
 
-`capabilities_self` is the one method that does not use inline auth.
-`sys/capabilities-self` resolves the caller by looking up a persisted token, but an inline-auth token is never written to the token store.
-So the client authenticates explicitly first (`login_with_jwt`), calls `capabilities-self` with the resulting token over `X-Vault-Token`, then revokes that token.
+Two methods do not use inline auth:
+
+- `capabilities_self`. `sys/capabilities-self` resolves the caller by looking up a persisted token, but an inline-auth token is never written to the token store.
+  So the client authenticates explicitly first (`login_with_jwt`), calls `capabilities-self` with the resulting token over `X-Vault-Token`, then revokes that token.
+- `write_policy_text`, when called with `token:`. The client sends that token over `X-Vault-Token` instead of the JWT.
+  The `gitlab:secrets_management:openbao:secrets_manager_policy:update` Rake task uses this to write the `secrets_manager` policy with a root token.
 
 ### Error types
 
@@ -81,8 +84,8 @@ The client raises one of four error classes, depending on what OpenBao or the co
 |-------|------------|
 | `ApiError` | A response body with an `errors` array, or a 4xx that OpenBao's `raise_error` middleware turns into a client error. In the `capabilities_self` flow, also any non-2xx response (for example, a `307` redirect from a standby node), or a non-empty body that is not a JSON object (for example, an HTML error page from a proxy). |
 | `AuthenticationError` | Inline auth failed. Signaled by the `X-Vault-Inline-Auth-Failed` response header rather than always as a distinct status code. In the `capabilities_self` flow, also an explicit login that returns no `client_token`. |
-| `ServiceUnavailableError` | 5xx responses, or a request timeout. |
-| `ConnectionError` | Any other Faraday connection failure. |
+| `ServiceUnavailableError` | 5xx and 3xx responses (for example, a `307` redirect from a standby node), or a read or write timeout. The `capabilities_self` flow raises `ApiError` for a 3xx instead. |
+| `ConnectionError` | Any other Faraday connection failure, including an open timeout. |
 
 ## JWT class hierarchy
 
@@ -119,6 +122,8 @@ Gitlab::Ci::JwtV2
 `member_role_id` walks the project's or group's ancestors to find the closest custom role assignment.
 
 `PipelineJwt` extends `Gitlab::Ci::JwtV2` instead of the `GlobalSecretsManagerJwt` branch, and overrides `verify_path_not_burned!` to do nothing, because OpenBao validates project identity from the `project_id` and `project_group_ids` claims, not from the token's subject prefix.
+
+`PipelineJwt` also overrides `issuer_url` to return `BaseSecretsManager.jwt_issuer`, the issuer that provisioning stores as `bound_issuer` on the pipeline auth mounts. Other CI/CD ID tokens use `ci_id_tokens.issuer_url`. An administrator can set it to a custom issuer, for example for [AWS OpenID Connect on a non-public instance](../../ci/cloud_services/aws/_index.md#configure-a-non-public-gitlab-instance).
 
 ## Auth mounts
 
@@ -183,6 +188,7 @@ Environment and branch values are hex-encoded with `BaseSecretsManager#hex` (`va
 
 - Provisioning writes one policy per default role (`SecretsManagers::DefaultRolePoliciesHelper#create_default_role_policies`). Project provisioning grants Owner (`read`, `write`, `delete`), Maintainer (`read`, `write`), and Developer (`read`, `create`) on the management mount's paths. Developer gets `create` but not `write`, so a Developer can add a secret but cannot change one that already exists. Group provisioning grants Owner only, because a group grant reaches the pipelines of every descendant project.
 - Granting or updating a secrets permission (`SecretsPermissions::UpdateServiceHelpers#store_permission`) writes two policies: a management policy (metadata read, write, delete, never a value read) and, only if `read_value` is granted, a read-only API policy under the `api/` prefix. If no API capability remains, the API policy is deleted instead of written empty.
+- `list` on the metadata and detailed-metadata paths comes only with `read` or `read_metadata`, so a grant without metadata read cannot list secrets. No policy grants `scan`. The API policy lists the metadata path only, not detailed metadata.
 - Every policy write replaces the full capability set for that policy's paths before adding the current set back, so revoking a capability clears it rather than leaving a stale grant.
 
 ## Non-CI API access

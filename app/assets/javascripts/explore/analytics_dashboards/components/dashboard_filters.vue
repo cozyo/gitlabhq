@@ -15,7 +15,6 @@ export default {
   i18n: {
     region: s__('AnalyticsDashboards|Dashboard filters'),
     scopeLabel: s__('AnalyticsDashboards|Scope'),
-    dateRangeLabel: s__('AnalyticsDashboards|Date range'),
   },
   props: {
     dashboardFilters: {
@@ -36,7 +35,7 @@ export default {
       default: () => ({}),
     },
   },
-  emits: ['set-date-range', 'set-scope', 'ready', 'error'],
+  emits: ['set-date-range', 'set-scope', 'ready', 'error', 'no-qualifying-groups'],
   computed: {
     scopeConfig() {
       return this.dashboardFilters?.scope ?? {};
@@ -49,6 +48,9 @@ export default {
     },
     scopeRequirePermissions() {
       return this.scopeConfig.requirePermissions ?? [];
+    },
+    scopeRequireDuoAgentPlatform() {
+      return this.scopeConfig.requireDuoAgentPlatform === true;
     },
     dateRangeConfig() {
       return this.dashboardFilters?.dateRange ?? {};
@@ -90,21 +92,22 @@ export default {
       <scope-picker
         :multi-select="scopeMultiSelect"
         :require-permissions="scopeRequirePermissions"
+        :require-duo-agent-platform="scopeRequireDuoAgentPlatform"
         :initial-paths="scopePaths"
         @change="$emit('set-scope', $event)"
         @ready="$emit('ready')"
         @error="$emit('error', $event)"
+        @no-qualifying-groups="$emit('no-qualifying-groups')"
       />
     </gl-form-group>
-    <gl-form-group v-if="showDateRangeFilter" class="gl-mb-0" :label="$options.i18n.dateRangeLabel">
-      <date-range-filter
-        :default-option="dateRangeSelectedOption"
-        :start-date="dateRangeFilter.startDate || null"
-        :end-date="dateRangeFilter.endDate || null"
-        :options="dateRangeOptions"
-        :date-range-limit="dateRangeLimit"
-        @change="$emit('set-date-range', $event)"
-      />
-    </gl-form-group>
+    <date-range-filter
+      v-if="showDateRangeFilter"
+      :default-option="dateRangeSelectedOption"
+      :start-date="dateRangeFilter.startDate || null"
+      :end-date="dateRangeFilter.endDate || null"
+      :options="dateRangeOptions"
+      :date-range-limit="dateRangeLimit"
+      @change="$emit('set-date-range', $event)"
+    />
   </div>
 </template>

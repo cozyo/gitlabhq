@@ -130,7 +130,6 @@ describe('DesignDetails', () => {
     archiveDesignMutationHandler = archiveDesignSuccessMutationHandler,
     repositionImageMutationHandler = repositionImageNoteMutationSuccessHandler,
     routeArg = MOCK_ROUTE,
-    props = {},
     data = {},
     attachTo = null,
   } = {}) {
@@ -150,7 +149,6 @@ describe('DesignDetails', () => {
         iid: workItemIid,
         allDesigns: [mockDesign],
         allVersions: mockAllVersions,
-        ...props,
       },
       mocks: {
         $route: routeArg,
@@ -464,7 +462,7 @@ describe('DesignDetails', () => {
         expect(updateGlobalTodoCount).not.toHaveBeenCalled();
       });
 
-      // Without this the toggle would flip to "Add a to-do item" while the error is showing.
+      // Without this the toggle would flip to "Add to To-Do List" while the error is showing.
       it('leaves the pending to-do items in the design cache', () => {
         expect(updateWorkItemDesignCurrentTodosWidget).not.toHaveBeenCalled();
       });

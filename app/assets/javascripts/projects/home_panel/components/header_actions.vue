@@ -56,6 +56,8 @@ export default {
   <project-list-item-actions
     id="project-more-action-dropdown"
     :project="project"
+    icon="ellipsis_h"
+    size="small"
     @action="handleAction"
   />
 </template>

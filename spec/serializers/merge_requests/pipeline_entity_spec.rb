@@ -67,6 +67,20 @@ RSpec.describe MergeRequests::PipelineEntity, feature_category: :continuous_inte
           expect(entity.as_json[:details][:artifacts].pluck(:name)).to match_array(["test:codequality", "test:junit"])
         end
       end
+
+      it 'does not load the pipeline once per artifact when checking access' do
+        pipeline_queries = -> do
+          ActiveRecord::QueryRecorder.new do
+            described_class.represent(Ci::Pipeline.find(pipeline.id), request: request).as_json
+          end.log.grep(/FROM "p_ci_pipelines"/).size
+        end
+
+        control = pipeline_queries.call
+
+        create_list(:ci_build, 2, :codequality_report, pipeline: pipeline)
+
+        expect(pipeline_queries.call).to eq(control)
+      end
     end
   end
 end

@@ -42,11 +42,25 @@ module Authn
         false
       end
 
+      # The only way to get the admin_mode claim. The user comes from the request
+      # or job context, so no caller passes it. Do not call this inside
+      # `with_context(user: ...)`. Returns nil without a context user.
+      def self.for_acting_admin(organization:)
+        user = ::User.find_by_id(::Gitlab::ApplicationContext.current_context_attribute(Labkit::Fields::GL_USER_ID))
+        return unless user
+
+        ActingAdmin.new(audiences: [DATA_ACCESS_AUDIENCE], user: user, organization: organization)
+      end
+
       # organization is required (not derived from user) because IAM keys a
       # principal's identity on (origin, origin_id, local_id), and organization
       # decides which principal the token resolves to.
+      #
+      # job_claims is build metadata (ADR-020 R3, gitlab.job) copied from a
+      # presented CI/CD ID token; it carries no authorization meaning.
       def initialize(
-        audiences:, user:, organization:, ttl: DEFAULT_TTL_SECONDS, scopes: [], identities: [], routing: {}
+        audiences:, user:, organization:, ttl: DEFAULT_TTL_SECONDS, scopes: [], identities: [], routing: {},
+        job_claims: nil
       )
         @audiences = Array(audiences).uniq
         raise ArgumentError, 'audiences must not be empty' if @audiences.empty?
@@ -57,6 +71,7 @@ module Authn
         @scopes = Array(scopes).map(&:to_s)
         @identities = Array.wrap(identities)
         @routing = routing
+        @job_claims = job_claims
       end
 
       def token
@@ -83,8 +98,10 @@ module Authn
           local_id: @user.id,
           identity_kind: IDENTITY_KIND_USER,
           organization_role: organization_role,
+          admin_mode: admin_mode,
           scopes: @scopes.presence,
-          identities: @identities.presence
+          identities: @identities.presence,
+          job: @job_claims.presence
         }.compact
 
         {
@@ -117,6 +134,19 @@ module Authn
       def organization_role
         @user.owns_organization?(@organization) ? OWNER_ROLE : MEMBER_ROLE
       end
+
+      def admin_mode; end
+
+      class ActingAdmin < self
+        private
+
+        # Grants nothing alone: a service pairs it with an `instance_admin`
+        # relationship. With the admin_mode setting off, this is true for any admin.
+        def admin_mode
+          true if @user.can_admin_all_resources?
+        end
+      end
+      private_constant :ActingAdmin
     end
   end
 end

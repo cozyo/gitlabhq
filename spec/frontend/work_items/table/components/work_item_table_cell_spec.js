@@ -1,15 +1,13 @@
-import { GlLabel, GlTruncate } from '@gitlab/ui';
+import { GlTruncate } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import IssueAssignees from '~/issuable/components/issue_assignees.vue';
 import IssuableMilestone from '~/vue_shared/issuable/list/components/issuable_milestone.vue';
 import WorkItemTableCell from '~/work_items/table/components/work_item_table_cell.vue';
+import WorkItemWeightCell from '~/work_items/table/components/work_item_weight_cell.vue';
 import {
-  COLUMN_ASSIGNEES,
   COLUMN_CREATED_AT,
   COLUMN_DUE_DATE,
   COLUMN_HEALTH_STATUS,
   COLUMN_ITERATION,
-  COLUMN_LABELS,
   COLUMN_MILESTONE,
   COLUMN_REFERENCE,
   COLUMN_START_DATE,
@@ -18,18 +16,14 @@ import {
   COLUMN_WEIGHT,
 } from '~/work_items/table/constants';
 import {
-  buildAssigneesWidget,
   buildHealthStatusWidget,
   buildIterationWidget,
-  buildLabelsWidget,
   buildMilestoneWidget,
   buildStartAndDueDateWidget,
   buildStatusWidget,
   buildWeightWidget,
   buildWorkItemNode,
-  mockAssignees,
   mockIteration,
-  mockLabels,
   mockMilestone,
   mockStatus,
 } from '../../board/mock_data';
@@ -42,18 +36,20 @@ describe('WorkItemTableCell', () => {
   const findStatusBadge = () => wrapper.findComponent({ name: 'WorkItemStatusBadge' });
   const findIteration = () => wrapper.findComponent({ name: 'IssueIteration' });
   const findHealthStatus = () => wrapper.findComponent({ name: 'IssueHealthStatus' });
-  const findAssignees = () => wrapper.findComponent(IssueAssignees);
   const findMilestone = () => wrapper.findComponent(IssuableMilestone);
   const findTruncatedText = () => wrapper.findComponent(GlTruncate);
-  const findLabels = () => wrapper.findAllComponents(GlLabel);
-  const findLabel = () => wrapper.findComponent(GlLabel);
-  const findWeight = () => wrapper.findByTestId('cell-weight');
+  const findWeightCell = () => wrapper.findComponent(WorkItemWeightCell);
   const findStartDate = () => wrapper.findByTestId('cell-start-date');
   const findDueDate = () => wrapper.findByTestId('cell-due-date');
 
-  const createComponent = ({ columnKey, item = buildWorkItemNode(1), ...options } = {}) => {
+  const createComponent = ({
+    columnKey,
+    item = buildWorkItemNode(1),
+    rootPageFullPath = 'group',
+  } = {}) => {
     wrapper = shallowMountExtended(WorkItemTableCell, {
-      propsData: { columnKey, item, rootPageFullPath: 'group', ...options },
+      propsData: { columnKey, item },
+      provide: { rootPageFullPath },
       stubs: {
         WorkItemStatusBadge: stubFrom('WorkItemStatusBadge', ['item']),
         IssueIteration: stubFrom('IssueIteration', ['iteration']),
@@ -107,83 +103,8 @@ describe('WorkItemTableCell', () => {
     });
   });
 
-  describe('assignees column', () => {
-    describe('when the item has several assignees', () => {
-      beforeEach(() => {
-        createComponent({
-          columnKey: COLUMN_ASSIGNEES,
-          item: buildWorkItemNode(1, { widgets: [buildAssigneesWidget()] }),
-        });
-      });
-
-      it('renders the assignee avatars', () => {
-        expect(findAssignees().props('assignees')).toEqual(mockAssignees);
-      });
-
-      it('does not render a name', () => {
-        expect(findTruncatedText().exists()).toBe(false);
-      });
-    });
-
-    describe('when the item has a single assignee', () => {
-      beforeEach(() => {
-        createComponent({
-          columnKey: COLUMN_ASSIGNEES,
-          item: buildWorkItemNode(1, { widgets: [buildAssigneesWidget([mockAssignees[0]])] }),
-        });
-      });
-
-      it('renders the avatar and the assignee name', () => {
-        expect(findAssignees().props('assignees')).toEqual([mockAssignees[0]]);
-        expect(findTruncatedText().props('text')).toBe(mockAssignees[0].name);
-      });
-
-      it('links the name to the assignee, as the avatar beside it is linked', () => {
-        expect(wrapper.findByTestId('assignee-name-link').attributes('href')).toBe(
-          mockAssignees[0].webPath,
-        );
-      });
-    });
-  });
-
-  describe('labels column', () => {
-    describe('when the item has labels', () => {
-      beforeEach(() => {
-        createComponent({
-          columnKey: COLUMN_LABELS,
-          item: buildWorkItemNode(1, { widgets: [buildLabelsWidget()] }),
-        });
-      });
-
-      it('renders a label per label on the item', () => {
-        expect(findLabels()).toHaveLength(mockLabels.length);
-        expect(findLabels().at(0).props()).toMatchObject({
-          title: mockLabels[0].title,
-          backgroundColor: mockLabels[0].color,
-          scoped: false,
-        });
-      });
-    });
-
-    describe('when the namespace allows scoped labels', () => {
-      beforeEach(() => {
-        const scopedLabel = { ...mockLabels[0], title: 'team::frontend' };
-        createComponent({
-          columnKey: COLUMN_LABELS,
-          item: buildWorkItemNode(1, {
-            widgets: [{ ...buildLabelsWidget([scopedLabel]), allowsScopedLabels: true }],
-          }),
-        });
-      });
-
-      it('renders a scoped label as scoped', () => {
-        expect(findLabels().at(0).props('scoped')).toBe(true);
-      });
-    });
-  });
-
   describe('weight column', () => {
-    describe('when the item has a weight', () => {
+    describe('when the item has a weight widget', () => {
       beforeEach(() => {
         createComponent({
           columnKey: COLUMN_WEIGHT,
@@ -191,21 +112,21 @@ describe('WorkItemTableCell', () => {
         });
       });
 
-      it('renders the weight', () => {
-        expect(findWeight().text()).toBe('5');
+      it('renders the WorkItemWeightCell component', () => {
+        expect(findWeightCell().exists()).toBe(true);
       });
     });
 
-    describe('when the weight is zero', () => {
+    describe('when the item does not have a weight widget', () => {
       beforeEach(() => {
         createComponent({
           columnKey: COLUMN_WEIGHT,
-          item: buildWorkItemNode(1, { widgets: [buildWeightWidget(0)] }),
+          item: buildWorkItemNode(1, { widgets: [] }),
         });
       });
 
-      it('renders the weight rather than an empty cell', () => {
-        expect(findWeight().text()).toBe('0');
+      it('does not render the WorkItemWeightCell component', () => {
+        expect(findWeightCell().exists()).toBe(false);
       });
     });
   });
@@ -281,9 +202,7 @@ describe('WorkItemTableCell', () => {
     it.each`
       columnKey               | find
       ${COLUMN_STATUS}        | ${findStatusBadge}
-      ${COLUMN_ASSIGNEES}     | ${findAssignees}
-      ${COLUMN_LABELS}        | ${findLabel}
-      ${COLUMN_WEIGHT}        | ${findWeight}
+      ${COLUMN_WEIGHT}        | ${findWeightCell}
       ${COLUMN_MILESTONE}     | ${findMilestone}
       ${COLUMN_ITERATION}     | ${findIteration}
       ${COLUMN_START_DATE}    | ${findStartDate}

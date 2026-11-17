@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::Analytics::CycleAnalytics::SummaryController do
+RSpec.describe Projects::Analytics::CycleAnalytics::SummaryController, feature_category: :value_stream_management do
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:project) { create(:project) }
 
@@ -22,6 +22,57 @@ RSpec.describe Projects::Analytics::CycleAnalytics::SummaryController do
 
       expect(response).to be_successful
       expect(response).to match_response_schema('analytics/cycle_analytics/summary')
+    end
+
+    context 'when the date range is longer than 180 days' do
+      before do
+        params[:created_after] = '2009-01-01'
+      end
+
+      it 'renders 422' do
+        project.add_reporter(user)
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['errors']['created_after']).to include('The given date range is larger than 180 days')
+      end
+    end
+
+    context 'when the date range is exactly 180 days' do
+      before do
+        params[:created_before] = '2010-06-30'
+      end
+
+      it 'succeeds' do
+        project.add_reporter(user)
+
+        subject
+
+        expect(response).to be_successful
+      end
+    end
+
+    context 'when an anonymous user requests a public project' do
+      let_it_be(:project) { create(:project, :public) }
+
+      before do
+        sign_out(user)
+      end
+
+      it 'succeeds' do
+        subject
+
+        expect(response).to be_successful
+      end
+
+      it 'renders 422 when the date range is longer than 180 days' do
+        params[:created_after] = '2009-01-01'
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+      end
     end
 
     context 'when analytics_disabled features are disabled' do

@@ -60,4 +60,52 @@ RSpec.describe 'mcp scope route restriction', feature_category: :mcp_server do
       expect(json_response['error']).to eq('insufficient_scope')
     end
   end
+
+  describe 'mcp_request_origin log field' do
+    before do
+      allow(API::API::LOGGER).to receive(:info).and_call_original
+    end
+
+    it 'is external when an mcp-scoped token calls a tool route directly' do
+      get api("/projects/#{project.id}/pipelines", personal_access_token: mcp_token)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(API::API::LOGGER).to have_received(:info).with(hash_including(mcp_request_origin: 'external'))
+    end
+
+    it 'is mcp_server when the MCP server dispatches the tool route' do
+      stub_application_setting(instance_level_ai_beta_features_enabled: true)
+
+      post api('/mcp', personal_access_token: mcp_token), params: {
+        jsonrpc: '2.0',
+        method: 'tools/call',
+        params: { name: 'list_pipelines', arguments: { id: project.full_path } },
+        id: '1'
+      }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.dig('result', 'isError')).to be_falsey
+      expect(API::API::LOGGER).to have_received(:info)
+        .with(hash_including(mcp_request_origin: 'mcp_server')).at_least(:once)
+    end
+
+    it 'is not logged when another scope of the token authorizes the route' do
+      api_token = create(:personal_access_token, user: user, scopes: [:mcp, :read_api])
+
+      get api("/projects/#{project.id}/pipelines", personal_access_token: api_token)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(API::API::LOGGER).not_to have_received(:info).with(hash_including(:mcp_request_origin))
+    end
+
+    it 'is not logged when sudo authorizes the route', :enable_admin_mode do
+      admin = create(:admin)
+      sudo_token = create(:personal_access_token, user: admin, scopes: [:mcp, :sudo])
+
+      get api("/projects/#{project.id}/pipelines", personal_access_token: sudo_token), params: { sudo: user.id }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(API::API::LOGGER).not_to have_received(:info).with(hash_including(:mcp_request_origin))
+    end
+  end
 end

@@ -7,10 +7,20 @@ module API
       include TimeZoneHelper
       include Gitlab::Utils::StrongMemoize
 
-      expose :created_at, if: ->(user, opts) { Ability.allowed?(opts[:current_user], :read_user_profile, user) }
-      expose :bio, :location, :linkedin, :twitter, :discord, :website_url, :github, :job_title, :pronouns
+      expose :created_at,
+        documentation: { type: 'DateTime', desc: 'Creation date and time of the user account in ISO 8601 format.' },
+        if: ->(user, opts) { Ability.allowed?(opts[:current_user], :read_user_profile, user) }
+      expose :bio, documentation: { type: 'String', desc: 'Biography of the user.' }
+      expose :location, documentation: { type: 'String', desc: 'Location of the user.' }
+      expose :linkedin, documentation: { type: 'String', desc: 'LinkedIn username of the user.' }
+      expose :twitter, documentation: { type: 'String', desc: 'Twitter username of the user.' }
+      expose :discord, documentation: { type: 'String', desc: 'Discord user ID of the user.' }
+      expose :website_url, documentation: { type: 'String', desc: 'Website of the user.' }
+      expose :github, documentation: { type: 'String', desc: 'GitHub username of the user.' }
+      expose :job_title, documentation: { type: 'String', desc: 'Job title of the user.' }
+      expose :pronouns, documentation: { type: 'String', desc: 'Pronouns of the user.' }
       # rubocop:disable Style/SymbolProc -- we're not able to pass &:company as this tries to pass Grape::Entity::Options to said method
-      expose :organization do |user|
+      expose :organization, documentation: { type: 'String', desc: 'Organization of the user.' } do |user|
         user.company
       end
       # rubocop:enable Style/SymbolProc

@@ -15,7 +15,6 @@ RSpec.describe 'Merge request > Rapid Diffs > Changes tab while the merge reques
   end
 
   before do
-    stub_feature_flags(rapid_diffs_default_on_mr_show: true)
     sign_in(user)
   end
 
@@ -64,6 +63,26 @@ RSpec.describe 'Merge request > Rapid Diffs > Changes tab while the merge reques
       merge_request.update_columns(prepared_at: Time.current)
 
       expect(page).not_to have_text('Building your merge request', wait: 30)
+      expect(page).to have_css('diff-file')
+    end
+  end
+
+  context 'when the merge request is prepared before the server registers the subscription' do
+    before do
+      # The broadcast goes out while no subscriber exists, so only the status read on confirmation can catch it
+      allow(GitlabSchema).to receive(:execute).and_call_original
+      allow(GitlabSchema).to receive(:execute)
+        .with(anything, hash_including(operation_name: 'mergeRequestPrepared'))
+        .and_wrap_original do |execute, *args, **kwargs|
+          finish_preparation
+
+          execute.call(*args, **kwargs)
+        end
+    end
+
+    it 'reloads the page from the status read after the subscription is confirmed' do
+      visit diffs_project_merge_request_path(project, merge_request)
+
       expect(page).to have_css('diff-file')
     end
   end

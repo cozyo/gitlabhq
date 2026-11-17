@@ -80,6 +80,98 @@ describe('diff_with_note', () => {
     });
   });
 
+  describe('highlighted lines', () => {
+    const lastLineIndex = discussionFixture[0].truncated_diff_lines.length - 1;
+
+    const highlightedRowIndexes = () => {
+      const indexes = selectors.diffRows.wrappers
+        .map((row, index) => (row.findAll('td.hll').length === 3 ? index : null))
+        .filter((index) => index !== null);
+
+      expect(wrapper.findAll('td.hll')).toHaveLength(indexes.length * 3);
+      return indexes;
+    };
+
+    const createWithLineRange = (lineRange) => {
+      const discussion = cloneDeep(discussionFixture[0]);
+      discussion.original_position.line_range = lineRange;
+      createComponent({ discussion });
+    };
+
+    it('highlights only the commented line for a single-line comment', () => {
+      createComponent({ discussion: discussionFixture[0] });
+
+      expect(highlightedRowIndexes()).toEqual([lastLineIndex]);
+    });
+
+    it('highlights only the commented line when there is no original position', () => {
+      const discussion = cloneDeep(discussionFixture[0]);
+      delete discussion.original_position;
+      createComponent({ discussion });
+
+      expect(highlightedRowIndexes()).toEqual([lastLineIndex]);
+    });
+
+    it('highlights every line in a multi-line comment range', () => {
+      const lines = discussionFixture[0].truncated_diff_lines;
+      createWithLineRange({
+        start: { line_code: lines[8].line_code },
+        end: { line_code: lines[11].line_code },
+      });
+
+      expect(highlightedRowIndexes()).toEqual([8, 9, 10, 11]);
+    });
+
+    it('marks the edges of the highlighted range like Rapid Diffs', () => {
+      const lines = discussionFixture[0].truncated_diff_lines;
+      createWithLineRange({
+        start: { line_code: lines[8].line_code },
+        end: { line_code: lines[11].line_code },
+      });
+
+      expect(selectors.diffRows.wrappers.map((row) => row.attributes('data-highlight'))).toEqual([
+        ...Array(8).fill(undefined),
+        'start',
+        '',
+        '',
+        'end',
+      ]);
+    });
+
+    it('marks a single highlighted line as both edges', () => {
+      createComponent({ discussion: discussionFixture[0] });
+
+      expect(selectors.diffRows.at(lastLineIndex).attributes('data-highlight')).toBe('start end');
+    });
+
+    it.each`
+      startIndex | expected
+      ${8}       | ${[8, 9, 10, 11]}
+      ${10}      | ${[10, 11]}
+    `(
+      'finds the range start by line number when its line code differs (line $startIndex)',
+      ({ startIndex, expected }) => {
+        const lines = discussionFixture[0].truncated_diff_lines;
+        const { type, old_line: oldLine, new_line: newLine } = lines[startIndex];
+        createWithLineRange({
+          start: { line_code: 'built_differently', type, old_line: oldLine, new_line: newLine },
+          end: { line_code: lines[11].line_code },
+        });
+
+        expect(highlightedRowIndexes()).toEqual(expected);
+      },
+    );
+
+    it('highlights all lines when the range starts before the truncated lines', () => {
+      createWithLineRange({
+        start: { line_code: 'line_outside_of_truncated_lines' },
+        end: { line_code: discussionFixture[0].truncated_diff_lines[11].line_code },
+      });
+
+      expect(highlightedRowIndexes()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    });
+  });
+
   describe('image diff', () => {
     describe('when discussion has a diff_file', () => {
       beforeEach(() => {

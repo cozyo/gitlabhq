@@ -163,6 +163,7 @@ File: `ee/app/services/secrets_management/project_secrets/read_metadata_service.
 - Validates the secret name against `/\A[a-zA-Z0-9_]+\z/` before calling OpenBao.
 - Returns `ServiceResponse.error(reason: :not_found)` if OpenBao has no metadata at that path.
 - With `include_rotation_info: true` (the default), looks up rotation information for the current `metadata_version`, and falls back to `metadata_version - 1` if not found. This covers the race between the metadata write and the rotation information upsert landing.
+- Accepts `write_capability:` (default `nil`). Create, update, and delete pass the OpenBao capability they are about to use. The service reads as the user first. If OpenBao denies the read and `capabilities-self` shows the user holds `write_capability` on that secret, it reads again with the application client. The write itself still runs as the user, so a grant can hold `create`, `update`, `write`, or `delete` without `read_metadata`.
 
 ## CI policy refresh
 
@@ -199,7 +200,8 @@ The concern does the rest: it builds the permission object, converts granted act
 
 A permission grant writes to two separate OpenBao policies.
 A management policy covers metadata read, write, and delete, and never covers value reads.
-A read-only API policy covers value reads. GitLab writes this second policy only when `read_value` is granted, and deletes it when `read_value` is not granted.
+It grants `list` on the metadata and detailed-metadata paths only with `read` or `read_metadata`. No policy grants `scan`.
+A read-only API policy covers value reads and `list` on the metadata path (secret names), but never lists detailed metadata. GitLab writes this second policy only when `read_value` is granted, and deletes it when `read_value` is not granted.
 
 Permissions are stored as OpenBao ACL policies, not in the database.
 `ProjectSecretsPermission` and `GroupSecretsPermission` are `ActiveModel::Model` objects, not `ApplicationRecord`.

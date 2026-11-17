@@ -168,7 +168,7 @@ msgstr ""
     });
 
     describe('escaping', () => {
-      it('escapes quotes in translation', () => {
+      it('preserves quotes in translation without adding backslashes', () => {
         const poContent = `
 # Escaped quotes in msgid and msgstr
 msgid "Changes the title to \\"%{title_param}\\"."
@@ -183,15 +183,27 @@ msgstr "Ändert den Titel in \\"%{title_param}\\"."
                 domain: 'app',
                 lang: LOCALE,
               },
-              'Changes the title to "%{title_param}".': [
-                'Ändert den Titel in \\"%{title_param}\\".',
-              ],
+              'Changes the title to "%{title_param}".': ['Ändert den Titel in "%{title_param}".'],
             },
           },
         });
       });
 
-      it('escapes backslashes in translation', () => {
+      it('does not add backslashes to quotes after JSON serialization', () => {
+        const poContent = `
+msgid "Todos|Henceforth, you shall be known as \\"To-Do Destroyer\\""
+msgstr "Відтепер ви будете відомі як \\"Руйнівник справ\\""
+`;
+
+        const { jed } = convertPoToJed(poContent, LOCALE);
+        const { app } = JSON.parse(JSON.stringify(jed)).locale_data;
+
+        expect(app['Todos|Henceforth, you shall be known as "To-Do Destroyer"']).toEqual([
+          'Відтепер ви будете відомі як "Руйнівник справ"',
+        ]);
+      });
+
+      it('preserves backslashes in translation', () => {
         const poContent = `
 # Escaped backslashes in msgid and msgstr
 msgid "Example: ssh\\\\:\\\\/\\\\/"
@@ -206,15 +218,13 @@ msgstr "Beispiel: ssh\\\\:\\\\/\\\\/"
                 domain: 'app',
                 lang: LOCALE,
               },
-              'Example: ssh\\:\\/\\/': ['Beispiel: ssh\\\\:\\\\/\\\\/'],
+              'Example: ssh\\:\\/\\/': ['Beispiel: ssh\\:\\/\\/'],
             },
           },
         });
       });
 
-      // This is potentially faulty behavior but demands further investigation
-      // See also the escapeMsgstr method
-      it('escapes \\n and \\t in translation', () => {
+      it('preserves real newline and tab characters in translation', () => {
         const poContent = `
 # Escaped \\n
 msgid "Outdent line"
@@ -233,8 +243,8 @@ msgstr "Cabeçalhos\\t"
                 domain: 'app',
                 lang: LOCALE,
               },
-              Headers: ['Cabeçalhos\\t'],
-              'Outdent line': ['Désindenter la ligne\\n'],
+              Headers: ['Cabeçalhos\t'],
+              'Outdent line': ['Désindenter la ligne\n'],
             },
           },
         });

@@ -16,13 +16,52 @@ import { formatAncestors } from '~/work_items/utils';
 
 import { workItemTask } from '../../mock_data';
 import {
-  workItemAncestorsQueryResponse,
-  workItemAncestorsFeaturesQueryResponse,
-  workItemEmptyAncestorsQueryResponse,
-  workItemThreeAncestorsQueryResponse,
-  workItemInaccessibleAncestorsQueryResponse,
-  workItemMultipleInaccessibleAncestorsQueryResponse,
+  workItemAncestorsQueryResponse as workItemAncestorsWidgetsQueryResponse,
+  workItemEmptyAncestorsQueryResponse as workItemEmptyAncestorsWidgetsQueryResponse,
+  workItemThreeAncestorsQueryResponse as workItemThreeAncestorsWidgetsQueryResponse,
+  workItemInaccessibleAncestorsQueryResponse as workItemInaccessibleAncestorsWidgetsQueryResponse,
+  workItemMultipleInaccessibleAncestorsQueryResponse as workItemMultipleInaccessibleAncestorsWidgetsQueryResponse,
 } from './mock_data';
+
+const toFeatures = ({ widgets = [], ...workItem }) => {
+  const hierarchy = widgets.find(({ type }) => type === 'HIERARCHY');
+
+  return {
+    ...workItem,
+    features: {
+      __typename: 'WorkItemFeatures',
+      hierarchy: hierarchy?.ancestors
+        ? {
+            ...hierarchy,
+            ancestors: {
+              ...hierarchy.ancestors,
+              nodes: hierarchy.ancestors.nodes.map((node) =>
+                node.widgets ? toFeatures(node) : node,
+              ),
+            },
+          }
+        : hierarchy,
+    },
+  };
+};
+
+const toFeaturesResponse = (response) => ({
+  data: { workItem: toFeatures(response.data.workItem) },
+});
+
+const workItemAncestorsQueryResponse = toFeaturesResponse(workItemAncestorsWidgetsQueryResponse);
+const workItemEmptyAncestorsQueryResponse = toFeaturesResponse(
+  workItemEmptyAncestorsWidgetsQueryResponse,
+);
+const workItemThreeAncestorsQueryResponse = toFeaturesResponse(
+  workItemThreeAncestorsWidgetsQueryResponse,
+);
+const workItemInaccessibleAncestorsQueryResponse = toFeaturesResponse(
+  workItemInaccessibleAncestorsWidgetsQueryResponse,
+);
+const workItemMultipleInaccessibleAncestorsQueryResponse = toFeaturesResponse(
+  workItemMultipleInaccessibleAncestorsWidgetsQueryResponse,
+);
 
 Vue.use(VueApollo);
 jest.mock('~/alert');
@@ -46,10 +85,7 @@ describe('WorkItemAncestors', () => {
   const findDisclosureHierarchy = () => wrapper.findComponent(DisclosureHierarchy);
   const findPopover = () => wrapper.findComponent(GlPopover);
 
-  const createComponent = ({
-    options = {},
-    ancestorsQueryHandler = workItemAncestorsQueryHandler,
-  } = {}) => {
+  const createComponent = ({ ancestorsQueryHandler = workItemAncestorsQueryHandler } = {}) => {
     mockApollo = createMockApollo([
       [workItemAncestorsQuery, ancestorsQueryHandler],
       [workItemAncestorsUpdatedSubscription, workItemAncestorsUpdatedSubscriptionHandler],
@@ -59,7 +95,6 @@ describe('WorkItemAncestors', () => {
       propsData: {
         workItem: workItemTask,
       },
-      ...options,
     });
   };
 
@@ -106,7 +141,14 @@ describe('WorkItemAncestors', () => {
   it('calls the work item updated subscription', () => {
     expect(workItemAncestorsUpdatedSubscriptionHandler).toHaveBeenCalledWith({
       id: workItemTask.id,
-      useWorkItemFeatures: false,
+      useWorkItemFeatures: true,
+    });
+  });
+
+  it('passes useWorkItemFeatures to the query', () => {
+    expect(workItemAncestorsQueryHandler).toHaveBeenCalledWith({
+      id: workItemTask.id,
+      useWorkItemFeatures: true,
     });
   });
 
@@ -185,45 +227,4 @@ describe('WorkItemAncestors', () => {
       });
     });
   });
-
-  describe.each`
-    state         | flagEnabled | response                                  | provide
-    ${'disabled'} | ${false}    | ${workItemAncestorsQueryResponse}         | ${{}}
-    ${'enabled'}  | ${true}     | ${workItemAncestorsFeaturesQueryResponse} | ${{ glFeatures: { workItemFeaturesField: true } }}
-  `(
-    'when the workItemFeaturesField feature flag is $state',
-    ({ flagEnabled, response, provide }) => {
-      let queryHandler;
-
-      beforeEach(async () => {
-        queryHandler = jest.fn().mockResolvedValue(response);
-        wrapper = createComponent({
-          ancestorsQueryHandler: queryHandler,
-          options: { provide },
-        });
-        await waitForPromises();
-      });
-
-      it('passes useWorkItemFeatures to the query', () => {
-        expect(queryHandler).toHaveBeenCalledWith({
-          id: workItemTask.id,
-          useWorkItemFeatures: flagEnabled,
-        });
-      });
-
-      it('passes useWorkItemFeatures to the subscription', () => {
-        expect(workItemAncestorsUpdatedSubscriptionHandler).toHaveBeenCalledWith({
-          id: workItemTask.id,
-          useWorkItemFeatures: flagEnabled,
-        });
-      });
-
-      it('renders ancestors', () => {
-        expect(findDisclosureHierarchy().exists()).toBe(true);
-        expect(findDisclosureHierarchy().props('items')).toEqual(
-          expect.objectContaining(formatAncestors(response.data.workItem)),
-        );
-      });
-    },
-  );
 });

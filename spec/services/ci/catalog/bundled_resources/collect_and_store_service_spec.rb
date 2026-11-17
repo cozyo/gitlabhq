@@ -96,6 +96,15 @@ RSpec.describe Ci::Catalog::BundledResources::CollectAndStoreService, feature_ca
       expect(component.file.read).to eq('{"format_version":1}')
     end
 
+    it 'stores the SHA256 digest of the bundle' do
+      execute
+
+      stored_hex = ::Ci::Catalog::BundledResources::Component.where(id: ::Ci::Catalog::BundledResources::Component.last)
+        .pick(Arel.sql("encode(file_sha256, 'hex')"))
+
+      expect(stored_hex).to eq(Digest::SHA256.hexdigest('{"format_version":1}'))
+    end
+
     it 'writes the component to the object key derived from the bundled records' do
       execute
 
@@ -129,6 +138,24 @@ RSpec.describe Ci::Catalog::BundledResources::CollectAndStoreService, feature_ca
       end
 
       expect(component.reload.created_at).to be_within(1.second).of(original)
+    end
+
+    it 'updates the digest when a component is persisted again with new content' do
+      execute
+
+      allow_next_instance_of(::Ci::Catalog::Resources::Bundle::CollectService, version) do |service|
+        allow(service).to receive(:execute).and_return(
+          ServiceResponse.success(payload: { components: [{ name: 'component', content: '{"format_version":2}' }] })
+        )
+      end
+
+      service = described_class.new(version)
+      service.persist(service.prepare.payload)
+
+      stored_hex = ::Ci::Catalog::BundledResources::Component.where(id: ::Ci::Catalog::BundledResources::Component.last)
+        .pick(Arel.sql("encode(file_sha256, 'hex')"))
+
+      expect(stored_hex).to eq(Digest::SHA256.hexdigest('{"format_version":2}'))
     end
 
     it 'writes no rows when a document fails to upload' do
@@ -168,6 +195,8 @@ RSpec.describe Ci::Catalog::BundledResources::CollectAndStoreService, feature_ca
         expect(::Gitlab::AppLogger).to receive(:info).with(
           hash_including(
             message: 'Bundled catalog component has no published spec',
+            catalog_resource_id: catalog_resource.id,
+            semver: 'v2.1.0-rc1',
             component_name: 'orphan'
           )
         )

@@ -6,8 +6,9 @@ module API
     class ResendHook < ::Grape::API
       desc 'Resend a webhook event' do
         detail 'Resends a webhook event. This endpoint has a rate limit of five requests per minute for each ' \
-          'authenticated user for a given project or group. On GitLab Self-Managed and GitLab Dedicated, an ' \
-          'administrator can change this limit in the application settings.'
+          'authenticated user for a given project or group. All webhooks in the same project or group share the ' \
+          'limit. On GitLab Self-Managed and GitLab Dedicated, an administrator can change this limit in the ' \
+          'application settings. This feature was introduced in GitLab 17.4.'
         success code: 201
         failure [
           { code: 422, message: 'Unprocessable entity' },
@@ -25,6 +26,8 @@ module API
       end
       route_setting :authorization, permissions: :resend_webhook_event, boundary_type: configuration[:boundary_type]
       post ":hook_id/events/:hook_log_id/resend" do
+        authorize! :resend_webhook_event, hook_authorization_subject
+
         hook = find_hook
         check_rate_limit!(
           :web_hook_event_resend,

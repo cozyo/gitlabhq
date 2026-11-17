@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Service accounts API
 description: GitLab service accounts API manages service accounts at instance or group level, with robust token and account management controls.
 ---
@@ -212,8 +212,9 @@ Example response:
 
 {{< /history >}}
 
-Group service accounts are owned by a specific group and can be invited to the group where they were
-created or to any descendant subgroups or projects. They cannot be invited to ancestor groups.
+Group service accounts are owned by a specific group. A service account created in a top-level group
+can be invited to any group or project on the instance. A service account created in a subgroup can
+be invited only to that subgroup and its descendant subgroups or projects.
 
 Prerequisites:
 
@@ -459,6 +460,8 @@ curl --request DELETE \
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/526924) in GitLab 17.11.
 - `last_used_ips` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4.
+- `all` value for the `state` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260698) in GitLab 19.6.
+- `granular_scopes` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/633317) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -483,7 +486,7 @@ Supported attributes:
 | `revoked`          | boolean             | no       | If `true`, only returns revoked tokens. |
 | `search`           | string              | no       | If defined, returns tokens that include the specified value in the name. |
 | `sort`             | string              | no       | If defined, sorts the results by the specified value. Possible values: `created_asc`, `created_desc`, `expires_asc`, `expires_desc`, `last_used_asc`, `last_used_desc`, `name_asc`, `name_desc`. |
-| `state`            | string              | no       | If defined, returns tokens with the specified state. Possible values: `active` and `inactive`. |
+| `state`            | string              | no       | If defined, returns tokens with the specified state. Possible values: `active`, `inactive`, or `all`. `all` returns tokens in any state. |
 
 Example request:
 
@@ -514,6 +517,11 @@ Example response:
     }
 ]
 ```
+
+> [!note]
+> For tokens created with granular scopes, the response also includes a
+> `granular_scopes` attribute. For more information, see
+> [List all personal access tokens](personal_access_tokens.md#list-all-personal-access-tokens).
 
 Example of unsuccessful responses:
 
@@ -889,6 +897,8 @@ curl --request DELETE \
 {{< history >}}
 
 - `last_used_ips` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4.
+- `all` value for the `state` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260698) in GitLab 19.6.
+- `granular_scopes` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/633317) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -913,7 +923,7 @@ Supported attributes:
 | `revoked`          | boolean             | no       | If `true`, only returns revoked tokens. |
 | `search`           | string              | no       | If defined, returns tokens that include the specified value in the name. |
 | `sort`             | string              | no       | If defined, sorts the results by the specified value. Possible values: `created_asc`, `created_desc`, `expires_asc`, `expires_desc`, `last_used_asc`, `last_used_desc`, `name_asc`, `name_desc`. |
-| `state`            | string              | no       | If defined, returns tokens with the specified state. Possible values: `active` and `inactive`. |
+| `state`            | string              | no       | If defined, returns tokens with the specified state. Possible values: `active`, `inactive`, or `all`. `all` returns tokens in any state. |
 
 Example request:
 
@@ -944,6 +954,11 @@ Example response:
     }
 ]
 ```
+
+> [!note]
+> For tokens created with granular scopes, the response also includes a
+> `granular_scopes` attribute. For more information, see
+> [List all personal access tokens](personal_access_tokens.md#list-all-personal-access-tokens).
 
 Example of unsuccessful responses:
 

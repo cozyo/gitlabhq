@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Platform Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Attributs de sécurité
 description: "Les attributs de sécurité permettent aux équipes de sécurité d'appliquer des labels de métadonnées personnalisés aux projets et aux groupes, ce qui leur permet de filtrer et de hiérarchiser les risques de sécurité en fonction du contexte métier."
 ---

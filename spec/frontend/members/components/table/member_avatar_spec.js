@@ -6,7 +6,7 @@ import MemberAvatar from '~/members/components/table/member_avatar.vue';
 import { MEMBERS_TAB_TYPES } from '~/members/constants';
 import { member as memberMock, group, invite, accessRequest } from '../../mock_data';
 
-describe('MemberList', () => {
+describe('MemberAvatar', () => {
   let wrapper;
 
   const createComponent = (propsData) => {

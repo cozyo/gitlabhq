@@ -196,6 +196,32 @@ RSpec.describe MergeRequestIssue, feature_category: :code_review_workflow do
     end
   end
 
+  describe '.count_for_issue for an instance admin' do
+    let_it_be(:private_project) do
+      create(:project, :private).tap do |project|
+        project.project_feature.update!(merge_requests_access_level: ProjectFeature::PRIVATE)
+      end
+    end
+
+    let_it_be(:private_issue) { create(:issue, project: private_project) }
+    let_it_be(:private_merge_request) { create(:merge_request, source_project: private_project) }
+    let_it_be(:instance_admin) { create(:admin) }
+
+    before_all do
+      create(:merge_request_issue, issue: private_issue, merge_request: private_merge_request)
+    end
+
+    subject { described_class.count_for_issue(private_issue.id, instance_admin) }
+
+    context 'when in admin mode', :enable_admin_mode do
+      it { is_expected.to eq(1) }
+    end
+
+    context 'when not in admin mode' do
+      it { is_expected.to eq(0) }
+    end
+  end
+
   describe '.auto_close_issue_ids' do
     let_it_be(:closed_mr) do
       create(:merge_request, :closed, source_project: project, target_branch: 'auto-close-closed')

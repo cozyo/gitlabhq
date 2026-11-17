@@ -174,12 +174,14 @@ module Gitlab
       def throttle_unauthenticated_files_api?
         files_api_path? &&
           Gitlab::Throttle.settings.throttle_unauthenticated_files_api_enabled &&
-          unauthenticated?
+          unauthenticated? &&
+          enforce_files_api_rate_limit?
       end
 
       def throttle_authenticated_files_api?
         files_api_path? &&
-          Gitlab::Throttle.settings.throttle_authenticated_files_api_enabled
+          Gitlab::Throttle.settings.throttle_authenticated_files_api_enabled &&
+          enforce_files_api_rate_limit?
       end
 
       def throttle_unauthenticated_deprecated_api?
@@ -194,6 +196,11 @@ module Gitlab
       end
 
       private
+
+      def enforce_files_api_rate_limit?
+        !::Gitlab.com? || # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- flag gates .com rollout; self-managed uses the admin setting alone
+          Feature.enabled?(:enforce_files_api_rate_limit, Feature.current_request, type: :gitlab_com_derisk)
+      end
 
       def runner_jobs_request?
         runner_jobs_api_path? &&

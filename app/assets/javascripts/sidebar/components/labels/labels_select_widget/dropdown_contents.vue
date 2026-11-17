@@ -88,6 +88,7 @@ export default {
       localSelectedLabels: [...this.selectedLabels],
       isDirty: false,
       searchKey: '',
+      preventClose: false,
     };
   },
   computed: {
@@ -165,7 +166,25 @@ export default {
       }
       this.$emit('set-labels', this.localSelectedLabels);
     },
-    handleDropdownHide() {
+    keepDropdownOpen() {
+      this.preventClose = true;
+    },
+    onLabelClick() {
+      if (this.allowMultiselect) {
+        this.keepDropdownOpen();
+      }
+    },
+    onFooterCreateClick() {
+      this.keepDropdownOpen();
+      this.toggleDropdownContent();
+    },
+    handleDropdownHide(event) {
+      // GlDropdownItem closes the dropdown after every click
+      if (this.preventClose) {
+        this.preventClose = false;
+        event.preventDefault();
+        return;
+      }
       if (!this.isSidebar) {
         this.setLabels();
       }
@@ -238,6 +257,7 @@ export default {
         :attr-workspace-path="attrWorkspacePath"
         :label-create-type="labelCreateType"
         @hide-create-view="toggleDropdownContent"
+        @label-click="onLabelClick"
         @label-created="handleNewLabel"
         @input="clearSearch"
       />
@@ -247,7 +267,7 @@ export default {
         v-if="showDropdownFooter"
         :footer-create-label-title="footerCreateLabelTitle"
         :footer-manage-label-title="footerManageLabelTitle"
-        @toggle-dropdown-contents-create-view="toggleDropdownContent"
+        @toggle-dropdown-contents-create-view="onFooterCreateClick"
       />
     </template>
   </gl-dropdown>

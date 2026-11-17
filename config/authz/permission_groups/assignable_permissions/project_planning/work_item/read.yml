@@ -10,6 +10,7 @@ available_for:
   - granular_access_token
 permissions:
   - read_work_item
+  - read_custom_field
   - read_design
   - read_epic
   - read_epic_award_emoji
@@ -64,6 +65,7 @@ permissions:
   - read_snippet_note
   - read_snippet_note_award_emoji
   - read_wiki_page_meta_note
+  - read_work_item_type
 assignable_when:
   - condition: admin
     boundaries:

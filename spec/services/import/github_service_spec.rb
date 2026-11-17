@@ -42,9 +42,6 @@ RSpec.describe Import::GithubService, feature_category: :importers do
         timeout_strategy: timeout_strategy,
         pagination_limit: pagination_limit
       )
-
-    allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:github_import,
-      scope: { user: user }).and_return(false)
   end
 
   context 'with an input error' do
@@ -71,23 +68,6 @@ RSpec.describe Import::GithubService, feature_category: :importers do
         message: s_('GithubImport|Import failed because of a GitHub error: Not Found (HTTP 404)'),
         status: :error,
         http_status: :unprocessable_entity
-      )
-    end
-  end
-
-  context 'when the rate limit is reached' do
-    before do
-      allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:github_import,
-        scope: { user: user }).and_return(true)
-    end
-
-    it 'returns an error relating to the rate limit' do
-      result = github_importer.execute(access_params, :github)
-
-      expect(result).to include(
-        message: _('This endpoint has been requested too many times. Try again later.'),
-        status: :error,
-        http_status: :too_many_requests
       )
     end
   end
@@ -273,42 +253,6 @@ RSpec.describe Import::GithubService, feature_category: :importers do
     end
   end
 
-  describe '#target_namespace' do
-    let_it_be(:organization) { create(:organization) }
-    let_it_be(:other_organization) { create(:organization) }
-    let_it_be(:group) { create(:group, organization: organization) }
-
-    before do
-      params[:target_namespace] = group.full_path
-    end
-
-    context 'when organization_id is passed' do
-      before do
-        params[:organization_id] = organization.id
-      end
-
-      it 'finds the namespace in the passed organization' do
-        expect(github_importer.target_namespace).to eq(group)
-      end
-    end
-
-    context 'when organization_id belongs to a different organization' do
-      before do
-        params[:organization_id] = other_organization.id
-      end
-
-      it 'does not find a namespace from another organization' do
-        expect(github_importer.target_namespace).to be_nil
-      end
-    end
-
-    context 'when organization_id is absent' do
-      it 'falls back to searching all namespaces' do
-        expect(github_importer.target_namespace).to eq(group)
-      end
-    end
-  end
-
   context 'when namespace to import repository into does not exist' do
     before do
       params[:target_namespace] = 'unknown_path'
@@ -328,6 +272,47 @@ RSpec.describe Import::GithubService, feature_category: :importers do
 
     it 'returns an error' do
       expect(github_importer.execute(access_params, :github)).to include(taken_namespace_error)
+    end
+  end
+
+  describe 'refresh credentials' do
+    let(:repository_double) do
+      {
+        name: 'vim',
+        description: 'test',
+        full_name: 'test/vim',
+        clone_url: 'https://github.com/test/vim.git',
+        private: false,
+        has_wiki: false,
+        size: 99
+      }
+    end
+
+    before do
+      stub_application_setting(import_sources: ['github'])
+      allow(Gitlab::GithubImport::Settings).to receive(:new).and_call_original
+      allow(github_importer).to receive_messages(repo: repository_double, authorized?: true)
+      allow(client).to receive_message_chain(:octokit, :repository).and_return({ status: 200 })
+    end
+
+    it 'stores them in the project import data next to the access token' do
+      result = github_importer.execute(
+        access_params.merge(refresh_token: 'ghr_token', expires_at: 1, refresh_token_expires_at: 2),
+        :github
+      )
+
+      expect(result[:project].import_data.credentials).to include(
+        user: 'ghp_complex-token',
+        refresh_token: 'ghr_token',
+        expires_at: 1,
+        refresh_token_expires_at: 2
+      )
+    end
+
+    it 'stores only the access token for a personal access token' do
+      result = github_importer.execute(access_params, :github)
+
+      expect(result[:project].import_data.credentials.keys).to contain_exactly(:user, :password)
     end
   end
 

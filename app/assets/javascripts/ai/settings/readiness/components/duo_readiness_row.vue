@@ -78,12 +78,12 @@ export default {
 <template>
   <!-- The divider is dropped on the first row so it does not double up with the card border. -->
   <div
-    class="gl-border-t gl-flex gl-items-center gl-gap-3 gl-py-3 gl-pr-4 first:gl-border-t-0"
-    :class="nested ? 'gl-bg-subtle gl-pl-9' : 'gl-pl-4'"
+    class="gl-border-t gl-flex gl-items-start gl-gap-4 gl-py-4 gl-pr-5 first:gl-border-t-0"
+    :class="nested ? 'gl-bg-subtle gl-pl-9' : 'gl-pl-5'"
     data-testid="readiness-row"
   >
     <div
-      class="gl-flex gl-w-5 gl-shrink-0 gl-items-center gl-justify-center"
+      class="gl-flex gl-h-6 gl-w-5 gl-shrink-0 gl-items-center gl-justify-center"
       data-testid="readiness-row-status"
     >
       <gl-loading-icon v-if="isLoading" size="sm" />
@@ -117,9 +117,15 @@ export default {
       >
         <slot name="note"></slot>
       </div>
+      <div v-if="glSlots().body" class="gl-mt-4" data-testid="readiness-row-body">
+        <slot name="body"></slot>
+      </div>
     </div>
 
-    <div class="gl-flex gl-shrink-0 gl-justify-end" data-testid="readiness-row-control">
+    <div
+      class="gl-flex gl-min-h-6 gl-shrink-0 gl-items-center gl-justify-end"
+      data-testid="readiness-row-control"
+    >
       <slot :disabled="disabled"></slot>
     </div>
   </div>

@@ -121,6 +121,92 @@ class CreateIssues < ClickHouse::Migration
 end
 ```
 
+### Order `ALTER` statements around background mutations
+
+Some `ALTER TABLE` statements start a mutation, a background job that rewrites table data parts.
+In GitLab migrations, the common ones are `MATERIALIZE PROJECTION` and `DROP PROJECTION`, sent with
+`SETTINGS mutations_sync = 0`.
+The statement returns before the mutation finishes, and the migration moves on.
+
+On GitLab.com, which uses ClickHouse Cloud, ClickHouse can reject a later `ALTER` on the same table
+while an earlier mutation on that table is unfinished:
+
+```plaintext
+Code: 517. DB::Exception: Previous 3 mutation queries are not finished yet. ... (CANNOT_ASSIGN_ALTER)
+```
+
+The ClickHouse migrator runs a failed migration up to three times in total, about five seconds and
+then about 10 seconds apart.
+Each retry reruns the whole `up` method, and the migrator does not wait for mutations.
+A mutation on a large table can outlast the retries, so every attempt fails and the deployment is
+blocked.
+CI/CD and the GDK run a single ClickHouse server, not ClickHouse Cloud.
+That server does not reliably reject these `ALTER` statements, so a migration can pass CI/CD and
+still fail on GitLab.com.
+
+Do not set `mutations_sync` to `1` or `2` to wait for a mutation on a large table.
+Outside the test environment, the ClickHouse HTTP client has a 20-second read timeout, so a long
+wait fails the migration.
+A migration also cannot check `system.mutations`.
+The documented grants for the `gitlab` user do not include `system` tables, so the query fails with
+`ACCESS_DENIED`.
+For more information, see [Database users in CI/CD](#database-users-in-cicd).
+
+Instead, follow these rules:
+
+- When you can, make the statement that starts a background mutation the last one on that table in
+  the migration.
+  Add every column and projection first, then run `MATERIALIZE PROJECTION` at the end.
+- When an `ALTER` must follow a background mutation on the same table, run that `ALTER` with
+  `execute_when_idle` instead of `execute`.
+  A common case is a migration that must drop a projection before it adds a column.
+  If the migration starts a background mutation, use `execute_when_idle` for its first `ALTER` on
+  that table too.
+  A retry can start while the mutation from the failed attempt is still running.
+  The method waits five seconds and tries again, for up to two minutes by default.
+  If the mutation is still running after that, the method raises
+  `ClickHouse::MigrationSupport::Errors::TableBusyError`.
+  The migrator retries this error like any other failure, so the total wait is up to about three
+  times the timeout.
+  ClickHouse Sidekiq workers stay paused for the whole wait, so keep the default `timeout:`.
+  If the mutation outlasts every attempt, wait for it to finish, then rerun the migration.
+  The method also retries the `affected by mutation ... which is not finished yet` error that a
+  single ClickHouse server returns, so it behaves the same in the GDK and in CI/CD.
+- Apply the same rules across migrations.
+  A later migration can fail if it alters a table while a background mutation from an earlier
+  migration is still running.
+  This can happen when both migrations ship in the same deployment.
+  Use `execute_when_idle` in the later migration.
+- Use `IF EXISTS` and `IF NOT EXISTS` on every `ADD` and `DROP` statement, because each retry
+  reruns the earlier statements.
+
+This migration drops a projection, adds a column and a new projection, and materializes the new
+projection last:
+
+```ruby
+class ReplaceIdProjectionOnMyTable < ClickHouse::Migration
+  def up
+    execute_when_idle <<~SQL
+      ALTER TABLE my_table DROP PROJECTION IF EXISTS by_id SETTINGS mutations_sync = 0
+    SQL
+
+    execute_when_idle <<~SQL
+      ALTER TABLE my_table ADD COLUMN IF NOT EXISTS new_id UInt64 DEFAULT 0
+    SQL
+
+    execute_when_idle <<~SQL
+      ALTER TABLE my_table
+      ADD PROJECTION IF NOT EXISTS by_new_id (SELECT id, new_id ORDER BY new_id, id)
+    SQL
+
+    # Keep this statement last. The mutation runs in the background.
+    execute_when_idle <<~SQL
+      ALTER TABLE my_table MATERIALIZE PROJECTION by_new_id SETTINGS mutations_sync = 0
+    SQL
+  end
+end
+```
+
 ### Creating dictionaries
 
 ClickHouse [dictionaries](https://clickhouse.com/docs/sql-reference/dictionaries) drastically improve query speed by allowing you to enrich data with lookups from external sources without performing expensive JOIN operations. By caching reference data in memory or via optimized layouts, they enable near-instant access for real-time data analysis.
@@ -384,6 +470,9 @@ Prerequisites:
 - No huge gaps between the column values, the ideal columns would be auto-incrementing PostgreSQL primary keys.
 - Duplicated values are not a problem if the data duplication is minimal.
 
+For composite, non-integer, or non-incrementing primary keys, use
+[`ClickHouse::TableIterator`](#iterate-by-primary-key-ranges) instead.
+
 Usage:
 
 ```ruby
@@ -436,6 +525,68 @@ Example query:
 ```sql
 SELECT (SELECT id FROM events ORDER BY id ASC LIMIT 1) AS min, (SELECT id FROM events ORDER BY id DESC LIMIT 1) AS max;
 ```
+
+### Iterate by primary key ranges
+
+The `ClickHouse::TableIterator` class batches over a `MergeTree` table by primary key ranges.
+The class reads every batch boundary from the primary key index (`mergeTreeIndex`) in one query.
+Batches follow the stored rows rather than a fixed numeric range.
+
+Use `ClickHouse::TableIterator` when the primary key:
+
+- Has more than one column.
+- Has non-integer columns, such as `String`, `DateTime64`, or `UUID`.
+- Is not incrementing or has large gaps between values.
+
+Prerequisites:
+
+- The table uses an engine from the `MergeTree` family.
+- The primary key columns are `NOT NULL`.
+- Timestamp primary key columns (`DateTime` or `DateTime64`) use the UTC time zone, for example
+  `DateTime64(6, 'UTC')`.
+  Otherwise, the iterator raises an `ArgumentError`.
+- You pass the `PRIMARY KEY` columns of the table, in order.
+
+Usage:
+
+```ruby
+connection = ClickHouse::Connection.new(:main)
+iterator = ClickHouse::TableIterator.new('siphon_projects', primary_keys: [:id], connection: connection)
+
+iterator.each_range(of: 10_000) do |scope, min_keys, max_keys|
+  records = connection.select(scope)
+end
+```
+
+- `scope` is a `ClickHouse::Client::QueryBuilder` object with the range condition added.
+  The condition is written so that ClickHouse uses the primary key index.
+- `min_keys` and `max_keys` are hashes of primary key column names and values.
+  `min_keys` is inclusive and `max_keys` is exclusive.
+- The first range starts at the smallest primary key in the table.
+- The last range ends at the largest primary key in the table, and `max_keys` is inclusive for
+  this range only.
+- Batch sizes are approximate, because boundaries are aligned to index granules.
+- If the table is empty, the block is not called.
+
+Without a block, `each_range` returns an `Enumerator`.
+
+Before the first batch, the iterator reads the smallest and largest keys with two extra queries.
+
+The iterator does not guarantee that rows inserted during the iteration are processed.
+To copy a table, first create a materialized view that writes new rows to the target table.
+The materialized view captures rows inserted during the copy, and the iterator copies the
+existing rows.
+Rows inserted after the view is created but before the iteration starts can be copied twice.
+Use a target table that deduplicates rows, for example with `ReplacingMergeTree`.
+
+The iterator always covers the whole table, so filters are not supported.
+To process a subset of rows, add conditions to `scope` inside the block.
+Every batch query still reads the full range from the primary key index.
+
+The `min_keys` of the first range and the `max_keys` of the last range are keys of stored rows.
+The other range boundaries come from the index, and ClickHouse can omit trailing primary key
+columns from the index.
+For those columns, the iterator returns the default value, such as an empty string.
 
 ## Implementing Sidekiq workers
 

@@ -3,7 +3,7 @@ title: Turn flow triggers off without deletion
 offering: [ gitlab_com, self_managed, gitlab_dedicated ]
 tier: [ Premium, Ultimate ]
 stage: ai-powered
-documentation_link: "../../../user/duo_agent_platform/triggers/#turn-a-trigger-on-or-off"
+documentation_link: "../../../user/duo_agent_platform/automations/#turn-an-automation-on-or-off"
 work_item: https://gitlab.com/gitlab-org/gitlab/-/work_items/598439
 categories: [ DAP Triggers ]
 level: secondary

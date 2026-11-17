@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Folder structure for documentation
 ---
 
@@ -52,9 +52,9 @@ When working with directories and files:
 - When creating or renaming a file or directory and it has more than one word
   in its name, [use dashes (`-`) instead of spaces or underscores](https://developers.google.com/search/docs/crawling-indexing/url-structure).
   For example, proper naming would be `import-project/import-from-github.md`. This applies
-  to both [image files](../styleguide/_index.md#illustrations) and Markdown files.
+  to both [image files](../styleguide/images_and_diagrams.md#illustrations) and Markdown files.
 - Do not upload video files to the product repositories.
-  [Link or embed videos](../styleguide/_index.md#videos) instead.
+  [Link or embed videos](../styleguide/links.md#videos) instead.
 - In the `doc/user/` directory:
   - `doc/user/project/` should contain all project related documentation.
   - `doc/user/group/` should contain all group related documentation.

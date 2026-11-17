@@ -159,9 +159,6 @@ describe('WorkItemsSavedViewsSelectors', () => {
       provide: {
         subscribedSavedViewLimit,
       },
-      slots: {
-        'header-area': '<div data-testid="header-area-slot">Header Area</div>',
-      },
       mocks: {
         $route: routeMock,
         $router: {
@@ -620,14 +617,6 @@ describe('WorkItemsSavedViewsSelectors', () => {
 
       expect(findCreateSavedViewDropdown().props('fullPath')).toBe('test-project-path');
       expect(findCreateSavedViewDropdown().props('sortKey')).toBe(CREATED_DESC);
-    });
-  });
-
-  describe('header slot', () => {
-    it('renders the header-area slot content', () => {
-      createComponent();
-
-      expect(wrapper.findByTestId('header-area-slot').exists()).toBe(true);
     });
   });
 });

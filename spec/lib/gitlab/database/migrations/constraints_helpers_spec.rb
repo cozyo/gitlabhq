@@ -182,9 +182,7 @@ RSpec.describe Gitlab::Database::Migrations::ConstraintsHelpers, feature_categor
                        .with(:test_table, 'check_name_not_null')
                        .and_return(false).exactly(1)
 
-          expect(model).to receive(:disable_statement_timeout).and_call_original
-          expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-          expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+          expect(model).to receive(:disable_statement_timeout).and_yield
           expect(model).to receive(:with_lock_retries).and_call_original
           expect(model).to receive(:execute).with(/ADD CONSTRAINT check_name_not_null/)
 
@@ -194,7 +192,6 @@ RSpec.describe Gitlab::Database::Migrations::ConstraintsHelpers, feature_categor
                        .and_return(true).exactly(1)
 
           expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-          expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
           model.add_check_constraint(
             :test_table,
@@ -226,9 +223,7 @@ RSpec.describe Gitlab::Database::Migrations::ConstraintsHelpers, feature_categor
                        .with(:test_table, 'check_name_not_null')
                        .and_return(false).exactly(1)
 
-          expect(model).to receive(:disable_statement_timeout).and_call_original
-          expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-          expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+          expect(model).to receive(:disable_statement_timeout).and_yield
           expect(model).to receive(:with_lock_retries).and_call_original
           expect(model).to receive(:execute).with(/ADD CONSTRAINT check_name_not_null/)
 
@@ -237,7 +232,6 @@ RSpec.describe Gitlab::Database::Migrations::ConstraintsHelpers, feature_categor
                        .and_return(true).exactly(1)
 
           expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-          expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
           model.add_check_constraint(
             :test_table,
@@ -268,11 +262,8 @@ RSpec.describe Gitlab::Database::Migrations::ConstraintsHelpers, feature_categor
         validate_sql = /ALTER TABLE test_table VALIDATE CONSTRAINT check_name/
 
         expect(model).to receive(:check_constraint_exists?).and_return(true)
-        expect(model).to receive(:disable_statement_timeout).and_call_original
-        expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-        expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+        expect(model).to receive(:disable_statement_timeout).and_yield
         expect(model).to receive(:execute).ordered.with(validate_sql)
-        expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
         model.validate_check_constraint(:test_table, 'check_name')
       end

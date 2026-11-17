@@ -23,18 +23,14 @@ import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.grap
 import workItemLinkedItemsQuery from '~/work_items/graphql/work_item_linked_items.query.graphql';
 import workItemOpenChildCountQuery from '~/work_items/graphql/open_child_count.query.graphql';
 import {
-  updateWorkItemMutationResponse,
+  updateWorkItemMutationResponseFactory,
   mockBlockedByLinkedItem,
   mockBlockedByOpenAndClosedLinkedItems,
+  mockLinkedItemChildFeatures,
   workItemByIidResponseFactory,
-  workItemBlockedByLinkedItemsResponse,
   workItemBlockedByLinkedItemsResponseWithFeatures,
-  workItemNoBlockedByLinkedItemsResponse,
   workItemNoBlockedByLinkedItemsResponseWithFeatures,
-  workItemsClosedAndOpenLinkedItemsResponse,
-  mockOpenChildrenCount,
   mockOpenChildrenCountWithFeatures,
-  mockNoOpenChildrenCount,
   mockNoOpenChildrenCountWithFeatures,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
@@ -48,13 +44,42 @@ describe('Work Item State toggle button component', () => {
   Vue.use(VueApollo);
 
   const workItemQueryResponse = workItemByIidResponseFactory();
+  const closedAndOpenLinkedItemsResponse = {
+    data: {
+      namespace: {
+        __typename: 'Namespace',
+        id: 'gid://gitlab/Group/1',
+        workItem: {
+          id: 'gid://gitlab/WorkItem/2',
+          features: {
+            linkedItems: {
+              ...mockBlockedByOpenAndClosedLinkedItems,
+              linkedItems: {
+                ...mockBlockedByOpenAndClosedLinkedItems.linkedItems,
+                nodes: mockBlockedByOpenAndClosedLinkedItems.linkedItems.nodes.map((node) => ({
+                  ...node,
+                  workItem: { ...node.workItem, features: mockLinkedItemChildFeatures },
+                })),
+              },
+            },
+            __typename: 'WorkItemFeatures',
+          },
+          __typename: 'WorkItem',
+        },
+      },
+    },
+  };
 
-  const mutationSuccessHandler = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
+  const mutationSuccessHandler = jest
+    .fn()
+    .mockResolvedValue(updateWorkItemMutationResponseFactory());
   const querySuccessHander = jest.fn().mockResolvedValue(workItemQueryResponse);
   const workItemBlockedByItemsSuccessHandler = jest
     .fn()
-    .mockResolvedValue(workItemNoBlockedByLinkedItemsResponse);
-  const openChildCountSuccessHandler = jest.fn().mockResolvedValue(mockNoOpenChildrenCount);
+    .mockResolvedValue(workItemNoBlockedByLinkedItemsResponseWithFeatures);
+  const openChildCountSuccessHandler = jest
+    .fn()
+    .mockResolvedValue(mockNoOpenChildrenCountWithFeatures);
 
   const findStateToggleButton = () => wrapper.findComponent(GlButton);
   const findBlockedByModal = () => wrapper.findByTestId('blocked-by-issues-modal');
@@ -74,7 +99,6 @@ describe('Work Item State toggle button component', () => {
     hasComment = false,
     disabled = false,
     parentId = null,
-    provide = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemStateToggle, {
       apolloProvider: createMockApollo([
@@ -94,7 +118,6 @@ describe('Work Item State toggle button component', () => {
         disabled,
         parentId,
       },
-      provide,
     });
   };
 
@@ -154,6 +177,7 @@ describe('Work Item State toggle button component', () => {
             id,
             stateEvent: STATE_EVENT_CLOSE,
           },
+          useWorkItemFeatures: true,
         }),
       );
     });
@@ -171,6 +195,7 @@ describe('Work Item State toggle button component', () => {
             id,
             stateEvent: STATE_EVENT_REOPEN,
           },
+          useWorkItemFeatures: true,
         }),
       );
     });
@@ -236,7 +261,7 @@ describe('Work Item State toggle button component', () => {
       createComponent({
         workItemLinkedItemsHandler: jest
           .fn()
-          .mockResolvedValue(workItemBlockedByLinkedItemsResponse),
+          .mockResolvedValue(workItemBlockedByLinkedItemsResponseWithFeatures),
       });
       await waitForPromises();
     });
@@ -273,9 +298,7 @@ describe('Work Item State toggle button component', () => {
       const blockersWithClosed = mockBlockedByOpenAndClosedLinkedItems.linkedItems.nodes;
 
       createComponent({
-        workItemLinkedItemsHandler: jest
-          .fn()
-          .mockResolvedValue(workItemsClosedAndOpenLinkedItemsResponse),
+        workItemLinkedItemsHandler: jest.fn().mockResolvedValue(closedAndOpenLinkedItemsResponse),
         workItemType: WORK_ITEM_TYPE_NAME_EPIC,
       });
       await waitForPromises();
@@ -289,7 +312,9 @@ describe('Work Item State toggle button component', () => {
   describe('with open child items', () => {
     beforeEach(async () => {
       createComponent({
-        workItemOpenChildCountHandler: jest.fn().mockResolvedValue(mockOpenChildrenCount),
+        workItemOpenChildCountHandler: jest
+          .fn()
+          .mockResolvedValue(mockOpenChildrenCountWithFeatures),
         workItemType: WORK_ITEM_TYPE_NAME_EPIC,
       });
       await waitForPromises();
@@ -308,58 +333,22 @@ describe('Work Item State toggle button component', () => {
     });
   });
 
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    const provide = { glFeatures: { workItemFeaturesField: true } };
-
+  describe('query variables', () => {
     it('passes useWorkItemFeatures as true to the linked items query', async () => {
-      const workItemLinkedItemsHandler = jest
-        .fn()
-        .mockResolvedValue(workItemNoBlockedByLinkedItemsResponseWithFeatures);
-      createComponent({ workItemLinkedItemsHandler, provide });
+      createComponent();
       await waitForPromises();
 
-      expect(workItemLinkedItemsHandler).toHaveBeenCalledWith(
+      expect(workItemBlockedByItemsSuccessHandler).toHaveBeenCalledWith(
         expect.objectContaining({ useWorkItemFeatures: true }),
       );
     });
 
     it('passes useWorkItemFeatures as true to the open child count query', async () => {
-      const workItemOpenChildCountHandler = jest
-        .fn()
-        .mockResolvedValue(mockNoOpenChildrenCountWithFeatures);
-      createComponent({ workItemOpenChildCountHandler, provide });
+      createComponent({ workItemType: WORK_ITEM_TYPE_NAME_EPIC });
       await waitForPromises();
 
-      expect(workItemOpenChildCountHandler).toHaveBeenCalledWith(
+      expect(openChildCountSuccessHandler).toHaveBeenCalledWith(
         expect.objectContaining({ useWorkItemFeatures: true }),
-      );
-    });
-
-    it('renders blocked-by modal when blockers are sourced from features.linkedItems', async () => {
-      const blockers = mockBlockedByLinkedItem.linkedItems.nodes;
-      createComponent({
-        workItemLinkedItemsHandler: jest
-          .fn()
-          .mockResolvedValue(workItemBlockedByLinkedItemsResponseWithFeatures),
-        provide,
-      });
-      await waitForPromises();
-
-      expect(findBlockedByModal().findAllComponents(GlLink)).toHaveLength(blockers.length);
-    });
-
-    it('triggers open-children modal when counts are sourced from features.hierarchy', async () => {
-      createComponent({
-        workItemOpenChildCountHandler: jest
-          .fn()
-          .mockResolvedValue(mockOpenChildrenCountWithFeatures),
-        workItemType: WORK_ITEM_TYPE_NAME_EPIC,
-        provide,
-      });
-      await waitForPromises();
-
-      expect(findOpenChildrenModal().text()).toContain(
-        'This epic has open child items. If you close this epic, they will remain open.',
       );
     });
   });

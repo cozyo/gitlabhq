@@ -5,7 +5,11 @@ module API
     class Group < BasicGroupDetails
       expose :path, :description, :visibility
       expose :share_with_group_lock, documentation: { type: 'Boolean' }
-      expose :require_two_factor_authentication, documentation: { type: 'Boolean' }
+      expose :require_two_factor_authentication,
+        documentation: {
+          type: 'Boolean',
+          desc: "If `true`, the group's own setting requires all users to set up two-factor authentication."
+        }
       expose :two_factor_grace_period, documentation: { type: 'Integer' }
       expose :project_creation_level_str, as: :project_creation_level
       expose :auto_devops_enabled
@@ -37,7 +41,7 @@ module API
       expose :shared_runners_setting
       expose :max_artifacts_size, documentation: { type: 'Integer' }
 
-      expose :custom_attributes, using: ::API::Entities::CustomAttribute, if: :with_custom_attributes
+      expose :custom_attributes, using: ::API::Entities::CustomAttribute, if: :with_custom_attributes, documentation: { is_array: true }
 
       expose :statistics, if: :statistics do
         with_options format_with: ->(value) { value.to_i } do
@@ -57,6 +61,12 @@ module API
       expose(:marked_for_deletion_on) { |group, _options| group.self_deletion_scheduled_deletion_created_on&.to_date }
 
       expose :root_storage_statistics, using: Entities::Namespace::RootStorageStatistics,
+        documentation: {
+          type: '::API::Entities::Namespace::RootStorageStatistics',
+          desc: 'Storage statistics for a top-level group. Returned only when `statistics` is `true` and the ' \
+            'user is an administrator. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/469254) in GitLab 17.4.'
+        },
         if: ->(group, opts) {
               expose_root_storage_statistics?(group, opts)
             }

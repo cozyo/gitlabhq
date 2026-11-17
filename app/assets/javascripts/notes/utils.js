@@ -32,7 +32,7 @@ export const getNoteFormErrorMessages = (response, messages) => {
 
     const errors = response.data?.errors;
     if (errorMessage && errors) {
-      return [sprintf(errorMessage, { reason: errors.toLowerCase() }, false)];
+      return [sprintf(errorMessage, { reason: errors }, false)];
     }
   }
 
@@ -43,7 +43,7 @@ export const updateNoteErrorMessage = (e) => {
   const errors = e?.response?.data?.errors;
 
   if (errors) {
-    return sprintf(UPDATE_COMMENT_FORM.error, { reason: errors.toLowerCase() }, false);
+    return sprintf(UPDATE_COMMENT_FORM.error, { reason: errors }, false);
   }
 
   return UPDATE_COMMENT_FORM.defaultError;

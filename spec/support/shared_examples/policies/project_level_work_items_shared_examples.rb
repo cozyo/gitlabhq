@@ -136,7 +136,7 @@ RSpec.shared_examples 'prevents access to project-level {issues|work_items} with
       %i[
         read_cross_project admin_all_resources read_all_resources change_repository_storage resolve_note read_issue
         update_issue reopen_issue update_merge_request reopen_merge_request create_note admin_note award_emoji
-        read_incident_management_timeline_event admin_incident_management_timeline_event create_timelog read_issuable
+        read_timeline_event admin_incident_management_timeline_event create_timelog read_issuable
         read_issuable_participables read_note ead_internal_note set_note_created_at mark_note_as_internal
         reposition_note create_issue admin_issue destroy_issue read_issue_iid read_design create_design update_design
         destroy_design move_design create_todo update_subscription set_issue_metadata admin_issue_link
@@ -148,7 +148,7 @@ RSpec.shared_examples 'prevents access to project-level {issues|work_items} with
     let(:abilities) { factory == :work_item ? issue_permissions.append(*work_item_permissions) : issue_permissions }
 
     it "does not allow anonymous any access to the #{factory}" do
-      expect(permissions(nil, with_epic_type)).to be_disallowed(*abilities)
+      expect(described_class.new(nil, with_epic_type)).to be_disallowed(*abilities)
     end
 
     where(role: %w[guest planner reporter owner admin assignee author support_bot])
@@ -157,7 +157,7 @@ RSpec.shared_examples 'prevents access to project-level {issues|work_items} with
       let(:current_user) { public_send(role) }
 
       it "does not allow user any access to the #{factory}" do
-        expect(permissions(current_user, with_epic_type)).to be_disallowed(*abilities)
+        expect(described_class.new(current_user, with_epic_type)).to be_disallowed(*abilities)
       end
     end
   end

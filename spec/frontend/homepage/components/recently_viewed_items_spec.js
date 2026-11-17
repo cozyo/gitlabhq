@@ -8,6 +8,7 @@ import RecentlyViewedItems from '~/homepage/components/recently_viewed_items.vue
 import TooltipOnTruncate from '~/vue_shared/components/tooltip_on_truncate/tooltip_on_truncate.vue';
 import RecentlyViewedItemsQuery from 'ee_else_ce/homepage/graphql/queries/recently_viewed_items.query.graphql';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { markHomepageWidgetLoaded } from '~/homepage/utils/performance';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import {
   EVENT_USER_FOLLOWS_LINK_ON_HOMEPAGE,
@@ -19,6 +20,7 @@ Vue.use(VueApollo);
 jest.mock('~/sentry/sentry_browser_wrapper', () => ({
   captureException: jest.fn(),
 }));
+jest.mock('~/homepage/utils/performance');
 
 describe('RecentlyViewedItems', () => {
   let wrapper;
@@ -116,12 +118,25 @@ describe('RecentlyViewedItems', () => {
       expect(findItemsList().exists()).toBe(false);
     });
 
+    it('does not mark the quick access widget as loaded while fetching data', () => {
+      createComponent();
+
+      expect(markHomepageWidgetLoaded).not.toHaveBeenCalled();
+    });
+
     it('hides skeleton loaders after data is fetched', async () => {
       createComponent();
       await waitForPromises();
 
       expect(findSkeletonLoaders()).toHaveLength(0);
       expect(findItemsList().exists()).toBe(true);
+    });
+
+    it('marks the quick access widget as loaded after data is fetched', async () => {
+      createComponent();
+      await waitForPromises();
+
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-quick-access-loaded');
     });
   });
 
@@ -141,6 +156,10 @@ describe('RecentlyViewedItems', () => {
 
     it('does not show items list during error state', () => {
       expect(findItemsList().exists()).toBe(false);
+    });
+
+    it('marks the quick access widget as loaded', () => {
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-quick-access-loaded');
     });
   });
 

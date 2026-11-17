@@ -627,6 +627,28 @@ RSpec.describe 'Query.project.ciPipelineCreationInputs', feature_category: :pipe
         )
       end
     end
+
+    context 'when the field is requested more than once in a query' do
+      let(:ref) { 'master' }
+      let(:query) do
+        <<~GQL
+          query {
+            project(fullPath: "#{project.full_path}") {
+              first: ciPipelineCreationInputs(ref: "#{ref}") { name }
+              second: ciPipelineCreationInputs(ref: "#{ref}") { name }
+            }
+          }
+        GQL
+      end
+
+      it 'returns an error' do
+        post_graphql(query, current_user: user)
+
+        expect_graphql_errors_to_include(
+          /"ciPipelineCreationInputs" field can be requested only for 1 Project\(s\) at a time./
+        )
+      end
+    end
   end
 
   context 'when current user cannot access the project' do

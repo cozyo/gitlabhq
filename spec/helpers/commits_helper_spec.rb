@@ -185,69 +185,6 @@ RSpec.describe CommitsHelper do
     end
   end
 
-  describe "#conditionally_paginate_diff_files" do
-    let(:diffs_collection) { instance_double(Gitlab::Diff::FileCollection::Commit, diff_files: decorated_diff_files, project: project) }
-    let(:decorated_diff_files) do
-      diffs.map do |diff|
-        Gitlab::Diff::File.new(diff, repository: project.repository)
-      end
-    end
-
-    let(:diffs) { Gitlab::Git::DiffCollection.new(files) }
-    let(:files) do
-      Array.new(85).map do
-        { too_large: false, diff: "" }
-      end
-    end
-
-    let(:page) { nil }
-
-    subject { helper.conditionally_paginate_diff_files(diffs_collection, paginate: paginate, page: page, per: Projects::CommitController::COMMIT_DIFFS_PER_PAGE) }
-
-    before do
-      allow(helper).to receive(:params).and_return(params)
-    end
-
-    context "pagination is enabled" do
-      let(:paginate) { true }
-
-      it "has been paginated" do
-        expect(subject).to be_an(Array)
-      end
-
-      it "can change the number of items per page" do
-        commits = helper.conditionally_paginate_diff_files(diffs_collection, page: page, paginate: paginate, per: 10)
-
-        expect(commits).to be_an(Array)
-        expect(commits.size).to eq(10)
-      end
-
-      context "page 1" do
-        let(:page) { 1 }
-
-        it "has 20 diffs" do
-          expect(subject.size).to eq(20)
-        end
-      end
-
-      context "page 5" do
-        let(:page) { 5 }
-
-        it "has the remaining 5 out of 85 diffs" do
-          expect(subject.size).to eq(5)
-        end
-      end
-    end
-
-    context "pagination is disabled" do
-      let(:paginate) { false }
-
-      it "returns the unpaginated collection" do
-        expect(subject.size).to eq(85)
-      end
-    end
-  end
-
   describe '#cherry_pick_projects_data' do
     let_it_be_with_reload(:project) { create(:project, :repository) }
     let_it_be_with_reload(:user) { create(:user, maintainer_of: project) }

@@ -40,6 +40,10 @@ module Resolvers
       required: false,
       default_value: :spent_at_asc
 
+    before_connection_authorization do |timelogs, current_user|
+      ::Ability.preload_for_batch_checks(current_user, timelogs)
+    end
+
     def resolve_with_lookahead(**args)
       validate_args!(object, args)
 
@@ -69,7 +73,10 @@ module Resolvers
 
     def preloads
       {
-        note: [:note]
+        note: [:note],
+        issue: [:issue],
+        merge_request: [:merge_request],
+        project: [:project]
       }
     end
 

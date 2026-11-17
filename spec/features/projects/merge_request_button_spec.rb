@@ -12,6 +12,7 @@ RSpec.describe 'Merge Request button', feature_category: :groups_and_projects do
 
   shared_examples 'Merge request button only shown when allowed' do
     let(:extra_mr_params) { {} }
+    let(:fork_extra_mr_params) { extra_mr_params }
 
     context 'not logged in' do
       it 'does not show Create merge request button' do
@@ -97,7 +98,7 @@ RSpec.describe 'Merge Request button', feature_category: :groups_and_projects do
             forked_project,
             merge_request: {
               source_branch: 'feature'
-            }.merge(extra_mr_params)
+            }.merge(fork_extra_mr_params)
           )
 
           visit fork_url
@@ -148,38 +149,12 @@ RSpec.describe 'Merge Request button', feature_category: :groups_and_projects do
     end
   end
 
-  context 'on commits page' do
-    before do
-      # Pins the flag off so these shared examples exercise the legacy (non-Vue) commits UI.
-      # The merge request button on the refactored commits page is covered by
-      # ee/spec/frontend/msw_integration/commits/merge_request_button_spec.js
-      stub_feature_flags(project_commits_refactor: false)
-    end
-
+  context 'on commits page', :js do
     it_behaves_like 'Merge request button only shown when allowed' do
       let(:label) { 'Create merge request' }
       let(:url) { project_commits_path(project, 'feature') }
       let(:fork_url) { project_commits_path(forked_project, 'feature') }
-    end
-
-    context 'when project_commits_refactor is enabled' do
-      before do
-        stub_feature_flags(project_commits_refactor: true)
-      end
-
-      context 'logged in as developer', :js do
-        before do
-          sign_in(user)
-          project.add_developer(user)
-          visit project_commits_path(project, 'feature')
-        end
-
-        it 'shows Create merge request button' do
-          href = project_new_merge_request_path(project, merge_request: { source_branch: 'feature' })
-
-          expect(page).to have_link('Create merge request', href: href)
-        end
-      end
+      let(:fork_extra_mr_params) { { target_project_id: project.id } }
     end
   end
 end

@@ -45,7 +45,7 @@ module Gitlab
         if Gitlab.com? || Gitlab.dev_or_test_env? # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- not a feature, need to process errors on SM instances differently
           Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e, **error_payload)
         else
-          Gitlab::AppLogger.warn(e, **error_payload)
+          Gitlab::ErrorTracking.log_exception(e, **error_payload)
         end
 
         nil

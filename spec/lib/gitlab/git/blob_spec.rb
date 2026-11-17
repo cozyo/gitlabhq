@@ -494,6 +494,84 @@ RSpec.describe Gitlab::Git::Blob, feature_category: :source_code_management do
     end
   end
 
+  describe '#streamed_sha256' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:blob) { described_class.new(id: 'abc123', name: 'test', size: chunks.sum(&:bytesize), data: '') }
+
+    subject { blob.streamed_sha256(repository) }
+
+    before do
+      allow(repository.gitaly_blob_client).to receive(:each_blob_chunk).with(oid: 'abc123') do |&block|
+        chunks.each(&block)
+      end
+    end
+
+    where(:case_name, :chunks, :streamable) do
+      'empty blob'                                   | []                             | true
+      'ASCII text'                                   | ['abc'.b, 'def'.b]             | true
+      '2-byte character split across two chunks'     | ["a\xC3".b, "\xA9".b]          | true
+      'character split across two chunks'            | ["a\xE2".b, "\x82\xACb".b]     | true
+      'character split across three chunks'          | ["\xE2".b, "\x82".b, "\xAC".b] | true
+      '4-byte character split after its third byte'  | ["\xF0\x9F\x98".b, "\x80".b]   | true
+      'incomplete character at the end'              | ["a\xE2\x82".b]                | false
+      'invalid UTF-8 text'                           | ['abc'.b, "caf\xE9".b]         | false
+      'continuation bytes without a lead byte'       | ["a\x80\x80\x80".b]            | false
+      'binary content'                               | ["\x00\xFF".b, "\xFE".b]       | true
+      'binary content found in a later chunk'        | ["\xFF".b, "\x00".b]           | true
+    end
+
+    with_them do
+      it 'returns the hash of #data only when it equals the hash of the raw bytes' do
+        full_blob = Blob.decorate(described_class.new(id: 'abc123', name: 'test', size: blob.size, data: chunks.join))
+        data_sha256 = Digest::SHA256.hexdigest(full_blob.data)
+
+        if streamable
+          expect(subject).to eq(data_sha256)
+        else
+          expect(subject).to be_nil
+          expect(data_sha256).not_to eq(Digest::SHA256.hexdigest(chunks.join))
+        end
+      end
+    end
+
+    context 'when Gitaly cannot find the blob' do
+      let(:blob) { described_class.new(id: 'abc123', name: 'test', size: 10, data: '') }
+      let(:chunks) { [''.b] }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the stream ends before the blob size' do
+      let(:blob) { described_class.new(id: 'abc123', name: 'test', size: 10, data: '') }
+      let(:chunks) { ['abc'.b] }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'with blobs longer than the binary scan length' do
+      let(:scan_length) { described_class::BINARY_SCAN_LENGTH }
+
+      context 'when the content is valid UTF-8 text' do
+        let(:chunks) { ['a'.b * scan_length, "\xE2\x82\xAC".b] }
+
+        it { is_expected.to eq(Digest::SHA256.hexdigest(chunks.join)) }
+      end
+
+      context 'when the content is binary' do
+        let(:chunks) { ["\x00".b * scan_length, "\xFF".b] }
+
+        it { is_expected.to eq(Digest::SHA256.hexdigest(chunks.join)) }
+      end
+
+      context 'when a NUL byte is beyond the binary scan length' do
+        let(:chunks) { ["\xFF".b * scan_length, "\x00".b] }
+
+        it { is_expected.to be_nil }
+      end
+    end
+  end
+
   describe '#raw' do
     let(:input_data) { (+"abcd \xE9efgh").force_encoding(Encoding::UTF_16BE) }
     let(:blob) { described_class.new(name: 'test', data: input_data.dup) }

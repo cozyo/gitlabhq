@@ -19,7 +19,7 @@ describe('PipelineFailedJobsWidget component', () => {
   let wrapper;
 
   const defaultProps = {
-    pipelineIid: 1,
+    pipelineIid: '1',
     pipelinePath: '/pipelines/1',
     projectPath: 'namespace/project/',
   };
@@ -37,15 +37,12 @@ describe('PipelineFailedJobsWidget component', () => {
     return createMockApollo(requestHandlers);
   };
 
-  const createComponent = ({ provide = {}, handler = defaultHandler } = {}) => {
+  const createComponent = ({ handler = defaultHandler } = {}) => {
     wrapper = shallowMountExtended(PipelineFailedJobsWidget, {
       propsData: {
         ...defaultProps,
       },
-      provide: {
-        ...defaultProvide,
-        ...provide,
-      },
+      provide: defaultProvide,
       stubs: { CrudComponent },
       apolloProvider: createMockApolloProvider(handler),
     });

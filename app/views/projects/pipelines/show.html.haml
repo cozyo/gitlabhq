@@ -28,6 +28,8 @@
         = render Pajamas::ButtonComponent.new(size: :small, href: path, variant: :confirm) do
           = s_("Pipelines|Verify changes")
   - elsif !has_identity_verification_error
+    - schedule = @pipeline.pipeline_schedule
+    - schedule_path = edit_project_pipeline_schedule_path(@project, schedule) if schedule && can?(current_user, :update_pipeline_schedule, schedule)
     = render Pajamas::AlertComponent.new(title: s_('Pipelines|Unable to run pipeline'),
       variant: :danger,
       dismissible: false,
@@ -36,8 +38,15 @@
         %ul
           - @pipeline.error_messages.pluck(:content).each do |error| # rubocop:disable CodeReuse/ActiveRecord -- done temporarily to drop yaml_errors
             %li= error
+        - if schedule_path
+          - schedule_link = link_to('', schedule_path)
+          %p= safe_format(s_('Pipelines|This pipeline was created by the pipeline schedule %{link_start}%{name}%{link_end}.'), tag_pair(schedule_link, :link_start, :link_end), name: schedule.description)
+      - c.with_actions do
+        - if schedule_path
+          = render Pajamas::ButtonComponent.new(href: schedule_path, variant: :confirm, button_options: { class: 'gl-alert-action' }) do
+            = s_("Pipelines|Edit pipeline schedule")
         - if can_view_pipeline_editor?(@project)
-          = render Pajamas::ButtonComponent.new(href: project_ci_pipeline_editor_path(@project, branch_name: @pipeline.source_ref), variant: :confirm) do
+          = render Pajamas::ButtonComponent.new(href: project_ci_pipeline_editor_path(@project, branch_name: @pipeline.source_ref), variant: (schedule_path ? :default : :confirm), button_options: { class: 'gl-alert-action' }) do
             = s_("Pipelines|Go to the pipeline editor")
 
 - else

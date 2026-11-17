@@ -17,7 +17,7 @@ module Pages
       private
 
       def authorized?
-        current_user.can?(:update_pages, project)
+        Ability.allowed?(current_user, :update_pages, project)
       end
 
       def publish_event(domain)

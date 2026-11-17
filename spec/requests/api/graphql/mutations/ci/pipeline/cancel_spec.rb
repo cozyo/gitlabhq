@@ -49,7 +49,7 @@ RSpec.describe 'PipelineCancel', feature_category: :pipeline_composition do
     expect(build).not_to be_canceled
   end
 
-  it 'returns a error if the pipline cannot be be canceled' do
+  it 'returns a error if the pipeline cannot be canceled' do
     build = create(:ci_build, :success, pipeline: pipeline)
     pipeline.update!(status: 'success')
 

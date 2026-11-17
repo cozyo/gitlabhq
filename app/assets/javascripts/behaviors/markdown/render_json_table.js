@@ -99,9 +99,9 @@ const renderTableHTML = (element) => {
 };
 
 export const renderJSONTable = (elements) => {
-  elements.forEach(renderTable);
+  elements.forEach((element) => renderTable(element));
 };
 
 export const renderJSONTableHTML = (elements) => {
-  elements.forEach(renderTableHTML);
+  elements.forEach((element) => renderTableHTML(element));
 };

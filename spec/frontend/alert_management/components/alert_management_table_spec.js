@@ -157,7 +157,7 @@ describe('AlertManagementTable', () => {
     all: 26,
   };
 
-  async function mountComponent({ provide = {}, data = {}, loading = false, stubs = {} } = {}) {
+  async function mountComponent({ data = {}, loading = false, stubs = {} } = {}) {
     const {
       alerts = {},
       alertsCount: injectedCount,
@@ -197,7 +197,6 @@ describe('AlertManagementTable', () => {
           ...defaultProvideValues,
           alertManagementEnabled: true,
           userCanEnableAlertManagement: true,
-          ...provide,
         },
         data() {
           return {
@@ -499,6 +498,13 @@ describe('AlertManagementTable', () => {
       findSeverityColumnHeader().trigger('click');
 
       expect(wrapper.vm.$data.sort).toBe('SEVERITY_ASC');
+    });
+
+    it('passes the new sort column and direction back to the table', async () => {
+      findAlertsTable().vm.$emit('sort-changed', { sortBy: 'severity', sortDesc: false });
+      await nextTick();
+
+      expect(findAlertsTable().props()).toMatchObject({ sortBy: 'severity', sortDesc: false });
     });
   });
 

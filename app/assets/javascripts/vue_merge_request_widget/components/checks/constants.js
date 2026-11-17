@@ -46,7 +46,7 @@ export const FAILURE_REASONS = {
   security_policy_pipeline_check: __(
     'When security policies are enforced, all pipelines for the latest commit must succeed before merge.',
   ),
-  merge_time: __('Cannot merge until this date and time.'),
+  merge_time: __('Cannot merge outside the merge schedule.'),
   title_regex: s__('mrWidget|Title must match required pattern'),
 };
 

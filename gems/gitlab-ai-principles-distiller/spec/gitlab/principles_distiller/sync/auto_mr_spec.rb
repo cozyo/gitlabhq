@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'English'
 require 'spec_helper'
 require_relative '../../../support/tmpdir'
 require_relative '../../../../lib/gitlab/principles_distiller/sync'
@@ -646,7 +647,9 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
         distillation_base_sha: 'abcdef1234567890abcdef1234567890abcdef12',
         regenerate_static_artifacts: nil,
         git_has_staged_changes?: true,
-        open_mrs_by_author: []
+        open_mrs_by_author: [],
+        mr_assignee_id: 42,
+        push_lease_sha: ''
       )
       allow(sync.workflow).to receive_messages(
         post_json: mock_response,
@@ -774,16 +777,33 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
       end
     end
 
-    context 'when the assignee and milestone lookups fail' do
+    context 'when the account lookup fails' do
       before do
         allow(sync).to receive_messages(mr_assignee_id: nil, current_milestone_id: nil)
+        allow(sync).to receive(:checkout_fresh_branch)
       end
 
-      it 'omits assignee_id and milestone_id so MR creation still proceeds', :aggregate_failures do
-        body = capture_post_body
+      it 'stops before changing branches or publishing', :aggregate_failures do
+        expect do
+          expect { create_branch_and_mr }.to raise_error(SystemExit)
+        end.to output(/ERROR: could not resolve the distiller account.*preceding current-user lookup warning/).to_stderr
+        expect(sync).not_to have_received(:checkout_fresh_branch)
+        expect(sync.workflow).not_to have_received(:post_json)
+      end
+    end
 
-        expect(body).not_to have_key(:assignee_id)
-        expect(body).not_to have_key(:milestone_id)
+    context 'when open MR discovery fails' do
+      before do
+        allow(sync).to receive(:open_mrs_by_author).and_raise(Net::ReadTimeout)
+        allow(sync).to receive(:checkout_fresh_branch)
+      end
+
+      it 'stops before rebuilding or pushing any branch', :aggregate_failures do
+        expect do
+          expect { create_branch_and_mr }.to raise_error(SystemExit)
+        end.to output(/ERROR: could not discover open distillation MRs.*publication stopped/).to_stderr
+        expect(sync).not_to have_received(:checkout_fresh_branch)
+        expect(sync.workflow).not_to have_received(:post_json)
       end
     end
 
@@ -1715,8 +1735,8 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
       # Git is stubbed, so the "fresh branch" is the tmpdir as written above. No tooling files exist there, so the
       # tooling MR is skipped and only the metadata MR can be opened.
       allow(sync).to receive_messages(system: true, git_has_staged_changes?: true, regenerate_static_artifacts: nil,
-        open_mrs_by_author: [], find_open_mr: nil, mr_assignee_id: nil, current_milestone_id: nil,
-        reviewer_resolver: resolver)
+        open_mrs_by_author: [], find_open_mr: nil, mr_assignee_id: 42, current_milestone_id: nil,
+        reviewer_resolver: resolver, push_lease_sha: '')
       allow(resolver).to receive(:owner_team_reviewer) do |team|
         {
           '@org/qa' => { id: 41, username: 'qa-reviewer' },
@@ -1757,7 +1777,7 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
       create_branch_and_mr
 
       expect(bodies.first[:reviewer_ids]).to eq([41])
-      expect(bodies.first[:description]).to include('#### `qa`', 'doc/qa.md', '**@org/qa**')
+      expect(bodies.first[:description]).to include('#### `qa`', 'doc/qa.md', '`@org/qa`')
     end
 
     context 'with principles owned by several teams' do
@@ -1767,6 +1787,13 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
         create_branch_and_mr
 
         expect(bodies.first[:reviewer_ids]).to eq([41, 42])
+      end
+
+      it 'lists the owning teams as inline code so the groups are not mentioned', :aggregate_failures do
+        create_branch_and_mr
+
+        expect(bodies.first[:description]).to include('`@org/qa`, `@org/appsec`.')
+        expect(bodies.first[:description]).not_to match(%r{(?<!`)@org/})
       end
     end
 
@@ -1868,7 +1895,8 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
                           'CI_PROJECT_DIR' => tmpdir })
 
       allow(File).to receive(:realpath) { |arg| arg }
-      allow(sync).to receive_messages(system: true, git_has_staged_changes?: true, find_open_mr: nil)
+      allow(sync).to receive_messages(system: true, git_has_staged_changes?: true, find_open_mr: nil,
+        push_lease_sha: '')
       # The fences are projected AFTER the fresh branch is cut, so the manifest
       # regenerates against the branch's base. Default: a change is produced.
       allow(manifest).to receive(:generate_duo_review_instructions).and_return(true)
@@ -1910,6 +1938,23 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
       # base ref (gitlab-org/gitlab#604890), and only the Duo file is staged.
       expect(calls).to eq(%i[checkout project])
       expect(staged).to eq([described_class::Manifest::DUO_REVIEW_INSTRUCTIONS_PATH])
+    end
+
+    context 'when the existing reconcile branch must be preserved' do
+      before do
+        allow(sync).to receive(:push_lease_sha)
+          .and_raise('existing branch docs-sync/principles-reconcile-fences has reviewer commits; preserving it')
+        allow(sync).to receive(:cleanup_branch)
+      end
+
+      it 'reports the reason and cleans up without opening an MR', :aggregate_failures do
+        expect do
+          expect { reconcile }.to raise_error(SystemExit)
+        end.to output(/ERROR: reconcile push failed: existing branch .* preserving it/).to_stderr
+
+        expect(sync).to have_received(:cleanup_branch).with('master', 'docs-sync/principles-reconcile-fences')
+        expect(sync.workflow).not_to have_received(:post_json)
+      end
     end
 
     context 'when the projection produces no change' do
@@ -2020,7 +2065,7 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
           'writing' => { 'owner_team' => '@gitlab-org/technical-writing', 'team_slug' => 'writing' }
         }
       }
-      allow(sync).to receive_messages(mr_assignee_id: 42, warn_if_adopted_branch_has_foreign_tip: nil)
+      allow(sync).to receive_messages(mr_assignee_id: 42, adopted_branch_generated_only?: true, notify_adopted_mr: nil)
     end
 
     context 'when no open MR is available' do
@@ -2040,6 +2085,7 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
       let(:open_mr) do
         {
           'source_branch' => 'docs-sync/principles-20260724-writing',
+          'iid' => 123,
           'sha' => 'a' * 40,
           'source_project_id' => 278_964,
           'target_project_id' => 278_964,
@@ -2057,8 +2103,56 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
 
         expect(sync.team_branch_name(auto_mr_cfg, '20260731', '@gitlab-org/technical-writing'))
           .to eq('docs-sync/principles-20260724-writing')
-        expect(sync).to have_received(:warn_if_adopted_branch_has_foreign_tip)
+        expect(sync).to have_received(:adopted_branch_generated_only?)
           .with('gitlab-org%2Fgitlab', open_mr, 'token')
+      end
+
+      context 'when the branch contains reviewer commits' do
+        before do
+          allow(sync).to receive(:adopted_branch_generated_only?).and_return(false)
+          allow(sync).to receive(:checkout_fresh_branch)
+        end
+
+        it 'preserves the existing branch without publishing a replacement', :aggregate_failures do
+          prefetch
+
+          expect do
+            sync.publish_team_branch('@gitlab-org/technical-writing', {}, {}, ctx)
+          end.to output(/preserving adopted branch.*skipping publication/).to_stderr
+
+          expect(sync).not_to have_received(:checkout_fresh_branch)
+          expect(sync).to have_received(:notify_adopted_mr).with(open_mr['source_branch'], ctx, :frozen)
+          expect(sync.team_branch_name(auto_mr_cfg, '20260731', '@gitlab-org/technical-writing'))
+            .to eq(open_mr['source_branch'])
+        end
+      end
+
+      %w[tooling metadata].each do |slug|
+        context "when the #{slug} branch contains reviewer commits" do
+          let(:slugs) { [slug] }
+          let(:open_mr) do
+            super().merge('source_branch' => "docs-sync/principles-20260724-#{slug}")
+          end
+
+          before do
+            allow(sync).to receive(:adopted_branch_generated_only?).and_return(false)
+            allow(sync).to receive(:checkout_fresh_branch)
+          end
+
+          it 'skips publication before changing the workspace' do
+            prefetch
+
+            expect do
+              if slug == 'tooling'
+                sync.publish_tooling_branch(ctx)
+              else
+                sync.publish_metadata_branch({}, {}, ctx)
+              end
+            end.to output(/preserving adopted branch.*skipping publication/).to_stderr
+
+            expect(sync).not_to have_received(:checkout_fresh_branch)
+          end
+        end
       end
     end
 
@@ -2104,81 +2198,581 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
         allow(sync).to receive(:open_mrs_by_author).and_raise(Net::ReadTimeout)
       end
 
-      it 'falls back to fresh branches', :aggregate_failures do
-        expect { prefetch }.to output(/could not look up open distillation MRs/).to_stderr
-        expect(sync.tooling_branch_name(auto_mr_cfg, '20260731'))
-          .to eq('docs-sync/principles-20260731-tooling')
+      it 'stops with an error instead of allowing fresh-branch publication' do
+        expect do
+          expect { prefetch }.to raise_error(SystemExit)
+        end.to output(/ERROR: could not discover open distillation MRs \(.*\); publication stopped/).to_stderr
+      end
+    end
+
+    context 'when the lookup returns an unexpected JSON value' do
+      before do
+        allow(sync).to receive(:open_mrs_by_author).and_return({ 'message' => 'private response content' })
+        allow(sync).to receive(:checkout_fresh_branch)
+      end
+
+      it 'reports the response type without exposing its contents or starting publication', :aggregate_failures do
+        expect do
+          expect { prefetch }.to raise_error(SystemExit)
+        end.to output("ERROR: could not discover open distillation MRs " \
+          "(expected an array of open MRs, received Hash); publication stopped\n").to_stderr
+
+        expect(sync).not_to have_received(:checkout_fresh_branch)
+      end
+    end
+
+    context 'when the lookup returns an HTTP error' do
+      before do
+        allow(sync).to receive(:open_mrs_by_author).and_call_original
+        allow(sync.workflow).to receive(:gitlab_host).and_return('https://gitlab.com')
+        response = instance_double(Net::HTTPServerError, code: '503')
+        allow(response).to receive(:is_a?).and_return(false)
+        allow(sync).to receive(:authenticated_get).and_return(response)
+      end
+
+      it 'reports the HTTP status' do
+        expect do
+          expect { prefetch }.to raise_error(SystemExit)
+        end.to output(/could not discover open distillation MRs \(HTTP 503\)/).to_stderr
       end
     end
   end
 
-  describe '#warn_if_adopted_branch_has_foreign_tip' do
-    subject(:warn_for_tip) do
-      sync.send(:warn_if_adopted_branch_has_foreign_tip, 'gitlab-org%2Fgitlab', mr, 'token')
+  describe '#adopted_branch_generated_only?' do
+    subject(:generated_only) do
+      sync.send(:adopted_branch_generated_only?, 'gitlab-org%2Fgitlab', mr, 'token')
     end
 
     let(:mr) do
-      { 'source_branch' => 'docs-sync/principles-20260724-writing', 'sha' => 'abcdef1234567890' }
+      { 'source_branch' => 'docs-sync/principles-20260724-writing', 'iid' => 123, 'sha' => 'a' * 40 }
     end
 
     let(:response) { instance_double(Net::HTTPResponse, body: response_body, is_a?: true) }
+    let(:distiller_email) { 'service-modelops-agent-principles-distiller@gitlab.com' }
+    let(:generated_commit) { { author_email: distiller_email, committer_email: distiller_email } }
 
     before do
-      allow(sync).to receive_messages(
-        configured_git_user_email: 'service-modelops-agent-principles-distiller@gitlab.com',
-        authenticated_get: response
-      )
+      allow(sync).to receive_messages(configured_git_user_email: distiller_email, authenticated_get: response)
     end
 
-    context 'when a reviewer authored the branch tip' do
+    context 'when a reviewer authored a commit beneath a generated tip' do
       let(:response_body) do
-        JSON.generate(author_name: 'Reviewer', author_email: 'reviewer@gitlab.com')
+        reviewer_commit = { author_email: 'reviewer@gitlab.com', committer_email: 'reviewer@gitlab.com' }
+        JSON.generate([generated_commit, reviewer_commit])
       end
 
-      it 'warns that the force-push will discard the commit' do
-        expect { warn_for_tip }.to output(
-          /tip abcdef123456 was authored by Reviewer <reviewer@gitlab.com>.*force-push will discard/
-        ).to_stderr
+      it 'does not allow regeneration' do
+        expect(generated_only).to be(false)
       end
     end
 
-    context 'when the service account authored the branch tip' do
+    context 'when a reviewer amended a generated commit' do
       let(:response_body) do
-        JSON.generate(
-          author_name: 'Agent Principles Distiller',
-          author_email: 'service-modelops-agent-principles-distiller@gitlab.com'
+        JSON.generate([{ author_email: distiller_email, committer_email: 'reviewer@gitlab.com' }])
+      end
+
+      it 'does not allow regeneration' do
+        expect(generated_only).to be(false)
+      end
+    end
+
+    context 'when the service account authored and committed every commit' do
+      let(:response_body) { JSON.generate([generated_commit]) }
+
+      it 'allows regeneration' do
+        expect(generated_only).to be(true)
+      end
+    end
+
+    context 'when verifying the commits fails' do
+      let(:response_body) { 'invalid JSON' }
+
+      it 'preserves the branch', :aggregate_failures do
+        expect { expect(generated_only).to be(false) }.to output(/could not verify/).to_stderr
+      end
+    end
+
+    context 'when the API returns an error' do
+      let(:response_body) { '{}' }
+
+      before do
+        allow(response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(false)
+      end
+
+      it 'preserves the branch' do
+        expect(generated_only).to be(false)
+      end
+    end
+
+    context 'when reviewer commits are on a later page' do
+      let(:response_body) do
+        JSON.generate(Array.new(100) { generated_commit })
+      end
+
+      let(:second_page) do
+        instance_double(Net::HTTPResponse, is_a?: true,
+          body: JSON.generate([{ author_email: 'reviewer@gitlab.com', committer_email: 'reviewer@gitlab.com' }]))
+      end
+
+      before do
+        allow(sync).to receive(:authenticated_get).and_return(response, second_page)
+      end
+
+      it 'checks every page before allowing regeneration', :aggregate_failures do
+        expect(generated_only).to be(false)
+        expect(sync).to have_received(:authenticated_get).with(
+          URI('https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab/merge_requests/123/commits?per_page=100&page=2'),
+          'token'
         )
       end
+    end
 
-      it 'does not warn' do
-        expect { warn_for_tip }.not_to output.to_stderr
+    context 'when the configured author is missing' do
+      let(:response_body) { '[]' }
+
+      before do
+        allow(sync).to receive(:configured_git_user_email).and_return('')
+      end
+
+      it 'preserves the branch without an API request', :aggregate_failures do
+        expect(generated_only).to be(false)
+        expect(sync).not_to have_received(:authenticated_get)
+      end
+    end
+
+    context 'when the MR head is missing' do
+      let(:mr) { super().except('sha') }
+      let(:response_body) { '[]' }
+
+      it 'preserves the branch without an API request', :aggregate_failures do
+        expect(generated_only).to be(false)
+        expect(sync).not_to have_received(:authenticated_get)
+      end
+    end
+
+    context 'when the API returns no commits' do
+      let(:response_body) { '[]' }
+
+      it 'preserves the branch' do
+        expect(generated_only).to be(false)
       end
     end
   end
 
-  describe '#close_adopted_mr_if_empty' do
-    subject(:close_mr) { sync.send(:close_adopted_mr_if_empty, branch, ctx) }
+  describe '#push_lease_sha' do
+    subject(:lease_sha) { sync.send(:push_lease_sha, branch, 'gitlab-org/gitlab', 'token') }
 
-    let(:branch) { 'docs-sync/principles-20260724-writing' }
-    let(:ctx) do
-      described_class::PublishContext.new(project_id: 'gitlab-org/gitlab', api_token: 'token')
+    let(:branch) { 'docs-sync/principles-reconcile-fences' }
+    let(:head_sha) { 'b' * 40 }
+    let(:distiller_email) { 'service-modelops-agent-principles-distiller@gitlab.com' }
+    let(:branch_uri) do
+      URI('https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab/repository/branches/' \
+        'docs-sync%2Fprinciples-reconcile-fences')
     end
 
-    let(:response) { instance_double(Net::HTTPResponse, is_a?: true) }
+    let(:compare_uri) do
+      URI("https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab/repository/compare?from=master&to=#{head_sha}")
+    end
+
+    let(:branch_response) do
+      instance_double(Net::HTTPSuccess, code: '200', body: JSON.generate(commit: { id: head_sha }))
+    end
+
+    let(:compare_response) do
+      instance_double(Net::HTTPSuccess, code: '200', body: JSON.generate(commits: commits))
+    end
+
+    let(:commits) { [{ author_email: distiller_email, committer_email: distiller_email }] }
+
+    before do
+      allow(sync).to receive(:configured_git_user_email).and_return(distiller_email)
+      allow(sync.workflow).to receive_messages(gitlab_host: 'https://gitlab.com', default_branch: 'master')
+      [branch_response, compare_response].each do |response|
+        allow(response).to receive(:is_a?) { |klass| klass == Net::HTTPSuccess }
+      end
+      allow(sync).to receive(:authenticated_get).with(branch_uri, 'token').and_return(branch_response)
+      allow(sync).to receive(:authenticated_get).with(compare_uri, 'token').and_return(compare_response)
+    end
+
+    context 'when the branch was adopted' do
+      before do
+        sync.instance_variable_set(:@adopted_mrs, { branch => { 'sha' => 'a' * 40 } })
+      end
+
+      it 'uses the head verified during discovery without another lookup', :aggregate_failures do
+        expect(lease_sha).to eq('a' * 40)
+        expect(sync).not_to have_received(:authenticated_get)
+      end
+    end
+
+    context 'when the branch does not exist' do
+      let(:branch_response) { instance_double(Net::HTTPNotFound, code: '404', body: '{}') }
+
+      before do
+        allow(branch_response).to receive(:is_a?) { |klass| klass == Net::HTTPNotFound }
+      end
+
+      it 'returns a create-only lease' do
+        expect(lease_sha).to eq('')
+      end
+    end
+
+    context 'when a closed MR left a generated-only branch behind' do
+      it 'leases the existing head so the branch can be replaced' do
+        expect(lease_sha).to eq(head_sha)
+      end
+    end
+
+    context 'when the leftover branch contains a reviewer commit' do
+      let(:commits) do
+        [
+          { author_email: distiller_email, committer_email: distiller_email },
+          { author_email: 'reviewer@gitlab.com', committer_email: 'reviewer@gitlab.com' }
+        ]
+      end
+
+      it 'preserves the branch' do
+        expect { lease_sha }.to raise_error(/not authored and committed by the distiller account/)
+      end
+    end
+
+    context 'when a reviewer amended the generated commit on the leftover branch' do
+      let(:commits) { [{ author_email: distiller_email, committer_email: 'reviewer@gitlab.com' }] }
+
+      it 'preserves the branch' do
+        expect { lease_sha }.to raise_error(/not authored and committed by the distiller account/)
+      end
+    end
+
+    context 'when the branch lookup fails' do
+      let(:branch_response) { instance_double(Net::HTTPServerError, code: '500', body: '') }
+
+      before do
+        allow(branch_response).to receive(:is_a?).and_return(false)
+      end
+
+      it 'stops instead of guessing' do
+        expect { lease_sha }.to raise_error(/could not look up branch .* \(HTTP 500\)/)
+      end
+    end
+
+    context 'when the commit comparison fails' do
+      before do
+        allow(compare_response).to receive(:is_a?).and_return(false)
+      end
+
+      it 'preserves the branch' do
+        expect { lease_sha }.to raise_error(/preserving it/)
+      end
+    end
+  end
+
+  describe '#commit_and_push' do
+    subject(:commit_and_push) do
+      sync.send(:commit_and_push, 'docs-sync/principles-reconcile-fences', 'gitlab-org/gitlab', 'token',
+        'Update fences')
+    end
+
+    before do
+      allow(sync).to receive_messages(push_lease_sha: 'b' * 40, system: true, push_remote_url: 'https://gitlab.com/x.git',
+        git_push_env: {}, push_with_retries: nil)
+    end
+
+    it 'pushes with the lease resolved for that branch' do
+      commit_and_push
+
+      expect(sync).to have_received(:push_with_retries)
+        .with({}, 'https://gitlab.com/x.git', 'docs-sync/principles-reconcile-fences', 'b' * 40)
+    end
+
+    context 'when the existing branch must be preserved' do
+      before do
+        allow(sync).to receive(:push_lease_sha).and_raise('preserving it')
+      end
+
+      it 'stops before pushing', :aggregate_failures do
+        expect { commit_and_push }.to raise_error('preserving it')
+        expect(sync).not_to have_received(:push_with_retries)
+      end
+    end
+  end
+
+  describe 'team isolation after a lease lookup failure' do
+    subject(:publish) { sync.create_branch_and_mr(contents, {}, auto_mr_cfg) }
+
+    let(:contents) { { 'first' => "Updated first\n", 'second' => "Updated second\n" } }
+    let(:auto_mr_cfg) do
+      { 'branch_prefix' => 'docs-sync/principles', 'title_template' => 'Update principles (%{date})' }
+    end
+
+    def git_output(*args)
+      output = IO.popen(['git', '-C', tmpdir, *args], err: File::NULL, &:read).strip
+      raise "git #{args.first} failed" unless $CHILD_STATUS.success?
+
+      output
+    end
+
+    before do
+      system('git', 'init', '--initial-branch=master', tmpdir,
+        out: File::NULL, err: File::NULL, exception: true)
+      git_output('config', 'user.name', 'Distiller')
+      git_output('config', 'user.email', 'distiller@example.com')
+      contents.each_key { |name| File.write(File.join(tmpdir, "#{name}.md"), "Original #{name}\n") }
+      git_output('add', '.')
+      git_output('commit', '-m', 'Initial principles')
+      git_output('update-ref', 'refs/remotes/origin/master', 'HEAD')
+
+      allow(Gitlab::PrinciplesDistiller::Workspace).to receive(:path).and_return(tmpdir)
+      stub_const('ENV', ENV.to_h.merge('CI_PROJECT_ID' => 'example/project', 'GITLAB_API_TOKEN' => 'token'))
+      allow(sync.workflow).to receive(:default_branch).and_return('master')
+      allow(sync.manifest).to receive(:group_principles_by_team)
+        .with(contents.keys).and_return('first' => ['first'], 'second' => ['second'])
+      allow(sync.manifest).to receive(:team_slug) { |team| team }
+      allow(sync.manifest).to receive(:principles_path) { |name| "#{name}.md" }
+      allow(sync).to receive_messages(prefetch_publish_inputs!: nil, publish_tooling_branch_or_warn: true,
+        push_remote_url: 'https://gitlab.example.com/example/project.git', git_push_env: {},
+        push_with_retries: nil, create_mr: nil)
+      allow(sync).to receive(:push_lease_sha) do |branch, *_args|
+        raise 'branch lookup failed (HTTP 503)' if branch.end_with?('-first')
+
+        ''
+      end
+    end
+
+    it 'publishes only the second team files after cleaning up the failed team', :aggregate_failures do
+      expect { publish }.to raise_error(SystemExit, /1 MR\(s\) failed: first/)
+
+      expect(git_output('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD')).to eq('second.md')
+      expect(git_output('show', 'HEAD:first.md')).to eq('Original first')
+      expect(git_output('diff', '--cached', '--name-only')).to be_empty
+      expect(sync).to have_received(:push_with_retries).once
+        .with({}, anything, end_with('-second'), '')
+    end
+  end
+
+  describe '#notify_adopted_mr' do
+    subject(:notify) { sync.send(:notify_adopted_mr, branch, ctx, reason) }
+
+    let(:branch) { 'docs-sync/principles-20260724-writing' }
+    let(:ctx) { described_class::PublishContext.new(project_id: 'example/project', api_token: 'token') }
+    let(:reason) { :frozen }
+    let(:notes) { [] }
+    let(:url) { 'https://gitlab.example.com/api/v4/projects/example%2Fproject/merge_requests/123/notes' }
+    let(:response) { Net::HTTPOK.new('1.1', '200', 'OK') }
+    let(:posted) { Net::HTTPCreated.new('1.1', '201', 'Created') }
 
     before do
       sync.instance_variable_set(:@adopted_mrs, { branch => { 'iid' => 123 } })
-      allow(sync.workflow).to receive_messages(gitlab_host: 'https://gitlab.com', put_json: response)
+      allow(sync.workflow).to receive_messages(gitlab_host: 'https://gitlab.example.com', post_json: posted)
+      allow(response).to receive(:body).and_return(JSON.generate(notes))
+      allow(sync).to receive_messages(mr_assignee_id: 42, authenticated_get: response)
     end
 
-    it 'closes the obsolete adopted MR' do
-      close_mr
+    it 'posts a notification without changing the MR or branch' do
+      notify
 
-      expect(sync.workflow).to have_received(:put_json).with(
-        'https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab/merge_requests/123',
+      expect(sync.workflow).to have_received(:post_json).with(url,
         headers: { 'PRIVATE-TOKEN' => 'token' },
-        body: { state_event: 'close' }
-      )
+        body: { body: include(described_class::PUBLICATION_NOTICE_MARKER, 'human edits', 'merge this MR') })
+    end
+
+    context 'when regeneration produces no publishable changes' do
+      let(:reason) { :empty }
+
+      it 'asks a human to review the unchanged remote branch' do
+        notify
+
+        expect(sync.workflow).to have_received(:post_json).with(url, headers: anything,
+          body: { body: include('no publishable changes', 'may still contain changes that need review') })
+      end
+    end
+
+    context 'when reviewers are assigned' do
+      before do
+        reviewers = [
+          { 'id' => 42, 'username' => 'distiller' },
+          { 'id' => 43, 'username' => 'GitLabDuo' },
+          { 'id' => 44, 'username' => 'reviewer' }
+        ]
+        sync.instance_variable_set(:@adopted_mrs, { branch => { 'iid' => 123, 'reviewers' => reviewers } })
+      end
+
+      it 'mentions the human reviewer but not the service account or Duo' do
+        notify
+
+        expect(sync.workflow).to have_received(:post_json).with(url, headers: anything,
+          body: { body: start_with("#{described_class::PUBLICATION_NOTICE_MARKER}\n\n@reviewer\n\n") })
+      end
+    end
+
+    it 'describes a skipped run without promising future preservation' do
+      notify
+
+      expect(sync.workflow).to have_received(:post_json).with(url, headers: anything,
+        body: { body: include('This run did not update', 'Future runs will check ownership again') })
+    end
+
+    it 'omits an empty reviewer paragraph when no reviewers are assigned' do
+      notify
+
+      expect(sync.workflow).to have_received(:post_json).with(url, headers: anything,
+        body: { body: start_with("#{described_class::PUBLICATION_NOTICE_MARKER}\n\nThis run did not update") })
+    end
+
+    context 'when the MR already has a notification for another reason' do
+      let(:reason) { :empty }
+      let(:notes) do
+        [{ 'author' => { 'id' => 42 }, 'body' => described_class::PUBLICATION_NOTICE_MARKER }]
+      end
+
+      it 'does not post another notification' do
+        notify
+
+        expect(sync.workflow).not_to have_received(:post_json)
+      end
+    end
+
+    context 'when another user copied the marker' do
+      let(:notes) do
+        [{ 'author' => { 'id' => 43 }, 'body' => described_class::PUBLICATION_NOTICE_MARKER }]
+      end
+
+      it 'still posts the service account notification' do
+        notify
+
+        expect(sync.workflow).to have_received(:post_json)
+      end
+    end
+
+    context 'when the marker appears on a later page' do
+      let(:notes) { Array.new(100) { { 'body' => 'Review comment' } } }
+      let(:next_response) { Net::HTTPOK.new('1.1', '200', 'OK') }
+
+      before do
+        allow(next_response).to receive(:body).and_return(JSON.generate([
+          { 'author' => { 'id' => 42 }, 'body' => described_class::PUBLICATION_NOTICE_MARKER }
+        ]))
+        allow(sync).to receive(:authenticated_get).and_return(response, next_response)
+      end
+
+      it 'checks later pages before deciding to post', :aggregate_failures do
+        notify
+
+        expect(sync).to have_received(:authenticated_get).with(URI("#{url}?per_page=100&page=2"), 'token')
+        expect(sync.workflow).not_to have_received(:post_json)
+      end
+    end
+
+    context 'when the branch was not adopted' do
+      before do
+        sync.instance_variable_set(:@adopted_mrs, {})
+      end
+
+      it 'makes no API requests', :aggregate_failures do
+        notify
+
+        expect(sync).not_to have_received(:authenticated_get)
+        expect(sync.workflow).not_to have_received(:post_json)
+      end
+    end
+
+    context 'when reading notes fails' do
+      before do
+        allow(sync).to receive(:authenticated_get).and_raise(Net::ReadTimeout)
+      end
+
+      it 'warns without posting or failing publication', :aggregate_failures do
+        expect do
+          notify
+        end.to output(/WARNING: could not notify sync MR.*frozen:.*publication outcome unchanged/).to_stderr
+        expect(sync.workflow).not_to have_received(:post_json)
+      end
+
+      context 'when regeneration produces no publishable changes' do
+        let(:reason) { :empty }
+
+        it 'identifies the empty notification without suggesting reviewer edits were detected' do
+          expect { notify }.to output("WARNING: could not notify sync MR for #{branch} " \
+            "(empty: Net::ReadTimeout); publication outcome unchanged\n").to_stderr
+        end
+      end
+    end
+
+    context 'when posting fails' do
+      let(:posted) { Net::HTTPForbidden.new('1.1', '403', 'Forbidden') }
+
+      it 'warns without failing publication' do
+        expect { notify }.to output(/could not notify sync MR.*HTTP 403/).to_stderr
+      end
+    end
+  end
+
+  describe 'empty output on an adopted branch' do
+    subject(:publish) { sync.public_send(publisher, *arguments, ctx) }
+
+    let(:branch) { 'docs-sync/principles-20260724-writing' }
+    let(:publisher) { :publish_team_branch }
+    let(:arguments) { ['writers', {}, {}] }
+    let(:ctx) do
+      described_class::PublishContext.new(project_id: 'gitlab-org/gitlab', api_token: 'token',
+        base_branch: 'master', date: '20260724', auto_mr_cfg: { 'branch_prefix' => 'docs-sync/principles' })
+    end
+
+    before do
+      sync.manifest.data = { 'principles' => { 'writing' => { 'owner_team' => 'writers', 'team_slug' => 'writing' } } }
+      allow(Gitlab::PrinciplesDistiller::Workspace).to receive(:path).and_return(tmpdir)
+      sync.instance_variable_set(:@adopted_branches, { 'writing' => branch })
+      sync.instance_variable_set(:@adopted_mrs, { branch => { 'iid' => 123 } })
+      allow(sync).to receive_messages(checkout_fresh_branch: nil, git_has_staged_changes?: false,
+        cleanup_branch: nil, system: true, regenerate_static_artifacts: nil, stageable_tooling_path?: true)
+      allow(sync).to receive(:notify_adopted_mr)
+      allow(sync.workflow).to receive(:put_json)
+    end
+
+    it 'leaves the remote MR open and notifies its reviewers when regeneration produces no changes',
+      :aggregate_failures do
+      publish
+
+      expect(sync.workflow).not_to have_received(:put_json)
+      expect(sync).to have_received(:notify_adopted_mr).with(branch, ctx, :empty)
+    end
+
+    context 'when publishing tooling' do
+      let(:branch) { 'docs-sync/principles-20260724-tooling' }
+      let(:publisher) { :publish_tooling_branch }
+      let(:arguments) { [] }
+
+      it 'leaves the remote MR open and posts a notice', :aggregate_failures do
+        publish
+
+        expect(sync.workflow).not_to have_received(:put_json)
+        expect(sync).to have_received(:notify_adopted_mr).with(branch, ctx, :empty)
+      end
+
+      context 'when no tooling files can be staged' do
+        before do
+          allow(sync).to receive(:stageable_tooling_path?).and_return(false)
+        end
+
+        it 'notifies the adopted MR' do
+          publish
+
+          expect(sync).to have_received(:notify_adopted_mr).with(branch, ctx, :empty)
+        end
+      end
+    end
+
+    context 'when publishing metadata' do
+      let(:branch) { 'docs-sync/principles-20260724-metadata' }
+      let(:publisher) { :publish_metadata_branch }
+      let(:arguments) { [{}, {}] }
+
+      it 'leaves the remote MR open and posts a notice', :aggregate_failures do
+        publish
+
+        expect(sync.workflow).not_to have_received(:put_json)
+        expect(sync).to have_received(:notify_adopted_mr).with(branch, ctx, :empty)
+      end
     end
   end
 
@@ -2243,7 +2837,8 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
                           'CI_PROJECT_DIR' => tmpdir })
 
       allow(File).to receive(:realpath) { |arg| arg }
-      allow(sync).to receive_messages(system: true, git_has_staged_changes?: true, find_open_mr: nil)
+      allow(sync).to receive_messages(system: true, git_has_staged_changes?: true, find_open_mr: nil,
+        push_lease_sha: '')
       allow(sync.workflow).to receive_messages(
         post_json: mock_response,
         gitlab_host: 'https://gitlab.com',
@@ -2268,12 +2863,97 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
     end
   end
 
+  describe 'push leases against a real remote' do
+    subject(:push) { sync.send(:push_with_retries, {}, remote, branch, expected_sha) }
+
+    let(:remote) { File.join(tmpdir, 'remote.git') }
+    let(:local) { File.join(tmpdir, 'local') }
+    let(:branch) { 'docs-sync/principles-20261027-writing' }
+    let(:original_sha) { git_output('rev-parse', 'HEAD') }
+    let(:expected_sha) { '' }
+
+    def git_output(*args)
+      output = IO.popen(['git', '-C', local, *args], err: File::NULL, &:read).strip
+      raise "git #{args.first} failed" unless $CHILD_STATUS.success?
+
+      output
+    end
+
+    before do
+      system('git', 'init', '--bare', remote, out: File::NULL, err: File::NULL, exception: true)
+      system('git', 'init', local, out: File::NULL, err: File::NULL, exception: true)
+      git_output('config', 'user.name', 'Distiller')
+      git_output('config', 'user.email', 'distiller@example.com')
+      git_output('checkout', '-b', branch)
+      git_output('commit', '--allow-empty', '-m', 'Generated content')
+      original_sha
+      git_output('push', remote, "HEAD:refs/heads/#{branch}")
+      git_output('commit', '--allow-empty', '-m', 'Reviewer fix')
+      git_output('push', remote, "HEAD:refs/heads/#{branch}")
+      allow(Gitlab::PrinciplesDistiller::Workspace).to receive(:path).and_return(local)
+      allow(sync).to receive(:sleep)
+    end
+
+    shared_examples 'preserves the reviewer commit' do
+      it 'rejects publication and leaves the remote head intact', :aggregate_failures do
+        reviewer_sha = git_output('rev-parse', 'HEAD')
+        git_output('reset', '--hard', original_sha)
+        git_output('commit', '--allow-empty', '-m', 'Regenerated content')
+
+        expect { push }.to raise_error(RuntimeError, /Command failed/)
+        expect(git_output('ls-remote', remote, "refs/heads/#{branch}").split.first).to eq(reviewer_sha)
+      end
+    end
+
+    context 'when an existing same-day branch was not adopted' do
+      it_behaves_like 'preserves the reviewer commit'
+    end
+
+    context 'when a reviewer pushes after adoption' do
+      let(:expected_sha) { original_sha }
+
+      it_behaves_like 'preserves the reviewer commit'
+    end
+
+    context 'when an adopted remote head has not changed' do
+      let(:expected_sha) { git_output('rev-parse', 'HEAD') }
+
+      before do
+        expected_sha
+      end
+
+      it 'allows replacing the expected remote head' do
+        git_output('reset', '--hard', original_sha)
+        git_output('commit', '--allow-empty', '-m', 'Regenerated content')
+
+        push
+
+        expect(git_output('ls-remote', remote, "refs/heads/#{branch}").split.first)
+          .to eq(git_output('rev-parse', 'HEAD'))
+      end
+    end
+
+    context 'when the remote branch does not exist' do
+      before do
+        git_output('push', remote, ":refs/heads/#{branch}")
+      end
+
+      it 'allows creating the branch' do
+        push
+
+        expect(git_output('ls-remote', remote, "refs/heads/#{branch}").split.first)
+          .to eq(git_output('rev-parse', 'HEAD'))
+      end
+    end
+  end
+
   describe '#push_with_retries' do
-    subject(:push) { sync.send(:push_with_retries, env, push_url, branch) }
+    subject(:push) { sync.send(:push_with_retries, env, push_url, branch, expected_sha) }
 
     let(:env) { { 'GIT_CONFIG_COUNT' => '1' } }
     let(:push_url) { 'https://gitlab.com/gitlab-org/gitlab.git' }
     let(:branch) { 'docs-sync/principles-20260703-tooling' }
+    let(:expected_sha) { '' }
 
     before do
       # Don't actually sleep between retries.
@@ -2289,9 +2969,27 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync do # rubocop:disable RSpec/Spec
         push
 
         expect(sync).to have_received(:system)
-          .with(env, 'git', '-C', anything, 'push', '--force', push_url, "#{branch}:#{branch}", exception: true)
+          .with(env, 'git', '-C', anything, 'push', "--force-with-lease=refs/heads/#{branch}:",
+            push_url, "#{branch}:#{branch}", exception: true)
           .once
         expect(sync).not_to have_received(:sleep)
+      end
+    end
+
+    context 'when the branch was adopted' do
+      let(:expected_sha) { 'a' * 40 }
+
+      before do
+        allow(sync).to receive(:system).and_return(true)
+      end
+
+      it 'does not overwrite commits pushed since the adoption check' do
+        push
+
+        expect(sync).to have_received(:system).with(
+          env, 'git', '-C', anything, 'push', "--force-with-lease=refs/heads/#{branch}:#{'a' * 40}",
+          push_url, "#{branch}:#{branch}", exception: true
+        )
       end
     end
 

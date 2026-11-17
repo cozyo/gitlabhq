@@ -3,8 +3,9 @@ import VueApollo from 'vue-apollo';
 import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
+import { pinia } from '~/pinia/instance';
 import ClustersMainView from './components/clusters_main_view.vue';
-import { createStore } from './store';
+import { useClustersList } from './store';
 
 Vue.use(VueApollo);
 
@@ -16,6 +17,8 @@ export default () => {
   }
 
   const defaultClient = createDefaultClient();
+
+  useClustersList(pinia).setInitialState(el.dataset);
 
   const {
     emptyStateImage,
@@ -53,7 +56,7 @@ export default () => {
       displayClusterAgents: parseBoolean(displayClusterAgents),
       certificateBasedClustersEnabled: parseBoolean(certificateBasedClustersEnabled),
     },
-    store: createStore(el.dataset),
+    pinia,
     component: ClustersMainView,
     props: {
       defaultBranchName,

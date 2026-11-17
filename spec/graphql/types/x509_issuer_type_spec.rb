@@ -10,4 +10,11 @@ RSpec.describe GitlabSchema.types['X509Issuer'] do
       :created_at, :crl_url, :id, :subject, :subject_key_identifier, :updated_at
     )
   end
+
+  it 'skips granular token authorization because the parent authorizes' do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_commit_signature])
+  end
 end

@@ -27,6 +27,32 @@ RSpec.describe Quality::TestLevel, feature_category: :tooling do
         expect(File.exist?(spec_directory)).to be(true), "#{spec_directory} does not exist!"
       end
     end
+
+    it 'keeps unit_a and unit_b disjoint so no folder runs in both CI job groups' do
+      unit_a = described_class::TEST_LEVEL_FOLDERS.fetch(:unit_a)
+      unit_b = described_class::TEST_LEVEL_FOLDERS.fetch(:unit_b)
+
+      expect(unit_a & unit_b).to be_empty
+    end
+  end
+
+  describe 'FOSS_SPEC_PATH and EE_SPEC_PATH' do
+    where(:path, :foss, :ee) do
+      [
+        ['spec/models/user_spec.rb', true, false],
+        ['ee/spec/models/ee/user_spec.rb', false, true],
+        ['domains/cd/spec/models/cd/application_spec.rb', true, false],
+        ['domains/cd/ee/spec/models/cd/application_spec.rb', false, true],
+        ['jh/spec/models/user_spec.rb', false, false]
+      ]
+    end
+
+    with_them do
+      it 'tells FOSS and EE specs apart', :aggregate_failures do
+        expect(path.match?(described_class::FOSS_SPEC_PATH)).to be(foss)
+        expect(path.match?(described_class::EE_SPEC_PATH)).to be(ee)
+      end
+    end
   end
 
   describe '#pattern' do
@@ -45,9 +71,23 @@ RSpec.describe Quality::TestLevel, feature_category: :tooling do
     end
 
     context 'when level is unit' do
-      it 'returns a pattern' do
+      it 'returns a pattern covering both unit_a and unit_b folders' do
         expect(subject.pattern(:unit))
-          .to eq("spec/{active_context,bin,cells,channels,components,config,constraints,contracts,db,dependencies,elastic,elastic_integration,events,experiments,facades,factories,factories_specs,finders,frontend,graphql,haml_lint,helpers,initializers,keeps,lib,metrics_server,models,policies,presenters,rack_servers,replicators,routing,rubocop,scripts,serializers,services,sidekiq,sidekiq_cluster,spam,support_specs,tasks,uploaders,validators,views,workers,tooling,dot_gitlab_ci}{,/**/}*_spec.rb")
+          .to eq("spec/{active_context,bin,cells,channels,components,config,constraints,contracts,db,dependencies,elastic,elastic_integration,events,experiments,facades,factories,factories_specs,finders,frontend,graphql,haml_lint,helpers,initializers,keeps,lib,metrics_server,policies,presenters,rack_servers,replicators,routing,rubocop,scripts,serializers,sidekiq,sidekiq_cluster,spam,support_specs,tasks,uploaders,validators,views,workers,tooling,dot_gitlab_ci,models,services}{,/**/}*_spec.rb")
+      end
+    end
+
+    context 'when level is unit_a' do
+      it 'returns a pattern' do
+        expect(subject.pattern(:unit_a))
+          .to eq("spec/{active_context,bin,cells,channels,components,config,constraints,contracts,db,dependencies,elastic,elastic_integration,events,experiments,facades,factories,factories_specs,finders,frontend,graphql,haml_lint,helpers,initializers,keeps,lib,metrics_server,policies,presenters,rack_servers,replicators,routing,rubocop,scripts,serializers,sidekiq,sidekiq_cluster,spam,support_specs,tasks,uploaders,validators,views,workers,tooling,dot_gitlab_ci}{,/**/}*_spec.rb")
+      end
+    end
+
+    context 'when level is unit_b' do
+      it 'returns a pattern' do
+        expect(subject.pattern(:unit_b))
+          .to eq("spec/{models,services}{,/**/}*_spec.rb")
       end
     end
 
@@ -82,14 +122,21 @@ RSpec.describe Quality::TestLevel, feature_category: :tooling do
     context 'with a prefix' do
       it 'returns a pattern' do
         expect(described_class.new('ee/').pattern(:system))
-          .to eq("{ee/}spec/{features}{,/**/}*_spec.rb")
+          .to eq("{ee/,domains/*/ee/}spec/{features}{,/**/}*_spec.rb")
+      end
+    end
+
+    context 'with the jh/ prefix' do
+      it 'returns a pattern without a domain copy' do
+        expect(described_class.new('jh/').pattern(:system))
+          .to eq("{jh/}spec/{features}{,/**/}*_spec.rb")
       end
     end
 
     context 'with several prefixes' do
       it 'returns a pattern' do
         expect(described_class.new(['', 'ee/', 'jh/']).pattern(:system))
-          .to eq("{,ee/,jh/}spec/{features}{,/**/}*_spec.rb")
+          .to eq("{,domains/*/,ee/,domains/*/ee/,jh/}spec/{features}{,/**/}*_spec.rb")
       end
     end
 
@@ -120,9 +167,23 @@ RSpec.describe Quality::TestLevel, feature_category: :tooling do
     end
 
     context 'when level is unit' do
-      it 'returns a regexp' do
+      it 'returns a regexp covering both unit_a and unit_b folders' do
         expect(subject.regexp(:unit))
-          .to eq(%r{spec/(active_context|bin|cells|channels|components|config|constraints|contracts|db|dependencies|elastic|elastic_integration|events|experiments|facades|factories|factories_specs|finders|frontend|graphql|haml_lint|helpers|initializers|keeps|lib|metrics_server|models|policies|presenters|rack_servers|replicators|routing|rubocop|scripts|serializers|services|sidekiq|sidekiq_cluster|spam|support_specs|tasks|uploaders|validators|views|workers|tooling|dot_gitlab_ci)/})
+          .to eq(%r{spec/(active_context|bin|cells|channels|components|config|constraints|contracts|db|dependencies|elastic|elastic_integration|events|experiments|facades|factories|factories_specs|finders|frontend|graphql|haml_lint|helpers|initializers|keeps|lib|metrics_server|policies|presenters|rack_servers|replicators|routing|rubocop|scripts|serializers|sidekiq|sidekiq_cluster|spam|support_specs|tasks|uploaders|validators|views|workers|tooling|dot_gitlab_ci|models|services)/})
+      end
+    end
+
+    context 'when level is unit_a' do
+      it 'returns a regexp' do
+        expect(subject.regexp(:unit_a))
+          .to eq(%r{spec/(active_context|bin|cells|channels|components|config|constraints|contracts|db|dependencies|elastic|elastic_integration|events|experiments|facades|factories|factories_specs|finders|frontend|graphql|haml_lint|helpers|initializers|keeps|lib|metrics_server|policies|presenters|rack_servers|replicators|routing|rubocop|scripts|serializers|sidekiq|sidekiq_cluster|spam|support_specs|tasks|uploaders|validators|views|workers|tooling|dot_gitlab_ci)/})
+      end
+    end
+
+    context 'when level is unit_b' do
+      it 'returns a regexp' do
+        expect(subject.regexp(:unit_b))
+          .to eq(%r{spec/(models|services)/})
       end
     end
 
@@ -157,21 +218,28 @@ RSpec.describe Quality::TestLevel, feature_category: :tooling do
     context 'with a prefix' do
       it 'returns a regexp' do
         expect(described_class.new('ee/').regexp(:system))
-          .to eq(%r{(ee/)spec/(features)/})
+          .to eq(%r{(ee/|domains/[^/]+/ee/)spec/(features)/})
+      end
+    end
+
+    context 'with the jh/ prefix' do
+      it 'returns a regexp without a domain copy' do
+        expect(described_class.new('jh/').regexp(:system))
+          .to eq(%r{(jh/)spec/(features)/})
       end
     end
 
     context 'with several prefixes' do
       it 'returns a regexp' do
         expect(described_class.new(['', 'ee/', 'jh/']).regexp(:system))
-          .to eq(%r{(|ee/|jh/)spec/(features)/})
+          .to eq(%r{(|domains/[^/]+/|ee/|domains/[^/]+/ee/|jh/)spec/(features)/})
       end
     end
 
     context 'when start_with == true' do
       it 'returns a regexp' do
         expect(described_class.new(['ee/']).regexp(:system, true))
-          .to eq(%r{^(ee/)spec/(features)/})
+          .to eq(%r{^(ee/|domains/[^/]+/ee/)spec/(features)/})
       end
     end
 
@@ -187,8 +255,20 @@ RSpec.describe Quality::TestLevel, feature_category: :tooling do
   end
 
   describe '#level_for' do
-    it 'returns the correct level for a unit test' do
+    it 'returns :unit for a models test (part of the unit_b CI group)' do
       expect(subject.level_for('spec/models/abuse_report_spec.rb')).to eq(:unit)
+    end
+
+    it 'returns :unit for a services test (part of the unit_b CI group)' do
+      expect(subject.level_for('spec/services/issues/create_service_spec.rb')).to eq(:unit)
+    end
+
+    it 'returns :unit for a lib test (part of the unit_a CI group)' do
+      expect(subject.level_for('spec/lib/gitlab/foo_spec.rb')).to eq(:unit)
+    end
+
+    it 'returns the correct level for a unit test in an EE domain' do
+      expect(described_class.new('ee/').level_for('domains/cd/ee/spec/models/cd/application_spec.rb')).to eq(:unit)
     end
 
     it 'returns the correct level for a frontend fixture test' do

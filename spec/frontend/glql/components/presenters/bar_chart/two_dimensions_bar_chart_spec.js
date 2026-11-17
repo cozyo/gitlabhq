@@ -77,6 +77,16 @@ describe('TwoDimensionsBarChart', () => {
     ]);
   });
 
+  it('draws one page of groups, keeping every series', () => {
+    createComponent({ page: 1, pageSize: 1 });
+
+    expect(findChart().props('data')).toEqual({
+      ruby: [[6, 'u2']],
+      python: [[5, 'u2']],
+    });
+    expect(findChart().props('height')).toBe(barChartHeightFor(1));
+  });
+
   describe('with showAxisTitles=false', () => {
     beforeEach(() => {
       createComponent({ showAxisTitles: false });

@@ -6,7 +6,6 @@ class Release < ApplicationRecord
   include CacheMarkdownField
   include Importable
   include Gitlab::Utils::StrongMemoize
-  include EachBatch
   include FromUnion
   include UpdatedAtFilterable
 

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "description": "Runtime dials for the business logic security scan flow, from project CI/CD variables. Sent only for that flow, and only while its bl_security_analyzer feature flag is enabled.",
+  "description": "Runtime dials for the business logic security scan flow, from project CI/CD variables. Sent only for that flow, and only while the BLSA flow is enabled for the instance or namespace.",
   "type": "object",
   "properties": {
     "scan_effort": {

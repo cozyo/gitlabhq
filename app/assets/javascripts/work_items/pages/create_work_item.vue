@@ -2,7 +2,6 @@
 import { visitUrl, getParameterByName, updateHistory, removeParams } from '~/lib/utils/url_utility';
 import { TYPENAME_WORK_ITEM, TYPENAME_NAMESPACE } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import { convertToTitleCase } from '~/lib/utils/text_utility';
 import CreateWorkItem from '../components/create_work_item.vue';
 import CreateWorkItemCancelConfirmationModal from '../components/create_work_item_cancel_confirmation_modal.vue';
 import {
@@ -86,8 +85,24 @@ export default {
       return !this.isEpic && this.isGroup;
     },
     preselectedWorkItemType() {
-      const normalizeTypeName = (name) =>
-        convertToTitleCase(name.toLowerCase().replaceAll('_', ' '));
+      // Default types have been passed uppercase (type=INCIDENT) so keep supporting that.
+      // Custom types can be anything so just let them match exactly.
+      const normalizeTypeName = (name) => {
+        /* eslint-disable @gitlab/require-i18n-strings */
+        const allBaseTypes = [
+          'Epic',
+          'Incident',
+          'Issue',
+          'Key Result',
+          'Objective',
+          'Requirement',
+          'Task',
+          'Test Case',
+          'Ticket',
+        ];
+        /* eslint-enable @gitlab/require-i18n-strings */
+        return allBaseTypes.find((type) => type.toLowerCase() === name.toLowerCase()) ?? name;
+      };
 
       // The `type` parameter is not user-documented, but is the SSoT way to set the type
       const typeParameter = getParameterByName('type') ?? '';

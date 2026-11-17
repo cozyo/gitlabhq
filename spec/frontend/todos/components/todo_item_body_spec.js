@@ -22,6 +22,8 @@ import {
   TODO_ACTION_TYPE_OKR_CHECKIN_REQUESTED,
   TODO_ACTION_TYPE_REVIEW_REQUESTED,
   TODO_ACTION_TYPE_REVIEW_SUBMITTED,
+  TODO_ACTION_TYPE_REVIEW_APPROVED,
+  TODO_ACTION_TYPE_REVIEW_CHANGES_REQUESTED,
   TODO_ACTION_TYPE_UNMERGEABLE,
   TODO_ACTION_TYPE_SSH_KEY_EXPIRED,
   TODO_ACTION_TYPE_SSH_KEY_EXPIRING_SOON,
@@ -30,6 +32,7 @@ import {
   TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED,
   TODO_ACTION_TYPE_DUO_WORKFLOW_INPUT_REQUIRED,
   TODO_ACTION_TYPE_TRANSFER_FAILED,
+  TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED,
 } from '~/todos/constants';
 import { SAML_HIDDEN_TODO } from '../mock_data';
 
@@ -46,7 +49,7 @@ describe('TodoItemBody', () => {
           author: {
             id: '2',
             name: 'John Doe',
-            webUrl: '/john',
+            webPath: '/john',
             avatarUrl: '/avatar.png',
           },
           action: TODO_ACTION_TYPE_ASSIGNED,
@@ -72,14 +75,26 @@ describe('TodoItemBody', () => {
     expect(wrapper.findComponent(TodoItemTitle).exists()).toBe(true);
   });
 
+  it('passes hideTargetName to the title', () => {
+    createComponent({}, { hideTargetName: true });
+    expect(wrapper.findComponent(TodoItemTitle).props('hideTargetName')).toBe(true);
+  });
+
   it('renders TodoItemTitleHiddenBySaml component for hidden todos', () => {
     createComponent({}, { isHiddenBySaml: true });
     expect(wrapper.findComponent(TodoItemTitleHiddenBySaml).exists()).toBe(true);
   });
 
-  it('renders author avatar', () => {
+  it('does not pass the to-do props to TodoItemTitleHiddenBySaml', () => {
+    createComponent({}, { isHiddenBySaml: true, hideTargetName: true });
+    expect(wrapper.findComponent(TodoItemTitleHiddenBySaml).attributes()).not.toHaveProperty(
+      'hide-target-name',
+    );
+  });
+
+  it('renders author avatar with link', () => {
     createComponent();
-    expect(wrapper.findComponent(GlAvatarLink).exists()).toBe(true);
+    expect(wrapper.findComponent(GlAvatarLink).attributes('href')).toBe('/john');
     expect(wrapper.findComponent(GlAvatar).props('src')).toBe('/avatar.png');
   });
 
@@ -105,12 +120,15 @@ describe('TodoItemBody', () => {
       ${TODO_ACTION_TYPE_OKR_CHECKIN_REQUESTED}         | ${'requested an OKR update for Foo'}          | ${true}
       ${TODO_ACTION_TYPE_REVIEW_REQUESTED}              | ${'requested a review.'}                      | ${true}
       ${TODO_ACTION_TYPE_REVIEW_SUBMITTED}              | ${'reviewed your merge request.'}             | ${true}
+      ${TODO_ACTION_TYPE_REVIEW_APPROVED}               | ${'approved your merge request.'}             | ${true}
+      ${TODO_ACTION_TYPE_REVIEW_CHANGES_REQUESTED}      | ${'requested changes to your merge request.'} | ${true}
       ${TODO_ACTION_TYPE_UNMERGEABLE}                   | ${'Could not merge.'}                         | ${false}
       ${TODO_ACTION_TYPE_SSH_KEY_EXPIRED}               | ${'Your SSH key has expired.'}                | ${false}
       ${TODO_ACTION_TYPE_SSH_KEY_EXPIRING_SOON}         | ${'Your SSH key is expiring soon.'}           | ${false}
       ${TODO_ACTION_TYPE_DUO_PRO_ACCESS_GRANTED}        | ${'some duo body text'}                       | ${false}
       ${TODO_ACTION_TYPE_DUO_ENTERPRISE_ACCESS_GRANTED} | ${'some duo body text'}                       | ${false}
       ${TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED}       | ${'some duo body text'}                       | ${false}
+      ${TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED}          | ${'some orbit body text'}                     | ${false}
     `('renders "$text" for the "$actionName" action', ({ actionName, text, showsAuthor }) => {
       createComponent({ action: actionName, memberAccessType: 'group', body: text });
       expect(wrapper.text()).toContain(text);

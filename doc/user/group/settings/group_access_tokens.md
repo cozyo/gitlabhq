@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Group access tokens
 availability_details: no
 ---
@@ -23,6 +23,10 @@ You can use a group access token to authenticate:
 - With Git over HTTPS. Use:
   - Any non-blank value as a username.
   - The group access token as the password.
+
+  For examples of cloning and pushing, see
+  [use Git over HTTPS](../../profile/personal_access_tokens.md#use-git-over-https).
+  Those examples use a personal access token. Use your group access token in its place.
 
 Prerequisites:
 
@@ -115,7 +119,6 @@ If you are an administrator, you can create group access tokens in the Rails con
       - [Create an epic](../../../api/epics.md#create-an-epic) in the group.
       - [Create a project pipeline](../../../api/pipelines.md#create-a-new-pipeline) in one of the group's projects.
       - [Create an issue](../../../api/issues.md#create-an-issue) in one of the group's projects.
-
    1. Use the group token to [clone a group's project](../../../topics/git/clone.md#clone-with-https)
       using HTTPS.
 
@@ -160,6 +163,7 @@ Expired, rotated, or revoked tokens are stored in the **Inactive group access to
 {{< /history >}}
 
 Rotate a token to create a new token with the same permissions and scope as the original.
+The new token uses the same bot user as the original token.
 The original token becomes inactive immediately, and GitLab retains both versions for
 audit purposes. You can view both active and inactive tokens on the access tokens page.
 
@@ -187,8 +191,11 @@ To rotate a group access token:
 {{< /history >}}
 
 Revoke a token to immediately invalidate it and prevent further use. Revoked tokens are not
-deleted immediately, but you can filter token lists to show only active tokens. By default,
-GitLab deletes revoked group and project access tokens after 30 days. For more information, see
+deleted immediately, but you can filter token lists to show only active tokens.
+By default, GitLab deletes a bot user and all of its tokens 30 days after the last of
+those tokens is revoked or expires.
+Rotated tokens use the same bot user, so tokens from earlier rotations stay on the access
+tokens page while the latest token is active. For more information, see
 [inactive token retention](../../../administration/settings/account_and_limit_settings.md#inactive-project-and-group-access-token-retention-period).
 
 > [!warning]
@@ -238,8 +245,9 @@ You can configure this for every group on the [GitLab instance](../../../adminis
 or a [specific group](../manage.md#expiry-emails-for-group-and-project-access-tokens).
 If applied to a parent group, this setting is inherited by all descendant groups and projects.
 
-Expired tokens appear in the inactive group access tokens section until they're automatically
-deleted. On GitLab Self-Managed, you can modify this
+By default, expired tokens appear in the inactive group access tokens section until GitLab
+deletes the bot user, 30 days after its last token becomes inactive.
+On GitLab Self-Managed, you can modify this
 [retention period](../../../administration/settings/account_and_limit_settings.md#inactive-project-and-group-access-token-retention-period).
 
 ## Bot users for groups

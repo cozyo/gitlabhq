@@ -34,4 +34,13 @@ RSpec.describe 'Create a user callout', feature_category: :navigation do
       expect(mutation_response['userCallout']['dismissedAt']).to eq(Time.current.iso8601)
     end
   end
+
+  it 'returns the callout to a granular token' do
+    pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:user),
+      permissions: %w[dismiss_ui_notification])
+
+    post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+    expect(mutation_response['userCallout']['featureName']).to eq(feature_name.upcase)
+  end
 end

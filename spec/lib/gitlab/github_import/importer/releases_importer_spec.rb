@@ -266,6 +266,15 @@ RSpec.describe Gitlab::GithubImport::Importer::ReleasesImporter, feature_categor
       end
     end
 
+    describe '#release_attributes' do
+      it 'returns the release attributes without loading or recording tags and users', :aggregate_failures do
+        expect(importer).not_to receive(:existing_tags)
+
+        expect(importer.release_attributes(github_release)).to include(tag: '1.0', description: 'This is my release')
+        expect(importer.github_users).to be_empty
+      end
+    end
+
     describe '#each_release' do
       let(:github_release) { double(:github_release) }
 

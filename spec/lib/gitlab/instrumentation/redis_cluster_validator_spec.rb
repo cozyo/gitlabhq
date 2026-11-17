@@ -34,7 +34,7 @@ RSpec.describe Gitlab::Instrumentation::RedisClusterValidator, feature_category:
     end
 
     with_them do
-      it do
+      it 'reports the command name, key count and cross-slot validity, or nil for single-key commands' do
         args = [[command] + arguments]
         if is_valid.nil?
           expect(described_class.validate(args)).to be_nil
@@ -78,7 +78,7 @@ RSpec.describe Gitlab::Instrumentation::RedisClusterValidator, feature_category:
     end
 
     with_them do
-      it do
+      it 'returns the cross-slot validation result for the pipelined commands' do
         expect(described_class.validate(arguments)).to eq(output)
       end
     end

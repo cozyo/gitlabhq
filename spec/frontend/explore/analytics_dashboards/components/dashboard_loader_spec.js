@@ -5,7 +5,6 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import DashboardLoader from '~/explore/analytics_dashboards/components/dashboard_loader.vue';
-import { GRID_HEIGHT_COMPACT } from '~/explore/analytics_dashboards/constants';
 import getDashboardQuery from '~/explore/analytics_dashboards/graphql/get_dashboard.query.graphql';
 import getSystemDashboardQuery from '~/explore/analytics_dashboards/graphql/get_system_dashboard.query.graphql';
 import * as sentryBrowserWrapper from '~/sentry/sentry_browser_wrapper';
@@ -14,6 +13,10 @@ import {
   mockDashboardResponse,
   mockDashboardCompactGridResponse,
   mockDashboardWithViewsResponse,
+  mockInvalidSystemDashboardResponse,
+  mockSystemDashboardWithPanelErrorsResponse,
+  mockInvalidSystemDashboardWithViewsResponse,
+  mockSystemDashboardWithNullEntriesResponse,
   mockSystemDashboardResponse,
 } from '../mock_data';
 
@@ -28,6 +31,11 @@ describe('DashboardLoader', () => {
 
   const mockResolvedQuery = (queryResponse = mockDashboardResponse) =>
     createMockApollo([[getDashboardQuery, jest.fn().mockResolvedValue({ data: queryResponse })]]);
+
+  const mockResolvedSystemQuery = (queryResponse = mockSystemDashboardResponse) =>
+    createMockApollo([
+      [getSystemDashboardQuery, jest.fn().mockResolvedValue({ data: queryResponse })],
+    ]);
 
   const mockRejectedQuery = () =>
     createMockApollo([
@@ -51,6 +59,7 @@ describe('DashboardLoader', () => {
             <div data-testid="slot-cellHeight">{{ props.cellHeight }}</div>
             <div data-testid="slot-minCellHeight">{{ props.minCellHeight }}</div>
             <div data-testid="slot-isSystemDashboard">{{ props.isSystemDashboard }}</div>
+            <div data-testid="slot-errors">{{ JSON.stringify(props.errors) }}</div>
           </div>
         `,
       },
@@ -63,7 +72,7 @@ describe('DashboardLoader', () => {
   const findNotFound = () => wrapper.findComponent(GlEmptyState);
   const getSlotProp = (name) => {
     const value = wrapper.findByTestId(`slot-${name}`).text();
-    return name === 'config' ? JSON.parse(value) : value;
+    return ['config', 'errors'].includes(name) ? JSON.parse(value) : value;
   };
 
   afterEach(() => {
@@ -124,14 +133,6 @@ describe('DashboardLoader', () => {
       );
     });
 
-    it('passes cellHeight to the slot for a non-compact grid', () => {
-      expect(getSlotProp('cellHeight')).toBe('');
-    });
-
-    it('passes minCellHeight to the slot for a non-compact grid', () => {
-      expect(getSlotProp('minCellHeight')).toBe('');
-    });
-
     it('passes isSystemDashboard as false to the slot for a custom dashboard', () => {
       expect(getSlotProp('isSystemDashboard')).toBe('false');
     });
@@ -147,6 +148,206 @@ describe('DashboardLoader', () => {
 
     it('emits the loaded event with a copy of the dashboard, not the original object', () => {
       expect(wrapper.emitted('loaded')[0][0]).not.toBe(wrapper.vm.dashboard);
+    });
+
+    it('passes an empty errors list to the slot for a valid dashboard', () => {
+      expect(getSlotProp('errors')).toEqual([]);
+    });
+  });
+
+  describe('with a system dashboard that failed schema validation', () => {
+    const { errors } = mockInvalidSystemDashboardResponse.customSystemDashboard;
+
+    beforeEach(async () => {
+      createComponent({
+        requestHandlers: mockResolvedSystemQuery(mockInvalidSystemDashboardResponse),
+        routeParams: { slug: 'broken' },
+      });
+      await waitForPromises();
+    });
+
+    it('passes the schema errors to the slot', () => {
+      expect(getSlotProp('errors')).toEqual(errors);
+    });
+
+    it('still renders the dashboard slot when panels is not an array', () => {
+      expect(getSlotProp('config').panels).toEqual([]);
+    });
+
+    it('emits the loaded event with the errors', () => {
+      expect(wrapper.emitted('loaded')[0][0]).toMatchObject({ errors });
+    });
+  });
+
+  describe('with a system dashboard whose panels have schema errors', () => {
+    const { errors } = mockSystemDashboardWithPanelErrorsResponse.customSystemDashboard;
+    const panelErrors = (panel) => panel.visualization?.errors;
+
+    beforeEach(async () => {
+      createComponent({
+        requestHandlers: mockResolvedSystemQuery(mockSystemDashboardWithPanelErrorsResponse),
+        routeParams: { slug: 'panel_errors' },
+      });
+      await waitForPromises();
+    });
+
+    it('puts every error under a panel pointer onto that panel, by its original index', () => {
+      const [fine, bad] = getSlotProp('config').panels;
+
+      expect(panelErrors(fine)).toBeUndefined();
+      expect(panelErrors(bad)).toEqual([errors[1], errors[2]]);
+    });
+
+    it('gives a panel without a visualization one that only carries the errors', () => {
+      const [, , missing] = getSlotProp('config').panels;
+
+      expect(missing.visualization).toEqual({ errors: [errors[3]] });
+    });
+
+    it('replaces a visualization that is not an object instead of spreading it', () => {
+      const [, , , scalar] = getSlotProp('config').panels;
+
+      expect(scalar.visualization).toEqual({ errors: [errors[4]] });
+    });
+
+    it('drops existing errors that are not a list instead of spreading them', () => {
+      const [, , , , scalarErrors] = getSlotProp('config').panels;
+
+      expect(panelErrors(scalarErrors)).toEqual([errors[5]]);
+    });
+
+    describe('for a panel with its own views', () => {
+      const withViews = () => getSlotProp('config').panels[5];
+
+      it('puts a view error on that view only', () => {
+        const [first, second] = withViews().views;
+
+        expect(first.visualization.errors).toEqual([errors[7]]);
+        expect(second.visualization.errors).toEqual([errors[6], errors[7]]);
+      });
+
+      it('puts a panel-wide error on the panel and on every view, whichever is selected', () => {
+        expect(panelErrors(withViews())).toEqual([errors[7]]);
+        expect(withViews().views.map(({ visualization }) => visualization.type)).toEqual([
+          'LineChart',
+          'Nope',
+        ]);
+      });
+    });
+
+    it('leaves a section panel alone, since the details page renders its header instead', () => {
+      const [, , , , , , section] = getSlotProp('config').panels;
+
+      expect(section.section).toEqual({ title: 'Section', description: 7 });
+      expect(section.visualization).toBeUndefined();
+    });
+
+    it('maps errors under a dashboard view onto that view panel', () => {
+      const [view] = getSlotProp('config').views;
+
+      expect(panelErrors(view.panels[0])).toEqual([errors[9]]);
+    });
+
+    it('keeps the full list for the dashboard alert', () => {
+      expect(getSlotProp('errors')).toEqual(errors);
+    });
+  });
+
+  describe('with a system dashboard whose panel views are not a list', () => {
+    const panel = (id, extra = {}) => ({
+      id,
+      title: id,
+      gridAttributes: { width: 4, height: 2 },
+      visualization: { type: 'LineChart' },
+      ...extra,
+    });
+    const response = {
+      customSystemDashboard: {
+        ...mockSystemDashboardWithPanelErrorsResponse.customSystemDashboard,
+        id: 'gitlab:dashboard:bad_panel_views',
+        name: 'bad_panel_views',
+        config: {
+          title: 'Bad panel views',
+          panels: [
+            panel('string', { views: 'oops' }),
+            panel('null', { views: null }),
+            panel('none'),
+          ],
+        },
+        errors: [
+          "property '/panels/0/views' is not of type: array",
+          "property '/panels/1/views' is not of type: array",
+          "property '/panels/2/title' is not of type: string",
+        ],
+      },
+    };
+
+    beforeEach(async () => {
+      createComponent({
+        requestHandlers: mockResolvedSystemQuery(response),
+        routeParams: { slug: 'bad_panel_views' },
+      });
+      await waitForPromises();
+    });
+
+    it('replaces views that are not a list with an empty list', () => {
+      const [string, nullViews] = getSlotProp('config').panels;
+
+      expect(string.views).toEqual([]);
+      expect(nullViews.views).toEqual([]);
+    });
+
+    it('does not add views to a panel that had none', () => {
+      const [, , none] = getSlotProp('config').panels;
+
+      expect(none).not.toHaveProperty('views');
+      expect(none.visualization.errors).toEqual([response.customSystemDashboard.errors[2]]);
+    });
+  });
+
+  describe('with a system dashboard whose views have a broken panels list', () => {
+    beforeEach(async () => {
+      createComponent({
+        requestHandlers: mockResolvedSystemQuery(mockInvalidSystemDashboardWithViewsResponse),
+        routeParams: { slug: 'broken_views' },
+      });
+      await waitForPromises();
+    });
+
+    it('keeps the intact view and empties the broken one', () => {
+      const { views } = getSlotProp('config');
+
+      expect(views.map((view) => view.panels.length)).toEqual([0, 1]);
+      expect(views[1].panels[0].id).toBe('panel-1');
+    });
+
+    it('passes the schema errors to the slot', () => {
+      expect(getSlotProp('errors')).toEqual(["property '/views/0/panels' is not of type: array"]);
+    });
+  });
+
+  describe('with a system dashboard that has null entries in panels and views', () => {
+    beforeEach(async () => {
+      createComponent({
+        requestHandlers: mockResolvedSystemQuery(mockSystemDashboardWithNullEntriesResponse),
+        routeParams: { slug: 'null_entries' },
+      });
+      await waitForPromises();
+    });
+
+    it('drops the null entries and keeps the rest', () => {
+      const { panels, views } = getSlotProp('config');
+
+      expect(panels.map((panel) => panel.title)).toEqual(['Fine']);
+      expect(views.map((view) => [view.title, view.panels.length])).toEqual([['Good', 0]]);
+    });
+
+    it('names the breadcrumb and the layout after the slug when the title is missing', () => {
+      expect(mockBreadcrumbState.update).toHaveBeenCalledWith({
+        name: 'null_entries',
+        slug: 'null_entries',
+      });
+      expect(getSlotProp('config').title).toBe('null_entries');
     });
   });
 
@@ -191,6 +392,24 @@ describe('DashboardLoader', () => {
       });
       await waitForPromises();
     };
+
+    it('drops a panel with no gridAttributes and keeps the rest', async () => {
+      const { gridAttributes, ...unplaced } = normalPanel;
+      await createWithConfig({ panels: [{ ...unplaced, title: 'Unplaced' }, normalPanel] });
+
+      expect(getSlotProp('config').panels.map((panel) => panel.title)).toEqual([normalPanel.title]);
+    });
+
+    it.each([undefined, 'full', 3])(
+      'drops a section whose gridAttributes is %s and keeps the rest',
+      async (gridAttributes) => {
+        await createWithConfig({ panels: [{ ...sectionPanel, gridAttributes }, normalPanel] });
+
+        expect(getSlotProp('config').panels.map((panel) => panel.title)).toEqual([
+          normalPanel.title,
+        ]);
+      },
+    );
 
     it('fills in the full dashboard width', async () => {
       await createWithConfig({ panels: [sectionPanel] });
@@ -247,10 +466,10 @@ describe('DashboardLoader', () => {
     });
   });
 
-  // The schema spells the value in lower case, which is what this route receives; the
-  // enum name is matched too, so it is accepted whichever way it reaches us.
-  describe.each([GRID_HEIGHT_COMPACT.toLowerCase(), GRID_HEIGHT_COMPACT])(
-    'with a compact grid height of %s',
+  // The compact grid is the only one supported, whatever the config says. 42 and {} are values
+  // the schema rejects; a dashboard kept with its schema errors must still render.
+  describe.each([undefined, null, 'default', 'compact', 42, {}])(
+    'with a grid height of %s',
     (gridHeight) => {
       beforeEach(async () => {
         createComponent({

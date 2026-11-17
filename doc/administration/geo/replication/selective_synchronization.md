@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Selective synchronization
 ---
 
@@ -52,6 +52,8 @@ By default, selective synchronization is disabled. To enable it:
 1. From the **Selective synchronization** dropdown list, select **Projects in certain groups** or **Projects in certain storage shards**.
 1. Depending on your selection, configure **Groups to synchronize** or **Shards to synchronize**.
 1. Select **Save changes**.
+
+After you save, the secondary site can take up to 2 minutes, plus any database replication lag, to start using the new settings.
 
 ## Promoting a secondary site with selective synchronization enabled
 

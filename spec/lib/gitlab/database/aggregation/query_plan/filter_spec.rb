@@ -46,6 +46,11 @@ RSpec.describe Gitlab::Database::Aggregation::QueryPlan::Filter, feature_categor
         filter = described_class.new(part_definition, { identifier: :event, values: %w[a b] }, query_plan: nil)
         expect(filter.configuration[:values]).to eq([1, 2])
       end
+
+      it 'keeps the unformatted values' do
+        filter = described_class.new(part_definition, { identifier: :event, values: %w[a typo] }, query_plan: nil)
+        expect(filter.raw_values).to eq(%w[a typo])
+      end
     end
 
     context 'when definition has no formatter' do

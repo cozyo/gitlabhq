@@ -212,7 +212,7 @@ module Gitlab
 
           def build_part_selections(part, effective_context = context)
             alias_name = column_alias(part)
-            inner_context = effective_context.merge(part.name => part.configuration)
+            inner_context = effective_context.merge(part.name => part.parameters)
             inner_arel = part.definition.to_inner_arel(inner_context)
             inner_projection = inner_arel&.as(alias_name)
 

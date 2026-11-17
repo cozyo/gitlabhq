@@ -177,7 +177,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       context 'when service returns an error' do
         before do
           allow(::RemoteMirrors::CreateService).to receive(:new).and_return(
-            instance_double('RemoteMirrors::CreateService', execute: ServiceResponse.error(message: 'ServiceError'))
+            instance_double(RemoteMirrors::CreateService, execute: ServiceResponse.error(message: 'ServiceError'))
           )
         end
 

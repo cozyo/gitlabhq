@@ -27,6 +27,9 @@ module UploadsActions
   end
 
   def create
+    check_rate_limit!(:markdown_upload_bytes, scope: markdown_upload_rate_limit_scope, cost: file_param&.size)
+    return if performed?
+
     uploader = UploadService.new(model, file_param, uploader_class, uploaded_by_user_id: current_user&.id).execute
 
     respond_to do |format|
@@ -55,29 +58,27 @@ module UploadsActions
     ttl ||= 0
     directives ||= { private: true, must_revalidate: true }
 
-    # URLs with a ?v= parameter are versioned by the model's updated_at timestamp
-    # (set by avatar_query_params in avatarable.rb). The URL changes whenever the
-    # resource changes, so the current URL is effectively immutable.
-    version_param = params.permit(:v)[:v]
-    if uploader.mounted_as.to_s == 'avatar' && model.updated_at.present? &&
-        version_param.to_s == model.updated_at.to_i.to_s
-      expires_in 7.days, public: directives[:public]
-      response.cache_control[:extras] << 'immutable'
-    else
-      expires_in ttl, directives
-    end
-
     file_uploader = [uploader, *uploader.versions.values].find do |version|
       version.filename == filename_param
     end
 
     return render_404 unless file_uploader
 
+    if versioned_avatar_request? && !object_storage_redirect?(file_uploader)
+      expires_in 7.days, public: directives[:public]
+      response.cache_control[:extras] << 'immutable'
+    else
+      expires_in ttl, directives
+    end
+
     workhorse_set_content_type!
     send_upload(file_uploader, attachment: file_uploader.filename, disposition: content_disposition)
   end
 
   def authorize
+    check_rate_limit!(:markdown_upload_bytes, scope: markdown_upload_rate_limit_scope, peek: true)
+    return if performed?
+
     set_workhorse_internal_api_content_type
 
     authorized = uploader_class.workhorse_authorize(
@@ -90,6 +91,10 @@ module UploadsActions
   end
 
   private
+
+  def markdown_upload_rate_limit_scope
+    current_user ? { user: current_user } : { ip: request.ip }
+  end
 
   # ActionController treats UploadedFile as a permitted scalar, so the file survives the permit.
   def file_param
@@ -207,6 +212,24 @@ module UploadsActions
 
   def cache_settings
     []
+  end
+
+  # URLs with a ?v= parameter are versioned by the model's updated_at timestamp
+  # (set by avatar_query_params in avatarable.rb). The URL changes whenever the
+  # resource changes, so the current URL is effectively immutable.
+  def versioned_avatar_request?
+    uploader.mounted_as.to_s == 'avatar' && model.updated_at.present? &&
+      params.permit(:v)[:v].to_s == model.updated_at.to_i.to_s
+  end
+
+  # A redirect to object storage points to a pre-signed URL that expires (10 minutes by default): it must
+  # not be cached longer than the regular TTL, or browsers replay an expired URL. Mirrors the branches of
+  # SendFileUpload#send_upload instead of checking the response afterwards, because send_file commits the headers.
+  def object_storage_redirect?(file_uploader)
+    return false if image_scaling_request?(file_uploader)
+    return false if file_uploader.file_storage?
+
+    !file_uploader.proxy_download_enabled?
   end
 
   def model

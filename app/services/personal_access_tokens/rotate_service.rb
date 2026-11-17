@@ -39,17 +39,23 @@ module PersonalAccessTokens
         track_rotation_event
       end
 
-      NotificationService.new.access_token_rotated(token.user, token.name) if response.success?
+      notify_rotated if response.success?
 
       response
     end
 
     private
 
+    # The rotation is committed, so a failed email must not hide the new token from the caller.
+    def notify_rotated
+      NotificationService.new.access_token_rotated(token.user, token.name)
+    rescue StandardError => error
+      Gitlab::ErrorTracking.track_exception(error, personal_access_token_id: token.id)
+    end
+
     attr_reader :current_user, :token, :resource, :params, :target_user
 
     def granular_tokens_enforced?
-      return false unless Feature.enabled?(:granular_personal_access_tokens, token.user)
       return false unless target_user.human?
 
       Gitlab::CurrentSettings.granular_tokens_enforced? && !token.granular?

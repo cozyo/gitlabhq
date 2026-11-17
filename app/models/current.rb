@@ -69,6 +69,17 @@ class Current < ActiveSupport::CurrentAttributes
     super
   end
 
+  # Assigns the organization only for the block. Bypasses the one-shot
+  # `organization=` on purpose; only WorkerContext#with_context calls this.
+  def with_organization(organization)
+    previous = attributes.slice(:organization, :organization_assigned)
+    self.attributes = attributes.merge(organization: organization, organization_assigned: true)
+
+    yield
+  ensure
+    self.attributes = attributes.except(:organization, :organization_assigned).merge(previous)
+  end
+
   def add_granular_denied_permissions(permissions)
     self.granular_denied_permissions = Array(granular_denied_permissions).union(Array(permissions))
   end

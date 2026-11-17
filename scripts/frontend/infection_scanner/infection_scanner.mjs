@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
+import { debuglog } from 'node:util';
 import { createServer } from 'node:http';
 import { execSync } from 'node:child_process';
 import { analyze, createResolver } from './analyze.mjs';
@@ -12,6 +13,7 @@ const cjsRequire = createRequire(import.meta.url);
 const ROOT_PATH = path.resolve(import.meta.dirname, '..', '..', '..');
 const JS_ROOT = path.join(ROOT_PATH, 'app/assets/javascripts');
 const OUTPUT_PATH = path.join(ROOT_PATH, 'tmp', 'infection_scanner.json');
+const debug = debuglog('vue3_infection');
 
 // --- Alias resolution (loaded from webpack config) ---
 
@@ -54,7 +56,7 @@ const resolver = createResolver({
 function discoverEntries() {
   const { generateEntries } = cjsRequire(path.join(ROOT_PATH, 'config/webpack.helpers'));
   const { baseEntryPoints } = cjsRequire(path.join(ROOT_PATH, 'config/helpers/entry_points'));
-  const { entries: generated } = generateEntries(baseEntryPoints.default);
+  const { entries: generated } = generateEntries();
 
   const all = { ...baseEntryPoints, ...generated };
 
@@ -107,7 +109,7 @@ function promoteYamlDeclaredPages(graph) {
     promoted.add(indexPath);
   }
   if (promoted.size > 0) {
-    console.log(
+    debug(
       `[vue3-infection-scanner] Promoted ${promoted.size} vue3_migration.yml page(s) to infected.`,
     );
   }
@@ -116,11 +118,31 @@ function promoteYamlDeclaredPages(graph) {
 
 // --- Duplicated modules check ---
 
-// Each is bound to the Vue version that built it, so two copies are correct.
 const DUPLICATION_EXPECTED = [
+  // Each is bound to the Vue version that built it, so two copies are correct.
   'ee/app/assets/javascripts/invite_members/provider.js',
   'ee/app/assets/javascripts/subscriptions/graphql/graphql.js',
   'app/assets/javascripts/pinia/instance.js',
+  'app/assets/javascripts/lib/utils/vue3compat/init_vue_app.js',
+  'app/assets/javascripts/lib/utils/vue3compat/portal_vue_vue3.js',
+  'app/assets/javascripts/lib/utils/vue3compat/vue_apollo.js',
+  'app/assets/javascripts/lib/utils/vue3compat/vue_router.js',
+  'app/assets/javascripts/lib/utils/vue3compat/vuex.js',
+  // The copy that writes the state is the only copy that reads it.
+  'app/assets/javascripts/behaviors/markdown/render_markdown_tables.js',
+  'app/assets/javascripts/behaviors/shortcuts/shortcuts_work_items.js',
+  'app/assets/javascripts/gl_form.js',
+  'app/assets/javascripts/issuable/popover/index.js',
+  'app/assets/javascripts/lib/utils/text_markdown.js',
+  'app/assets/javascripts/performance_bar/services/performance_bar_service.js',
+  'app/assets/javascripts/tracking/internal_events.js',
+  'ee/app/assets/javascripts/ai/duo_agentic_chat/events/event_hub.js',
+  'ee/app/assets/javascripts/ai/duo_agents_platform/router/utils.js',
+  'ee/app/assets/javascripts/ai/editor_actions/generate_description.js',
+  // Caches of values the copy computes itself.
+  'app/assets/javascripts/content_editor/services/autocomplete_helper.js',
+  'app/assets/javascripts/emoji/index.js',
+  'app/assets/javascripts/gfm_auto_complete.js',
 ];
 
 const stripQuery = (id) => (id.includes('?') ? id.slice(0, id.indexOf('?')) : id);
@@ -131,12 +153,11 @@ function discoverVue3PageSeeds() {
   const { baseEntryPoints, ALWAYS_LOADED_ENTRY_POINTS } = cjsRequire(
     path.join(ROOT_PATH, 'config/helpers/entry_points'),
   );
-  const { entries } = generateEntries(baseEntryPoints.default);
+  const { entries } = generateEntries();
   const dummyFromFile = path.join(JS_ROOT, '__entry__.js');
   const resolveSpecifier = (spec) => resolver.resolveModule(stripQuery(spec), dummyFromFile);
 
-  // Seeded as Vue 2. A global bundle in rollout also appears as a page above,
-  // with its `.vue3` entry seeded infected, so both of its states are checked.
+  // Seeded as Vue 2 in every state, except `main` in the `main` state below.
   const globalSeeds = ALWAYS_LOADED_ENTRY_POINTS.map((name) => {
     const file = resolveSpecifier(baseEntryPoints[name]);
     if (!file) throw new Error(`[vue3-infection-scanner] cannot resolve entry '${name}'`);
@@ -171,6 +192,29 @@ function discoverVue3PageSeeds() {
       seeds: [...seeds, ...globalSeeds],
     });
   }
+
+  // In this state only `main` seeds the Vue 3 lane, so it is the same for every page.
+  // One state with all Vue 2 pages then finds the same duplicates as one state per page,
+  // for about the cost of one page.
+  const mainFile = resolveSpecifier(baseEntryPoints.main);
+  // Unmigrated pages, and rollout pages with their own flag off.
+  const runsVue2 = ([key, specifiers]) =>
+    !key.endsWith('.vue3') && !specifiers.some((spec) => spec.includes('?vue3'));
+  const vue2Pages = Object.entries(entries)
+    .filter(runsVue2)
+    .flatMap(([, specifiers]) =>
+      specifiers.map((spec) => ({ file: resolveSpecifier(spec), infected: false })),
+    )
+    .filter((seed) => seed.file);
+
+  pages.push({
+    entry: 'main',
+    flagState: 'flag on, every page with its own flag off',
+    seeds: [
+      ...vue2Pages,
+      ...globalSeeds.map((seed) => (seed.file === mainFile ? { ...seed, infected: true } : seed)),
+    ],
+  });
   return pages;
 }
 
@@ -193,7 +237,7 @@ function checkDuplicatedModules(result) {
 
   const findings = findDuplicatedModules(options);
   if (!findings.length) {
-    console.log(
+    debug(
       `[vue3-infection-scanner] Duplicated modules check: ${pages.length} page state(s), none found.`,
     );
     return [];
@@ -209,7 +253,7 @@ function writeOutput(result) {
   const dir = path.dirname(OUTPUT_PATH);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(OUTPUT_PATH, JSON.stringify(result, null, 2));
-  console.log(`[vue3-infection-scanner] Written to ${OUTPUT_PATH}. Done.`);
+  debug(`[vue3-infection-scanner] Written to ${OUTPUT_PATH}. Done.`);
 }
 
 // --- Web server ---
@@ -476,11 +520,11 @@ function startServer() {
 async function runAnalysis() {
   analysisRunning = true;
 
-  console.log('[vue3-infection-scanner] Discovering entrypoints...');
+  debug('[vue3-infection-scanner] Discovering entrypoints...');
   const entrypoints = discoverEntries();
-  console.log(`[vue3-infection-scanner] Found ${Object.keys(entrypoints).length} entrypoints`);
+  debug(`[vue3-infection-scanner] Found ${Object.keys(entrypoints).length} entrypoints`);
 
-  console.log('[vue3-infection-scanner] Building import graph...');
+  debug('[vue3-infection-scanner] Building import graph...');
   const result = await analyze({
     rootPath: ROOT_PATH,
     entrypoints,
@@ -495,6 +539,7 @@ async function runAnalysis() {
       }
     },
     onProgress: (parsed, total) => {
+      if (!process.stderr.isTTY) return;
       process.stderr.write(
         parsed === total
           ? `\r[vue3-infection-scanner] Parsed ${total}/${total} files. Done.\n`
@@ -524,11 +569,11 @@ async function runAnalysis() {
         `Vue. Removing the app-root barrier can only add files, so this cannot happen.`,
     );
   }
-  console.log(`[vue3-infection-scanner] App roots: ${appRoots} files`);
-  console.log(
+  debug(`[vue3-infection-scanner] App roots: ${appRoots} files`);
+  debug(
     `[vue3-infection-scanner] Infected: ${infected} / ${Object.keys(result.graph).length} files`,
   );
-  console.log(
+  debug(
     `[vue3-infection-scanner] Exposed to Vue: ${exposedToVue} / ` +
       `${Object.keys(result.graph).length} files`,
   );

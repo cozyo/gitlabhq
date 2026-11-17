@@ -1,5 +1,5 @@
 <script>
-import { GlLink, GlCollapse, GlTooltipDirective } from '@gitlab/ui';
+import { GlLink, GlCollapse } from '@gitlab/ui';
 import { InternalEvents } from '~/tracking';
 import { __, sprintf } from '~/locale';
 import SafeHtml from '~/vue_shared/directives/safe_html';
@@ -30,7 +30,6 @@ export default {
   },
   directives: {
     SafeHtml,
-    GlTooltip: GlTooltipDirective,
   },
   mixins: [InternalEvents.mixin()],
   props: {

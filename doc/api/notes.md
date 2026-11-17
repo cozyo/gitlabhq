@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to manage comments on issues, merge requests, snippets, epics, and wikis.
 title: Notes API
 ---
@@ -54,6 +54,22 @@ Read more on [pagination](rest/_index.md#pagination).
 To help avoid abuse, you can limit your users to a specific number of `Create` requests per minute.
 For more information, see [content creation rate limits](../rate_limits/content_creation.md).
 
+## Note body normalization
+
+When you create or update a note on an issue, merge request, epic, or commit, GitLab normalizes
+the body before saving it.
+This applies to notes sent through any API, including the
+[Discussions API](discussions.md), [Draft notes API](draft_notes.md), and [Commits API](commits.md).
+
+To normalize the body, GitLab does the following:
+
+- Runs and then removes any [quick actions](../user/project/quick_actions.md)
+- Removes carriage return characters (`\r`)
+- Removes trailing whitespace, including trailing newlines
+
+As a result, the `body` returned by later requests might not match the `body` you sent.
+Notes on snippets and wiki pages are saved as sent.
+
 ## Issues
 
 ### List all issue notes
@@ -73,6 +89,7 @@ GET /projects/:id/issues/:issue_iid/notes?activity_filter=only_comments
 | `activity_filter` | string      | no       | Filter notes by activity type. Valid values: `all_notes`, `only_comments`, `only_activity`. Default is `all_notes` |
 | `sort`      | string            | no       | Return issue notes sorted in `asc` or `desc` order. Default is `desc` |
 | `order_by`  | string            | no       | Return issue notes ordered by `created_at` or `updated_at` fields. Default is `created_at` |
+{.sortable}
 
 ```json
 [
@@ -171,6 +188,7 @@ Parameters:
 | `confidential` | boolean           | no       | **Deprecated**: Renamed to `internal`. The confidential flag of a note. Default is false. |
 | `internal`     | boolean           | no       | The internal flag of a note. Overrides `confidential` when both parameters are submitted. Default is false. |
 | `created_at`   | string            | no       | Date time string, ISO 8601 formatted. It must be after 1970-01-01. Example: `2016-03-11T03:45:40Z` (requires administrator or project/group owner rights) |
+{.sortable}
 
 ```shell
 curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -194,6 +212,7 @@ Parameters:
 | `note_id`      | integer           | yes      | The ID of a note. |
 | `body`         | string            | no       | The content of a note. Limited to 1,000,000 characters. |
 | `confidential` | boolean           | no       | **Deprecated**. The confidential flag of a note. Default is false. |
+{.sortable}
 
 ```shell
 curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -453,6 +472,7 @@ Parameters:
 | `created_at`                  | string            | no       | Date time string, ISO 8601 formatted. Example: `2016-03-11T03:45:40Z` (requires administrator or project/group owner rights) |
 | `internal`                    | boolean           | no       | The internal flag of a note. Default is false. |
 | `merge_request_diff_head_sha` | string            | no       | Required for the [`/merge`](../user/project/quick_actions.md#merge) quick action. The SHA of the head commit, which ensures the merge request wasn't updated after the API request was sent. |
+{.sortable}
 
 ```shell
 curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -476,6 +496,7 @@ Parameters:
 | `note_id`           | integer           | no       | The ID of a note |
 | `body`              | string            | yes      | The content of a note. Limited to 1,000,000 characters. |
 | `confidential`      | boolean           | no       | **Deprecated**. The confidential flag of a note. Default is false. |
+{.sortable}
 
 ```shell
 curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -611,6 +632,7 @@ Parameters:
 | `id`           | integer or string | yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group |
 | `confidential` | boolean           | no       | **Deprecated**: Renamed to `internal`. The confidential flag of a note. Default is `false`. |
 | `internal`     | boolean           | no       | The internal flag of a note. Overrides `confidential` when both parameters are submitted. Default is `false`. |
+{.sortable}
 
 ```shell
 curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -634,6 +656,7 @@ Parameters:
 | `note_id`      | integer           | yes      | The ID of a note |
 | `body`         | string            | yes      | The content of a note. Limited to 1,000,000 characters. |
 | `confidential` | boolean           | no       | **Deprecated**. The confidential flag of a note. Default is false. |
+{.sortable}
 
 ```shell
 curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \

@@ -1,5 +1,5 @@
 import getStateKey from 'ee_else_ce/vue_merge_request_widget/stores/get_state_key';
-import { STATUS_CLOSED, STATUS_MERGED, STATUS_OPEN } from '~/issues/constants';
+import { STATUS_CLOSED, STATUS_LOCKED, STATUS_MERGED, STATUS_OPEN } from '~/issues/constants';
 import {
   getTimeago,
   localeDateFormat,
@@ -12,7 +12,6 @@ import { badgeState } from '~/merge_requests/badge_state';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_CI_STAGE } from '~/graphql_shared/constants';
 import {
-  DETAILED_MERGE_STATUS,
   MT_MERGE_STRATEGY,
   MWCP_MERGE_STRATEGY,
   MTWCP_MERGE_STRATEGY,
@@ -24,7 +23,7 @@ import { stateKey } from './state_maps';
 const { format } = getTimeago();
 
 const { states } = STATE_MACHINE;
-const { IDLE } = states;
+const { IDLE, MERGING } = states;
 
 export default class MergeRequestStore {
   constructor(data) {
@@ -38,6 +37,8 @@ export default class MergeRequestStore {
 
     this.stateMachine = machine(STATE_MACHINE.definition);
     this.machineValue = this.stateMachine.value;
+    this.preparing = false;
+    this.mergeabilityChecks = null;
     this.mergeError = data.mergeError;
     this.multipleApprovalRulesAvailable = data.multiple_approval_rules_available || false;
     this.id = data.id;
@@ -193,7 +194,7 @@ export default class MergeRequestStore {
     this.canCherryPickInCurrentMR = currentUser.can_cherry_pick_on_current_merge_request || false;
     this.canRevertInCurrentMR = currentUser.can_revert_on_current_merge_request || false;
 
-    this.setState();
+    this.setState({ isRestData: true });
   }
 
   setGraphqlData(project) {
@@ -209,14 +210,20 @@ export default class MergeRequestStore {
     this.canMerge = mergeRequest.userPermissions.canMerge;
 
     this.branchMissing =
-      mergeRequest.detailedMergeStatus !== 'NOT_OPEN' &&
-      (this.sourceBranchRemoved || !this.targetBranchSha);
+      mergeRequest.state === 'opened' && (this.sourceBranchRemoved || !this.targetBranchSha);
     this.mergeError = mergeRequest.mergeError;
     this.draft = mergeRequest.draft;
     this.mergeRequestState = mergeRequest.state;
 
     this.commitsCount = mergeRequest.commitCount || this.commitsCount;
-    this.detailedMergeStatus = mergeRequest.detailedMergeStatus || this.detailedMergeStatus;
+    this.preparing = mergeRequest.preparing ?? this.preparing;
+    this.mergeabilityChecks = mergeRequest.mergeabilityChecks ?? this.mergeabilityChecks;
+
+    this.setState();
+  }
+
+  setMergeabilityChecks(checks) {
+    this.mergeabilityChecks = checks;
 
     this.setState();
   }
@@ -299,9 +306,13 @@ export default class MergeRequestStore {
     this.userProfileEnableGitpodPath = data.user_profile_enable_gitpod_path;
   }
 
-  setState() {
-    if (this.mergeOngoing) {
+  setState({ isRestData = false } = {}) {
+    if (this.mergeOngoing || this.mergeRequestState === STATUS_LOCKED) {
       this.state = 'merging';
+    } else if (this.isOpen && this.mergeRequestState !== STATUS_OPEN) {
+      // GraphQL saw the merge request leave the open state, but only REST carries the
+      // merged or closed details, so keep the current view until REST confirms it.
+      if (this.mergeRequestState === STATUS_MERGED) this.state = 'merging';
     } else if (this.isOpen) {
       this.state = getStateKey.call(this);
     } else {
@@ -317,7 +328,7 @@ export default class MergeRequestStore {
       }
     }
 
-    this.translateStateToMachine();
+    this.translateStateToMachine(isRestData);
   }
 
   setPaths(data) {
@@ -369,7 +380,9 @@ export default class MergeRequestStore {
   }
 
   get isMergeAllowed() {
-    return this.detailedMergeStatus === DETAILED_MERGE_STATUS.MERGEABLE;
+    return Boolean(
+      this.mergeabilityChecks?.every(({ status }) => status !== 'FAILED' && status !== 'CHECKING'),
+    );
   }
 
   static buildMetrics(metrics) {
@@ -397,7 +410,7 @@ export default class MergeRequestStore {
     return {
       name: user.name || '',
       username: user.username || '',
-      webUrl: user.web_url || '',
+      webPath: user.path || '',
       avatarUrl: user.avatar_url || '',
     };
   }
@@ -441,11 +454,6 @@ export default class MergeRequestStore {
     this.shouldRemoveSourceBranch = removeSourceBranch;
   }
 
-  // eslint-disable-next-line class-methods-use-this
-  get hasMergeChecksFailed() {
-    return false;
-  }
-
   get isApprovalNeeded() {
     return this.hasApprovalsAvailable ? !this.isApproved : false;
   }
@@ -468,7 +476,7 @@ export default class MergeRequestStore {
 
     this.machineValue = this.stateMachine.value;
   }
-  translateStateToMachine() {
+  translateStateToMachine(isRestData = false) {
     const transition = stateToTransitionMap[this.state];
     let transitionOptions = {
       state: IDLE,
@@ -477,6 +485,9 @@ export default class MergeRequestStore {
 
     if (transition) {
       transitionOptions = { transition };
+    } else if (this.machineValue === MERGING && !isRestData) {
+      // Only REST data says if a merge is still ongoing, so other data must not cancel it.
+      return;
     }
 
     this.transitionStateMachine(transitionOptions);

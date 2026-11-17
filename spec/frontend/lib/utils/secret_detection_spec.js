@@ -212,6 +212,39 @@ describe('detectAndConfirmSensitiveTokens', () => {
     });
   });
 
+  describe('with a routable deploy token', () => {
+    const routableDeployToken = 'gldt-YWFhYWFhYWFhYWFhYWFhYWM6MQpvOjEKcDoya2Z4Mw8.01.170ugz89l'; // gitleaks:allow
+    const getModalHtmlMessage = () => confirmAction.mock.calls[0][1].modalHtmlMessage;
+
+    it('detects the full token', async () => {
+      await detectAndConfirmSensitiveTokens({ content: `token: ${routableDeployToken}` });
+
+      expect(getModalHtmlMessage()).toContain(
+        `GitLab Deploy Token (routable): ${routableDeployToken}`,
+      );
+    });
+
+    describe('when instance token prefix is set', () => {
+      beforeEach(() => {
+        gon.instance_token_prefix = 'instanceprefix';
+      });
+
+      afterEach(() => {
+        delete gon.instance_token_prefix;
+      });
+
+      it('detects the full token including the instance prefix', async () => {
+        await detectAndConfirmSensitiveTokens({
+          content: `token: instanceprefix-${routableDeployToken}`,
+        });
+
+        expect(getModalHtmlMessage()).toContain(
+          `GitLab Deploy Token (routable): instanceprefix-${routableDeployToken}`,
+        );
+      });
+    });
+  });
+
   describe('warning modal', () => {
     const findings = secretDetectionFindings;
     const baseConfirmActionParams = {

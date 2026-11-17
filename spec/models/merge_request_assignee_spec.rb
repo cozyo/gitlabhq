@@ -52,5 +52,17 @@ RSpec.describe MergeRequestAssignee, feature_category: :code_review_workflow do
         expect(assignees.last.user_id).to eq user.id
       end
     end
+
+    context 'with_issuables_for_update' do
+      it 'preloads the merge requests and their target projects',
+        :aggregate_failures do
+        assignee = described_class.in_projects([project]).with_issuables_for_update.first
+
+        expect(assignee.association(:merge_request)).to be_loaded
+        expect(assignee.merge_request.association(:target_project)).to be_loaded
+        expect(assignee.merge_request.target_project.association(:project_namespace)).to be_loaded
+        expect(assignee.merge_request.target_project.namespace.association(:namespace_settings_with_ancestors_inherited_settings)).to be_loaded
+      end
+    end
   end
 end

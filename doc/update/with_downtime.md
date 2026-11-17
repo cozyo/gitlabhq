@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Upgrade a multi-node instance with downtime
 description: Upgrade a multi-node Linux package-based or cloud-native instance with downtime.
 ---
@@ -233,7 +233,6 @@ database migrations. On the deploy node:
 
       - The host and port for your database server (non-clustered PostgreSQL).
       - The host and port for your cluster leader if you're running Patroni.
-
    1. Apply the changes:
 
       ```shell

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe EmailsHelper, feature_category: :shared do
+RSpec.describe EmailsHelper, feature_category: :notifications do
   include EmailsHelperTestHelper
   include NotifyHelper
 

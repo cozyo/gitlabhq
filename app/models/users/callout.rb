@@ -11,9 +11,9 @@ module Users
       gke_cluster_integration: 1,
       # 2 removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/221007
       cluster_security_warning: 3,
-      ultimate_trial: 4,                         # EE-only
-      geo_enable_hashed_storage: 5,              # EE-only
-      geo_migrate_hashed_storage: 6,             # EE-only
+      ultimate_trial: 4, # EE-only
+      # 5 removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266855
+      # 6 removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267958
       canary_deployment: 7,                      # EE-only
       gold_trial_billings: 8,                    # EE-only
       suggest_popover_dismissed: 9,
@@ -136,7 +136,17 @@ module Users
       feature_library_shimmer_seen: 132,
       work_item_decision_log_popover: 133, # EE-only
       # 134 removed in https://gitlab.com/gitlab-org/gitlab/-/work_items/631979
-      analytics_dashboards_explore_intro_banner: 135 # EE-only
+      analytics_dashboards_explore_intro_banner: 135, # EE-only
+      work_item_ticket_migration: 136,
+      ci_catalog_release_alert: 137,
+      tailored_navigation_onboarding: 138,
+      tailored_navigation_default_pins_merged: 139,
+      use_gitlab_locally_homepage_widget: 140,
+      work_item_board_view_popover: 141, # EE-only
+      security_configuration_nav_indicator: 142, # EE-only
+      security_inventory_nav_indicator: 143, # EE-only
+      triage_and_remediation_tab_new_label: 144, # EE-only
+      security_inventory_capabilities_new_label: 145 # EE-only
     }
 
     validates :feature_name,

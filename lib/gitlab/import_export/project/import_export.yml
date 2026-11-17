@@ -183,6 +183,10 @@ included_attributes:
     - :allow_composite_identities_to_run_pipelines
     - :display_pipeline_variables
     - :resource_group_default_process_mode
+    - :max_pipelines_per_merge_train
+    - :cross_project_push_for_job_token_allowed
+    - :merge_train_enforcement
+    - :skip_branch_pipelines_for_mrs
   project_badges:
     - :created_at
     - :image_url
@@ -1288,13 +1292,11 @@ ee:
       - :max_file_size
       - :deny_delete_tag
       - :member_check
-      - :is_sample
       - :prevent_secrets
       - :reject_unsigned_commits
       - :commit_committer_check
       - :regexp_uses_re2
       - :reject_non_dco_commits
-      - :organization
     unprotect_access_levels:
       - :access_level
       - :user_id

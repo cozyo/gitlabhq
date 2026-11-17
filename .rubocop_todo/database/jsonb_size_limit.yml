@@ -49,7 +49,6 @@ Database/JsonbSizeLimit:
     - 'ee/app/models/dast_site_profile.rb'
     - 'ee/app/models/ee/application_setting.rb'
     - 'ee/app/models/ee/namespace_setting.rb'
-    - 'ee/app/models/ee/project_setting.rb'
     - 'ee/app/models/gitlab_subscriptions/member_management/member_approval.rb'
     - 'ee/app/models/members/member_role.rb'
     - 'ee/app/models/merge_request/predictions.rb'

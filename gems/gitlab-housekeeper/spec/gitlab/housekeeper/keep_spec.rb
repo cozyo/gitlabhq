@@ -26,8 +26,10 @@ RSpec.describe ::Gitlab::Housekeeper::Keep do
     # rubocop:disable Lint/BinaryOperatorWithIdenticalOperands -- binary operator is used in parameterized table
     where(:has_conflicts, :push_when_conflict, :already_approved, :push_when_approved, :code_update_required,
       :expected_result) do
-      true  | true  | true  | false | false | true
-      true  | true  | false | false | false | true
+      true  | true  | true  | false | true  | true
+      true  | true  | false | false | true  | true
+      true  | true  | true  | false | false | false
+      true  | true  | false | false | false | false
       true  | false | true  | false | false | false
       true  | false | false | false | true  | true
       false | true  | true  | false | true  | false
@@ -56,6 +58,16 @@ RSpec.describe ::Gitlab::Housekeeper::Keep do
   describe '#recreate_when_closed?' do
     it 'defaults to false' do
       expect(keep_instance.recreate_when_closed?).to be false
+    end
+  end
+
+  describe '#target_branch' do
+    it 'defaults to master' do
+      expect(keep_instance.send(:target_branch)).to eq('master')
+    end
+
+    it 'returns the branch the runner was invoked with' do
+      expect(test_keep_class.new(target_branch: 'a-target-branch').send(:target_branch)).to eq('a-target-branch')
     end
   end
 

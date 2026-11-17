@@ -107,6 +107,8 @@ module Mutations
         end
 
         def error_for(result)
+          # The move service returns nil, not an error, when the lists are not on the board or the user cannot move it.
+          return ['Item could not be moved. Check the list IDs and your permissions on this board.'] if result.nil?
           return [] unless result.error?
 
           [result.message]

@@ -20,8 +20,13 @@ module MergeRequests
 
     def async_execute
       return service_error if service_error
+      return if check_running?
 
-      MergeRequestMergeabilityCheckWorker.perform_async(merge_request.id)
+      # Some callers, like the instance-wide merge request list, enqueue with no project in context.
+      # The worker's concurrency limit scope counts a job only against its root namespace.
+      Gitlab::ApplicationContext.with_context(project: project) do
+        MergeRequestMergeabilityCheckWorker.perform_async(merge_request.id)
+      end
     end
 
     # Updates the MR merge_status. Whenever it switches to a can_be_merged state,
@@ -41,17 +46,24 @@ module MergeRequests
     # Returns a ServiceResponse indicating merge_status is/became can_be_merged
     # and the merge-ref is synced. Success in case of being/becoming mergeable,
     # error otherwise.
-    def execute(recheck: false, retry_lease: true)
+    def execute(recheck: false, retry_lease: true, mark_as_checking: false)
       return service_error if service_error
 
-      in_write_lock(retry_lease: retry_lease) do |retried|
+      result = in_write_lock(retry_lease: retry_lease) do |retried|
         # When multiple calls are waiting for the same lock (retry_lease),
         # it's possible that when granted, the MR status was already updated for
         # that object, therefore we reset if there was a lease retry.
         merge_request.reset if retried
 
+        # Only once the lease is held, and only when this check will write a status, so a
+        # checking status always belongs to a running check that writes or requeues.
+        MergeRequest.batch_mark_as_checking([merge_request.id]) if mark_as_checking && merge_request.recheck_merge_status?
+
         check_mergeability(recheck)
       end
+
+      requeue_discarded_check
+      result
     rescue FailedToObtainLockError => error
       ServiceResponse.error(message: error.message)
     end
@@ -90,8 +102,6 @@ module MergeRequests
     # lease here.
     #
     def in_write_lock(retry_lease:, &block)
-      lease_key = "mergeability_check:#{merge_request.id}"
-
       lease_opts = {
         ttl: 1.minute,
         retries: retry_lease ? 10 : 0,
@@ -99,6 +109,37 @@ module MergeRequests
       }
 
       in_lock(lease_key, **lease_opts, &block)
+    end
+
+    def lease_key
+      "mergeability_check:#{merge_request.id}"
+    end
+
+    # Behind the flag, only a check that holds the lease marks the status checking, and any
+    # uncheck after that resets it. Checking without the lease means that check died.
+    #
+    # @return [Boolean] whether a running check will write the merge status or queue the next check
+    def check_running?
+      project_actor = Project.actor_from_id(merge_request.target_project_id)
+      return false unless Feature.enabled?(:mergeability_check_skip_enqueue_while_running, project_actor)
+      return false unless merge_request.checking? || merge_request.cannot_be_merged_rechecking?
+
+      Gitlab::ExclusiveLease.get_uuid(lease_key).present?
+    end
+
+    # Reads skip enqueuing while this check holds the lease, so a check that discards its
+    # result queues the next one. Runs after the lease is released, so that job can take it.
+    def requeue_discarded_check
+      return unless @merge_status_discarded
+      return unless Feature.enabled?(:mergeability_check_skip_enqueue_while_running, project)
+
+      # A final status was written for the row's current inputs. A row whose latest diff id
+      # doesn't match the diff a check reads discards every check, so requeuing it would loop.
+      current = MergeRequest.find_by_id(merge_request.id)
+      return unless current&.recheck_merge_status?
+      return unless current.merge_status_inputs_consistent?
+
+      MergeRequestMergeabilityCheckWorker.perform_async(merge_request.id)
     end
 
     def payload

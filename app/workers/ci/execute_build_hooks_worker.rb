@@ -6,16 +6,23 @@ module Ci
 
     data_consistency :delayed
 
-    feature_category :pipeline_composition
+    feature_category :continuous_integration
     urgency :low
+    # GitLab.com runs this on low-urgency-ci-pipeline. The 25% low-urgency default sits below the
+    # worker's peak there; 45% clears it. 20% of that caps one top-level group at 9% of the shard.
+    max_concurrency_limit_percentage 0.45
+    concurrency_limit_scope(:root_namespace, max_percentage: 0.2,
+      enabled: -> { Feature.enabled?(:ci_pipeline_execution_concurrency_limit_scope_wave_three, :instance) })
 
     idempotent!
 
-    def perform(project_id, build_data_or_build_id, build_state = nil)
+    def perform(project_id, build_id, build_state = nil)
       project = Project.find_by_id(project_id)
       return unless project
+      return unless project.has_active_hooks?(:job_hooks) || project.has_active_integrations?(:job_hooks)
 
-      build_data = resolve_build_data(build_data_or_build_id, build_state)
+      cache_enabled = Feature.enabled?(:ci_build_hook_commit_cache, Project.actor_from_id(project_id))
+      build_data = resolve_build_data(project, build_id, build_state, cache_enabled)
       return unless build_data
 
       project.execute_hooks(build_data, :job_hooks) if project.has_active_hooks?(:job_hooks)
@@ -26,15 +33,22 @@ module Ci
 
     private
 
-    def resolve_build_data(build_data_or_build_id, build_state)
-      return build_data_or_build_id.with_indifferent_access if build_data_or_build_id.is_a?(Hash)
+    def resolve_build_data(project, build_id, build_state, cache_enabled)
+      return if build_id.is_a?(Hash)
 
-      build = Ci::Build.find_by_id(build_data_or_build_id)
+      build = Ci::Build.find_by_id(build_id)
       return unless build
 
       ActiveRecord::Associations::Preloader.new(records: [build], associations: { runner: :tags }).call
 
-      Gitlab::DataBuilder::Build.build(build)
+      data = if cache_enabled && build.project_id == project.id
+               git_commit = Gitlab::Ci::BuildHookCommitCache.new(project, build.sha).fetch { Commit.lazy(project, build.sha).itself }
+               Gitlab::DataBuilder::Build.build(build, git_commit: git_commit)
+             else
+               Gitlab::DataBuilder::Build.build(build)
+             end
+
+      data
         .with_indifferent_access
         .merge(pinned_attributes(build_state))
     end

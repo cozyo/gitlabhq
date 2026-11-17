@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Upgrade Linux package instances
 description: Upgrade a single-node Linux package-based instance.
 ---
@@ -183,24 +183,6 @@ sudo zypper install gitlab-ce
 
 {{< /tab >}}
 
-{{< tab title="SUSE Enterprise Server 12.2/12.5" >}}
-
-```shell
-# GitLab Enterprise Edition (specific version)
-sudo zypper install gitlab-ee=<version>-ee.0.sles12
-
-# GitLab Community Edition (specific version)
-sudo zypper install gitlab-ce=<version>-ce.0.sles12
-
-# GitLab Enterprise Edition (latest version)
-sudo zypper install gitlab-ee
-
-# GitLab Community Edition (latest version)
-sudo zypper install gitlab-ce
-```
-
-{{< /tab >}}
-
 {{< /tabs >}}
 
 ### Pre-download a package from the official repository
@@ -284,20 +266,6 @@ sudo zypper install /var/cache/zypp/packages/gitlab_gitlab-ee/Packages/g/gitlab-
 # GitLab Community Edition
 sudo zypper install --download-only gitlab-ce-<version>-ce.0.sles15.x86_64
 sudo zypper install /var/cache/zypp/packages/gitlab_gitlab-ce/Packages/g/gitlab-ce-<version>-ce.sles15.x86_64.rpm
-```
-
-{{< /tab >}}
-
-{{< tab title="SUSE Enterprise Server 12.2/12.5" >}}
-
-```shell
-# GitLab Enterprise Edition
-sudo zypper install --download-only gitlab-ee-<version>-ee.0.sles12.x86_64
-sudo zypper install /var/cache/zypp/packages/gitlab_gitlab-ee/Packages/g/gitlab-ee-<version>-ee.0.sles12.x86_64.rpm
-
-# GitLab Community Edition
-sudo zypper install --download-only gitlab-ce-<version>-ce.0.sles12.x86_64
-sudo zypper install /var/cache/zypp/packages/gitlab_gitlab-ce/Packages/g/gitlab-ce-<version>-ce.0.sles12.x86_64.rpm
 ```
 
 {{< /tab >}}

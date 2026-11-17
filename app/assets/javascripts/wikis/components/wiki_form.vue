@@ -1,7 +1,7 @@
 <script>
-import jsYaml from 'js-yaml';
 import { isEmpty } from 'lodash-es';
 import { markRaw } from 'vue';
+import { stringify } from 'yaml';
 import {
   GlForm,
   GlButton,
@@ -10,7 +10,6 @@ import {
   GlFormGroup,
   GlFormInput,
   GlFormSelect,
-  GlTooltipDirective,
   GlDisclosureDropdown,
   GlModal,
   GlFormTextarea,
@@ -55,6 +54,14 @@ const SAVE_MESSAGE = {
 };
 
 const AUTO_GENERATED_PATH_DATE_FORMAT = 'yyyymmddHHMMss';
+
+// The backend reads front matter as YAML 1.1, where unquoted `on`, `yes` or `1:30` are not
+// strings, and it refuses aliases.
+const FRONT_MATTER_YAML_OPTIONS = {
+  version: '1.1',
+  singleQuote: true,
+  aliasDuplicateObjects: false,
+};
 
 function getPagePath(pageInfo) {
   return pageInfo.persisted ? pageInfo.path : pageInfo.createPath;
@@ -174,9 +181,6 @@ export default {
     GlDisclosureDropdown,
     GlToggle,
     CollaboratorsIndicator,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   mixins: [trackingMixin, glFeatureFlagsMixin()],
   inject: ['formatOptions', 'pageInfo', 'drawioUrl', 'templates', 'wikiUrl'],
@@ -308,7 +312,7 @@ export default {
       const serializedFrontMatter =
         this.isTemplate || isEmpty(this.frontMatter)
           ? ''
-          : `---\n${jsYaml.safeDump(this.frontMatter, { skipInvalid: true })}---\n`;
+          : `---\n${stringify(this.frontMatter, FRONT_MATTER_YAML_OPTIONS)}---\n`;
 
       return `${serializedFrontMatter}${this.content}`;
     },

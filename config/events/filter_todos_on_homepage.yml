@@ -7,7 +7,7 @@ identifiers:
 - user
 additional_properties:
   property:
-    description: Which tab the person selected - a to-do action type (review_requested, assigned, build_failed, unmergeable or review_submitted), or "everything" for the unfiltered "All" tab. The homepage exposes a shortlist of five reasons, not the full set available on the To-Do List page.
+    description: Which tab the person selected - a to-do action type (review_requested, assigned, build_failed, unmergeable, or the review_submitted tab, which also covers review_approved and review_changes_requested), or "everything" for the unfiltered "All" tab. The homepage exposes a shortlist of five reasons, not the full set available on the To-Do List page.
 product_group: engagement
 product_categories:
 - notifications

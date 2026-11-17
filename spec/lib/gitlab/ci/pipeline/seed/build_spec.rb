@@ -10,17 +10,44 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
   let_it_be(:partition_id) { Ci::Pipeline.current_partition_value }
 
   let_it_be(:pipeline) do
-    build(:ci_empty_pipeline, project: project, sha: head_sha, iid: 1, partition_id: partition_id)
+    build(:ci_pipeline, project: project, sha: head_sha, iid: 1, partition_id: partition_id)
   end
 
   let(:root_variables) { [] }
   let(:seed_context) { Gitlab::Ci::Pipeline::Seed::Context.new(pipeline, root_variables: root_variables) }
   let(:attributes) { { name: 'rspec', ref: 'master', scheduling_type: :stage, when: 'on_success' } }
   let(:previous_stages) { [] }
-  let(:current_stage) { instance_double(Gitlab::Ci::Pipeline::Seed::Stage, seeds_names: [attributes[:name]]) }
+  let(:current_stage) do
+    instance_double(
+      Gitlab::Ci::Pipeline::Seed::Stage,
+      seeds_names: [attributes[:name]],
+      find_seed_by_name: nil
+    )
+  end
 
   let(:seed_build) { described_class.new(seed_context, attributes, previous_stages + [current_stage]) }
   let(:seed_resource) { seed_build.to_resource }
+
+  describe '#included?' do
+    it 'checks the execution time before evaluating inclusion' do
+      expect(seed_context).to receive(:check_execution_time!).once.ordered
+      expect(seed_context.logger).to receive(:instrument).with(:pipeline_seed_build_inclusion).once.ordered
+        .and_call_original
+
+      2.times { seed_build.included? }
+    end
+
+    context 'when the execution time has expired' do
+      before do
+        allow(seed_context).to receive(:check_execution_time!)
+          .and_raise(Gitlab::Ci::Pipeline::Seed::Context::TimeoutError)
+      end
+
+      it 'raises a timeout error' do
+        expect { seed_build.included? }.to raise_error(Gitlab::Ci::Pipeline::Seed::Context::TimeoutError)
+      end
+    end
+  end
 
   describe '#attributes' do
     subject(:seed_attributes) { seed_build.attributes }
@@ -45,6 +72,15 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           interruptible: false,
           config: { options: { start_in: '3 hours' }, yaml_variables: [] }
         )
+      end
+    end
+
+    context 'with job:description' do
+      let(:attributes) { { name: 'rspec', ref: 'master', options: { description: 'Unit tests' } } }
+
+      it 'assigns the description to the job definition options' do
+        expect(seed_resource.temp_job_definition).to be_valid
+        expect(seed_resource.temp_job_definition.config[:options]).to eq(description: 'Unit tests')
       end
     end
 
@@ -760,7 +796,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
       let(:user) { create(:user) }
 
       let(:pipeline) do
-        build(:ci_empty_pipeline, project: project, sha: head_sha, iid: 1, user: user, partition_id: partition_id)
+        build(:ci_pipeline, project: project, sha: head_sha, iid: 1, user: user, partition_id: partition_id)
       end
 
       let(:attributes) do
@@ -818,7 +854,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
     subject { seed_build.to_resource }
 
     # The shared pipeline is frozen and reused, so persisting it needs a throwaway instance.
-    let(:pipeline) { build(:ci_empty_pipeline, project: project, sha: head_sha, iid: 1, partition_id: partition_id) }
+    let(:pipeline) { build(:ci_pipeline, project: project, sha: head_sha, iid: 1, partition_id: partition_id) }
 
     it 'memoizes a resource that is not persisted without explicit assignment', :aggregate_failures do
       pipeline.save!
@@ -993,7 +1029,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
       using RSpec::Parameterized
 
       let(:pipeline) do
-        build(:ci_empty_pipeline, ref: 'deploy', tag: false, source: source, project: project, iid: 1,
+        build(:ci_pipeline, ref: 'deploy', tag: false, source: source, project: project, iid: 1,
           partition_id: partition_id)
       end
 
@@ -1499,6 +1535,42 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
             'Failed to parse rule for rspec: rules:changes:compare_to is not a valid ref'
           )
         end
+
+        it 'reports a rules parse error so the stage can decide' do
+          expect(seed_build.rules_parse_error?).to be(true)
+        end
+
+        context 'when marked as a rules parse failure' do
+          before do
+            seed_build.mark_rules_parse_failure!
+          end
+
+          it 'is included as a failed job and reports no error', :aggregate_failures do
+            is_expected.to be_included
+            expect(seed_build.errors).to be_nil
+            expect(seed_build.attributes).to include(
+              when: 'on_success',
+              status: :failed,
+              failure_reason: :rules_parse_failure,
+              allow_failure: true
+            )
+          end
+
+          it 'builds a resource that never runs and cannot be retried', :aggregate_failures do
+            resource = seed_build.to_resource
+
+            expect(resource).to be_failed
+            expect(resource).to be_rules_parse_failure
+            expect(resource.allow_failure).to be(true)
+            expect(resource.retryable?).to be(false)
+          end
+
+          it 'carries the exact clause error as a job message' do
+            expect(seed_build.to_resource.job_messages.map(&:content)).to contain_exactly(
+              'rules:changes:compare_to is not a valid ref'
+            )
+          end
+        end
       end
     end
   end
@@ -1560,7 +1632,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
     end
 
     context 'when build job is part of the same stage' do
-      let(:current_stage) { double(seeds_names: [attributes[:name], 'build']) }
+      let(:current_stage) { double(seeds_names: [attributes[:name], 'build'], find_seed_by_name: nil) }
 
       it 'is included and does not have errors', :aggregate_failures do
         is_expected.to be_included
@@ -1606,7 +1678,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
     subject { seed_build }
 
     # These examples replace the pipeline's variables, so they need their own instance instead of the shared one.
-    let(:pipeline) { build(:ci_empty_pipeline, project: project, sha: head_sha, iid: 1, partition_id: partition_id) }
+    let(:pipeline) { build(:ci_pipeline, project: project, sha: head_sha, iid: 1, partition_id: partition_id) }
 
     let(:pipeline_variables_attributes) { [] }
 
@@ -1649,6 +1721,71 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           expect(subject.included?).to be(true)
         end
       end
+    end
+
+    context 'when the expanded variables exceed the size limit' do
+      let(:pipeline_variables_attributes) do
+        [
+          { key: 'A', value: '$B$B' },
+          { key: 'B', value: 'abcdef' }
+        ]
+      end
+
+      before do
+        stub_const('Gitlab::Ci::Variables::Collection::MAX_EXPANDED_SIZE', 10)
+      end
+
+      it 'returns an error' do
+        expect(subject.errors).to contain_exactly(
+          'rspec: expanded variables exceed the limit of 10 B at variable `A`')
+      end
+    end
+  end
+
+  describe 'null bytes' do
+    subject { seed_build.errors }
+
+    let(:null_byte_error) { "rspec: #{described_class::NULL_BYTE_ERROR}" }
+
+    context 'when a job variable contains a null byte' do
+      let(:attributes) { { name: 'rspec', ref: 'master', job_variables: [{ key: 'BLUE', value: "\0[0;34m" }] } }
+
+      it { is_expected.to contain_exactly(null_byte_error) }
+    end
+
+    context 'when an inherited root variable contains a null byte' do
+      let(:root_variables) { [{ key: 'BLUE', value: "\0[0;34m" }] }
+
+      it { is_expected.to contain_exactly(null_byte_error) }
+    end
+
+    context 'when the script contains a null byte' do
+      let(:attributes) { { name: 'rspec', ref: 'master', options: { script: ["echo \0[0;34m"] } } }
+
+      it { is_expected.to contain_exactly(null_byte_error) }
+    end
+
+    context 'when the job name contains a null byte' do
+      let(:attributes) { { name: "rs\0pec", ref: 'master' } }
+
+      it 'removes the null byte from the job name in the error' do
+        is_expected.to contain_exactly(null_byte_error)
+      end
+    end
+
+    context 'when the job is excluded by rules' do
+      let(:attributes) do
+        { name: 'rspec', ref: 'master', rules: [{ when: 'never' }], job_variables: [{ key: 'BLUE', value: "\0" }] }
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the root variable is not inherited' do
+      let(:root_variables) { [{ key: 'BLUE', value: "\0[0;34m" }] }
+      let(:attributes) { { name: 'rspec', ref: 'master', root_variables_inheritance: false } }
+
+      it { is_expected.to be_empty }
     end
   end
 end

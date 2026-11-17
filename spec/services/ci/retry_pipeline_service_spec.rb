@@ -27,10 +27,41 @@ RSpec.describe Ci::RetryPipelineService, '#execute', feature_category: :continuo
     end
 
     it 'clears the finished_at timestamp' do
+      create_build('rspec', :failed, build_stage)
       pipeline.update!(finished_at: 1.hour.ago)
 
       expect { service.execute(pipeline) }
         .to change { pipeline.reload.finished_at }.to(nil)
+    end
+
+    it 'keeps the project instance it was given on the pipeline' do
+      create_build('rspec', :failed, build_stage)
+
+      service.execute(pipeline)
+
+      expect(pipeline.project).to be(project)
+    end
+
+    context 'when all jobs have completed successfully' do
+      before do
+        create_build('rspec', :success, build_stage)
+      end
+
+      it 'preserves the completion timestamp without creating new jobs', :aggregate_failures do
+        finished_at = pipeline.reload.finished_at
+        job_ids = pipeline.builds.ids
+
+        expect(pipeline).to be_success
+        expect(finished_at).to be_present
+        expect(pipeline.needs_processing?).to be(false)
+
+        response = service.execute(pipeline)
+
+        expect(response).to be_success
+        expect(pipeline.reload).to be_success
+        expect(pipeline.finished_at).to eq(finished_at)
+        expect(pipeline.builds.ids).to match_array(job_ids)
+      end
     end
 
     context 'when there are already retried jobs present' do
@@ -294,13 +325,22 @@ RSpec.describe Ci::RetryPipelineService, '#execute', feature_category: :continuo
     end
 
     it 'closes all todos about failed jobs for pipeline' do
-      expect(::MergeRequests::AddTodoWhenBuildFailsService)
-        .to receive_message_chain(:new, :close_all)
+      create_build('rspec', :failed, build_stage)
+
+      allow(::MergeRequests::AddTodoWhenBuildFailsService).to receive(:new).and_call_original
+
+      expect_next_instance_of(
+        ::MergeRequests::AddTodoWhenBuildFailsService, project: project, current_user: user
+      ) do |todo_service|
+        expect(todo_service).to receive(:close_all).with(pipeline)
+      end
 
       service.execute(pipeline)
     end
 
     it 'reprocesses the pipeline' do
+      create_build('rspec', :failed, build_stage)
+
       expect_any_instance_of(Ci::ProcessPipelineService).to receive(:execute)
 
       service.execute(pipeline)
@@ -308,6 +348,7 @@ RSpec.describe Ci::RetryPipelineService, '#execute', feature_category: :continuo
 
     shared_examples 'updates the bridge status when authorized' do
       before do
+        create(:ci_build, :failed, pipeline: pipeline)
         create(:ci_sources_pipeline, pipeline: pipeline, source_job: bridge)
       end
 
@@ -384,6 +425,29 @@ RSpec.describe Ci::RetryPipelineService, '#execute', feature_category: :continuo
       end
     end
 
+    context 'when the pipeline is processed concurrently during the retry', :sidekiq_inline do
+      # Re-queueing the skipped job enqueues PipelineProcessWorker, which in production can
+      # set the pipeline running (bumping its lock_version) before this request reaches the
+      # finished_at reset. Inline Sidekiq reproduces that ordering.
+      before do
+        create_build('build 1', :success, build_stage)
+        create_build('test 2', :failed, test_stage)
+        create_build('report 3', :skipped, deploy_stage)
+        pipeline.update!(finished_at: 1.hour.ago)
+      end
+
+      it 'reloads the stale pipeline and clears finished_at', :aggregate_failures do
+        expect(pipeline).to receive(:reset).once.and_call_original
+
+        expect(service.execute(pipeline)).to be_success
+
+        expect(pipeline.reload.finished_at).to be_nil
+        expect(pipeline).to be_running
+        expect(build('test 2')).to be_pending
+        expect(build('report 3')).to be_created
+      end
+    end
+
     context 'when the pipeline is locked for the duration of the retry' do
       let(:lock_key) { "ci:retry_pipeline_service:lock:#{pipeline.id}" }
 
@@ -437,17 +501,6 @@ RSpec.describe Ci::RetryPipelineService, '#execute', feature_category: :continuo
         expect(response.message).to eq('Pipeline is already being retried')
         expect(build('rspec')).to be_failed
         expect(pipeline.reload).not_to be_running
-      end
-
-      context 'when the feature flag is disabled' do
-        before do
-          stub_feature_flags(lock_concurrent_pipeline_retries: false)
-        end
-
-        it 'retries the pipeline without taking the lock', :aggregate_failures do
-          expect(service.execute(pipeline)).to be_success
-          expect(build('rspec')).to be_pending
-        end
       end
     end
 
@@ -641,17 +694,6 @@ RSpec.describe Ci::RetryPipelineService, '#execute', feature_category: :continuo
           expect(service.execute(other_pipeline)).to be_success
         end
       end
-
-      context 'when the feature flag is disabled' do
-        before do
-          stub_feature_flags(rate_limit_pipeline_retry: false)
-          stub_application_setting(pipeline_retry_limit_per_user_project: 1)
-        end
-
-        it 'does not throttle' do
-          2.times { expect(service.execute(pipeline)).to be_success }
-        end
-      end
     end
 
     context 'when the user cannot retry the pipeline' do
@@ -691,14 +733,14 @@ RSpec.describe Ci::RetryPipelineService, '#execute', feature_category: :continuo
     before do
       project.add_maintainer(user)
 
-      create_build('rspec 1', :failed, test_stage, project: project, ref: pipeline.ref)
+      create_build('rspec 1', :failed, test_stage, ref: pipeline.ref)
 
       allow_any_instance_of(Project).to receive(:empty_repo?).and_return(false)
       allow_any_instance_of(Project).to receive(:branch_allows_collaboration?).and_return(true)
     end
 
     it 'allows to retry failed pipeline' do
-      service.execute(pipeline)
+      expect(described_class.new(forked_project, user).execute(pipeline)).to be_success
 
       expect(build('rspec 1')).to be_pending
       expect(pipeline).to be_running

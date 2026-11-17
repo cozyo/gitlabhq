@@ -134,6 +134,14 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
         expect(response).to have_gitlab_http_status(:ok)
         expect(assigns(:issues).size).to eq(0)
       end
+
+      it 'does not count issues for atom feeds' do
+        expect(Gitlab::IssuablesCountForState).not_to receive(:new)
+
+        get :index, params: params, format: 'atom'
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
     end
 
     context 'external authorization' do
@@ -205,19 +213,6 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
         it_behaves_like 'redirects to show work item page' do
           subject(:make_request) do
             get :edit, params: { namespace_id: project.namespace, project_id: project, id: task.iid, query: 'any' }
-          end
-        end
-      end
-
-      context 'update action' do
-        it_behaves_like 'redirects to show work item page' do
-          subject(:make_request) do
-            put :update, params: {
-              namespace_id: project.namespace,
-              project_id: project,
-              id: task.iid,
-              issue: { title: 'New title' }
-            }
           end
         end
       end
@@ -680,6 +675,23 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
         expect(response).to have_gitlab_http_status(:not_found)
       end
     end
+
+    context 'when the request format is HTML' do
+      before_all do
+        project.add_developer(user)
+      end
+
+      it 'responds with 404' do
+        put :update, params: {
+          namespace_id: project.namespace,
+          project_id: project,
+          id: issue.to_param,
+          issue: issue_params
+        }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
   end
 
   describe 'GET #realtime_changes' do
@@ -809,7 +821,7 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
       end
 
       context 'when admin mode is disabled' do
-        xit 'returns 404 for admin' do
+        it 'returns 404 for admin', skip: 'Some actions redirect to the work item instead of returning 404' do
           sign_in(admin)
           go(id: unescaped_parameter_value.to_param)
 
@@ -1020,20 +1032,6 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
             namespace_id: project.namespace.to_param,
             project_id: project,
             id: id
-          }
-      end
-    end
-
-    describe 'PUT #update' do
-      it_behaves_like 'restricted action', success: 302
-
-      def go(id:)
-        put :update,
-          params: {
-            namespace_id: project.namespace.to_param,
-            project_id: project,
-            id: id,
-            issue: { title: 'New title' }
           }
       end
     end
@@ -1595,82 +1593,6 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
     end
   end
 
-  describe 'POST #import_csv' do
-    let_it_be(:project) { create(:project, :public) }
-
-    let(:file) { fixture_file_upload('spec/fixtures/csv_comma.csv') }
-
-    context 'unauthorized' do
-      it 'returns 404 for guests' do
-        sign_out(:user)
-
-        import_csv
-
-        expect(response).to have_gitlab_http_status :not_found
-      end
-
-      context 'when user is a reporter' do
-        before_all do
-          project.add_reporter(user)
-        end
-
-        before do
-          sign_in(user)
-        end
-
-        it 'returns 404 for project members with reporter role' do
-          import_csv
-
-          expect(response).to have_gitlab_http_status :not_found
-        end
-      end
-    end
-
-    context 'authorized' do
-      before_all do
-        project.add_developer(user)
-      end
-
-      before do
-        sign_in(user)
-      end
-
-      context 'when upload proceeds correctly' do
-        it "returns 302 for project members with developer role" do
-          import_csv
-
-          expect(flash[:notice]).to eq(_("Your issues are being imported. Once finished, you'll get a confirmation email."))
-          expect(response).to redirect_to(project_issues_path(project))
-        end
-
-        it 'enqueues an import job' do
-          expect(ImportIssuesCsvWorker).to receive(:perform_async).with(user.id, project.id, Integer)
-
-          import_csv
-        end
-      end
-
-      context 'when upload fails' do
-        it "shows error when upload fails" do
-          expect_next_instance_of(UploadService) do |upload_service|
-            expect(upload_service).to receive(:execute).and_return(nil)
-          end
-
-          import_csv
-
-          expect(flash[:alert]).to include(_('File upload error.'))
-          expect(response).to redirect_to(project_issues_path(project))
-        end
-      end
-    end
-
-    def import_csv
-      post :import_csv, params: { namespace_id: project.namespace.to_param,
-                                  project_id: project.to_param,
-                                  file: file }
-    end
-  end
-
   describe 'POST export_csv' do
     let(:viewer) { user }
 
@@ -1713,38 +1635,20 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
 
   describe 'GET service_desk' do
     let_it_be(:project) { create(:project_empty_repo, :public) }
-    let_it_be(:support_bot) { create(:support_bot) }
-    let_it_be_with_reload(:other_user) { create(:user) }
-    let_it_be(:service_desk_issue_1) { create(:issue, project: project, author: support_bot) }
-    let_it_be(:service_desk_issue_2) { create(:issue, project: project, author: support_bot, assignees: [other_user]) }
-    let_it_be(:other_user_issue) { create(:issue, project: project, author: other_user) }
 
     def get_service_desk(extra_params = {})
       get :service_desk, params: extra_params.merge(namespace_id: project.namespace, project_id: project)
     end
 
-    it 'adds an author filter for the support bot user' do
-      get_service_desk
+    it 'renders the page without loading the issue list' do
+      sign_in(user)
 
-      expect(assigns(:issues)).to contain_exactly(service_desk_issue_1, service_desk_issue_2)
-    end
+      expect(IssuesFinder).not_to receive(:new)
 
-    it 'does not allow any other author to be set' do
-      get_service_desk(author_username: other_user.username)
+      get_service_desk(author_username: user.username, assignee_id: user.id)
 
-      expect(assigns(:issues)).to contain_exactly(service_desk_issue_1, service_desk_issue_2)
-    end
-
-    it 'supports other filters' do
-      get_service_desk(assignee_username: other_user.username)
-
-      expect(assigns(:issues)).to contain_exactly(service_desk_issue_2)
-    end
-
-    it 'allows an assignee to be specified by id' do
-      get_service_desk(assignee_id: other_user.id)
-
-      expect(assigns(:issues)).to contain_exactly(service_desk_issue_2)
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response).to render_template(:service_desk)
     end
   end
 

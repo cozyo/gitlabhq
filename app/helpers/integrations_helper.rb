@@ -135,7 +135,8 @@ module IntegrationsHelper
       commit_events: integration.commit_events.to_s,
       enable_comments: integration.comment_on_event_enabled.to_s,
       comment_detail: integration.comment_detail,
-      learn_more_path: integrations_help_page_path,
+      learn_more_path: help_page_path('user/project/integrations/_index.md',
+        anchor: 'choose-default-or-custom-settings-for-an-integration'),
       about_pricing_url: promo_pricing_url,
       trigger_events: trigger_events_for_integration(integration),
       sections: integration.sections.to_json,
@@ -215,7 +216,7 @@ module IntegrationsHelper
   end
 
   def add_to_slack_link(parent, slack_app_id)
-    duo_enabled = slack_duo_agent_available?(current_user)
+    duo_enabled = slack_duo_agent_available?(current_user, parent)
 
     query = {
       scope: SlackIntegration.scopes_for(duo_enabled: duo_enabled).join(','),
@@ -241,9 +242,18 @@ module IntegrationsHelper
     end
   end
 
-  def gitlab_slack_application_data(projects)
+  # Overridden in EE to say what happens to GitLab Duo in Slack.
+  def slack_integration_destroy_confirm_message(_integration)
+    tag.p(s_('SlackIntegration|Are you sure you want to unlink this Slack Workspace from this integration? ' \
+      'All projects inheriting these settings will also be unlinked. ' \
+      'Groups and projects using custom settings will not be affected.'))
+  end
+
+  def gitlab_slack_application_data(projects, groups = nil)
     {
-      projects: (projects || []).to_json(only: [:id, :name], methods: [:avatar_url, :name_with_namespace]),
+      projects: slack_install_projects_data(projects || []).to_json,
+      groups: slack_install_groups_data(groups || []).to_json,
+      instance_workspace: slack_instance_workspace_data&.to_json,
       sign_in_path: new_session_path(:user, redirect_to_referer: 'yes'),
       is_signed_in: current_user.present?.to_s,
       slack_link_path: slack_link_profile_slack_path,
@@ -264,9 +274,14 @@ module IntegrationsHelper
   def slack_specific_form_data(integration)
     return {} unless integration.is_a?(::Integrations::GitlabSlackApplication)
 
+    duo_available = slack_duo_agent_available?(current_user, integration.parent)
+
     {
       upgrade_slack_url: add_to_slack_link(integration.parent, slack_app_id),
-      should_upgrade_slack: integration.upgrade_needed?.to_s
+      should_upgrade_slack: integration.upgrade_needed?.to_s,
+      # Must match the check in add_to_slack_link, or the reinstall won't request the Duo scopes.
+      should_upgrade_slack_for_duo: (duo_available && integration.duo_upgrade_needed?).to_s,
+      slack_app_update_help_path: slack_app_update_help_path
     }
   end
 
@@ -275,8 +290,34 @@ module IntegrationsHelper
   private
 
   # Overridden in EE. GitLab Duo in Slack is an EE-only feature.
-  def slack_duo_agent_available?(_user)
+  def slack_duo_agent_available?(_user, _parent)
     false
+  end
+
+  # Outside GitLab.com, admins run their own copy of the Slack app, which must be updated
+  # from the latest manifest before a reinstall can request new scopes.
+  def slack_app_update_help_path
+    return if Gitlab.com?
+
+    help_page_path('administration/settings/slack_app.md', anchor: 'update-the-gitlab-for-slack-app')
+  end
+
+  # Uploaded avatars only: `Project#avatar_url` falls back to a Gitaly lookup per project, which times out
+  # for users with thousands of projects.
+  def slack_install_projects_data(projects)
+    projects.map do |project|
+      { id: project.id, name: project.name, avatar_url: project.avatar_path,
+        name_with_namespace: project.name_with_namespace }
+    end
+  end
+
+  # The Slack workspace installed for the whole instance. Overridden in EE, which has GitLab Duo in Slack.
+  def slack_instance_workspace_data
+    nil
+  end
+
+  def slack_install_groups_data(groups)
+    groups.map { |group| { id: group.id, full_name: group.full_name, avatar_url: group.avatar_url } }
   end
 
   def add_to_slack_link_redirect_url(parent)
@@ -355,12 +396,18 @@ module IntegrationsHelper
 
   def integration_level(integration)
     if integration.instance_level?
-      'instance'
+      custom_organization_integration?(integration) ? 'organization' : 'instance'
     elsif integration.group_level?
       'group'
     else
       'project'
     end
+  end
+
+  # Organization defaults are stored as instance-level rows owned by a custom organization.
+  # `organization_level?` can't be used here because every instance-level row has an `organization_id`.
+  def custom_organization_integration?(integration)
+    !::Organizations::Organization.default?(integration.organization_id)
   end
 
   def serialize_integration(integration, group: nil, project: nil, organization: nil)

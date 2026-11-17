@@ -93,7 +93,9 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
     let(:slack_app_fields) do
       [
         :upgrade_slack_url,
-        :should_upgrade_slack
+        :should_upgrade_slack,
+        :should_upgrade_slack_for_duo,
+        :slack_app_update_help_path
       ]
     end
 
@@ -139,6 +141,18 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
           expect(subject[:should_upgrade_slack]).to eq 'false'
         end
       end
+
+      it 'includes the help path for updating the Slack app' do
+        expect(subject[:slack_app_update_help_path]).to eq(
+          help_page_path('administration/settings/slack_app.md', anchor: 'update-the-gitlab-for-slack-app')
+        )
+      end
+
+      context 'on GitLab.com', :saas do
+        it 'does not include the help path for updating the Slack app' do
+          expect(subject[:slack_app_update_help_path]).to be_nil
+        end
+      end
     end
 
     context 'with Jenkins integration' do
@@ -154,6 +168,10 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
 
       specify do
         expect(subject[:redirect_to]).to eq('/services')
+      end
+
+      it 'links correctly to documentation on default integration settings' do
+        expect(subject[:learn_more_path]).to end_with('#choose-default-or-custom-settings-for-an-integration')
       end
     end
 
@@ -240,6 +258,36 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
     end
   end
 
+  describe '#integration_level' do
+    subject(:level) { helper.send(:integration_level, integration) }
+
+    context 'with a project integration' do
+      let(:integration) { build_stubbed(:jira_integration, project: project) }
+
+      it { is_expected.to eq('project') }
+    end
+
+    context 'with a group integration' do
+      let(:integration) { build_stubbed(:jira_integration, :group, group: build_stubbed(:group)) }
+
+      it { is_expected.to eq('group') }
+    end
+
+    context 'with an instance integration in the default organization' do
+      let_it_be(:organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- the helper branches on the default organization so we need to test this
+      let(:integration) { build_stubbed(:jira_integration, :instance, organization: organization) }
+
+      it { is_expected.to eq('instance') }
+    end
+
+    context 'with an instance integration in a custom organization' do
+      let_it_be(:organization) { create(:organization) }
+      let(:integration) { build_stubbed(:jira_integration, :instance, organization: organization) }
+
+      it { is_expected.to eq('organization') }
+    end
+  end
+
   describe 'organization-scoped paths' do
     let_it_be(:organization) { create(:organization) }
     let(:integration) { build_stubbed(:jira_integration, :instance, organization: organization) }
@@ -303,6 +351,11 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
           reset_path: reset_organization_admin_settings_integration_path(organization, integration),
           form_path: organization_admin_settings_integration_path(organization, integration)
         )
+      end
+
+      it 'reports the organization level' do
+        expect(helper.integration_form_data(integration, organization: organization))
+          .to include(integration_level: 'organization')
       end
     end
 
@@ -407,6 +460,13 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
     end
   end
 
+  describe '#slack_integration_destroy_confirm_message' do
+    it 'asks to confirm unlinking the Slack workspace' do
+      expect(helper.slack_integration_destroy_confirm_message(build(:gitlab_slack_application_integration)))
+        .to start_with('<p>Are you sure you want to unlink this Slack Workspace from this integration?')
+    end
+  end
+
   describe '#gitlab_slack_application_data' do
     let_it_be(:projects) { create_list(:project, 3) }
 
@@ -423,6 +483,8 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
 
       expect(additions.keys).to include(
         :projects,
+        :groups,
+        :instance_workspace,
         :sign_in_path,
         :is_signed_in,
         :slack_link_path,
@@ -441,6 +503,58 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
 
     it 'serializes nil projects without error' do
       expect(helper.gitlab_slack_application_data(nil)).to include(projects: '[]')
+    end
+
+    context 'with project avatars' do
+      let_it_be(:project_with_repository) { create(:project, :repository) }
+      let_it_be(:project_with_avatar) { create(:project, :with_avatar) }
+
+      def serialized_projects
+        relation = Project.id_in([project_with_repository, project_with_avatar]).inc_routes
+
+        Gitlab::Json::SafeParser.parse(helper.gitlab_slack_application_data(relation)[:projects]).index_by { |p| p['id'] }
+      end
+
+      it 'does not call Gitaly', :request_store do
+        expect { serialized_projects }.not_to change { Gitlab::GitalyClient.get_request_count }
+      end
+
+      it 'serializes uploaded avatars only' do
+        projects = serialized_projects
+
+        expect(projects[project_with_avatar.id]).to include(
+          'name' => project_with_avatar.name,
+          'name_with_namespace' => project_with_avatar.name_with_namespace,
+          'avatar_url' => project_with_avatar.avatar_path
+        )
+        expect(projects[project_with_repository.id]['avatar_url']).to be_nil
+      end
+    end
+
+    context 'with groups to install on' do
+      let_it_be(:groups) { create_list(:group, 2) }
+
+      def group_relation
+        Group.id_in(groups.pluck(:id)).with_route
+      end
+
+      it 'lists each group with its name and avatar' do
+        data = Gitlab::Json::SafeParser.parse(helper.gitlab_slack_application_data(nil, group_relation)[:groups])
+
+        expect(data).to match_array(groups.map do |group|
+          { 'id' => group.id, 'full_name' => group.full_name, 'avatar_url' => group.avatar_url }
+        end)
+      end
+
+      it 'does not suffer from N+1 performance issues' do
+        baseline = ActiveRecord::QueryRecorder.new { helper.gitlab_slack_application_data(nil, group_relation.limit(1)) }
+
+        expect { helper.gitlab_slack_application_data(nil, group_relation) }.not_to exceed_query_limit(baseline)
+      end
+    end
+
+    it 'lists no groups and no instance workspace without groups' do
+      expect(helper.gitlab_slack_application_data(relation)).to include(groups: '[]', instance_workspace: nil)
     end
   end
 

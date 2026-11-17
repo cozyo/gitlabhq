@@ -72,12 +72,18 @@ export default {
     },
     stopMessage() {
       if (this.isEnvironmentStopping) {
-        return this.$options.i18n.stoppingMessage;
+        return s__(
+          'Environments|The environment %{environmentName} is currently stopping. Force stopping marks it as stopped immediately and moves it to the Stopped tab, without running or waiting for its %{actionStopLinkStart}action:stop%{actionStopLinkEnd} job. Resources deployed to this environment might not be cleaned up.',
+        );
       }
 
       return this.hasStopAction
-        ? this.$options.i18n.hasStopActionMessage
-        : this.$options.i18n.noStopActionMessage;
+        ? s__(
+            'Environments|You are about to stop the environment %{environmentName}. Any deployments associated with this environment will no longer be accessible, and the environment will be moved to the Stopped tab.',
+          )
+        : s__(
+            'Environments|You are about to stop the environment %{environmentName}. The environment will be moved to the Stopped tab. There is no %{actionStopLinkStart}action:stop%{actionStopLinkEnd} defined for this environment, so your existing deployments will not be affected.',
+          );
     },
   },
 
@@ -91,21 +97,6 @@ export default {
     onHidden() {
       this.forceStop = false;
     },
-  },
-
-  i18n: {
-    noStopActionMessage: s__(
-      'Environments|You are about to stop the environment %{environmentName}. The environment will be moved to the Stopped tab. There is no %{actionStopLinkStart}action:stop%{actionStopLinkEnd} defined for this environment, so your existing deployments will not be affected.',
-    ),
-    hasStopActionMessage: s__(
-      'Environments|You are about to stop the environment %{environmentName}. Any deployments associated with this environment will no longer be accessible, and the environment will be moved to the Stopped tab.',
-    ),
-    stoppingMessage: s__(
-      'Environments|The environment %{environmentName} is currently stopping. Force stopping marks it as stopped immediately and moves it to the Stopped tab, without running or waiting for its %{actionStopLinkStart}action:stop%{actionStopLinkEnd} job. Resources deployed to this environment might not be cleaned up.',
-    ),
-    forceStopHelp: s__(
-      'Environments|Skip the %{actionStopLinkStart}action:stop%{actionStopLinkEnd} job and mark the environment as stopped immediately. Resources deployed to this environment might not be cleaned up.',
-    ),
   },
 };
 </script>
@@ -154,7 +145,13 @@ export default {
     <gl-form-checkbox v-if="showForceStopOption" v-model="forceStop">
       {{ s__('Environments|Force stop') }}
       <template #help>
-        <gl-sprintf :message="$options.i18n.forceStopHelp">
+        <gl-sprintf
+          :message="
+            s__(
+              'Environments|Skip the %{actionStopLinkStart}action:stop%{actionStopLinkEnd} job and mark the environment as stopped immediately. Resources deployed to this environment might not be cleaned up.',
+            )
+          "
+        >
           <template #actionStopLink="{ content }">
             <a :href="$options.environmentOnStopLink" target="_blank" rel="noopener noreferrer">
               <span>{{ content }}</span>

@@ -182,6 +182,12 @@ namespace (`cicd.*`, `vcs.*`).
 
 ### Traces
 
+{{< history >}}
+
+- Job requested tag attributes [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263963) in GitLab 19.6.
+
+{{< /history >}}
+
 Each pipeline is exported as a single resource span containing one pipeline span and one job span
 for each job or bridge in the pipeline.
 
@@ -190,7 +196,7 @@ The resource carries the following attributes:
 | Attribute | Description |
 | --- | --- |
 | `service.name` | The configured service name, or the project name if not configured. |
-| `service.version` | The static value `1.0.0`. |
+| `service.version` | The GitLab version, for example `19.6.0`. |
 | `deployment.environment` | The configured environment, or `production` if not configured. |
 | `vcs.provider.name` | The static value `gitlab`. |
 | `vcs.repository.name` | The name of the project. |
@@ -258,7 +264,8 @@ The job span carries the following attributes for each job or bridge:
 | `job.queued_duration` | The time the job spent queued, in seconds. |
 | `job.manual` | Whether the job requires manual action to run. |
 | `job.allow_failure` | Whether the job is allowed to fail without affecting the pipeline result. |
-| `job.failure_reason` | The reason the job failed, if it failed. |
+| `job.failure_reason` | The reason the job failed, if it failed. See [Job failure evidence](#job-failure-evidence). |
+| `job.exit_code` | The exit code that GitLab stored for the failed job, if there is one. See [Job failure evidence](#job-failure-evidence). |
 | `job.type` | The value `bridge` for jobs that trigger downstream pipelines. |
 | `job.created_at` | The time the job was created, in Unix nanoseconds. |
 | `job.when` | The `rules` or `when` keyword value that determined whether the job ran, if available. |
@@ -285,10 +292,14 @@ The job span carries the following attributes for each job or bridge:
 | `gitlab.cicd.pipeline.task.kind` | The value `bridge` for jobs that trigger downstream pipelines. |
 | `gitlab.cicd.pipeline.task.run.created_at` | The time the job was created, in Unix nanoseconds. |
 | `gitlab.cicd.pipeline.task.run.duration` | The job duration in seconds. |
-| `gitlab.cicd.pipeline.task.run.failure_reason` | The reason the job failed, if it failed. |
+| `gitlab.cicd.pipeline.task.run.failure_reason` | The reason the job failed, if it failed. See [Job failure evidence](#job-failure-evidence). |
+| `gitlab.cicd.pipeline.task.run.exit_code` | The exit code that GitLab stored for the failed job, if there is one. See [Job failure evidence](#job-failure-evidence). |
 | `gitlab.cicd.pipeline.task.run.queued_duration` | The time the job spent queued, in seconds. |
 | `gitlab.cicd.pipeline.task.run.when` | The `rules` or `when` keyword value that determined whether the job ran, if available. |
 | `gitlab.cicd.pipeline.task.trigger.type` | The event that triggered the pipeline, for example `push` or `schedule`. |
+| `gitlab.cicd.pipeline.task.tags` | The tags the job requested, sorted. Empty for untagged jobs. Not set for bridge jobs. |
+| `gitlab.cicd.pipeline.task.tag_set` | The tags the job requested, as a sorted JSON array, for example `["docker","linux"]`. Not set for untagged jobs or bridge jobs. |
+| `gitlab.cicd.pipeline.task.untagged` | Whether the job requested no tags. Not set for bridge jobs. |
 | `gitlab.cicd.pipeline.task.artifacts.filename` | The filename of the job's artifacts archive, if the job produced one. |
 | `gitlab.cicd.pipeline.task.artifacts.size` | The size of the job's artifacts archive in bytes, if the job produced one. |
 | `gitlab.cicd.pipeline.task.environment.action` | The deployment action, for example `start` or `stop`, if the job has an environment. |
@@ -303,9 +314,45 @@ The job span carries the following attributes for each job or bridge:
 | `gitlab.cicd.worker.tags` | The tags of the runner that ran the job, if the job has a runner. |
 | `gitlab.cicd.worker.type` | The runner type, for example `instance_type` or `project_type`, if available. |
 
+Requested tag attributes are set even when no runner picked up the job, for example when a job
+was canceled or timed out while pending.
+To see which tag sets jobs wait on, group `gitlab.cicd.pipeline.task.run.queued_duration` by
+`gitlab.cicd.pipeline.task.tag_set` and `gitlab.cicd.pipeline.task.untagged`.
+
 For child pipelines triggered by a bridge job, GitLab links the child pipeline's trace to the
 triggering job's span.
 The parent and child pipelines then appear as a single connected trace.
+
+#### Job failure evidence
+
+The job span records what GitLab stored when the job failed. These values are evidence,
+not a root cause:
+
+- `gitlab.cicd.pipeline.task.run.failure_reason` (string) is the failure reason GitLab recorded,
+  for example `script_failure`, `scheduler_failure`, `job_execution_timeout`, or `runner_system_failure`.
+  The attribute is absent unless the job failed. A failed job with no recorded reason has the value `unknown_failure`.
+  Broad reasons describe how the job ended, not who or what caused it.
+  For example, `script_failure` is a broad recorded reason.
+  It doesn't establish the underlying cause, or prove that GitLab recorded a specific script exit code.
+- `gitlab.cicd.pipeline.task.run.exit_code` (integer) is the exit code that GitLab stored for the failed job.
+  GitLab stores values from 0 to 32767. A larger exit code, such as one from a Windows runner,
+  is stored as 32767. A negative exit code is stored as 0.
+  The attribute is absent if the runner reported no exit code.
+  This includes jobs that fail without running a script, such as scheduling failures and server-side timeouts.
+  An absent attribute doesn't mean that the exit code was `0`.
+  GitLab doesn't export an exit code for a job that didn't fail.
+  Because of the stored range, this value can differ from a `process.exit.code` attribute
+  that your jobs emit on their own spans.
+
+A job that finishes without starting, for example one that fails or is canceled while pending, has no start time.
+Its span has the same start and end time, which is when the job finished.
+
+Each job attempt has its own job ID and therefore its own span ID.
+To join failure evidence to an attempt, use `cicd.pipeline.task.run.id`.
+GitLab sends all job spans again each time it exports a pipeline, with the same span IDs.
+Remove duplicates by span ID when counting.
+GitLab exports only the latest attempt of each job.
+Superseded attempts from automatic retries have no job span.
 
 ### Metrics
 
@@ -393,6 +440,99 @@ Once the variable is set, GitLab automatically:
 1. Makes the data available in your observability dashboards
 
 No changes to your `.gitlab-ci.yml` file are required. The instrumentation happens automatically in the background.
+
+## Telemetry routing in group hierarchies
+
+When a pipeline completes, GitLab sends its telemetry to the closest group in the project's
+hierarchy that has Observability enabled.
+GitLab starts with the group that contains the project, then checks each parent group in turn.
+The first group with Observability enabled receives the telemetry.
+
+As a result:
+
+- Projects in a subgroup with Observability enabled send telemetry to the subgroup, not to a parent group.
+- Projects in a subgroup without Observability enabled send telemetry to the nearest parent group
+  with Observability enabled.
+- Pipelines are not exported if no group in the hierarchy has Observability enabled.
+
+Each pipeline sends telemetry to one group only.
+Parent groups do not receive copies of telemetry from subgroups that have their own Observability enabled.
+
+For example, in the following hierarchy, both `my-org` and `my-org/backend` have Observability enabled:
+
+```mermaid
+flowchart TD
+    accTitle: CI/CD telemetry routing in a group hierarchy
+    accDescr: Each project sends pipeline telemetry to the nearest group above it that has Observability enabled.
+
+    org["Group: my-org<br>Observability enabled"]
+    frontend["Subgroup: my-org/frontend<br>Observability not enabled"]
+    backend["Subgroup: my-org/backend<br>Observability enabled"]
+    services["Subgroup: my-org/backend/services<br>Observability not enabled"]
+    web("Project: web-app")
+    api("Project: api")
+    billing("Project: billing")
+
+    org --> frontend
+    org --> backend
+    backend --> services
+    frontend --> web
+    backend --> api
+    services --> billing
+
+    web -. telemetry .-> org
+    api -. telemetry .-> backend
+    billing -. telemetry .-> backend
+
+    classDef enabled stroke-width:4px
+    classDef notEnabled stroke-width:1px,stroke-dasharray: 5 5
+    class org,backend enabled
+    class frontend,services notEnabled
+```
+
+In the diagram, groups with Observability enabled have a thick solid border.
+Groups without Observability enabled have a dashed border.
+
+In this example:
+
+- `web-app` sends telemetry to `my-org`, because `my-org/frontend` does not have Observability enabled.
+- `api` sends telemetry to `my-org/backend`, the group that contains the project.
+- `billing` sends telemetry to `my-org/backend`, the nearest parent group with Observability enabled.
+
+### CI/CD variables in group hierarchies
+
+The routing decides where telemetry goes. The `GITLAB_OBSERVABILITY_EXPORT` variable decides
+whether a pipeline is exported at all, and which data types are sent.
+GitLab resolves this variable with the standard
+[CI/CD variable precedence](../../ci/variables/_index.md#cicd-variable-precedence),
+so a project or subgroup can override the value set on a parent group.
+
+On GitLab.com, when you enable Observability for a group, GitLab adds the
+`GITLAB_OBSERVABILITY_EXPORT` variable to that group with the value `traces,metrics,logs`.
+Projects in the group and its subgroups inherit this variable.
+
+On GitLab Self-Managed, GitLab does not add the variable for you.
+Add it to the group or project yourself, as described in
+[Enable pipeline instrumentation](#enable-pipeline-instrumentation).
+
+The `GITLAB_OBSERVABILITY_TOKEN` variable is also inherited.
+If a subgroup has Observability enabled and its instance requires authentication,
+set `GITLAB_OBSERVABILITY_TOKEN` on the subgroup.
+Otherwise, projects in the subgroup send the parent group's token to the subgroup's instance,
+and the subgroup's instance rejects the telemetry.
+
+### Export of existing pipelines
+
+{{< details >}}
+
+- Offering: GitLab.com
+
+{{< /details >}}
+
+About one hour after you enable Observability for a group, GitLab exports completed pipelines
+from the last 10 days for projects in the group.
+This export skips projects in subgroups that already have Observability enabled,
+because those projects send telemetry to the subgroup.
 
 ## View pipeline telemetry
 

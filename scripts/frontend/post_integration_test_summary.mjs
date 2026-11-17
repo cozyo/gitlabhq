@@ -116,6 +116,9 @@ function parseOptions() {
       // Path of the artifact *within the artifact archive* used to fetch the
       // master baseline report (e.g. "tmp/jest-integration-report.json").
       'artifact-path': { type: 'string', default: '' },
+      // JSONL written by `timedAsyncWrapper` in
+      // ee/spec/frontend/integration/helpers/test_helpers.js, one slow wait per line.
+      'slow-waits-path': { type: 'string', default: '' },
       'job-url': { type: 'string', default: process.env.CI_JOB_URL ?? '' },
       duration: { type: 'string', default: process.env.CI_JOB_DURATION ?? '0' },
       // Print the comment to stdout instead of posting it, and never exit 1.
@@ -128,6 +131,7 @@ function parseOptions() {
     jobName: values['job-name'],
     reportPath: values['report-path'],
     artifactPath: values['artifact-path'],
+    slowWaitsPath: values['slow-waits-path'],
     jobUrl: values['job-url'],
     duration: parseInt(values.duration, 10) || 0,
     dryRun: Boolean(values['dry-run']),
@@ -195,6 +199,53 @@ function perFileFromReport(data) {
   return perFile;
 }
 
+// Jest's own timeout message: jest-jasmine2 (our `testRunner`) first, then jest-circus. A `waitFor`
+// past its ceiling rethrows the callback's assertion error instead; the slow-wait log covers it.
+const JEST_TIMEOUT_RE =
+  /Async callback was not invoked within the \d+ ?ms timeout|Exceeded timeout of \d+ ms/;
+
+/**
+ * Failed tests that hit Jest's `testTimeout`, i.e. the ones that hung.
+ * @returns {Array<{ path: string, test: string }>}
+ */
+function timedOutTests(data) {
+  const timedOut = [];
+  for (const result of data.testResults ?? []) {
+    const path = normalizeReportPath(result.name ?? '');
+    for (const a of result.assertionResults ?? []) {
+      if (a.status === 'failed' && (a.failureMessages ?? []).some((m) => JEST_TIMEOUT_RE.test(m))) {
+        timedOut.push({ path, test: a.fullName ?? a.title });
+      }
+    }
+  }
+  return timedOut;
+}
+
+/**
+ * Slow waits recorded by the integration suite, with the spec path made repo-relative.
+ * @returns {Array<{ path: string, test: string, elapsedMs: number, ceilingMs: number }>}
+ */
+function parseSlowWaits(slowWaitsPath) {
+  if (!slowWaitsPath) return [];
+  if (!existsSync(slowWaitsPath)) {
+    console.warn(`[Integration] Slow waits file not found: ${slowWaitsPath}`);
+    return [];
+  }
+  return readFileSync(slowWaitsPath, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .flatMap((line) => {
+      try {
+        const { file, ...rest } = JSON.parse(line);
+        return [{ path: normalizeReportPath(file), ...rest }];
+      } catch {
+        // A worker killed mid-append can leave a partial line; the rest of the summary still posts.
+        console.warn(`[Integration] Skipping malformed slow-wait line: ${line}`);
+        return [];
+      }
+    });
+}
+
 function parseReport(reportPath) {
   if (!reportPath || !existsSync(reportPath)) return null;
   const data = JSON.parse(readFileSync(reportPath, 'utf8'));
@@ -209,6 +260,7 @@ function parseReport(reportPath) {
     suites: data.numTotalTestSuites ?? 0,
     testDurationS: Math.round(testDurationS),
     perFile,
+    timedOut: timedOutTests(data),
   };
 }
 
@@ -345,6 +397,70 @@ function buildDeletedFileRow(df) {
   return `| \`${df.path}\` (deleted) | ${df.masterTests} → 0 (−${df.masterTests}) | ${formatDuration(savedRuntimeS)} → 0s (−${formatDuration(savedRuntimeS)}) | ${formatSignedDuration(-savedRuntimeS)} | — |`;
 }
 
+const SLOW_WAIT_HINT =
+  'This wait is close to the limit and is likely to flake under load. Move app setup into `beforeEach` with `waitForSetup`, or split the wait into smaller steps.';
+
+const escapeCell = (text) => String(text).replace(/\|/g, '\\|');
+
+// Decides the display state for a wait once (timed out, or elapsed/ceiling in
+// seconds), sorted worst-first, so every caller — the MR comment table here and
+// the local reporter's text output — formats from the same ordered data.
+function collectSlowWaits({ slowWaits, timedOut }) {
+  return [
+    ...timedOut.map((entry) => ({ ...entry, timedOut: true })),
+    ...[...slowWaits]
+      .sort((a, b) => b.elapsedMs - a.elapsedMs)
+      .map((entry) => ({
+        ...entry,
+        timedOut: false,
+        elapsedS: entry.elapsedMs / 1000,
+        ceilingS: entry.ceilingMs / 1000,
+      })),
+  ];
+}
+
+function buildSlowWaitRow(wait) {
+  const cell = wait.timedOut
+    ? '🔴 timed out'
+    : `⚠️ ${wait.elapsedS.toFixed(1)}s (ceiling ${formatDuration(wait.ceilingS)})`;
+  return `| \`${wait.path}\` | ${escapeCell(wait.test)} | ${cell} |`;
+}
+
+// Opening line, table, closing line, separated by the blank lines Markdown needs.
+const buildTableBlock = (first, entries, last) => [
+  first,
+  '',
+  '| File | Test | Wait |',
+  '| --- | --- | --- |',
+  ...entries.map(buildSlowWaitRow),
+  '',
+  last,
+  '',
+];
+
+// Slow waits in specs the MR changes are shown in the open, since the author can fix
+// them in the same MR; the rest stay collapsed so the full picture is one click away.
+function buildSlowWaitsSection({ slowWaits, timedOut, changedPaths }) {
+  const rows = collectSlowWaits({ slowWaits, timedOut });
+  if (!rows.length) return [];
+
+  const changed = rows.filter((r) => changedPaths.has(r.path));
+  const other = rows.filter((r) => !changedPaths.has(r.path));
+
+  return [
+    ...(changed.length
+      ? buildTableBlock('**Slow waits in specs this MR changes**', changed, `> ${SLOW_WAIT_HINT}`)
+      : []),
+    ...(other.length
+      ? buildTableBlock(
+          `<details><summary>${other.length} slow wait${other.length === 1 ? '' : 's'} in unchanged specs</summary>`,
+          other,
+          '</details>',
+        )
+      : []),
+  ];
+}
+
 function buildComment({
   jobName,
   jobUrl,
@@ -352,6 +468,7 @@ function buildComment({
   stats,
   baseline,
   actionable,
+  slowWaits = [],
   truncated = false,
 }) {
   const threshold = thresholdInfo(actionable?.perTestS);
@@ -363,6 +480,15 @@ function buildComment({
   if (!stats) {
     lines.push(`**${jobName}**: ${emoji} [job log](${jobUrl}) — no JSON report found`);
     lines.push('');
+    // A hard crash (OOM, hang) leaves no JSON report, but slow waits recorded up to
+    // that point are still on disk — surface them instead of dropping them silently.
+    lines.push(
+      ...buildSlowWaitsSection({
+        slowWaits,
+        timedOut: [],
+        changedPaths: new Set(actionable?.files?.map((f) => f.path) ?? []),
+      }),
+    );
     return lines.join('\n');
   }
 
@@ -424,6 +550,14 @@ function buildComment({
     lines.push('</details>');
     lines.push('');
   }
+
+  lines.push(
+    ...buildSlowWaitsSection({
+      slowWaits,
+      timedOut: stats.timedOut ?? [],
+      changedPaths: new Set(actionable.files.map((f) => f.path)),
+    }),
+  );
 
   // Callout only when it needs attention.
   if (threshold.level === 'action') {
@@ -704,6 +838,7 @@ async function run() {
     stats,
     baseline,
     actionable,
+    slowWaits: parseSlowWaits(opts.slowWaitsPath),
     truncated,
   });
 
@@ -790,6 +925,7 @@ export {
   BUDGET_OK_S,
   BUDGET_ACTION_S,
   COMBINED_MARKER,
+  SLOW_WAIT_HINT,
   spliceSection,
   placeholderSection,
   buildCombinedComment,
@@ -798,6 +934,9 @@ export {
   normalizeReportPath,
   perFileFromReport,
   parseReport,
+  parseSlowWaits,
+  timedOutTests,
+  collectSlowWaits,
   computeActionable,
   shouldSkipSummary,
   thresholdInfo,

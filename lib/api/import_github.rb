@@ -15,13 +15,23 @@ module API
     helpers ::API::Helpers::ImportGithubHelpers
 
     desc 'Import a repository from GitHub' do
-      detail 'Imports a repository from GitHub to GitLab.'
+      detail 'Imports a repository from GitHub to GitLab. ' \
+        'This endpoint shares a rate limit with starting imports from the UI and with file-based project imports. ' \
+        'By default, the limit is six requests per minute for each user. An administrator can change this ' \
+        'limit in the application settings. ' \
+        'The namespace set in `target_namespace` must exist, and must be your user namespace or a group you have ' \
+        'the Maintainer or Owner role for. The `optional_stages` hash accepts the keys `attachments_import`, to ' \
+        'import Markdown attachments, and `collaborators_import`, to import direct repository collaborators who ' \
+        'are not outside collaborators. A private GitHub repository is imported as a private project. A public ' \
+        'GitHub repository takes the visibility of the target namespace. If that visibility level is restricted, ' \
+        'the project uses the default project visibility instead.'
       success code: 201, model: ::ProjectEntity
       failure [
         { code: 400, message: 'Bad request' },
         { code: 401, message: 'Unauthorized' },
         { code: 403, message: 'Forbidden' },
         { code: 422, message: 'Unprocessable entity' },
+        { code: 429, message: 'Too many requests' },
         { code: 503, message: 'Service unavailable' }
       ]
       tags ['project_import']
@@ -52,9 +62,11 @@ module API
       boundary: -> { github_import_boundary },
       boundaries: [{ boundary_type: :group }, { boundary_type: :user }]
     post 'import/github' do
+      check_rate_limit!(:project_import, scope: { user: current_user, action: :project_import })
+
       Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/21041')
 
-      import_params = declared(params, include_parent_namespaces: false).merge(organization_id: Current.organization.id)
+      import_params = declared(params, include_parent_namespaces: false)
       # Continuous sync is only offered to OAuth imports; the API always uses a personal access token.
       import_params[:optional_stages].delete(:continuous_sync)
       import_service = Import::GithubService.new(client, current_user, import_params)
@@ -100,7 +112,9 @@ module API
     desc 'Import GitHub gists into GitLab snippets' do
       detail 'Imports personal GitHub gists into GitLab snippets. You can import gists with up to 10 files. ' \
         'GitHub gists with more than 10 files are skipped. You should manually migrate these GitHub gists. ' \
-        'If any gists cannot be imported, an email is sent with a list of gists that were not imported.'
+        'If any gists cannot be imported, an email is sent with a list of gists that were not imported. This ' \
+        'endpoint has a rate limit of six requests per minute for each user. An administrator can change this ' \
+        'limit in the application settings.'
       success code: 202
       failure [
         { code: 401, message: 'Unauthorized' },
@@ -115,6 +129,7 @@ module API
     route_setting :authorization, permissions: :create_github_gist_import, boundary_type: :user
     post 'import/github/gists' do
       authorize! :create_snippet
+      check_rate_limit!(:github_gists_import, scope: { user: current_user })
 
       result = Import::Github::GistsImportService.new(current_user, client, access_params).execute
 

@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate groups and projects by using offline transfer
 description: "Migrate GitLab groups and projects through object storage."
 ---
@@ -124,6 +124,7 @@ list of restrictions, see
   in GitLab 19.5.
 - Importing of group and project badges [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/538355)
   in GitLab 19.5.
+- Importing of snippets [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/538347) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -134,7 +135,6 @@ For the full list, see [migrated group items](../../group/import/migrated_items.
 The following items are not imported by offline transfer:
 
 - Wikis. Support for wiki import is proposed in [work item 538858](https://gitlab.com/gitlab-org/gitlab/-/work_items/538858).
-- Snippets. Support for snippet import is proposed in [work item 538347](https://gitlab.com/gitlab-org/gitlab/-/work_items/538347).
 
 When you import a group, its subgroups and projects are always imported if they are present in
 the export.
@@ -142,9 +142,9 @@ the export.
 ## User contribution mapping
 
 Offline transfer never creates real users on the destination instance. Instead, imported contributions
-are mapped to [placeholder users](../../import/mapping/post_migration_mapping.md#placeholder-users).
+are mapped to [placeholder users](../mapping/post_migration_mapping.md#placeholder-users).
 After the import finishes,
-[reassign the placeholder users](../../import/mapping/reassignment.md) to users on the destination
+[reassign the placeholder users](../mapping/reassignment.md) to users on the destination
 instance.
 
 Offline transfer imports group and project memberships as placeholder memberships. When you reassign

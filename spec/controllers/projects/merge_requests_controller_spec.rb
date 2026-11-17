@@ -128,61 +128,6 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
             w: '0'))
       end
 
-      context 'when merge_head diff is present' do
-        before do
-          create(:merge_request_diff, :merge_head, merge_request: merge_request)
-        end
-
-        it 'sets the endpoint_diff_batch_url with ck' do
-          go
-
-          expect(assigns["endpoint_diff_batch_url"]).to eq(
-            diffs_batch_project_json_merge_request_path(
-              project,
-              merge_request,
-              'json',
-              diff_head: true,
-              view: 'inline',
-              w: '0',
-              page: '0',
-              per_page: '5',
-              ck: merge_request.diffs_batch_cache_key))
-        end
-
-        it 'sets diffs_batch_cache_key' do
-          go
-
-          expect(assigns['diffs_batch_cache_key']).to eq(merge_request.diffs_batch_cache_key)
-        end
-
-        context 'when diffs_batch_cache_with_max_age feature flag is disabled' do
-          before do
-            stub_feature_flags(diffs_batch_cache_with_max_age: false)
-          end
-
-          it 'sets the endpoint_diff_batch_url without ck param' do
-            go
-
-            expect(assigns['endpoint_diff_batch_url']).to eq(
-              diffs_batch_project_json_merge_request_path(
-                project,
-                merge_request,
-                'json',
-                diff_head: true,
-                view: 'inline',
-                w: '0',
-                page: '0',
-                per_page: '5'))
-          end
-
-          it 'does not set diffs_batch_cache_key' do
-            go
-
-            expect(assigns['diffs_batch_cache_key']).to be_nil
-          end
-        end
-      end
-
       context 'when diff files were cleaned' do
         render_views
 
@@ -268,25 +213,6 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
           expect(response).to redirect_to(commits_project_merge_request_path(new_project, merge_request))
           expect(response).to have_gitlab_http_status(:moved_permanently)
-        end
-      end
-
-      context 'when has linked file' do
-        let(:file) { merge_request.merge_request_diff.diffs.diff_files.first }
-        let(:file_hash) { file.file_hash }
-
-        it 'adds linked file url' do
-          go(file: file_hash)
-
-          expect(assigns['linked_file_url']).to eq(
-            diff_by_file_hash_namespace_project_merge_request_path(
-              format: 'json',
-              id: merge_request.iid,
-              namespace_id: project.namespace.to_param,
-              project_id: project.path,
-              file_hash: file_hash,
-              diff_head: true
-            ))
         end
       end
 
@@ -419,14 +345,12 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         expect(controller.view_context.rapid_diffs_presenter).to be_lazy
       end
 
-      context 'on diffs action when rapid diffs is enabled' do
+      context 'on diffs action' do
         def go_rapid_diffs
-          stub_feature_flags(rapid_diffs_on_mr_show: true)
           get :diffs, params: {
             namespace_id: project.namespace.to_param,
             project_id: project,
-            id: merge_request.iid,
-            rapid_diffs: 'true'
+            id: merge_request.iid
           }
         end
 
@@ -450,12 +374,10 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
             original.call(*args, **kwargs)
           end
 
-          stub_feature_flags(rapid_diffs_on_mr_show: true)
           get :diffs, params: {
             namespace_id: project.namespace.to_param,
             project_id: project,
-            id: merge_request.iid,
-            rapid_diffs: 'true'
+            id: merge_request.iid
           }.merge(filters)
 
           filters.each { |key, value| expect(captured[key]).to eq(value) }
@@ -754,7 +676,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
       context 'when the merge when checks strategy is passed' do
         let!(:head_pipeline) do
-          create(:ci_empty_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch, head_pipeline_of: merge_request)
+          create(:ci_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch, head_pipeline_of: merge_request)
         end
 
         def set_auto_merge
@@ -775,7 +697,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
       context 'when merge when pipeline succeeds option is passed' do
         let!(:head_pipeline) do
-          create(:ci_empty_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch, head_pipeline_of: merge_request)
+          create(:ci_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch, head_pipeline_of: merge_request)
         end
 
         def set_auto_merge
@@ -2380,6 +2302,45 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         expect(response).to have_gitlab_http_status(:forbidden)
         expect(json_response['merge_error']).to eq('Source branch is protected from force push')
       end
+
+      it 'does not check the rate limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+          .with(anything, anything, :merge_requests_rebase, any_args)
+
+        post_rebase
+      end
+    end
+
+    context 'when the user is over the rebase rate limit', :clean_gitlab_redis_cache do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+          .with(anything, user, :merge_requests_rebase, scope: { user: user })
+          .and_return(true)
+      end
+
+      it 'returns 429 without enqueuing a rebase' do
+        expect_rebase_worker_for(user).never
+
+        post_rebase
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['merge_error']).to eq('Too many rebases have been requested. Try again later.')
+      end
+
+      context 'when merge_requests_rebase_rate_limit is disabled' do
+        before do
+          stub_feature_flags(merge_requests_rebase_rate_limit: false)
+        end
+
+        it 'enqueues a rebase' do
+          expect_rebase_worker_for(user)
+
+          post_rebase
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
     end
 
     context 'with a forked project' do
@@ -2510,6 +2471,19 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         end
       end
 
+      context 'when sort is desc' do
+        let!(:older_note) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+        let!(:newer_note) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+
+        it 'returns the newest discussion on the first page' do
+          get :discussions, params: {
+            namespace_id: project.namespace, project_id: project, id: merge_request.iid, sort: 'desc', per_page: 1
+          }
+
+          expect(json_response.pluck('id')).to eq([newer_note.discussion_id])
+        end
+      end
+
       context 'when a commit discussion references a commit no longer in the repository' do
         let!(:orphan_commit_note) do
           create(:diff_note_on_commit, project: merge_request.project)
@@ -2540,23 +2514,6 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       get :edit, params: { namespace_id: project.namespace, project_id: project, id: merge_request }
 
       expect(assigns(:noteable)).not_to be_nil
-    end
-  end
-
-  describe 'POST export_csv' do
-    subject { post :export_csv, params: { namespace_id: project.namespace, project_id: project } }
-
-    it 'redirects to the merge request index' do
-      subject
-
-      expect(response).to redirect_to(project_merge_requests_path(project))
-      expect(controller).to set_flash[:notice].to match(/\AYour CSV export has started/i)
-    end
-
-    it 'enqueues an IssuableExportCsvWorker worker' do
-      expect(IssuableExportCsvWorker).to receive(:perform_async).with(:merge_request, user.id, project.id, anything)
-
-      subject
     end
   end
 

@@ -237,6 +237,7 @@ export default class EditBlob {
 
     const currentLink = $(e.target);
     const paneId = currentLink.attr('href');
+    // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery expects a selector.
     const currentPane = this.$editModePanes.filter(paneId);
 
     this.$editModeLinks.parent().removeClass('active hover');

@@ -13,7 +13,7 @@ RSpec.describe ContainerRepositoryPolicy, feature_category: :container_registry 
     context 'when the current user is anonymous' do
       let(:user) { nil }
 
-      it { is_expected.to be_disallowed(:destroy_container_image) }
+      it { expect_disallowed(:destroy_container_image) }
     end
   end
 
@@ -91,5 +91,10 @@ RSpec.describe ContainerRepositoryPolicy, feature_category: :container_registry 
 
       it_behaves_like 'not allowing anonymous user'
     end
+  end
+
+  it 'delegates to the project policy' do
+    expect(described_class.new(build_stubbed(:user), build_stubbed(:container_repository)))
+      .to delegate_to(ProjectPolicy)
   end
 end

@@ -19,7 +19,7 @@ RSpec.describe 'layouts/_published_experiments', :experiment do
     )
 
     experiment(:test_control) {}
-    experiment(:test_excluded) { |e| e.exclude! }
+    experiment(:test_excluded, &:exclude!)
     experiment(:test_candidate) { |e| e.candidate {} }
     experiment(:test_variant) { |e| e.variant(:variant_name) {} }
     experiment(:test_published_only).publish

@@ -28,6 +28,7 @@ RSpec.describe ObjectStoreSettings, feature_category: :shared do
           'ci_secure_files' => { 'enabled' => true },
           'agent_plan_content' => { 'enabled' => true },
           'ci_catalog_bundles' => { 'enabled' => true },
+          'duo_session_capsules' => { 'enabled' => true },
           'object_store' => {
             'enabled' => true,
             'connection' => connection,
@@ -55,6 +56,9 @@ RSpec.describe ObjectStoreSettings, feature_category: :shared do
               },
               'ci_catalog_bundles' => {
                 'bucket' => 'ci-catalog-bundles'
+              },
+              'duo_session_capsules' => {
+                'bucket' => 'duo-session-capsules'
               }
             }
           }
@@ -119,6 +123,16 @@ RSpec.describe ObjectStoreSettings, feature_category: :shared do
         expect(settings.ci_catalog_bundles['object_store']['bucket_prefix']).to be_nil
         expect(settings.ci_catalog_bundles['object_store']['consolidated_settings']).to be true
         expect(settings.ci_catalog_bundles).to eq(settings['ci_catalog_bundles'])
+
+        expect(settings.duo_session_capsules['enabled']).to be true
+        expect(settings.duo_session_capsules['object_store']['enabled']).to be true
+        expect(settings.duo_session_capsules['object_store']['connection'].to_hash).to eq(connection)
+        expect(settings.duo_session_capsules['object_store']['direct_upload']).to be true
+        expect(settings.duo_session_capsules['object_store']['proxy_download']).to be true
+        expect(settings.duo_session_capsules['object_store']['remote_directory']).to eq('duo-session-capsules')
+        expect(settings.duo_session_capsules['object_store']['bucket_prefix']).to be_nil
+        expect(settings.duo_session_capsules['object_store']['consolidated_settings']).to be true
+        expect(settings.duo_session_capsules).to eq(settings['duo_session_capsules'])
 
         expect(settings.pages['enabled']).to be true
         expect(settings.pages['object_store']['enabled']).to be true
@@ -327,6 +341,13 @@ RSpec.describe ObjectStoreSettings, feature_category: :shared do
 
         expect { subject }.not_to raise_error
         expect(settings.ci_catalog_bundles['object_store']).to be_nil
+      end
+
+      it 'does not raise error if duo_session_capsules config is missing' do
+        config['object_store']['objects'].delete('duo_session_capsules')
+
+        expect { subject }.not_to raise_error
+        expect(settings.duo_session_capsules['object_store']).to be_nil
       end
 
       context 'GitLab Pages' do

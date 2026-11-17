@@ -1,8 +1,7 @@
 import { badgeVariantOptions } from '@gitlab/ui/src/utils/constants';
-import { __, sprintf } from '~/locale';
+import { __ } from '~/locale';
 import { baseFieldKeyOf } from '../../../utils/chart_data';
-import { unitFor, valueFormatterFor } from '../../../utils/value_format';
-import { formatChange, trendChangeFor } from './trend';
+import { unitFor } from '../../../utils/value_format';
 
 const POSITIVE_DIRECTION_BY_UNIT = {
   count: 'up',
@@ -12,6 +11,9 @@ const POSITIVE_DIRECTION_BY_UNIT = {
 
 // Keyed by the source `glql.compile` resolves, because one metric name has a different
 // subject in each source. Copy mirrors the tables in doc/user/glql/data_sources/.
+//
+// `window` marks a metric the engine computes against the time bucket before each one, so
+// the earliest bucket in a result is only the baseline the next one is compared with.
 const METRIC_PRESENTATION = {
   CodeSuggestions: {
     acceptanceRate: { description: __('Ratio of accepted to shown suggestions.') },
@@ -29,9 +31,11 @@ const METRIC_PRESENTATION = {
     featuresCount: { description: __('Number of unique features used.') },
     previousPeriodUsersCount: {
       description: __('Number of unique users in the previous period.'),
+      window: true,
     },
     returningUsersCount: {
       description: __('Number of users active in both the current and previous period.'),
+      window: true,
     },
     totalCount: { description: __('Total number of events, optionally filtered by event.') },
     usersCount: { description: __('Number of unique users.') },
@@ -83,6 +87,7 @@ const METRIC_PRESENTATION = {
         'Number of unique users who ran a flow in the previous period but not in this one.',
       ),
       positiveDirection: 'down',
+      window: true,
     },
     closedMrCountMax: {
       description: __('Most closed merge requests created by a single flow.'),
@@ -125,6 +130,7 @@ const METRIC_PRESENTATION = {
       description: __(
         'Number of unique users who ran a flow in this period but not in the previous one.',
       ),
+      window: true,
     },
     mergedMrCountMax: { description: __('Most merged merge requests created by a single flow.') },
     mergedMrCountMean: { description: __('Average merged merge requests created per flow.') },
@@ -140,10 +146,14 @@ const METRIC_PRESENTATION = {
       description: __('Open merge requests created per flow at a given quantile.'),
     },
     openMrCountSum: { description: __('Total open merge requests created by all flows.') },
-    previousPeriodUsersCount: { description: __('Number of unique users in the previous period.') },
+    previousPeriodUsersCount: {
+      description: __('Number of unique users in the previous period.'),
+      window: true,
+    },
     projectsCount: { description: __('Number of unique projects.') },
     returningUsersCount: {
       description: __('Number of unique users who also ran a flow in the previous period.'),
+      window: true,
     },
     totalCount: {
       description: __('Total number of flows, optionally filtered by status.'),
@@ -168,66 +178,8 @@ export const positiveDirectionFor = (source, metric) =>
   POSITIVE_DIRECTION_BY_UNIT[unitFor(baseFieldKeyOf(metric))] ??
   null;
 
-const TREND_ICON_BY_DIRECTION = { up: 'arrow-up', down: 'arrow-down' };
-
-/** The GlSingleStat props a trend fills in. */
-export const TREND_KEYS = ['metaText', 'metaIcon', 'metaTooltip', 'variant'];
-
-// The arrow icon and badge colour convey direction visually but are not announced, so the
-// tooltip spells it out for screen reader users.
-const trendTooltipFor = (direction, change, value) => {
-  if (direction === 'up') {
-    return sprintf(__('Up %{change} from %{value} in the previous period'), { change, value });
-  }
-  if (direction === 'down') {
-    return sprintf(__('Down %{change} from %{value} in the previous period'), { change, value });
-  }
-  return sprintf(__('No change from %{value} in the previous period'), { value });
-};
-
-/**
- * Resolves the GlSingleStat meta badge describing how `value` moved from `previousValue`, as
- * display config the block's own `displayConfig` can override. Null when either value is
- * missing, since there is nothing to compare.
- */
-export const trendPresentationFor = (source, metric, { value, previousValue }) => {
-  if (value == null || previousValue == null) return null;
-
-  const formattedPrevious = valueFormatterFor(metric)(previousValue);
-
-  // A move from 0 has no percentage, so the badge says the metric is new. It stays neutral
-  // because the size of the move is unknown, but the arrow still shows its direction.
-  if (previousValue === 0 && value !== 0) {
-    return {
-      metaText: __('New'),
-      metaIcon: TREND_ICON_BY_DIRECTION.up,
-      metaTooltip: sprintf(__('Up from %{value} in the previous period'), {
-        value: formattedPrevious,
-      }),
-      variant: badgeVariantOptions.neutral,
-    };
-  }
-
-  const change = trendChangeFor(value, previousValue);
-  let direction = null;
-  if (change > 0) direction = 'up';
-  else if (change < 0) direction = 'down';
-
-  const positiveDirection = positiveDirectionFor(source, metric);
-  let variant = badgeVariantOptions.neutral;
-  if (direction && positiveDirection) {
-    variant =
-      direction === positiveDirection ? badgeVariantOptions.success : badgeVariantOptions.danger;
-  }
-
-  const formattedChange = formatChange(change);
-  return {
-    metaText: sprintf(__('%{change} vs prior'), { change: formattedChange }),
-    metaIcon: TREND_ICON_BY_DIRECTION[direction] ?? null,
-    metaTooltip: trendTooltipFor(direction, formattedChange, formattedPrevious),
-    variant,
-  };
-};
+/** True for a metric computed against the time bucket before each one. */
+export const isWindowMetric = (source, metric) => presentationFor(source, metric).window === true;
 
 // Rendered in place of a value the query did not return. Aggregations over an empty set
 // can omit the node entirely, so this distinguishes "no data" from a 0.

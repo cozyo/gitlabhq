@@ -75,14 +75,9 @@ class Oauth::ApplicationsController < Doorkeeper::ApplicationsController
     tokens = current_user.oauth_authorized_tokens.latest_per_application.preload_application
     return tokens.to_a unless Feature.enabled?(:iam_svc_oauth, current_user)
 
-    # with_application excludes cross-cell consents (apps not resolvable on
-    # this cell). Cross-cell resolution will move to an iam_service gRPC
-    # call once https://gitlab.com/gitlab-org/gitlab/-/issues/598701 lands.
-    consents = current_user.oauth_consents.authorized
-                                          .with_application
-                                          .latest_per_application
-                                          .preload_application
-                                          .to_a
+    consents = with_remote_applications(
+      current_user.oauth_consents.authorized.latest_per_application.preload_application.to_a
+    )
 
     # During gradual rollout a user may have both pre-FF Doorkeeper tokens
     # and post-FF consents for the same application. Show both lists,
@@ -90,6 +85,19 @@ class Oauth::ApplicationsController < Doorkeeper::ApplicationsController
     consent_client_ids = consents.map(&:client_id).to_set
     deduped_tokens = tokens.reject { |token| consent_client_ids.include?(token.application&.uid) }
     (consents + deduped_tokens).sort_by { |record| -record.created_at.to_i }
+  end
+
+  # A consent whose application lives on another cell has no local row, so IAM
+  # describes it. Consents IAM no longer knows about are left out.
+  def with_remote_applications(consents)
+    lookup = Authn::IamService::OauthApplicationLookup.new
+
+    consents.select do |consent|
+      next true if consent.application
+
+      consent.remote_application = lookup.find(consent.client_id)
+      !consent.remote_application.nil?
+    end
   end
 
   # Override Doorkeeper to scope to the current user

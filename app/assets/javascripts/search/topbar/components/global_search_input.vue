@@ -188,6 +188,7 @@ export default {
           :aria-label="$options.i18n.label"
           class="gl-ml-2 gl-hidden @sm/panel:gl-block"
           :selected="regexButtonState"
+          :aria-pressed="String(regexButtonState)"
           category="tertiary"
           variant="default"
           size="small"

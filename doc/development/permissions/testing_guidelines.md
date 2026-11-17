@@ -21,7 +21,8 @@ permission a failing test relates to.
 ```ruby
 # bad - multiple permissions in one block
 describe 'read and update issue' do
-  it { is_expected.to be_allowed(:read_issue, :update_issue) }
+  it { expect_allowed(:read_issue) }
+  it { expect_allowed(:update_issue) }
 end
 
 # good - one block per permission
@@ -34,30 +35,116 @@ describe 'update_issue' do
 end
 ```
 
-### Use table syntax for role-based checks
+### Use the policy helpers
 
-Use `where` table syntax to test each role explicitly. This makes it immediately
-clear which roles are expected to have access and which are not, and avoids
-repetitive `it` blocks.
+Use `expect_allowed` and `expect_disallowed`, not `be_allowed` and `be_disallowed`.
+The helpers check each permission separately and report every one that fails.
+`be_allowed(:a, :b)` reports only that the whole set failed.
+
+If one example checks several permissions, pass them to one call:
 
 ```ruby
-describe 'read_vulnerability' do
-  where(:current_user, :allowed) do
-    ref(:guest)      | false
-    ref(:planner)    | false
-    ref(:reporter)   | false
-    ref(:developer)  | true
-    ref(:maintainer) | true
-    ref(:auditor)    | false
-    ref(:owner)      | true
-    ref(:admin)      | true
+it 'disallows all permissions' do
+  expect_disallowed(:read_issue, :update_issue, :delete_issue)
+end
+```
+
+### Role grants
+
+Permissions listed in the role YAML files in `config/authz/roles/` are tested automatically.
+`ee/spec/lib/authz/role_definitions_spec.rb` checks that each role gets exactly the permissions
+its YAML lists.
+
+Because of this, policy specs do not need role tables, such as a `where` table of guest through
+owner, to test what each role is granted.
+
+Instead, test what the policy adds:
+
+- Prevents, such as licenses, feature flags, settings, visibility, feature access levels,
+  archived projects, and admin mode.
+- Grants outside role YAML, such as custom roles and deploy tokens.
+
+Pair each prevent with one allowed example, so the test fails if no one holds the permission.
+
+### Test each rule in the policy that defines it
+
+Define a rule as close as possible to the policy that enables the permission.
+If the rule depends only on that policy's subject, put it in that policy.
+If it depends on a more specific subject, put it in the policy that delegates.
+
+For example, `GroupPolicy` enables `update_widget`, and `WidgetPolicy` delegates to `GroupPolicy`.
+A feature flag scoped to the group depends only on the group, so it belongs in `GroupPolicy`.
+A check on the widget itself, such as whether it is locked, belongs in `WidgetPolicy`.
+
+Test each rule in the spec for the policy that defines it.
+A policy's spec should not re-test logic from the policies it delegates to.
+
+### Delegating policies
+
+If a policy delegates to another policy, check the delegation with `delegate_to`
+and test only the rules the policy adds.
+
+```ruby
+it { expect(described_class).to delegate_to(ProjectPolicy) }
+```
+
+When you pass the policy class, the spec needs no setup.
+The matcher builds the subject from the model's factory with `build_stubbed`, and uses a `nil` user.
+
+Pass a policy instance instead when:
+
+- The default factory does not set the association the policy delegates to.
+- The subject has no factory, or the policy name does not match the model name.
+- The delegate depends on the subject, such as `delegate { @subject.container }`.
+
+`delegate_to` only checks which policy the subject delegates to. It doesn't evaluate
+any rules, so when you pass an instance, build the user and subject instead of creating them.
+
+```ruby
+let(:user) { build(:user) }
+let(:resource) { build(:ci_catalog_resource, project: build(:project)) }
+
+subject(:policy) { described_class.new(user, resource) }
+
+it { is_expected.to delegate_to(ProjectPolicy) }
+```
+
+For a delegate that depends on the subject, check each possible delegate:
+
+```ruby
+it { expect(described_class.new(user, project_trigger)).to delegate_to(ProjectPolicy) }
+it { expect(described_class.new(user, group_trigger)).to delegate_to(GroupPolicy) }
+```
+
+### Create only what the rules need
+
+Most policy specs need one user and one subject.
+Do not create extra users, projects, or memberships to fill out a role table.
+
+- Use `let_it_be` for records.
+- Reuse the users and projects from the shared policy contexts instead of creating new ones.
+
+### Rules that check another permission
+
+When a rule checks another permission on the same policy, such as `rule { can?(:download_code) }`,
+stub that permission with `stub_permissions` instead of building the setup it needs:
+
+```ruby
+describe 'read_repository_graphs' do
+  let(:current_user) { guest }
+
+  context 'when user cannot download_code' do
+    before do
+      stub_permissions(download_code: false)
+    end
+
+    it { expect_disallowed(:read_repository_graphs) }
   end
 end
 ```
 
-Always include every role in the table - do not omit roles that are expected
-to be disallowed. Explicit `false` values are as important as `true` values
-because they document the intended access boundary.
+`stub_permissions` doesn't stub checks on other subjects, such as `@user.can?(:read_code, project)`.
+Never stub the permission under test.
 
 ### Specify the subject in every block
 
@@ -93,27 +180,14 @@ rather than a generic `project`.
 RSpec.describe ProjectPolicy do
   describe 'write_example_feature' do
     let_it_be(:project) { private_project }
+    let(:current_user) { reporter }
 
     before do
       stub_feature_flags(example_feature: true)
       stub_licensed_features(example_feature: true)
     end
 
-    where(:current_user, :allowed) do
-      ref(:owner)      | true
-      ref(:reporter)   | true
-      ref(:planner)    | false
-      ref(:guest)      | false
-      ref(:non_member) | false
-    end
-
-    with_them do
-      if params[:allowed]
-        it { expect_allowed(:write_example_feature) }
-      else
-        it { expect_disallowed(:write_example_feature) }
-      end
-    end
+    it { expect_allowed(:write_example_feature) }
 
     context 'with admin mode enabled', :enable_admin_mode do
       let(:current_user) { admin }

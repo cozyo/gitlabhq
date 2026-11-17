@@ -24,11 +24,11 @@ module API
         optional :assignee_username, type: Array[String],
           check_assignees_count: true,
           coerce_with: Validations::Validators::CheckAssigneesCount.coerce,
-          desc: "#{options[:prefix]}Returns merge requests created by the given `username`.",
+          desc: "#{options[:prefix]}Returns merge requests assigned to the given usernames. Instances without a license accept only one username.",
           documentation: { is_array: true }
         mutually_exclusive :assignee_id, :assignee_username
         optional :reviewer_username, type: String,
-          desc: "#{options[:prefix]}Returns merge requests which have the user as a reviewer with the given `username`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Introduced in GitLab 13.8."
+          desc: "#{options[:prefix]}Returns merge requests which have the user as a reviewer with the given `username`. Introduced in GitLab 13.8."
         optional :labels, type: Array[String],
           coerce_with: Validations::Types::CommaSeparatedToArray.coerce,
           desc: "#{options[:prefix]}Returns merge requests matching a comma-separated list of labels. `None` lists all merge requests with no labels. `Any` lists all merge requests with at least one label. Predefined names are case-insensitive.",
@@ -49,11 +49,12 @@ module API
         optional :state, type: String,
           values: %w[opened closed locked merged all],
           default: 'all',
-          desc: 'Filter merge requests by state.'
+          desc: 'Filter merge requests by state. Filtering by `locked` usually returns no results, because the ' \
+            '`locked` state is short-lived.'
         optional :order_by, type: String,
           values: Helpers::MergeRequestsHelpers.sort_options,
           default: 'created_at',
-          desc: "Returns merge requests ordered by #{Helpers::MergeRequestsHelpers.sort_options_help} fields. Introduced in GitLab 14.8."
+          desc: "Returns merge requests ordered by #{Helpers::MergeRequestsHelpers.sort_options_help} fields. Introduced in GitLab 14.8. `merged_at` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052) in GitLab 17.2."
         optional :sort, type: String,
           values: %w[asc desc],
           default: 'desc',
@@ -63,7 +64,7 @@ module API
           desc: 'If `true`, the response returns more details for each label in the labels field: `name`, `color`, `description`, `description_html`, `text_color`.'
         optional :with_merge_status_recheck, type: Boolean,
           default: false,
-          desc: 'If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. Enable the `restrict_merge_status_recheck` [feature flag](https://docs.gitlab.com/administration/feature_flags/) to ignore this attribute when requested by users without the Developer, Maintainer, or Owner role.'
+          desc: 'If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. GitLab ignores this attribute when it is requested by users without the Developer, Maintainer, or Owner role.'
         optional :created_after, type: DateTime,
           desc: 'Return merge requests created on or after the specified time.',
           documentation: { example: '2019-03-15T08:00:00Z' }
@@ -87,7 +88,7 @@ module API
           desc: 'If `simple`, returns the `iid`, URL, title, description, and basic state of merge request.'
         optional :scope, type: String,
           values: %w[created-by-me assigned-to-me created_by_me assigned_to_me reviews_for_me all],
-          desc: 'Return merge requests for the given scope. `reviews_for_me` returns merge requests where the current user is assigned as a reviewer.'
+          desc: 'Return merge requests for the given scope. `reviews_for_me` returns merge requests where the current user is assigned as a reviewer. Default is `all`.'
         optional :source_branch, type: String, desc: 'Return merge requests with the given source branch.'
         optional :source_project_id, type: Integer, desc: 'Return merge requests with the given source project ID.'
         optional :target_branch, type: String, desc: 'Return merge requests with the given target branch.'
@@ -106,7 +107,7 @@ module API
           use :merge_requests_negatable_params, prefix: '`<Negated>` '
 
           optional :reviewer_id, type: Integer,
-            desc: '`<Negated>` Returns merge requests which have the user as a reviewer with the given user `id`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer.'
+            desc: '`<Negated>` Returns merge requests which have the user as a reviewer with the given user `id`.'
           mutually_exclusive :reviewer_id, :reviewer_username
         end
         optional :deployed_before, type: DateTime, desc: 'Return merge requests deployed before the specified time.',
@@ -116,9 +117,9 @@ module API
         optional :environment, type: String, desc: 'Return merge requests deployed to the given environment.',
           documentation: { example: 'production' }
         optional :merge_user_id, type: Integer,
-          desc: "Returns merge requests which have been merged by the user with the given user `id`."
+          desc: "Returns merge requests which have been merged by the user with the given user `id`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002) in GitLab 17.0."
         optional :merge_user_username, type: String,
-          desc: "Returns merge requests which have been merged by the user with the given `username`."
+          desc: "Returns merge requests which have been merged by the user with the given `username`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002) in GitLab 17.0."
         mutually_exclusive :merge_user_id, :merge_user_username
       end
 

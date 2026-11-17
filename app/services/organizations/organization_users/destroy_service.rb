@@ -40,11 +40,11 @@ module Organizations
       end
 
       def allowed?
-        current_user&.can?(:delete_organization_user, organization_user)
+        Ability.allowed?(current_user, :delete_organization_user, organization_user)
       end
 
       def can_update_organization?
-        current_user&.can?(:update_organization, organization_user.organization)
+        Ability.allowed?(current_user, :update_organization, organization_user.organization)
       end
 
       # Removing the user from their home organization would leave users.organization_id pointing at an

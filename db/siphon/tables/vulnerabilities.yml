@@ -15,3 +15,5 @@ replication_targets:
       expression_key_columns:
         - project_id
   - name: gcs_parquet_consumer
+    dedup_by:
+      - id

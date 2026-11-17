@@ -141,6 +141,10 @@ RSpec.describe API::Issues, feature_category: :team_planning do
   end
 
   describe 'GET /issues' do
+    before do
+      stub_feature_flags(restrict_global_issues_scope_all: false)
+    end
+
     it_behaves_like 'issuable API rate-limited search' do
       let(:url) { '/issues' }
       let(:issuable) { issue }
@@ -149,6 +153,71 @@ RSpec.describe API::Issues, feature_category: :team_planning do
     it_behaves_like 'authorizing granular token permissions', :read_issue do
       let(:boundary_object) { :user }
       let(:request) { get api('/issues', personal_access_token: pat), params: { scope: 'all' } }
+    end
+
+    context 'when on GitLab.com with restrict_global_issues_scope_all feature flag enabled' do
+      before do
+        allow(Gitlab).to receive(:com?).and_return(true)
+        stub_feature_flags(restrict_global_issues_scope_all: true)
+      end
+
+      it 'rejects scope=all for an unauthenticated request', :aggregate_failures do
+        get api('/issues'), params: { scope: 'all' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to include('`scope=all` is not supported')
+      end
+
+      it 'rejects scope=all for an authenticated request', :aggregate_failures do
+        get api('/issues', user), params: { scope: 'all' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to include('`scope=all` is not supported')
+      end
+
+      it 'rejects scope=all on the issues_statistics endpoint', :aggregate_failures do
+        get api('/issues_statistics', user), params: { scope: 'all' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to include('`scope=all` is not supported')
+      end
+
+      it 'still allows scope=assigned_to_me', :aggregate_failures do
+        get api('/issues', user), params: { scope: 'assigned_to_me' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to be_an Array
+      end
+
+      it 'still returns an authentication error without any scope' do
+        get api('/issues')
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'when on GitLab.com with restrict_global_issues_scope_all feature flag disabled' do
+      before do
+        allow(Gitlab).to receive(:com?).and_return(true)
+      end
+
+      it 'allows scope=all' do
+        get api('/issues', user), params: { scope: 'all' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when not on GitLab.com with restrict_global_issues_scope_all feature flag enabled' do
+      before do
+        stub_feature_flags(restrict_global_issues_scope_all: true)
+      end
+
+      it 'allows scope=all' do
+        get api('/issues', user), params: { scope: 'all' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
     end
 
     context 'when unauthenticated' do
@@ -810,6 +879,8 @@ RSpec.describe API::Issues, feature_category: :team_planning do
 
         context 'negated filtering' do
           where(:not_milestone_id, :expected_issues) do
+            ref(:wildcard_none)     | lazy { [issue_future.id, issue_started.id, issue_upcoming.id, issue.id, closed_issue.id] }
+            ref(:wildcard_any)      | lazy { [issue_none.id] }
             ref(:wildcard_started)  | lazy { [issue_future.id] }
             ref(:wildcard_upcoming) | lazy { [issue_started.id] }
           end
@@ -1080,6 +1151,28 @@ RSpec.describe API::Issues, feature_category: :team_planning do
           get api("/issues", user), params: { non_archived: false }
 
           expect_paginated_array_response(active_issue.id, archived_issue.id, issue.id, closed_issue.id)
+        end
+
+        context 'with archived ancestor groups' do
+          let_it_be(:archived_group) { create(:group, :archived) }
+          let_it_be(:project_in_archived_group) { create(:project, group: archived_group) }
+          let_it_be(:issue_in_archived_group) { create(:issue, author: user, project: project_in_archived_group) }
+
+          before_all do
+            project_in_archived_group.add_developer(user)
+          end
+
+          it 'excludes issues from projects in archived groups by default' do
+            get api('/issues', user)
+
+            expect_paginated_array_response(active_issue.id, issue.id, closed_issue.id)
+          end
+
+          it 'includes issues from projects in archived groups with non_archived set as false' do
+            get api('/issues', user), params: { non_archived: false }
+
+            expect_paginated_array_response(active_issue.id, archived_issue.id, issue_in_archived_group.id, issue.id, closed_issue.id)
+          end
         end
       end
     end

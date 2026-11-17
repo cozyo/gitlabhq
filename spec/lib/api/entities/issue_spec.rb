@@ -43,4 +43,24 @@ RSpec.describe ::API::Entities::Issue, feature_category: :team_planning do
       it { is_expected.to be_nil }
     end
   end
+
+  describe 'closed_as_duplicate_of link' do
+    let_it_be(:public_project) { create(:project, :public) }
+    let_it_be(:duplicate_of) { create(:issue, project: public_project) }
+    let(:issue) { create(:issue, project: project, duplicated_to: duplicate_of) }
+
+    subject(:link) { json.dig(:_links, :closed_as_duplicate_of) }
+
+    context 'when the user can read the issue it duplicates' do
+      it { is_expected.to end_with("/projects/#{public_project.id}/issues/#{duplicate_of.iid}") }
+    end
+
+    context 'when there is no current user' do
+      let(:current_user) { nil }
+
+      it 'does not link the issue even though it is public' do
+        expect(link).to be_nil
+      end
+    end
+  end
 end

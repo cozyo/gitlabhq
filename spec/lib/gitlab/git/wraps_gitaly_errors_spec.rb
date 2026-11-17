@@ -103,6 +103,22 @@ RSpec.describe Gitlab::Git::WrapsGitalyErrors, feature_category: :gitaly do
     context 'when receiving GRPC::Core::StatusCodes::NOT_FOUND' do
       subject(:wrapped_gitaly_errors) { wrapper.wrapped_gitaly_errors { raise original_error } }
 
+      context 'with a ListCommitsError detail' do
+        let(:original_error) do
+          status = Google::Rpc::Status.new(
+            code: GRPC::Core::StatusCodes::NOT_FOUND,
+            message: 'commits not found',
+            details: [Google::Protobuf::Any.new(type_url: 'type.googleapis.com/gitaly.ListCommitsError')]
+          )
+
+          GRPC::NotFound.new(status.message, { 'grpc-status-details-bin' => Google::Rpc::Status.encode(status) })
+        end
+
+        it 'wraps in a Gitlab::Git::Repository::CommitNotFound' do
+          expect { wrapped_gitaly_errors }.to raise_error(Gitlab::Git::Repository::CommitNotFound)
+        end
+      end
+
       context 'with Gitaly::FindCommitsError' do
         let(:original_error) do
           new_detailed_error(

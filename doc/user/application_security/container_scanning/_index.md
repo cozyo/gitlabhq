@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Container scanning
 description: Image vulnerability scanning, configuration, customization, and reporting.
 ---
@@ -53,7 +53,7 @@ GitLab integrates with the [Trivy](https://github.com/aquasecurity/trivy) securi
 | [UBI Image Support](#fips-enabled-images) | {{< yes >}} | {{< yes >}} |
 | Support for Trivy | {{< yes >}} | {{< yes >}} |
 | [End-of-life Operating System Detection](#end-of-life-operating-system-detection) | {{< yes >}} | {{< yes >}} |
-| Inclusion of GitLab advisory database | Limited to the time-delayed content from GitLab [advisories-community](https://gitlab.com/gitlab-org/advisories-community/) project | Yes - all the latest content from [Gemnasium DB](https://gitlab.com/gitlab-org/security-products/gemnasium-db) |
+| Inclusion of the legacy GitLab advisory database | {{< no >}} | {{< yes >}} |
 | Presentation of Report data in Merge Request and Security tab of the CI pipeline job | {{< no >}} | {{< yes >}} |
 | [Solutions for vulnerabilities (auto-remediation)](#solutions-for-vulnerabilities-auto-remediation) | {{< no >}} | {{< yes >}} |
 | Support for the [vulnerability allow list](#vulnerability-allowlisting) | {{< no >}} | {{< yes >}} |
@@ -306,6 +306,7 @@ specific to container scanning. You can also use any of the [predefined CI/CD va
 | `CI_APPLICATION_REPOSITORY`              | `$CI_REGISTRY_IMAGE/$CI_COMMIT_REF_SLUG`                                        | Docker repository URL for the image to be scanned.                                                                                                                                                                                                                                                                                                                                            |
 | `CI_APPLICATION_TAG`                     | `$CI_COMMIT_SHA`                                                                | Docker repository tag for the image to be scanned.                                                                                                                                                                                                                                                                                                                                            |
 | `CS_ANALYZER_IMAGE`                      | `registry.gitlab.com/security-products/container-scanning:8`                    | Docker image of the analyzer. Do not use the `:latest` tag with analyzer images provided by GitLab.                                                                                                                                                                                                                                                                                           |
+| `CS_BINARY_SCAN`                         | `"false"`                                                                       | Experiment. Report vulnerabilities in runtimes and programs that were not installed by a package manager. Ultimate only. For more information, see [binary scanning](#binary-scanning). |
 | `CS_DEFAULT_BRANCH_IMAGE`                | `""`                                                                            | The name of the `CS_IMAGE` on the default branch. See [Setting the default branch image](#setting-the-default-branch-image) for more details.                                                                                                                                                                                                                                                 |
 | `CS_DISABLE_DEPENDENCY_LIST`             | `"false"`                                                                       | {{< icon name="warning" >}} **[Removed](https://gitlab.com/gitlab-org/gitlab/-/issues/439782)** in GitLab 17.0.                                                                                                                                                                                                                                                                               |
 | `CS_DISABLE_LANGUAGE_VULNERABILITY_SCAN` | `"true"`                                                                        | Disable scanning for language-specific packages installed in the scanned image.                                                                                                                                                                                                                                                                                                               |
@@ -321,7 +322,7 @@ specific to container scanning. You can also use any of the [predefined CI/CD va
 | `CS_REGISTRY_PASSWORD`                   | `$CI_REGISTRY_PASSWORD`                                                         | Password for accessing a Docker registry requiring authentication. The default is only set if `$CS_IMAGE` resides at [`$CI_REGISTRY`](../../../ci/variables/predefined_variables.md). Not supported when FIPS mode is enabled.                                                                                                                                                                |
 | `CS_REGISTRY_USER`                       | `$CI_REGISTRY_USER`                                                             | Username for accessing a Docker registry requiring authentication. The default is only set if `$CS_IMAGE` resides at [`$CI_REGISTRY`](../../../ci/variables/predefined_variables.md). Not supported when FIPS mode is enabled.                                                                                                                                                                |
 | `CS_REPORT_OS_EOL`                       | `"false"`                                                                       | Enable EOL detection                                                                                                                                                                                                                                                                                                                                                                          |
-| `CS_REPORT_OS_EOL_SEVERITY`              | `"Medium"`                                                                      | Severity level assigned to EOL OS findings when `CS_REPORT_OS_EOL` is enabled. EOL findings are always reported regardless of `CS_SEVERITY_THRESHOLD`. Supported levels are `UNKNOWN`, `LOW`, `MEDIUM`, `HIGH`, and `CRITICAL`.                                                                                                                                                               |
+| `CS_REPORT_OS_EOL_SEVERITY`              | `"Medium"`                                                                      | Severity level assigned to EOL OS findings when `CS_REPORT_OS_EOL` is enabled. EOL findings are always reported regardless of `CS_SEVERITY_THRESHOLD`. Supported values are `Unknown`, `Low`, `Medium`, `High`, and `Critical`. Values are case-sensitive and exact. Other values cause the report to fail schema validation. |
 | `CS_SEVERITY_THRESHOLD`                  | `UNKNOWN`                                                                       | Severity level threshold. The scanner outputs vulnerabilities with severity level higher than or equal to this threshold. Supported levels are `UNKNOWN`, `LOW`, `MEDIUM`, `HIGH`, and `CRITICAL`.                                                                                                                                                                                            |
 | `CS_TRIVY_JAVA_DB`                       | `"registry.gitlab.com/gitlab-org/security-products/dependencies/trivy-java-db"` | Specify an alternate location for the [trivy-java-db](https://github.com/aquasecurity/trivy-java-db) vulnerability database.                                                                                                                                                                                                                                                                  |
 | `CS_TRIVY_DETECTION_PRIORITY`            | `"precise"`                                                                     | Scan using the defined Trivy [detection priority](https://trivy.dev/latest/docs/scanner/vulnerability/#detection-priority). The following values are allowed: `precise` or `comprehensive`.                                                                                                                                                                                                   |
@@ -510,14 +511,14 @@ container_scanning:
 ### Setting the default branch image
 
 By default, container scanning assumes that the image naming convention stores any branch-specific
-identifiers in the image tag rather than the image name. When the image name differs between the
-default branch and the non-default branch, previously-detected vulnerabilities show up as newly
-detected in merge requests.
+identifiers in the image tag rather than the image name. However, the default
+`CI_APPLICATION_REPOSITORY` value includes `$CI_COMMIT_REF_SLUG` in the repository path, so the
+default `CS_IMAGE` can have a different image name for each branch. When the image name differs
+between the default branch and a non-default branch, previously-detected vulnerabilities can show up
+as newly detected in merge requests.
 
-When the same image has different names on the default branch and a non-default branch, you can use
-the `CS_DEFAULT_BRANCH_IMAGE` variable to indicate what that image's name is on the default branch.
-GitLab then correctly determines if a vulnerability already exists when running scans on non-default
-branches.
+Set `CS_DEFAULT_BRANCH_IMAGE` to the image reference used on the default branch. GitLab then correctly
+determines if a vulnerability already exists when running scans on non-default branches.
 
 As an example, suppose the following:
 
@@ -977,6 +978,50 @@ The EOL detection feature uses Trivy to identify operating systems that are no l
 
 To enable EOL detection, set `CS_REPORT_OS_EOL` to `"true"`.
 
+## Binary scanning
+
+{{< details >}}
+
+- Tier: Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Status: Experiment
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/635707) as an [experiment](../../../policy/development_stages_support.md#experiment) in Container Scanning [v8.7.0](https://gitlab.com/gitlab-org/security-products/analyzers/container-scanning/-/releases/v8.7.0), during the GitLab 19.6 release.
+
+{{< /history >}}
+
+> [!warning]
+> This feature can be removed or changed at any time without notice.
+
+Trivy does not report vulnerabilities in runtimes and programs that were installed without a package manager, for example, compiled from source or extracted from an archive. Binary scanning adds findings for them. For example, the official PHP images build PHP from source, so without binary scanning, no finding is reported for PHP itself.
+
+Binary scanning covers runtimes and programs such as PHP, Node.js, Python, Go, Ruby, Perl, OpenSSL,
+curl, NGINX, Java runtimes, PostgreSQL, and Redis.
+
+To turn on binary scanning, set `CS_BINARY_SCAN` to `"true"`:
+
+```yaml
+include:
+  - template: Jobs/Container-Scanning.gitlab-ci.yml
+
+container_scanning:
+  variables:
+    CS_BINARY_SCAN: "true"
+```
+
+Requires Container Scanning [v8.7.0](https://gitlab.com/gitlab-org/security-products/analyzers/container-scanning/-/releases/v8.7.0) and later.
+
+You can also enforce `CS_BINARY_SCAN` with a
+scan execution policy or a [pipeline execution policy](../policies/pipeline_execution_policies.md).
+
+Binary scanning adds the duration of the binary scan to the container scanning job.
+
+If the binary scan fails, the job result is unaffected and the report contains only findings from Trivy.
+
 ## Container scanning for registry
 
 {{< details >}}
@@ -1000,7 +1045,7 @@ Unlike regular container scanning, the scan results do not include a security re
 
 When security findings are identified, GitLab populates the vulnerability report with these findings. Vulnerabilities can be viewed under the **Container registry vulnerabilities** tab of the vulnerability report page.
 
-Container scanning for registry populates the vulnerability report only when a new advisory is published to the [GitLab advisory database](../gitlab_advisory_database/_index.md).
+Container scanning for registry populates the vulnerability report only when a new advisory is published.
 Support for populating the vulnerability report with all present advisory data, instead of only newly-detected data, is proposed in [epic 11219](https://gitlab.com/groups/gitlab-org/-/epics/11219).
 
 > [!warning]
@@ -1083,7 +1128,7 @@ The images use data from upstream advisory databases:
 - Amazon Linux Security Center
 - Arch Linux Security Tracker
 - SUSE CVRF
-- CWE Advisories
+- CVE Advisories
 - Debian Security Bug Tracker
 - GitHub Security Advisory
 - Go Vulnerability Database
@@ -1096,15 +1141,8 @@ The images use data from upstream advisory databases:
 - Rocky Linux UpdateInfo
 - Ubuntu CVE Tracker (only data sources from mid 2021 and later)
 
-In addition to the sources provided by these scanners, GitLab maintains the following vulnerability databases:
-
-- The proprietary [GitLab advisory database](https://gitlab.com/gitlab-org/security-products/gemnasium-db).
-- The open source [GitLab advisory database (Open Source Edition)](https://gitlab.com/gitlab-org/advisories-community).
-
-In the GitLab Ultimate tier, the data from the GitLab advisory database is merged in to augment the
-data from the external sources. In the GitLab Premium and Free tiers, the data from the GitLab
-advisory database (Open Source Edition) is merged in to augment the data from the external sources.
-This augmentation only applies to the analyzer images for the Trivy scanner.
+In the GitLab Ultimate tier, the analyzer images for the Trivy scanner also include data from the
+[legacy GitLab advisory database](../gitlab_advisory_database/_index.md#legacy-gitlab-advisory-database).
 
 Database update information for other analyzers is available in the
 [maintenance table](../detect/vulnerability_scanner_maintenance.md).

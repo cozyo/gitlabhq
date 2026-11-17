@@ -170,7 +170,7 @@ RSpec.describe 'Updating a Snippet', feature_category: :source_code_management d
     end
 
     context 'when the author is not a member of the project' do
-      it 'returns an an error' do
+      it 'returns an error' do
         subject
         errors = json_response['errors']
 
@@ -199,7 +199,7 @@ RSpec.describe 'Updating a Snippet', feature_category: :source_code_management d
       end
 
       context 'when the snippet project feature is disabled' do
-        it 'returns an an error' do
+        it 'returns an error' do
           project.project_feature.update_attribute(:snippets_access_level, ProjectFeature::DISABLED)
 
           subject

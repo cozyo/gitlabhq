@@ -74,53 +74,19 @@ RSpec.describe WebpackHelper, feature_category: :tooling do
       end
     end
 
-    context 'when the rspack_production_assets flag is enabled in production' do
+    context 'in production' do
       before do
         stub_rails_env('production')
-        stub_feature_flags(rspack_production_assets: true)
       end
 
       it 'uses the Rspack manifest' do
         expect(helper.bundler_manifest_filename).to eq('manifest.rspack.json')
       end
-    end
 
-    context 'when only the rspack_production_assets_opt_in flag is enabled in production' do
-      let(:user) { build_stubbed(:user) }
-
-      before do
-        stub_rails_env('production')
-        stub_feature_flags(rspack_production_assets: false)
-        allow(helper).to receive(:current_user).and_return(user)
-      end
-
-      it 'uses the Rspack manifest for an opted-in user' do
-        stub_feature_flags(rspack_production_assets_opt_in: user)
+      it 'ignores ENABLE_RSPACK=false' do
+        stub_env('ENABLE_RSPACK', 'false')
 
         expect(helper.bundler_manifest_filename).to eq('manifest.rspack.json')
-      end
-
-      it 'keeps the Webpack manifest for other users' do
-        stub_feature_flags(rspack_production_assets_opt_in: build_stubbed(:user))
-
-        expect(helper.bundler_manifest_filename).to eq(Gitlab.config.webpack.manifest_filename)
-      end
-
-      it 'keeps the Webpack manifest for anonymous requests' do
-        allow(helper).to receive(:current_user).and_return(nil)
-        stub_feature_flags(rspack_production_assets_opt_in: user)
-
-        expect(helper.bundler_manifest_filename).to eq(Gitlab.config.webpack.manifest_filename)
-      end
-    end
-
-    context 'when the rspack_production_assets flag is enabled outside production' do
-      before do
-        stub_feature_flags(rspack_production_assets: true)
-      end
-
-      it 'keeps the Webpack manifest' do
-        expect(helper.bundler_manifest_filename).to eq(Gitlab.config.webpack.manifest_filename)
       end
     end
   end
@@ -177,6 +143,14 @@ RSpec.describe WebpackHelper, feature_category: :tooling do
       end
     end
 
+    context 'when the route has no page entry' do
+      let(:served_entries) { ['main'] }
+
+      it 'renders nothing, because the layout loads main on its own' do
+        expect(helper.webpack_controller_bundle_tags).to be_empty
+      end
+    end
+
     context 'when the page is committed to Vue 3' do
       let(:served_entries) { ['pages.projects.jobs.show.vue3'] }
 
@@ -222,8 +196,6 @@ RSpec.describe WebpackHelper, feature_category: :tooling do
       end
 
       context 'on a second request in the same process' do
-        let(:served_entries) { ['pages.projects.jobs.show', 'default'] }
-
         it 'reports once rather than per request' do
           expect(Gitlab::ErrorTracking).to receive(:track_exception).once
 
@@ -238,7 +210,7 @@ RSpec.describe WebpackHelper, feature_category: :tooling do
       let(:served_entries) { ['pages.projects'] }
 
       before do
-        allow(Gitlab::Vue3Migration).to receive(:entrypoint_for).and_call_original
+        allow(Gitlab::Vue3Migration).to receive(:entrypoint_for) { |name, **| name }
         allow(Gitlab::Vue3Migration).to receive(:entrypoint_for)
           .with('pages.projects.jobs.show', current_user: user)
           .and_return('pages.projects.jobs.show.vue3')

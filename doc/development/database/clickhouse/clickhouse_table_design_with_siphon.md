@@ -127,12 +127,17 @@ The configuration fields are:
 - **`database`**: The database identifier (`main`, `ci`, or `sec`).
 - **`ignored_columns`** *(optional)*: Columns to exclude from replication.
 - **`replication_targets`**: Specifies destination details:
-  - **`name`**: Must be `clickhouse_main` for ClickHouse replication.
+  - **`name`**: `clickhouse_main` for ClickHouse replication. Add a second target named
+    `gcs_parquet_consumer` to also land the table in the GCS Parquet bucket that feeds the Iceberg
+    pipeline. The `gcs_parquet_consumer` target has no `target` and takes only `dedup_by`.
   - **`target`**: The destination table name in ClickHouse.
   - **`priority`** *(optional)*: Lower values replicate first during the initial snapshot (used only in GDK).
   - **`dedup_by`** *(optional)*: Columns the consumer uses to locate existing rows when applying `UPDATE`
     and `DELETE` events. Must match the PostgreSQL primary key columns. Required when the ClickHouse
     primary key includes columns beyond the PostgreSQL primary key (for example, `traversal_path`).
+    On the `gcs_parquet_consumer` target, `dedup_by` lists the PostgreSQL primary key columns the consumer
+    uses to keep only the latest event for each row in a file. It is optional, and a spec checks it against
+    the primary key.
   - **`dedup_by_table`** *(optional)*: A different ClickHouse table to inspect for matching primary keys
     when the `target` is not the table that stores the rows (for example, when `target` is a `Null`
     landing table and the actual storage table has a different name). The configured table's primary

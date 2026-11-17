@@ -24,11 +24,21 @@ RSpec.describe Gitlab::Database::PgAsh::Sampler, :clean_gitlab_redis_shared_stat
     sampler.execute { (remaining -= 1) >= 0 }
   end
 
+  def lease_held?
+    Gitlab::ExclusiveLease.new(sampler.lease_key, timeout: described_class::LEASE_TIMEOUT).exists?
+  end
+
   describe '#execute' do
     it 'samples once per tick until the caller stops it' do
       execute(ticks: 3)
 
       expect(Gitlab::Database::PgAsh).to have_received(:execute).with(conn, take_sample_sql).thrice
+    end
+
+    it 'releases the lease when the caller stops' do
+      execute(ticks: 1)
+
+      expect(lease_held?).to be(false)
     end
 
     it 'limits each sample with a statement timeout' do
@@ -42,6 +52,55 @@ RSpec.describe Gitlab::Database::PgAsh::Sampler, :clean_gitlab_redis_shared_stat
 
       expect(Gitlab::Database::PgAsh).to have_received(:execute)
         .with(conn, a_string_matching(/UPDATE ash.config SET sampling_enabled = true/)).once
+    end
+
+    it 'keeps the history when ash.config already has the interval' do
+      execute(ticks: 2)
+
+      expect(Gitlab::Database::PgAsh).not_to have_received(:execute).with(conn, a_string_matching(/TRUNCATE/))
+    end
+
+    context 'when ash.config has another interval' do
+      before do
+        allow(Gitlab::Database::PgAsh).to receive(:execute)
+          .with(conn, a_string_matching(/FROM ash.config WHERE singleton AND sample_interval <> 1 \*/))
+          .and_return([{ '?column?' => 1 }])
+      end
+
+      it 'deletes the history before writing the new interval' do
+        execute(ticks: 1)
+
+        expect(Gitlab::Database::PgAsh).to have_received(:execute)
+          .with(conn, "SET LOCAL lock_timeout TO '2000ms'").ordered
+        expect(Gitlab::Database::PgAsh).to have_received(:execute)
+          .with(conn, 'TRUNCATE ash.sample, ash.rollup_1m, ash.rollup_1h').ordered
+        expect(Gitlab::Database::PgAsh).to have_received(:execute)
+          .with(conn, a_string_matching(/SET last_rollup_1m_ts = NULL, last_rollup_1h_ts = NULL/)).ordered
+        expect(Gitlab::Database::PgAsh).to have_received(:execute)
+          .with(conn, a_string_matching(/SET sampling_enabled = true, sample_interval = 1 \*/)).ordered
+      end
+
+      it 'deletes the history inside the transaction that writes the new interval' do
+        open_transactions = []
+        transactions_started = 0
+        allow(conn).to receive(:transaction).and_wrap_original do |original, *args, **kwargs, &block|
+          open_transactions.push(transactions_started += 1)
+          original.call(*args, **kwargs, &block)
+        ensure
+          open_transactions.pop
+        end
+
+        statement_transactions = {}
+        allow(Gitlab::Database::PgAsh).to receive(:execute)
+          .with(conn, a_string_matching(/\ATRUNCATE|SET sampling_enabled/)) do |_, sql|
+            statement_transactions[sql[/\ATRUNCATE|SET sampling_enabled/]] = open_transactions.last
+            []
+          end
+
+        execute(ticks: 1)
+
+        expect(statement_transactions).to eq('TRUNCATE' => 1, 'SET sampling_enabled' => 1)
+      end
     end
 
     context 'when the interval changes while the loop is running' do
@@ -97,6 +156,12 @@ RSpec.describe Gitlab::Database::PgAsh::Sampler, :clean_gitlab_redis_shared_stat
 
         expect(Gitlab::Database::PgAsh).to have_received(:execute)
           .with(conn, a_string_matching(/sampling_enabled = false/)).once
+      end
+
+      it 'releases the lease' do
+        execute(ticks: 5)
+
+        expect(lease_held?).to be(false)
       end
     end
 
@@ -155,6 +220,27 @@ RSpec.describe Gitlab::Database::PgAsh::Sampler, :clean_gitlab_redis_shared_stat
 
         expect(counter).to have_received(:increment).exactly(described_class::MAX_CONSECUTIVE_ERRORS).times
       end
+
+      it 'keeps the lease so that no process retries before it expires' do
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+
+        execute(ticks: 100)
+
+        expect(lease_held?).to be(true)
+      end
+    end
+
+    context 'when a sample fails and the next one succeeds' do
+      before do
+        allow(Gitlab::Database::PgAsh).to receive(:execute)
+          .with(conn, take_sample_sql).and_invoke(->(*) { raise ActiveRecord::StatementInvalid, 'boom' }, ->(*) { [] })
+      end
+
+      it 'releases the lease when the caller stops' do
+        execute(ticks: 2)
+
+        expect(lease_held?).to be(false)
+      end
     end
 
     context 'when reconciling ash.config fails' do
@@ -167,6 +253,14 @@ RSpec.describe Gitlab::Database::PgAsh::Sampler, :clean_gitlab_redis_shared_stat
         expect(Gitlab::ErrorTracking).to receive(:track_exception).once
 
         expect { execute(ticks: 1) }.not_to raise_error
+      end
+
+      it 'keeps the lease so that no process retries before it expires' do
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+
+        execute(ticks: 1)
+
+        expect(lease_held?).to be(true)
       end
     end
 

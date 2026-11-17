@@ -71,10 +71,12 @@ module Tooling
 
       {
         commit_sha: ENV["CI_COMMIT_SHA"],
+        source_sha: source_sha,
         project_id: ENV["CI_PROJECT_ID"].to_i,
         project_path: ENV["CI_PROJECT_PATH"],
         pipeline_id: ENV["CI_PIPELINE_ID"].to_i,
         mr_iid: ENV["CI_MERGE_REQUEST_IID"].to_i,
+        mr_labels: ENV["CI_MERGE_REQUEST_LABELS"].to_s.split(","),
         ref: ENV["CI_COMMIT_REF_NAME"].to_s,
         message: commit_metadata[:message],
         author_name: commit_metadata[:author_name],

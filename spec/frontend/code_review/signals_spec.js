@@ -36,8 +36,6 @@ describe('~/code_review', () => {
       const preparedStatus = {
         data: { project: { mergeRequest: { id: 'gql:id:1', preparedAt: 'x', commitCount: 3 } } },
       };
-      // the server acknowledges a new subscription with an empty payload
-      const acknowledgement = { data: { mergeRequestMergeStatusUpdated: null } };
       const preparedUpdate = { data: { mergeRequestMergeStatusUpdated: { preparedAt: 'x' } } };
       let querySpy;
       let apolloSubscribeSpy;
@@ -53,20 +51,14 @@ describe('~/code_review', () => {
         );
       };
 
-      const withoutAutomaticAcknowledgement = () => {
-        subscribeSpy.mockImplementation((handler) => {
-          behavior = handler;
-
-          return { unsubscribe: unsubscribeSpy };
-        });
-      };
+      const confirmSubscription = () =>
+        apolloSubscribeSpy.mock.calls[0][0].context.onSubscriptionConfirmed();
 
       beforeEach(() => {
         querySpy = jest.fn().mockResolvedValue(preparedStatus);
         unsubscribeSpy = jest.fn();
         subscribeSpy = jest.fn().mockImplementation((handler) => {
           behavior = handler;
-          queueMicrotask(() => handler(acknowledgement));
 
           return { unsubscribe: unsubscribeSpy };
         });
@@ -192,8 +184,9 @@ describe('~/code_review', () => {
           });
 
           describe('when the page was not rendered while the merge request was preparing', () => {
-            it('does not re-read the status when the subscription is acknowledged', async () => {
+            it('does not re-read the status when the subscription is confirmed', async () => {
               await start(callArgs);
+              confirmSubscription();
               await waitForPromises();
 
               expect(querySpy).toHaveBeenCalledTimes(1);
@@ -203,15 +196,14 @@ describe('~/code_review', () => {
           describe('when the page was rendered while the merge request was preparing', () => {
             beforeEach(() => {
               renderTabCount(true);
-              withoutAutomaticAcknowledgement();
             });
 
-            it('re-reads the status with network-only fetch policy once the subscription is acknowledged', async () => {
+            it('re-reads the status with network-only fetch policy once the subscription is confirmed', async () => {
               await start(callArgs);
 
               expect(querySpy).toHaveBeenCalledTimes(1);
 
-              behavior(acknowledgement);
+              confirmSubscription();
               await waitForPromises();
 
               expect(querySpy).toHaveBeenCalledTimes(2);
@@ -220,25 +212,38 @@ describe('~/code_review', () => {
               );
             });
 
-            it('re-reads the status only once', async () => {
+            it('does not re-read the status on subscription updates', async () => {
               await start(callArgs);
 
-              behavior(acknowledgement);
               behavior({ data: { mergeRequestMergeStatusUpdated: { preparedAt: null } } });
               await waitForPromises();
 
-              expect(querySpy).toHaveBeenCalledTimes(2);
+              expect(querySpy).toHaveBeenCalledTimes(1);
             });
 
             describe('when the re-read still reports the merge request as preparing', () => {
               it('keeps the subscription and emits nothing', async () => {
                 await start(callArgs);
 
-                behavior(acknowledgement);
+                confirmSubscription();
                 await waitForPromises();
 
                 expect(emitSpy).not.toHaveBeenCalled();
                 expect(unsubscribeSpy).not.toHaveBeenCalled();
+              });
+
+              it('re-reads the status again when a reconnection confirms the subscription again', async () => {
+                await start(callArgs);
+
+                confirmSubscription();
+                await waitForPromises();
+                confirmSubscription();
+                await waitForPromises();
+
+                expect(querySpy).toHaveBeenCalledTimes(3);
+                expect(querySpy).toHaveBeenLastCalledWith(
+                  expect.objectContaining({ fetchPolicy: 'network-only' }),
+                );
               });
             });
 
@@ -252,7 +257,7 @@ describe('~/code_review', () => {
               it('emits EVT_MR_PREPARED and unsubscribes', async () => {
                 await start(callArgs);
 
-                behavior(acknowledgement);
+                confirmSubscription();
                 await waitForPromises();
 
                 expect(emitSpy).toHaveBeenCalledWith(EVT_MR_PREPARED);
@@ -262,7 +267,7 @@ describe('~/code_review', () => {
               it('emits EVT_MR_DIFF_GENERATED with the re-read status without querying again', async () => {
                 await start(callArgs);
 
-                behavior(acknowledgement);
+                confirmSubscription();
                 await waitForPromises();
 
                 expect(querySpy).toHaveBeenCalledTimes(2);
@@ -281,7 +286,7 @@ describe('~/code_review', () => {
 
                 await start(callArgs);
 
-                behavior(acknowledgement);
+                confirmSubscription();
                 await waitForPromises();
 
                 expect(emitSpy).not.toHaveBeenCalled();
@@ -300,7 +305,7 @@ describe('~/code_review', () => {
 
               await start(callArgs);
 
-              behavior(acknowledgement);
+              confirmSubscription();
               await waitForPromises();
               behavior(preparedUpdate);
               resolveRecheck(preparedStatus);

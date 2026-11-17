@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 require 'action_dispatch'
 
-RSpec.describe Gitlab::Logging::JsonMetadataHelper, feature_category: :observability do
+RSpec.describe Gitlab::Logging::JsonMetadataHelper, feature_category: :scalability do
   let(:helper_class) do
     Class.new do
       include Gitlab::Logging::JsonMetadataHelper

@@ -18,17 +18,48 @@ import removeLinkedItemsMutation from '~/work_items/graphql/remove_linked_items.
 import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import * as utils from '~/work_items/utils';
 import {
+  WIDGET_TYPE_LINKED_ITEMS,
   WORKITEM_RELATIONSHIPS_SHOWCLOSED_LOCALSTORAGEKEY,
   WORKITEM_RELATIONSHIPS_METADATA_LOCALSTORAGEKEY,
 } from '~/work_items/constants';
 import {
   removeLinkedWorkItemResponse,
   workItemLinkedItemsResponse,
-  workItemLinkedItemsFeaturesResponse,
   workItemEmptyLinkedItemsResponse,
   workItemSingleLinkedItemResponse,
   mockLinkedItems,
+  mockLinkedItemChildFeatures,
 } from '../../mock_data';
+
+// The shared linked items mocks only have `widgets`, but the component queries `features`,
+// and each linked work item needs `features` too.
+const withLinkedItemsFeatures = (response) => {
+  const workItem = response?.data?.namespace?.workItem;
+  if (!workItem?.widgets) return response;
+
+  const { widgets, ...rest } = workItem;
+  const widget = widgets.find(({ type }) => type === WIDGET_TYPE_LINKED_ITEMS);
+  const linkedItems = {
+    ...widget,
+    linkedItems: {
+      ...widget.linkedItems,
+      nodes: widget.linkedItems.nodes.map((node) => ({
+        ...node,
+        workItem: { features: mockLinkedItemChildFeatures, ...node.workItem },
+      })),
+    },
+  };
+
+  return {
+    data: {
+      ...response.data,
+      namespace: {
+        ...response.data.namespace,
+        workItem: { ...rest, features: { __typename: 'WorkItemFeatures', linkedItems } },
+      },
+    },
+  };
+};
 
 describe('WorkItemRelationships', () => {
   Vue.use(VueApollo);
@@ -54,18 +85,16 @@ describe('WorkItemRelationships', () => {
     removeLinkedWorkItemMutationHandler = removeLinkedWorkItemSuccessMutationHandler,
     canAdminWorkItemLink = true,
     hasBlockedWorkItemsFeature = true,
-    glFeatures = {},
   } = {}) => {
+    const linkedItemsQueryHandler = async (variables) =>
+      withLinkedItemsFeatures(await workItemLinkedItemsHandler(variables));
     const mockApollo = createMockApollo([
-      [workItemLinkedItemsQuery, workItemLinkedItemsHandler],
+      [workItemLinkedItemsQuery, linkedItemsQueryHandler],
       [removeLinkedItemsMutation, removeLinkedWorkItemMutationHandler],
     ]);
 
     wrapper = shallowMountExtended(WorkItemRelationships, {
       apolloProvider: mockApollo,
-      provide: {
-        glFeatures,
-      },
       propsData: {
         workItemId: 'gid://gitlab/WorkItem/1',
         workItemIid: '1',
@@ -109,36 +138,13 @@ describe('WorkItemRelationships', () => {
     expect(workItemLinkedItemsSuccessHandler).toHaveBeenCalled();
   });
 
-  it.each`
-    workItemFeaturesField | useWorkItemFeatures
-    ${true}               | ${true}
-    ${false}              | ${false}
-  `(
-    'requests query with useWorkItemFeatures=$useWorkItemFeatures when workItemFeaturesField flag is $workItemFeaturesField',
-    async ({ workItemFeaturesField, useWorkItemFeatures }) => {
-      await createComponent({ glFeatures: { workItemFeaturesField } });
+  it('requests the query with useWorkItemFeatures', async () => {
+    await createComponent();
 
-      expect(workItemLinkedItemsSuccessHandler).toHaveBeenCalledWith({
-        fullPath: 'gitlab-org/gitlab-test',
-        iid: '1',
-        useWorkItemFeatures,
-      });
-    },
-  );
-
-  describe('when workItemFeaturesField flag is enabled', () => {
-    beforeEach(async () => {
-      await createComponent({
-        workItemLinkedItemsHandler: jest
-          .fn()
-          .mockResolvedValue(workItemLinkedItemsFeaturesResponse),
-        glFeatures: { workItemFeaturesField: true },
-      });
-    });
-
-    it('renders linked items list from features.linkedItems data', () => {
-      expect(findAllWorkItemRelationshipListComponents()).toHaveLength(3);
-      expect(findLinkedItemsCountBadge().text()).toBe('3');
+    expect(workItemLinkedItemsSuccessHandler).toHaveBeenCalledWith({
+      fullPath: 'gitlab-org/gitlab-test',
+      iid: '1',
+      useWorkItemFeatures: true,
     });
   });
 

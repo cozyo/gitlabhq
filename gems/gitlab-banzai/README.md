@@ -43,6 +43,15 @@ directory whose namespace constant already exists is one Zeitwerk descends
 into rather than defines, the same way `lib/gitlab/utils/` is autoloaded
 under the `Gitlab::Utils` that `gitlab-utils` defines.
 
+`Banzai::Pipeline` is a namespace the gem and the monolith share. The gem
+defines it, with `Pipeline[]` and the base classes, and the monolith defines
+the concrete pipelines in it, such as `Banzai::Pipeline::FullPipeline`.
+`Pipeline[]` resolves a name by constant lookup in that namespace:
+`Pipeline[:label]` returns `Banzai::Pipeline::LabelPipeline`, and
+`Pipeline[nil]` returns `Banzai::Pipeline::FullPipeline`. These pipelines
+don't come through a port, so the gem depends on its host defining
+`FullPipeline`. Its own specs stub `FullPipeline` for that reason.
+
 ## Configuration
 
 Anything the gem cannot derive on its own is an input on
@@ -60,9 +69,42 @@ read, not at boot, so a spec that stubs the underlying monolith state still
 changes what the gem sees. Reading an input that was never set raises
 `Banzai::MissingConfigurationError`, which names the input and how to set it.
 
-No input is declared yet: every file moved so far is self-contained. The
-first port arrives with the first filter that needs one, and the gem's own
-specs drive ports with in-memory fakes.
+A reader passes its arguments through to the callable. The `url_builder` port
+above is declared on `Banzai::Configuration` as a reader that takes the
+object, and the gem calls it as `Banzai.configuration.url_builder(object)`:
+
+```ruby
+attr_writer :url_builder
+
+def url_builder(object)
+  resolve(:url_builder, @url_builder, object)
+end
+```
+
+An input without arguments, such as a flag, is configured as a plain value or
+as a callable with no arguments.
+
+The inputs declared so far:
+
+| Input | Shape | GitLab adapter |
+| --- | --- | --- |
+| `timeout_disabled` | flag | `Gitlab::RenderTimeout.banzai_timeout_disabled?` |
+| `with_timeout` | `(seconds) { ... }`, raises `Timeout::Error` | `Gitlab::RenderTimeout.timeout` |
+| `track_exception` | `(exception, **extra)` | `Gitlab::ErrorTracking.track_exception` |
+| `translate` | `(key, **values)`, returns the message | `_()` and `format` |
+| `instance_url` | absolute URL | `Gitlab.config.gitlab.url` |
+| `relative_url_root` | path prefix, blank at the root | `Gitlab.config.gitlab.relative_url_root` |
+
+The gem's own specs drive the inputs with in-memory fakes, set in
+`spec/spec_helper.rb`.
+
+The user-facing messages stay in the monolith, where gettext extraction finds
+them. `Banzai::Configuration::MESSAGE_KEYS` declares every key a filter reads
+through `translate`, with the values it interpolates. The gem's fake
+`translate` raises for a key or values that the list doesn't declare, and the
+monolith's `spec/initializers/banzai_spec.rb` checks that it defines a message
+for every key, interpolating those values. A filter that needs a new message
+adds its key to the list first.
 
 ## How it is loaded
 
@@ -82,9 +124,10 @@ time autoloading starts.
 1. Move the source file with `git mv` from `lib/banzai/` to
    `gems/gitlab-banzai/lib/banzai/`.
 2. Move its spec with `git mv` from `spec/lib/banzai/` to
-   `gems/gitlab-banzai/spec/banzai/`. A spec that drives the monolith's full
-   pipeline stays behind as integration coverage; write the gem a unit spec
-   that feeds the filter HTML directly.
+   `gems/gitlab-banzai/spec/banzai/`. The gem's `FilterSpecHelper` has
+   `filter` for HTML input and `reference_filter` for Markdown, which renders
+   through `gitlab-glfm-markdown` first. A spec that drives the monolith's
+   full pipeline stays behind as integration coverage.
 3. Add a `require_relative` line for the new file to `lib/banzai/all.rb`.
 4. Remove any stale entries for the old paths from `.rubocop_todo/` and from
    `spec/support/rspec_order_todo.yml`.

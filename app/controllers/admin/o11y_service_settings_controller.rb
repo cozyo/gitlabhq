@@ -105,13 +105,20 @@ module Admin
     end
 
     def o11y_service_settings_params
-      params.require(:observability_group_o11y_setting).permit(:group_id, :o11y_service_name, :o11y_service_user_email,
-        :o11y_service_password, :o11y_service_post_message_encryption_key, :o11y_otel_url, :o11y_mcp_url)
+      params.require(:observability_group_o11y_setting).permit(:group_id, *permitted_setting_attributes)
     end
 
     def o11y_service_settings_update_params
-      params.require(:observability_group_o11y_setting).permit(:o11y_service_name, :o11y_service_user_email,
-        :o11y_service_password, :o11y_service_post_message_encryption_key, :o11y_otel_url, :o11y_mcp_url)
+      params.require(:observability_group_o11y_setting).permit(*permitted_setting_attributes)
+    end
+
+    # On the hosted service the URL is always derived from the service name, so
+    # permitting it here would let a crafted request store an arbitrary host.
+    def permitted_setting_attributes
+      attributes = [:o11y_service_name, :o11y_service_user_email, :o11y_service_password,
+        :o11y_service_post_message_encryption_key, :o11y_otel_url, :o11y_mcp_url]
+      attributes << :o11y_service_url unless Observability::GroupO11ySetting.hosted_service?
+      attributes
     end
 
     def search_params

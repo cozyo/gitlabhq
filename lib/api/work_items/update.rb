@@ -20,7 +20,7 @@ module API
       helpers ::API::Helpers::WorkItems::Update
       helpers ::API::Helpers::WorkItems::Rendering
       helpers ::API::Helpers::WorkItems::Preloads
-      helpers ::API::Helpers::WorkItems::WidgetValidation
+      helpers ::API::Helpers::WorkItems::FeatureValidation
 
       resource :namespaces do
         params do
@@ -29,7 +29,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Update a work item.' do
-            detail 'Update a work item in a namespace. Project and group namespaces are supported.'
+            detail 'This feature was introduced in GitLab 19.0. ' \
+              'Update a work item in a namespace. Project and group namespaces are supported.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES
@@ -61,7 +62,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Update a work item in a project.' do
-            detail 'Update a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.0. ' \
+              'Update a work item in a project.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES
@@ -77,7 +79,7 @@ module API
             permissions: :update_work_item,
             boundary_type: :project
           patch ':work_item_iid' do
-            work_item = work_item_for!(find_project!(params[:id]), params[:work_item_iid])
+            work_item = work_item_for!(user_project, params[:work_item_iid])
 
             result = execute_work_item_update(work_item)
             render_work_item_update(result)
@@ -92,7 +94,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Update a work item in a group.' do
-            detail 'Update a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.0. ' \
+              'Update a work item in a group.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES

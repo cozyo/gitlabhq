@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::Labels::SearchTool, feature_category: :mcp_server do
   let_it_be(:project) { create(:project, :public) }
   let_it_be(:label) { create(:label, project: project, title: 'label') }
   let(:params) { { full_path: project.full_path, is_project: true, search: 'label' } }
-  let(:tool) { described_class.new(current_user: user, params: params, version: '0.1.0') }
+  let(:tool) { described_class.new(current_user: user, params: params, version: '0.1.0', access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -283,7 +283,7 @@ RSpec.describe Mcp::Tools::Labels::SearchTool, feature_category: :mcp_server do
     let_it_be(:second_label) { create(:label, project: project, title: 'backend') }
     let_it_be(:overlapping_label) { create(:label, project: project, title: 'backend-label') }
     let(:params) { { full_path: project.full_path, is_project: true, search: %w[label backend] } }
-    let(:tool) { described_class.new(current_user: user, params: params, version: '0.2.0') }
+    let(:tool) { described_class.new(current_user: user, params: params, version: '0.2.0', access_token: nil) }
 
     it 'executes each term with the version 0.2.0 operation' do
       allow(GitlabSchema).to receive(:execute).and_call_original
@@ -310,11 +310,23 @@ RSpec.describe Mcp::Tools::Labels::SearchTool, feature_category: :mcp_server do
       )
     end
 
+    it 'passes the access token to each per-term search' do
+      access_token = create(:personal_access_token, user: user)
+      allow(GitlabSchema).to receive(:execute).and_call_original
+
+      described_class.new(current_user: user, params: params, version: '0.2.0', access_token: access_token).execute
+
+      expect(GitlabSchema).to have_received(:execute)
+        .with(anything, variables: anything, context: hash_including(access_token: access_token)).twice
+    end
+
     it 'runs a repeated term only once' do
       allow(GitlabSchema).to receive(:execute).and_call_original
       duplicate_params = params.merge(search: %w[label label])
 
-      result = described_class.new(current_user: user, params: duplicate_params, version: '0.2.0').execute
+      result = described_class.new(
+        current_user: user, params: duplicate_params, version: '0.2.0', access_token: nil
+      ).execute
 
       expect(result[:isError]).to be(false)
       expect(GitlabSchema).to have_received(:execute).once
@@ -325,7 +337,7 @@ RSpec.describe Mcp::Tools::Labels::SearchTool, feature_category: :mcp_server do
 
       it 'returns the same labels as the scalar version' do
         old_result = described_class.new(
-          current_user: user, params: params.merge(search: 'label'), version: '0.1.0'
+          current_user: user, params: params.merge(search: 'label'), version: '0.1.0', access_token: nil
         ).execute
 
         expect(tool.execute).to eq(old_result)
@@ -356,6 +368,125 @@ RSpec.describe Mcp::Tools::Labels::SearchTool, feature_category: :mcp_server do
       end
     end
 
+    context 'when project_id is given instead of full_path' do
+      let(:params) { { project_id: project.id.to_s, search: %w[label backend] } }
+
+      it 'resolves the numeric project_id and searches it' do
+        result = tool.execute
+
+        expect(result[:isError]).to be(false)
+        expect(tool.build_variables[:isProject]).to be(true)
+        expect(tool.build_variables[:fullPath]).to eq(project.full_path)
+      end
+
+      context 'with a path instead of a numeric id' do
+        let(:params) { { project_id: project.full_path, search: %w[label backend] } }
+
+        it 'resolves the project and searches it' do
+          result = tool.execute
+
+          expect(result[:isError]).to be(false)
+          expect(tool.build_variables[:fullPath]).to eq(project.full_path)
+        end
+      end
+
+      context 'when the project does not exist' do
+        let(:params) { { project_id: non_existing_record_id.to_s, search: 'label' } }
+
+        it 'returns a project not found error with the id' do
+          result = tool.execute
+
+          expect(result[:isError]).to be(true)
+          expect(result[:content].first[:text]).to include(
+            "Project '#{non_existing_record_id}' not found or inaccessible"
+          )
+        end
+      end
+    end
+
+    context 'when group_id is given instead of full_path' do
+      let_it_be(:group_label) { create(:group_label, group: group, title: 'backend') }
+      let(:params) { { group_id: group.id.to_s, search: %w[backend] } }
+
+      it 'resolves the numeric group_id and searches it' do
+        result = tool.execute
+
+        expect(result[:isError]).to be(false)
+        expect(tool.build_variables[:isProject]).to be(false)
+        expect(tool.build_variables[:fullPath]).to eq(group.full_path)
+      end
+
+      context 'with a path instead of a numeric id' do
+        let(:params) { { group_id: group.full_path, search: %w[backend] } }
+
+        it 'resolves the group and searches it' do
+          result = tool.execute
+
+          expect(result[:isError]).to be(false)
+          expect(tool.build_variables[:fullPath]).to eq(group.full_path)
+        end
+      end
+
+      context 'when the group does not exist' do
+        let(:params) { { group_id: non_existing_record_id.to_s, search: 'label' } }
+
+        it 'returns a group not found error with the id' do
+          result = tool.execute
+
+          expect(result[:isError]).to be(true)
+          expect(result[:content].first[:text]).to include(
+            "Group '#{non_existing_record_id}' not found or inaccessible"
+          )
+        end
+      end
+    end
+
+    context 'when project_id is blank and full_path is given' do
+      let(:params) { { project_id: '', full_path: project.full_path, is_project: true, search: 'label' } }
+
+      it 'falls back to full_path/is_project instead of looking up an empty project_id' do
+        expect(tool.build_variables[:fullPath]).to eq(project.full_path)
+        expect(tool.build_variables[:isProject]).to be(true)
+      end
+    end
+
+    context 'when group_id is blank and full_path is given with is_project true' do
+      let(:params) { { group_id: '', full_path: project.full_path, is_project: true, search: 'label' } }
+
+      it 'is treated as a project search, not a group search' do
+        expect(tool.build_variables[:fullPath]).to eq(project.full_path)
+        expect(tool.build_variables[:isProject]).to be(true)
+      end
+    end
+
+    context 'when more than one of project_id, group_id, or full_path is given' do
+      let(:params) { { project_id: project.full_path, full_path: project.full_path, is_project: true, search: 'x' } }
+
+      it 'raises an ArgumentError' do
+        expect do
+          tool.execute
+        end.to raise_error(ArgumentError, 'Provide exactly one of project_id, group_id, or full_path')
+      end
+    end
+
+    context 'when full_path is given without is_project' do
+      let(:params) { { full_path: project.full_path, search: 'x' } }
+
+      it 'raises an ArgumentError' do
+        expect { tool.execute }.to raise_error(ArgumentError, 'full_path requires is_project')
+      end
+    end
+
+    context 'when none of project_id, group_id, or full_path is given' do
+      let(:params) { { search: 'x' } }
+
+      it 'raises an ArgumentError' do
+        expect do
+          tool.execute
+        end.to raise_error(ArgumentError, 'Provide exactly one of project_id, group_id, or full_path')
+      end
+    end
+
     context 'when a later search fails' do
       before do
         allow(GitlabSchema).to receive(:execute).and_wrap_original do |original, *args, **kwargs|
@@ -373,6 +504,30 @@ RSpec.describe Mcp::Tools::Labels::SearchTool, feature_category: :mcp_server do
         expect(result[:isError]).to be(true)
         expect(result[:content].first[:text]).to eq('Search failed')
         expect(result[:structuredContent]).to eq({})
+      end
+    end
+  end
+
+  describe 'resolving the container before GraphQL' do
+    let_it_be(:hidden_project) { create(:project, :public, :hidden) }
+
+    let(:params) { { full_path: hidden_project.full_path, is_project: true, search: 'label' } }
+
+    it 'answers not found for a project the governance lookup skips, without asking GraphQL', :aggregate_failures do
+      expect(GitlabSchema).not_to receive(:execute)
+
+      result = tool.execute
+
+      expect(result[:isError]).to be(true)
+      expect(result[:content].first[:text])
+        .to include("Project '#{hidden_project.full_path}' not found or inaccessible")
+    end
+
+    context 'with a group' do
+      let(:params) { { full_path: group.full_path.upcase, is_project: false, search: 'label' } }
+
+      it 'queries the canonical path of the resolved group' do
+        expect(tool.build_variables[:fullPath]).to eq(group.full_path)
       end
     end
   end

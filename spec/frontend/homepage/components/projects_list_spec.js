@@ -10,6 +10,7 @@ import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 import TooltipOnTruncate from '~/vue_shared/components/tooltip_on_truncate/tooltip_on_truncate.vue';
 import userProjectsQuery from '~/homepage/graphql/queries/user_projects.query.graphql';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { markHomepageWidgetLoaded } from '~/homepage/utils/performance';
 import {
   EVENT_USER_FOLLOWS_LINK_ON_HOMEPAGE,
   TRACKING_LABEL_PROJECTS,
@@ -21,6 +22,7 @@ Vue.use(VueApollo);
 jest.mock('~/sentry/sentry_browser_wrapper', () => ({
   captureException: jest.fn(),
 }));
+jest.mock('~/homepage/utils/performance');
 
 describe('ProjectsList', () => {
   let wrapper;
@@ -113,12 +115,25 @@ describe('ProjectsList', () => {
       expect(findProjectsList().exists()).toBe(false);
     });
 
+    it('does not mark the quick access widget as loaded while fetching data', () => {
+      createComponent();
+
+      expect(markHomepageWidgetLoaded).not.toHaveBeenCalled();
+    });
+
     it('hides skeleton loaders after data is fetched', async () => {
       createComponent();
       await waitForPromises();
 
       expect(findSkeletonLoaders()).toHaveLength(0);
       expect(findProjectsList().exists()).toBe(true);
+    });
+
+    it('marks the quick access widget as loaded after data is fetched', async () => {
+      createComponent();
+      await waitForPromises();
+
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-quick-access-loaded');
     });
   });
 
@@ -142,6 +157,10 @@ describe('ProjectsList', () => {
 
     it('does not show projects list during error state', () => {
       expect(findProjectsList().exists()).toBe(false);
+    });
+
+    it('marks the quick access widget as loaded', () => {
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-quick-access-loaded');
     });
   });
 

@@ -18,6 +18,7 @@ RSpec.describe Todo, feature_category: :notifications do
     it { is_expected.to belong_to(:target).touch(false) }
     it { is_expected.to belong_to(:user) }
     it { is_expected.to belong_to(:organization) }
+    it { is_expected.to have_one(:review_link).class_name('Todos::ReviewLink').inverse_of(:todo) }
   end
 
   describe 'respond to' do
@@ -620,6 +621,56 @@ RSpec.describe Todo, feature_category: :notifications do
     end
   end
 
+  describe '#review and #review_id' do
+    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:reviewer) { create(:user) }
+    let_it_be_with_refind(:todo) do
+      create(:todo, :review_submitted, project: project, user: user, author: reviewer, target: merge_request)
+    end
+
+    def create_review(created_at: todo.created_at)
+      create(:review, author: reviewer, merge_request: merge_request, project: project, created_at: created_at)
+    end
+
+    it 'is nil when nothing ties a review to the to-do' do
+      expect(todo.review).to be_nil
+      expect(todo.review_id).to be_nil
+    end
+
+    it 'is nil for other to-do actions' do
+      review = create_review
+      other = create(:todo, :assigned, project: project, user: user, author: reviewer, target: merge_request)
+      create(:todo_review_link, todo: other, review: review)
+
+      expect(other.review).to be_nil
+      expect(other.review_id).to be_nil
+    end
+
+    it 'is the recorded review of a to-do that names the review decision' do
+      review = create_review
+      approved = create(:todo, :review_approved, project: project, user: user, author: reviewer, target: merge_request)
+      create(:todo_review_link, todo: approved, review: review)
+
+      expect(approved.review).to eq(review)
+      expect(approved.review_id).to eq(review.id)
+    end
+
+    context 'when the review was recorded with the to-do' do
+      let_it_be(:review) { create_review(created_at: todo.created_at - 1.day) }
+
+      before do
+        create(:todo_review_link, todo: todo, review: review)
+      end
+
+      it 'is the recorded review, whatever the reviewer did since' do
+        create_review(created_at: todo.created_at)
+
+        expect(todo.review).to eq(review)
+        expect(todo.review_id).to eq(review.id)
+      end
+    end
+  end
+
   describe '#transfer_failed_retry_url' do
     subject { todo.reload.transfer_failed_retry_url }
 
@@ -831,15 +882,60 @@ RSpec.describe Todo, feature_category: :notifications do
   end
 
   describe '.for_group_ids_and_descendants' do
-    it 'returns the todos for a group and its descendants' do
-      parent_group = group
-      child_group = create(:group, parent: parent_group)
+    let_it_be(:parent_group) { create(:group) }
+    let_it_be(:child_group) { create(:group, parent: parent_group) }
+    let_it_be(:other_group) { create(:group) }
+    let_it_be(:parent_project) { create(:project, group: parent_group) }
+    let_it_be(:child_project) { create(:project, group: child_group) }
+    let_it_be(:other_project) { create(:project, group: other_group) }
+    let_it_be(:personal_namespace) { create(:user_namespace) }
+    let_it_be(:personal_project) { create(:project, namespace: personal_namespace) }
 
-      todo1 = create(:todo, project: nil, group: parent_group, user: user, target: issue)
-      todo2 = create(:todo, project: nil, group: child_group, user: user, target: issue)
-      todos = described_class.for_group_ids_and_descendants([parent_group.id])
+    let_it_be(:parent_project_todo) { create(:todo, project: parent_project, user: user) }
+    let_it_be(:child_project_todo) { create(:todo, project: child_project, user: user) }
+    let_it_be(:parent_group_todo) { create(:todo, :with_group, group: parent_group, user: user) }
+    let_it_be(:child_group_todo) { create(:todo, :with_group, group: child_group, user: user) }
+    let_it_be(:other_project_todo) { create(:todo, project: other_project, user: user) }
+    let_it_be(:other_group_todo) { create(:todo, :with_group, group: other_group, user: user) }
+    let_it_be(:personal_project_todo) { create(:todo, project: personal_project, user: user) }
 
-      expect(todos).to contain_exactly(todo1, todo2)
+    let(:parent_hierarchy_todos) { [parent_project_todo, child_project_todo, parent_group_todo, child_group_todo] }
+
+    def filter(group_ids)
+      described_class.for_group_ids_and_descendants(group_ids)
+    end
+
+    it 'returns the project and group todos of the groups and their descendants', :aggregate_failures do
+      expect(filter([parent_group.id])).to match_array(parent_hierarchy_todos)
+      expect(filter([child_group.id])).to contain_exactly(child_project_todo, child_group_todo)
+    end
+
+    it 'returns the todos of every group when given several groups' do
+      expect(filter([parent_group.id, other_group.id]))
+        .to match_array(parent_hierarchy_todos + [other_project_todo, other_group_todo])
+    end
+
+    it 'returns each todo once when a group is a descendant of another given group' do
+      expect(filter([parent_group.id, child_group.id])).to match_array(parent_hierarchy_todos)
+    end
+
+    it 'accepts ids given as strings' do
+      expect(filter([parent_group.id.to_s])).to match_array(parent_hierarchy_todos)
+    end
+
+    it 'can be combined with a join on projects' do
+      expect(filter([parent_group.id]).for_undeleted_projects)
+        .to contain_exactly(parent_project_todo, child_project_todo)
+    end
+
+    it 'does not match personal namespaces' do
+      expect(filter([personal_namespace.id])).to be_empty
+    end
+
+    it 'returns no todos for ids that match no group', :aggregate_failures do
+      expect(filter([non_existing_record_id])).to be_empty
+      expect(filter([Gitlab::Database::MAX_BIGINT_VALUE + 1])).to be_empty
+      expect(filter(['not-an-id'])).to be_empty
     end
   end
 
@@ -961,6 +1057,41 @@ RSpec.describe Todo, feature_category: :notifications do
       subject { described_class.sort_by_snoozed_and_creation_dates }
 
       it { is_expected.to eq([todo1, todo3, todo2]) }
+    end
+
+    context 'when to-dos share the same date' do
+      let_it_be(:same_date_todos) do
+        create_list(:todo, 3, project: project, target: issue, created_at: 1.day.ago.change(usec: 0))
+      end
+
+      where(:direction) { [:asc, :desc] }
+
+      with_them do
+        let(:todos) do
+          described_class.id_in(same_date_todos.map(&:id)).sort_by_snoozed_and_creation_dates(direction: direction)
+        end
+
+        let(:expected_order) do
+          by_id = same_date_todos.sort_by(&:id)
+          direction == :asc ? by_id : by_id.reverse
+        end
+
+        it 'breaks the tie by ID in the same direction' do
+          expect(todos).to eq(expected_order)
+        end
+
+        it 'returns every to-do once when keyset paginated' do
+          page = todos.keyset_paginate(per_page: 1)
+          paginated = page.records.to_a
+
+          while page.has_next_page? && paginated.size <= same_date_todos.size
+            page = todos.keyset_paginate(cursor: page.cursor_for_next_page, per_page: 1)
+            paginated.concat(page.records.to_a)
+          end
+
+          expect(paginated).to eq(expected_order)
+        end
+      end
     end
   end
 

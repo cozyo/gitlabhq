@@ -40,7 +40,7 @@
   @apply @xl/content-panels:gl-rounded-l-none;
   @apply @xl/content-panels:gl-shadow-none;
 
-  // Fixes a Firefox 115.40.0esr issue. Keep this seperate from the below selector
+  // Fixes a Firefox 115.40.0esr issue. Keep this separate from the below selector.
   // as otherwise it won't be interpret by Firefox as it will drop this
   // style rule as the other selector is unknown
   &:empty {
@@ -84,6 +84,11 @@
   @apply sm:gl-border-l;
 }
 
+// Keeps the header's z-index inside the panel so the sibling resize handle paints above it.
+.contextual-panel {
+  contain: layout;
+}
+
 .ai-panel {
   @apply gl-rounded-xl;
   @apply gl-shadow-sm;
@@ -121,9 +126,8 @@
   @apply gl-justify-start;
   @apply gl-gap-3;
   @apply gl-bg-default;
-  @apply gl-pt-2;
   @apply gl-pl-[--container-padding-x];
-  padding-right: 0.4375rem; // Optical alignment fix -> [40 - 26 / 2] (visualy height - panel controls / 2)
+  padding-right: 0.4375rem; // Optical alignment fix -> [(40 - 26) / 2] ((header height - panel controls) / 2)
   @apply gl-rounded-t-lg;
   z-index: $panel-header-inner-z-index;
   min-height: $panel-header-inner-height;
@@ -190,11 +194,6 @@
 // See `page_breadcrumbs_in_top_bar` feature flag
 .static-panel--headerless .panel-content {
   @apply gl-mt-3;
-
-  // Hide sticky header helper
-  .panel-content-inner::before {
-    @apply gl-hidden;
-  }
 }
 
 .panel-content-inner {
@@ -211,32 +210,27 @@
   }
 }
 
-// Top shadow on scroll
-.panel-content-inner::before {
-  content: '';
-  @apply gl-shrink-0;
-  @apply gl-block;
-  @apply gl-sticky;
-  @apply gl-top-0;
-  @apply gl-left-0;
-  @apply gl-w-full;
-  @apply gl-h-2;
-  @apply -gl-mb-2;
-  @apply gl-bg-default;
-  @apply gl-border-b;
-  @apply gl-border-b-subtle;
-  opacity: 0;
-  transition: opacity 0.2s ease;
-  pointer-events: none;
-
-  @container scroll-state(scrollable: top) {
-    opacity: 1;
-    z-index: 2;
-  }
-}
-
 .panel-content-inner > .container-fluid {
   @apply gl-px-[--container-padding-x];
+}
+
+// axe doesn't scroll and misorders stacking under layout containment. `be_axe_clean` sets this attribute
+// so panels grow with their content and the page scrolls instead, as in print.scss.
+// See `AxeFitPageInWindow` in spec/support/patches/axe_matchers_be_axe_clean.rb.
+// `:is()` keeps the specificity needed to beat `.page-with-panels body`, which `:where()` would drop.
+html[data-axe-check],
+html[data-axe-check] :is(body, .layout-page, .panels-container, .paneled-view, .paneled-view-portal, .panel-content, .panel-content-inner) {
+  height: auto;
+  overflow: visible;
+}
+
+// The dynamic panel sets `!gl-h-full`.
+html[data-axe-check] .contextual-panel {
+  height: auto !important;
+}
+
+html[data-axe-check] :is(.contextual-panel, .panel-content) {
+  contain: none;
 }
 
 // Panel footer
@@ -263,7 +257,7 @@
   /* stylelint-disable-next-line gitlab/no-gl-class, gitlab/no-has -- scoped to a specific panel-header-inner element */
   &:has(> :is(.gl-badge, .gl-button), .panel-header-inner-actions :is(.gl-badge, .gl-button)) {
     display: flex;
-    justify-content: end;
+    justify-content: flex-end;
   }
 }
 

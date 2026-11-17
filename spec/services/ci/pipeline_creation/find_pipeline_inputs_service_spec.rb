@@ -100,6 +100,22 @@ RSpec.describe Ci::PipelineCreation::FindPipelineInputsService, feature_category
         end
       end
 
+      context 'when new cache entries are rate limited' do
+        before do
+          allow(service).to receive(:within_reactive_cache_lifetime?).and_return(false)
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ci_config_cache_entries_per_user, scope: { user: user })
+            .and_return(true)
+        end
+
+        it 'returns a rate limit error' do
+          result = service.execute
+
+          expect(result).to be_error
+          expect(result.message).to eq(::Gitlab::ApplicationRateLimiter.throttled_error_message)
+        end
+      end
+
       context 'when ref is a SHA' do
         let(:ref) { project.commit('master')&.sha }
 
@@ -211,6 +227,97 @@ RSpec.describe Ci::PipelineCreation::FindPipelineInputsService, feature_category
 
         it_behaves_like 'successful response with spec'
         it_behaves_like 'successful response without spec'
+
+        context 'when the user cannot read the other project' do
+          let(:access_denied_message) { "Project `#{another_project.full_path}` not found or access denied!" }
+
+          before do
+            another_project.team.truncate
+          end
+
+          it 'does not disclose the inputs and returns the same error as pipeline creation' do
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.message).to start_with(access_denied_message)
+            expect(result.payload).to be_blank
+          end
+
+          context 'when the user is a Guest of the other project' do
+            before do
+              another_project.add_guest(user)
+            end
+
+            it 'does not disclose the inputs' do
+              result = service.execute
+
+              expect(result).to be_error
+              expect(result.message).to start_with(access_denied_message)
+            end
+          end
+
+          context 'when the user can read the other project' do
+            before do
+              another_project.add_reporter(user)
+            end
+
+            it_behaves_like 'successful response with spec'
+          end
+
+          context 'when the config is in a ref of the other project' do
+            before do
+              another_project.repository.add_branch(another_project.creator, 'other-ref', 'master')
+
+              project.update!(ci_config_path: "config.yml@#{another_project.full_path}:other-ref")
+            end
+
+            it 'does not disclose the inputs' do
+              result = service.execute
+
+              expect(result).to be_error
+              expect(result.message).to start_with(access_denied_message)
+            end
+          end
+        end
+
+        context 'when the other project does not exist' do
+          before do
+            project.update!(ci_config_path: 'config.yml@non-existent/project')
+          end
+
+          it 'returns an error' do
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.message).to start_with('Project `non-existent/project` not found or access denied!')
+          end
+        end
+
+        context 'when the file does not exist in the other project' do
+          before do
+            project.update!(ci_config_path: "missing.yml@#{another_project.full_path}")
+          end
+
+          it 'returns an error' do
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.message).to include('does not exist!')
+          end
+        end
+
+        context 'when the ref does not exist in the other project' do
+          before do
+            project.update!(ci_config_path: "config.yml@#{another_project.full_path}:non-existent-ref")
+          end
+
+          it 'returns an error' do
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.message).to include('does not exist!')
+          end
+        end
       end
 
       context 'when config exists without internal include' do
@@ -381,6 +488,46 @@ RSpec.describe Ci::PipelineCreation::FindPipelineInputsService, feature_category
           result = service.execute
 
           expect(result).to be_success
+        end
+      end
+
+      context 'when a header include points to a project the user cannot read' do
+        let!(:private_project) { create(:project, :private, :small_repo) }
+
+        let(:config_yaml) do
+          <<~YAML
+          spec:
+            include:
+              - project: #{private_project.full_path}
+                file: /inputs.yml
+          ---
+          job:
+            script: echo test
+          YAML
+        end
+
+        before do
+          private_project.repository.create_file(
+            private_project.creator,
+            'inputs.yml',
+            "inputs:\n  secret_input:\n    default: secret_value\n",
+            message: 'Add inputs',
+            branch_name: 'master')
+
+          project.repository.create_file(
+            project.creator,
+            '.gitlab-ci.yml',
+            config_yaml,
+            message: 'Add CI with project header include',
+            branch_name: 'master')
+        end
+
+        it 'does not disclose the inputs' do
+          result = service.execute
+
+          expect(result).to be_error
+          expect(result.message).to include('not found or access denied')
+          expect(result.payload).to be_blank
         end
       end
 

@@ -143,6 +143,12 @@ export const SCOPE_FILTER_QUERY_NAME = 'scope';
 export const SCOPE_PICKER_ITEM_TYPE_GROUP = 'group';
 export const SCOPE_PICKER_ITEM_TYPE_PROJECT = 'project';
 export const SCOPE_PICKER_ITEM_TYPE_LOAD_MORE = 'load-more';
+export const SCOPE_PICKER_ITEM_TYPE_ORGANIZATION = 'organization';
+
+// The organization's value in the listbox, which keys every row by path. The leading `@` cannot
+// start a group or project path, so it never collides with one. Never written to the URL: with
+// no `scope` param the organization is the default.
+export const ORGANIZATION_SCOPE_PATH = '@organization';
 
 // Selected namespaces are listed twice, pinned at the top and in place below.
 export const SCOPE_PICKER_SELECTED_ITEM_SUFFIX = '::selected';
@@ -151,4 +157,5 @@ export const SCOPE_PICKER_ITEM_TYPES = [
   SCOPE_PICKER_ITEM_TYPE_GROUP,
   SCOPE_PICKER_ITEM_TYPE_PROJECT,
   SCOPE_PICKER_ITEM_TYPE_LOAD_MORE,
+  SCOPE_PICKER_ITEM_TYPE_ORGANIZATION,
 ];

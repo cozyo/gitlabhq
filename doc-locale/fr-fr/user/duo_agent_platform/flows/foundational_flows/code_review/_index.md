@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Flow Code Review
 ---
 
@@ -14,7 +14,7 @@ title: Flow Code Review
 
 {{< collapsible title="Informations sur le modèle" >}}
 
-- LLM : Anthropic Claude Sonnet 5 Vertex
+- LLM : Anthropic Claude Sonnet 5.5 Gemini Enterprise Agent Platform
 - LLM pour GitLab 19.0 ou antérieur : [LLM par défaut](../../../../gitlab_duo/model_selection.md#default-models) pour GitLab Duo Code Review, la version non agentique.
 - Sur GitLab.com, [sélectionnez un modèle différent](../../../model_selection.md#select-a-model-for-a-feature) en utilisant le paramètre **Agentic Code Review**.
 - Sur GitLab Self-Managed et GitLab Dedicated, [sélectionnez un modèle différent](../../../../../administration/gitlab_duo/model_selection.md#select-a-model-for-code-review-flow) en utilisant le paramètre approprié à votre version de GitLab.
@@ -24,11 +24,12 @@ title: Flow Code Review
 
 {{< history >}}
 
-- Introduction en [version bêta](../../../../../policy/development_stages_support.md) dans GitLab [18.7](https://gitlab.com/groups/gitlab-org/-/epics/18645) [avec le feature flag](../../../../../administration/feature_flags/_index.md) `duo_code_review_on_agent_platform`. Désactivé par défaut.
+- Introduction en [version bêta](../../../../../policy/development_stages_support.md) dans GitLab [18.7](https://gitlab.com/groups/gitlab-org/-/epics/18645) [avec le feature flag](../../../../../administration/feature_flags/_index.md) `duo_code_review_on_agent_platform`. Fonctionnalité désactivée par défaut.
 - [Passage en disponibilité générale](https://gitlab.com/gitlab-org/gitlab/-/work_items/585273) dans GitLab 18.8. [Suppression](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/217209) du feature flag `duo_code_review_on_agent_platform`
-- Disponibilité pour l'édition Gratuite sur GitLab.com avec des GitLab Credits dans GitLab 18.10.
+- Disponible sur l'édition Gratuite sur GitLab.com avec des GitLab Credits dans GitLab 18.10.
 - LLM [mis à jour](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/5555) vers Claude Sonnet 4.6 Vertex le 20 mai 2026.
 - LLM [mis à jour](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/6422) vers Claude Sonnet 5 Vertex le 6 août 2026.
+- LLM [mis à jour](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7238) vers Claude Sonnet 5.5 Gemini Enterprise Agent Platform le 5 octobre 2026.
 
 {{< /history >}}
 
@@ -40,7 +41,7 @@ title: Flow Code Review
 >
 > Cette page décrit la version agentique.
 >
-> Pour plus d'informations sur la comparaison des deux fonctionnalités et sur l'activation du flow Code Review pour les sièges GitLab Duo Enterprise, consultez [Utiliser GitLab Duo pour réviser votre code](../../../../project/merge_requests/duo_in_merge_requests.md#use-gitlab-duo-to-review-your-code).
+> Pour plus d'informations sur la comparaison des deux fonctionnalités et sur l'activation du flow Code Review pour les sièges GitLab Duo Enterprise, consultez [utiliser GitLab Duo pour réviser votre code](../../../../project/merge_requests/duo_in_merge_requests.md#use-gitlab-duo-to-review-your-code).
 
 Le flow Code Review simplifie les revues de code grâce à l'IA agentique.
 
@@ -58,6 +59,7 @@ Ce flow :
 - Disposer du rôle Développeur, Chargé de maintenance ou Propriétaire pour le projet.
 - [Définir un espace de nommage GitLab Duo par défaut](../../../../profile/preferences.md#set-a-default-gitlab-duo-namespace) si vous appartenez à plusieurs espaces de nommage GitLab Duo.
 - [Configurez vos propres runners](../../execution/_index.md#configure-runners-to-execute-flows) avec le tag `gitlab--duo` et un exécuteur prenant en charge les images Docker, ou activez les [runners hébergés par GitLab](../../../../../ci/runners/hosted_runners/_index.md) pour votre projet. Le flow Code Review s'exécute en tant que job CI/CD et nécessite un runner pour fonctionner.
+- Recommandé. Créez un [fichier de configuration d'agent](../../execution/_index.md#create-the-agent-configuration-file) pour que le flow ait accès à la chaîne d'outils et aux dépendances de votre projet.
 
 ## Utiliser le flow {#use-the-flow}
 
@@ -67,12 +69,10 @@ Le flow Code Review est disponible dans l'interface GitLab et via l'API REST.
 
 {{< history >}}
 
-- [Introduction](https://gitlab.com/groups/gitlab-org/-/work_items/20484) de l'utilisation d'un flow dans une conversation GitLab Duo Agentic Chat dans GitLab 19.2 [avec le feature flag](../../../../../administration/feature_flags/_index.md) `agentic_foundational_flow_tool`. Activé par défaut.
+- [Introduction](https://gitlab.com/groups/gitlab-org/-/work_items/20484) de l'utilisation d'un flow dans une conversation GitLab Duo Agentic Chat dans GitLab 19.2 [avec le feature flag](../../../../../administration/feature_flags/_index.md) `agentic_foundational_flow_tool`. Activés par défaut.
+- [Généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/work_items/605446) dans GitLab 19.5. Le feature flag `agentic_foundational_flow_tool` a été supprimé.
 
 {{< /history >}}
-
-> [!flag]
-> La disponibilité de cette fonctionnalité est contrôlée par un feature flag. Pour plus d'informations, consultez l'historique.
 
 Pour demander une revue de code dans l'interface GitLab :
 
@@ -130,6 +130,126 @@ Après une revue, vous pouvez discuter du retour avec GitLab Duo dans les intera
 
 Pour plus d'informations, consultez [interagir avec GitLab Duo](../../../../project/merge_requests/duo_in_merge_requests.md#interact-with-gitlab-duo).
 
+## Approbations et demandes de modifications {#approvals-and-change-requests}
+
+{{< details >}}
+
+- Statut : version bêta
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254981) en version [bêta](../../../../../policy/development_stages_support.md#beta) dans GitLab 19.5 [avec un feature flag](../../../../../administration/feature_flags/_index.md) nommé `duo_code_review_decisions`. Fonctionnalité désactivée par défaut.
+
+{{< /history >}}
+
+> [!flag]
+> La disponibilité de cette fonctionnalité est contrôlée par un feature flag. Pour plus d'informations, consultez l'historique.
+
+GitLab Duo peut approuver ou demander des modifications sur une merge request en fonction des résultats de sa revue :
+
+- Lorsque GitLab Duo ne trouve rien à commenter, il approuve la merge request. Une approbation de GitLab Duo ne compte pas dans les approbations requises.
+
+- Lorsque GitLab Duo trouve quelque chose à commenter, il demande des modifications. Si la demande de modifications d'un utilisateur bloque une merge request dans votre projet, une demande de GitLab Duo a le même effet. La demande de modifications reste active jusqu'à ce que GitLab Duo approuve lors d'une revue de suivi, ou qu'un utilisateur [contourne la demande de modifications](../../../../project/merge_requests/reviews/_index.md#bypass-a-request-for-changes).
+
+Partagez vos commentaires sur cette fonctionnalité dans le [ticket 634068](https://gitlab.com/gitlab-org/gitlab/-/work_items/634068).
+
+Vous pouvez activer ce paramètre pour un projet, un groupe ou une instance.
+
+{{< tabs >}}
+
+{{< tab title="Projet" >}}
+
+Prérequis :
+
+- Disposer du rôle Chargé de maintenance ou Propriétaire pour le projet.
+
+Pour activer les approbations et les demandes de modifications de GitLab Duo pour un projet :
+
+1. Dans la barre supérieure, sélectionnez **Rechercher ou accéder à**, puis recherchez votre projet.
+1. Dans la barre latérale gauche, sélectionnez **Paramètres** > **Requêtes de fusion**.
+1. Dans la section **Revue de code GitLab Duo**, sélectionnez **GitLab Duo can approve and request changes**.
+1. Sélectionnez **Enregistrer les modifications**.
+
+{{< /tab >}}
+
+{{< tab title="Groupe" >}}
+
+Prérequis :
+
+- Le rôle Propriétaire pour le groupe.
+
+Pour activer les approbations et les demandes de modifications de GitLab Duo pour un groupe :
+
+1. Dans la barre supérieure, sélectionnez **Rechercher ou accéder à**, puis recherchez votre groupe.
+1. Dans la barre latérale gauche, sélectionnez **Paramètres** > **Généralités**.
+1. Développez la section **Requêtes de fusion**.
+1. Dans la section **Revue de code GitLab Duo**, sélectionnez **GitLab Duo can approve and request changes**.
+1. Sélectionnez **Enregistrer les modifications**.
+
+Les paramètres se propagent du groupe vers le projet. Les paramètres les plus spécifiques remplacent les paramètres plus généraux.
+
+{{< /tab >}}
+
+{{< tab title="Instance" >}}
+
+Prérequis :
+
+- Accès administrateur
+
+Pour activer les approbations et les demandes de modifications de GitLab Duo pour une instance :
+
+1. Dans le coin supérieur droit, sélectionnez **Admin**.
+1. Dans la barre latérale gauche, sélectionnez **Paramètres** > **Généralités**.
+1. Dans la section **Revue de code GitLab Duo**, sélectionnez **GitLab Duo can approve and request changes**.
+1. Sélectionnez **Enregistrer les modifications**.
+
+Les paramètres se propagent de l'instance au groupe, puis au projet. Les paramètres les plus spécifiques remplacent les paramètres plus généraux.
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+## Revues de suivi {#follow-up-reviews}
+
+{{< history >}}
+
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/work_items/608172) dans GitLab 19.4 [avec un feature flag](../../../../../administration/feature_flags/_index.md) nommé `duo_code_review_previous_discussions`. Fonctionnalité désactivée par défaut.
+- [Généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258170) dans GitLab 19.5. Le feature flag `duo_code_review_previous_discussions` a été supprimé.
+
+{{< /history >}}
+
+Pour démarrer une revue de suivi, demandez à GitLab Duo de réviser à nouveau la merge request. Si [**Démarrer une nouvelle revue lors d'un push**](#start-a-new-review-on-push) est activé, pousser de nouvelles modifications démarre également une revue de suivi.
+
+Lorsque GitLab Duo révise à nouveau une merge request, il utilise le contexte de ses revues précédentes pour évaluer les nouvelles modifications.
+
+### Contexte des revues précédentes {#context-from-earlier-reviews}
+
+Une revue de suivi utilise ce contexte :
+
+- Les fils de discussion de commentaires en ligne que GitLab Duo a démarrés lors de revues précédentes, y compris chaque réponse et l'état de résolution du fil de discussion.
+- Le commit le plus récent sur lequel GitLab Duo a laissé des commentaires de revue en ligne.
+
+GitLab Duo lit l'intégralité du diff et suit ces règles lorsqu'il commente :
+
+- Il place des commentaires sur les lignes ajoutées après le dernier commit sur lequel il a commenté.
+- Si aucune ligne n'a été ajoutée après ce commit, il place des commentaires n'importe où dans le diff.
+- S'il identifie un problème d'exactitude, tel qu'un bug, une vulnérabilité de sécurité ou une perte de données, il place des commentaires n'importe où dans le diff.
+- Il ne répète pas les points que ses fils de discussion précédents soulèvent déjà, même si un fil de discussion est résolu.
+
+Une revue de suivi n'utilise pas les fils de discussion démarrés par des personnes, les commentaires généraux de merge request, ni le commentaire de résumé précédent. S'il n'y a pas de commentaires en ligne précédents de GitLab Duo, la prochaine revue est une revue complète de premier passage.
+
+### Travailler avec les revues de suivi {#work-with-follow-up-reviews}
+
+GitLab Duo ne répond pas à ses fils de discussion précédents et ne les résout pas.
+
+Pour tirer le meilleur parti des revues de suivi :
+
+- Répondez dans le fil de discussion pour expliquer pourquoi le code est correct. GitLab Duo accepte l'explication et ne soulève plus le point. Sans réponse, GitLab Duo liste le résultat comme en suspens dans le résumé de la revue, même si le fil de discussion est résolu.
+- Poussez les correctifs et laissez GitLab Duo les vérifier lors de la prochaine revue.
+- Gardez la discussion sur un résultat de GitLab Duo dans son fil de discussion. Les revues de suivi ne lisent pas les commentaires en dehors des fils de discussion de GitLab Duo.
+
 ## Prise en compte du contexte {#contextual-awareness}
 
 Le flow Code Review se déroule en deux étapes :
@@ -143,6 +263,7 @@ Le flow Code Review se déroule en deux étapes :
    - Les diffs de la merge request
    - Les versions originales des fichiers
    - Les noms de fichiers
+   - Lors des revues de suivi, les fils de discussion de commentaires des revues précédentes de GitLab Duo, y compris les réponses.
    - Les instructions de revue personnalisées
 
 Pour définir le contenu à exclure, consultez la section [Exclure le contexte de GitLab Duo](../../../context.md#exclude-context-from-gitlab-duo).
@@ -182,11 +303,15 @@ Pour configurer des instructions personnalisées, consultez la section [Personna
 {{< history >}}
 
 - [Modification](https://gitlab.com/gitlab-org/gitlab/-/issues/506537) des revues automatiques pour les projets en paramètre d'interface dans GitLab 18.0.
-- [Introduction](https://gitlab.com/gitlab-org/gitlab/-/issues/554070) des revues automatiques pour les groupes dans GitLab 18.4 en tant que [version bêta](../../../../../policy/development_stages_support.md#beta) [avec un feature flag](../../../../../administration/feature_flags/_index.md) nommé `cascading_auto_duo_code_review_settings`. Désactivé par défaut.
+- [Introduction](https://gitlab.com/gitlab-org/gitlab/-/issues/554070) des revues automatiques pour les groupes dans GitLab 18.4 en tant que [version bêta](../../../../../policy/development_stages_support.md#beta) [avec un feature flag](../../../../../administration/feature_flags/_index.md) nommé `cascading_auto_duo_code_review_settings`. Fonctionnalité désactivée par défaut.
 - [Suppression](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/213240) du feature flag `cascading_auto_duo_code_review_settings` dans GitLab 18.7.
 - Les revues automatiques pour les groupes et les applications [activées par défaut](https://gitlab.com/gitlab-org/gitlab/-/work_items/592822) pour les nouveaux essais GitLab Duo sur GitLab.com dans GitLab 19.1.
+- Les revues automatiques [activées par défaut](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255855) lorsque des groupes ajoutent leur premier add-on GitLab Duo sur GitLab.com dans GitLab 19.5 [avec un feature flag](../../../../../administration/feature_flags/_index.md) nommé `auto_enable_duo_code_review_on_duo_add_on_purchase`. Fonctionnalité désactivée par défaut.
 
 {{< /history >}}
+
+> [!flag]
+> La disponibilité de cette fonctionnalité est contrôlée par un feature flag. Pour plus d'informations, consultez l'historique.
 
 Les revues automatiques de GitLab Duo garantissent que toutes les merge requests de votre projet ou groupe reçoivent une revue initiale.
 
@@ -196,7 +321,10 @@ Lorsqu'un utilisateur crée une merge request, GitLab Duo la révise automatique
 - Elle ne contient aucune modification. Pour que GitLab Duo passe la merge request en revue, ajoutez-y des modifications.
 - Elle correspond à une ou plusieurs règles d'exclusion que vous avez définies. Pour que GitLab Duo révise la merge request, demandez manuellement une revue.
 
-Pour les nouveaux essais GitLab Duo sur GitLab.com à partir de GitLab 19.1, les revues automatiques sont activées par défaut pour les groupes.
+Les revues automatiques sont activées par défaut pour les groupes :
+
+- Avec les nouveaux essais GitLab Duo sur GitLab.com dans GitLab 19.1 et versions ultérieures.
+- Qui ajoutent leur premier [add-on GitLab Duo](../../../../../subscriptions/subscription-add-ons.md), y compris ceux avec de nouveaux abonnements Premium et Ultimate, sur GitLab.com dans GitLab 19.5 et versions ultérieures.
 
 {{< tabs >}}
 
@@ -239,11 +367,70 @@ Après avoir activé les revues automatiques, vous pouvez définir des règles p
 
 Pour savoir comment l'utilisation des crédits est attribuée aux revues automatiques, consultez la section [Déterminer quelle fonctionnalité de revue de code s'exécute](../../../../project/merge_requests/duo_in_merge_requests.md#determine-which-review-feature-runs).
 
+### Démarrer une nouvelle revue lors d'un push {#start-a-new-review-on-push}
+
+{{< history >}}
+
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254523) dans GitLab 19.5.
+
+{{< /history >}}
+
+Lorsqu'un utilisateur pousse vers la branche source d'une merge request, GitLab Duo démarre une [revue de suivi](#follow-up-reviews) si toutes les conditions suivantes sont remplies :
+
+- Les revues automatiques sont activées pour le projet.
+- Le flow Code Review, et non GitLab Duo Code Review, s'exécute pour l'auteur de la merge request.
+- La merge request est ouverte et n'est pas un brouillon.
+- GitLab Duo est déjà relecteur sur la merge request.
+- Le push modifie le diff.
+
+Un push qui ne modifie pas le diff, comme un rebase sans modification de contenu, ne démarre pas de nouvelle revue. Si une revue GitLab Duo est en cours lorsque le push se produit, GitLab arrête cette revue et en démarre une nouvelle.
+
+**Démarrer une nouvelle revue lors d'un push** est activé par défaut. Vous pouvez le désactiver pour un projet ou un groupe.
+
+{{< tabs >}}
+
+{{< tab title="Projet" >}}
+
+Prérequis :
+
+- Disposer du rôle Chargé de maintenance ou Propriétaire pour le projet.
+- Les revues automatiques sont activées.
+
+Pour modifier ce paramètre pour un projet :
+
+1. Dans la barre supérieure, sélectionnez **Rechercher ou accéder à**, puis recherchez votre projet.
+1. Dans la barre latérale gauche, sélectionnez **Paramètres** > **Requêtes de fusion**.
+1. Dans la section **Revue de code GitLab Duo**, sélectionnez ou décochez **Démarrer une nouvelle revue lors d'un push**.
+1. Sélectionnez **Enregistrer les modifications**.
+
+{{< /tab >}}
+
+{{< tab title="Groupe" >}}
+
+Prérequis :
+
+- Le rôle Propriétaire pour le groupe.
+- Les revues automatiques sont activées.
+
+Pour modifier ce paramètre pour un groupe :
+
+1. Dans la barre supérieure, sélectionnez **Rechercher ou accéder à**, puis recherchez votre groupe.
+1. Dans la barre latérale gauche, sélectionnez **Paramètres** > **Généralités**.
+1. Développez la section **Requêtes de fusion**.
+1. Dans la section **Revue de code GitLab Duo**, sélectionnez ou décochez **Démarrer une nouvelle revue lors d'un push**.
+1. Sélectionnez **Enregistrer les modifications**.
+
+Les paramètres se propagent du groupe vers le projet. Les paramètres les plus spécifiques remplacent les paramètres plus généraux.
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
 ### Exclure des merge requests pour un projet {#exclude-merge-requests-for-a-project}
 
 {{< history >}}
 
-- [Introduction](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240236) dans GitLab 19.2 en [version bêta](../../../../../policy/development_stages_support.md#beta) [avec le feature flag](../../../../../administration/feature_flags/_index.md) `duo_code_review_automated_rules`. Activé par défaut.
+- [Introduction](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240236) dans GitLab 19.2 en [version bêta](../../../../../policy/development_stages_support.md#beta) [avec le feature flag](../../../../../administration/feature_flags/_index.md) `duo_code_review_automated_rules`. Activés par défaut.
 - [Disponibilité générale](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245852) dans GitLab 19.3. Le feature flag `duo_code_review_automated_rules` a été supprimé.
 
 {{< /history >}}

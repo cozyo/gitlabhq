@@ -10,9 +10,9 @@ class DashboardController < Dashboard::ApplicationController
   prepend_before_action(only: [:issues_calendar, :work_items_calendar]) { authenticate_sessionless_user!(:ics) }
 
   before_action :event_filter, only: :activity
-  before_action :projects, only: [:issues, :merge_requests, :search_merge_requests, :work_items, :work_items_calendar]
+  before_action :projects, only: [:issues, :merge_requests, :work_items, :work_items_calendar]
   before_action :set_show_full_reference,
-    only: [:issues, :merge_requests, :search_merge_requests, :work_items, :work_items_calendar]
+    only: [:issues, :merge_requests, :work_items, :work_items_calendar]
 
   before_action only: [:issues] do
     redirect_to_work_items_dashboard
@@ -22,9 +22,7 @@ class DashboardController < Dashboard::ApplicationController
     redirect_to_work_items_dashboard(format: :ics)
   end
 
-  before_action :check_filters_presence!,
-    only: [:issues, :merge_requests, :search_merge_requests, :work_items],
-    unless: :vue_merge_request_dashboard_search?
+  before_action :check_filters_presence!, only: [:issues, :merge_requests, :work_items]
 
   before_action only: [:merge_requests] do
     if request.query_string.present?
@@ -34,6 +32,10 @@ class DashboardController < Dashboard::ApplicationController
 
   before_action only: [:activity] do
     push_frontend_feature_flag(:global_time_tracking_report)
+  end
+
+  before_action only: [:home] do
+    push_frontend_feature_flag(:review_decision_todo_actions, current_user)
   end
 
   respond_to :html
@@ -63,18 +65,13 @@ class DashboardController < Dashboard::ApplicationController
     end
   end
 
-  def search_merge_requests
-    return if vue_merge_request_dashboard_search?
+  def merge_requests; end
 
-    render_merge_requests
+  def search_merge_requests
+    render :merge_requests
   end
 
   protected
-
-  def vue_merge_request_dashboard_search?
-    action_name == 'search_merge_requests' &&
-      Feature.enabled?(:mr_dashboard_vue_search, current_user)
-  end
 
   def load_events
     @events =

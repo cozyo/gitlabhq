@@ -88,7 +88,7 @@ module Admin
 
       override :show_invite_organization_user_button?
       def show_invite_organization_user_button?
-        current_user.can?(:create_organization_user, ::Current.organization.organization_users.new)
+        Ability.allowed?(current_user, :create_organization_user, ::Current.organization.organization_users.new)
       end
 
       override :show_users_filter_tokens?

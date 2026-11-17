@@ -5,7 +5,7 @@ class Compare
   include ActsAsPaginatedDiff
   include ::Repositories::StreamableDiff
 
-  delegate :same, :head, :base, :generated_files, to: :@compare
+  delegate :same, :head, :base, to: :@compare
 
   attr_reader :project
 
@@ -94,6 +94,12 @@ class Compare
     end
 
     @compare.diffs(diff_options)
+  end
+
+  def generated_files(diffs: nil)
+    merge_base = base_or_start_sha(diff_refs) unless @straight
+
+    @compare.generated_files(diffs: diffs, merge_base: merge_base)
   end
 
   def diffs(diff_options = nil)

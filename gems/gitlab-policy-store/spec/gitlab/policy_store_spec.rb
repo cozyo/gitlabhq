@@ -8,36 +8,24 @@ RSpec.describe Gitlab::PolicyStore do
     described_class.reset_configuration!
   end
 
-  describe 'default configuration' do
-    it 'uses the in-memory adapters' do
-      expect(described_class.configuration.repository)
-        .to be_a(Gitlab::PolicyStore::Adapters::InMemoryPolicyRepository)
-      expect(described_class.configuration.evaluation_recorder)
-        .to be_a(Gitlab::PolicyStore::Adapters::InMemoryEvaluationRecorder)
+  describe 'without a configured backend' do
+    it 'refuses to store policies rather than silently holding them' do
+      expect { described_class.find(1) }
+        .to raise_error(Gitlab::PolicyStore::NotConfigured, /Gitlab::PolicyStore\.configure/)
+    end
+
+    it 'refuses to record evaluations' do
+      expect { described_class.record_evaluation({}) }.to raise_error(Gitlab::PolicyStore::NotConfigured)
     end
   end
 
   describe '.reset_configuration!' do
-    it 'restores the default configuration' do
+    it 'discards the configured backend' do
       described_class.configure { |config| config.repository = repository }
 
       described_class.reset_configuration!
 
-      expect(described_class.configuration.repository)
-        .to be_a(Gitlab::PolicyStore::Adapters::InMemoryPolicyRepository)
-    end
-
-    it 'discards policies held by the in-memory adapter' do
-      policy = described_class.create(
-        organization_id: 1,
-        namespace_id: 10,
-        name: 'policy',
-        trigger_type: 'deployment_requested'
-      )
-
-      described_class.reset_configuration!
-
-      expect { described_class.find(policy.id) }.to raise_error(Gitlab::PolicyStore::NotFound)
+      expect { described_class.find(1) }.to raise_error(Gitlab::PolicyStore::NotConfigured)
     end
   end
 

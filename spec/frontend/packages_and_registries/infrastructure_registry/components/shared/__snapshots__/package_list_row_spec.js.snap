@@ -26,6 +26,7 @@ exports[`packages_list_row renders 1`] = `
               href="foo"
             >
               <gl-truncate-stub
+                lines="1"
                 position="end"
                 text="Test package"
               />

@@ -2,7 +2,7 @@
 
 module Database # rubocop:disable Gitlab/BoundedContexts -- Mirrors the sibling Database::*CheckerWorker classes
   # Measures the Loose Foreign Keys cleanup backlog and caches the result for the
-  # /admin/database_diagnostics page.
+  # /admin/database_pre_upgrade_checks page.
   #
   # See Gitlab::Database::LooseForeignKeysBacklogChecker and
   # https://gitlab.com/gitlab-org/gitlab/-/issues/606252

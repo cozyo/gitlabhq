@@ -63,7 +63,7 @@ RSpec.describe API::Entities::Package, feature_category: :package_registry do
   context 'with build info', :aggregate_failures do
     let_it_be_with_reload(:project) { create(:project, :public) }
     let_it_be(:user) { create(:user, reporter_of: project) }
-    let_it_be(:package) { create(:npm_package, :with_build, project: project) }
+    let_it_be_with_reload(:package) { create(:npm_package, :with_build, project: project) }
     let_it_be(:pipeline) { package.pipeline }
     let(:expected_data) do
       {
@@ -104,11 +104,15 @@ RSpec.describe API::Entities::Package, feature_category: :package_registry do
     context 'without a user' do
       let(:user) { nil }
 
-      before do
-        project.project_feature.update!(builds_access_level: ProjectFeature::PRIVATE)
-      end
+      it { is_expected.to include(:pipeline, :pipelines) }
 
-      it { is_expected.not_to include(:pipeline, :pipelines) }
+      context 'when pipelines are private' do
+        before do
+          project.project_feature.update!(builds_access_level: ProjectFeature::PRIVATE)
+        end
+
+        it { is_expected.not_to include(:pipeline, :pipelines) }
+      end
     end
 
     context 'when the pipeline belongs to a private project the user cannot read' do
@@ -143,6 +147,41 @@ RSpec.describe API::Entities::Package, feature_category: :package_registry do
       it 'returns the pipeline' do
         expect(entity[:pipeline]).to match(a_hash_including(id: other_pipeline.id))
       end
+    end
+  end
+
+  context 'with build info that has no pipeline' do
+    let_it_be(:project) { create(:project, :public) }
+    let_it_be(:user) { create(:user, reporter_of: project) }
+    let_it_be(:package) { create(:generic_package, project: project) }
+    let_it_be(:build_info) { create(:package_build_info, package: package) }
+
+    subject(:entity) { described_class.new(package).as_json(namespace: project.namespace, user: user) }
+
+    it 'exposes a null pipeline and empty pipelines' do
+      expect(entity).to include(pipeline: nil, pipelines: [])
+    end
+  end
+
+  context 'with the last build infos of the page passed in' do
+    let_it_be(:project) { create(:project, :public) }
+    let_it_be(:user) { create(:user, reporter_of: project) }
+    let_it_be(:package) { create(:npm_package, :with_build, project: project) }
+    let_it_be(:build_info) { package.build_infos.sole }
+
+    subject(:entity) do
+      described_class.new(package).as_json(
+        namespace: project.namespace,
+        user: user,
+        last_build_infos: { package.id => build_info }
+      )
+    end
+
+    it 'renders the pipeline without querying the build infos', :aggregate_failures do
+      recorder = ActiveRecord::QueryRecorder.new { entity }
+
+      expect(recorder.log.grep(/FROM "packages_build_infos"/)).to be_empty
+      expect(entity[:pipeline]).to include(id: build_info.pipeline.id)
     end
   end
 end

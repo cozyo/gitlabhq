@@ -49,6 +49,13 @@ describe('ProjectHeaderActions', () => {
     expect(findProjectListItemActions().props('project')).toEqual(mockProject);
   });
 
+  it('renders a small horizontal ellipsis toggle', () => {
+    expect(findProjectListItemActions().props()).toMatchObject({
+      icon: 'ellipsis_h',
+      size: 'small',
+    });
+  });
+
   describe('when action event is emitted', () => {
     describe('when action is ACTION_DELETE', () => {
       it('redirects to dashboardPath with scheduled deletion alert', () => {

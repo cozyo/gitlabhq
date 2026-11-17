@@ -222,29 +222,6 @@ RSpec.describe Import::SourceUserPlaceholderReference, factory_default: :keep, f
     end
   end
 
-  describe "#aliased_composite_key" do
-    let(:source_user_placeholder_reference) do
-      build(
-        :import_source_user_placeholder_reference,
-        model: "Note",
-        alias_version: 1,
-        composite_key: { "author_id" => 1, "old_id" => 2 }
-      )
-    end
-
-    before do
-      allow(Import::PlaceholderReferences::AliasResolver).to receive(:aliased_column).and_call_original
-      allow(Import::PlaceholderReferences::AliasResolver).to receive(:aliased_column)
-        .with("Note", "old_id", version: 1).and_return("new_id")
-    end
-
-    subject(:aliased_composite_key) { source_user_placeholder_reference.aliased_composite_key }
-
-    it "gets the keys for the composite key" do
-      expect(aliased_composite_key).to eq("author_id" => 1, "new_id" => 2)
-    end
-  end
-
   describe '#to_serialized' do
     let(:reference) do
       build(:import_source_user_placeholder_reference,

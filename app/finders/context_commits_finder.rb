@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class ContextCommitsFinder
+  DEFAULT_LIMIT = 40
+
   def initialize(project, merge_request, params = {})
     @project = project
     @merge_request = merge_request
@@ -8,7 +10,7 @@ class ContextCommitsFinder
     @author = params[:author]
     @committed_before = params[:committed_before]
     @committed_after = params[:committed_after]
-    @limit = (params[:limit] || 40).to_i
+    @limit = bounded_limit(params[:limit])
   end
 
   def execute
@@ -19,6 +21,11 @@ class ContextCommitsFinder
   private
 
   attr_reader :project, :merge_request, :search, :author, :committed_before, :committed_after, :limit
+
+  def bounded_limit(requested_limit)
+    # Gitaly treats a negative limit as no limit
+    (requested_limit || DEFAULT_LIMIT).to_i.clamp(1, DEFAULT_LIMIT)
+  end
 
   def init_collection
     if search_params_present?

@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Les stratégies d'exécution des pipelines gèrent et appliquent l'exécution des pipelines CI/CD, contribuant ainsi à la sécurité et à la conformité."
 title: "Stratégies d'exécution des pipelines"
 ---

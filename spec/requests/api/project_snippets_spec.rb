@@ -492,6 +492,23 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
       end
     end
 
+    context 'when the user is a project maintainer' do
+      it 'deletes the snippet' do
+        delete api(path, snippet_maintainer)
+
+        expect(response).to have_gitlab_http_status(:no_content)
+      end
+
+      it 'returns 403 without delete_snippet' do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(snippet_maintainer, :delete_snippet, snippet).and_return(false)
+
+        delete api(path, snippet_maintainer)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
     it_behaves_like 'authorizing granular token permissions', :delete_snippet do
       let_it_be(:deletable_snippet) { create(:project_snippet, :public, project: project) }
 

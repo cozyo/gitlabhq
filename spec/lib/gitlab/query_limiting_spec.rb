@@ -95,13 +95,35 @@ RSpec.describe Gitlab::QueryLimiting, :request_store, feature_category: :databas
     end
   end
 
-  describe '.with_suppressed' do
+  describe '.with_suppressed_globally' do
     it 'disables query limiting within the block' do
       expect(described_class).to be_enabled
 
-      described_class.with_suppressed do
+      described_class.with_suppressed_globally do
         expect(described_class).not_to be_enabled
       end
+    end
+  end
+
+  describe '.without_counting' do
+    it 'skips counting only inside the block' do
+      expect(described_class.counting_skipped?).to be(false)
+
+      described_class.without_counting do
+        expect(described_class.counting_skipped?).to be(true)
+      end
+
+      expect(described_class.counting_skipped?).to be(false)
+    end
+
+    it 'restores the previous state when the block raises' do
+      expect { described_class.without_counting { raise 'boom' } }.to raise_error('boom')
+
+      expect(described_class.counting_skipped?).to be(false)
+    end
+
+    it 'returns the block value' do
+      expect(described_class.without_counting { :value }).to eq(:value)
     end
   end
 end

@@ -27,7 +27,8 @@ module Gitlab
     end
 
     def project_has_active_user_keys?
-      user.can?(:read_project, project) && DeployKey.with_write_access_for_project(project).id_in(deploy_key.id).exists?
+      Ability.allowed?(user, :read_project, project) &&
+        DeployKey.with_write_access_for_project(project).id_in(deploy_key.id).exists?
     end
   end
 end

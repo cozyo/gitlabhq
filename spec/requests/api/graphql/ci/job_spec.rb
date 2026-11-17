@@ -16,9 +16,9 @@ RSpec.describe 'Query.project(fullPath).pipelines.job(id)', feature_category: :c
   let_it_be(:prepare_stage) { create(:ci_stage, pipeline: pipeline, project: project, name: 'prepare') }
   let_it_be(:test_stage) { create(:ci_stage, pipeline: pipeline, project: project, name: 'test') }
 
-  let_it_be(:job_1) { create(:ci_build, pipeline: pipeline, stage: 'prepare', name: 'Job 1') }
-  let_it_be_with_reload(:job_2) { create(:ci_build, pipeline: pipeline, stage: 'test', name: 'Job 2') }
-  let_it_be(:job_3) { create(:ci_build, pipeline: pipeline, stage: 'test', name: 'Job 3') }
+  let_it_be(:job_1) { create(:ci_build, pipeline: pipeline, ci_stage: prepare_stage, name: 'Job 1') }
+  let_it_be_with_reload(:job_2) { create(:ci_build, pipeline: pipeline, name: 'Job 2') }
+  let_it_be(:job_3) { create(:ci_build, pipeline: pipeline, name: 'Job 3') }
 
   let(:path_to_job) do
     [
@@ -89,7 +89,7 @@ RSpec.describe 'Query.project(fullPath).pipelines.job(id)', feature_category: :c
   describe '.expandedEnvironmentName' do
     let_it_be(:environment) { create(:environment, project: project, name: 'production') }
     let_it_be(:deploy_job) do
-      create(:ci_build, pipeline: pipeline, stage: 'test', name: 'deploy', environment: 'production')
+      create(:ci_build, pipeline: pipeline, name: 'deploy', environment: 'production')
     end
 
     let_it_be(:job_environment) do

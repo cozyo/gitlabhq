@@ -4,6 +4,7 @@ import { GlBreadcrumb } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import Breadcrumbs from '~/repository/components/header_area/breadcrumbs.vue';
 import projectPathQuery from '~/repository/queries/project_path.query.graphql';
+import projectShortPathQuery from '~/repository/queries/project_short_path.query.graphql';
 import createApolloProvider from 'helpers/mock_apollo_helper';
 
 const defaultMockRoute = {
@@ -11,13 +12,14 @@ const defaultMockRoute = {
 };
 
 const TEST_PROJECT_PATH = 'test-project/path';
+const TEST_PROJECT_SHORT_PATH = 'path';
 
 Vue.use(VueApollo);
 
 describe('Repository breadcrumbs component', () => {
   let wrapper;
 
-  const factory = ({ currentPath, extraProps = {}, mockRoute = {}, mountOptions = {} } = {}) => {
+  const factory = ({ currentPath, mockRoute = {}, mountOptions = {} } = {}) => {
     const apolloProvider = createApolloProvider();
 
     apolloProvider.clients.defaultClient.cache.writeQuery({
@@ -26,12 +28,15 @@ describe('Repository breadcrumbs component', () => {
         projectPath: TEST_PROJECT_PATH,
       },
     });
+    apolloProvider.clients.defaultClient.cache.writeQuery({
+      query: projectShortPathQuery,
+      data: { projectShortPath: TEST_PROJECT_SHORT_PATH },
+    });
 
     wrapper = shallowMount(Breadcrumbs, {
       apolloProvider,
       propsData: {
         currentPath,
-        ...extraProps,
       },
       mocks: {
         $route: {
@@ -57,7 +62,7 @@ describe('Repository breadcrumbs component', () => {
       items: [
         {
           path: '/',
-          text: '',
+          text: TEST_PROJECT_SHORT_PATH,
           to: '/-/tree',
         },
       ],

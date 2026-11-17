@@ -89,22 +89,20 @@ module Gitlab
           def predefined_commit_tag_variables
             Gitlab::Ci::Variables::Collection.new.tap do |variables|
               append_variable(variables, key: 'CI_COMMIT_TAG') do
-                pipeline.ref if git_tag
+                pipeline.ref unless git_tag_message.nil?
               end
 
               append_variable(variables, key: 'CI_COMMIT_TAG_MESSAGE') do
-                next unless git_tag
-
-                strip_signature(git_tag.message)
+                strip_signature(git_tag_message) unless git_tag_message.nil?
               end
             end
           end
           strong_memoize_attr :predefined_commit_tag_variables
 
-          def git_tag
-            pipeline.project.repository.find_tag(pipeline.ref)
+          def git_tag_message
+            pipeline.project.repository.cached_tag_message(pipeline.ref)
           end
-          strong_memoize_attr :git_tag
+          strong_memoize_attr :git_tag_message
 
           def predefined_merge_request_variables
             Gitlab::Ci::Variables::Collection.new.tap do |variables|

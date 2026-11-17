@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for merge requests in GitLab.
 title: Merge requests API
 ---
@@ -20,7 +20,6 @@ title: Merge requests API
 - `reference` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354) in GitLab 12.7.
 - `merged_by` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/350534) in GitLab 14.7.
 - `merge_status` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/3169#note_1162532204) in favor of `detailed_merge_status` in GitLab 15.6.
-- `with_merge_status_recheck` [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/115948) in GitLab 15.11 [with a feature flag](../administration/feature_flags/_index.md) named `restrict_merge_status_recheck` to be ignored for requests from users with insufficient permissions. Disabled by default.
 - `approvals_before_merge` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/119503) in GitLab 16.0.
 - `merge_user_id` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002) in GitLab 17.0.
 - `merge_user_username` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002) in GitLab 17.0.
@@ -101,7 +100,7 @@ Supported attributes:
 | `not`                       | hash          | No       | Returns merge requests that do not match the parameters supplied. Accepts: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
 | `order_by`                  | string        | No       | Returns merge requests ordered by `created_at`, `updated_at`, `merged_at` ([introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052) in GitLab 17.2), `label_priority`, `priority`, `milestone_due`, `popularity`, or `title` fields. Default is `created_at`. |
 | `reviewer_id`               | integer or string | No   | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given user `id`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_username`. |
-| `reviewer_username`         | string        | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_id`. |
+| `reviewer_username`         | string        | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. Mutually exclusive with `reviewer_id`. |
 | `scope`                     | string        | No       | Returns merge requests for the given scope: `created_by_me`, `assigned_to_me`, `reviews_for_me`, or `all`. `reviews_for_me` returns merge requests where the current user is assigned as a reviewer. Defaults to `created_by_me`. |
 | `search`                    | string        | No       | Search merge requests against their `title` and `description`. Combine with `in` attribute. |
 | `sort`                      | string        | No       | Returns merge requests sorted in `asc` or `desc` order. Default is `desc`. |
@@ -114,7 +113,7 @@ Supported attributes:
 | `draft`                         | boolean        | No       | Filter merge requests by their `draft` status. `true` returns only draft merge requests, `false` returns non-draft merge requests. Mutually exclusive with `wip`. |
 | `wip`                           | string         | No       | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098) in GitLab 19.0. Use `draft` instead. Filter merge requests by their `wip` status. `yes` returns only draft merge requests, `no` returns non-draft merge requests. |
 | `with_labels_details`       | boolean       | No       | If `true`, response returns more details for each label in labels field: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. Default is `false`. |
-| `with_merge_status_recheck` | boolean       | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. Enable the `restrict_merge_status_recheck` [feature flag](../administration/feature_flags/_index.md) to ignore this attribute when requested by users without the Developer, Maintainer, or Owner role. |
+| `with_merge_status_recheck` | boolean       | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. GitLab ignores this attribute when it is requested by users without the Developer, Maintainer, or Owner role. |
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes). If `view` is set to `simple`,
 returns a subset of fields. Otherwise, response attributes include:
@@ -424,7 +423,7 @@ Supported attributes:
 | `not`                           | hash           | No       | Returns merge requests that do not match the parameters supplied. Accepts: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
 | `order_by`                      | string         | No       | Returns merge requests ordered by `created_at`, `updated_at`, `merged_at` ([introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052) in GitLab 17.2), `label_priority`, `priority`, `milestone_due`, `popularity`, or `title` fields. Default is `created_at`. |
 | `reviewer_id`                   | integer or string | No    | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given user `id`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_username`.  |
-| `reviewer_username`             | string         | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_id`. |
+| `reviewer_username`             | string         | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. Mutually exclusive with `reviewer_id`. |
 | `scope`                         | string         | No       | Returns merge requests for the given scope: `created_by_me`, `assigned_to_me`, `reviews_for_me`, or `all`. `reviews_for_me` returns merge requests where the current user is assigned as a reviewer. Defaults to `all`. |
 | `search`                        | string         | No       | Search merge requests against their `title` and `description`. Combine with `in` attribute. |
 | `sort`                          | string         | No       | Returns merge requests sorted in `asc` or `desc` order. Default is `desc`. |
@@ -437,7 +436,7 @@ Supported attributes:
 | `draft`                     | boolean           | No       | Filter merge requests by their `draft` status. `true` returns only draft merge requests, `false` returns non-draft merge requests. Mutually exclusive with `wip`. |
 | `wip`                       | string            | No       | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098) in GitLab 19.0. Use `draft` instead. Filter merge requests by their `wip` status. `yes` returns only draft merge requests, `no` returns non-draft merge requests. |
 | `with_labels_details`           | boolean        | No       | If `true`, response returns more details for each label in labels field: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. Default is `false`. |
-| `with_merge_status_recheck`     | boolean        | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. Enable the `restrict_merge_status_recheck` [feature flag](../administration/feature_flags/_index.md) to ignore this attribute when requested by users without the Developer, Maintainer, or Owner role. |
+| `with_merge_status_recheck`     | boolean        | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. GitLab ignores this attribute when it is requested by users without the Developer, Maintainer, or Owner role. |
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -680,7 +679,7 @@ Supported attributes:
 | `not`                       | hash              | No       | Returns merge requests that do not match the parameters supplied. Accepts: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
 | `order_by`                  | string            | No       | Returns merge requests ordered by `created_at`, `updated_at`, `merged_at` ([introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052) in GitLab 17.2), `label_priority`, `priority`, `milestone_due`, `popularity`, or `title` fields. Default is `created_at`. |
 | `reviewer_id`               | integer or string | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given user `id`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_username`. |
-| `reviewer_username`         | string            | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_id`. |
+| `reviewer_username`         | string            | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. Mutually exclusive with `reviewer_id`. |
 | `scope`                     | string            | No       | Returns merge requests for the given scope: `created_by_me`, `assigned_to_me`, `reviews_for_me`, or `all`. `reviews_for_me` returns merge requests where the current user is assigned as a reviewer. Defaults to `all`. |
 | `search`                    | string            | No       | Search merge requests against their `title` and `description`. Combine with `in` attribute. |
 | `sort`                      | string            | No       | Returns merge requests sorted in `asc` or `desc` order. Default is `desc`. |
@@ -694,7 +693,7 @@ Supported attributes:
 | `draft`                     | boolean           | No       | Filter merge requests by their `draft` status. `true` returns only draft merge requests, `false` returns non-draft merge requests. Mutually exclusive with `wip`. |
 | `wip`                       | string            | No       | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098) in GitLab 19.0. Use `draft` instead. Filter merge requests by their `wip` status. `yes` returns only draft merge requests, `no` returns non-draft merge requests. |
 | `with_labels_details`       | boolean           | No       | If `true`, response returns more details for each label in labels field: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. Default is `false`. |
-| `with_merge_status_recheck` | boolean           | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. Enable the `restrict_merge_status_recheck` [feature flag](../administration/feature_flags/_index.md) to ignore this attribute when requested by users without the Developer, Maintainer, or Owner role. |
+| `with_merge_status_recheck` | boolean           | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. GitLab ignores this attribute when it is requested by users without the Developer, Maintainer, or Owner role. |
 
 In the response, `group_id` represents the ID of the group containing the project where the merge request resides.
 
@@ -2323,7 +2322,7 @@ Example response:
     "new_path": "VERSION",
     "a_mode": "100644",
     "b_mode": "100644",
-    "diff": "@@ -1 +1 @@\ -1.9.7\ +1.9.8",
+    "diff": "@@ -1 +1 @@\n-1.9.7\n+1.9.8",
     "new_file": false,
     "renamed_file": false,
     "deleted_file": false
@@ -2390,7 +2389,7 @@ Example response:
     "new_path": "README",
     "a_mode": "100644",
     "b_mode": "100644",
-    "diff": "@@ -1 +1 @@\ -Title\ +README",
+    "diff": "@@ -1 +1 @@\n-Title\n+README",
     "collapsed": false,
     "too_large": false,
     "new_file": false,
@@ -2403,7 +2402,7 @@ Example response:
     "new_path": "VERSION",
     "a_mode": "100644",
     "b_mode": "100644",
-    "diff": "@@\ -1.9.7\ +1.9.8",
+    "diff": "@@\n-1.9.7\n+1.9.8",
     "collapsed": false,
     "too_large": false,
     "new_file": false,
@@ -3386,8 +3385,24 @@ Example response:
 
 ## Rebase a merge request
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267972) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `merge_requests_rebase_rate_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Automatically rebase the `source_branch` of the merge request against its
 `target_branch`.
+
+This endpoint is rate limited for each user. The default is 30 requests
+every minute, configurable with the `merge_requests_rebase_limit`
+[application setting](settings.md). Rebases from the UI and the `/rebase` quick action
+count toward the same limit. Set the limit to `0` to turn it off.
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 PUT /projects/:id/merge_requests/:merge_request_iid/rebase
@@ -3414,6 +3429,7 @@ This API returns specific HTTP status codes:
 | `403`       | `Source branch does not exist` | You don't have permission to push to the merge request's source branch. |
 | `403`       | `Source branch is protected from force push` | You don't have permission to push to the merge request's source branch. |
 | `409`       | `Failed to enqueue the rebase operation` | A long-lived transaction might have blocked your request. |
+| `429`       | `This endpoint has been requested too many times. Try again later.` | You exceeded the rate limit for rebases. |
 
 If the request is added to the queue successfully, the response contains:
 

@@ -50,23 +50,23 @@ class StaticAnalysis
   # around this we will only enable these tasks on EE installations.
   TASKS_WITH_DURATIONS_SECONDS = [
     Task.new(%w[yarn run lint:prettier], 270),
+    EEOnlyTask.new(%w[bundle exec keela --type all,partials], 160),
     Task.new(%w[bin/rake gettext:lint], 120),
     Task.new(%W[scripts/license-check.sh #{project_path}], 80),
     EEOnlyTask.new(%w[bin/rake gettext:updated_check], 60),
     EEOnlyTask.new(%w[bin/rake gitlab:js:routes:updated_check], 60),
     Task.new(%w[bin/rake lint:static_verification], 45),
     Task.new(%w[bin/rake gitlab:sidekiq:all_queues_yml:check], 30),
-    EEOnlyTask.new(%w[bundle exec keela], 30),
     EEOnlyTask.new(%w[bin/rake gitlab:sidekiq:sidekiq_queues_yml:check], 25),
     Task.new(%w[bin/rake config_lint], 10),
     Task.new(%w[yarn run internal:stylelint], 10),
     Task.new(%w[scripts/lint-conflicts.sh], 10),
     Task.new(%w[scripts/lint-vendored-gems.sh], 10),
     Task.new(%w[scripts/lint/gitaly_version.rb], 1),
-    Task.new(%w[yarn run check-dependencies], 1),
     Task.new(%w[scripts/gemfile_lock_changed.sh], 1),
     Task.new(%w[yarn run deps:check:all --no-cache], 60),
-    EEOnlyTask.new(%w[env GITLAB_SIMULATE_SAAS=false bin/rake gitlab:openapi:v3:check_docs], 30),
+    EEOnlyTask.new(%w[yarn run lint:unused-spec-code], 85),
+    EEOnlyTask.new(%w[bin/rake gitlab:openapi:v3:check_docs], 30),
     EEOnlyTask.new(%w[bin/rake gitlab:openapi:v3:validate_tag_docs], 30)
   ].select(&:enabled?).freeze
 
@@ -89,13 +89,13 @@ class StaticAnalysis
 
       result = run.call
 
-      puts "==> Finished in #{result.duration} seconds (expected #{task.duration} seconds)"
+      puts "==> Finished in #{result.duration.round(2)}s (expected #{task.duration}s)"
       puts
     end
 
     puts
     puts '==================================================='
-    puts "Node finished running all tasks in #{Time.now - start_time} seconds (expected #{node_assignment.total_duration})"
+    puts "Node finished running all tasks in #{(Time.now - start_time).round(2)}s (expected #{node_assignment.total_duration}s)"
     puts
     puts
 
@@ -158,7 +158,7 @@ class StaticAnalysis
 
     if leftover_tasks.any?
       puts "\n\nAssigning remaining tasks: #{leftover_tasks.flat_map(&:cmd)}"
-      distribute_tasks(leftover_tasks, nodes.sort_by { |node| node.total_duration })
+      distribute_tasks(leftover_tasks, nodes.sort_by(&:total_duration))
     end
 
     nodes.each do |node|

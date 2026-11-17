@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create and maintain custom feature flags for your application.
 title: Feature flags
 ---
@@ -175,6 +175,11 @@ The rollout percentage can be from 0% to 100%.
 
 Selecting a consistency based on User IDs functions the same as the [percent of Users](#percent-of-users) rollout.
 
+The **Group ID** field defaults to `default` and must contain 1 to 32 lowercase letters.
+Strategies across flags with the same group ID and stickiness ID select the same users at the same
+rollout percentage.
+Change the group ID to get an independent rollout bucket.
+
 > [!warning]
 > Selecting **Random** provides inconsistent application behavior for individual users.
 
@@ -192,6 +197,11 @@ but not anonymous users.
 
 [Percent rollout](#percent-rollout) with a consistency based on **User IDs** has the same
 behavior. You should use percent rollout because it's more flexible than percent of users.
+
+The **Group ID** field defaults to `default` and must contain 1 to 32 lowercase letters.
+Strategies across flags with the same group ID and user ID select the same users at the same rollout
+percentage.
+Change the group ID to get an independent rollout bucket.
 
 > [!warning]
 > If the percent of users strategy is selected, then the Unleash client must be given a user

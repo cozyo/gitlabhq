@@ -449,7 +449,28 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
           )
         end
 
-        it "logs notication sent message" do
+        context 'when an owner cannot receive notifications' do
+          before do
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?).with(owner1, :receive_notifications).and_return(false)
+          end
+
+          it 'emails only the owners who can' do
+            expect { notification_service }.to(
+              have_enqueued_email(
+                owner2,
+                project_bot.resource_bot_resource,
+                expiring_token,
+                {},
+                mail: "bot_resource_access_token_about_to_expire_email"
+              ).and(
+                not_enqueue_mail_with(Notify, :bot_resource_access_token_about_to_expire_email, owner1, any_args)
+              )
+            )
+          end
+        end
+
+        it "logs notification sent message" do
           expect(Gitlab::AppLogger).to(
             receive(:info)
               .with({ message: "Notifying resource access token owner about expiring tokens",
@@ -696,7 +717,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
             before do
               parent_group.add_owner(owner1)
 
-              # MembersFinder by defaul tuses DISTINCT ON (user_id, invite_email), so the duplicate memberships
+              # MembersFinder by default uses DISTINCT ON (user_id, invite_email), so the duplicate memberships
               # must have differences in these columns to produce duplicate emails
               member = Member.find_by(source: parent_group, user: owner1)
               member.update!(invite_email: owner1.email)
@@ -816,7 +837,18 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
         expect { notification_service }.to have_enqueued_email(user, [pat.name], {}, mail: "access_token_about_to_expire_email")
       end
 
-      it "logs notication sent message" do
+      context 'when the user cannot receive notifications' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :receive_notifications).and_return(false)
+        end
+
+        it 'does not send the email' do
+          expect { notification_service }.not_to have_enqueued_mail(Notify, :access_token_about_to_expire_email)
+        end
+      end
+
+      it "logs notification sent message" do
         expect(Gitlab::AppLogger).to(
           receive(:info)
             .with({ message: "Notifying User about expiring tokens",
@@ -1026,6 +1058,39 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
     it 'sends email to the user' do
       expect { subject }.to have_enqueued_email(user, ip, time, { country: country, city: city }, mail: 'unknown_sign_in_email')
     end
+
+    context 'when the user cannot receive notifications' do
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :receive_notifications).and_return(false)
+      end
+
+      it 'does not send the email' do
+        expect { subject }.not_to have_enqueued_mail(Notify, :unknown_sign_in_email)
+      end
+    end
+  end
+
+  describe '#two_factor_otp_attempt_failed' do
+    let_it_be(:user) { create(:user) }
+    let(:ip) { '127.0.0.1' }
+
+    subject { notification.two_factor_otp_attempt_failed(user, ip) }
+
+    it 'sends email to the user' do
+      expect { subject }.to have_enqueued_email(user, ip, mail: 'two_factor_otp_attempt_failed_email')
+    end
+
+    context 'when the user cannot receive notifications' do
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :receive_notifications).and_return(false)
+      end
+
+      it 'does not send the email' do
+        expect { subject }.not_to have_enqueued_mail(Notify, :two_factor_otp_attempt_failed_email)
+      end
+    end
   end
 
   describe '#enabled_two_factor' do
@@ -1044,6 +1109,17 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
 
       it 'sends email to the user' do
         expect { subject }.to have_enqueued_email(user, mail: 'enabled_two_factor_otp_email')
+      end
+
+      context 'when the user cannot receive notifications' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :receive_notifications).and_return(false)
+        end
+
+        it 'does not send the email' do
+          expect { subject }.not_to have_enqueued_mail(Notify, :enabled_two_factor_otp_email)
+        end
       end
     end
 
@@ -1064,6 +1140,17 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
 
       it 'sends email to the user' do
         expect { subject }.to have_enqueued_email(user, mail: 'disabled_two_factor_email')
+      end
+
+      context 'when the user cannot receive notifications' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :receive_notifications).and_return(false)
+        end
+
+        it 'does not send the email' do
+          expect { subject }.not_to have_enqueued_mail(Notify, :disabled_two_factor_email)
+        end
       end
     end
 
@@ -1100,6 +1187,17 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
 
     it 'sends email to the user' do
       expect { subject }.to have_enqueued_email(user, email, mail: 'new_email_address_added_email')
+    end
+
+    context 'when the user cannot receive notifications' do
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :receive_notifications).and_return(false)
+      end
+
+      it 'does not send the email' do
+        expect { subject }.not_to have_enqueued_mail(Notify, :new_email_address_added_email)
+      end
     end
   end
 
@@ -1441,6 +1539,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
             group.add_member(u_watcher, GroupMember::MAINTAINER)
             group.add_member(u_custom_global, GroupMember::MAINTAINER)
             note.project.save!
+            issue.reload # drops the project loaded before the move
 
             u_watcher.notification_settings_for(note.project).participating!
             u_watcher.notification_settings_for(group).global!
@@ -1875,7 +1974,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
       end
 
       describe '#new_note, #perform_enqueued_jobs' do
-        it do
+        it 'notifies watchers, custom subscribers and the committer, but not the note author or disabled users' do
           expect do
             notification.new_note(note)
           end.to enqueue_mail_with(Notify, :note_commit_email, u_guest_watcher, any_args)
@@ -1892,7 +1991,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
             .and(not_enqueue_mail_with(Notify, :note_commit_email, pg_disabled, any_args))
         end
 
-        it do
+        it 'notifies the mentioned user when the note mentions them' do
           note.update_attribute(:note, '@mention referenced')
 
           expect do
@@ -1909,7 +2008,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
             .and(not_enqueue_mail_with(Notify, :note_commit_email, pg_disabled, any_args))
         end
 
-        it do
+        it 'does not notify the committer when their global level is mention' do
           create_global_setting_for(u_committer, :mention)
 
           expect do
@@ -2024,7 +2123,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
     end
 
     describe '#new_note, #perform_enqueued_jobs' do
-      it do
+      it 'notifies watchers and custom subscribers, but not the note author or disabled users' do
         expect do
           notification.new_note(note)
         end.to enqueue_mail_with(Notify, :note_wiki_page_email, u_guest_watcher, any_args)
@@ -2040,7 +2139,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
           .and(not_enqueue_mail_with(Notify, :note_wiki_page_email, pg_disabled, any_args))
       end
 
-      it do
+      it 'notifies the mentioned user when the note mentions them' do
         note.update_attribute(:note, '@mention referenced')
 
         expect do
@@ -2997,7 +3096,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
     describe '#new_merge_request' do
       let(:mailer_method) { :new_merge_request_email }
 
-      it do
+      it 'notifies assignees, watchers and custom subscribers, but not disabled users' do
         expect do
           notification.new_merge_request(merge_request, u_disabled)
         end.to enqueue_mail_with(Notify, :new_merge_request_email, assignee, any_args)
@@ -3156,7 +3255,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
             merge_request.save!
           end
 
-          it do
+          it 'does not notify the participant who authored the merge request' do
             expect do
               notification.new_merge_request(merge_request, u_disabled)
             end.to not_enqueue_mail_with(Notify, :new_merge_request_email, participant, any_args)
@@ -3221,7 +3320,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
         update_custom_notification(:reassign_merge_request, u_custom_global)
       end
 
-      it do
+      it 'notifies the assignee, author, watchers and subscribers, but not unsubscribers or disabled users' do
         expect do
           notification.reassigned_merge_request(merge_request, current_user, [assignee])
         end.to enqueue_mail_with(Notify, :reassigned_merge_request_email, assignee, any_args)
@@ -3412,7 +3511,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
         allow(::Notify).to receive(:push_to_merge_request_email).and_call_original
       end
 
-      it do
+      it 'notifies the assignee, subscribers and participating watchers, but not other watchers' do
         expect do
           notification.push_to_merge_request_with_data(
             merge_request,
@@ -3595,7 +3694,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
         update_custom_notification(:close_merge_request, u_custom_global)
       end
 
-      it do
+      it 'notifies the assignee, watchers and subscribers, but not unsubscribers or disabled users' do
         expect do
           notification.close_mr(merge_request, u_disabled)
         end.to enqueue_mail_with(Notify, :closed_merge_request_email, assignee, any_args)
@@ -3632,7 +3731,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
         update_custom_notification(:merge_merge_request, u_custom_global)
       end
 
-      it do
+      it 'notifies the assignee, watchers and subscribers, but not unsubscribers or disabled users' do
         expect do
           notification.merge_mr(merge_request, u_disabled)
         end.to enqueue_mail_with(Notify, :merged_merge_request_email, assignee, any_args)
@@ -3694,7 +3793,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
         update_custom_notification(:reopen_merge_request, u_custom_global)
       end
 
-      it do
+      it 'notifies the assignee, watchers and subscribers, but not unsubscribers or disabled users' do
         expect do
           notification.reopen_mr(merge_request, u_disabled)
         end.to enqueue_mail_with(Notify, :merge_request_status_email, assignee, any_args)
@@ -3726,7 +3825,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
     describe "#resolve_all_discussions" do
       let(:mailer_method) { :resolved_all_discussions_email }
 
-      it do
+      it 'notifies the assignee, watchers and subscribers, but not unsubscribers or disabled users' do
         expect do
           notification.resolve_all_discussions(merge_request, u_disabled)
         end.to enqueue_mail_with(Notify, :resolved_all_discussions_email, assignee, any_args)
@@ -4025,7 +4124,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
 
     context 'user with notifications disabled' do
       describe '#project_exported' do
-        it do
+        it 'does not send the export email' do
           notification.project_exported(project, u_disabled)
 
           expect_no_delivery_jobs
@@ -4033,7 +4132,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
       end
 
       describe '#project_not_exported' do
-        it do
+        it 'does not send the export failure email' do
           notification.project_not_exported(project, u_disabled, ['error'])
 
           expect_no_delivery_jobs
@@ -4043,7 +4142,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
 
     context 'user with notifications enabled' do
       describe '#project_exported' do
-        it do
+        it 'sends the export email to the user' do
           expect do
             notification.project_exported(project, u_participating)
           end.to enqueue_mail_with(Notify, :project_was_exported_email, u_participating, project)
@@ -4056,7 +4155,7 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
       end
 
       describe '#project_not_exported' do
-        it do
+        it 'sends the export failure email to the user' do
           expect do
             notification.project_not_exported(project, u_participating, ['error'])
           end.to enqueue_mail_with(Notify, :project_was_not_exported_email, u_participating, project, any_args)
@@ -4901,6 +5000,12 @@ RSpec.describe NotificationService, :mailer, feature_category: :team_planning do
         expect do
           notification.repository_rewrite_history_failure(project, user, 'Some error')
         end.to enqueue_mail_with(Notify, :repository_rewrite_history_failure_email, project, user, any_args)
+      end
+
+      it 'does not email a blocked user' do
+        expect do
+          notification.repository_rewrite_history_failure(project, blocked_user, 'Some error')
+        end.not_to have_enqueued_mail(Notify, :repository_rewrite_history_failure_email)
       end
 
       it_behaves_like 'project emails are disabled', check_delivery_jobs_queue: true do

@@ -27,6 +27,7 @@ RSpec.describe Integrations::SlackEvents::AgentDmService, feature_category: :int
     let(:params) do
       {
         team_id: slack_workspace_id,
+        is_ext_shared_channel: false,
         event: event
       }
     end
@@ -54,19 +55,6 @@ RSpec.describe Integrations::SlackEvents::AgentDmService, feature_category: :int
       it_behaves_like 'does not process the message'
     end
 
-    context 'when a group DM message mentions the bot' do
-      let(:event) { super().merge(channel_type: 'mpim', text: "<@#{slack_installation.bot_user_id}> hello") }
-
-      it_behaves_like 'does not process the message'
-    end
-
-    context 'when a group DM message comes from a workspace without a bot installation' do
-      let(:slack_workspace_id) { 'T_UNKNOWN' }
-      let(:event) { super().merge(channel_type: 'mpim') }
-
-      it_behaves_like 'does not process the message'
-    end
-
     context 'when the message is a fresh user message' do
       let(:reactions_add_url) { "#{Slack::API::BASE_URL}/reactions.add" }
       let(:post_ephemeral_url) { "#{Slack::API::BASE_URL}/chat.postEphemeral" }
@@ -76,7 +64,7 @@ RSpec.describe Integrations::SlackEvents::AgentDmService, feature_category: :int
           headers: { 'Content-Type' => 'application/json' })
         stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
           headers: { 'Content-Type' => 'application/json' })
-        stub_feature_flags(slack_duo_agent: false)
+        stub_application_setting(instance_level_ai_beta_features_enabled: false)
       end
 
       it 'delegates to the mention pipeline' do
@@ -87,18 +75,22 @@ RSpec.describe Integrations::SlackEvents::AgentDmService, feature_category: :int
         )
       end
 
-      context 'when a 1:1 DM message mentions the bot' do
-        let(:event) { super().merge(text: "<@#{slack_installation.bot_user_id}> hello") }
+      context 'when Slack marks the DM as shared with an external organization' do
+        let(:params) { super().merge(is_ext_shared_channel: true) }
 
-        it 'does not skip the message' do
+        it 'refuses the message' do
           is_expected.to be_success
 
-          expect(WebMock).to have_requested(:post, reactions_add_url)
+          expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
+            body: hash_including(
+              'text' => a_string_including('not available in channels shared with external organizations')
+            )
+          )
         end
       end
 
-      context 'when a group DM message does not mention the bot' do
-        let(:event) { super().merge(channel_type: 'mpim') }
+      context 'when a 1:1 DM message mentions the bot' do
+        let(:event) { super().merge(text: "<@#{slack_installation.bot_user_id}> hello") }
 
         it 'does not skip the message' do
           is_expected.to be_success

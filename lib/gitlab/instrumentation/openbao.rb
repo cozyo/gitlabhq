@@ -3,6 +3,8 @@
 module Gitlab
   module Instrumentation
     class Openbao
+      extend RequestStoreCounters
+
       REQUEST_COUNT = :openbao_request_count
       CALL_DURATION = :openbao_call_duration
 
@@ -31,11 +33,11 @@ module Gitlab
 
       class << self
         def get_request_count
-          ::Gitlab::SafeRequestStore[REQUEST_COUNT] || 0
+          counter_value(REQUEST_COUNT)
         end
 
         def query_time
-          call_duration.round(::Gitlab::InstrumentationHelper::DURATION_PRECISION)
+          counter_duration(CALL_DURATION)
         end
 
         def add_call(duration:, path:, method:, outcome:, error_type: nil)
@@ -90,18 +92,12 @@ module Gitlab
           endpoint ? "auth/#{endpoint}" : 'auth/other'
         end
 
-        def call_duration
-          ::Gitlab::SafeRequestStore[CALL_DURATION] || 0
-        end
-
         def increment_request_count
-          ::Gitlab::SafeRequestStore[REQUEST_COUNT] ||= 0
-          ::Gitlab::SafeRequestStore[REQUEST_COUNT] += 1
+          increment_counter(REQUEST_COUNT)
         end
 
         def add_duration(duration)
-          ::Gitlab::SafeRequestStore[CALL_DURATION] ||= 0
-          ::Gitlab::SafeRequestStore[CALL_DURATION] += duration
+          increment_counter(CALL_DURATION, duration)
         end
 
         def requests_total

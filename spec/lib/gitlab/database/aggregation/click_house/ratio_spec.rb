@@ -299,7 +299,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::Ratio, :click_house,
       )
 
       expect(engine).to execute_aggregation(request)
-        .with_errors(['Field Invalid value(s) for parameter `field`: invalid'])
+        .with_errors(['Invalid values for parameter `field` of `picked_numerator_ratio`: invalid'])
     end
 
     it 'does not evaluate the denominator expression' do
@@ -308,7 +308,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::Ratio, :click_house,
       )
 
       expect(engine).to execute_aggregation(request)
-        .with_errors(['Field Invalid value(s) for parameter `field`: invalid'])
+        .with_errors(['Invalid values for parameter `field` of `picked_denominator_ratio`: invalid'])
     end
   end
 

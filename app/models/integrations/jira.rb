@@ -345,7 +345,21 @@ module Integrations
 
     def execute(push)
       # This method is a no-op, because currently Integrations::Jira does not
-      # support any events.
+      # support any events. See `#should_enqueue?`.
+    end
+
+    # `#execute` is a no-op. Cross-references are created by
+    # Integrations::CreateExternalCrossReferenceWorker, not by
+    # Integrations::ExecuteWorker, so there is no point enqueueing a job.
+    override :should_enqueue?
+    def should_enqueue?(_data)
+      false
+    end
+
+    # Jira jobs do nothing, so they must not spend the shared budget.
+    override :execution_budget_key
+    def execution_budget_key
+      nil
     end
 
     def find_issue(issue_key, rendered_fields: false, transitions: false, restrict_project_key: false)

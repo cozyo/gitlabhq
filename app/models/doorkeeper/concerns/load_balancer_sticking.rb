@@ -7,12 +7,6 @@ module Doorkeeper # rubocop:disable Gitlab/BoundedContexts -- Override from a ge
     # it on lookup, so the next request reads from a caught-up replica or the primary.
     #
     # Including models define `.sticking_namespace` and `#plaintext_secrets_to_stick`.
-    #
-    # Each side has its own feature flag so they can roll out one after the other:
-    # `stick_new_oauth_tokens_to_primary` records the location on create, which the
-    # explicit stick in `Gitlab::Auth::AuthFinders#find_oauth_access_token` already honours
-    # for API requests; `oauth_lookups_use_load_balancer_sticking` makes every other lookup
-    # honour it too.
     module LoadBalancerSticking
       extend ActiveSupport::Concern
 
@@ -33,9 +27,7 @@ module Doorkeeper # rubocop:disable Gitlab/BoundedContexts -- Override from a ge
         def find_caught_up_replica_for(plaintext)
           plaintext = plaintext.to_s
 
-          # Doorkeeper issues 32-byte hex secrets; skip PATs, deploy tokens and Git HTTP passwords.
-          return unless plaintext.match?(/\A\h{64}\z/)
-          return unless Feature.enabled?(:oauth_lookups_use_load_balancer_sticking, Feature.current_request)
+          return unless doorkeeper_secret?(plaintext)
 
           sticking.find_caught_up_replica(sticking_namespace, plaintext, hash_id: true)
         rescue StandardError => e
@@ -44,13 +36,17 @@ module Doorkeeper # rubocop:disable Gitlab/BoundedContexts -- Override from a ge
           # normal read, which only risks the replica-lag miss this concern exists to prevent.
           Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e, model: name, namespace: sticking_namespace)
         end
+
+        # Doorkeeper issues 32-byte hex secrets or routable access tokens; skip PATs, deploy tokens
+        # and Git HTTP passwords.
+        def doorkeeper_secret?(plaintext)
+          plaintext.match?(/\A\h{64}\z/) || ::Gitlab::DoorkeeperSecretStoring::Token::RoutableAccessToken.token?(plaintext)
+        end
       end
 
       private
 
       def stick_to_database_load_balancer
-        return unless Feature.enabled?(:stick_new_oauth_tokens_to_primary, Feature.current_request)
-
         # One write-location query on the primary covers every secret of the record.
         self.class.sticking.bulk_stick(self.class.sticking_namespace, plaintext_secrets_to_stick, hash_id: true)
       rescue StandardError => e

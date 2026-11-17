@@ -14,7 +14,7 @@ import { parseBoolean } from '@gitlab/frontend-utils';
 import { getBoardListTitleId, isListDraggable } from '~/boards/boards_util';
 import { isScopedLabel } from '~/lib/utils/common_utils';
 import { fetchPolicies } from '~/lib/graphql';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
+import { hideGlTooltip } from '~/vue_shared/utils/tooltips';
 import { n__, s__ } from '~/locale';
 import Tracking from '~/tracking';
 import { TYPE_ISSUE } from '~/issues/constants';
@@ -104,6 +104,7 @@ export default {
   emits: ['open-unassigned-lane', 'set-active-list', 'toggle-new-form'],
   data() {
     return {
+      boardList: undefined,
       showMilestonePopover: false,
     };
   },
@@ -163,7 +164,7 @@ export default {
       return false;
     },
     countIcon() {
-      return 'issues';
+      return 'work-item-issue';
     },
     itemsTooltipLabel() {
       return n__(`%d issue`, `%d issues`, this.itemsCount);
@@ -225,7 +226,6 @@ export default {
     },
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     boardList: {
       fetchPolicy: fetchPolicies.CACHE_AND_NETWORK,
       query() {
@@ -283,7 +283,7 @@ export default {
 
       // When expanding/collapsing, the tooltip on the caret button sometimes stays open.
       // Close all tooltips manually to prevent dangling tooltips.
-      this.$root.$emit(BV_HIDE_TOOLTIP);
+      hideGlTooltip(this);
 
       this.track('click_toggle_button', {
         label: 'toggle_list',

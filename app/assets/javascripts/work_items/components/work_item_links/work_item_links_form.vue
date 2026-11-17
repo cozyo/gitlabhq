@@ -1,7 +1,6 @@
 <script>
 import { GlFormGroup, GlForm, GlButton, GlFormInput, GlFormCheckbox, GlTooltip } from '@gitlab/ui';
 import { __, s__, sprintf } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import WorkItemTokenInput from '../shared/work_item_token_input.vue';
 import { addHierarchyChild, addHierarchyChildren } from '../../graphql/cache_utils';
 import { lowercaseWorkItemType } from '../../utils';
@@ -32,7 +31,6 @@ export default {
     WorkItemProjectsListbox,
     WorkItemGroupsListbox,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: {
     projectNamespaceFullPath: {
       default: '',
@@ -310,7 +308,7 @@ export default {
               id: this.issuableGid,
               childrenIds: this.workItemsToAdd.map((wi) => wi.id),
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
           update: (
             cache,
@@ -330,8 +328,8 @@ export default {
           // Marking submitInProgress cannot be in finally block
           // as the form may get close before the event is emitted
           this.markFormSubmitInProgress(false);
-          if (data.workItemUpdate?.errors?.length) {
-            [this.error] = data.workItemUpdate.errors;
+          if (data.workItemHierarchyAddChildrenItems?.errors?.length) {
+            [this.error] = data.workItemHierarchyAddChildrenItems.errors;
           } else {
             this.unsetError();
             this.workItemsToAdd = [];
@@ -356,7 +354,7 @@ export default {
           mutation: createWorkItemMutation,
           variables: {
             input: this.workItemInput,
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
           update: (cache, { data }) =>
             addHierarchyChild({
@@ -493,7 +491,7 @@ export default {
       />
       <div
         v-if="showWorkItemsToAddInvalidMessage"
-        class="gl-text-danger"
+        class="gl-mt-3 gl-text-danger"
         data-testid="work-items-invalid"
       >
         {{ workItemsToAddInvalidMessage }}
@@ -503,7 +501,7 @@ export default {
       </div>
       <div
         v-if="!areWorkItemsToAddWithinLimit"
-        class="gl-mb-2 gl-text-danger"
+        class="gl-mb-2 gl-mt-3 gl-text-danger"
         data-testid="work-items-limit-error"
       >
         {{ s__('WorkItem|Only 10 items can be added at a time.') }}

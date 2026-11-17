@@ -15,9 +15,11 @@ module API
         merge_request.approvals.present?
       end
 
-      expose :approved_by, using: ::API::Entities::Approvals do |merge_request|
+      expose :approved_by, using: ::API::Entities::Approvals, documentation: { is_array: true } do |merge_request|
         merge_request.approvals
       end
     end
   end
 end
+
+API::Entities::MergeRequestApprovals.prepend_mod_with('API::Entities::MergeRequestApprovals')

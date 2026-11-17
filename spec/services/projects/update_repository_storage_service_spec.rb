@@ -120,6 +120,49 @@ RSpec.describe Projects::UpdateRepositoryStorageService, feature_category: :sour
         expect(ObjectPool::DestroyWorker).to have_received(:perform_async).with(old_pool.id).once
       end
 
+      context 'when the project has no repository' do
+        before do
+          allow(project).to receive(:repository_exists?).and_return(false)
+        end
+
+        it 'removes the project from the old pool without disconnecting', :aggregate_failures do
+          result = service.execute
+
+          expect(result).to be_success
+          expect(project.repository).not_to have_received(:disconnect_alternates)
+          expect(project.reload.pool_repository).to be_nil
+          expect(project.repository_storage).to eq(storage_destination)
+          expect(old_pool.reload).to be_ready
+          expect(old_pool.member_projects).to contain_exactly(other_member)
+          expect(ObjectPool::DestroyWorker).not_to have_received(:perform_async)
+        end
+
+        it 'marks the old pool obsolete when the project was the last member', :aggregate_failures do
+          other_member.update_column(:pool_repository_id, nil)
+
+          result = service.execute
+
+          expect(result).to be_success
+          expect(project.reload.pool_repository).to be_nil
+          expect(old_pool.reload).to be_obsolete
+          expect(destination_pool.reload).to be_ready
+          expect(ObjectPool::DestroyWorker).to have_received(:perform_async).with(old_pool.id).once
+          expect(repository_storage_move.reload).to be_finished
+        end
+
+        it 'removes the project from the old pool when the destination shard has no copy of it', :aggregate_failures do
+          destination_pool.destroy!
+
+          result = service.execute
+
+          expect(result).to be_success
+          expect(project.reload.pool_repository).to be_nil
+          expect(old_pool.reload).to be_ready
+          expect(old_pool.member_projects).to contain_exactly(other_member)
+          expect(ObjectPool::DestroyWorker).not_to have_received(:perform_async)
+        end
+      end
+
       context 'when the last two members move concurrently' do
         it 'cleans up the empty old pool after both moves commit', :aggregate_failures do
           run_concurrent_moves

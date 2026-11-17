@@ -16,6 +16,10 @@ module Gitlab
           return unless Gitlab::Database::PgAsh::Installer.new.installed?
 
           Gitlab::Database::PgAsh::Sampler.new.execute { running }
+        rescue StandardError => e
+          # An error that reaches BaseSampler#safe_sample stops this thread until Sidekiq restarts,
+          # so a database outage during these checks would end sampling.
+          Gitlab::ErrorTracking.track_exception(e)
         end
       end
     end

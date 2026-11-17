@@ -17,6 +17,9 @@ module Namespaces
       ScheduledDeletionError = ServiceResponse.error(
         message: 'Cannot archive group since it is scheduled for deletion.'
       )
+      DeletionInProgressError = ServiceResponse.error(
+        message: 'Cannot archive group since its deletion is in progress.'
+      )
 
       Error = Class.new(StandardError)
       UpdateError = Class.new(Error)
@@ -25,6 +28,7 @@ module Namespaces
         return NotAuthorizedError unless can?(current_user, :archive_group, group)
         return AlreadyArchivedError if group.self_archived?
         return AncestorAlreadyArchivedError if group.ancestors_archived?
+        return DeletionInProgressError if group.self_deletion_in_progress?
         return ScheduledDeletionError if group.scheduled_for_deletion_in_hierarchy_chain?
 
         group.transaction do

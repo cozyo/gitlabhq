@@ -123,21 +123,16 @@ export default {
       this.debouncedSearch(searchTerm);
     },
   },
-  i18n: {
-    emptyStateTitle: s__('CiCatalog|No component available'),
-    emptyStateDescription: s__(
-      'CiCatalog|Component ID not found, or you do not have permission to access component.',
-    ),
-    emptyStateButtonText: s__('CiCatalog|Back to the CI/CD Catalog'),
-  },
 };
 </script>
 <template>
   <div v-if="isEmpty" class="gl-flex">
     <gl-empty-state
-      :title="$options.i18n.emptyStateTitle"
-      :description="$options.i18n.emptyStateDescription"
-      :primary-button-text="$options.i18n.emptyStateButtonText"
+      :title="s__('CiCatalog|No component available')"
+      :description="
+        s__('CiCatalog|Component ID not found, or you do not have permission to access component.')
+      "
+      :primary-button-text="s__('CiCatalog|Back to the CI/CD Catalog')"
       :primary-button-link="exploreCatalogIndexPath"
     />
   </div>

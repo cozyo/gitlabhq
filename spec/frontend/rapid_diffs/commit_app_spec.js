@@ -13,6 +13,7 @@ import { INLINE_DIFF_VIEW_TYPE, PARALLEL_DIFF_VIEW_TYPE } from '~/diffs/constant
 import { useDiffsList } from '~/rapid_diffs/stores/diffs_list';
 import { initTimeline } from '~/rapid_diffs/app/init_timeline';
 import { initHotkeys } from '~/rapid_diffs/app/init_hotkeys';
+import { initFileFinder } from '~/rapid_diffs/app/init_file_finder';
 import TaskList from '~/task_list';
 
 jest.mock('~/alert');
@@ -25,6 +26,7 @@ jest.mock('~/rapid_diffs/app/quirks/content_visibility_fix');
 jest.mock('~/rapid_diffs/app/init_new_discussions_toggle');
 jest.mock('~/rapid_diffs/app/init_timeline');
 jest.mock('~/rapid_diffs/app/init_hotkeys');
+jest.mock('~/rapid_diffs/app/init_file_finder');
 jest.mock('~/task_list');
 
 describe('Commit Rapid Diffs app', () => {
@@ -146,13 +148,14 @@ describe('Commit Rapid Diffs app', () => {
     );
   });
 
-  it('initializes hotkeys without the merge request shortcuts', async () => {
-    axiosMock.onGet(appData.discussionsEndpoint).reply(HTTP_STATUS_OK, { discussions: [] });
+  it('initializes hotkeys and the file finder before discussions load', () => {
+    axiosMock.onGet(appData.discussionsEndpoint).reply(() => new Promise(() => {}));
     createApp();
 
-    await app.init();
+    app.init();
 
     expect(initHotkeys).toHaveBeenCalledWith({ mergeRequestShortcuts: false });
+    expect(initFileFinder).toHaveBeenCalled();
   });
 
   describe('TaskList integration', () => {

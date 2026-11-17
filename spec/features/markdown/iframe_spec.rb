@@ -32,6 +32,7 @@ RSpec.describe 'iframe rendering', :js, feature_category: :markdown do
         'name' => 'Example',
         'matches' => [{ 'host' => 'iframe.example', 'path' => '/{id}' }],
         'src' => 'https://iframe.example/embed/{id}',
+        'view' => 'https://iframe.example/{id}',
         'sandbox' => %w[allow-scripts],
         'require_activation' => require_activation
       })
@@ -62,6 +63,7 @@ RSpec.describe 'iframe rendering', :js, feature_category: :markdown do
 
           expect(page).to have_content('External content from Example (iframe.example)')
           expect(page).to have_no_css(expected_selector)
+          expect(page).to have_no_css('[src*="iframe.example"]', visible: :all)
 
           click_button 'Load external content'
 

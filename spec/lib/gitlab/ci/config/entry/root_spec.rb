@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Root do
+RSpec.describe Gitlab::Ci::Config::Entry::Root, feature_category: :pipeline_composition do
   let(:user) { nil }
   let(:project) { nil }
   let(:logger) { Gitlab::Ci::Pipeline::Logger.new(project: project) }

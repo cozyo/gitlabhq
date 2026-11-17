@@ -17,13 +17,15 @@ describe('WorkItemLinkedResources component', () => {
   let wrapper;
 
   const zoomUrl = 'http://zoom.example.com/j/1234567890';
-  const successHandler = jest.fn().mockResolvedValue(workItemLinkedResourcesResponseFactory());
+  const successHandler = jest
+    .fn()
+    .mockResolvedValue(workItemLinkedResourcesResponseFactory({ useWorkItemFeatures: true }));
   const subscriptionHandler = jest.fn().mockResolvedValue({ data: { workItemUpdated: null } });
 
   const findCrudComponent = () => wrapper.findComponent(CrudComponent);
   const findLinkedResourceItems = () => wrapper.findAllComponents(GlLink);
 
-  const createComponent = ({ handler = successHandler, provide = {} } = {}) => {
+  const createComponent = ({ handler = successHandler } = {}) => {
     wrapper = shallowMountExtended(WorkItemLinkedResources, {
       apolloProvider: createMockApollo([
         [workItemLinkedResourcesQuery, handler],
@@ -33,7 +35,6 @@ describe('WorkItemLinkedResources component', () => {
         fullPath: 'group/project',
         workItemIid: '1',
       },
-      provide,
     });
   };
 
@@ -65,29 +66,17 @@ describe('WorkItemLinkedResources component', () => {
       );
     });
 
+    it('passes useWorkItemFeatures as true to the query', () => {
+      expect(successHandler).toHaveBeenCalledWith(
+        expect.objectContaining({ useWorkItemFeatures: true }),
+      );
+    });
+
     it('subscribes to work item updates so quick actions are reflected', () => {
       expect(subscriptionHandler).toHaveBeenCalledWith({
         id: 'gid://gitlab/WorkItem/1',
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
-    });
-  });
-
-  describe('when the work item features field is enabled', () => {
-    it('reads the resources from the features field', async () => {
-      const featuresHandler = jest
-        .fn()
-        .mockResolvedValue(workItemLinkedResourcesResponseFactory({ useWorkItemFeatures: true }));
-      createComponent({
-        handler: featuresHandler,
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-      await waitForPromises();
-
-      expect(featuresHandler).toHaveBeenCalledWith(
-        expect.objectContaining({ useWorkItemFeatures: true }),
-      );
-      expect(findLinkedResourceItems()).toHaveLength(1);
     });
   });
 
@@ -96,7 +85,9 @@ describe('WorkItemLinkedResources component', () => {
       createComponent({
         handler: jest
           .fn()
-          .mockResolvedValue(workItemLinkedResourcesResponseFactory({ resources: [] })),
+          .mockResolvedValue(
+            workItemLinkedResourcesResponseFactory({ resources: [], useWorkItemFeatures: true }),
+          ),
       });
       await waitForPromises();
     });

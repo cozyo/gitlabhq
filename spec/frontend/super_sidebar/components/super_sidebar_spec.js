@@ -6,16 +6,18 @@ import { PortalTarget } from 'portal-vue';
 import { Mousetrap } from '~/lib/mousetrap';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import superSidebarDataQuery from '~/super_sidebar/graphql/queries/super_sidebar.query.graphql';
+import updateSidebarNavigationModeMutation from '~/super_sidebar/graphql/mutations/update_sidebar_navigation_mode.mutation.graphql';
 import SuperSidebar from '~/super_sidebar/components/super_sidebar.vue';
 import HelpCenter from '~/super_sidebar/components/help_center.vue';
 import SidebarMenu from '~/super_sidebar/components/sidebar_menu.vue';
 import SidebarPreferences from '~/super_sidebar/components/sidebar_preferences.vue';
 import MenuSection from '~/super_sidebar/components/menu_section.vue';
 import {
-  SIDEBAR_NAV_MODE_PINNED_ONLY,
-  SIDEBAR_NAV_MODE_ALL_CATEGORIES,
-  SIDEBAR_NAV_MODE_GROUPED_PINS,
+  SIDEBAR_NAV_MODE_COMPACT,
+  SIDEBAR_NAV_MODE_FULL,
   SIDEBAR_NAV_MODE_STORAGE_KEY,
 } from '~/super_sidebar/constants';
 import IconOnlyToggle from '~/super_sidebar/components/icon_only_toggle.vue';
@@ -68,10 +70,12 @@ describe('SuperSidebar component', () => {
     provide = {},
     sidebarData = mockSidebarData,
     sidebarState: state = {},
+    apolloProvider,
   } = {}) => {
     Object.assign(sidebarState, state);
 
     wrapper = shallowMountExtended(SuperSidebar, {
+      apolloProvider,
       provide: {
         showTrialWidget: false,
         ...provide,
@@ -297,58 +301,198 @@ describe('SuperSidebar component', () => {
         expect(findPreferences().exists()).toBe(false);
       });
 
-      it('seeds the mode from localStorage', () => {
-        localStorage.setItem(SIDEBAR_NAV_MODE_STORAGE_KEY, SIDEBAR_NAV_MODE_ALL_CATEGORIES);
-        createPinnablePanel();
+      describe('when logged in', () => {
+        let mutationHandler;
 
-        expect(findPreferences().props('mode')).toBe(SIDEBAR_NAV_MODE_ALL_CATEGORIES);
-      });
-
-      it('defaults to pinned-only when localStorage holds an unknown value', () => {
-        localStorage.setItem(SIDEBAR_NAV_MODE_STORAGE_KEY, 'nonsense');
-        createPinnablePanel();
-
-        expect(findPreferences().props('mode')).toBe(SIDEBAR_NAV_MODE_PINNED_ONLY);
-      });
-
-      describe('when a mode is selected', () => {
-        it('persists the all-categories mode and forwards booleans to the menu', async () => {
-          createPinnablePanel();
-          findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_ALL_CATEGORIES);
-          await nextTick();
-
-          expect(localStorage.getItem(SIDEBAR_NAV_MODE_STORAGE_KEY)).toBe(
-            SIDEBAR_NAV_MODE_ALL_CATEGORIES,
-          );
-          expect(findPreferences().props('mode')).toBe(SIDEBAR_NAV_MODE_ALL_CATEGORIES);
-          expect(findSidebarMenu().props('showOldCategories')).toBe(true);
-          expect(findSidebarMenu().props('groupPinned')).toBe(false);
+        const mutationResponse = (errors = []) => ({
+          data: {
+            userPreferencesUpdate: {
+              __typename: 'UserPreferencesUpdatePayload',
+              errors,
+            },
+          },
         });
 
-        it('persists the grouped-pins mode and forwards booleans to the menu', async () => {
-          createPinnablePanel();
-          findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_GROUPED_PINS);
-          await nextTick();
+        const createLoggedInPanel = ({ mode, handler } = {}) => {
+          mutationHandler = handler || jest.fn().mockResolvedValue(mutationResponse());
 
-          expect(localStorage.getItem(SIDEBAR_NAV_MODE_STORAGE_KEY)).toBe(
-            SIDEBAR_NAV_MODE_GROUPED_PINS,
-          );
-          expect(findSidebarMenu().props('groupPinned')).toBe(true);
+          createWrapper({
+            sidebarData: {
+              ...mockSidebarData,
+              panel_type: 'project',
+              sidebar_navigation_mode: mode,
+            },
+            provide: { glFeatures: { hideUnpinnedSidebarItems: true } },
+            apolloProvider: createMockApollo([
+              [updateSidebarNavigationModeMutation, mutationHandler],
+            ]),
+          });
+        };
+
+        it('seeds the mode from the user preference', () => {
+          createLoggedInPanel({ mode: 'all_categories' });
+
+          expect(findPreferences().props('mode')).toBe('all_categories');
+          expect(findSidebarMenu().props('showOldCategories')).toBe(true);
+        });
+
+        it('ignores localStorage', () => {
+          localStorage.setItem(SIDEBAR_NAV_MODE_STORAGE_KEY, 'all_categories');
+          createLoggedInPanel({ mode: 'compact' });
+
+          expect(findPreferences().props('mode')).toBe('compact');
+        });
+
+        it.each([undefined, 'nonsense'])(
+          'defaults to compact when the preference is %s',
+          (mode) => {
+            createLoggedInPanel({ mode });
+
+            expect(findPreferences().props('mode')).toBe('compact');
+          },
+        );
+
+        it.each`
+          mode                        | initialMode                 | graphqlValue        | showOldCategories
+          ${SIDEBAR_NAV_MODE_FULL}    | ${SIDEBAR_NAV_MODE_COMPACT} | ${'ALL_CATEGORIES'} | ${true}
+          ${SIDEBAR_NAV_MODE_COMPACT} | ${SIDEBAR_NAV_MODE_FULL}    | ${'COMPACT'}        | ${false}
+        `(
+          'persists $mode as $graphqlValue through the user preferences mutation',
+          async ({ mode, initialMode, graphqlValue, showOldCategories }) => {
+            createLoggedInPanel({ mode: initialMode });
+            findPreferences().vm.$emit('select', mode);
+            await waitForPromises();
+
+            expect(mutationHandler).toHaveBeenCalledWith({ mode: graphqlValue });
+            expect(findPreferences().props('mode')).toBe(mode);
+            expect(findSidebarMenu().props('showOldCategories')).toBe(showOldCategories);
+            expect(localStorage.getItem(SIDEBAR_NAV_MODE_STORAGE_KEY)).toBe(mode);
+          },
+        );
+
+        it.each`
+          description                  | handler
+          ${'the request fails'}       | ${() => jest.fn().mockRejectedValue(new Error('Network error'))}
+          ${'the mutation has errors'} | ${() => jest.fn().mockResolvedValue(mutationResponse(['Invalid mode']))}
+        `('reports to Sentry and keeps the selection when $description', async ({ handler }) => {
+          jest.spyOn(Sentry, 'captureException');
+          createLoggedInPanel({ handler: handler() });
+          findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_FULL);
+          await waitForPromises();
+
+          expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
+            tags: { feature_category: 'navigation' },
+          });
+          expect(findPreferences().props('mode')).toBe(SIDEBAR_NAV_MODE_FULL);
+        });
+
+        describe('when a selection is made while a request is in flight', () => {
+          let resolveFirst;
+          let handler;
+
+          beforeEach(() => {
+            handler = jest
+              .fn()
+              .mockReturnValueOnce(
+                new Promise((resolve) => {
+                  resolveFirst = resolve;
+                }),
+              )
+              .mockResolvedValue(mutationResponse());
+
+            createLoggedInPanel({ mode: SIDEBAR_NAV_MODE_COMPACT, handler });
+          });
+
+          it('sends the latest selection only after the in-flight request resolves', async () => {
+            findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_FULL);
+            findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_COMPACT);
+            await waitForPromises();
+
+            expect(handler).toHaveBeenCalledTimes(1);
+            expect(findPreferences().props('mode')).toBe(SIDEBAR_NAV_MODE_COMPACT);
+
+            resolveFirst(mutationResponse());
+            await waitForPromises();
+
+            expect(handler).toHaveBeenNthCalledWith(1, { mode: 'ALL_CATEGORIES' });
+            expect(handler).toHaveBeenNthCalledWith(2, { mode: 'COMPACT' });
+            expect(handler).toHaveBeenCalledTimes(2);
+          });
+
+          it('does not send again when the latest selection matches the in-flight one', async () => {
+            findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_FULL);
+            findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_COMPACT);
+            findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_FULL);
+            resolveFirst(mutationResponse());
+            await waitForPromises();
+
+            expect(handler).toHaveBeenCalledTimes(1);
+            expect(handler).toHaveBeenCalledWith({ mode: 'ALL_CATEGORIES' });
+          });
+        });
+
+        it('does not send a request when the saved mode is selected', async () => {
+          createLoggedInPanel({ mode: SIDEBAR_NAV_MODE_FULL });
+          findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_FULL);
+          await waitForPromises();
+
+          expect(mutationHandler).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when logged out', () => {
+        let mutationHandler;
+
+        const createLoggedOutPanel = () => {
+          mutationHandler = jest.fn();
+
+          createWrapper({
+            sidebarData: { ...mockSidebarData, is_logged_in: false, panel_type: 'project' },
+            provide: { glFeatures: { hideUnpinnedSidebarItems: true } },
+            apolloProvider: createMockApollo([
+              [updateSidebarNavigationModeMutation, mutationHandler],
+            ]),
+          });
+        };
+
+        it('seeds the mode from localStorage', () => {
+          localStorage.setItem(SIDEBAR_NAV_MODE_STORAGE_KEY, 'all_categories');
+          createLoggedOutPanel();
+
+          expect(findPreferences().props('mode')).toBe('all_categories');
+          expect(findSidebarMenu().props('showOldCategories')).toBe(true);
+        });
+
+        it('defaults to compact when nothing is stored', () => {
+          createLoggedOutPanel();
+
+          expect(findPreferences().props('mode')).toBe('compact');
           expect(findSidebarMenu().props('showOldCategories')).toBe(false);
         });
 
-        // A single mode makes the two views mutually exclusive by construction:
-        // switching directly from one to the other cannot leave both enabled.
-        it('switches cleanly between modes without leaving both views enabled', async () => {
-          createPinnablePanel();
-          findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_GROUPED_PINS);
-          await nextTick();
+        // pinned_only and grouped_pins are retired modes from before compact existed.
+        it.each(['nonsense', 'pinned_only', 'grouped_pins'])(
+          'defaults to compact when localStorage holds %s',
+          (stored) => {
+            localStorage.setItem(SIDEBAR_NAV_MODE_STORAGE_KEY, stored);
+            createLoggedOutPanel();
 
-          findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_ALL_CATEGORIES);
-          await nextTick();
+            expect(findPreferences().props('mode')).toBe('compact');
+          },
+        );
 
-          expect(findSidebarMenu().props('showOldCategories')).toBe(true);
-          expect(findSidebarMenu().props('groupPinned')).toBe(false);
+        it.each`
+          mode                        | showOldCategories
+          ${SIDEBAR_NAV_MODE_FULL}    | ${true}
+          ${SIDEBAR_NAV_MODE_COMPACT} | ${false}
+        `('persists $mode to localStorage when selected', async ({ mode, showOldCategories }) => {
+          createLoggedOutPanel();
+          findPreferences().vm.$emit('select', mode);
+          await waitForPromises();
+
+          expect(localStorage.getItem(SIDEBAR_NAV_MODE_STORAGE_KEY)).toBe(mode);
+          expect(findSidebarMenu().props('showOldCategories')).toBe(showOldCategories);
+          expect(mutationHandler).not.toHaveBeenCalled();
         });
       });
     });

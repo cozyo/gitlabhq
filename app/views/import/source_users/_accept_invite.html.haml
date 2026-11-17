@@ -1,4 +1,4 @@
-- destination_group = current_user.can?(:read_group, source_user.namespace) ? link_to(source_user.namespace.name, group_path(source_user.namespace)) : source_user.namespace.name
+- destination_group = can?(current_user, :read_group, source_user.namespace) ? link_to(source_user.namespace.name, group_path(source_user.namespace)) : source_user.namespace.name
 
 = render Pajamas::AlertComponent.new(variant: :success, title: s_('UserMapping|Reassignment approved'), alert_options: { class: 'gl-mt-4' }) do |c|
   - c.with_body do

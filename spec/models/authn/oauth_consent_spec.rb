@@ -133,6 +133,26 @@ RSpec.describe Authn::OauthConsent, feature_category: :system_access do
       expect(rejected.reload).to be_rejected
     end
 
+    context 'when before is given' do
+      let(:before) { 1.second.from_now.floor(6) }
+      let!(:authorized_at_cut_off) do
+        create(:oauth_consent, user: user, application: app, created_at: before)
+      end
+
+      subject(:revoke) do
+        described_class.revoke_authorized_for(user: user, client_id: app.uid, before: before)
+      end
+
+      it 'revokes only the consents created before it and stamps them with the write time', :aggregate_failures,
+        :freeze_time do
+        revoke
+
+        expect(authorized.reload).to be_revoked
+        expect(authorized.updated_at).to eq(Time.current)
+        expect(authorized_at_cut_off.reload).to be_authorized
+      end
+    end
+
     context 'when user is omitted' do
       subject(:revoke) { described_class.revoke_authorized_for(client_id: app.uid) }
 

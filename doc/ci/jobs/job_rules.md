@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Control when jobs run by using rules, conditions, and variable expressions.
 title: Specify when jobs run with `rules`
 ---
@@ -196,7 +196,7 @@ types the variables can control for:
 - Branch pipelines that run for Git `push` events to a branch, like new commits or tags.
 - Tag pipelines that run only when a new Git tag is pushed to a branch.
 - Merge request pipelines that run for changes to a merge request, like new commits or
-  selecting **Run pipeline** in a merge request's pipelines tab.
+  selecting {{< ui text="Pipeline|Run pipeline" >}} in a merge request's pipelines tab.
 - Scheduled pipelines.
 
 | Variables                                  | Branch | Tag | Merge request | Scheduled |
@@ -241,7 +241,7 @@ Use the `CI_PIPELINE_SOURCE` variable to control when to add jobs for these pipe
 | `schedule`                      | For [scheduled pipelines](../pipelines/schedules.md). |
 | `security_orchestration_policy` | For [scheduled scan execution policies](../../user/application_security/policies/scan_execution_policies.md) pipelines. |
 | `trigger`                       | For pipelines created by using a [trigger token](../triggers/_index.md#configure-cicd-jobs-to-run-in-triggered-pipelines). |
-| `web`                           | For pipelines created by selecting **New pipeline** in the GitLab UI, from the project's **Build** > **Pipelines** section. |
+| `web`                           | For pipelines created by selecting {{< ui text="Pipeline\|New pipeline" >}} in the GitLab UI, from the project's {{< ui text="Navigation\|Build" >}} > {{< ui text="Pipelines" >}} section. |
 | `webide`                        | For pipelines created by using the [Web IDE](../../user/project/web_ide/_index.md). |
 
 These values are the same as returned for the `source` parameter when using the
@@ -520,6 +520,14 @@ in parentheses evaluate first. For example:
 - `($VARIABLE1 =~ /^content.*/ || $VARIABLE2) && ($VARIABLE3 =~ /thing$/ || $VARIABLE4)`
 - `($VARIABLE1 =~ /^content.*/ || $VARIABLE2 =~ /thing$/) && $VARIABLE3`
 - `$CI_COMMIT_BRANCH == "my-branch" || (($VARIABLE1 == "thing" || $VARIABLE2 == "thing") && $VARIABLE3)`
+
+If you put quotes around a joined expression, the quotes must wrap the whole expression.
+For example:
+
+- `if: '$VARIABLE1 =~ /^content.*/ && $VARIABLE2 == "something"'`
+
+If the quotes wrap only part of the expression, GitLab rejects the configuration
+or treats the quoted part as a string that is always true.
 
 ### Negate expressions
 

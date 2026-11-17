@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
   let_it_be(:pipeline) { create(:ci_pipeline, project: project, ref: 'master', status: :success, source: :push) }
 
   let(:params) { { id: project.full_path, pipeline_id: pipeline.id } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   describe 'versioning' do
     it 'registers version 0.1.0' do
@@ -102,6 +102,49 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
         source: 'push',
         web_url: Gitlab::Utils.append_path(Gitlab.config.gitlab.url, "/#{project.full_path}/-/pipelines/#{pipeline.id}")
       })
+    end
+
+    context 'when the pipeline is a child pipeline' do
+      let_it_be(:child_pipeline) do
+        create(:ci_pipeline, project: project, ref: 'master', status: :failed, source: :parent_pipeline)
+      end
+
+      let(:params) { { id: project.full_path, pipeline_id: child_pipeline.id } }
+
+      it 'returns the child pipeline', :aggregate_failures do
+        result = tool.execute
+
+        expect(result[:isError]).to be(false)
+        expect(result[:structuredContent]).to include(id: child_pipeline.id, source: 'parent_pipeline')
+      end
+
+      context 'with include: jobs and a job_status filter' do
+        let_it_be(:failed_child_build) { create(:ci_build, :failed, pipeline: child_pipeline, name: 'child-rspec') }
+        let_it_be(:success_child_build) { create(:ci_build, :success, pipeline: child_pipeline, name: 'child-build') }
+
+        let(:params) { super().merge(include: ['jobs'], job_status: 'failed') }
+
+        it 'returns the failed jobs of the child pipeline', :aggregate_failures do
+          result = tool.execute
+
+          expect(result[:isError]).to be(false)
+          expect(result[:structuredContent][:jobs].pluck(:id)).to contain_exactly(failed_child_build.id)
+        end
+      end
+
+      context 'when the project id belongs to a different project' do
+        let_it_be(:other_project) { create(:project, :public) }
+
+        let(:params) { { id: other_project.full_path, pipeline_id: child_pipeline.id } }
+
+        it 'returns a pipeline-not-found error', :aggregate_failures do
+          result = tool.execute
+
+          expect(result[:isError]).to be(true)
+          expect(result[:content].first[:text]).to eq('Pipeline not found or inaccessible')
+          expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:not_found)
+        end
+      end
     end
 
     context 'with include: jobs' do
@@ -301,11 +344,13 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
       end
 
       it 'does not run one artifact query per job' do
-        baseline = ActiveRecord::QueryRecorder.new { described_class.new(current_user: user, params: params).execute }
+        baseline = ActiveRecord::QueryRecorder.new do
+          described_class.new(current_user: user, params: params, access_token: nil).execute
+        end
 
         create_list(:ci_build, 3, :success, :artifacts, pipeline: pipeline)
 
-        expect { described_class.new(current_user: user, params: params).execute }
+        expect { described_class.new(current_user: user, params: params, access_token: nil).execute }
           .not_to exceed_query_limit(baseline)
       end
 
@@ -368,7 +413,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
       let_it_be(:builds_private_project) { create(:project, :public, :builds_private) }
       let_it_be(:hidden_pipeline) { create(:ci_pipeline, project: builds_private_project) }
 
-      let(:tool) { described_class.new(current_user: create(:user), params: params) }
+      let(:tool) { described_class.new(current_user: create(:user), params: params, access_token: nil) }
       let(:params) { { id: builds_private_project.full_path, pipeline_id: hidden_pipeline.id } }
 
       it 'reports not_found, as for a missing pipeline', :aggregate_failures do
@@ -398,7 +443,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
       let_it_be(:private_pipeline) { create(:ci_pipeline, project: private_project) }
 
       let(:params) { { id: private_project.full_path, pipeline_id: private_pipeline.id } }
-      let(:tool) { described_class.new(current_user: outsider, params: params) }
+      let(:tool) { described_class.new(current_user: outsider, params: params, access_token: nil) }
 
       it 'returns a non-leaky project-not-found error' do
         result = tool.execute
@@ -414,7 +459,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
       let_it_be(:hidden_pipeline) { create(:ci_pipeline, project: builds_private_project) }
 
       let(:params) { { id: builds_private_project.full_path, pipeline_id: hidden_pipeline.id } }
-      let(:tool) { described_class.new(current_user: outsider, params: params) }
+      let(:tool) { described_class.new(current_user: outsider, params: params, access_token: nil) }
 
       it 'returns a pipeline-not-found error, because the project is readable but its pipelines are not' do
         result = tool.execute

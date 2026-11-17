@@ -41,8 +41,6 @@ RSpec/NoExpectationExample:
     - 'spec/controllers/passwords_controller_spec.rb'
     - 'spec/controllers/projects/branches_controller_spec.rb'
     - 'spec/controllers/projects/pipelines_controller_spec.rb'
-    - 'spec/controllers/projects/protected_tags_controller_spec.rb'
-    - 'spec/controllers/users/unsubscribes_controller_spec.rb'
     - 'spec/docs_screenshots/container_registry_docs.rb'
     - 'spec/features/admin/users/users_spec.rb'
     - 'spec/features/boards/boards_spec.rb'

@@ -14,3 +14,6 @@ as this month's [Notable Contributor](https://contributors.gitlab.com/notable-co
 Jimmy contributed across the GitLab codebase, `client-go`, and the Terraform
 provider to ensure that tokens, service accounts, and push mirrors can be
 managed end to end through infrastructure as code.
+
+Before you upgrade to GitLab 19.4, review the
+[upgrade notes](../../../update/versions/gitlab_19_changes.md#upgrade-to-194).

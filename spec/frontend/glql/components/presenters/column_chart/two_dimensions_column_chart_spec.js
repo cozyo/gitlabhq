@@ -56,6 +56,39 @@ describe('TwoDimensionsColumnChart', () => {
     expect(findChart().props('bars')[1]).toEqual({ name: 'python', data: [6, '-'] });
   });
 
+  describe('with a page', () => {
+    const nodes = [
+      { user: 'u0', language: 'ruby', totalCount: 1 },
+      { user: 'u1', language: 'go', totalCount: 9 },
+      { user: 'u1', language: 'ruby', totalCount: 2 },
+      { user: 'u2', language: 'python', totalCount: 1 },
+      { user: 'u2', language: 'rust', totalCount: 1 },
+    ];
+
+    it('slices the groups but keeps every series, so order and color hold across pages', () => {
+      createComponent({ data: { nodes }, page: 1, pageSize: 1 });
+
+      expect(findChart().props('groupBy')).toEqual(['u1']);
+      expect(findChart().props('bars')).toEqual([
+        { name: 'ruby', data: [2] },
+        { name: 'go', data: [9] },
+        { name: 'python', data: ['-'] },
+        { name: 'rust', data: ['-'] },
+      ]);
+    });
+
+    it('ranks and folds series over every page, not only the one shown', () => {
+      createComponent({ data: { nodes }, maxSeries: 2, page: 0, pageSize: 1 });
+
+      expect(findChart().props('groupBy')).toEqual(['u0']);
+      expect(findChart().props('bars')).toEqual([
+        { name: 'go', data: ['-'] },
+        { name: 'ruby', data: [1] },
+        { name: 'Other (2)', data: ['-'] },
+      ]);
+    });
+  });
+
   describe('with maxSeries', () => {
     const nodes = [
       { user: 'u0', language: 'go', totalCount: 1 },

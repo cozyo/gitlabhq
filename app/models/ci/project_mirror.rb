@@ -11,6 +11,8 @@ module Ci
     has_many :builds, primary_key: :project_id, foreign_key: :project_id, inverse_of: :project_mirror
     has_many :pipelines, primary_key: :project_id, foreign_key: :project_id, inverse_of: :project_mirror
 
+    validates :organization_id, presence: true
+
     scope :by_namespace_id, ->(namespace_id) { where(namespace_id: namespace_id) }
     scope :by_project_id, ->(project_id) { where(project_id: project_id) }
 

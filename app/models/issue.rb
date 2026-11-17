@@ -22,7 +22,6 @@ class Issue < ApplicationRecord
   include IssueAvailableFeatures
   include Todoable
   include FromUnion
-  include EachBatch
   include PgFullTextSearchable
   include Gitlab::DueAtFilterable
   include WorkItems::TypesFramework::HasType
@@ -181,7 +180,15 @@ class Issue < ApplicationRecord
 
   scope :non_archived, ->(use_existing_join: false) do
     relation = use_existing_join ? self : left_joins(:project)
-    relation.where(project_id: nil).or(relation.where(projects: { archived: false }))
+    relation = relation.where(project_id: nil).or(relation.where(projects: { archived: false }))
+
+    # Check ancestors through the issue's own traversal IDs. Joining namespaces here caused board timeouts:
+    # https://gitlab.com/gitlab-com/request-for-help/-/issues/4001
+    archived_ancestors = NamespaceSetting
+      .where('namespace_settings.namespace_id = ANY (issues.namespace_traversal_ids)')
+      .where(archived: true)
+
+    relation.where.not(archived_ancestors.select(1).arel.exists)
   end
 
   scope :with_due_date, -> { where.not(due_date: nil) }
@@ -562,8 +569,8 @@ class Issue < ApplicationRecord
   # against the root ancestor so it flips consistently across a hierarchy. That is not
   # the positioning root the queries filter by, which for personal projects is the
   # project namespace. This helper normalizes the argument with `&.root_ancestor`, so
-  # callers pass the record's namespace, or nil (e.g. finder-driven sorts via
-  # `sort_by_attribute`), which follows the flag's instance-level default.
+  # callers pass the record's namespace, or nil when no root is known, which
+  # follows the flag's instance-level default.
   def self.read_relative_positions_from_work_item_positions?(root_namespace = nil)
     Feature.enabled?(:read_relative_positions_from_work_item_positions, root_namespace&.root_ancestor)
   end
@@ -619,17 +626,27 @@ class Issue < ApplicationRecord
 
   # Order by `work_item_positions.relative_position` when the flag is on, else the legacy
   # `issues.relative_position`. LEFT JOIN keeps unpositioned issues last (NULLS LAST).
-  # When a positioning root is known (e.g. a board), also filter by
-  # `relative_positioning_namespace_id` so the root-leading index serves the ordered read;
-  # the table is dense so this drops nothing. Callers without a root (finder-driven sorts)
-  # pass nil and keep today's behaviour until the root is threaded through.
-  def self.order_by_relative_position(root_namespace = nil)
+  # With a root (board or finder-driven sort), broad reads filter it in WHERE so the root-leading
+  # index serves the ordered read. Selective reads (`walk_positions_index: false`, e.g. a label
+  # list) filter it in ON, else the planner may probe positions for every candidate before the
+  # selective filter.
+  def self.order_by_relative_position(root_namespace = nil, walk_positions_index: true)
     if read_relative_positions_from_work_item_positions?(root_namespace)
-      relation = left_joins(:work_item_position)
+      relation =
+        if root_namespace && !walk_positions_index
+          positions = WorkItems::Position.arel_table
+          join = arel_table.join(positions, Arel::Nodes::OuterJoin).on(
+            positions[:work_item_id].eq(arel_table[:id])
+              .and(positions[:relative_positioning_namespace_id].eq(root_namespace.id))
+          )
 
-      if root_namespace
-        relation = relation.where(work_item_positions: { relative_positioning_namespace_id: root_namespace.id })
-      end
+          joins(join.join_sources)
+        elsif root_namespace
+          left_joins(:work_item_position)
+            .where(work_item_positions: { relative_positioning_namespace_id: root_namespace.id })
+        else
+          left_joins(:work_item_position)
+        end
 
       order = Gitlab::Pagination::Keyset::Order.build([column_order_work_item_position, column_order_id_asc])
       order.apply_cursor_conditions(relation).reorder(order)
@@ -784,10 +801,10 @@ class Issue < ApplicationRecord
 
   def can_move?(user, to_namespace = nil)
     if to_namespace
-      return false unless user.can?(:admin_issue, to_namespace)
+      return false unless Ability.allowed?(user, :admin_issue, to_namespace)
     end
 
-    !moved? && persisted? && user.can?(:admin_issue, self)
+    !moved? && persisted? && Ability.allowed?(user, :admin_issue, self)
   end
   alias_method :can_clone?, :can_move?
 
@@ -882,10 +899,7 @@ class Issue < ApplicationRecord
   end
 
   def banzai_render_context(field)
-    additional_attributes = { label_url_method: :project_issues_url }
-    additional_attributes[:group] = namespace if namespace.is_a?(Group)
-
-    super.merge(additional_attributes)
+    super.merge({ label_url_method: :project_issues_url }, banzai_group_context)
   end
 
   def design_collection
@@ -1080,7 +1094,26 @@ class Issue < ApplicationRecord
   end
   alias_method :eql?, :==
 
+  # Links the preloaded project and its project namespace both ways, so
+  # neither side loads a second copy of the other.
+  def share_loaded_project_with_namespace
+    return unless association(:project).loaded? && association(:namespace).loaded?
+    return unless project && namespace.is_a?(::Namespaces::ProjectNamespace)
+    return unless namespace.id == project.project_namespace_id
+
+    namespace.association(:project).target ||= project
+    project.association(:project_namespace).target ||= namespace
+  end
+
   private
+
+  def mentionable_params
+    super.merge(banzai_group_context)
+  end
+
+  def banzai_group_context
+    namespace.is_a?(Group) ? { group: namespace } : {}
+  end
 
   def persist_relative_position_to_work_item_positions
     now = Time.current
@@ -1212,6 +1245,13 @@ class Issue < ApplicationRecord
 
   def ensure_namespace_id
     self.namespace = project.project_namespace if project
+  end
+
+  override :work_items_types_provider
+  def work_items_types_provider
+    share_loaded_project_with_namespace
+
+    super
   end
 
   def ensure_work_item_type

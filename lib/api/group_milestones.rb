@@ -17,6 +17,7 @@ module API
       desc 'List all group milestones' do
         detail 'Lists all group milestones for a specified group.'
         success Entities::Milestone
+        is_array true
         tags ['milestones']
       end
       params do
@@ -93,6 +94,7 @@ module API
       desc 'List all issues assigned to a single milestone' do
         detail 'Lists all issues assigned to a specified group milestone.'
         success Entities::IssueBasic
+        is_array true
         tags ['milestones']
       end
       params do
@@ -107,6 +109,7 @@ module API
       desc 'List all merge requests assigned to a single milestone' do
         detail 'Lists all merge requests assigned to a specified group milestone.'
         success Entities::MergeRequestBasic
+        is_array true
         tags ['milestones']
       end
       params do

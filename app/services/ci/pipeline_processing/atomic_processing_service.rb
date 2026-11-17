@@ -59,7 +59,14 @@ module Ci
       end
 
       def update_stages!
-        pipeline.stages.ordered.each { |stage| update_stage!(stage) }
+        stages = pipeline.stages.ordered.to_a
+        # Saving a stage validates its project; share the pipeline's instance
+        # instead of loading one per stage.
+        ActiveRecord::Associations::Preloader.new(
+          records: stages, associations: :project, available_records: [project]
+        ).call
+
+        stages.each { |stage| update_stage!(stage) }
       end
 
       def update_stage!(stage)

@@ -68,7 +68,7 @@ describe('File tree browser utilities', () => {
       const result = generateShowMoreItem('file-123', '/path/to/directory', 2);
 
       expect(result).toEqual({
-        id: 'file-123-show-more',
+        id: '/path/to/directory-file-123-show-more',
         level: 2,
         parentPath: '/path/to/directory',
         isShowMore: true,
@@ -77,9 +77,9 @@ describe('File tree browser utilities', () => {
 
     it.each`
       id            | parentPath   | level | expectedId
-      ${''}         | ${'/'}       | ${0}  | ${'-show-more'}
-      ${'abc'}      | ${'/root'}   | ${1}  | ${'abc-show-more'}
-      ${'file-456'} | ${'/nested'} | ${3}  | ${'file-456-show-more'}
+      ${''}         | ${'/'}       | ${0}  | ${'/--show-more'}
+      ${'abc'}      | ${'/root'}   | ${1}  | ${'/root-abc-show-more'}
+      ${'file-456'} | ${'/nested'} | ${3}  | ${'/nested-file-456-show-more'}
     `('creates id "$expectedId" from "$id"', ({ id, parentPath, level, expectedId }) => {
       const result = generateShowMoreItem(id, parentPath, level);
       expect(result.id).toBe(expectedId);

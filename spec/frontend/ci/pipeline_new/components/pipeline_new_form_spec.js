@@ -142,6 +142,7 @@ describe('Pipeline New Form', () => {
         queryRef: `refs/heads/${defaultProps.refParam}`,
         emitModifiedOnly: true,
         preselectAllInputs: true,
+        urlInputValues: {},
         emptySelectionText: 'Select inputs to create a new pipeline.',
       });
     });
@@ -156,6 +157,21 @@ describe('Pipeline New Form', () => {
           inputs: [],
           variables: [],
         },
+      });
+    });
+  });
+
+  describe('when input values are passed in the URL', () => {
+    beforeEach(async () => {
+      setWindowLocation('?ref=main&inputs[environment]=production&inputs[count]=3&var[FOO]=bar');
+      pipelineCreateMutationHandler.mockResolvedValue(mockPipelineCreateMutationResponse);
+      await createComponentWithApollo();
+    });
+
+    it('passes them to the inputs form', () => {
+      expect(findPipelineInputsForm().props('urlInputValues')).toEqual({
+        environment: 'production',
+        count: '3',
       });
     });
   });

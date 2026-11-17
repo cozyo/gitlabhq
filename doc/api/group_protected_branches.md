@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Group-level protected branches API
 ---
 
@@ -26,6 +26,24 @@ Individual users and groups cannot be specified.
 
 > [!warning]
 > Protected branch settings for groups are restricted to top-level groups only.
+
+## Rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267714) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `protected_branch_write_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+By default, each user can protect or unprotect branches 5,000 times every hour in each top-level group.
+Protect and unprotect requests share this limit.
+Requests to update a protected branch do not count against it.
+Administrators can change the limit with the `protected_branch_write_limit` [application setting](settings.md#available-settings).
+After you reach the limit, you receive [`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ## Valid access levels
 
@@ -194,6 +212,7 @@ curl --request POST \
 | `merge_access_level`                         | integer        | no  | Access levels allowed to merge. Defaults: `40`, Maintainer role. Does not support custom roles. Use `allowed_to_merge` with `member_role_id` instead. |
 | `push_access_level`                          | integer        | no  | Access levels allowed to push. Defaults: `40`, Maintainer role. Does not support custom roles. Use `allowed_to_push` with `member_role_id` instead. |
 | `unprotect_access_level`                     | integer        | no  | Access levels allowed to unprotect. Defaults: `40`, Maintainer role. Does not support custom roles. Use `allowed_to_unprotect` with `member_role_id` instead. |
+{.sortable}
 
 Example response:
 
@@ -418,6 +437,7 @@ curl --request PATCH \
 | `allowed_to_merge`                           | array          | no       | Array of merge access levels, with each described by a hash.                                                                         |
 | `allowed_to_unprotect`                       | array          | no       | Array of unprotect access levels, with each described by a hash.                                                                     |
 | `code_owner_approval_required`               | boolean        | no       | Prevent pushes to this branch if it matches an item in the [`CODEOWNERS` file](../user/project/codeowners/_index.md). Default: `false`. |
+{.sortable}
 
 Elements in the `allowed_to_push`, `allowed_to_merge`, and `allowed_to_unprotect` arrays should take the form
 `{access_level: integer}` or, on GitLab Ultimate, `{member_role_id: integer}` to allow a

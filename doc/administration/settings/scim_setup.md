@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure SCIM for GitLab Self-Managed or GitLab Dedicated
 description: Manage the user lifecycle with automated account provisioning.
 ---
@@ -53,7 +53,7 @@ Prerequisites:
 
 - You must use the [Okta Lifecycle Management](https://www.okta.com/products/lifecycle-management/) product. This
   product tier is required to use SCIM on Okta.
-- [GitLab is configured](#configure-gitlab) for SCIM.
+- GitLab is configured for SCIM.
 - The SAML application for [Okta](https://developer.okta.com/docs/guides/build-sso-integration/saml2/main/) set up as
   described in the [Okta setup notes](../../integration/saml.md#set-up-okta).
 - Your Okta SAML setup matches the [configuration steps](_index.md), especially the NameID configuration.
@@ -85,7 +85,7 @@ To configure Okta for SCIM:
 
 Prerequisites:
 
-- [GitLab is configured](#configure-gitlab) for SCIM.
+- GitLab is configured for SCIM.
 - The [SAML application for Microsoft Entra ID is set up](../../integration/saml.md#set-up-microsoft-entra-id).
 
 The SAML application created during [single sign-on](../../integration/saml.md) set up for
@@ -139,7 +139,7 @@ Next, provision the users:
 1. Ensure that the **Enabled** toggle is set to **Yes**.
 1. Ensure that all **Target Object Actions** are enabled.
 1. Under **Attribute Mappings**, configure mappings to match
-   the [configured attribute mappings](#configure-attribute-mappings):
+   the configured attribute mappings:
    1. Optional. In the **customappsso Attribute** column, find `externalId` and delete it.
    1. Edit the first attribute to have a:
       - **Source attribute** of `objectId`.
@@ -147,8 +147,8 @@ Next, provision the users:
       - **Matching precedence** of `1`.
       - **Apply this mapping** is set to `Always`
    1. Update the existing **customappsso** attributes to match the
-      [configured attribute mappings](#configure-attribute-mappings).
-   1. Delete any additional attributes that are not present in the [attribute mappings table](#configure-attribute-mappings). They do not cause problems if they are
+      configured attribute mappings.
+   1. Delete any additional attributes that are not present in the attribute mappings table. They do not cause problems if they are
       not deleted, but GitLab does not consume the attributes.
 1. Under the mapping list, select the **Show advanced options** checkbox.
 1. Select the **Edit attribute list for customappsso** link.
@@ -251,6 +251,62 @@ Prerequisites:
 SCIM group synchronization works with SAML group links to manage group memberships. When your identity provider sends group membership changes through the SCIM API, GitLab updates user memberships in all GitLab groups that have SAML group links associated with that SCIM group.
 
 SCIM is a one-directional protocol: changes flow from your identity provider to GitLab. If you make changes to SAML group links in GitLab (such as adding or removing them), your identity provider has no way to detect these changes through SCIM.
+
+### Supported group membership changes
+
+GitLab supports these SCIM group membership changes from your identity provider:
+
+- Add members to a group.
+- Remove members from a group, either as a list or one member at a time with a
+  `members[value eq "<external_id>"]` filter.
+- Remove all members that SCIM added to a group.
+- Replace the members of a group with a list.
+  Members that SCIM added and that aren't in the list are removed.
+  Members added in GitLab aren't changed.
+
+GitLab rejects these requests with a `400 Bad Request` error and makes no changes:
+
+- A filter other than `members[value eq "<external_id>"]` on a removal, or any filter on an addition or replacement.
+- A removal that doesn't include a `path`.
+- Members that aren't sent as a list of objects that each have a string `value`.
+- A replacement or removal of all members combined with another membership change in the same request.
+- An addition and a removal of the same member in the same request.
+
+### Rename a group
+
+GitLab does not rename SAML group links when your identity provider renames a group.
+The SAML group link name must match the group name in your identity provider, because GitLab uses it
+to match groups during SAML sign-in.
+
+If your identity provider sends a different group name, or a different `externalId`, GitLab rejects the
+request with a `400 Bad Request` error and does not change the group.
+Some identity providers, like Okta, then stop syncing members of that group until the names match again.
+
+After your identity provider provisions the group again with the new name, GitLab associates the SCIM group
+with the new SAML group link. Your identity provider then syncs the members again.
+If you remove the group from the GitLab application, your identity provider might deprovision users who are
+assigned to the application only through that group.
+For example, Microsoft Entra ID deactivates these users by default, and GitLab blocks them until they are
+provisioned again.
+
+To rename a group:
+
+1. In GitLab, [create a SAML group link](../../user/group/saml_sso/group_sync.md#configure-saml-group-links)
+   with the new name, for the same GitLab group and role. Keep the link with the old name for now.
+1. In your identity provider, rename the group.
+1. In your identity provider, provision the group again, so it sends the new name to GitLab:
+   - In Okta:
+
+     1. In the GitLab app, select the **Push Groups** tab.
+     1. Next to the group, select **Active** > **Unlink pushed group**.
+     1. Select **Leave the group in the target app**, then select **Unlink**.
+     1. Select **Push Groups** > **Find groups by name**, and push the group again.
+
+     For more information, see [Enable Group Push](https://help.okta.com/en-us/content/topics/users-groups-profiles/usgp-enable-group-push.htm)
+     in the Okta documentation.
+
+   - In other identity providers, see their respective documentation.
+1. In GitLab, delete the SAML group link with the old name.
 
 ### SAML group link and SCIM group association
 

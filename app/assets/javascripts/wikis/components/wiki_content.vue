@@ -1,5 +1,4 @@
 <script>
-import Vue from 'vue';
 import { GlSkeletonLoader, GlAlert } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
@@ -7,11 +6,10 @@ import { handleLocationHash } from '~/lib/utils/common_utils';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { __ } from '~/locale';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { getHeadingsFromDOM } from '~/content_editor/services/table_of_contents_utils';
 import { scaleTablesForPrint, resetScrollForPrint } from '../utils/print_table_scale';
 import TableOfContents from './table_of_contents.vue';
-
-const TableOfContentsComponent = Vue.extend(TableOfContents);
 
 export default {
   name: 'WikiContent',
@@ -57,13 +55,18 @@ export default {
       const headings = getHeadingsFromDOM(this.$refs.content);
       if (!headings.length) return;
 
-      const tocComponent = new TableOfContentsComponent({ propsData: { headings } }).$mount();
       const tocContainer = document.querySelector('.js-wiki-toc');
 
       if (!tocContainer) return;
 
-      tocContainer.innerHTML = '';
-      tocContainer.appendChild(tocComponent.$el);
+      const el = document.createElement('div');
+      tocContainer.replaceChildren(el);
+      initVueApp({
+        el,
+        name: 'WikiTableOfContentsRoot',
+        component: TableOfContents,
+        props: { headings },
+      });
     },
 
     async loadWikiContent() {

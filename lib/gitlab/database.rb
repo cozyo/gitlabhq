@@ -250,6 +250,13 @@ module Gitlab
       ApplicationRecord.adapter_class.quote_column_name(column_name)
     end
 
+    # Folds an identifier the way PostgreSQL folds an unquoted one: ASCII-only.
+    # Ruby's default Unicode downcase maps characters like U+212A onto ASCII, which
+    # would make a comparison against a known-identifier list accept more than PostgreSQL does.
+    def self.fold_identifier(identifier)
+      identifier.to_s.downcase(:ascii)
+    end
+
     def self.all_uncached(&block)
       # Calls to #uncached only disable caching for the current connection. Since the load balancer
       # can potentially upgrade from read to read-write mode (using a different connection), we specify
@@ -258,6 +265,13 @@ module Gitlab
       base_models.reduce(block) do |blk, model|
         -> { Gitlab::Database::LoadBalancing::SessionMap.current(model.load_balancer).use_primary { model.uncached(&blk) } }
       end.call
+    end
+
+    # True when a transaction is open on any database, not only the main one.
+    def self.inside_transaction?
+      ::ApplicationRecord.inside_transaction? ||
+        database_base_models.values
+          .reject { |model| model == ActiveRecord::Base }.any?(&:inside_transaction?)
     end
 
     def self.allow_cross_joins_across_databases(url:)

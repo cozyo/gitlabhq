@@ -276,6 +276,31 @@ describe('BulkImportsHistoryApp', () => {
     it('does not render import stats when not available', () => {
       expect(findTableRow(1).findComponent(ImportStats).exists()).toBe(false);
     });
+
+    describe('entity attributes stat', () => {
+      const selfStats = { self: { fetched: 1, imported: 1 } };
+      const findStatItem = () => findTableRow(0).find('[data-testid="import-stat-item"]');
+
+      const mountWithEntity = async (entity) => {
+        mock
+          .onGet(BULK_IMPORTS_API_URL)
+          .reply(HTTP_STATUS_OK, [{ ...entity, stats: selfStats }], DEFAULT_HEADERS);
+        createComponent({ shallow: false });
+        await waitForPromises();
+      };
+
+      it('is labelled as a group for a group entity', async () => {
+        await mountWithEntity(DUMMY_RESPONSE[0]);
+
+        expect(findStatItem().text()).toContain('Group');
+      });
+
+      it('is labelled as a project for a project entity', async () => {
+        await mountWithEntity(DUMMY_RESPONSE[1]);
+
+        expect(findStatItem().text()).toContain('Project');
+      });
+    });
   });
 
   describe('status polling', () => {

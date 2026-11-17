@@ -15,9 +15,12 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
   include ParseCommitDate
   include RapidDiffs::Resource
   include ProductAnalyticsTracking
+  include Gitlab::MergeRequestRebaseRateLimit
 
   prepend_before_action(only: [:index]) { authenticate_sessionless_user!(:rss, permission: :read_merge_request) }
-  skip_before_action :merge_request, only: [:index, :bulk_update, :export_csv]
+  skip_before_action :merge_request, only: [:index, :bulk_update]
+  before_action :check_diffs_page_rate_limit!, only: [:diffs]
+  before_action :check_diff_resources_rate_limit!, only: [:diffs_stats, :diff_files_metadata]
   before_action :apply_diff_view_cookie!, only: [:show, :diffs]
   before_action :disable_query_limiting, only: [:assign_related_issues, :update, :show]
   before_action :authorize_update_issuable!, only: [:close, :edit, :update, :remove_wip, :sort]
@@ -34,6 +37,7 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
   before_action :check_search_rate_limit!, only: [:index], if: -> { permitted_params[:search].present? }
   before_action :authenticate_user!, only: [:assign_related_issues]
   before_action :check_user_can_push_to_source_branch!, only: [:rebase]
+  before_action :check_rebase_rate_limit!, only: [:rebase]
 
   before_action only: [:index, :show] do
     push_frontend_feature_flag(:show_merge_request_status_draft, current_user)
@@ -41,16 +45,15 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
 
   before_action only: [:show, :diffs, :reports] do
     push_frontend_feature_flag(:mr_pipelines_graphql, project)
-    push_frontend_feature_flag(:rapid_diffs_on_mr_show, current_user, type: :beta)
-    push_frontend_feature_flag(:explicit_mr_work_item_relations, project)
     push_frontend_feature_flag(:merge_button_shimmer, current_user, type: :beta)
     push_frontend_feature_flag(:merge_request_reports_widget_group, project)
-    gon.push({ rapid_diffs_page_enabled: rapid_diffs_page_enabled? })
+    push_frontend_feature_flag(:todo_for_comment, current_user)
   end
 
   before_action do
     push_frontend_feature_flag(:merge_widget_stop_polling, current_user)
     push_frontend_feature_flag(:improved_review_email, project)
+    push_frontend_feature_flag(:merge_request_widget_merge_source, project)
   end
 
   around_action :allow_gitaly_ref_name_caching, only: [:index, :show, :diffs, :reports, :discussions]
@@ -72,7 +75,6 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
   feature_category :continuous_integration, [:pipeline_status, :pipelines, :exposed_artifacts]
   feature_category :continuous_delivery, [:ci_environments_status]
 
-  urgency :high, [:export_csv]
   urgency :low, [
     :index,
     :show,
@@ -100,12 +102,7 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
   ]
   urgency :low, [:pipeline_status, :pipelines, :exposed_artifacts]
 
-  helper_method :rapid_diffs_page_enabled?
-
-  track_internal_event :diffs, name: 'view_merge_request_diffs',
-    conditions: -> { !rapid_diffs_page_enabled? }, additional_properties: { label: 'legacy_diffs' }
-  track_internal_event :diffs, name: 'view_merge_request_diffs',
-    conditions: -> { rapid_diffs_page_enabled? }, additional_properties: { label: 'rapid_diffs' }
+  track_internal_event :diffs, name: 'view_merge_request_diffs', additional_properties: { label: 'rapid_diffs' }
 
   def index
     @merge_requests = @issuables
@@ -121,8 +118,6 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
   end
 
   def diffs
-    return show_merge_request unless rapid_diffs_page_enabled?
-
     show_rapid_diffs
   end
 
@@ -372,18 +367,7 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
     end
   end
 
-  def export_csv
-    IssuableExportCsvWorker.perform_async(:merge_request, current_user.id, project.id, finder_options.to_h) # rubocop:disable CodeReuse/Worker
-
-    index_path = project_merge_requests_path(project)
-    message = format(_('Your CSV export has started. It will be emailed to %{email} when complete.'),
-      email: current_user.notification_email_or_default)
-    redirect_to(index_path, notice: message)
-  end
-
   def versions
-    return render_404 unless ::Feature.enabled?(:rapid_diffs_on_mr_show, current_user, type: :beta)
-
     render json: RapidDiffs::DiffCompareVersionsEntity.represent(
       @merge_request,
       diff_id: rapid_diff_options[:diff_id],
@@ -418,7 +402,7 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
   private
 
   def permitted_params
-    params.permit(:search, :per_page, :page, :file, :serializer)
+    params.permit(:search, :per_page, :page, :serializer)
   end
 
   def diff_lookup_params
@@ -435,10 +419,6 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
 
   def auto_merge_params
     params.permit(:auto_merge_strategy, :merge_when_pipeline_succeeds)
-  end
-
-  def rapid_diffs_params
-    params.permit(:rapid_diffs, :rapid_diffs_disabled)
   end
 
   def set_issuables_index
@@ -530,18 +510,7 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
     @current_user_data = Gitlab::Json
       .dump(UserSerializer.new(project: @project)
       .represent(current_user, {}, MergeRequestCurrentUserEntity))
-    @show_whitespace_default = current_user.nil? || current_user.show_whitespace_in_diffs
-    @file_by_file_default = current_user&.view_diffs_file_by_file
-    if @merge_request.has_coverage_reports?
-      @coverage_path = coverage_reports_project_merge_request_path(@project, @merge_request, format: :json)
-    end
-
-    @update_current_user_path = expose_path(api_v4_user_preferences_path)
     @endpoint_metadata_url = endpoint_metadata_url(@project, @merge_request)
-    @endpoint_diff_batch_url = endpoint_diff_batch_url(@project, @merge_request)
-    @linked_file_url = linked_file_url(@project, @merge_request) if permitted_params[:file]
-
-    @diffs_batch_cache_key = @merge_request.diffs_batch_cache_key
 
     set_pipeline_variables
 
@@ -660,6 +629,12 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
     render json: { merge_error: result.message }, status: :forbidden
   end
 
+  def check_rebase_rate_limit!
+    check_merge_request_rebase_rate_limit! do
+      render json: { merge_error: Gitlab::MergeRequestRebaseRateLimit.throttled_message }, status: :too_many_requests
+    end
+  end
+
   def merge_access_check
     access_denied! unless @merge_request.can_be_merged_by?(current_user)
   end
@@ -714,27 +689,6 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
     diffs_metadata_project_json_merge_request_path(project, merge_request, 'json', params)
   end
 
-  def endpoint_diff_batch_url(project, merge_request)
-    per_page = current_user&.view_diffs_file_by_file ? '1' : DIFF_BATCH_ENDPOINT_PER_PAGE.to_s
-    params = request
-      .query_parameters
-      .merge(view: 'inline', diff_head: true, w: show_whitespace, page: '0', per_page: per_page)
-    params[:ck] = merge_request.diffs_batch_cache_key if merge_request.diffs_batch_cache_key
-
-    diffs_batch_project_json_merge_request_path(project, merge_request, 'json', params)
-  end
-
-  def linked_file_url(project, merge_request)
-    diff_by_file_hash_namespace_project_merge_request_path(
-      format: 'json',
-      id: merge_request.iid,
-      namespace_id: project&.namespace.to_param,
-      project_id: project&.path,
-      file_hash: permitted_params[:file],
-      diff_head: true
-    )
-  end
-
   def append_info_to_payload(payload)
     super
 
@@ -769,6 +723,10 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
     )
   end
 
+  def diff_files_metadata_options
+    { conflicts: rapid_diffs_presenter.conflicts }
+  end
+
   def complete_diff_path
     return project_commit_path(project, commit, format: :diff) if commit
 
@@ -781,18 +739,9 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
     merge_request_path(merge_request, format: :patch)
   end
 
-  def rapid_diffs_page_enabled?
-    return false unless ::Feature.enabled?(:rapid_diffs_on_mr_show, current_user, type: :beta)
-    return false if rapid_diffs_params[:rapid_diffs_disabled] == 'true'
-    return true if rapid_diffs_params[:rapid_diffs] == 'true'
-
-    if ::Feature.enabled?(:rapid_diffs_default_on_mr_show, current_user, type: :beta)
-      cookies[:rapid_diffs_enabled] != 'false'
-    else
-      cookies[:rapid_diffs_enabled] == 'true'
-    end
+  def check_diffs_page_rate_limit!
+    check_rate_limit!(:merge_request_diffs_page, scope: current_user ? { user: current_user } : { ip: request.ip })
   end
-  strong_memoize_attr :rapid_diffs_page_enabled?
 
   def auto_merge_strategy
     auto_merge_params[:auto_merge_strategy] || merge_request.default_auto_merge_strategy

@@ -12,8 +12,6 @@ Rails/FilePath:
     - 'config/initializers/1_settings.rb'
     - 'config/initializers/7_prometheus_metrics.rb'
     - 'config/initializers/lograge.rb'
-    - 'ee/app/helpers/ee/application_helper.rb'
-    - 'ee/app/services/security/security_orchestration_policies/project_create_service.rb'
     - 'ee/lib/ee/feature/definition.rb'
     - 'ee/lib/ee/gitlab/audit/type/definition.rb'
     - 'ee/lib/ee/gitlab/usage/metric_definition.rb'

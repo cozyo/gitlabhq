@@ -29,6 +29,7 @@ module Gitlab
         'app_sec/dast/site_profile_secret_variables' => 'dast_site_profile_secret_variables',
         'app_sec/dast/site_profiles' => 'dast_site_profiles',
         'audit_events/group/event_type_filters/denylist' => 'audit_events_group_streaming_event_type_filters',
+        'audit_events/instance/event_type_filters/denylist' => 'audit_events_instance_streaming_event_type_filters',
         'audit_events/streaming/instance_headers' => 'instance_audit_events_streaming_headers',
         'authn/applications' => 'oauth_applications',
         'authn/passkey' => 'webauthn_registrations',
@@ -149,9 +150,11 @@ module Gitlab
           tables = EXTRA_TABLES_TO_SERVICES.transform_values { |service| [service] }
           unaccounted = []
 
-          Dir.glob('{app,ee/app}/services/**/{destroy_service,delete_service}.rb', base: root_path).sort.each do |path|
+          glob = '{,domains/*/}{app,ee/app}/services/**/{destroy_service,delete_service}.rb'
+
+          Dir.glob(glob, base: root_path).sort.each do |path|
             namespace = path
-              .sub(%r{\A(?:ee/)?app/services/(?:ee/)?}, '')
+              .sub(%r{\A(?:domains/[^/]+/)?(?:ee/)?app/services/(?:ee/)?}, '')
               .sub(%r{/(?:destroy|delete)_service\.rb\z}, '')
             next if EXCLUDED_NAMESPACES.include?(namespace)
 

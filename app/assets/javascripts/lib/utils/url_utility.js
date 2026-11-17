@@ -6,17 +6,6 @@ export const DASH_SCOPE = '-';
 export const PATH_SEPARATOR = '/';
 const PATH_SEPARATOR_LEADING_REGEX = new RegExp(`^${PATH_SEPARATOR}+`);
 const PATH_SEPARATOR_ENDING_REGEX = new RegExp(`${PATH_SEPARATOR}+$`);
-const SHA_REGEX = /[\da-f]{40}/gi;
-
-/**
- * Reset the cursor in a Regex so that multiple uses before a recompile don't fail
- * @param {RegExp} regex
- */
-function resetRegExp(regex) {
-  regex.lastIndex = 0; /* eslint-disable-line no-param-reassign */
-
-  return regex;
-}
 
 /**
  * Returns the absolute pathname for a relative or absolute URL string.
@@ -309,20 +298,6 @@ export function doesHashExistInUrl(hashName) {
   return hash && hash.includes(hashName);
 }
 
-export function urlContainsSha({ url = String(window.location) } = {}) {
-  return resetRegExp(SHA_REGEX).test(url);
-}
-
-export function getShaFromUrl({ url = String(window.location) } = {}) {
-  let sha = null;
-
-  if (urlContainsSha({ url })) {
-    [sha] = url.match(resetRegExp(SHA_REGEX));
-  }
-
-  return sha;
-}
-
 /**
  * Apply the fragment to the given url by returning a new url string that includes
  * the fragment. If the given url already contains a fragment, the original fragment
@@ -389,24 +364,6 @@ export function isHostLike(value) {
  */
 export function isRootRelative(url) {
   return /^\/(?!\/)/.test(url);
-}
-
-/**
- * Returns true if url is a base64 data URL
- *
- * @param {String} url
- */
-export function isBase64DataUrl(url) {
-  return /^data:[.\w+-]+\/[.\w+-]+;base64,/.test(url);
-}
-
-/**
- * Returns true if url is a blob: type url
- *
- * @param {String} url
- */
-export function isBlobUrl(url) {
-  return /^blob:/.test(url);
 }
 
 /**
@@ -513,14 +470,6 @@ export const getNormalizedURL = (url, baseUrl) => {
     return '';
   }
 };
-
-export function getWebSocketProtocol() {
-  return window.location.protocol.replace('http', 'ws');
-}
-
-export function getWebSocketUrl(path) {
-  return `${getWebSocketProtocol()}//${joinPaths(window.location.host, path)}`;
-}
 
 const splitPath = (path = '') => path.replace(/^\?/, '').split('&');
 
@@ -698,10 +647,6 @@ export const setUrlParams = (
   return urlObj.toString();
 };
 
-export function urlIsDifferent(url, compare = String(window.location)) {
-  return url !== compare;
-}
-
 export function getHTTPProtocol(url) {
   if (!url) {
     return window.location.protocol.slice(0, -1);
@@ -717,18 +662,6 @@ export function getHTTPProtocol(url) {
  */
 export function stripPathTail(path = '') {
   return path.replace(/[^/]+$/, '');
-}
-
-export function getURLOrigin(url) {
-  if (!url) {
-    return window.location.origin;
-  }
-
-  try {
-    return new URL(url).origin;
-  } catch (e) {
-    return null;
-  }
 }
 
 /**
@@ -943,6 +876,7 @@ export function appendLineRangeHashToUrl(url, hash = window.location.hash) {
  * - has no spaces
  * - has http, git or https protocol
  * - has a domain with at least one dot
+ * - can be parsed as a URL
  * - simple local IP checking
  *
  * Does not guarantee the URL is fully valid or reachable.
@@ -963,7 +897,15 @@ export function isReasonableGitUrl(url) {
   const pattern = /^(https?|git):\/\/[a-zA-Z0-9.-]+\.[a-zA-Z0-9.-]+/;
   if (!pattern.test(url)) return false;
 
-  const { hostname } = new URL(url);
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    // Some URLs pass the regex but are still invalid, like `http://256.1.1.1`.
+    return false;
+  }
+
+  const { hostname } = parsedUrl;
   // If this isn't a IP address, it's a reasonable git URL.
   if (!ipaddr.isValid(hostname)) return true;
   // Otherwise, filter out loopback IPs (127.0.0.0/8) and the Linux loopback (0.0.0.0).

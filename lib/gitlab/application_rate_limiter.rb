@@ -8,6 +8,14 @@ module Gitlab
   module ApplicationRateLimiter
     InvalidKeyError = Class.new(StandardError)
     InvalidScopeError = Class.new(StandardError)
+    InvalidResourceError = Class.new(StandardError)
+
+    # Anonymous callers of these keys share one counter today. Kept until each
+    # owner requires sign-in or moves anonymous traffic to an IP-keyed rule:
+    # https://gitlab.com/gitlab-org/gitlab/-/work_items/638602
+    SHARED_ANONYMOUS_COUNTER_KEYS = %i[ci_lint notes_create].freeze
+
+    REPORTED_SKIPPED_LIMITS = Concurrent::Set.new
 
     class << self
       include ::Gitlab::Utils::StrongMemoize
@@ -27,10 +35,11 @@ module Gitlab
       #     by the rule's characteristic names, e.g.
       #     { project: project, user: current_user }. AR values contribute
       #     their primary key, primitives their string form; nil values are
-      #     dropped (labkit fills the slot with its '_unknown_' sentinel).
+      #     dropped (labkit fills the slot with its '_unknown_' sentinel), but
+      #     at least one characteristic must have a value.
       # @param resource [ActiveRecord] An ActiveRecord model to count an action
       #     for (e.g. limit unique project (resource) downloads (action) to five
-      #     per user (scope))
+      #     per user (scope)). Only for keys whose rule has count_distinct.
       # @param threshold [Integer] Optional threshold value to override default
       #     one registered in the labkit rate-limit registry
       # @param interval [Integer] Optional interval value to override default
@@ -43,11 +52,18 @@ module Gitlab
       #     incremented but the current throttled state will be returned.
       # @param bypass_header [String, nil] Optional. Raw bypass header value,
       #     matched by a synthetic :skip rule (equal to '1') for visibility.
+      # @param cost [Integer, nil] Optional. For count-mode keys, the amount to
+      #     add to the counter in this one call, so a batch of N can be charged
+      #     without N separate calls; defaults to 1 when omitted. Rejected for
+      #     set-mode (count_distinct) keys, where it is meaningless. Cost-mode
+      #     (resource-usage) keys normally receive their float cost through
+      #     resource_usage_throttled?, not here; a cost passed here is still
+      #     applied, so do not pass one unless you mean to charge that key.
       #
       # @return [Boolean] Whether or not a request should be throttled
-      def throttled?(
+      def throttled?( # rubocop:disable Metrics/ParameterLists -- all optional keyword overrides on an established public API
         key, scope:, resource: nil, threshold: nil, interval: nil, users_allowlist: nil, peek: false,
-        bypass_header: nil)
+        bypass_header: nil, cost: nil)
         raise InvalidKeyError, key unless LabkitAdapter.handled?(key)
 
         scope = validate_scope!(key, scope)
@@ -64,7 +80,8 @@ module Gitlab
           scope: scope,
           rule_context: rule_context,
           users_allowlist: users_allowlist,
-          peek: peek
+          peek: peek,
+          cost: cost
         )
       end
 
@@ -76,7 +93,8 @@ module Gitlab
       #     by the rule's characteristic names, e.g.
       #     { project: project, user: current_user }. AR values contribute
       #     their primary key, primitives their string form; nil values are
-      #     dropped (labkit fills the slot with its '_unknown_' sentinel).
+      #     dropped (labkit fills the slot with its '_unknown_' sentinel), but
+      #     at least one characteristic must have a value.
       # @param resource_key [Symbol] Key attribute in SafeRequestStore
       # @param threshold [Integer] Threshold value to override default
       #     one registered in the labkit rate-limit registry
@@ -109,10 +127,11 @@ module Gitlab
       #     by the rule's characteristic names, e.g.
       #     { project: project, user: current_user }. AR values contribute
       #     their primary key, primitives their string form; nil values are
-      #     dropped (labkit fills the slot with its '_unknown_' sentinel).
+      #     dropped (labkit fills the slot with its '_unknown_' sentinel), but
+      #     at least one characteristic must have a value.
       # @param resource [ActiveRecord] An ActiveRecord model to count an action
       #     for (e.g. limit unique project (resource) downloads (action) to five
-      #     per user (scope))
+      #     per user (scope)). Only for keys whose rule has count_distinct.
       # @param threshold [Integer] Optional threshold value to override default
       #     one registered in the labkit rate-limit registry
       # @param interval [Integer] Optional interval value to override default
@@ -143,7 +162,7 @@ module Gitlab
       # Returns the current rate limited state without incrementing the count.
       #
       # @param key [Symbol] Key attribute registered in the labkit rate-limit registry
-      # @param scope [Hash{Symbol => ActiveRecord, String, Symbol}] Hash keyed by the rule's characteristic names, e.g. { project: project, user: current_user }
+      # @param scope [Hash{Symbol => ActiveRecord, String, Symbol}] Hash keyed by the rule's characteristic names, e.g. { project: project, user: current_user }. At least one characteristic must have a value.
       # @param threshold [Integer] Optional threshold value to override default one registered in the labkit rate-limit registry
       # @param interval [Integer] Optional interval value to override default one registered in the labkit rate-limit registry
       # @param users_allowlist [Array<String>] Optional list of usernames to exclude from the limit, merged with the users named by GITLAB_THROTTLE_USER_ALLOWLIST. This param will only be functional if Scope includes a current user.
@@ -162,6 +181,24 @@ module Gitlab
       # @return [Integer] The interval value in seconds
       def period_for(key)
         LabkitAdapter.period_for(key)
+      end
+
+      # Returns the limit a key blocks at for the scope, or 0 when it never blocks there: the key
+      # is not handled or has no period, the limit is off, the rule is still in log mode, or the
+      # scoped user is allowlisted.
+      #
+      # @param key [Symbol] Key attribute registered in the labkit rate-limit registry
+      # @param scope [Hash{Symbol => ActiveRecord, String, Symbol}] Hash keyed by the rule's characteristic names, e.g. { user: current_user }
+      # @param users_allowlist [Array<String>] Optional list of usernames to exclude from the limit, merged with the users named by GITLAB_THROTTLE_USER_ALLOWLIST
+      #
+      # @return [Integer]
+      def enforced_limit_for(key, scope:, users_allowlist: nil)
+        return 0 unless limit_applies?(key, scope, users_allowlist)
+
+        limits = LabkitAdapter::SupportedRateLimits
+        return 0 if limits.staged?(key) && !limits.enforced?(key, scope)
+
+        limits.limit_for(key).to_i
       end
 
       # Builds the scope for a polymorphic project-or-group parent, filling
@@ -210,27 +247,44 @@ module Gitlab
         ::Gitlab::Instrumentation::RateLimitingGates.track(key)
         validate_overrides!(key, rule_context)
 
-        return false if scoped_user_in_allowlist?(scope, users_allowlist)
+        return false unless limit_applies?(key, scope, users_allowlist, context: rule_context)
 
         threshold_value = rule_context[:threshold] ||
           LabkitAdapter::SupportedRateLimits.limit_for(key, context: rule_context)
         return false if threshold_value == 0
 
-        interval_value = rule_context[:interval] ||
-          LabkitAdapter::SupportedRateLimits.period_for(key, context: rule_context)
-        return false if interval_value == 0
-
         resource_id = rule_context[:resource_id]
-        return false if resource_id && !LabkitAdapter.set_mode?(key)
-        return false if cost && !LabkitAdapter.cost_mode?(key)
+        if resource_id && !LabkitAdapter.set_mode?(key)
+          # Only count_distinct rules can count a resource, so this call is never limited.
+          if report_skipped_limits?
+            report_skipped_limit(
+              key, :resource, InvalidResourceError.new("resource: is not supported for #{key}, its rule has no count_distinct")
+            )
+          end
 
-        return false unless LabkitAdapter.handled?(key)
+          return false
+        end
+
+        validate_scope_values!(key, scope)
+
+        return false if cost && LabkitAdapter.set_mode?(key)
 
         if peek
           LabkitAdapter.run_peek!(key, scope: scope, context: rule_context)
         else
           LabkitAdapter.run!(key, scope: scope, context: rule_context, cost: cost)
         end
+      end
+
+      # Whether +key+ can block +scope+ at all: the scoped user is not allowlisted, the adapter
+      # handles the key and its period is not 0. The throttle and enforced_limit_for share it so
+      # the two cannot drift apart.
+      def limit_applies?(key, scope, users_allowlist, context: nil)
+        return false if scoped_user_in_allowlist?(scope, users_allowlist)
+        return false unless LabkitAdapter.handled?(key)
+
+        interval = context&.dig(:interval) || LabkitAdapter::SupportedRateLimits.period_for(key, context: context)
+        interval != 0
       end
 
       def validate_overrides!(key, rule_context)
@@ -332,6 +386,36 @@ module Gitlab
           InvalidScopeError.new("scope keys #{unknown_keys.inspect} are not characteristics of the #{key} rule"),
           rate_limit_key: key
         )
+      end
+
+      # With every characteristic blank, labkit fills each slot with '_unknown_',
+      # so all such callers share one counter. A partly filled scope is fine.
+      # Unknown keys are already reported, so they are not reported twice.
+      def validate_scope_values!(key, scope)
+        identifier = LabkitAdapter.identifier_for(scope)
+        return if identifier.values.any? { |value| !value.to_s.empty? }
+        return unless report_skipped_limits? && LabkitAdapter.handled?(key)
+
+        characteristics = LabkitAdapter::SupportedRateLimits.rule_for(key).characteristics
+        return unless (scope.keys - characteristics).empty?
+        return if SHARED_ANONYMOUS_COUNTER_KEYS.include?(key) && scope.values_at(*characteristics).all?(&:nil?)
+
+        report_skipped_limit(
+          key, :scope,
+          InvalidScopeError.new("scope has no value for any characteristic #{characteristics.inspect} of the #{key} rule")
+        )
+      end
+
+      # One event per key and process is enough to find the caller. Dev and test
+      # raise on every call, so a spec cannot pass on an earlier report.
+      def report_skipped_limit(key, kind, exception)
+        return if !Gitlab.dev_or_test_env? && !REPORTED_SKIPPED_LIMITS.add?([key, kind])
+
+        ::Gitlab::ErrorTracking.track_and_raise_for_dev_exception(exception, rate_limit_key: key)
+      end
+
+      def report_skipped_limits?
+        ::Feature.enabled?(:rate_limiter_report_shared_or_skipped_limits, :instance, type: :ops)
       end
     end
   end

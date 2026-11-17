@@ -255,6 +255,11 @@ RSpec.describe ProjectImportState, feature_category: :importers do
             namespace: project.namespace,
             additional_properties: { label: 'github' }
           )
+          .and increment_usage_metrics(
+            'counts.count_total_finish_project_import',
+            'counts.count_total_finish_project_import_weekly',
+            'counts.count_total_finish_project_import_monthly'
+          )
       end
 
       it 'does not track the finish_project_import event for built-in template imports' do
@@ -285,6 +290,49 @@ RSpec.describe ProjectImportState, feature_category: :importers do
           )
       end
 
+      it 'includes the fidelity_rate for GitHub imports with fetched records' do
+        project = create(:project, :import_started, import_type: 'github')
+        Gitlab::GithubImport::ObjectCounter.increment(project, :issue, :fetched, value: 4)
+        Gitlab::GithubImport::ObjectCounter.increment(project, :issue, :imported, value: 3)
+
+        expect { project.import_state.finish }
+          .to trigger_internal_events('finish_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github', fidelity_rate: 0.75 }
+          )
+      end
+
+      it 'does not include the fidelity_rate for GitHub imports with no fetched records' do
+        project = create(:project, :import_started, import_type: 'github')
+        Gitlab::GithubImport::ObjectCounter.increment(project, :issue, :imported, value: 3)
+
+        expect { project.import_state.finish }
+          .to trigger_internal_events('finish_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github' }
+          )
+      end
+
+      it 'does not include the fidelity_rate for non-GitHub imports' do
+        project = create(:project, :import_started, import_type: 'bitbucket')
+        project.import_state.update!(checksums: { 'fetched' => { 'issue' => 4 }, 'imported' => { 'issue' => 3 } })
+
+        expect { project.import_state.finish }
+          .to trigger_internal_events('finish_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'bitbucket' }
+          )
+      end
+
       it 'hashes the same import_source regardless of saved credentials' do
         with_credentials = create(
           :project, :import_started, import_type: 'github', import_url: 'https://user:pass@github.com/foo/bar.git'
@@ -307,6 +355,104 @@ RSpec.describe ProjectImportState, feature_category: :importers do
       end
     end
 
+    context 'when the project import has relation failures' do
+      let_it_be_with_reload(:project) { create(:project, :import_started, import_type: 'github') }
+      let_it_be(:project_import_failures) do
+        [
+          ['labels', 'ActiveRecord::StatementInvalid'],
+          ['labels', 'ActiveRecord::RecordNotUnique'],
+          ['milestones', 'ActiveRecord::StatementInvalid'],
+          ['milestones', 'ActiveRecord::RecordNotUnique'],
+          [nil, 'ActiveRecord::RecordNotUnique']
+        ].each do |relation_key, exception_class|
+          create(
+            :import_failure, project: project, correlation_id_value: 'import-correlation-id',
+            relation_key: relation_key, exception_class: exception_class, retry_count: 0
+          )
+
+          create(
+            :import_failure, project: project, correlation_id_value: 'import-correlation-id',
+            relation_key: relation_key, exception_class: exception_class, retry_count: nil
+          )
+        end
+      end
+
+      let(:import_state) { project.import_state }
+
+      before do
+        import_state.update!(correlation_id_value: 'import-correlation-id')
+      end
+
+      shared_examples 'tracks rolled-up failed relation events' do |transition|
+        it "fires one fail_import_relation event per relation and exception_class on #{transition}" do
+          properties = {
+            project: project,
+            user: project.creator,
+            namespace: project.namespace
+          }
+
+          additional_properties = {
+            label: 'github',
+            value: 2
+          }
+
+          expect { import_state.public_send(:"#{transition}!") }
+            .to trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::StatementInvalid', relation_key: 'labels')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique', relation_key: 'labels')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::StatementInvalid', relation_key: 'milestones')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique', relation_key: 'milestones')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique')).once
+        end
+      end
+
+      it_behaves_like 'tracks rolled-up failed relation events', :finish
+      it_behaves_like 'tracks rolled-up failed relation events', :fail_op
+      it_behaves_like 'tracks rolled-up failed relation events', :cancel
+
+      context 'when the import timed out' do
+        before do
+          import_state.timed_out = true
+        end
+
+        it_behaves_like 'tracks rolled-up failed relation events', :fail_op
+      end
+
+      it 'ignores retried failures and failures from other import attempts' do
+        other_project = create(:project, :import_started, import_type: 'github')
+        other_import_state = other_project.import_state
+        other_import_state.update!(correlation_id_value: 'other-correlation-id')
+        create(
+          :import_failure, project: other_project, correlation_id_value: 'other-correlation-id',
+          relation_key: 'badges', exception_class: 'ActiveRecord::QueryCanceled', retry_count: 1
+        )
+        create(
+          :import_failure, project: other_project,
+          correlation_id_value: 'unrelated-correlation-id',
+          relation_key: 'badges', exception_class: 'ActiveRecord::QueryCanceled', retry_count: 0
+        )
+
+        expect { other_import_state.finish }
+          .not_to trigger_internal_events('fail_import_relation')
+      end
+
+      it 'does not fire the rollup when no correlation id is recorded' do
+        import_state.update!(correlation_id_value: nil)
+
+        expect { import_state.finish }
+          .not_to trigger_internal_events('fail_import_relation')
+      end
+    end
+
     context 'state transition: [:scheduled] => [:started]' do
       it 'tracks the start_project_import internal event' do
         project = create(:project, :import_scheduled, import_type: 'github')
@@ -318,6 +464,11 @@ RSpec.describe ProjectImportState, feature_category: :importers do
             user: project.creator,
             namespace: project.namespace,
             additional_properties: { label: 'github' }
+          )
+          .and increment_usage_metrics(
+            'counts.count_total_start_project_import',
+            'counts.count_total_start_project_import_weekly',
+            'counts.count_total_start_project_import_monthly'
           )
       end
 

@@ -412,7 +412,7 @@ RSpec.describe Gitlab::Auth::Identity, :request_store, feature_category: :system
     end
 
     context 'when current_user is a regular user' do
-      let(:current_user) { create(:user) }
+      let(:current_user) { build_stubbed(:user) }
 
       it 'returns the original user' do
         expect(result).to eq(current_user)

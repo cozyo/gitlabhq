@@ -9,8 +9,11 @@ RSpec.describe Observability::CreateGroupO11ySettingWorker, feature_category: :o
   let_it_be(:group) { create(:group) }
   let(:worker) { described_class.new }
 
+  let(:provisioner_url) { 'https://provisioner.example.com/api/v1/provision_requests' }
+
   before do
-    stub_request(:post, Observability::O11yProvisioningClient::PROVISIONER_API)
+    stub_application_setting(o11y_provisioner_url: provisioner_url, o11y_provisioner_api_key: SecureRandom.hex(16))
+    stub_request(:post, provisioner_url)
       .to_return(status: 200, body: '{"status": "success"}')
   end
 
@@ -88,7 +91,7 @@ RSpec.describe Observability::CreateGroupO11ySettingWorker, feature_category: :o
         it 'makes an API request to the provisioner service' do
           perform
 
-          expect(WebMock).to have_requested(:post, Observability::O11yProvisioningClient::PROVISIONER_API)
+          expect(WebMock).to have_requested(:post, provisioner_url)
             .with(
               body: hash_including(
                 'o11y_provision_request' => hash_including(
@@ -157,22 +160,27 @@ RSpec.describe Observability::CreateGroupO11ySettingWorker, feature_category: :o
 
           include_examples 'logs error', 'Failed to create CI variable for observability export'
         end
+      end
 
-        context 'when in production environment' do
-          before do
-            allow(Rails.env).to receive(:production?).and_return(true)
-            production_group = create(:group, id: Observability::O11yProvisioningClient::PRODUCTION_GROUP_ID)
-            create(:observability_group_o11y_setting, group: production_group,
-              o11y_service_post_message_encryption_key: 'production-encryption-key')
-          end
+      context 'when the provisioner is not configured' do
+        before do
+          stub_application_setting(o11y_provisioner_url: '', o11y_provisioner_api_key: nil)
+        end
 
-          include_examples 'creates observability setting'
+        include_examples 'does not create observability setting'
+        include_examples 'logs status', :api_failed
+        include_examples 'logs error', 'Observability provisioner is not configured'
+
+        it 'does not call the provisioner' do
+          perform
+
+          expect(WebMock).not_to have_requested(:post, provisioner_url)
         end
       end
 
       context 'when API request fails' do
         before do
-          stub_request(:post, Observability::O11yProvisioningClient::PROVISIONER_API)
+          stub_request(:post, provisioner_url)
             .to_return(status: 500, body: 'Server Error')
         end
 
@@ -203,7 +211,7 @@ RSpec.describe Observability::CreateGroupO11ySettingWorker, feature_category: :o
 
       context 'when API request raises an error' do
         before do
-          stub_request(:post, Observability::O11yProvisioningClient::PROVISIONER_API)
+          stub_request(:post, provisioner_url)
             .to_raise(EOFError.new('Network error'))
         end
 
@@ -285,7 +293,7 @@ RSpec.describe Observability::CreateGroupO11ySettingWorker, feature_category: :o
 
         context 'when API request fails' do
           before do
-            stub_request(:post, Observability::O11yProvisioningClient::PROVISIONER_API)
+            stub_request(:post, provisioner_url)
               .to_return(status: 500, body: 'Server Error')
           end
 

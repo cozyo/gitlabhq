@@ -1,19 +1,20 @@
 graphql-verify:
   variables:
     SETUP_DB: "false"
-    GIT_DEPTH: "1"
   extends:
     - .default-retry
     - .ruby-cache
     - .default-before_script
     - .graphql:rules:graphql-verify
+    - .repo-from-artifacts
   stage: lint
   needs:
+    - !reference [.repo-from-artifacts, needs]
     - job: cache:ruby-gems
       optional: true
   script:
     - bundle exec rake gitlab:graphql:validate
-    - bundle exec rake gitlab:graphql:check_docs
+    - bundle exec rake gitlab:graphql:docs:check
     - bundle exec rake gitlab:graphql:check_introspection_sync
     - bundle exec rake gitlab:graphql:generate_all_introspection_schemas
     - bundle exec rake gitlab:graphql:schema:dump
@@ -32,15 +33,16 @@ graphql-verify:
 graphql-eager-load-verify:
   variables:
     SETUP_DB: "true"
-    GIT_DEPTH: "1"
   extends:
     - .default-retry
     - .use-pg17
     - .ruby-cache
     - .default-before_script
     - .graphql:rules:graphql-verify
+    - .repo-from-artifacts
   stage: lint
   needs:
+    - !reference [.repo-from-artifacts, needs]
     - job: cache:ruby-gems
       optional: true
   script:

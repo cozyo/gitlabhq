@@ -182,6 +182,8 @@ describe('NewEditForm', () => {
       visibilityLevels: [VISIBILITY_LEVEL_PRIVATE_INTEGER, VISIBILITY_LEVEL_PUBLIC_INTEGER],
       visibilityLevelDescriptions: ORGANIZATION_VISIBILITY_LEVEL_DESCRIPTIONS,
       minVisibilityLevel: VISIBILITY_LEVEL_PRIVATE_INTEGER,
+      disabledVisibilityLevels: {},
+      name: null,
     });
   });
 

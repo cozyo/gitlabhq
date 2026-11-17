@@ -41,9 +41,8 @@ module Gitlab
           end
 
           def to_outer_arel(context)
-            configuration = context[name]
-            granularity = instance_parameter(:granularity, configuration) || DEFAULT_GRANULARITY
-            origin = instance_parameter(:origin, configuration)
+            granularity = context[name][:granularity] || DEFAULT_GRANULARITY
+            origin = context[name][:origin]
             days = dynamic_granularity_days(granularity)
 
             column = super
@@ -55,10 +54,13 @@ module Gitlab
             anchored_bucket(scope, column, interval, origin_literal(scope, origin, days))
           end
 
-          def validate_part(part)
-            super
+          def validate_parameters(set)
+            return unless set[:origin]
+            return if DYNAMIC_GRANULARITY_PATTERN.match?(set[:granularity].to_s)
 
-            validate_origin(part, instance_parameter(:granularity, part.configuration))
+            set.errors.add(:base,
+              format(s_("AggregationEngine|Parameter `origin` of `%{owner}` requires a dynamic day granularity " \
+                "(for example `30d`)"), owner: identifier))
           end
 
           private
@@ -100,14 +102,6 @@ module Gitlab
             anchor = Time.at(origin.to_i % days.days.to_i).utc
 
             scope.func('toDateTime64', [scope.quote(anchor.strftime('%Y-%m-%d %H:%M:%S')), 6, scope.quote('UTC')])
-          end
-
-          def validate_origin(part, granularity)
-            return unless part.configuration.dig(:parameters, :origin) && parameters[:origin]
-            return if DYNAMIC_GRANULARITY_PATTERN.match?(granularity.to_s)
-
-            part.errors.add(:origin,
-              s_("AggregationEngine|Parameter `origin` requires a dynamic day granularity (for example `30d`)"))
           end
         end
       end

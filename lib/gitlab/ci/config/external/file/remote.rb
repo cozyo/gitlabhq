@@ -64,7 +64,7 @@ module Gitlab
               if cache_enabled?
                 cache_hit = Rails.cache.exist?(cache_key)
 
-                result = Rails.cache.fetch(cache_key, expires_in: cache_ttl) do
+                result = Rails.cache.fetch(cache_key, expires_in: cache_ttl, skip_nil: true) do
                   fetch_response_body
                 end
 
@@ -108,13 +108,19 @@ module Gitlab
             strong_memoize_attr :fetch_async_content
 
             def http_options
-              {
+              options = {
                 async: true,
                 open_timeout: Config::HTTP_OPEN_TIMEOUT_SECONDS,
                 read_timeout: Config::HTTP_READ_TIMEOUT_SECONDS,
                 write_timeout: 30,
                 timeout: Config::HTTP_READ_TIMEOUT_SECONDS
               }
+
+              if Feature.enabled?(:ci_remote_include_max_response_size, flag_actor)
+                options[:max_bytes] = Gitlab::CurrentSettings.max_yaml_size_bytes
+              end
+
+              options
             end
 
             def fetch_with_error_handling
@@ -154,13 +160,15 @@ module Gitlab
                   end
 
                   log_http_timeout
-                  raise Context::HTTPTimeoutError, "Remote file `#{masked_location}` could not be fetched after #{max_attempts} attempts because of a timeout error!"
+                  raise Context::HTTPTimeoutError.new(location: masked_location, attempts: max_attempts)
                 rescue Gitlab::HTTP::Error
                   if retry_or_add_error(attempt, max_attempts, "Remote file `#{masked_location}` could not be fetched after #{max_attempts} attempts because of HTTP error!")
                     next
                   end
                 rescue Errno::ECONNREFUSED, Gitlab::HTTP::BlockedUrlError => e
                   errors.push("Remote file could not be fetched because #{e}!")
+                rescue Gitlab::HTTP::ResponseSizeTooLarge
+                  errors.push("`#{masked_location}`: The provided YAML is too big")
                 end
 
                 break

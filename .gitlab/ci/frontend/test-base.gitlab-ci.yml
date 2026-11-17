@@ -20,10 +20,8 @@
     GLCI_TEST_METRICS_RUN_TYPE: frontend-jest-tests
   before_script:
     - !reference [.default-before_script, before_script]
-    - yarn_install_script
+    - otel_span --kind dependency_install -- yarn_install_script
   stage: test-frontend
   cache:
     - !reference [.yarn-cache, cache]
-  needs:
-    - job: compile-fe-islands
-      optional: true
+  needs: []

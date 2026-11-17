@@ -19,7 +19,7 @@ RSpec.describe BranchRules::DestroyService, feature_category: :source_code_manag
       # We need to stub the call inside the nested services first
       allow(Ability).to receive(:allowed?).and_return(true)
       allow(Ability)
-        .to receive(:allowed?).with(user, :destroy_protected_branch, branch_rule)
+        .to receive(:allowed?).with(user, :delete_branch_rule, branch_rule)
         .and_return(action_allowed)
     end
 
@@ -38,6 +38,14 @@ RSpec.describe BranchRules::DestroyService, feature_category: :source_code_manag
       it 'deletes the ProtectedBranch and returns a success execute' do
         expect(execute[:status]).to eq(:success)
         expect(protected_branch).to be_destroyed
+      end
+
+      it 'skips authorization on the protected branch destroy service' do
+        service = ProtectedBranches::DestroyService.new(project, user)
+        allow(ProtectedBranches::DestroyService).to receive(:new).and_return(service)
+        expect(service).to receive(:execute).with(protected_branch, skip_authorization: true).and_call_original
+
+        expect(execute[:status]).to eq(:success)
       end
 
       context 'if the deletion fails' do

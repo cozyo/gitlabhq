@@ -18,6 +18,9 @@ module Ci
       return throttled_response if throttled_response
 
       if job.retryable?
+        limits_result = Ci::JobVariables::ValidateLimitsService.new(project, variables).execute
+        return limits_result if limits_result.error?
+
         processed_inputs = process_job_inputs(job, inputs)
         return processed_inputs if processed_inputs.error?
 
@@ -41,6 +44,9 @@ module Ci
       raise TypeError unless job.instance_of?(Ci::Build) || job.instance_of?(Ci::Bridge)
 
       pipeline = job.pipeline
+      # Without this, saving the clone loads a second project instance, and
+      # pipeline processing re-reads its settings, routes and namespace.
+      pipeline.project = job.project
 
       check_access!(job, variables: variables)
       variables = ensure_project_id!(variables)
@@ -96,8 +102,6 @@ module Ci
     end
 
     def rate_limited_response(job)
-      return unless Feature.enabled?(:rate_limit_job_retry, project)
-
       job_rate_limited_response(
         job, key: :job_retry, per_project_key: :job_retry_per_project, log_message: 'Job retry rate limit exceeded'
       )
@@ -141,6 +145,7 @@ module Ci
       new_job.reset
       new_job.pipeline = pipeline
       new_job.project = project
+      new_job.user = current_user
       # The definition row is immutable and shared with the source job, so it
       # can be re-attached after the reset dropped the association cache.
       new_job.association(:job_definition).target = job_definition if job_definition

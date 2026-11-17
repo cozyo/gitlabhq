@@ -17,6 +17,7 @@ module Gitlab
 
         return not_found unless issue
         return access_denied unless can_create_note?(issue)
+        return rate_limited if rate_limited?
 
         note = create_note(issue: issue, note: note_body)
 
@@ -31,6 +32,14 @@ module Gitlab
 
       def can_create_note?(issue)
         Ability.allowed?(current_user, :create_note, issue)
+      end
+
+      def rate_limited?
+        ::Notes::CreateRateLimiter.new(author: current_user, project: project).throttled?
+      end
+
+      def rate_limited
+        Gitlab::SlashCommands::Presenters::Error.new(_('Comment limit reached. Wait a minute and try again.')).message
       end
 
       def not_found

@@ -68,27 +68,29 @@ async function observeMergeRequestFinishingPreparation({ apollo, signaler }) {
     return;
   }
 
-  let recheckedOnAck = false;
+  // Preparation that finished before the server registered the subscription never reaches it,
+  // so the status is read again once the subscription is confirmed.
+  const recheckStatus = async () => {
+    if (!renderedWhilePreparing) return;
+
+    try {
+      const { data } = await getStatus('network-only');
+      if (data.project?.mergeRequest?.preparedAt) onPrepared(data.project.mergeRequest);
+    } catch {
+      // noop: the subscription stays open for the broadcast
+    }
+  };
 
   preparationSubscriber = apollo
-    .subscribe({ query: mrPreparation, variables: { issuableId: gqlMrId } })
-    .subscribe(async (preparationUpdate) => {
-      if (preparationUpdate.data?.mergeRequestMergeStatusUpdated?.preparedAt) {
-        onPrepared();
-        return;
-      }
-
-      // The first payload acknowledges the subscription. Preparation that finished before the
-      // subscription was registered never reached it, so the status is read once more.
-      if (recheckedOnAck || !renderedWhilePreparing) return;
-      recheckedOnAck = true;
-
-      try {
-        const { data } = await getStatus('network-only');
-        if (data.project?.mergeRequest?.preparedAt) onPrepared(data.project.mergeRequest);
-      } catch {
-        // noop: the subscription stays open for the broadcast
-      }
+    .subscribe({
+      query: mrPreparation,
+      variables: { issuableId: gqlMrId },
+      context: { onSubscriptionConfirmed: recheckStatus },
+    })
+    .subscribe((preparationUpdate) => {
+      // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+      // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
+      if (preparationUpdate.data?.mergeRequestMergeStatusUpdated?.preparedAt) onPrepared();
     });
 }
 
@@ -105,6 +107,8 @@ function observeMergeRequestDiffGenerated({ apollo, signaler }) {
   });
 
   const subscriber = susbription.subscribe(({ data: { mergeRequestDiffGenerated } }) => {
+    // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+    // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
     if (mergeRequestDiffGenerated) {
       signaler.$emit(EVT_MR_DIFF_GENERATED, mergeRequestDiffGenerated);
       subscriber.unsubscribe();

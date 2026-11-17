@@ -602,33 +602,48 @@ describe('ForkForm component', () => {
         expect(urlUtility.visitUrl).toHaveBeenCalledWith(webUrl);
       });
 
-      it('displays an alert with message coming from server when POST is unsuccessful', async () => {
-        const error = { response: { data: { message: ['Update error'] } } };
-
-        jest.spyOn(urlUtility, 'visitUrl').mockImplementation();
-        jest.spyOn(axios, 'post').mockRejectedValue(error);
-
-        createFullComponent();
-        await submitForm();
-
-        expect(urlUtility.visitUrl).not.toHaveBeenCalled();
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'Update error',
+      describe('when POST is unsuccessful', () => {
+        beforeEach(() => {
+          jest.spyOn(urlUtility, 'visitUrl').mockImplementation();
         });
-      });
 
-      it('displays an alert with general error when POST is unsuccessful', async () => {
-        const dummyError = 'Fork project failed';
+        it('displays an alert with array message coming from server', async () => {
+          const error = { response: { data: { message: ['Update error'] } } };
+          jest.spyOn(axios, 'post').mockRejectedValue(error);
 
-        jest.spyOn(urlUtility, 'visitUrl').mockImplementation();
-        jest.spyOn(axios, 'post').mockRejectedValue(dummyError);
+          createFullComponent();
+          await submitForm();
 
-        createFullComponent();
-        await submitForm();
+          expect(urlUtility.visitUrl).not.toHaveBeenCalled();
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Update error',
+          });
+        });
 
-        expect(urlUtility.visitUrl).not.toHaveBeenCalled();
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'An error occurred while forking the project. Please try again.',
+        it('displays an alert with string message coming from server', async () => {
+          const error = { response: { data: { message: 'Cannot fork: MVCC reference backend' } } };
+          jest.spyOn(axios, 'post').mockRejectedValue(error);
+
+          createFullComponent();
+          await submitForm();
+
+          expect(urlUtility.visitUrl).not.toHaveBeenCalled();
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Cannot fork: MVCC reference backend',
+          });
+        });
+
+        it('displays an alert with general error', async () => {
+          const dummyError = 'Fork project failed';
+          jest.spyOn(axios, 'post').mockRejectedValue(dummyError);
+
+          createFullComponent();
+          await submitForm();
+
+          expect(urlUtility.visitUrl).not.toHaveBeenCalled();
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'An error occurred while forking the project. Please try again.',
+          });
         });
       });
     });

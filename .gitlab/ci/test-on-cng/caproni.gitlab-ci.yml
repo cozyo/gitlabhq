@@ -12,18 +12,55 @@
     - export GITLAB_DOMAIN
     - $CI_PROJECT_DIR/qa/caproni/scripts/write_local_config.rb
     - |
+      if [ "${QA_SCENARIO}" = "Test::Integration::OAuth" ]; then
+        # Opaque strings on both sides: the consumer's provider secret gets them in
+        # `caproni up`, the primary's Doorkeeper application after it. Never echo them.
+        export QA_OIDC_CLIENT_ID="$(openssl rand -hex 32)"
+        export QA_OIDC_CLIENT_SECRET="$(openssl rand -hex 32)"
+        export QA_OIDC_IDP_URL="http://gitlab.${GITLAB_DOMAIN}"
+        export QA_OIDC_CONSUMER_URL="http://consumer.${GITLAB_DOMAIN}"
+      fi
+    # One call for every seeder the job needs: each call boots Rails in the toolbox pod.
+    # Started now so Rails boots during the deploy; the job waits for it after gitlab_ready.
+    - |
+      seeders="admin_token"
+      if [ "${QA_SCENARIO}" = "Test::Integration::OAuth" ]; then
+        seeders="${seeders} oidc_application"
+      fi
+      if [ "${QA_SCENARIO}" = "QA::EE::Scenario::Test::Integration::DuoAgentPlatform" ]; then
+        seeders="${seeders} gitlab_duo"
+      fi
+      seed_log="${CI_PROJECT_DIR}/qa/tmp/seed.log"
+      start_seed() {
+        $CI_PROJECT_DIR/qa/caproni/scripts/seed.rb ${seeders} >"${seed_log}" 2>&1 &
+        seed_pid=$!
+      }
+      start_seed
+    - |
       section_start "caproni_up" "Deploying CNG with Caproni"
       # --debug not LOG_LEVEL: the env var corrupts k3d JSON output
       # https://gitlab.com/gitlab-org/caproni/-/issues/184
-      caproni -c "${CAPRONI_CONFIG}" --debug up
-      caproni -c "${CAPRONI_CONFIG}" kubectl -n ${NAMESPACE} wait --for=condition=Ready \
+      up_log="$(mktemp)"
+      if ! otel_span --kind deploy --attempt 1 caproni-deploy -- caproni -c "${CAPRONI_CONFIG}" --debug up 2>&1 | tee "${up_log}"; then
+        # Retry only runner network and port errors, not GitLab readiness failures
+        grep -qE 'starting cluster:|lookup [^ ]+ on 127\.0\.0\.11:53|FetchReference' "${up_log}" \
+          || { echo "caproni up failed on a non-network error, not retrying" >&2; exit 1; }
+        echo "caproni up hit a runner network or port error, retrying once" >&2
+        caproni -c "${CAPRONI_CONFIG}" destroy || true
+        # The destroyed cluster may already be seeded, so seed the new one
+        kill "${seed_pid}" 2>/dev/null || true
+        start_seed
+        otel_span --kind deploy --attempt 2 caproni-deploy -- caproni -c "${CAPRONI_CONFIG}" --debug up
+      fi
+      # Also covers the OIDC consumer's webservice: it is a second release in the same namespace
+      otel_span --kind readiness caproni-wait-ready -- caproni -c "${CAPRONI_CONFIG}" kubectl -n ${NAMESPACE} wait --for=condition=Ready \
         --selector="app=webservice" pods --timeout=600s
       section_end "caproni_up"
     - export QA_GITLAB_URL="http://gitlab.${GITLAB_DOMAIN}${QA_RELATIVE_URL_ROOT}"
     - |
       section_start "gitlab_ready" "Waiting for GitLab to serve the sign-in page"
-      # Pod Ready only means the probe passed; boot and migrations continue past it, and both
-      # the token seeding below and the suite's own 180s readiness check need a served page
+      # Pod Ready only means the probe passed; boot and migrations continue past it, and
+      # the suite's own 180s readiness check needs a served page
       deadline=$(( $(date +%s) + ${GITLAB_READY_TIMEOUT:-600} ))
       until curl --fail --silent --connect-timeout 5 --max-time 15 --output /dev/null "${QA_GITLAB_URL}/users/sign_in"; do
         if [ "$(date +%s)" -ge "${deadline}" ]; then
@@ -33,7 +70,13 @@
         sleep 5
       done
       section_end "gitlab_ready"
-    - $CI_PROJECT_DIR/qa/caproni/scripts/seed_admin_token.rb
+    - |
+      section_start "seed" "Seeding GitLab"
+      seed_status=0
+      wait "${seed_pid}" || seed_status=$?
+      cat "${seed_log}"
+      section_end "seed"
+      [ "${seed_status}" -eq 0 ]
     # Read back, not pre-created: Caproni has no pre-install hook
     - |
       export GITLAB_ADMIN_PASSWORD="$(caproni -c "${CAPRONI_CONFIG}" kubectl -n ${NAMESPACE} \
@@ -44,7 +87,6 @@
   stage: test
   extends:
     - .e2e-test-base
-    - .with-ignored-runtime-data
     # For CNG_HELM_REPOSITORY_CACHE: the chart the orchestrator packaged, if any
     - .cng-qa-cache
   needs:
@@ -58,14 +100,13 @@
     NAMESPACE: gitlab
     CAPRONI_CONFIG: $CI_PROJECT_DIR/qa/caproni/caproni.yaml
     QA_RSPEC_TAGS: ""
-    QA_TESTS: ""
     RSPEC_LAST_RUN_RESULTS_FILE: "$CI_PROJECT_DIR/qa/tmp/examples.txt"
     QA_DOCKER_NETWORK: host
     GITLAB_QA_ADMIN_ACCESS_TOKEN: $QA_ADMIN_ACCESS_TOKEN
     GIT_STRATEGY: "none"
   before_script:
-    # Coverband is off here; exported because pipeline variables outrank job ones
-    - export COVERBAND_ENABLED=false
+    # Opting in only keeps the schedule's value; export beats pipeline variables
+    - if [ "${E2E_CODE_PATHS_MAPPING}" != "true" ]; then export COVERBAND_ENABLED=false BABEL_ENV=; fi
     - source $CI_PROJECT_DIR/scripts/utils.sh
     - |
       section_start "install_tools" "Installing caproni and k3d"
@@ -96,7 +137,6 @@
     - !reference [.qa-install, before_script]
     - !reference [.caproni-deploy-cmd, script]
   after_script:
-    - export CREATE_TEST_FAILURE_ISSUES=false
     - !reference [.gitlab-qa-report, after_script]
     - source $CI_PROJECT_DIR/scripts/utils.sh
     - |
@@ -108,6 +148,7 @@
     when: always
     reports:
       junit: qa/tmp/rspec-*.xml
+      dotenv: $QA_SUITE_STATUS_ENV_FILE
     paths:
       - qa/tmp
       - qa/*.log
@@ -117,37 +158,3 @@
       # Envoy logs request paths, and the suite sends ?private_token=
       - qa/tmp/cluster-logs/*.envoy.log
   allow_failure: true
-
-# No QA_SCENARIO: run_e2e_specs defaults to Test::Instance::All
-cng-instance-caproni:
-  extends: .caproni-test
-  parallel: 10
-  variables:
-    QA_RUN_IN_PARALLEL: "true"
-    QA_PARALLEL_PROCESSES: 4
-
-cng-relative-url-caproni:
-  extends: .caproni-test
-  variables:
-    QA_SCENARIO: Test::Instance::Smoke
-    QA_RUN_IN_PARALLEL: "true"
-    QA_PARALLEL_PROCESSES: 4
-    QA_RELATIVE_URL_ROOT: "/relative"
-
-cng-registry-caproni:
-  extends: .caproni-test
-  variables:
-    QA_SCENARIO: Test::Integration::Registry
-    QA_RUN_IN_PARALLEL: "false"
-
-# This job is a placeholder: the only :oauth spec (login_via_oauth_and_oidc_with_gitlab_as_idp_spec.rb) is
-# quarantined, so it won't run until the quarantine is removed
-# https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24015
-cng-oauth-caproni:
-  extends: .caproni-test
-  variables:
-    QA_SCENARIO: Test::Integration::OAuth
-    QA_RSPEC_TAGS: --tag oauth
-    QA_RUN_IN_PARALLEL: "false"
-    QA_GITHUB_OAUTH_APP_ID: $QA_GITHUB_OAUTH_APP_ID
-    QA_GITHUB_OAUTH_APP_SECRET: $QA_GITHUB_OAUTH_APP_SECRET

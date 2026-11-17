@@ -131,7 +131,7 @@ describe('ClusterAgentShow', () => {
 
     it('displays token count', () => {
       expect(findTokenCount()).toMatchInterpolatedText(
-        `${ClusterAgentShow.i18n.tokens} ${defaultClusterAgent.tokens.count}`,
+        `Access tokens ${defaultClusterAgent.tokens.count}`,
       );
     });
 
@@ -196,7 +196,7 @@ describe('ClusterAgentShow', () => {
 
     it('displays token header with no count', async () => {
       await waitForPromises();
-      expect(findTokenCount()).toMatchInterpolatedText(`${ClusterAgentShow.i18n.tokens}`);
+      expect(findTokenCount()).toMatchInterpolatedText('Access tokens');
     });
   });
 
@@ -246,7 +246,7 @@ describe('ClusterAgentShow', () => {
 
       it('displays a loading icon and hides the token tab', () => {
         expect(findLoadingIcon().exists()).toBe(true);
-        expect(wrapper.text()).not.toContain(ClusterAgentShow.i18n.tokens);
+        expect(wrapper.text()).not.toContain('Access tokens');
       });
     });
 
@@ -257,7 +257,7 @@ describe('ClusterAgentShow', () => {
 
       it('displays a loading icon and no token tab', () => {
         expect(findLoadingIcon().exists()).toBe(true);
-        expect(wrapper.text()).not.toContain(ClusterAgentShow.i18n.tokens);
+        expect(wrapper.text()).not.toContain('Access tokens');
       });
     });
   });
@@ -270,7 +270,7 @@ describe('ClusterAgentShow', () => {
 
     it('displays an alert message', () => {
       expect(wrapper.findComponent(GlAlert).exists()).toBe(true);
-      expect(wrapper.text()).toContain(ClusterAgentShow.i18n.loadingError);
+      expect(wrapper.text()).toContain('An error occurred while loading your agent');
     });
   });
 

@@ -10,7 +10,7 @@ class Projects::MergeRequests::ApplicationController < Projects::ApplicationCont
   helper_method :rapid_diffs_presenter
 
   before_action do
-    push_force_frontend_feature_flag(:glql_load_on_click, !!project&.glql_load_on_click_feature_flag_enabled?)
+    push_force_frontend_feature_flag(:glql_load_on_click, Banzai::FeatureFlags.glql_load_on_click_enabled?(project))
   end
 
   private
@@ -48,8 +48,12 @@ class Projects::MergeRequests::ApplicationController < Projects::ApplicationCont
       diff_id: rapid_diff_params[:diff_id],
       start_sha: rapid_diff_params[:start_sha],
       commit_id: rapid_diff_params[:commit_id],
-      only_context_commits: rapid_diff_params[:only_context_commits]
+      only_context_commits: rapid_diff_params[:only_context_commits] || (true if context_commits_by_default?)
     }.compact.merge(diff_options)
+  end
+
+  def context_commits_by_default?
+    rapid_diff_params[:commit_id].blank? && merge_request.has_no_commits?
   end
 
   # Normally the methods with `check_(\w+)_available!` pattern are
@@ -62,6 +66,11 @@ class Projects::MergeRequests::ApplicationController < Projects::ApplicationCont
 
   def project_policy
     ProjectPolicy.new(current_user, project)
+  end
+
+  # One bucket for diffs_stream, diffs_stats and diff_files_metadata, which a Changes page view calls once each.
+  def check_diff_resources_rate_limit!
+    check_rate_limit!(:merge_request_diff_resources, scope: current_user ? { user: current_user } : { ip: request.ip })
   end
 
   def merge_request
@@ -105,6 +114,7 @@ class Projects::MergeRequests::ApplicationController < Projects::ApplicationCont
       :discussion_locked,
       :issue_iid,
       :merge_after,
+      :merge_before,
       { label_ids: [],
         assignee_ids: [],
         reviewer_ids: [],

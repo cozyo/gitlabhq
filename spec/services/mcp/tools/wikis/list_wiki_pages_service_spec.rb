@@ -10,7 +10,7 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesService, feature_category: :mcp_s
   let_it_be(:arguments) { { project_id: project.full_path } }
 
   let(:service) { described_class.new(name: 'list_wiki_pages') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     project.add_developer(user)
@@ -117,7 +117,9 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesService, feature_category: :mcp_s
       expect(Mcp::Tools::Wikis::ListWikiPagesTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)

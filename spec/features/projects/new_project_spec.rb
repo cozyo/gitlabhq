@@ -476,7 +476,7 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
         end
 
         it 'shows import instructions' do
-          expect(page).to have_content('Authenticate with GitHub')
+          expect(page).to have_content('Connect with GitHub')
           expect(page).to have_current_path new_import_github_path, ignore_query: true
         end
       end

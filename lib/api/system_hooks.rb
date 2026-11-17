@@ -7,17 +7,18 @@ module API
     system_hooks_tags = %w[hooks]
     feature_category :webhooks
 
-    before do
-      authenticate!
-      ability = route.request_method == 'GET' ? :read_web_hook : :admin_web_hook
-      authorize! ability
-    end
+    before { authenticate! }
 
     helpers ::API::Helpers::WebHooksHelpers
 
     helpers do
       def hook_scope
         Current.organization.system_hooks
+      end
+
+      # System hooks are authorized against the instance, not the organization.
+      def hook_authorization_subject
+        :global
       end
 
       params :hook_parameters do
@@ -66,6 +67,8 @@ module API
       end
       route_setting :authorization, permissions: :read_webhook, boundary_type: :instance, assignable_when: [:admin]
       get do
+        authorize! :read_webhook, :global
+
         present paginate(hook_scope), with: Entities::Hook
       end
 
@@ -82,16 +85,21 @@ module API
       end
       route_setting :authorization, permissions: :read_webhook, boundary_type: :instance, assignable_when: [:admin]
       get ":hook_id" do
+        authorize! :read_webhook, :global
+
         present find_hook, with: Entities::Hook
       end
 
       desc 'Create a system hook' do
-        detail 'Creates a system hook.'
+        detail 'Creates a system hook. This endpoint has a rate limit of five requests per minute for each ' \
+          'authenticated user. On GitLab Self-Managed and GitLab Dedicated, an administrator can change this ' \
+          'limit in the application settings.'
         success Entities::Hook
         failure [
           { code: 400, message: 'Validation error' },
           { code: 404, message: 'Not found' },
-          { code: 422, message: 'Unprocessable entity' }
+          { code: 422, message: 'Unprocessable entity' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags system_hooks_tags
       end
@@ -101,6 +109,10 @@ module API
       end
       route_setting :authorization, permissions: :create_webhook, boundary_type: :instance, assignable_when: [:admin]
       post do
+        authorize! :create_webhook, :global
+
+        check_rate_limit!(:system_hooks_create, scope: { user: current_user })
+
         hook_params = create_hook_params
 
         result = WebHooks::CreateService.new(current_user).execute(hook_params, hook_scope, Current.organization)
@@ -129,6 +141,8 @@ module API
         use :hook_parameters
       end
       put ":hook_id" do
+        authorize! :update_webhook, :global
+
         update_hook(entity: Entities::Hook)
       end
 
@@ -157,6 +171,8 @@ module API
       end
       route_setting :authorization, permissions: :delete_webhook, boundary_type: :instance, assignable_when: [:admin]
       delete ":hook_id" do
+        authorize! :delete_webhook, :global
+
         hook = find_hook
 
         destroy_conditionally!(hook) do

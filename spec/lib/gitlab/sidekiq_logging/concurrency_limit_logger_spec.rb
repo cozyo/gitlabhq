@@ -76,18 +76,18 @@ RSpec.describe Gitlab::SidekiqLogging::ConcurrencyLimitLogger, feature_category:
   describe '#worker_stats_log' do
     let(:worker_name) { 'TestWorker' }
     let(:limit) { 10 }
-    let(:queue_size) { 5 }
+    let(:estimated_queue_size) { 5 }
     let(:current) { 3 }
 
     it 'logs worker statistics' do
       expected_payload = {
         'concurrency_limit' => limit,
-        'concurrency_limit_queue_size' => queue_size,
+        'concurrency_limit_queue_size_estimate' => estimated_queue_size,
         'current_concurrency' => current
       }
       expect(Sidekiq.logger).to receive(:info).with(a_hash_including(expected_payload)).and_call_original
 
-      described_class.instance.worker_stats_log(worker_name, limit, queue_size, current)
+      described_class.instance.worker_stats_log(worker_name, limit, estimated_queue_size, current)
     end
   end
 

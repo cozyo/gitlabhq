@@ -43,13 +43,14 @@ describe('ExtendedDashboardPanel', () => {
     it('sets the default props for the dashboard panel', () => {
       expect(findDashboardPanel().props()).toStrictEqual({
         containerClass: 'grid-stack-item-content',
-        bodyContentClass: '',
+        bodyContentClass: 'dashboard-panel-body',
         borderColorClass: '',
         title: '',
         titleIcon: '',
         titleIconClass: '',
         titlePopover: {},
         titlePopoverClasses: '',
+        titleTag: 'div',
         subtitle: '',
         loading: false,
         loadingDelayed: false,
@@ -110,6 +111,28 @@ describe('ExtendedDashboardPanel', () => {
         description: 'This is a description',
         descriptionLink: '#',
       });
+    });
+  });
+
+  describe('tooltip-content slot', () => {
+    const findTitlePopover = () => wrapper.findByTestId('panel-title-popover');
+    const tooltip = { description: 'Credits consumed.' };
+
+    it('replaces the popover content with the slot', () => {
+      createWrapper({
+        mountFn: mountExtended,
+        props: { tooltip },
+        slots: { 'tooltip-content': '<p data-testid="tooltip-content-slot">Custom content</p>' },
+      });
+
+      expect(wrapper.findByTestId('tooltip-content-slot').exists()).toBe(true);
+      expect(findTitlePopover().text()).toBe('Custom content');
+    });
+
+    it('keeps the description when the slot is not passed', () => {
+      createWrapper({ mountFn: mountExtended, props: { tooltip } });
+
+      expect(findTitlePopover().text()).toBe('Credits consumed.');
     });
   });
 
@@ -238,6 +261,36 @@ describe('ExtendedDashboardPanel', () => {
     });
   });
 
+  // Panel content adapts to the tile through container queries on the element that
+  // clips it, so that element has to be the container on both body paths.
+  describe('panel body container', () => {
+    it('marks the scrolling body as the dashboard-panel-body container when a footer is present', () => {
+      createWrapper({
+        mountFn: mountExtended,
+        slots: { body: '<p>body</p>', footer: '<p>footer</p>' },
+        directives: { GlResizeObserver: createMockDirective('gl-resize-observer') },
+      });
+
+      expect(wrapper.findByTestId('panel-body-content').classes()).toContain(
+        'dashboard-panel-body',
+      );
+    });
+
+    it('passes the container class to the panel body when there is no footer', () => {
+      createWrapper({ slots: { body: '<p>body</p>' } });
+
+      expect(findDashboardPanel().props('bodyContentClass')).toContain('dashboard-panel-body');
+    });
+
+    it('keeps the caller body classes next to the container class', () => {
+      createWrapper({ props: { bodyContentClasses: 'gl-p-0' }, slots: { body: '<p>body</p>' } });
+
+      expect(findDashboardPanel().props('bodyContentClass').split(' ')).toEqual(
+        expect.arrayContaining(['dashboard-panel-body', 'gl-p-0']),
+      );
+    });
+  });
+
   describe('footer slot', () => {
     const findFooter = () => wrapper.findByTestId('panel-footer');
     const findBodyWrapper = () => wrapper.findByTestId('panel-body-content');
@@ -254,21 +307,18 @@ describe('ExtendedDashboardPanel', () => {
         });
       });
 
-      it('renders the footer slot content', () => {
-        expect(wrapper.findByTestId('panel-footer-slot').exists()).toBe(true);
+      it("renders the footer content in the panel's footer slot", () => {
+        expect(findFooter().find('[data-testid="panel-footer-slot"]').exists()).toBe(true);
       });
 
       it('renders the body slot alongside it', () => {
         expect(wrapper.findByTestId('panel-body-slot').exists()).toBe(true);
       });
 
-      // The visualization scrolls and the footer stays put, so the grow wrapper owns the
-      // overflow and the footer must not shrink.
-      it('gives the body the remaining space and keeps the footer at its own height', () => {
+      it('fills the panel body with a wrapper that does the scrolling', () => {
         expect(findBodyWrapper().classes()).toEqual(
-          expect.arrayContaining(['gl-min-h-0', 'gl-grow', 'gl-overflow-y-auto']),
+          expect.arrayContaining(['gl-h-full', 'gl-overflow-y-auto']),
         );
-        expect(findFooter().classes()).toContain('gl-shrink-0');
       });
 
       // A scrollable region has to be reachable by keyboard, or content the footer
@@ -322,8 +372,6 @@ describe('ExtendedDashboardPanel', () => {
       });
     });
 
-    // The footer lives inside GlDashboardPanel's body slot, so it would otherwise
-    // depend on a body slot being passed too.
     describe('when only a footer slot is provided', () => {
       beforeEach(() => {
         createWrapper({

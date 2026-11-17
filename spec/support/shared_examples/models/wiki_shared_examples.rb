@@ -112,10 +112,38 @@ RSpec.shared_examples 'wiki model' do
         expect(wiki.has_home_page?).to be(true)
       end
 
-      it 'returns false when #find_page raise an error' do
-        allow(wiki)
-          .to receive(:find_page)
+      it 'does not load the page' do
+        expect(wiki).not_to receive(:find_page)
+
+        expect(wiki.has_home_page?).to be(true)
+      end
+
+      it 'returns false when the repository raises an error' do
+        allow(wiki.repository)
+          .to receive(:search_files_by_regexp)
           .and_raise(StandardError)
+
+        expect(wiki.has_home_page?).to be(false)
+      end
+
+      it 'memoizes the result' do
+        expect(wiki).to receive(:find_matched_file).once.and_call_original
+
+        2.times { expect(wiki.has_home_page?).to be(true) }
+      end
+
+      it 'is recomputed after the home page is renamed' do
+        expect(wiki.has_home_page?).to be(true)
+
+        wiki.update_page(wiki.find_page(Wiki::HOMEPAGE).page, content: 'home file', title: 'other')
+
+        expect(wiki.has_home_page?).to be(false)
+      end
+
+      it 'is recomputed after the home page is deleted' do
+        expect(wiki.has_home_page?).to be(true)
+
+        wiki.delete_page(wiki.find_page(Wiki::HOMEPAGE))
 
         expect(wiki.has_home_page?).to be(false)
       end
@@ -124,6 +152,25 @@ RSpec.shared_examples 'wiki model' do
     context 'when home page does not exist' do
       it 'returns false' do
         expect(wiki.has_home_page?).to be(false)
+      end
+
+      it 'is recomputed after the home page is created' do
+        expect(wiki.has_home_page?).to be(false)
+
+        wiki.create_page(Wiki::HOMEPAGE, 'home content')
+
+        expect(wiki.has_home_page?).to be(true)
+      end
+    end
+
+    context 'when the repository does not exist' do
+      let(:wiki_container) { wiki_container_without_repo }
+
+      it 'returns false and does not create the repo' do
+        expect(wiki.repository).not_to receive(:has_visible_content?)
+
+        expect(wiki.has_home_page?).to be(false)
+        expect(wiki.repository_exists?).to be(false)
       end
     end
   end
@@ -503,6 +550,12 @@ RSpec.shared_examples 'wiki model' do
         page = subject.find_page('index-page')
 
         expect(page.title).to eq('index page')
+      end
+
+      it 'searches once for a missing page whose title is already a slug' do
+        expect(subject.repository).to receive(:search_files_by_regexp).once.and_call_original
+
+        expect(subject.find_page('non-existent')).to be_nil
       end
 
       it 'returns a WikiPage instance' do

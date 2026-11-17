@@ -16,6 +16,20 @@ RSpec.describe Notes::ResolveService, feature_category: :team_planning do
       expect(note.resolved_by).to eq(user)
     end
 
+    context "when the user is throttled" do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:discussions_resolve, hash_including(scope: { user: user })).and_return(true)
+      end
+
+      it "raises an error without resolving the note" do
+        expect { described_class.new(merge_request.project, user).execute(note) }
+          .to raise_error(RateLimitedService::RateLimitedError)
+        expect(note.reload).not_to be_resolved
+      end
+    end
+
     context "when the note is already resolved" do
       before do
         note.resolve!(user)

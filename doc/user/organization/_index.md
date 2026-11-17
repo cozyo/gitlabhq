@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Organizations
 description: Namespace hierarchy.
 ---
@@ -14,9 +14,14 @@ description: Namespace hierarchy.
 
 {{< /details >}}
 
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/409913) in GitLab 16.1 [with a feature flag](../../administration/feature_flags/_index.md) named `ui_for_organizations`. Disabled by default.
+
+{{< /history >}}
+
 > [!flag]
 > The availability of this feature is controlled by feature flags.
-> This feature is not ready for production use.
 
 An organization is the top-level entity in the GitLab hierarchy. Each organization
 contains one or more [top-level groups](../namespace/_index.md),
@@ -53,11 +58,11 @@ To create an organization from an existing top-level group:
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **Advanced**.
 1. In the **Create an organization** section, select **Create organization**.
-1. In the **Create your Organizations** confirmation dialog, select the group you want to create an organization with, then select **Continue**.
+1. Optional. To change the default name of your organization, select **Edit organization name** ({{< icon name="pencil" >}}) and enter a name. You can change the name as needed in the next step.
 1. Optional. If you have the Owner role for multiple top-level groups, in the
    **Assign top-level groups** confirmation dialog, drag those groups into the organization container.
    Groups you do not assign are not included.
-   Select **Continue**.
+1. Select **Continue**.
 1. In the **Confirm your organization** confirmation dialog, review the proposed structure.
 1. Select **Confirm**.
 
@@ -67,6 +72,8 @@ After you confirm your organization structure:
 - Users who are members of a transferred group or project become organization members.
 - You receive an email when the transfer is ready. Larger groups take longer to transfer.
 - Any user with the Owner role in all of the transferred top-level groups becomes an organization administrator.
+- Links to [security policy projects](../application_security/policies/enforcement/security_policy_projects.md#link-to-a-security-policy-project)
+  that cross the boundary of a transferred top-level group are removed.
 
 You can change the organization name, URL, description, visibility, and avatar later from the **Organization Admin** area.
 
@@ -85,9 +92,11 @@ If you are a member of one or more organizations, you can go to any of them from
 
 ## Organization URLs
 
-An organization, and everything it contains, is addressed under `/o/<organization-path>/`.
+Organization pages, such as the overview and dashboards, are addressed under `/o/<organization-path>/`.
 For example, `https://gitlab.example.com/o/my-org/-/overview`.
-Existing group and project URLs keep working.
+
+Groups and projects keep their own URLs, also after you transfer them into an organization.
+Links to a group, project or user profile in the form `/o/<organization-path>/<path>` redirect to that URL.
 
 Because `o` is a reserved path, no top-level group can use `o` as its path.
 
@@ -120,6 +129,7 @@ The following table lists the actions available to each user type:
 | Access the **Organization Admin** area | {{< yes >}} | {{< no >}} |
 | View organization users | {{< yes >}} | {{< no >}} |
 | Manage organization membership | {{< yes >}} | {{< no >}} |
+| Manage integration defaults | {{< yes >}} | {{< no >}} |
 | Transfer a top-level group into the organization | {{< yes >}} | {{< no >}} |
 | Leave the organization | {{< yes >}} | {{< yes >}} |
 | Purchase organization-scoped products | {{< yes >}} | {{< no >}} |
@@ -227,6 +237,10 @@ To remove a user from an organization:
 1. Select **Organization overview** > **Users**.
 1. Next to the user, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) > **Remove from organization**.
 1. In the confirmation dialog, select **Remove**.
+
+## Manage integration defaults
+
+To manage integration defaults for your organization, see [configure default settings for an integration](../../administration/settings/project_integration_management.md#in-the-organization-admin-area).
 
 ## Organization visibility
 

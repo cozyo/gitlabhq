@@ -34,4 +34,8 @@ RSpec.describe BlobPolicy do
       end
     end
   end
+
+  it 'delegates to the project policy' do
+    expect(described_class.new(nil, blob)).to delegate_to(ProjectPolicy)
+  end
 end

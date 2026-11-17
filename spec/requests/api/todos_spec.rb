@@ -238,6 +238,19 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
           expect(json_response).to be_an Array
           expect(json_response.length).to eq(6)
         end
+
+        context 'when a group has the requested group ID as its path' do
+          before do
+            create(:group, path: non_existing_record_id.to_s)
+          end
+
+          it 'is handled by the API' do
+            get api('/todos', john_doe), params: { group_id: non_existing_record_id }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response).to be_empty
+          end
+        end
       end
 
       context 'and using the action filter' do
@@ -269,6 +282,52 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
            'redis_hll_counters.count_distinct_user_id_from_request_todos_by_bot_user_weekly',
            'redis_hll_counters.count_distinct_user_id_from_request_todos_by_bot_user_monthly'
          )
+      end
+    end
+
+    context 'with rate limiting' do
+      let(:current_user) { john_doe }
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :todos_list_api do
+        def request
+          get api('/todos', current_user)
+        end
+
+        def request_with_second_scope
+          get api('/todos', author_1)
+        end
+      end
+
+      context 'when the limit is reached', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(todos_list_api_limit: 2)
+        end
+
+        it 'blocks further requests for the same user only' do
+          2.times do
+            get api('/todos', current_user)
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+
+          get api('/todos', current_user)
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+
+          get api('/todos', author_1)
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when todos_list_api_rate_limit is disabled' do
+        before do
+          stub_feature_flags(todos_list_api_rate_limit: false)
+        end
+
+        it_behaves_like 'unthrottled endpoint', rate_limit_key: :todos_list_api do
+          def request
+            get api('/todos', current_user)
+          end
+        end
       end
     end
 
@@ -360,6 +419,13 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
       create(:todo, project: new_project, author: user, user: user, target: new_merge_request)
     end
 
+    it 'uses batched branch heads when rendering merge request targets' do
+      expect(MergeRequests::Mergeability::DetailedMergeStatusService).to receive(:new)
+        .with(merge_request: merge_request, batched_branch_heads: true).and_call_original
+
+      get api('/todos', john_doe)
+    end
+
     def create_issue_todo_for(user, project = nil)
       new_project = project || create(:project, group: create(:group))
       new_project.group.add_developer(user) if project.blank?
@@ -395,10 +461,9 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
         end
       end
 
-      it 'updates todos cache' do
-        expect_any_instance_of(User).to receive(:update_todos_count_cache).and_call_original
-
-        post api("/todos/#{pending_1.id}/mark_as_done", john_doe)
+      it 'updates the cached pending to-do count', :use_clean_rails_memory_store_caching do
+        expect { post api("/todos/#{pending_1.id}/mark_as_done", john_doe) }
+          .to change { john_doe.todos_pending_count }.by(-1)
       end
 
       it 'returns 404 if the todo does not belong to the current user' do
@@ -436,10 +501,9 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
         end
       end
 
-      it 'updates todos cache' do
-        expect_any_instance_of(User).to receive(:update_todos_count_cache).and_call_original
-
-        post api("/todos/mark_as_done", john_doe)
+      it 'updates the cached pending to-do count', :use_clean_rails_memory_store_caching do
+        expect { post api("/todos/mark_as_done", john_doe) }
+          .to change { john_doe.todos_pending_count }.to(0)
       end
     end
   end

@@ -87,3 +87,28 @@ def perform(args)
   # ...
 end
 ```
+
+## Exclude amortized queries from query counts
+
+Some queries run only occasionally, for example once per user per day,
+and are counted against whichever request triggers them.
+To keep these queries out of the request limit and out of `ActiveRecord::QueryRecorder` counts in specs,
+wrap them in `Gitlab::QueryLimiting.without_counting`:
+
+```ruby
+Gitlab::QueryLimiting.without_counting do
+  user.update_attribute(:last_activity_on, Date.today)
+end
+```
+
+The block applies to the current thread only.
+Use `without_counting` only for queries that are amortized in regular usage.
+Do not use `without_counting` to hide N+1 queries.
+To let a request run more queries, [disable query limiting](#disable-query-limiting) instead.
+
+## Disable query limiting in spec support code
+
+`Gitlab::QueryLimiting.with_suppressed_globally` turns off query limiting for every thread in the process.
+Use this method only in spec support code where the application server handles requests on other threads,
+for example in `spec/support/capybara.rb`.
+The method does not affect `ActiveRecord::QueryRecorder`.

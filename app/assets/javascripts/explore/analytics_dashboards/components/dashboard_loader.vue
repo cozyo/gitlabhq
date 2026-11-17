@@ -1,11 +1,11 @@
 <script>
 import { GlSkeletonLoader, GlAlert, GlEmptyState } from '@gitlab/ui';
+import { isPlainObject } from 'lodash-es';
 import { s__ } from '~/locale';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import { RESOURCE_ACCESS_ERROR } from '~/graphql_shared/constants';
 import {
   FULL_DASHBOARD_WIDTH,
-  GRID_HEIGHT_COMPACT,
   GRID_HEIGHT_COMPACT_CELL_HEIGHT,
   GRID_HEIGHT_COMPACT_MIN_CELL_HEIGHT,
 } from '../constants';
@@ -24,6 +24,12 @@ const isResourceNotAvailable = ({ graphQLErrors = [] }) =>
   graphQLErrors.length > 0 &&
   graphQLErrors.every(({ message }) => message === RESOURCE_ACCESS_ERROR);
 
+// The JSON pointer a schema error carries, e.g. "property '/views/0/panels/2/visualization/type'
+// is not of type: string". Errors without a panel index stay dashboard-level only.
+// The third group is a panel's own view (`/panels/N/views/K`), not a dashboard view.
+const PANEL_POINTER = /^property '(?:\/views\/(\d+))?\/panels\/(\d+)(?:\/views\/(\d+))?(?:\/|')/;
+const TOP_LEVEL_PANELS = 'panels';
+
 export default {
   name: 'DashboardLoader',
   components: { GlSkeletonLoader, GlAlert, GlEmptyState },
@@ -34,6 +40,9 @@ export default {
     notFoundDescription: s__('Analytics|No dashboard matches the specified URL path.'),
     notFoundActionBtn: s__('Analytics|View available dashboards'),
   },
+  // Explore dashboards always use the compact grid; the `gridHeight` config value is ignored.
+  cellHeight: GRID_HEIGHT_COMPACT_CELL_HEIGHT,
+  minCellHeight: GRID_HEIGHT_COMPACT_MIN_CELL_HEIGHT,
   data() {
     return {
       dashboard: null,
@@ -58,25 +67,31 @@ export default {
     },
     config() {
       if (!this.dashboard?.config) return {};
-      // Each panel needs a uniqueId or the prop validator for GlDashboardLayout will fail
-      const { panels = [], views, ...rest } = this.dashboard.config;
+      // Each panel needs a uniqueId or the prop validator for GlDashboardLayout will fail.
+      // A dashboard that failed schema validation may not even have a panels array.
+      const { panels, views, ...rest } = this.dashboard.config;
+      const schemaErrors = this.panelSchemaErrors();
       return {
         ...rest,
-        panels: this.assignPanelIds(panels),
-        ...(views
-          ? { views: views.map((view) => ({ ...view, panels: this.assignPanelIds(view.panels) })) }
+        // The API already falls back to the slug when the title is missing.
+        title: rest.title || this.dashboard.name,
+        panels: this.assignPanelIds(
+          this.objectList(this.withSchemaErrors(panels, schemaErrors[TOP_LEVEL_PANELS])),
+        ),
+        ...(Array.isArray(views)
+          ? {
+              views: this.objectList(this.withViewSchemaErrors(views, schemaErrors)).map(
+                (view) => ({
+                  ...view,
+                  panels: this.assignPanelIds(this.objectList(view.panels)),
+                }),
+              ),
+            }
           : {}),
       };
     },
-    // The raw schema value is `compact` (lowercased)
-    isCompactGrid() {
-      return this.config.gridHeight?.toUpperCase() === GRID_HEIGHT_COMPACT;
-    },
-    cellHeight() {
-      return this.isCompactGrid ? GRID_HEIGHT_COMPACT_CELL_HEIGHT : undefined;
-    },
-    minCellHeight() {
-      return this.isCompactGrid ? GRID_HEIGHT_COMPACT_MIN_CELL_HEIGHT : undefined;
+    errors() {
+      return this.dashboard?.errors ?? [];
     },
   },
   watch: {
@@ -96,8 +111,86 @@ export default {
       this.dashboard = null;
       this.breadcrumbState.update({ name: this.$options.i18n.notFound, slug: this.slug });
     },
+    // Schema errors grouped by the raw list index their pointer names, so they are attached
+    // before null entries are dropped and the indexes still line up.
+    panelSchemaErrors() {
+      return this.errors.reduce((byView, message) => {
+        const match = PANEL_POINTER.exec(message);
+        if (!match) return byView;
+
+        const [, view = TOP_LEVEL_PANELS, panel, panelView] = match;
+        const byPanel = byView[view] || {};
+        const { all = [], viewErrorsByIndex = {} } = byPanel[panel] || {};
+        const entry =
+          panelView === undefined
+            ? { all: [...all, message], viewErrorsByIndex }
+            : {
+                all,
+                viewErrorsByIndex: {
+                  ...viewErrorsByIndex,
+                  [panelView]: [...(viewErrorsByIndex[panelView] || []), message],
+                },
+              };
+        return { ...byView, [view]: { ...byPanel, [panel]: entry } };
+      }, {});
+    },
+    // The shared panel alert renders `visualization.errors`, so a panel the schema rejected
+    // shows its own error even when it has no visualization at all.
+    withSchemaErrors(panels, errorsByIndex = {}) {
+      if (!Array.isArray(panels)) return panels;
+
+      return panels.map((panel, index) => {
+        const { all = [], viewErrorsByIndex = {} } = errorsByIndex[index] || {};
+        // A section renders its header instead of a visualization, so it has nowhere to show them.
+        if (
+          (!all.length && !Object.keys(viewErrorsByIndex).length) ||
+          !isPlainObject(panel) ||
+          panel.section
+        ) {
+          return panel;
+        }
+
+        // The panel renders the selected view's visualization when it has views, so a panel-wide
+        // error goes on every view as well; a view's own error goes on that view only.
+        const panelViews = Array.isArray(panel.views)
+          ? panel.views.map((view, viewIndex) => {
+              const viewErrors = [...(viewErrorsByIndex[viewIndex] || []), ...all];
+              return isPlainObject(view) && viewErrors.length
+                ? { ...view, visualization: this.withErrors(view.visualization, viewErrors) }
+                : view;
+            })
+          : this.objectList(panel.views);
+
+        return {
+          ...panel,
+          ...(all.length ? { visualization: this.withErrors(panel.visualization, all) } : {}),
+          // The panel reads `views.length` and maps over it, so a scalar or null must not reach it.
+          ...('views' in panel ? { views: panelViews } : {}),
+        };
+      });
+    },
+    // A rejected visualization, or its errors, may be a scalar, which must not be spread.
+    withErrors(visualization, errors) {
+      const base = isPlainObject(visualization) ? visualization : {};
+      const existing = Array.isArray(base.errors) ? base.errors : [];
+      return { ...base, errors: [...existing, ...errors] };
+    },
+    withViewSchemaErrors(views, schemaErrors) {
+      return views.map((view, index) =>
+        isPlainObject(view)
+          ? { ...view, panels: this.withSchemaErrors(view.panels, schemaErrors[index]) }
+          : view,
+      );
+    },
+    // An unfinished YAML list item parses to null, which the schema reports and this skips.
+    objectList(list) {
+      return Array.isArray(list) ? list.filter((item) => item && typeof item === 'object') : [];
+    },
     assignPanelIds(panels = []) {
-      const withIds = panels.map(({ id, ...panel }) => ({
+      // The grid cannot place a panel or section without gridAttributes and throws on it.
+      // The schema errors alert already reports the missing key.
+      const placeable = panels.filter((panel) => isPlainObject(panel.gridAttributes));
+      const withIds = placeable.map(({ id, ...panel }) => ({
         ...panel,
         // A section spans the dashboard, so its config omits a width. The grid
         // layout requires one, so fill it in here.
@@ -166,9 +259,10 @@ export default {
       name="dashboard"
       :dashboard-id="dashboardId"
       :config="config"
-      :cell-height="cellHeight"
-      :min-cell-height="minCellHeight"
+      :cell-height="$options.cellHeight"
+      :min-cell-height="$options.minCellHeight"
       :is-system-dashboard="isSystemDashboard"
+      :errors="errors"
     ></slot>
   </div>
 </template>

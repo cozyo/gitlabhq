@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to register and unregister mobile devices for push notifications.
 title: Mobile push subscriptions API
 ---
@@ -17,6 +17,8 @@ title: Mobile push subscriptions API
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248023) in GitLab 19.3 [with a flag](../administration/feature_flags/_index.md) named `mobile_push_registration_api`. Disabled by default.
 - Notification delivery [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248026) in GitLab 19.3 [with flags](../administration/feature_flags/_index.md) named `mobile_push_notifications_dispatch` and `mobile_push_notifications`. Disabled by default.
+- Badge-only updates [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263212) in GitLab 19.6 [with a flag](../administration/feature_flags/_index.md) named `mobile_push_badge_sync`. Disabled by default.
+- Feature flag `mobile_push_notifications` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/607603) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -24,9 +26,22 @@ Register mobile devices to receive push notifications for the authenticated
 user's [to-do items](todos.md). Every push notification corresponds to a
 to-do item.
 Registering a device does not deliver notifications by itself: delivery is
-enabled separately with the `mobile_push_notifications_dispatch` feature flag
-for the instance and the `mobile_push_notifications` feature flag for each
-user.
+enabled separately for the instance with the `mobile_push_notifications_dispatch`
+feature flag.
+
+Delivery can be limited to working hours through the
+[user preferences API](users.md#update-your-user-preferences)
+(`mobile_push_working_hours_*`). To-dos created outside the working hours are
+not sent individually; one summary notification is sent to every registered
+device when the working hours begin.
+
+Every notification carries the user's pending to-do count as the app badge.
+When the `mobile_push_badge_sync` feature flag is also enabled, a change to
+that count that creates no to-do item (marking to-do items as done or
+restoring them, snoozing them, or deleting their target) sends a badge-only
+notification a few seconds later: no alert text and no sound, only the new
+count. One badge-only notification is sent per user and change window, however
+many to-do items the change affected.
 
 ## Register a device
 
@@ -56,6 +71,7 @@ Supported attributes:
 | `app_version`      | string | No       | The installed application version. |
 | `locale`           | string | No       | The device locale. |
 | `payload_mode`     | string | No       | `full` sends notification content in the push payload. `id_only` sends only record identifiers, for content-free payloads. New registrations default to `full`. |
+{.sortable}
 
 Example request:
 
@@ -86,10 +102,17 @@ Example response:
 
 ## Unregister a device
 
-Deletes the authenticated user's subscription for a device token, for
-example on sign-out. The token is passed in the request body rather than
-the URL so it does not appear in access logs. Returns `204 No Content` on
-success and `404 Not Found` when no matching subscription exists.
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268455) in GitLab 19.6 to also delete subscriptions that other users registered for the device token.
+
+{{< /history >}}
+
+Deletes every subscription for a device token, including subscriptions that other users registered.
+For example, call this endpoint when a user signs out.
+If a previous user's sign-out request did not reach GitLab, this call also stops that user's notifications on the device.
+The token is passed in the request body rather than the URL so it does not appear in access logs.
+Returns `204 No Content` on success and `404 Not Found` when no subscription exists for the token.
 
 ```plaintext
 DELETE /user/push_subscriptions

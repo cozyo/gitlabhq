@@ -73,6 +73,38 @@ RSpec.describe Admin::O11yServiceSettingsController, :enable_admin_mode, feature
     end
   end
 
+  shared_examples 'renders the service field for the deployment' do
+    context 'when the service is self-hosted' do
+      before do
+        allow(Observability::GroupO11ySetting).to receive(:hosted_service?).and_return(false)
+      end
+
+      it 'renders the service url field' do
+        make_request
+
+        aggregate_failures do
+          expect(response.body).to include('observability_group_o11y_setting_o11y_service_url')
+          expect(response.body).not_to include('observability_group_o11y_setting_o11y_service_name')
+        end
+      end
+    end
+
+    context 'when the service is GitLab-hosted' do
+      before do
+        allow(Observability::GroupO11ySetting).to receive(:hosted_service?).and_return(true)
+      end
+
+      it 'renders the service name field' do
+        make_request
+
+        aggregate_failures do
+          expect(response.body).to include('observability_group_o11y_setting_o11y_service_name')
+          expect(response.body).not_to include('observability_group_o11y_setting_o11y_service_url')
+        end
+      end
+    end
+  end
+
   shared_examples 'returns 404 when setting is not found' do
     it 'returns 404' do
       make_request
@@ -277,6 +309,8 @@ RSpec.describe Admin::O11yServiceSettingsController, :enable_admin_mode, feature
         expect(response).to render_template(:new)
       end
     end
+
+    it_behaves_like 'renders the service field for the deployment'
   end
 
   describe "POST admin_o11y_service_settings_path" do
@@ -340,6 +374,52 @@ RSpec.describe Admin::O11yServiceSettingsController, :enable_admin_mode, feature
           )
 
           make_request
+        end
+      end
+
+      context 'with a self-hosted service url' do
+        let(:self_hosted_url) { 'https://o11y.example.com:8080' }
+
+        let(:params) do
+          { observability_group_o11y_setting: build_settings_params(o11y_service_url: self_hosted_url) }
+        end
+
+        before do
+          allow(mock_service).to receive(:execute)
+            .and_return(ServiceResponse.success(payload: {
+              settings: instance_double(Observability::GroupO11ySetting)
+            }))
+          stub_o11y_setting_save(true)
+        end
+
+        context 'when the service is self-hosted' do
+          before do
+            allow(Observability::GroupO11ySetting).to receive(:hosted_service?).and_return(false)
+          end
+
+          it 'permits the url through to the update service' do
+            expect(mock_service).to receive(:execute).with(
+              an_instance_of(Observability::GroupO11ySetting),
+              hash_including(o11y_service_url: self_hosted_url)
+            )
+
+            make_request
+          end
+        end
+
+        context 'when the service is GitLab-hosted' do
+          before do
+            allow(Observability::GroupO11ySetting).to receive(:hosted_service?).and_return(true)
+          end
+
+          it 'filters out the url so the service name still determines the host' do
+            expect(mock_service).to receive(:execute) do |_settings, service_params|
+              expect(service_params).not_to have_key(:o11y_service_url)
+              ServiceResponse.success(payload: { settings: instance_double(Observability::GroupO11ySetting) })
+            end
+
+            make_request
+          end
         end
       end
 
@@ -472,6 +552,8 @@ RSpec.describe Admin::O11yServiceSettingsController, :enable_admin_mode, feature
       expect(assigns(:o11y_service_settings)).to eq(o11y_setting)
     end
 
+    it_behaves_like 'renders the service field for the deployment'
+
     context 'when o11y service setting is not found' do
       let(:make_request) { get edit_admin_o11y_service_setting_path(non_existing_record_id) }
 
@@ -512,6 +594,48 @@ RSpec.describe Admin::O11yServiceSettingsController, :enable_admin_mode, feature
         end
 
         make_request
+      end
+
+      context 'with a self-hosted service url' do
+        let(:self_hosted_url) { 'https://o11y.example.com:8080' }
+        let(:make_request) do
+          patch admin_o11y_service_setting_path(o11y_setting),
+            params: { observability_group_o11y_setting: build_settings_params(o11y_service_url: self_hosted_url) }
+        end
+
+        context 'when the service is self-hosted' do
+          before do
+            allow(Observability::GroupO11ySetting).to receive(:hosted_service?).and_return(false)
+          end
+
+          it 'permits the url through to the update service' do
+            expect_next_instance_of(Observability::GroupO11ySettingsUpdateService) do |service|
+              expect(service).to receive(:execute).with(
+                o11y_setting,
+                hash_including(o11y_service_url: self_hosted_url)
+              ).and_return(ServiceResponse.success)
+            end
+
+            make_request
+          end
+        end
+
+        context 'when the service is GitLab-hosted' do
+          before do
+            allow(Observability::GroupO11ySetting).to receive(:hosted_service?).and_return(true)
+          end
+
+          it 'filters out the url so the service name still determines the host' do
+            expect_next_instance_of(Observability::GroupO11ySettingsUpdateService) do |service|
+              expect(service).to receive(:execute) do |_settings, service_params|
+                expect(service_params).not_to have_key(:o11y_service_url)
+                ServiceResponse.success
+              end
+            end
+
+            make_request
+          end
+        end
       end
 
       context 'when the setting has no namespace' do

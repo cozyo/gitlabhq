@@ -8,7 +8,7 @@ module Types
         description 'A container repository protection rule designed to prevent users with a certain ' \
           'access level or lower from altering the container registry.'
 
-        authorize :admin_container_image
+        authorize :read_container_repository_protection_rule
 
         field :id,
           ::Types::GlobalIDType[::ContainerRegistry::Protection::Rule],

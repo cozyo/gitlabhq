@@ -52,6 +52,10 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
       end
     end
 
+    it_behaves_like 'hides the settings search bar' do
+      subject { make_request }
+    end
+
     context 'when domain is unverified' do
       before do
         allow(domain_presenter).to receive(:needs_verification?).and_return(true)
@@ -86,6 +90,10 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to render_template('new')
+    end
+
+    it_behaves_like 'hides the settings search bar' do
+      subject { get(:new, params: request_params) }
     end
   end
 
@@ -217,6 +225,49 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
       post :verify, params: request_params.merge(id: 'unknown-domain')
 
       expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    context 'with the verify rate limit' do
+      let(:other_user) { create(:user, maintainer_of: project) }
+
+      before do
+        allow_next_instance_of(VerifyPagesDomainService) do |service|
+          allow(service).to receive(:execute).and_return(status: :success)
+        end
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :pages_domain_verify, with_redirect: true do
+        let(:current_user) { user }
+
+        def request
+          post :verify, params: params
+        end
+
+        def request_with_second_scope
+          sign_in(other_user)
+          post :verify, params: params
+        end
+      end
+
+      context 'when the pages_domain_rate_limits flag is disabled', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_feature_flags(pages_domain_rate_limits: false)
+        end
+
+        it 'logs but does not block requests over the limit', :request_store do
+          expect(Gitlab::AuthLogger).not_to receive(:error)
+
+          6.times do
+            post :verify, params: params
+
+            # Only an unthrottled request reaches #verify, which redirects to the domain page.
+            expect(response).to redirect_to(project_pages_domain_path(project, pages_domain))
+          end
+
+          expect(Gitlab::Instrumentation::RateLimitState.payload[:rate_limit_state])
+            .to include('applimiter_pages_domain_verify:limit_pages_domain_verifies_by_user_log:log')
+        end
+      end
     end
   end
 

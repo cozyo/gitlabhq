@@ -66,12 +66,12 @@ RSpec.describe Ci::GroupVariable, feature_category: :pipeline_composition do
     let_it_be(:variable3_on_production) { create(:ci_group_variable, group: group, environment_scope: 'production') }
 
     describe '.for_environment_scope_like' do
-      it do
+      it 'returns both variables whose environment scope contains staging' do
         expect(described_class.for_environment_scope_like('staging'))
           .to match_array([variable1_on_staging1, variable2_on_staging2])
       end
 
-      it do
+      it 'returns only the variable whose environment scope contains production' do
         expect(described_class.for_environment_scope_like('production'))
           .to match_array([variable3_on_production])
       end

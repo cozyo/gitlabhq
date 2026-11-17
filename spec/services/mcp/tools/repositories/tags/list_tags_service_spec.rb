@@ -9,7 +9,7 @@ RSpec.describe Mcp::Tools::Repositories::Tags::ListTagsService, feature_category
   let(:service) { described_class.new(name: 'list_tags') }
 
   before do
-    service.set_cred(current_user: user)
+    service.set_cred(current_user: user, access_token: build_stubbed(:personal_access_token, user: user))
   end
 
   def execute(arguments)
@@ -23,7 +23,9 @@ RSpec.describe Mcp::Tools::Repositories::Tags::ListTagsService, feature_category
   describe 'class configuration' do
     it 'registers version 0.1.0 as read-only', :aggregate_failures do
       expect(described_class.available_versions).to include('0.1.0')
-      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq({ readOnlyHint: true })
+      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq(
+        { title: 'List tags', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+      )
     end
   end
 
@@ -54,7 +56,7 @@ RSpec.describe Mcp::Tools::Repositories::Tags::ListTagsService, feature_category
             type: 'integer',
             minimum: 1,
             maximum: 100,
-            description: 'Number of tags to return. Default is 20, maximum is 100.'
+            description: 'Number of tags to return; maximum is 100.'
           }
         }
       })
@@ -105,6 +107,14 @@ RSpec.describe Mcp::Tools::Repositories::Tags::ListTagsService, feature_category
     describe 'search' do
       it 'filters tags by name' do
         expect(tag_names(execute({ project_id: project.full_path, search: 'v1.1' }))).to eq(%w[v1.1.1 v1.1.0])
+      end
+
+      it 'finds a match beyond the first unfiltered page', :aggregate_failures do
+        result = execute({ project_id: project.full_path, search: '^v1.0', first: 1 })
+
+        expect(result[:isError]).to be false
+        expect(tag_names(result)).to eq(['v1.0.0'])
+        expect(result[:structuredContent][:metadata]).to eq(has_next_page: false, end_cursor: nil)
       end
 
       # Filtering happens before slicing, so the cursor must walk the matched set, not all tags.
@@ -181,8 +191,8 @@ RSpec.describe Mcp::Tools::Repositories::Tags::ListTagsService, feature_category
         expect(execute({ project_id: project.full_path, first: 100 })[:isError]).to be false
       end
 
-      it 'rejects first below the minimum' do
-        expect(execute({ project_id: project.full_path, first: 0 })[:isError]).to be true
+      it 'strips a zero first value instead of rejecting it' do
+        expect(execute({ project_id: project.full_path, first: 0 })[:isError]).to be false
       end
 
       it 'rejects first above the maximum', :aggregate_failures do
@@ -337,8 +347,10 @@ RSpec.describe Mcp::Tools::Repositories::Tags::ListTagsService, feature_category
       # A fresh service per call: the real server builds one per request, and reusing a
       # single instance would compare its memoized project lookup against itself.
       def execute_isolated(arguments)
+        access_token = build_stubbed(:personal_access_token, user: other_user)
+
         described_class.new(name: 'list_tags')
-          .tap { |svc| svc.set_cred(current_user: other_user) }
+          .tap { |svc| svc.set_cred(current_user: other_user, access_token: access_token) }
           .execute(params: { name: 'list_tags', arguments: arguments })
       end
 
@@ -365,5 +377,13 @@ RSpec.describe Mcp::Tools::Repositories::Tags::ListTagsService, feature_category
         expect(execute({ project_id: project.full_path })[:isError]).to be true
       end
     end
+  end
+
+  describe 'granular token authorization' do
+    let(:current_user) { user }
+    let(:boundary_resource) { project }
+    let(:tool_params) { { name: 'list_tags', arguments: { project_id: project.full_path } } }
+
+    it_behaves_like 'an MCP custom tool authorizing granular tokens', :read_repository_tag
   end
 end

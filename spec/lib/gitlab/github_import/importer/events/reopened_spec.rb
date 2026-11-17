@@ -17,7 +17,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::Reopened, :clean_gitlab_r
   let_it_be(:source_user) { generate_source_user(project, 1000) }
   let_it_be(:user) { create(:user) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issuable) { create(:issue, project: project) }
   let(:created_at) { 1.month.ago }
 

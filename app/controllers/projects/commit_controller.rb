@@ -6,7 +6,6 @@
 class Projects::CommitController < Projects::ApplicationController
   include RendersNotes
   include CreatesCommit
-  include DiffForPath
   include DiffHelper
   include SourcegraphDecorator
   include RapidDiffs::Resource
@@ -17,21 +16,19 @@ class Projects::CommitController < Projects::ApplicationController
   before_action :require_non_empty_project
   before_action :authorize_read_code!
   before_action :authorize_read_pipeline!, only: [:pipelines]
+  before_action :authorize_create_note!, only: [:create_discussions]
+  before_action -> {
+    check_rate_limit!(:notes_create,
+      scope: { user: current_user },
+      users_allowlist: Gitlab::CurrentSettings.current_application_settings.notes_create_limit_allowlist)
+  }, only: [:create_discussions]
   before_action :commit
-  before_action :verify_commit,
-    only: [:show, :diff_for_path, :diff_files, :pipelines, :merge_requests, :discussions, :create_discussions]
-  before_action :define_commit_vars, only: [:diff_for_path, :diff_files, :pipelines, :merge_requests]
-  before_action :define_environment,
-    only: [:show, :diff_for_path, :diff_files, :pipelines, :merge_requests]
+  before_action :verify_commit, only: [:show, :pipelines, :merge_requests, :discussions, :create_discussions]
+  before_action :define_commit_vars, only: [:pipelines, :merge_requests]
+  before_action :define_environment, only: [:show, :pipelines, :merge_requests]
   before_action :define_commit_box_vars, only: [:show, :pipelines]
-  before_action only: [:pipelines] do
-    push_frontend_feature_flag(:vue3_migrate_pipelines, current_user)
-  end
-  before_action :define_note_vars, only: [:diff_for_path, :diff_files, :discussions, :create_discussions]
+  before_action :define_note_vars, only: [:discussions, :create_discussions]
   before_action :authorize_edit_tree!, only: [:revert, :cherry_pick]
-  before_action :rate_limit_for_expanded_diff_files, only: :diff_files
-
-  COMMIT_DIFFS_PER_PAGE = 20
 
   feature_category :source_code_management
   urgency :low, [:pipelines, :merge_requests, :show]
@@ -42,17 +39,7 @@ class Projects::CommitController < Projects::ApplicationController
     apply_diff_view_cookie!
 
     respond_to do |format|
-      format.html do
-        if rapid_diffs_enabled? && !rapid_diffs_force_disabled?
-          @js_action_name = 'rapid_diffs'
-          render action: :rapid_diffs
-        else
-          define_commit_vars
-          define_note_vars
-          @ref = commit_params_safe[:id]
-          render locals: { pagination_params: pagination_params }
-        end
-      end
+      format.html
       format.diff do
         send_git_diff(@project.repository, @commit.diff_refs)
       end
@@ -63,8 +50,6 @@ class Projects::CommitController < Projects::ApplicationController
   end
 
   def discussions
-    return render_404 unless rapid_diffs_enabled?
-
     all_discussions = (@grouped_diff_discussions.values.flatten + @discussions)
 
     readable_notes = prepare_and_filter_notes(all_discussions.flat_map(&:notes)).to_set
@@ -86,23 +71,6 @@ class Projects::CommitController < Projects::ApplicationController
 
   def create_discussions
     create_discussions_for_resource
-  end
-
-  def diff_for_path
-    render_diff_for_path(@commit.diffs(diff_options))
-  end
-
-  def diff_files
-    respond_to do |format|
-      format.html do
-        render template: 'projects/commit/diff_files',
-          layout: false,
-          locals: {
-            diffs: diffs_expanded? ? @diffs.with_highlights_preloaded : @diffs,
-            environment: @environment
-          }
-      end
-    end
   end
 
   # rubocop: disable CodeReuse/ActiveRecord
@@ -217,15 +185,6 @@ class Projects::CommitController < Projects::ApplicationController
     )
   end
 
-  def rapid_diffs_enabled?
-    ::Feature.enabled?(:rapid_diffs_on_commit_show, current_user, type: :beta)
-  end
-
-  def rapid_diffs_force_disabled?
-    ::Feature.enabled?(:rapid_diffs_debug, current_user, type: :ops) &&
-      params.permit(:rapid_diffs_disabled)[:rapid_diffs_disabled] == 'true'
-  end
-
   def noteable
     @commit
   end
@@ -249,7 +208,13 @@ class Projects::CommitController < Projects::ApplicationController
     params.require(:note).permit(
       :type,
       :note,
-      position: [:old_path, :new_path, :old_line, :new_line, :position_type, :x, :y, :width, :height]
+      position: [
+        :old_path, :new_path, :old_line, :new_line, :position_type, :x, :y, :width, :height,
+        { line_range: [
+          { start: [:line_code, :type, :old_line, :new_line] },
+          { end: [:line_code, :type, :old_line, :new_line] }
+        ] }
+      ]
     ).tap do |create_params|
       enrich_note_params(create_params, params.permit(:in_reply_to_discussion_id)[:in_reply_to_discussion_id])
     end
@@ -261,6 +226,7 @@ class Projects::CommitController < Projects::ApplicationController
     elsif create_params[:position].present?
       create_params[:position][:old_line] = create_params[:position][:old_line]&.to_i.presence
       create_params[:position][:new_line] = create_params[:position][:new_line]&.to_i.presence
+      cast_line_range_lines(create_params[:position][:line_range])
       create_params[:type] = 'DiffNote' if create_params[:type].blank?
       create_params[:position][:position_type] = 'text' unless create_params[:position][:position_type].present?
       create_params[:position] = enrich_position_data(create_params[:position])
@@ -269,6 +235,15 @@ class Projects::CommitController < Projects::ApplicationController
     create_params[:type] = 'DiscussionNote' if create_params[:type].blank?
 
     create_params.merge!(noteable_params)
+  end
+
+  def cast_line_range_lines(line_range)
+    points = Array(line_range&.values_at(:start, :end)).compact
+
+    points.each do |point|
+      point[:old_line] = point[:old_line]&.to_i.presence
+      point[:new_line] = point[:new_line]&.to_i.presence
+    end
   end
 
   def enrich_position_data(position_data)
@@ -417,12 +392,6 @@ class Projects::CommitController < Projects::ApplicationController
       .new(current_user: current_user, source_project: @project, project_feature: :repository)
       .execute
       .find_by_id(commit_params_safe[:target_project_id])
-  end
-
-  def rate_limit_for_expanded_diff_files
-    return unless diffs_expanded?
-
-    check_rate_limit!(:expanded_diff_files, scope: current_user ? { user: current_user } : { ip: request.ip })
   end
 
   def complete_diff_path

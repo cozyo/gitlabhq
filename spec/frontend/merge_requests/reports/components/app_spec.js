@@ -84,11 +84,10 @@ describe('Merge request reports App component', () => {
     await waitForPromises();
   };
 
-  const createComponent = ({ initialRoute = '/', basePath = '', mrWidgetData = {} } = {}) => {
+  const createComponent = ({ initialRoute = '/', basePath = '' } = {}) => {
     gl.mrWidgetData = {
       merge_request_cached_widget_path: '/',
       merge_request_widget_path: '/',
-      ...mrWidgetData,
     };
 
     const router = new VueRouter({ mode: 'history', routes });

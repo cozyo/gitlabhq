@@ -30,7 +30,7 @@ module Types
 
     field :ci_config, resolver: Resolvers::Ci::ConfigResolver, complexity: 126, # AUTHENTICATED_MAX_COMPLEXITY / 2 + 1
       deprecated: {
-        reason: 'Use CiLint mutation: <https://docs.gitlab.com/api/graphql/reference/#mutationcilint>',
+        reason: 'Use CiLint mutation: <https://docs.gitlab.com/api/graphql/reference/mutations/#cilint>',
         milestone: '18.1'
       }
 
@@ -43,6 +43,7 @@ module Types
     field :ci_catalog_resources,
       ::Types::Ci::Catalog::ResourceType.connection_type,
       null: true,
+      max_page_size: 20,
       experiment: { milestone: '15.11' },
       description: 'All CI/CD Catalog resources under a common namespace, visible to an authorized user',
       resolver: ::Resolvers::Ci::Catalog::ResourcesResolver

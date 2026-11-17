@@ -348,6 +348,9 @@ module SearchHelper
     }
 
     attrs[:event_property] = @search_request_id if @search_request_id
+    # search_type labels the click-position counter the same way the
+    # search-side counter is labelled (see GlobalSearchRelevancyCounters).
+    attrs[:event_additional] = { search_type: @search_type }.to_json if @search_type
 
     attrs
   end

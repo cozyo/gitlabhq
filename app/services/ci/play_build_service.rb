@@ -21,6 +21,9 @@ module Ci
 
       check_access!
 
+      limits_result = validate_variable_limits
+      return limits_result if limits_result.error?
+
       input_process_result = process_job_inputs(build, inputs)
 
       return ServiceResponse.error(message: input_process_result.message) if input_process_result.error?
@@ -49,11 +52,13 @@ module Ci
     alias_method :rate_limit?, :rate_limit
 
     def rate_limited_response
-      return unless Feature.enabled?(:rate_limit_job_play, project)
-
       job_rate_limited_response(
         build, key: :job_play, per_project_key: :job_play_per_project, log_message: 'Job play rate limit exceeded'
       )
+    end
+
+    def validate_variable_limits
+      Ci::JobVariables::ValidateLimitsService.new(project, variables).execute
     end
 
     # rate_limit: false because this call was already counted as a play above.

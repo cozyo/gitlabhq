@@ -199,6 +199,13 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
 
       it_behaves_like "external issue tracker"
     end
+
+    context "with a reference inside a longer hyphenated identifier" do
+      it "ignores reference" do
+        exp = act = "See PRJ-A-41 for details"
+        expect(filter(act).to_html).to eq exp
+      end
+    end
   end
 
   context "clickup project" do

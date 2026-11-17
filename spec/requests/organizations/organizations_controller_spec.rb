@@ -266,6 +266,37 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
           expect(json_response['events'].size).to eq(limit)
         end
       end
+
+      context 'when user has access to a group in another organization' do
+        let_it_be(:group) { create(:group, :private, organization: organization) }
+        let_it_be(:other_organization) { create(:organization) }
+        let_it_be(:other_group) { create(:group, organization: other_organization) }
+
+        let_it_be(:event) do
+          create(:event, :created, group: group, project: nil, target: create(:milestone, group: group))
+        end
+
+        let_it_be(:other_event) do
+          create(:event, :created, group: other_group, project: nil, target: create(:milestone, group: other_group))
+        end
+
+        before_all do
+          group.add_developer(user)
+          other_group.add_developer(user)
+        end
+
+        before do
+          sign_in(user)
+        end
+
+        it 'only returns events from groups in the requested organization', :aggregate_failures do
+          get activity_organization_path(organization, format: :json)
+
+          expect(response.media_type).to eq('application/json')
+          expect(json_response['events'].size).to eq(1)
+          expect(json_response['events'].first['resource_parent']['full_path']).to eq(group.full_path)
+        end
+      end
     end
   end
 

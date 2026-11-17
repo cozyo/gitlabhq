@@ -1,7 +1,7 @@
 ---
-stage: Agent Foundations
-group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Governance
+group: AI Control Plane
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab Duoへのアクセスを設定します。
 title: GitLab Duoへのアクセスを設定
 ---
@@ -26,9 +26,13 @@ title: GitLab Duoへのアクセスを設定
 {{< history >}}
 
 - デフォルトの**グループなし**ルールは[GitLab 18.10で導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225728)。
-- **Member access**セクションと**No group**ルールは、GitLab 18.11で[名称変更](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229785)されました。
+- **メンバーアクセス**セクションと**グループなし**ルールは、GitLab 18.11で[名称変更](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229785)されました。
+- GitLab Self-ManagedおよびGitLab Dedicatedでのサブグループ選択は、GitLab 19.5で`duo_admin_access_rules_subgroups`という名前の[機能フラグ](../../feature_flags/_index.md)を使用して[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255453)されました。デフォルトでは有効になっています。
 
 {{< /history >}}
+
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
 
 {{< tabs >}}
 
@@ -53,14 +57,14 @@ title: GitLab Duoへのアクセスを設定
 
 これらの設定は、次のユーザーに適用されます:
 
-- **グループメンバーシップに基づいてアクセス権を制限する**の下で設定されたグループのいずれかの直接メンバーであり、トップレベルグループのプロジェクトまたはサブグループでAIアクションを実行するユーザー。
-- トップレベルグループを[default GitLab Duo namespace](../../../user/profile/preferences.md#set-a-default-gitlab-duo-namespace)として持ち、AIアクションが実行されるトップレベルグループのメンバーではないユーザー。
+- **グループメンバーシップに基づいてアクセス権を制限する**で設定されたグループのいずれかの直接のメンバーであり、トップレベルグループ内のプロジェクトまたはサブグループでAIアクションを実行するユーザー。
+- トップレベルグループを[デフォルトのGitLab Duoネームスペース](../../../user/profile/preferences.md#set-a-default-gitlab-duo-namespace)として設定しており、AIアクションが実行されるトップレベルグループのメンバーではないユーザー。
 
 アクセス制御を設定する場合、トップレベルグループの直接サブグループであるグループのみを選択できます。アクセス制御ルールでは、ネストされたサブグループを使用できません。
 
 {{< /tab >}}
 
-{{< tab title="GitLab Self-Managed" >}}
+{{< tab title="GitLab Self-ManagedおよびGitLab Dedicatedの場合" >}}
 
 前提条件: 
 
@@ -83,7 +87,7 @@ title: GitLab Duoへのアクセスを設定
 
 これらの設定は、**グループメンバーシップに基づいてアクセス権を制限する**の下で設定されたグループのいずれかの直接メンバーであるユーザーに適用されます。
 
-アクセス制御を設定する場合、トップレベルグループのみを選択できます。サブグループはアクセス制御ルールで使用できません。
+アクセス制御を設定する際には、任意のトップレベルグループまたはサブグループを選択できます。アクセスの判断はユーザーごとにキャッシュされるため、アクセスルールの変更が反映されるまで最大5分かかる場合があります。
 
 {{< /tab >}}
 
@@ -97,7 +101,7 @@ title: GitLab Duoへのアクセスを設定
 
 **すべての対象ユーザー**ルールが設定されている場合、次のユーザーはGitLab Duo Non-AgenticとGitLab Duo Agent Platformの両方にアクセスできます:
 
-- GitLab.comの場合: トップレベルグループのすべてのメンバー。
+- GitLab.com: トップレベルグループのすべてのメンバー。
 - GitLab Self-Managed: すべてのユーザー。
 
 追加の制御（トップレベルグループまたはインスタンスの機能を無効にするなど）は引き続き適用されます。
@@ -124,7 +128,7 @@ title: GitLab Duoへのアクセスを設定
 
 GitLab Duoの段階的なロールアウトを実装するには:
 
-1. パイロットユーザーのグループを作成します（例: `pilot-users`）。
+1. パイロットユーザーのグループを作成します（例: `engineering/duo-pilot`）。
 1. 一部のユーザーをこのグループに追加します。
 1. 機能を検証し、ユーザーをトレーニングしながら、徐々にグループにユーザーを追加します。
 1. 本格的なロールアウトの準備ができたら、すべてのユーザーをグループに追加します。

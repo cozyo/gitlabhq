@@ -97,6 +97,18 @@ RSpec.describe Gitlab::Ci::Config::Interpolation::Interpolator, feature_category
       expect(subject).to be_valid
       expect(subject.to_hash).to eq({ test: 'deploy gitlab.com' })
     end
+
+    context 'with an external context' do
+      let(:external_context) do
+        Gitlab::Ci::Config::External::Context.new(project: project, sha: 'HEAD', user: build(:user))
+      end
+
+      it 'adds the interpolated size to the size tracker of the external context' do
+        subject.interpolate!
+
+        expect(external_context.interpolation_size_tracker.total_bytes).to eq('deploy gitlab.com'.bytesize)
+      end
+    end
   end
 
   context 'when an interpolated value embedded in a string contains backslash sequences' do

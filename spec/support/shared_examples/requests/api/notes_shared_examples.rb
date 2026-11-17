@@ -357,6 +357,41 @@ RSpec.shared_examples 'noteable API' do |parent_type, noteable_type, id_name|
         expect(response).to have_gitlab_http_status(:forbidden)
       end
     end
+
+    context 'when request exceeds the rate limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      it 'prevents user from editing more notes' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:notes_update, scope: anything, users_allowlist: anything).and_return(true)
+
+        expect { subject }.not_to change { note.reload.note }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers).to include(
+          'Retry-After' => Gitlab::ApplicationRateLimiter.period_for(:notes_update)
+        )
+      end
+
+      it 'does not throttle when the notes_update_rate_limit feature flag is disabled' do
+        stub_feature_flags(notes_update_rate_limit: false)
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:notes_update, scope: anything, users_allowlist: anything).and_return(true)
+
+        expect { subject }.to change { note.reload.note }.to('Hello!')
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'checks the limit against the notes_create allow-list' do
+        stub_application_setting(notes_create_limit_allowlist: [user.username])
+
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:notes_update, scope: { user: user }, users_allowlist: [user.username]).and_call_original
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
   end
 
   describe "DELETE /#{parent_type}/:id/#{noteable_type}/:noteable_id/notes/:note_id", :aggregate_failures do

@@ -152,6 +152,7 @@ export default {
       avatar_url:
         'https://www.gravatar.com/avatar/e64c7d89f26bd1972efa854d13d7dd61?s=80&d=identicon',
       web_url: 'http://localhost:3000/root',
+      path: '/root',
     },
     merged_at: '2017-04-07T15:39:25.696Z',
     closed_by: null,
@@ -756,7 +757,7 @@ export const mockPipelineFailedSubscription = {
         {
           id: 'request-uuid-failed',
           status: 'FAILED',
-          pipelineId: 'gid://gitlab/Ci::Pipeline/1055',
+          pipelineId: null,
           __typename: 'CiPipelineCreationRequest',
         },
       ],

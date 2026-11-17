@@ -2,7 +2,6 @@
 
 class SentNotification < ApplicationRecord
   include PartitionedTable
-  include EachBatch
 
   self.table_name = :p_sent_notifications
 

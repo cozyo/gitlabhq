@@ -69,12 +69,16 @@ module API
             documentation: { example: "'source/full/path' not 'https://example.com/source/full/path'" }
           requires :destination_namespace,
             type: String,
-            desc: 'Destination namespace for the entity',
+            desc: 'Destination namespace for the entity. Full path of an existing group on the destination ' \
+              'instance. For `group_entity`, an empty string `""` creates a top-level group instead. ' \
+              'Personal namespaces are not supported.',
             destination_namespace_path: true,
             documentation: { example: "'destination_namespace' or 'destination/namespace'" }
           optional :destination_slug,
             type: String,
-            desc: 'Destination slug for the entity',
+            desc: 'Destination slug for the entity. GitLab uses the slug as the URL path to the entity. ' \
+              'The name of the imported entity is copied from the name of the source entity, not the slug. ' \
+              'Required unless the deprecated `destination_name` is set.',
             destination_slug_path: true,
             documentation: { example: "'destination_slug' not 'destination/slug'" }
           optional :destination_name,
@@ -235,6 +239,7 @@ module API
         detail 'Lists all failed import records for a group or project migration entity. This feature was ' \
           'introduced in GitLab 16.6.'
         success code: 200, model: Entities::BulkImports::EntityFailure
+        is_array true
         failure [
           { code: 401, message: 'Unauthorized' },
           { code: 404, message: 'Not found' },
@@ -252,7 +257,9 @@ module API
       end
 
       desc 'Cancel a migration' do
-        detail 'Cancels a direct transfer migration. This feature was introduced in GitLab 17.1.'
+        detail 'Cancels a direct transfer or offline transfer migration. Migrations that already finished, ' \
+          'failed, timed out, or were canceled keep their status, but any entities still running are canceled. ' \
+          'This feature was introduced in GitLab 17.1.'
         success code: 200, model: Entities::BulkImport
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -273,7 +280,12 @@ module API
         not_found! unless bulk_import
         authenticated_as_admin! unless bulk_import.user == current_user
 
-        bulk_import.cancel!
+        if bulk_import.can_cancel?
+          bulk_import.cancel!
+        else
+          # A failed or timed out import can still have entities running, so stop those.
+          bulk_import.propagate_cancel
+        end
 
         status :ok
         present bulk_import, with: Entities::BulkImport

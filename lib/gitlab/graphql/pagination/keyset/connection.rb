@@ -156,6 +156,8 @@ module Gitlab
 
             decoded_cursor = ordering_from_encoded_json(encoded_cursor)
             order.apply_cursor_conditions(sliced, decoded_cursor)
+          rescue Gitlab::Pagination::Keyset::InvalidCursorError => e
+            raise Gitlab::Graphql::Errors::ArgumentError, e.message
           end
 
           def limit_value
@@ -183,7 +185,10 @@ module Gitlab
           end
 
           def ordering_from_encoded_json(cursor)
-            Gitlab::Json.safe_parse(decode(cursor))
+            ordering = Gitlab::Json.safe_parse(decode(cursor))
+            raise JSON::ParserError unless ordering.is_a?(Hash)
+
+            ordering
           rescue JSON::ParserError
             raise Gitlab::Graphql::Errors::ArgumentError, "Please provide a valid cursor"
           end

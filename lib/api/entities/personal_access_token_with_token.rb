@@ -3,7 +3,7 @@
 module API
   module Entities
     class PersonalAccessTokenWithToken < Entities::PersonalAccessToken
-      expose :token
+      expose :token, documentation: { type: 'String', example: 'glpat-<example-token>' }
     end
   end
 end

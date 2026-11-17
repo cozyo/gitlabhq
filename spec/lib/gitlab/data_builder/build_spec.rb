@@ -39,7 +39,7 @@ RSpec.describe Gitlab::DataBuilder::Build, feature_category: :integrations do
     it { expect(data[:retries_count]).to eq(ci_build.retries_count) }
     it { expect(data[:commit][:name]).to eq(pipeline.name) }
 
-    it do
+    it 'returns only the user id, name, username, avatar url and email' do
       expect(data[:user]).to eq(
         {
           id: user.id,
@@ -66,6 +66,51 @@ RSpec.describe Gitlab::DataBuilder::Build, feature_category: :integrations do
         expect(ci_build).not_to receive(:retries_count)
 
         expect(data[:retries_count]).to eq(3)
+      end
+    end
+
+    context 'when a Git commit is supplied' do
+      let(:git_commit) do
+        Commit.from_hash({
+          id: pipeline.sha,
+          message: 'Cached Git message',
+          author_name: 'Commit author',
+          author_email: 'commit-author@example.com'
+        }, ci_build.project)
+      end
+
+      let(:data) { described_class.build(ci_build, git_commit: git_commit) }
+
+      it 'uses its Git data without loading the pipeline commit', :aggregate_failures do
+        expect(ci_build).not_to receive(:commit)
+        expect(pipeline).not_to receive(:commit)
+
+        expect(data[:commit]).to include(
+          id: pipeline.id,
+          name: pipeline.name,
+          sha: pipeline.sha,
+          message: 'Cached Git message',
+          author_name: 'Commit author',
+          author_email: 'commit-author@example.com',
+          author_url: 'mailto:commit-author@example.com',
+          status: pipeline.status,
+          started_at: pipeline.started_at,
+          finished_at: pipeline.finished_at
+        )
+      end
+
+      context 'when the supplied commit is missing' do
+        let(:git_commit) { nil }
+
+        it 'preserves the missing-commit payload', :aggregate_failures do
+          expect(ci_build).not_to receive(:commit)
+          expect(pipeline).not_to receive(:commit)
+
+          expect(data[:commit]).to include(
+            id: pipeline.id, sha: pipeline.sha, message: nil,
+            author_name: nil, author_email: nil, author_url: 'mailto:'
+          )
+        end
       end
     end
 

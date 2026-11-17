@@ -59,12 +59,17 @@ module Integrations
 
         PropagateIntegrationWorker.perform_async(integration.id) unless integration.project_level?
 
+        after_install(installation)
+
         ServiceResponse.success
       end
 
       private
 
       attr_reader :current_user, :params
+
+      # Runs once the install succeeded; it must not fail it. Overridden in EE.
+      def after_install(_installation); end
 
       def update_installation!(integration, installation, slack_data)
         # `authorized_scope_names=` resolves API scopes against the installation's own

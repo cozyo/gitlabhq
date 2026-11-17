@@ -13,8 +13,8 @@ module API
       expose :fingerprint_sha256,
         documentation: { type: 'String', example: 'Jrs3LD1Ji30xNLtTVf9NDCj7kkBgPBb2pjvTZ3HfIgU' }
 
-      expose :projects_with_write_access, using: Entities::ProjectIdentity, if: ->(_, options) { options[:include_projects_with_write_access] }
-      expose :projects_with_readonly_access, using: Entities::ProjectIdentity, if: ->(_, options) { options[:include_projects_with_readonly_access] }
+      expose :projects_with_write_access, using: Entities::ProjectIdentity, if: ->(_, options) { options[:include_projects_with_write_access] }, documentation: { is_array: true }
+      expose :projects_with_readonly_access, using: Entities::ProjectIdentity, if: ->(_, options) { options[:include_projects_with_readonly_access] }, documentation: { is_array: true }
     end
   end
 end

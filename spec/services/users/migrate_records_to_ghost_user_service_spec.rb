@@ -254,6 +254,18 @@ RSpec.describe Users::MigrateRecordsToGhostUserService, feature_category: :user_
       service.execute
     end
 
+    context 'when the user has bulk import exports' do
+      let!(:export_upload) do
+        create(:bulk_import_export_upload, :with_export_file, export: create(:bulk_import_export, user: user))
+      end
+
+      it 'removes the export uploads' do
+        uploads = Upload.for_model_type_and_id(BulkImports::ExportUpload, export_upload.id)
+
+        expect { service.execute }.to change { uploads.count }.from(1).to(0)
+      end
+    end
+
     context 'for batched nullify' do
       # rubocop:disable Layout/LineLength
       def nullify_in_batches_regexp(table, column, user, batch_size: 100)

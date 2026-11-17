@@ -61,6 +61,11 @@ export default {
       required: false,
       default: __('Retry'),
     },
+    variant: {
+      type: String,
+      required: false,
+      default: 'confirm',
+    },
   },
   emits: ['update-variables-clicked'],
   data() {
@@ -104,7 +109,7 @@ export default {
       v-gl-modal="modalId"
       :aria-label="retryButtonTitle"
       category="primary"
-      variant="confirm"
+      :variant="variant"
       data-testid="retry-job-button"
     >
       {{ retryButtonTitle }}
@@ -114,7 +119,7 @@ export default {
       v-else-if="isManualJob"
       :aria-label="retryButtonTitle"
       category="primary"
-      variant="confirm"
+      :variant="variant"
       data-testid="manual-run-again-btn"
       :loading="isLoading"
       @click="retryManualJob"
@@ -127,7 +132,7 @@ export default {
       :href="href"
       :aria-label="retryButtonTitle"
       category="primary"
-      variant="confirm"
+      :variant="variant"
       data-method="post"
       data-testid="retry-job-link"
     >
@@ -137,7 +142,7 @@ export default {
     <gl-disclosure-dropdown
       v-if="showRetryWithModifiedValues"
       category="primary"
-      variant="confirm"
+      :variant="variant"
       placement="bottom-end"
       :aria-label="$options.i18n.retryWithModifiedValue"
     >

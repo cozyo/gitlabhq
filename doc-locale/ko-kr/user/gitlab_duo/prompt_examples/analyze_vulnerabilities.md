@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Duo Chat
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 보안 취약성을 분석하고 비즈니스 영향을 기반으로 수정을 우선순위화합니다.
 title: 보안 취약성 분석 및 수정 우선순위화
 ---

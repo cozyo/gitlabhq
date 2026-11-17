@@ -131,7 +131,7 @@ RSpec.describe Gitlab::Database, feature_category: :database do
             .and_return(ci_db_config)
         end
 
-        let(:ci_db_config) { instance_double('ActiveRecord::DatabaseConfigurations::HashConfig') }
+        let(:ci_db_config) { instance_double(ActiveRecord::DatabaseConfigurations::HashConfig) }
 
         it 'returns true for ci' do
           expect(described_class.has_config?(:ci)).to be(true)
@@ -575,6 +575,20 @@ RSpec.describe Gitlab::Database, feature_category: :database do
     end
   end
 
+  describe '.fold_identifier' do
+    it 'downcases ASCII characters' do
+      expect(described_class.fold_identifier('Statement_TIMEOUT')).to eq('statement_timeout')
+    end
+
+    it 'accepts a symbol' do
+      expect(described_class.fold_identifier(:Statement_TIMEOUT)).to eq('statement_timeout')
+    end
+
+    it 'leaves a non-ASCII character that Unicode downcasing would fold onto ASCII' do
+      expect(described_class.fold_identifier("STATEMENT_TIME\u212AUT")).to eq("statement_time\u212Aut")
+    end
+  end
+
   describe '.all_uncached' do
     let(:base_model) do
       Class.new do
@@ -618,6 +632,24 @@ RSpec.describe Gitlab::Database, feature_category: :database do
       end
 
       expect(yielded_to_block).to be(true)
+    end
+  end
+
+  describe '.inside_transaction?' do
+    it 'returns false when no transaction is open' do
+      expect(described_class.inside_transaction?).to be(false)
+    end
+
+    it 'returns true when a transaction is open on main' do
+      ApplicationRecord.transaction do
+        expect(described_class.inside_transaction?).to be(true)
+      end
+    end
+
+    it 'returns true when a transaction is open on another database' do
+      Ci::ApplicationRecord.transaction do
+        expect(described_class.inside_transaction?).to be(true)
+      end
     end
   end
 

@@ -91,7 +91,7 @@ RSpec.describe Ci::PipelineProcessing::AtomicProcessingService, feature_category
     let_it_be(:user)    { project.first_owner }
 
     let(:pipeline) do
-      create(:ci_empty_pipeline, ref: 'master', project: project)
+      create(:ci_pipeline, ref: 'master', project: project)
     end
 
     context 'when simple pipeline is defined' do
@@ -136,6 +136,13 @@ RSpec.describe Ci::PipelineProcessing::AtomicProcessingService, feature_category
           expect(jobs).not_to be_empty
           expect(jobs.map { |job| job.association(:project).target }).to all(be(pipeline.project))
           expect(jobs.map { |job| job.project.association(:namespace).target }).to all(be(pipeline.project.namespace))
+        end
+      end
+
+      describe 'stage updates' do
+        it 'shares the in-memory project with the stages it saves' do
+          expect { process_pipeline }
+            .not_to exceed_query_limit(0).for_query(/find_projects_by_id|FROM "projects"/)
         end
       end
     end
@@ -1300,7 +1307,7 @@ RSpec.describe Ci::PipelineProcessing::AtomicProcessingService, feature_category
     end
 
     context 'when the exclusive lease is taken' do
-      let(:pipeline) { build_stubbed(:ci_empty_pipeline, ref: 'master', project: project) }
+      let(:pipeline) { build_stubbed(:ci_pipeline, ref: 'master', project: project) }
       let(:lease_key) { "ci/pipeline_processing/atomic_processing_service::pipeline_id:#{pipeline.id}" }
 
       before do
@@ -1758,7 +1765,14 @@ RSpec.describe Ci::PipelineProcessing::AtomicProcessingService, feature_category
     end
 
     def with_stage_opts(opts)
-      { stage: "stage-#{opts[:stage_idx].to_i}" }.merge(opts)
+      name = opts.delete(:stage) || "stage-#{opts[:stage_idx].to_i}"
+
+      { ci_stage: find_or_create_stage(name, opts[:stage_idx].to_i) }.merge(opts)
+    end
+
+    def find_or_create_stage(name, position)
+      pipeline.stages.find_by(name: name) ||
+        create(:ci_stage, pipeline: pipeline, name: name, position: position, status: 'created')
     end
 
     def delayed_options

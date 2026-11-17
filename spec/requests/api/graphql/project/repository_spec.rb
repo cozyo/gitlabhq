@@ -326,6 +326,30 @@ RSpec.describe 'getting a repository in a project', feature_category: :source_co
         expect(graphql_data.dig('project', 'repository', 'commit')).to be_nil
       end
     end
+
+    describe 'granular PAT authorization' do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_code] do
+        let(:fields) { %(commit(ref: "#{ref}") { diffs { newPath diff } }) }
+        let(:skipped_data_path) { %i[project repository commit diffs] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_code] do
+        let(:fields) { %(commit(ref: "#{ref}") { diffStats { path additions deletions } }) }
+        let(:skipped_data_path) { %i[project repository commit diff_stats] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_code] do
+        let(:fields) { %(commit(ref: "#{ref}") { diffStatsSummary { fileCount additions deletions changes } }) }
+        let(:skipped_data_path) { %i[project repository commit diff_stats_summary] }
+      end
+    end
   end
 
   describe 'commits field' do

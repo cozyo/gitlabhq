@@ -273,6 +273,24 @@ RSpec.describe 'Future fields', feature_category: :shared do
     end
   end
 
+  context 'when a variable is used only in a directive on a tagged missing field' do
+    let(:query) do
+      format(<<~GRAPHQL, version: Gitlab.version_info.to_s)
+      query fetchData($include: Boolean = false) {
+        __typename
+        futureField @include(if: $include) @gl_introduced(version: "%{version}")
+      }
+      GRAPHQL
+    end
+
+    it 'returns null without unused-variable errors', :aggregate_failures do
+      post_graphql(query, current_user: current_user, variables: { include: true })
+
+      expect(graphql_errors).to be_blank
+      expect(graphql_data['futureField']).to be_nil
+    end
+  end
+
   context 'when the tagged missing field is the only selection' do
     let(:query) do
       format(<<~GRAPHQL, version: Gitlab.version_info.to_s)

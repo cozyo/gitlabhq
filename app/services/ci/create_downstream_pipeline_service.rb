@@ -40,6 +40,9 @@ module Ci
       log_downstream_pipeline_creation(downstream_pipeline)
       log_audit_event(downstream_pipeline)
       update_bridge_status!(@bridge, downstream_pipeline)
+    rescue ::Ci::Pipeline::VariablesFileMissingError
+      @bridge.reset.drop!(:pipeline_variables_file_missing)
+      ServiceResponse.error(message: 'Pipeline variables file is missing')
     rescue StandardError => e
       @bridge.reset.drop!(:data_integrity_failure)
       raise e
@@ -50,6 +53,8 @@ module Ci
     end
 
     private
+
+    attr_reader :bridge
 
     def update_bridge_status!(bridge, pipeline)
       if pipeline.created_successfully?
@@ -161,7 +166,7 @@ module Ci
         # via the :create_bot_pipeline permission.
         access.can_run_pipeline_on_branch?(Gitlab::Git.ref_name(target_ref))
       elsif Gitlab::Git.tag_ref?(target_ref)
-        access.can_create_tag?(Gitlab::Git.ref_name(target_ref))
+        access.can_run_pipeline_on_tag?(Gitlab::Git.ref_name(target_ref))
       elsif @bridge.triggers_child_pipeline? && MergeRequest.merge_request_ref?(target_ref)
         # For MR refs, check permissions based on fork vs same-project
         # See: lib/gitlab/ci/pipeline/chain/validate/abilities.rb
@@ -202,7 +207,12 @@ module Ci
 
       # only applies to parent-child pipelines not multi-project
       ancestors_of_new_child = @bridge.pipeline.self_and_project_ancestors
-      ancestors_of_new_child.count > MAX_NESTED_CHILDREN
+      ancestors_of_new_child.count > max_nested_children
+    end
+
+    # Overridden in EE
+    def max_nested_children
+      MAX_NESTED_CHILDREN
     end
 
     def pipeline_tree_too_large?

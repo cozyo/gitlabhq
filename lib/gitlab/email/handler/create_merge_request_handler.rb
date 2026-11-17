@@ -58,6 +58,8 @@ module Gitlab
         end
 
         def create_merge_request
+          ::MergeRequests::CreateService.rate_limit!(project: project, current_user: author)
+
           merge_request = build_merge_request
 
           if patch_attachments.any?

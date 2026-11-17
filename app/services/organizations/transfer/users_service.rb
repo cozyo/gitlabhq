@@ -15,8 +15,10 @@ module Organizations
         def migratable_models
           ApplicationRecord.descendants.select do |model|
             !model.to_s.in?(skipped_transfer_models) &&
-              model.reflect_on_all_associations.one? { |assoc| assoc.class_name == 'User' } &&
-              model.reflect_on_all_associations.one? { |assoc| assoc.class_name == 'Organizations::Organization' }
+              model.reflect_on_all_associations.one? { |assoc| associated_class(assoc) == ::User } &&
+              model.reflect_on_all_associations.one? do |assoc|
+                associated_class(assoc) == ::Organizations::Organization
+              end
           end
         end
         strong_memoize_attr :migratable_models
@@ -28,12 +30,26 @@ module Organizations
             # be auto-discovered. It follows its reporter, handled in #update_abuse_reports.
             "AbuseReport",
             "Ai::Catalog::ItemConsumer",
+            # Owned by their Ai::Catalog::Item; GroupsService transfers them scoped by item.
+            "Ai::Catalog::ItemStar",
+            "Ai::Catalog::ItemVersion",
+            # MCP servers are organization-level, so they stay when their creator moves.
+            "Ai::Catalog::McpServer",
+            "Ai::Catalog::McpServerBlock",
+            "Ai::Catalog::McpServersUser",
+            # Memory is scoped per-organization; rows stay with the old org when a user transfers.
+            "Ai::OrganizationUserMemory",
+            # EE moves a group's rows with the group, a personal namespace's rows with its owner,
+            # and the rest with their user.
+            "Ai::TokenDailyUsage",
             # AntiAbuse::Event would be auto-discovered through its only User association, the
             # reported user. Its organization_id derives from the parent report instead, so
             # #update_abuse_reports transfers it by abuse_report_id. Events with a NULL
             # abuse_report_id are not moved; the only writer,
             # AntiAbuse::SpamAbuseEventsWorker, always sets it.
             "AntiAbuse::Event",
+            # Owned by its dashboard; GroupsService transfers it scoped by dashboard.
+            "Analytics::CustomDashboards::DashboardVersion",
             "Authz::AdminRole",
             "Authz::GranularScope",
             "Authz::OauthApplicationGranularScope",
@@ -44,12 +60,17 @@ module Organizations
             # declares no organization association today, so it is already excluded; this entry
             # makes the intent explicit.
             "BulkImports::Export",
+            # Cd::VersionSet derives its organization_id from its application; created_by is only
+            # the author, so the version set must not follow them.
+            "Cd::VersionSet",
             "Clusters::Cluster",
             # Dependencies::DependencyListExport is scoped to one of project/group/pipeline per
             # `only_one_exportable`. Its organization_id is derived from the project/group and
             # cannot be updated independently under the
             # num_nonnulls(group_id, organization_id, project_id) = 1 check constraint.
             "Dependencies::DependencyListExport",
+            # OauthAccessToken subclasses Doorkeeper::AccessToken on the same table, so it moves these rows.
+            "Doorkeeper::AccessToken",
             "GitlabSubscriptions::AddOnPurchase",
             "GitlabSubscriptions::SeatAssignment",
             "GitlabSubscriptions::UserAddOnAssignment",
@@ -64,12 +85,39 @@ module Organizations
             # makes the intent explicit.
             "Import::Sync::Repository",
             "MemberRole",
+            # Memberships in the new organization are created by #create_new_organization_memberships;
+            # moving the old rows would collide with them and carry over access levels.
+            "Organizations::OrganizationUser",
             "Project", # migrated by a dedicated service
             "ProjectSnippet",
+            # The mapping must stay in its agent's project's organization; creator_id is only the
+            # author. GroupsService transfers it with the agent's project.
+            "RemoteDevelopment::OrganizationClusterAgentMapping",
+            # Owned by its report; #update_abuse_reports transfers it by abuse_report_id.
+            "ResourceEvents::AbuseReportEvent",
             "Snippet",
             "User", # migrated by a dedicated service
-            "Vulnerabilities::Export" # scoped to group/project; transferred by SecurityExportsService
+            "Vulnerabilities::Export", # scoped to group/project; transferred by SecurityExportsService
+            # Workforce::Person belongs to the tenant that imported the hierarchy, not to the
+            # GitLab user it happens to be matched to. Its organization_id comes from the
+            # hierarchy under the num_nonnulls(group_id, organization_id) = 1 check constraint,
+            # so a user transfer must not move it.
+            "Workforce::Person"
           ]
+        end
+
+        private
+
+        # Compares resolved classes rather than class_name strings, which differ for inferred
+        # names inside a namespace (e.g. 'Organization') or a leading '::'.
+        def associated_class(assoc)
+          return if assoc.polymorphic?
+
+          assoc.klass
+        # NameError: the class does not exist. ArgumentError: it is not a model, e.g. a
+        # background migration's inline model resolving `belongs_to :group` to a non-model constant.
+        rescue NameError, ArgumentError
+          nil
         end
       end
 
@@ -78,9 +126,28 @@ module Organizations
         @new_organization = new_organization
       end
 
+      def async_execute
+        validation_error = validate
+        return validation_error if validation_error
+
+        Organizations::TransferUsersWorker.perform_async(
+          {
+            'user_ids' => users.ids, # rubocop:disable CodeReuse/ActiveRecord -- .ids is reasonable here
+            'organization_id' => new_organization.id
+          }
+        )
+
+        ServiceResponse.success(message: s_("TransferOrganization|User transfer to organization initiated"))
+      end
+
       def execute
-        return ServiceResponse.error(message: transfer_error) unless can_transfer_users?
-        return ServiceResponse.error(message: already_transferred_error) if already_transferred?
+        validation_error = validate
+        return validation_error if validation_error
+
+        # Capture log fields before the transaction. If the transfer fails, the
+        # transaction is aborted and any DB read would raise PG::InFailedSqlTransaction
+        # during error logging.
+        capture_log_context
 
         # Only create a transaction if we're not already in one
         # This allows the related organization group transfer
@@ -95,18 +162,22 @@ module Organizations
           end
         end
 
+        log_transfer_success
         ServiceResponse.success
       rescue StandardError => e
         # When in outer transaction: re-raise to propagate and trigger rollback
         # When managing own transaction: return error (transaction already rolled back)
         raise e if in_outer_transaction
 
-        ServiceResponse.error(message: e.message)
+        log_transfer_error(e.message)
+        ServiceResponse.error(message: e.message, payload: { exception: e })
       end
 
-      # Pre-create bot users before the transaction to avoid exclusive lease errors
-      # This is called by the group transfer service before starting the transaction
+      # Pre-create bot users before the transaction to avoid exclusive lease errors.
+      # No-ops on an invalid transfer so it never creates bots for a transfer #execute rejects.
       def prepare_bots
+        return if validate
+
         new_organization_bots
       end
 
@@ -138,6 +209,14 @@ module Organizations
 
       attr_reader :users, :new_organization
 
+      def validate
+        return ServiceResponse.error(message: transfer_error) unless can_transfer_users?
+        return ServiceResponse.error(message: already_transferred_error) if already_transferred?
+        return ServiceResponse.error(message: internal_users_error) if internal_users?
+
+        nil
+      end
+
       def perform_transfer
         users.each_batch(of: BATCH_SIZE) do |user_batch|
           user_ids = user_batch.ids # rubocop:disable CodeReuse/ActiveRecord -- .ids is reasonable here
@@ -149,6 +228,7 @@ module Organizations
           update_import_failures(user_ids)
           update_granular_scopes(user_ids)
           update_oauth_consent_grant_granular_scopes(user_ids)
+          update_auth_artifacts(user_ids)
           update_associated_organization_ids(user_ids)
           update_personal_snippet_notes(user_ids)
           update_user_agent_details(user_ids)
@@ -157,7 +237,7 @@ module Organizations
           update_oauth_applications(user_ids)
           update_abuse_reports(user_ids)
           transfer_ee_associations(user_ids)
-          fire_upload_triggers(user_ids)
+          update_personal_snippet_uploads(user_ids)
         end
       end
 
@@ -179,7 +259,20 @@ module Organizations
 
       def update_users(user_ids)
         User.id_in(user_ids).update_all(user_transfer_attributes)
+        create_new_organization_memberships(user_ids)
         user_namespaces(user_ids).update_all(transfer_attributes)
+      end
+
+      def create_new_organization_memberships(user_ids)
+        records = user_ids.map do |user_id|
+          { organization_id: new_organization.id, user_id: user_id, access_level: :default }
+        end
+
+        Organizations::OrganizationUser.upsert_all(
+          records,
+          unique_by: [:organization_id, :user_id],
+          on_duplicate: :skip
+        )
       end
 
       # rubocop:disable CodeReuse/ActiveRecord -- Only for .ids and .pluck which are reasonable uses
@@ -239,10 +332,17 @@ module Organizations
         old_organization.id == new_organization.id
       end
 
+      # Internal users (the ghost user and organization-level bots) are looked up per organization
+      # during the transfer, so they must not be moved. Service accounts and project bots are
+      # genuinely user-owned and transfer correctly, so they are allowed.
+      def internal_users?
+        users.with_user_types(::User::INTERNAL_USER_TYPES).exists?
+      end
+
       # These are organization-specific bots that may be the author of Todos.
       def old_organization_bots
         bot_types =
-          %i[ghost support_bot alert_bot security_bot automation_bot duo_code_review_bot admin_bot]
+          %i[ghost support_bot alert_bot security_bot automation_bot duo_code_review_bot admin_bot orbit_bot]
 
         bot_types.index_with do |user_type|
           User.with_user_types(user_type).in_organization(old_organization).first
@@ -282,7 +382,8 @@ module Organizations
 
       def update_oauth_application_granular_scopes(user_ids)
         application_ids = Authn::OauthApplication
-          .where(owner_type: 'User', owner_id: user_ids, organization_id: old_organization.id)
+          .owned_by_users(user_ids)
+          .where(organization_id: old_organization.id)
           .select(:id)
 
         update_granular_scopes_through(Authz::OauthApplicationGranularScope, application_id: application_ids)
@@ -325,10 +426,7 @@ module Organizations
 
       def update_user_agent_details(user_ids)
         update_organization_id_for(UserAgentDetail) do |relation|
-          relation.where(
-            subject_type: 'Snippet',
-            subject_id: PersonalSnippet.where(author_id: user_ids).select(:id)
-          )
+          relation.for_subjects('Snippet', PersonalSnippet.where(author_id: user_ids).select(:id))
         end
       end
 
@@ -371,6 +469,46 @@ module Organizations
       # rubocop:enable CodeReuse/ActiveRecord
 
       # rubocop:disable CodeReuse/ActiveRecord -- Query specific to this service
+      # Parent PATs and access grants are looked up in the old organization, so this must run before
+      # #update_associated_organization_ids moves them.
+      def update_auth_artifacts(user_ids)
+        update_pat_last_used_ips(user_ids)
+
+        grant_ids = Doorkeeper::AccessGrant
+          .where(resource_owner_id: user_ids, organization_id: old_organization.id)
+          .select(:id)
+
+        # ANY(ARRAY(...)) resolves the grants first; as IN, users without grants make each_batch walk the pkey.
+        update_organization_id_for(Doorkeeper::OpenidConnect::Request) do |relation|
+          relation.where('oauth_openid_requests.access_grant_id = ANY(ARRAY(?))', grant_ids)
+        end
+
+        update_organization_id_for(Doorkeeper::DeviceAuthorizationGrant::DeviceGrant) do |relation|
+          relation.where(resource_owner_id: user_ids)
+        end
+      end
+
+      # Batches over the parent PATs with keyset pagination: each_batch on the IP table orders by its
+      # primary key, which the planner walks instead of using the personal_access_token_id index.
+      def update_pat_last_used_ips(user_ids)
+        array_scope = User.id_in(user_ids).select(:id)
+        array_mapping_scope = ->(user_id_expression) do
+          PersonalAccessToken.where(PersonalAccessToken.arel_table[:user_id].eq(user_id_expression))
+        end
+        token_scope = PersonalAccessToken.where(organization_id: old_organization.id).select(:id).order(:id)
+
+        Gitlab::Pagination::Keyset::Iterator.new(
+          scope: token_scope,
+          in_operator_optimization_options: { array_scope: array_scope, array_mapping_scope: array_mapping_scope }
+        ).each_batch(of: ORGANIZATION_ID_UPDATE_BATCH_SIZE) do |tokens|
+          Authn::PersonalAccessTokenLastUsedIp
+            .where(organization_id: old_organization.id, personal_access_token_id: tokens.map(&:id))
+            .update_all(organization_id: new_organization.id)
+        end
+      end
+      # rubocop:enable CodeReuse/ActiveRecord
+
+      # rubocop:disable CodeReuse/ActiveRecord -- Query specific to this service
       # Abuse reports follow their reporter, matching AntiAbuse::AbuseReport::CreateService which
       # sets organization_id from params[:reporter].organization_id.
       #
@@ -388,6 +526,10 @@ module Organizations
           relation.where(abuse_report_id: report_ids)
         end
 
+        update_organization_id_for(ResourceEvents::AbuseReportEvent) do |relation|
+          relation.where(abuse_report_id: report_ids)
+        end
+
         update_organization_id_for(AbuseReport) do |relation|
           relation.by_reporter_id(user_ids)
         end
@@ -400,17 +542,15 @@ module Organizations
       end
       # rubocop:enable CodeReuse/ActiveRecord
 
-      # rubocop:disable CodeReuse/ActiveRecord -- Query specific to this service
       def update_oauth_applications(user_ids)
         update_organization_id_for(Authn::OauthApplication) do |relation|
-          relation.where(owner_type: 'User', owner_id: user_ids)
+          relation.owned_by_users(user_ids)
         end
       end
-      # rubocop:enable CodeReuse/ActiveRecord
 
       def transfer_ee_associations(user_ids); end
 
-      def fire_upload_triggers(user_ids); end
+      def update_personal_snippet_uploads(user_ids); end
 
       def organization_not_found_error
         s_("TransferOrganization|Cannot transfer users because the existing organization could not be found.")
@@ -423,6 +563,43 @@ module Organizations
 
       def already_transferred_error
         s_("TransferOrganization|Users are already in the target organization.")
+      end
+
+      def internal_users_error
+        s_("TransferOrganization|Internal users such as the ghost user and bots cannot be transferred.")
+      end
+
+      # Only called after #validate passes, so old_organization is present and
+      # new_organization is always set from the constructor.
+      def capture_log_context
+        @log_context = {
+          Labkit::Fields::GL_ORGANIZATION_ID => new_organization.id,
+          old_organization_id: old_organization.id,
+          user_ids: users.ids # rubocop:disable CodeReuse/ActiveRecord -- .ids is reasonable here
+        }
+      end
+
+      def log_transfer_success
+        log_transfer
+      end
+
+      def log_transfer_error(error_message)
+        log_transfer(error_message)
+      end
+
+      def log_transfer(error_message = nil)
+        action = error_message.nil? ? "were" : "were not"
+
+        log_payload = (@log_context || {}).merge(
+          message: "Users #{action} transferred to a new organization",
+          error_message: error_message
+        )
+
+        if error_message.nil?
+          ::Gitlab::AppLogger.info(log_payload)
+        else
+          ::Gitlab::AppLogger.error(log_payload)
+        end
       end
     end
   end

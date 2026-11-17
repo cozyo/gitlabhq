@@ -36,7 +36,8 @@ module Types
       field :model_id, ::Types::GlobalIDType[::Ml::Model], null: true, description: 'ID of the model.'
 
       field :candidates, ::Types::Ml::CandidateType.connection_type, null: true,
-        description: 'Candidates of the experiment.'
+        description: 'Candidates of the experiment.',
+        resolver: ::Resolvers::Ml::CandidatesResolver
     end
   end
   # rubocop: enable Graphql/AuthorizeTypes

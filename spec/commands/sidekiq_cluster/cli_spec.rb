@@ -331,8 +331,8 @@ RSpec.describe Gitlab::SidekiqCluster::CLI, :stub_settings_source, feature_categ
       let(:sidekiq_exporter_enabled) { true }
       let(:metrics_server_pid) { 99 }
       let(:sidekiq_worker_pids) { [2, 42] }
-      let(:waiter_threads) { [instance_double('Process::Waiter'), instance_double('Process::Waiter')] }
-      let(:process_status) { instance_double('Process::Status') }
+      let(:waiter_threads) { [instance_double(Process::Waiter), instance_double(Process::Waiter)] }
+      let(:process_status) { instance_double(Process::Status) }
 
       before do
         allow(Gitlab::SidekiqCluster).to receive(:start).and_return(waiter_threads)

@@ -57,6 +57,15 @@ describe('Blob Content component', () => {
       expect(wrapper.findComponent(RichViewer).props('isSnippet')).toBe(true);
     });
 
+    it.each([true, false])('passes isSnippet=%s to the error component', (isSnippet) => {
+      createComponent(
+        { isSnippet },
+        { ...SimpleViewerMock, renderError: BLOB_RENDER_ERRORS.REASONS.COLLAPSED.id },
+      );
+
+      expect(wrapper.findComponent(BlobContentError).props('isSnippet')).toBe(isSnippet);
+    });
+
     it.each`
       type        | mock                | viewer
       ${'simple'} | ${SimpleViewerMock} | ${SimpleViewer}

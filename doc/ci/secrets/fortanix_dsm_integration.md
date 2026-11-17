@@ -1,8 +1,8 @@
 ---
 type: concepts, howto
-stage: Software Supply Chain Security
-group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Platform
+group: Secrets Manager Application
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Use Fortanix Data Security Manager (DSM) with GitLab'
 ---
 

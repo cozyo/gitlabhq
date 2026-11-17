@@ -5,6 +5,7 @@ import {
   dateRangeFilterToUtc,
   dateRangeGranularity,
   resolveDateRangeFilter,
+  scopePickerIndentClass,
 } from '~/explore/analytics_dashboards/components/utils';
 
 // The jest environment freezes today at 2020-07-06.
@@ -279,5 +280,22 @@ describe('dateRangeFilterToUtc', () => {
 
   it('returns an empty filter given nothing', () => {
     expect(dateRangeFilterToUtc()).toEqual({});
+  });
+});
+
+describe('scopePickerIndentClass', () => {
+  it.each`
+    level | nested   | expected
+    ${0}  | ${false} | ${''}
+    ${0}  | ${true}  | ${'gl-pl-5'}
+    ${1}  | ${false} | ${'gl-pl-5'}
+    ${1}  | ${true}  | ${'gl-pl-7'}
+    ${2}  | ${true}  | ${''}
+  `('is "$expected" for level $level, nested $nested', ({ level, nested, expected }) => {
+    expect(scopePickerIndentClass({ level, nested })).toBe(expected);
+  });
+
+  it('is empty given nothing', () => {
+    expect(scopePickerIndentClass()).toBe('');
   });
 });

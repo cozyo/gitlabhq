@@ -12,7 +12,7 @@ RSpec.describe Gitlab::SlashCommands::GlobalSlackHandler, feature_category: :int
     create(:gitlab_slack_application_integration, project: project).slack_integration
   end
 
-  let(:chat_name) { instance_double('ChatName', user: user) }
+  let(:chat_name) { instance_double(ChatName, user: user) }
   let(:verification_token) { '123' }
 
   before do
@@ -31,6 +31,66 @@ RSpec.describe Gitlab::SlashCommands::GlobalSlackHandler, feature_category: :int
     result = handler(token: '123456', text: 'help').trigger
 
     expect(result).to be_falsey
+  end
+
+  it 'does not count a request with an invalid token against the workspace' do
+    expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+
+    handler(token: '123456', text: 'help', team_id: slack_integration.team_id).trigger
+  end
+
+  context 'when the workspace is over the rate limit', :clean_gitlab_redis_rate_limiting do
+    let(:params) { { text: 'help', team_id: slack_integration.team_id } }
+
+    let(:log_entry) do
+      {
+        message: 'Application_Rate_Limiter_Request',
+        env: :slack_app_commands_request_limit,
+        slack_workspace: slack_integration.team_id
+      }
+    end
+
+    before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:slack_app_commands, scope: { slack_workspace: slack_integration.team_id })
+        .and_return(true)
+      allow(Gitlab::AuthLogger).to receive(:error)
+    end
+
+    it 'logs the throttle and returns an ephemeral error instead of running the command' do
+      expect(Gitlab::SlashCommands::ApplicationHelp).not_to receive(:new)
+
+      result = handler_with_valid_token(params).trigger
+
+      expect(result[:response_type]).to eq(:ephemeral)
+      expect(result[:text]).to eq(Gitlab::ApplicationRateLimiter.throttled_error_message)
+      expect(Gitlab::AuthLogger).to have_received(:error).with(log_entry).once
+    end
+
+    context 'when the slack_app_workspace_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(slack_app_workspace_rate_limit: false)
+      end
+
+      it 'logs the would-be throttle but still runs the command' do
+        expect_next(Gitlab::SlashCommands::ApplicationHelp).to receive(:execute)
+
+        handler_with_valid_token(params).trigger
+
+        expect(Gitlab::AuthLogger).to have_received(:error).with(log_entry).once
+      end
+    end
+
+    context 'when team_id is missing' do
+      let(:params) { { text: 'help' } }
+
+      it 'skips the rate limit check' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+        expect_next(Gitlab::SlashCommands::ApplicationHelp).to receive(:execute)
+
+        handler_with_valid_token(params).trigger
+      end
+    end
   end
 
   context 'with valid token' do

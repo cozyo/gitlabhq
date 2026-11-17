@@ -294,6 +294,113 @@ RSpec.describe Gitlab::Auth::IpRateLimiter, :use_clean_rails_memory_store_cachin
     end
   end
 
+  context 'with IPv6 addresses in the same network' do
+    let(:ip) { '2001:db8:1:2::1' }
+    let(:neighbour) { described_class.new('2001:db8:1:2::2') }
+
+    it 'shares one ban across the network', :aggregate_failures do
+      rate_limiter.register_fail!
+      neighbour.register_fail!
+
+      expect(rate_limiter.banned?).to be(true)
+      expect(neighbour.banned?).to be(true)
+    end
+
+    it 'stores the ban under the network', :aggregate_failures do
+      2.times { rate_limiter.register_fail! }
+
+      expect(redis_ttl('cache:gitlab:rack::attack:allow2ban:ban:2001:db8:1:2::')).to be > 0
+      expect(redis_ttl(ban_key)).to eq(-2)
+    end
+
+    it 'clears the ban for the whole network on a reset from a neighbour', :aggregate_failures do
+      2.times { rate_limiter.register_fail! }
+
+      expect(rate_limiter.banned?).to be(true)
+
+      neighbour.reset!
+
+      expect(rate_limiter.banned?).to be(false)
+    end
+
+    it 'still matches the allowlist against the exact address', :aggregate_failures do
+      options[:ip_whitelist] = [ip]
+      stub_rack_attack_setting(options)
+
+      2.times { neighbour.register_fail! }
+
+      expect(neighbour.banned?).to be(true)
+      expect(rate_limiter.banned?).to be(false)
+    end
+
+    context 'when use_labkit_git_basic_auth_ban is enabled', :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_feature_flags(use_labkit_git_basic_auth_ban: true)
+        Gitlab::Auth::GitBasicAuthBan.reset_limiter!
+      end
+
+      after do
+        Gitlab::Auth::GitBasicAuthBan.reset_limiter!
+      end
+
+      it 'shares one ban across the network', :aggregate_failures do
+        2.times { rate_limiter.register_fail! }
+        neighbour.register_fail!
+
+        expect(rate_limiter.banned?).to be(true)
+        expect(neighbour.banned?).to be(true)
+      end
+
+      it 'clears the ban for the whole network on a reset from a neighbour', :aggregate_failures do
+        3.times { rate_limiter.register_fail! }
+
+        expect(rate_limiter.banned?).to be(true)
+
+        neighbour.reset!
+
+        expect(rate_limiter.banned?).to be(false)
+      end
+
+      it 'still matches the allowlist against the exact address', :aggregate_failures do
+        options[:ip_whitelist] = [ip]
+        stub_rack_attack_setting(options)
+
+        3.times { neighbour.register_fail! }
+
+        expect(neighbour.banned?).to be(true)
+        expect(rate_limiter.banned?).to be(false)
+      end
+
+      context 'when rate_limiter_bucket_ipv6_by_prefix is disabled' do
+        before do
+          stub_feature_flags(rate_limiter_bucket_ipv6_by_prefix: false)
+        end
+
+        it 'counts each address separately', :aggregate_failures do
+          2.times { rate_limiter.register_fail! }
+          neighbour.register_fail!
+
+          expect(rate_limiter.banned?).to be(false)
+          expect(neighbour.banned?).to be(false)
+        end
+      end
+    end
+
+    context 'when rate_limiter_bucket_ipv6_by_prefix is disabled' do
+      before do
+        stub_feature_flags(rate_limiter_bucket_ipv6_by_prefix: false)
+      end
+
+      it 'counts each address separately', :aggregate_failures do
+        rate_limiter.register_fail!
+        neighbour.register_fail!
+
+        expect(rate_limiter.banned?).to be(false)
+        expect(neighbour.banned?).to be(false)
+      end
+    end
+  end
+
   describe '#trusted_ip?' do
     subject { rate_limiter.trusted_ip? }
 

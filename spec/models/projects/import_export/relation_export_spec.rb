@@ -23,18 +23,6 @@ RSpec.describe Projects::ImportExport::RelationExport, feature_category: :import
     end
   end
 
-  describe '.by_relation' do
-    it 'returns export relations filtered by relation name' do
-      project_relation_export_1 = create(:project_relation_export, relation: 'labels')
-      project_relation_export_2 = create(:project_relation_export, relation: 'labels')
-      create(:project_relation_export, relation: 'uploads')
-
-      relations = described_class.by_relation('labels').to_a
-
-      expect(relations).to match_array([project_relation_export_1, project_relation_export_2])
-    end
-  end
-
   describe '.relation_names_list' do
     it 'includes extra relations list' do
       expect(described_class.relation_names_list).to include(
@@ -53,6 +41,26 @@ RSpec.describe Projects::ImportExport::RelationExport, feature_category: :import
 
     it 'includes project tree nested relation nodes' do
       expect(described_class.relation_names_list).not_to include('events', 'notes')
+    end
+  end
+
+  describe '.excludable_relation_names' do
+    subject(:excludable_relation_names) { described_class.excludable_relation_names }
+
+    it 'includes tree relations and the extra relations that can be missing from the archive', :aggregate_failures do
+      expect(excludable_relation_names).to include(
+        'issues', 'merge_requests', 'milestones', 'commit_notes', 'avatar', 'lfs_objects', 'uploads', 'wiki_repository'
+      )
+    end
+
+    it 'does not include relations the importer needs to restore a usable project', :aggregate_failures do
+      expect(excludable_relation_names).not_to include(
+        'project', 'repository', 'snippets_repository', 'design_repository'
+      )
+    end
+
+    it 'only contains relations that get a relation export' do
+      expect(described_class.relation_names_list).to include(*excludable_relation_names)
     end
   end
 

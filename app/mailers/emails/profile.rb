@@ -8,6 +8,7 @@ module Emails
       @current_user = @user = User.find(user_id)
       @target_url = user_url(@user)
       @token = token
+      @organization_path = @user.organization.scoped_path # rubocop:disable Gitlab/AvoidUserOrganization -- the set password link must resolve to the user's own organization
       email_with_layout(to: @user.notification_email_or_default, subject: subject("Account was created for you"))
     end
 

@@ -377,6 +377,24 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       end
     end
 
+    context 'when the pipeline trigger management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      before do
+        stub_application_setting(pipeline_trigger_management_limit_per_user: 1)
+      end
+
+      it 'responds with 429 Too Many Requests on the second request', :aggregate_failures do
+        post api("/projects/#{project.id}/triggers", user), params: { description: 'first' }
+        expect(response).to have_gitlab_http_status(:created)
+
+        post api("/projects/#{project.id}/triggers", user), params: { description: 'second' }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(json_response['message']).to eq(_('This endpoint has been requested too many times. Try again later.'))
+      end
+    end
+
     context 'authenticated user with valid permissions' do
       context 'with required parameters' do
         it 'creates trigger' do
@@ -513,6 +531,24 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       end
     end
 
+    context 'when the pipeline trigger management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      before do
+        stub_application_setting(pipeline_trigger_management_limit_per_user: 1)
+      end
+
+      it 'responds with 429 Too Many Requests on the second request', :aggregate_failures do
+        put api("/projects/#{project.id}/triggers/#{trigger.id}", user), params: { description: 'first' }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        put api("/projects/#{project.id}/triggers/#{trigger.id}", user), params: { description: 'second' }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(trigger.reload.description).to eq('first')
+      end
+    end
+
     context 'user is maintainer of the project' do
       context 'the trigger belongs to user' do
         let(:new_description) { 'new description' }
@@ -609,6 +645,26 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       end
     end
 
+    context 'when the pipeline trigger management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      let(:other_trigger) { create(:ci_trigger, project: project, owner: user) }
+
+      before do
+        stub_application_setting(pipeline_trigger_management_limit_per_user: 1)
+      end
+
+      it 'responds with 429 Too Many Requests on the second request', :aggregate_failures do
+        delete api("/projects/#{project.id}/triggers/#{other_trigger.id}", user)
+        expect(response).to have_gitlab_http_status(:no_content)
+
+        delete api("/projects/#{project.id}/triggers/#{trigger.id}", user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(Ci::Trigger.exists?(trigger.id)).to be(true)
+      end
+    end
+
     context 'authenticated user with valid permissions' do
       it 'deletes trigger' do
         expect do
@@ -626,6 +682,40 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
 
       it_behaves_like '412 response' do
         let(:request) { api("/projects/#{project.id}/triggers/#{trigger.id}", user) }
+      end
+
+      context 'when the trigger cannot be destroyed' do
+        before do
+          allow_next_found_instance_of(Ci::Trigger) do |found_trigger|
+            allow(found_trigger).to receive(:destroy)
+          end
+        end
+
+        it 'responds with 400 Bad Request', :aggregate_failures do
+          delete api("/projects/#{project.id}/triggers/#{trigger.id}", user)
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message'])
+            .to eq("400 Bad request - #{_('Attempted to destroy the pipeline trigger token but failed')}")
+        end
+      end
+
+      context 'when the DestroyService returns a permissions error' do
+        before do
+          failure_response = instance_double(ServiceResponse, success?: false, reason: :forbidden,
+            message: 'Permissions error message')
+
+          allow_next_instance_of(::Ci::PipelineTriggers::DestroyService) do |instance|
+            allow(instance).to receive(:execute).and_return(failure_response)
+          end
+        end
+
+        it 'returns forbidden', :aggregate_failures do
+          delete api("/projects/#{project.id}/triggers/#{trigger.id}", user)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to eq('403 Forbidden - Permissions error message')
+        end
       end
     end
 

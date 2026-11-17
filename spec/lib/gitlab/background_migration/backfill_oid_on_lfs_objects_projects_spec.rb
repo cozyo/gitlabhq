@@ -52,4 +52,22 @@ RSpec.describe Gitlab::BackgroundMigration::BackfillOidOnLfsObjectsProjects, fea
 
     expect(lfs_objects_project.reload.oid).to eq(lfs_object.oid)
   end
+
+  it "only touches NULL-oid rows and is idempotent", :aggregate_failures do
+    populated_lfs_object = lfs_objects_table.create!(
+      oid: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+      size: lfs_object_size
+    )
+    populated = lfs_objects_projects_table.create!(
+      project_id: project.id, lfs_object_id: populated_lfs_object.id, repository_type: 1, oid: 'already-set'
+    )
+
+    # The UPDATE is guarded by `oid IS NULL`, so populated rows are untouched.
+    #
+    migration.perform
+
+    expect(lfs_objects_project.reload.oid).to eq(lfs_object.oid)
+    expect(populated.reload.oid).to eq('already-set')
+    expect { migration.perform }.not_to change { lfs_objects_project.reload.oid }
+  end
 end

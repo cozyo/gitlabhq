@@ -11,6 +11,11 @@ module Types
       description 'A wiki page'
 
       authorize :read_wiki
+      authorize_granular_token permissions: :read_wiki,
+        boundaries: [
+          { boundary: :container, boundary_type: :project },
+          { boundary: :container, boundary_type: :group }
+        ]
 
       expose_permissions Types::PermissionTypes::Wikis::WikiPage
 

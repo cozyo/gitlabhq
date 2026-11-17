@@ -11,6 +11,9 @@ const SOURCEGRAPH_OUTPUT_PATH = path.join(WEBPACK_OUTPUT_PATH, SOURCEGRAPH_PATH)
 const SOURCEGRAPH_PUBLIC_PATH = path.join(WEBPACK_PUBLIC_PATH, SOURCEGRAPH_PATH);
 
 const GITLAB_WEB_IDE_VERSION = require('@gitlab/web-ide/package.json').version;
+// The MFE's chunk names carry no content hash, so the version in the path is what keeps a
+// cached chunk from one release being served to another.
+const MFE_DUO_CHAT_VERSION = require('@gitlab-mfe/duo-chat/package.json').version;
 
 const { pdfJsCopyFilesPatterns } = require('./pdfjs.constants');
 
@@ -21,11 +24,16 @@ const GITLAB_WEB_IDE_PATH = path.join(
 const GITLAB_WEB_IDE_OUTPUT_PATH = path.join(WEBPACK_OUTPUT_PATH, GITLAB_WEB_IDE_PATH);
 const GITLAB_WEB_IDE_PUBLIC_PATH = path.join(WEBPACK_PUBLIC_PATH, GITLAB_WEB_IDE_PATH);
 
+const MFE_DUO_CHAT_PATH = path.join('mfes', `duo-chat-${MFE_DUO_CHAT_VERSION}`, '/');
+const MFE_DUO_CHAT_OUTPUT_PATH = path.join(WEBPACK_OUTPUT_PATH, MFE_DUO_CHAT_PATH);
+const MFE_DUO_CHAT_PUBLIC_PATH = path.join(WEBPACK_PUBLIC_PATH, MFE_DUO_CHAT_PATH);
+
 const IS_EE = require('./helpers/is_ee_env');
 const IS_JH = require('./helpers/is_jh_env');
 
 const SOURCEGRAPH_PACKAGE = '@sourcegraph/code-host-integration';
 const GITLAB_WEB_IDE_PACKAGE = '@gitlab/web-ide';
+const MFE_DUO_CHAT_PACKAGE = '@gitlab-mfe/duo-chat';
 
 // Determine Sidekiq assets path from environment variables.
 // These are set by `rake gitlab:assets:compile` (see lib/tasks/gitlab/assets.rake).
@@ -62,6 +70,8 @@ function getSidekiqAssetsDestinationPath() {
 const SIDEKIQ_ASSETS_SOURCE = getSidekiqAssetsSourcePath();
 const SIDEKIQ_ASSETS_DEST = getSidekiqAssetsDestinationPath();
 
+// Sourcegraph and the Web IDE ship prebuilt bundles, so the minimizers skip them. Their CSS has
+// rules Lightning CSS can't parse, which would fail the build.
 const copyFilesPatterns = [
   ...pdfJsCopyFilesPatterns,
   {
@@ -70,11 +80,19 @@ const copyFilesPatterns = [
     globOptions: {
       ignore: ['package.json'],
     },
+    info: { minimized: true },
   },
   {
     from: path.join(ROOT_PATH, 'node_modules', GITLAB_WEB_IDE_PACKAGE, 'dist', 'public'),
     to: GITLAB_WEB_IDE_OUTPUT_PATH,
     toType: 'dir',
+    info: { minimized: true },
+  },
+  {
+    from: path.join(ROOT_PATH, 'node_modules', MFE_DUO_CHAT_PACKAGE, 'dist'),
+    to: MFE_DUO_CHAT_OUTPUT_PATH,
+    toType: 'dir',
+    info: { minimized: true },
   },
   // Add Sidekiq assets if both source and destination are available
   ...(SIDEKIQ_ASSETS_SOURCE && SIDEKIQ_ASSETS_DEST
@@ -104,6 +122,7 @@ module.exports = {
   WEBPACK_PUBLIC_PATH,
   SOURCEGRAPH_PUBLIC_PATH,
   GITLAB_WEB_IDE_PUBLIC_PATH,
+  MFE_DUO_CHAT_PUBLIC_PATH,
   copyFilesPatterns,
   IS_PRODUCTION,
   IS_DEV_SERVER,

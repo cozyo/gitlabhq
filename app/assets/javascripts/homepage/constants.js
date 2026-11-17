@@ -120,3 +120,5 @@ export const PROJECT_SOURCE_LABELS = {
 };
 
 export const DEFAULT_PROJECT_SOURCES = [PROJECT_SOURCE_FRECENT];
+
+export const LIGHTWEIGHT_QUERIES_BATCH_KEY = 'HomepageLightweightQueries';

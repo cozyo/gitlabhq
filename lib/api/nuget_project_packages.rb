@@ -172,7 +172,8 @@ module API
       def format_filename(package)
         return "#{params[:package_filename]}.#{params[:format]}" if package.version == params[:package_version]
 
-        return unless package.normalized_nuget_version == params[:package_version]
+        lookup_version = ::Packages::Nuget::Metadatum.normalized_lookup_version(params[:package_version])
+        return unless package.normalized_nuget_version == lookup_version
 
         "#{params[:package_filename].sub(params[:package_version], package.version)}.#{params[:format]}"
       end
@@ -209,7 +210,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project',
+      requires :id, types: [String, Integer], desc: 'ID of the project.',
         regexp: ::API::Concerns::Packages::Nuget::PrivateEndpoints::POSITIVE_INTEGER_REGEX
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -240,7 +241,8 @@ module API
             end
 
             desc 'The NuGet Content Service - index request' do
-              detail 'This feature was introduced in GitLab 12.8'
+              detail 'Retrieves the index for a specified package, which includes a list of available versions. ' \
+                'This feature was introduced in GitLab 12.8'
               success code: 200, model: ::API::Entities::Nuget::PackagesVersions
               failure [
                 { code: 401, message: 'Unauthorized' },
@@ -257,7 +259,9 @@ module API
             end
 
             desc 'The NuGet Content Service - content request' do
-              detail 'This feature was introduced in GitLab 12.8'
+              detail 'Downloads a specified NuGet package file for a project. The package metadata service ' \
+                'provides this URL. This endpoint exists only at the project-level route prefix, so a request ' \
+                'with the group-level prefix returns `404`. This feature was introduced in GitLab 12.8'
               success code: 200
               failure [
                 { code: 401, message: 'Unauthorized' },
@@ -380,7 +384,7 @@ module API
           end
 
           desc 'The NuGet Package Delete endpoint' do
-            detail 'This feature was introduced in GitLab 16.5'
+            detail 'Deletes a specified NuGet package. This feature was introduced in GitLab 16.5'
             success code: 204
             failure [
               { code: 401, message: 'Unauthorized' },
@@ -448,14 +452,17 @@ module API
     end
 
     params do
-      requires :project_id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project',
+      requires :project_id, types: [String, Integer], desc: 'ID of the project.',
         regexp: ::API::Concerns::Packages::Nuget::PrivateEndpoints::POSITIVE_INTEGER_REGEX
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       namespace ':project_id/packages/nuget/v2' do
         # https://joelverhagen.github.io/NuGetUndocs/?http#endpoint-find-packages-by-id
         desc 'The NuGet V2 Feed Find Packages by ID endpoint' do
-          detail 'This feature was introduced in GitLab 16.4'
+          detail 'Returns an OData XML document that contains information about the package with the given name. ' \
+            'The endpoint does not receive an authentication token, so it cannot return the latest version of ' \
+            'the package. The version must be provided when a package is installed or upgraded with the NuGet ' \
+            'v2 feed. This feature was introduced in GitLab 16.4'
           success code: 200
           failure [
             { code: 404, message: 'Not Found' },
@@ -466,7 +473,7 @@ module API
 
         params do
           requires :id, as: :package_name, type: String, allow_blank: false, coerce_with: ->(val) { val.delete("'") },
-            desc: 'The NuGet package name', regexp: Gitlab::Regex.nuget_package_name_regex,
+            desc: 'Name of the NuGet package.', regexp: Gitlab::Regex.nuget_package_name_regex,
             documentation: { example: 'mynugetpkg' }
         end
         route_setting :authorization, skip_granular_token_authorization: :public_endpoint
@@ -476,7 +483,10 @@ module API
 
         # https://joelverhagen.github.io/NuGetUndocs/?http#endpoint-enumerate-packages
         desc 'The NuGet V2 Feed Enumerate Packages endpoint' do
-          detail 'This feature was introduced in GitLab 16.4'
+          detail 'Returns an OData XML document that contains information about the package with the given name. ' \
+            'The endpoint does not receive an authentication token, so it cannot return the latest version of ' \
+            'the package. The version must be provided when a package is installed or upgraded with the NuGet ' \
+            'v2 feed. This feature was introduced in GitLab 16.4'
           success code: 200
           failure [
             { code: 404, message: 'Not Found' },
@@ -488,7 +498,8 @@ module API
         params do
           requires :$filter, as: :package_name, type: String, allow_blank: false,
             coerce_with: ->(val) { val.match(/tolower\(Id\) eq '(.+?)'/)&.captures&.first },
-            desc: 'The NuGet package name', regexp: Gitlab::Regex.nuget_package_name_regex,
+            desc: "OData filter expression with the NuGet package name, in the form `tolower(Id) eq '<package_name>'`.",
+            regexp: Gitlab::Regex.nuget_package_name_regex,
             documentation: { example: 'mynugetpkg' }
         end
         route_setting :authorization, skip_granular_token_authorization: :public_endpoint
@@ -498,7 +509,8 @@ module API
 
         # https://joelverhagen.github.io/NuGetUndocs/?http#endpoint-get-a-single-package
         desc 'The NuGet V2 Feed Single Package Metadata endpoint' do
-          detail 'This feature was introduced in GitLab 16.4'
+          detail 'Returns an OData XML document that contains information about the package with the given name ' \
+            'and version. This feature was introduced in GitLab 16.4'
           success code: 200
           failure [
             { code: 404, message: 'Not Found' },

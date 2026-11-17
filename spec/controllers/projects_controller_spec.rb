@@ -210,6 +210,47 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
     end
 
+    context 'when a user who can read code prefers the wiki view' do
+      render_views
+
+      let(:wiki_project) { create(:project, :repository, developers: user) }
+
+      before do
+        user.update!(project_view: :wiki)
+        sign_in(user)
+      end
+
+      def get_show
+        get :show, params: { namespace_id: wiki_project.namespace, id: wiki_project }
+      end
+
+      it 'shows the wiki homepage' do
+        create(:wiki_page, project: wiki_project, title: 'home', content: 'Wiki homepage content')
+
+        get_show
+
+        expect(response).to render_template('projects/_wiki')
+        expect(response.body).to include('Wiki homepage content')
+        expect(response.body).not_to include('This project does not have a wiki homepage yet')
+      end
+
+      it 'shows the empty state when the wiki has no homepage' do
+        get_show
+
+        expect(response).to render_template('projects/_wiki')
+        expect(response.body).to include('This project does not have a wiki homepage yet')
+      end
+
+      it 'does not show the wiki homepage when the user cannot read the wiki' do
+        create(:wiki_page, project: wiki_project, title: 'home', content: 'Wiki homepage content')
+        wiki_project.project_feature.update!(wiki_access_level: ProjectFeature::DISABLED)
+
+        get_show
+
+        expect(response.body).not_to include('Wiki homepage content')
+      end
+    end
+
     context "project with empty repo" do
       let_it_be(:empty_project) { create(:project_empty_repo, :public) }
 
@@ -1178,7 +1219,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
 
     context 'project topics' do
       context 'on updates with topics of the same name (case insensitive)' do
-        it 'returns 200, with alert about update failing' do
+        it 'assigns the topic once and saves the project', :aggregate_failures do
           put :update, params: {
             namespace_id: project.namespace,
             id: project.path,
@@ -1187,8 +1228,9 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
             }
           }
 
-          expect(response).to be_successful
-          expect(flash[:alert]).to eq('Project could not be updated!')
+          expect(response).to have_gitlab_http_status(:found)
+          expect(flash[:alert]).to be_nil
+          expect(project.reload.topic_list).to eq(%w[smoketest])
         end
       end
     end
@@ -1563,6 +1605,26 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
 
       get :refs, params: { namespace_id: project.namespace, id: project, ref: "123456" }
+    end
+
+    context 'when the tag list exceeds the refs limit' do
+      before do
+        stub_const('ProjectsController::REFS_LIMIT', 2)
+      end
+
+      it 'returns the first tags in the requested order' do
+        get :refs, params: { namespace_id: project.namespace, id: project, find: ['tags'], sort: 'name_asc' }
+
+        expect(json_response['Tags']).to eq(%w[v1.0.0 v1.1.0])
+      end
+
+      it 'searches beyond the unfiltered prefix before limiting results' do
+        get :refs, params: {
+          namespace_id: project.namespace, id: project, find: ['tags'], sort: 'name_asc', search: 'v1.1'
+        }
+
+        expect(json_response['Tags']).to eq(%w[v1.1.0 v1.1.1])
+      end
     end
 
     it 'defaults to updated_desc sorting for branches when no sort parameter provided' do

@@ -1,7 +1,7 @@
 ---
 stage: Orbit
 group: Context Systems
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Orbit Internal API
 ---
 
@@ -28,7 +28,7 @@ To authenticate using the JWT, clients:
 1. Use the signing key to generate a JSON Web Token (`JWT`) with the `gkg-indexer:` subject prefix.
 1. Pass the JWT in the `Gitlab-Orbit-Api-Request` header.
 
-Project endpoints require both Workhorse internal API authentication and a valid knowledge graph JWT.
+All endpoints require both Workhorse internal API authentication and a valid knowledge graph JWT.
 The JWT identifies a service, not a GitLab user. Rails API request logs identify authenticated
 indexer traffic with `meta.client_service=orbit-indexer`, alongside the endpoint's `meta.caller_id`.
 The request does not populate a user name in Rails or Gitaly logs.
@@ -100,10 +100,7 @@ Example response:
     "instance_version": "18.6.0-ee"
   },
   "settings": {
-    "product_usage_data_enabled": true,
-    "service_ping_enabled": true,
-    "service_ping_generation_enabled": true,
-    "service_ping_optional_metrics_enabled": true
+    "product_usage_data_enabled": true
   }
 }
 ```
@@ -140,6 +137,8 @@ Example response:
 }
 ```
 
+`default_branch_head_sha` is `null` when the repository is empty.
+
 The `repository_storage` value is the Gitaly storage name of the project, as configured in `gitlab.yml`. When Gitaly Cluster (Praefect) is used, it is the virtual storage name.
 
 ### Repository
@@ -154,7 +153,7 @@ GET /internal/orbit/project/:project_id/repository/branches
 
 | Attribute    | Type    | Required | Description |
 |:-------------|:--------|:---------|:------------|
-| `project_id` | integer | yes      | ID of the project. |
+| `project_id` | integer or string | yes      | ID or [URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths). |
 | `page_token` | string  | no       | Opaque cursor from the `Link` header of the previous response. Invalid cursors return `400`. |
 | `pagination` | string  | no       | Pagination method. Only `keyset` is supported and is the default. |
 | `per_page`   | integer | no       | Number of branches per page. Defaults to `20` when omitted or `null`. Values above `100` are capped at `100`. Values below `1` return `400`. |
@@ -195,7 +194,7 @@ GET /internal/orbit/project/:project_id/repository/tree
 
 | Attribute          | Type    | Required | Description |
 |:-------------------|:--------|:---------|:------------|
-| `project_id`       | integer | yes      | ID of the project. |
+| `project_id`       | integer or string | yes      | ID or [URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths). |
 | `page`             | integer | no       | Page number. Defaults to `1`. Used with `legacy` pagination. |
 | `page_token`       | string  | no       | Opaque cursor from the `Link` header of the previous response. Used with `keyset` pagination. Invalid cursors return `400`. |
 | `pagination`       | string  | no       | Pagination method: `legacy`, `keyset`, or `none`. Defaults to `keyset`. `none` requires `recursive=true`. |
@@ -240,7 +239,7 @@ GET /internal/orbit/project/:project_id/repository/archive
 
 | Attribute           | Type    | Required | Description                                                               |
 |:--------------------|:--------|:---------|:--------------------------------------------------------------------------|
-| `project_id`        | integer | yes      | ID of the project                                                         |
+| `project_id`        | integer or string | yes      | ID or [URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths). |
 | `ref`               | string  | no       | Git ref to archive (branch, tag, or SHA). Defaults to the default branch. |
 | `include_lfs_blobs` | boolean | no       | Resolve Git LFS pointers to their object contents. Defaults to `true`.    |
 
@@ -262,8 +261,8 @@ The response body is a binary tar.gz archive streamed via Workhorse.
 
 > [!note]
 > Calls to this endpoint trigger a `repository_download_operation`
-> [audit event](../../user/compliance/audit_events.md) attributed to the
-> authenticated user the indexer is acting as, not to a direct user action.
+> [audit event](../../user/compliance/audit_events.md), or a `public_repository_download_operation`
+> audit event for a public project. The event author is `GitLab Orbit Indexer`, not a user.
 
 #### Stream changed file paths
 
@@ -278,7 +277,7 @@ GET /internal/orbit/project/:project_id/repository/changed_paths
 
 | Attribute              | Type    | Required | Description                                                                          |
 |:-----------------------|:--------|:---------|:-------------------------------------------------------------------------------------|
-| `project_id`           | integer | yes      | ID of the project                                                                    |
+| `project_id`           | integer or string | yes      | ID or [URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths). |
 | `left_tree_revision`   | string  | yes      | Base tree revision (commit SHA). Use the blank SHA (`0000...0000`) for initial indexing. |
 | `right_tree_revision`  | string  | yes      | Target tree revision (commit SHA)                                                    |
 
@@ -311,7 +310,7 @@ POST /internal/orbit/project/:project_id/repository/changed_paths
 
 | Attribute     | Type   | Required | Description |
 |:--------------|:-------|:---------|:------------|
-| `project_id`  | integer | yes     | ID of the project |
+| `project_id`  | integer or string | yes      | ID or [URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths). |
 | `comparisons` | array  | yes      | 1 to 1,000 comparison objects |
 
 Each comparison object requires `base_revision` and `target_revision`.
@@ -363,8 +362,8 @@ POST /internal/orbit/project/:project_id/repository/list_blobs
 
 | Attribute     | Type     | Required | Description                                                                          |
 |:--------------|:---------|:---------|:-------------------------------------------------------------------------------------|
-| `project_id`  | integer  | yes      | ID of the project                                                                    |
-| `revisions`   | string[] | yes      | Git revisions to list blobs for, for example a SHA, `--not`, or a range exclusion. Must not be empty. |
+| `project_id`  | integer or string | yes      | ID or [URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths). |
+| `revisions`   | string[] | yes      | Git revisions to list blobs for, for example a SHA, `--not`, or a range exclusion. Must not be empty. Maximum of 5,000. Requests with more return `400`. |
 | `bytes_limit` | integer  | no       | Request limit in bytes. Valid values are `1` to `1,048,576`. Defaults to `1,048,576` bytes (`1 MiB`). Requests outside that range return `400`. |
 
 Example request:
@@ -392,7 +391,7 @@ GET /internal/orbit/project/:project_id/repository/commits
 
 | Attribute     | Type     | Required | Description |
 |:--------------|:---------|:---------|:------------|
-| `project_id`  | integer  | yes      | ID of the project. |
+| `project_id`  | integer or string | yes      | ID or [URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths). |
 | `all`         | boolean  | no       | Return commits from all refs instead of a single ref. |
 | `author`      | string   | no       | Search commits by commit author. |
 | `first_parent` | boolean  | no       | Follow only the first parent of merge commits. |
@@ -454,7 +453,7 @@ GET /internal/orbit/project/:project_id/merge_requests/:merge_request_iid/raw_di
 
 | Attribute            | Type    | Required | Description                            |
 |:---------------------|:--------|:---------|:---------------------------------------|
-| `project_id`         | integer | yes      | ID of the project.                     |
+| `project_id`         | integer or string | yes      | ID or [URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths). |
 | `merge_request_iid`  | integer | yes      | IID of the merge request (project-scoped). |
 
 Example request:
@@ -480,9 +479,11 @@ GET /internal/orbit/project/:project_id/merge_request_diffs/:diff_id
 
 | Attribute    | Type     | Required | Description                                                            |
 |:-------------|:---------|:---------|:-----------------------------------------------------------------------|
-| `project_id` | integer  | yes      | ID of the project.                                                     |
+| `project_id` | integer or string | yes      | ID or [URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths). |
 | `diff_id`    | integer  | yes      | ID of the `MergeRequestDiff` record.                                   |
 | `paths`      | string[] | no       | Filter to these file paths (`new_path` or `old_path`). Maximum of 100. |
+
+The response includes at most the first 100 files, with or without `paths`.
 
 Example request:
 
@@ -528,7 +529,7 @@ GET /internal/orbit/project/:project_id/merge_request_diffs/:diff_id/raw_diffs
 
 | Attribute    | Type    | Required | Description                          |
 |:-------------|:--------|:---------|:-------------------------------------|
-| `project_id` | integer | yes      | ID of the project.                   |
+| `project_id` | integer or string | yes      | ID or [URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths). |
 | `diff_id`    | integer | yes      | ID of the `MergeRequestDiff` record. |
 
 Example request:

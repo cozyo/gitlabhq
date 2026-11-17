@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Projects API rate limits
 description: Set rate limits on Projects API endpoints.
 ---
@@ -74,7 +74,7 @@ To change the rate limit:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **Network**.
-1. Expand **Members API rate limit**.
+1. Expand **Members API rate limits**.
 1. In the **Maximum requests per minute per group / project** text box, enter a value.
 1. Select **Save changes**.
 

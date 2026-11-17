@@ -3,6 +3,9 @@
 module Gitlab
   module Utils
     module StrongMemoize
+      ExpiringEntry = Struct.new(:value, :expires_at)
+      private_constant :ExpiringEntry
+
       # Instead of writing patterns like this:
       #
       #     def trigger_from_token
@@ -37,23 +40,20 @@ module Gitlab
 
       # Works the same way as "strong_memoize" but takes
       # a second argument - expire_in. This allows invalidate
-      # the data after specified number of seconds
+      # the data after specified number of seconds.
+      #
+      # The memo lives in `@<name>` as one frozen entry of value and expiry, so
+      # a reader sees a whole entry or none. A refresh already running when
+      # `clear_memoization` is called still stores its value until it expires.
       def strong_memoize_with_expiration(name, expire_in)
         key = ivar(name)
-        expiration_key = "#{key}_expired_at"
 
-        if instance_variable_defined?(expiration_key)
-          expire_at = instance_variable_get(expiration_key)
-          clear_memoization(name) if expire_at.past?
-        end
+        entry = instance_variable_get(key)
+        return entry.value if entry.is_a?(ExpiringEntry) && entry.expires_at.future?
 
-        if instance_variable_defined?(key)
-          instance_variable_get(key)
-        else
-          value = instance_variable_set(key, yield)
-          instance_variable_set(expiration_key, Time.current + expire_in)
-          value
-        end
+        value = yield
+        instance_variable_set(key, ExpiringEntry.new(value, Time.current + expire_in).freeze)
+        value
       end
 
       def strong_memoize_with(name, *args)
@@ -72,8 +72,7 @@ module Gitlab
       end
 
       def clear_memoization(name)
-        key = ivar(StrongMemoize.normalize_key(name))
-        remove_instance_variable(key) if instance_variable_defined?(key)
+        remove_memoized_ivar(ivar(StrongMemoize.normalize_key(name)))
       end
 
       module StrongMemoizeClassMethods
@@ -89,6 +88,16 @@ module Gitlab
       end
 
       private
+
+      def remove_memoized_ivar(key)
+        return unless instance_variable_defined?(key)
+
+        begin
+          remove_instance_variable(key)
+        rescue NameError
+          # Another thread removed it between the check and the removal.
+        end
+      end
 
       # Convert `"name"`/`:name` into `:@name`
       #

@@ -99,8 +99,7 @@ module SortingPreference
     if sort_order.include?('merged_at')
       return can_sort_by_merged_date?(
         controller_name == 'merge_requests' ||
-        action_name == 'merge_requests' ||
-        action_name == 'search_merge_requests'
+        action_name == 'merge_requests'
       )
     end
 

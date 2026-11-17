@@ -26,7 +26,6 @@ class Note < ApplicationRecord
   include ThrottledTouch
   include FromUnion
   include Sortable
-  include EachBatch
   include Spammable
 
   cache_markdown_field :note, pipeline: :note, issuable_reference_expansion_enabled: true
@@ -406,7 +405,7 @@ class Note < ApplicationRecord
     noteable_type == "Snippet"
   end
 
-  def for_alert_mangement_alert?
+  def for_alert_management_alert?
     noteable_type == 'AlertManagement::Alert'
   end
 
@@ -557,7 +556,7 @@ class Note < ApplicationRecord
   def noteable_ability_name
     if for_snippet?
       'snippet'
-    elsif for_alert_mangement_alert?
+    elsif for_alert_management_alert?
       'alert_management_alert'
     elsif for_vulnerability?
       'security_resource'
@@ -654,9 +653,8 @@ class Note < ApplicationRecord
 
   def banzai_render_context(field)
     additional_attributes = { noteable: noteable, system_note: system?, label_url_method: noteable_label_url_method }
-    additional_attributes[:group] = namespace if namespace.is_a?(Group)
 
-    super.merge(additional_attributes)
+    super.merge(additional_attributes, banzai_group_context)
   end
 
   def retrieve_upload(_identifier, paths)
@@ -797,6 +795,14 @@ class Note < ApplicationRecord
 
   private
 
+  def mentionable_params
+    super.merge(banzai_group_context)
+  end
+
+  def banzai_group_context
+    namespace.is_a?(Group) ? { group: namespace } : {}
+  end
+
   # Use attributes.keys instead of attribute_names to filter out the fields that are skipped during export:
   #
   # - note_html
@@ -853,7 +859,7 @@ class Note < ApplicationRecord
     self.namespace_id = nil
   end
 
-  # Markdown cache refresh writes via update_columns, bypassing the
+  # Markdown cache refresh writes via update_all, bypassing the
   # ensure_namespace_id callback. Fold the sharding-key repair into the same
   # write so legacy dual-key rows are ready for the future single-key invariant.
   # See https://gitlab.com/gitlab-org/gitlab/-/issues/601435
@@ -958,14 +964,24 @@ class Note < ApplicationRecord
   end
 
   def ensure_confidentiality_discussion_compliance
-    return if start_of_discussion?
+    first_note = discussion_first_note
+    return if first_note == self
 
-    if discussion.first_note.confidential? != confidential?
+    if first_note.confidential? != confidential?
       errors.add(:confidential, _('reply should have same confidentiality as top-level note'))
     end
 
   ensure
     clear_memoization(:discussion)
+  end
+
+  # Validation runs on every save, twice per reply, so load only the first note instead of the whole
+  # thread. A discussion that is already loaded is reused, as callers that save every note of a thread rely on it.
+  def discussion_first_note
+    return discussion.first_note if strong_memoized?(:discussion)
+    return self unless noteable && part_of_discussion?
+
+    noteable.notes.with_discussion_ids(discussion_id).order_created_at_id_asc.first || self
   end
 
   def ensure_noteable_can_have_confidential_note

@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: コードレビューフロー
 ---
 
@@ -14,9 +14,9 @@ title: コードレビューフロー
 
 {{< collapsible title="モデル情報" >}}
 
-- LLM: Anthropic Claude Sonnet 5 Vertex
+- LLM: Anthropic Claude Sonnet 5.5 Gemini Enterprise Agent Platform
 - GitLab 19.0以前のLLM: GitLab Duoコードレビューの非エージェント型バージョン用の[デフォルトLLM](../../../../gitlab_duo/model_selection.md#default-models)。
-- GitLab.comでは、[別のモデルを選択](../../../model_selection.md#select-a-model-for-a-feature)するには、**Agentic Code Review**設定を使用します。
+- GitLab.comでは、[別のモデルを選択](../../../model_selection.md#select-a-model-for-a-feature)するには、**エージェント型コードレビュー**設定を使用します。
 - GitLab Self-ManagedおよびGitLab Dedicatedでは、お使いのGitLabバージョンに適した設定を使用して[別のモデルを選択](../../../../../administration/gitlab_duo/model_selection.md#select-a-model-for-code-review-flow)します。
 - [セルフホストモデル対応のGitLab Duo](../../../../../administration/gitlab_duo_self_hosted/_index.md)で利用可能
 
@@ -29,6 +29,7 @@ title: コードレビューフロー
 - GitLab 18.10で、GitLab.comのFreeプランにおいてGitLabクレジットを使用して利用できるようになりました。
 - 2026年5月20日にLLMがClaude Sonnet 4.6 Vertexに[更新](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/5555)されました。
 - 2026年8月6日にLLMがClaude Sonnet 5 Vertexに[更新](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/6422)されました。
+- LLMは2026年10月5日にClaude Sonnet 5.5 Gemini Enterprise Agent Platformに[更新](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7238)されました。
 
 {{< /history >}}
 
@@ -40,7 +41,7 @@ title: コードレビューフロー
 >
 > このページでは、エージェント型バージョンについて説明します。
 >
-> この2つの機能の比較、およびGitLab Duo Enterpriseシートでコードレビューフローをオンにする方法の詳細については、[GitLab Duoを使用してコードをレビューする](../../../../project/merge_requests/duo_in_merge_requests.md#use-gitlab-duo-to-review-your-code)を参照してください。
+> 2つの機能の比較方法、およびGitLab Duo Enterpriseシートに対してコードレビューフローを有効にする方法の詳細については、[GitLab Duoを使用してコードをレビューする](../../../../project/merge_requests/duo_in_merge_requests.md#use-gitlab-duo-to-review-your-code)を参照してください。
 
 コードレビューフローを使用すると、エージェント型AIによってコードレビューを効率化できます。
 
@@ -53,11 +54,12 @@ title: コードレビューフロー
 
 ## 前提条件 {#prerequisites}
 
-- [GitLab Duo Agent Platformの前提条件](../../../_index.md#prerequisites)を満たしている。
+- [GitLab Duo Agent Platformの前提条件](../../../_index.md#prerequisites)を満たしていること。
 - [トップレベルグループ](../_index.md#turn-foundational-flows-on-or-off)で、**基本フローを許可**と**コードレビュー**をオンにしている。
 - プロジェクトのデベロッパー、メンテナー、またはオーナーロールを持っている。
 - 複数のGitLab Duoネームスペースに属している場合は、[デフォルトのGitLab Duoネームスペースを設定](../../../../profile/preferences.md#set-a-default-gitlab-duo-namespace)している。
 - `gitlab--duo`タグとDockerイメージをサポートするexecutorを使用する[独自のRunnerを設定](../../execution/_index.md#configure-runners-to-execute-flows)するか、プロジェクトで[GitLabホストRunner](../../../../../ci/runners/hosted_runners/_index.md)をオンにしている。コードレビューフローはCI/CDジョブとして実行されるため、実行にはRunnerが必要です。
+- 推奨。フローがプロジェクトのツールチェーンと依存関係にアクセスできるように、[エージェント設定ファイル](../../execution/_index.md#create-the-agent-configuration-file)を作成します。
 
 ## フローを使用する {#use-the-flow}
 
@@ -68,11 +70,9 @@ title: コードレビューフロー
 {{< history >}}
 
 - GitLab 19.2で、GitLab Duo Agentic Chatの会話においてフローを使用する機能が`agentic_foundational_flow_tool`[機能フラグ](../../../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/groups/gitlab-org/-/work_items/20484)されました。デフォルトでは有効になっています。
+- GitLab 19.5で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/work_items/605446)になりました。機能フラグ`agentic_foundational_flow_tool`は削除されました。
 
 {{< /history >}}
-
-> [!flag]
-> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
 
 GitLab UIでレビューをリクエストするには:
 
@@ -128,7 +128,127 @@ curl --request POST \
 
 レビュー後、コメントでのやり取りでGitLab Duoとフィードバックについて議論できます。インタラクションはコードレビューフローとは別の機能です。
 
-詳細については、[GitLab Duoとのインタラクト](../../../../project/merge_requests/duo_in_merge_requests.md#interact-with-gitlab-duo)を参照してください。
+詳細については、[GitLab Duoとやり取りする](../../../../project/merge_requests/duo_in_merge_requests.md#interact-with-gitlab-duo)を参照してください。
+
+## 承認および変更リクエスト {#approvals-and-change-requests}
+
+{{< details >}}
+
+- ステータス: ベータ版
+
+{{< /details >}}
+
+{{< history >}}
+
+- GitLab 19.5で、`duo_code_review_decisions`という名前の[機能フラグを使用](../../../../../administration/feature_flags/_index.md)した[ベータ](../../../../../policy/development_stages_support.md#beta)として[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254981)されました。デフォルトでは無効になっています。
+
+{{< /history >}}
+
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
+
+GitLab Duoは、レビュー結果に基づいてマージリクエストを承認したり、変更をリクエストしたりできます:
+
+- GitLab Duoはコメントする内容が見つからない場合、マージリクエストを承認します。GitLab Duoによる承認は、必要な承認数にはカウントされません。
+
+- GitLab Duoはコメントする内容を見つけた場合、変更をリクエストします。ユーザーによる変更リクエストがプロジェクトのマージリクエストをブロックする場合、GitLab Duoによるリクエストも同様の効果があります。変更のリクエストは、GitLab Duoがフォローアップレビューで承認するか、ユーザーが[変更リクエストをバイパスする](../../../../project/merge_requests/reviews/_index.md#bypass-a-request-for-changes)まで残ります。
+
+この機能に関するフィードバックは、[イシュー634068](https://gitlab.com/gitlab-org/gitlab/-/work_items/634068)で提供してください。
+
+この設定は、プロジェクト、グループ、またはインスタンス単位で有効にできます。
+
+{{< tabs >}}
+
+{{< tab title="プロジェクト" >}}
+
+前提条件: 
+
+- プロジェクトのメンテナーまたはオーナーのロール。
+
+プロジェクトでGitLab Duoによる承認および変更リクエストを有効にするには、次の手順に従います:
+
+1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
+1. 左側のサイドバーで、**設定** > **マージリクエスト**を選択します。
+1. **GitLab Duoコードレビュー**セクションで、**GitLab Duoは承認および変更リクエストが可能です**を選択します。
+1. **変更を保存**を選択します。
+
+{{< /tab >}}
+
+{{< tab title="グループ" >}}
+
+前提条件: 
+
+- グループのオーナーロール。
+
+グループでGitLab Duoによる承認および変更リクエストを有効にするには、次の手順に従います:
+
+1. 上部のバーで、**検索または移動先**を選択して、グループを見つけます。
+1. 左側のサイドバーで、**設定** > **一般**を選択します。
+1. **マージリクエスト**セクションを展開します。
+1. **GitLab Duoコードレビュー**セクションで、**GitLab Duoは承認および変更リクエストが可能です**を選択します。
+1. **変更を保存**を選択します。
+
+設定はグループからプロジェクトにカスケードされます。より具体的な設定は、より広範な設定をオーバーライドします。
+
+{{< /tab >}}
+
+{{< tab title="インスタンス" >}}
+
+前提条件: 
+
+- 管理者アクセス権
+
+インスタンスでGitLab Duoによる承認および変更リクエストを有効にするには、次の手順に従います:
+
+1. 右上隅で、**管理者**を選択します。
+1. 左側のサイドバーで、**設定** > **一般**を選択します。
+1. **GitLab Duoコードレビュー**セクションで、**GitLab Duoは承認および変更リクエストが可能です**を選択します。
+1. **変更を保存**を選択します。
+
+設定は、インスタンスからグループ、プロジェクトへとカスケードされます。より具体的な設定は、より広範な設定をオーバーライドします。
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+## フォローアップレビュー {#follow-up-reviews}
+
+{{< history >}}
+
+- GitLab 19.4で`duo_code_review_previous_discussions`[機能フラグ](../../../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/work_items/608172)されました。デフォルトでは無効になっています。
+- GitLab 19.5で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258170)になりました。機能フラグ`duo_code_review_previous_discussions`は削除されました。
+
+{{< /history >}}
+
+フォローアップレビューを開始するには、GitLab Duoにマージリクエストを再度レビューするように依頼してください。[**プッシュ時に新しいレビューを開始する**](#start-a-new-review-on-push)が有効になっている場合、新しい変更をプッシュすると、フォローアップレビューも開始されます。
+
+GitLab Duoはマージリクエストを再レビューする際、以前のレビューのコンテキストを使用して新しい変更を評価します。
+
+### 以前のレビューからのコンテキスト {#context-from-earlier-reviews}
+
+フォローアップレビューでは、次のコンテキストを使用します:
+
+- GitLab Duoが以前のレビューで開始したインラインコメントスレッド（すべての返信とスレッドが解決済みかどうかを含む）。
+- GitLab Duoがインラインレビューコメントを残した最新のコミット。
+
+GitLab Duoは差分全体を読み取り、コメントする際には次のルールに従います:
+
+- コメントしたコミットの後に追加された行にコメントを配置します。
+- そのコミットの後に行が追加されていない場合は、差分内の任意の場所にコメントを配置します。
+- バグ、セキュリティの脆弱性、データ損失などの正確性の問題を特定した場合は、差分内の任意の場所にコメントを配置します。
+- スレッドが解決済みであっても、以前のスレッドですでに述べられている点は繰り返しません。
+
+フォローアップレビューでは、他のユーザーが開始したスレッド、一般的なマージリクエストコメント、または以前のサマリーコメントは使用しません。GitLab Duoによる以前のインラインコメントがない場合、次のレビューは完全な初回レビューになります。
+
+### フォローアップレビューの活用 {#work-with-follow-up-reviews}
+
+GitLab Duoは、以前のスレッドに返信したり、解決したりしません。
+
+フォローアップレビューを最大限に活用するには、次の点に注意してください:
+
+- コードが正しい理由を説明するには、スレッドに返信します。GitLab Duoはその説明を受け入れ、同じ点を再度指摘することはありません。返信がない場合、スレッドが解決済みであっても、GitLab Duoはその指摘をレビューサマリーに未対応として記載します。
+- 修正をプッシュし、次のレビューでGitLab Duoに確認させてください。
+- GitLab Duoの指摘に関する議論は、そのスレッド内で行ってください。フォローアップレビューでは、GitLab Duoのスレッド以外のコメントは読み取りません。
 
 ## コンテキスト認識 {#contextual-awareness}
 
@@ -143,6 +263,7 @@ curl --request POST \
    - マージリクエストの差分。
    - ファイルの元のバージョン。
    - ファイル名。
+   - フォローアップレビューでは、返信を含む、以前のGitLab Duoレビューのコメントスレッド。
    - カスタムレビュー指示。
 
 除外するコンテンツを指定するには、[GitLab Duoからコンテキストを除外する](../../../context.md#exclude-context-from-gitlab-duo)を参照してください。
@@ -185,10 +306,14 @@ curl --request POST \
 - GitLab 18.4で`cascading_auto_duo_code_review_settings`[機能フラグ](../../../../../administration/feature_flags/_index.md)とともに、グループの自動レビューが[ベータ版](../../../../../policy/development_stages_support.md#beta)として[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/554070)されました。デフォルトでは無効になっています。
 - 機能フラグ`cascading_auto_duo_code_review_settings`はGitLab 18.7で[削除](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/213240)されました。
 - GitLab 19.1で、新規GitLab DuoトライアルのGitLab.comについては、グループおよびアプリケーションの自動レビューが[デフォルトで有効](https://gitlab.com/gitlab-org/gitlab/-/work_items/592822)になりました。
+- GitLab 19.5で、グループが最初のGitLab Duoアドオンを追加した際に、`auto_enable_duo_code_review_on_duo_add_on_purchase`という名前の[機能フラグを使用](../../../../../administration/feature_flags/_index.md)して、GitLab.com上で自動レビューが[デフォルトで有効化](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255855)されました。デフォルトでは無効になっています。
 
 {{< /history >}}
 
-GitLab Duoによる自動レビューは、プロジェクトまたはグループ内のすべてのマージリクエストが最初のレビューを受けることを保証します。
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
+
+GitLab Duoによる自動レビューにより、プロジェクトまたはグループ内のすべてのマージリクエストが初回レビューを受けられるようになります。
 
 ユーザーがマージリクエストを作成すると、GitLab Duoは以下の場合を除き、自動的にレビューします:
 
@@ -196,7 +321,10 @@ GitLab Duoによる自動レビューは、プロジェクトまたはグルー�
 - 変更が含まれていない場合。GitLab Duoにマージリクエストをレビューさせるには、変更を追加します。
 - 設定した除外ルールが1つ以上一致する場合。GitLab Duoがマージリクエストをレビューするには、手動でレビューをリクエストしてください。
 
-GitLabバージョン19.1以降、GitLab.comの新しいGitLab Duoトライアルでは、グループの自動レビューがデフォルトで有効になっています。
+自動レビューは、次のグループに対してデフォルトで有効になっています:
+
+- GitLab 19.1以降のGitLab.com上の新しいGitLab Duoトライアルを利用しているグループ。
+- 新しいPremiumおよびUltimateサブスクリプションを含め、GitLab 19.5以降のGitLab.com上で最初の[GitLab Duoアドオン](../../../../../subscriptions/subscription-add-ons.md)を追加したグループ。
 
 {{< tabs >}}
 
@@ -238,6 +366,65 @@ GitLabバージョン19.1以降、GitLab.comの新しいGitLab Duoトライア�
 自動レビューを有効にした後、特定のマージリクエストを除外するルールを指定できます。
 
 自動レビューのクレジット使用量がどのように割り当てられるかについては、[実行されるコードレビュー機能を判定する](../../../../project/merge_requests/duo_in_merge_requests.md#determine-which-review-feature-runs)を参照してください。
+
+### プッシュ時に新しいレビューを開始する {#start-a-new-review-on-push}
+
+{{< history >}}
+
+- GitLab 19.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254523)されました。
+
+{{< /history >}}
+
+ユーザーがマージリクエストのソースブランチにプッシュすると、以下がすべて当てはまる場合、GitLab Duoは[フォローアップレビュー](#follow-up-reviews)を開始します:
+
+- プロジェクトで自動レビューが有効になっている。
+- マージリクエストの作成者に対して、GitLab Duoコードレビューではなくコードレビューフローが実行される。
+- マージリクエストがオープン状態で、ドラフトではない。
+- GitLab Duoがすでにマージリクエストのレビュアーになっている。
+- プッシュによって差分が変更される。
+
+内容の変更を伴わないリベースなど、差分を変更しないプッシュでは、新しいレビューは開始されません。プッシュが発生した時点でGitLab Duoのレビューが進行中の場合、GitLabはそのレビューを停止し、新しいレビューを開始します。
+
+**プッシュ時に新しいレビューを開始する**は、デフォルトで有効になっています。プロジェクトまたはグループ単位で無効にできます。
+
+{{< tabs >}}
+
+{{< tab title="プロジェクト" >}}
+
+前提条件: 
+
+- プロジェクトのメンテナーまたはオーナーのロール。
+- 自動レビューが有効になっている。
+
+プロジェクトでこの設定を変更するには、次の手順に従います:
+
+1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
+1. 左側のサイドバーで、**設定** > **マージリクエスト**を選択します。
+1. **GitLab Duoコードレビュー**セクションで、**プッシュ時に新しいレビューを開始する**を選択または解除します。
+1. **変更を保存**を選択します。
+
+{{< /tab >}}
+
+{{< tab title="グループ" >}}
+
+前提条件: 
+
+- グループのオーナーロール。
+- 自動レビューが有効になっている。
+
+グループでこの設定を変更するには、次の手順に従います:
+
+1. 上部のバーで、**検索または移動先**を選択して、グループを見つけます。
+1. 左側のサイドバーで、**設定** > **一般**を選択します。
+1. **マージリクエスト**セクションを展開します。
+1. **GitLab Duoコードレビュー**セクションで、**プッシュ時に新しいレビューを開始する**を選択または解除します。
+1. **変更を保存**を選択します。
+
+設定はグループからプロジェクトにカスケードされます。より具体的な設定は、より広範な設定をオーバーライドします。
+
+{{< /tab >}}
+
+{{< /tabs >}}
 
 ### プロジェクトのマージリクエストを除外する {#exclude-merge-requests-for-a-project}
 

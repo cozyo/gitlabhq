@@ -5,19 +5,16 @@ require 'spec_helper'
 RSpec.describe API::GroupClusters, feature_category: :deployment_management do
   include KubernetesHelpers
 
-  let(:current_user) { create(:user) }
-  let(:unauthorized_user) { create(:user) }
-  let(:group) { create(:group, :private) }
-
-  before do
-    group.add_reporter(unauthorized_user)
-    group.add_maintainer(current_user)
+  let_it_be(:current_user) { create(:user) }
+  let_it_be(:unauthorized_user) { create(:user) }
+  let_it_be_with_reload(:group) do
+    create(:group, :private, reporters: unauthorized_user, maintainers: current_user)
   end
 
   describe 'GET /groups/:id/clusters' do
-    let!(:extra_cluster) { create(:cluster, :provided_by_gcp, :group) }
+    let_it_be(:extra_cluster) { create(:cluster, :provided_by_gcp, :group) }
 
-    let!(:clusters) do
+    let_it_be(:clusters) do
       create_list(:cluster, 5, :provided_by_gcp, :group, :production_environment, groups: [group])
     end
 

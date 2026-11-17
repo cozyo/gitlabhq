@@ -54,11 +54,10 @@ clone-gitlab-repo:
       - 128  # get_sources exhaustion from Gitaly load-shedding
       - 201  # low free disk space; repeated from .default-retry because deep merge replaces arrays
   script:
-    # The variable below should keep the pool off this checkout. Verify it, rather than
-    # trust it: a borrowed .git is unusable on the VMs that download this artifact, and a
-    # runner is free to set GIT_ALTERNATE_OBJECT_DIRECTORIES for reasons of its own.
+    # GLCI_GIT_OBJECT_POOL_ATTACH below keeps the pool off this checkout. Verify it rather
+    # than trust it: a .git that borrows from a pool is unusable wherever this artifact lands.
     - |
-      if [ -n "$GIT_ALTERNATE_OBJECT_DIRECTORIES" ] || [ -e .git/objects/info/alternates ]; then
+      if [ -e .git/objects/info/alternates ]; then
         echo "This checkout borrows objects from a VM-local git object pool and cannot be an artifact."
         exit 1
       fi
@@ -71,9 +70,13 @@ clone-gitlab-repo:
     - git config --unset-all http.extraheader || true
   variables:
     GIT_STRATEGY: clone
+    # Depth 2 keeps both parents of a merged results commit, so CI_MERGE_REQUEST_TARGET_BRANCH_SHA
+    # and HEAD~ resolve. Jobs that need the diff base of a detached pipeline call
+    # fetch_merge_request_diff_base.
+    GIT_DEPTH: "2"
     # The checkout becomes an artifact used on other VMs, so it must not borrow objects
     # from the per-VM git object pool.
-    GIT_ALTERNATE_OBJECT_DIRECTORIES: ""
+    GLCI_GIT_OBJECT_POOL_ATTACH: "false"
   artifacts:
     paths:
       - '*'
@@ -117,13 +120,20 @@ verify-tests-yml:
     - .setup:rules:verify-tests-yml
   image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}ruby:${RUBY_VERSION}-alpine3.23
   stage: preflight
-  variables:
-    GIT_DEPTH: "1"
   needs: []
   script:
     - source scripts/utils.sh
-    - install_tff_gem
-    - scripts/verify-tff-mapping
+    - otel_span -- install_tff_gem
+    - otel_span -- scripts/verify-tff-mapping
+
+otel-span-smoke:
+  extends:
+    - .setup:rules:otel-span-smoke
+  image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}ruby:${RUBY_VERSION}-alpine3.23
+  stage: preflight
+  needs: []
+  script:
+    - ruby scripts/ci/otel_span_smoke_test.rb
 
 verify-approvals:
   extends:
@@ -133,31 +143,6 @@ verify-approvals:
     - source scripts/utils.sh
     - install_gitlab_gem
     - tooling/bin/find_app_sec_approval
-
-validate-fe-islands-ci:
-  extends:
-    - .predictive-job
-    - .frontend:rules:fe-islands
-  stage: preflight
-  variables:
-    USE_BUNDLE_INSTALL: "false"
-  script:
-    - ruby scripts/validate_fe_islands_ci.rb
-
-type-check-fe-islands:
-  extends:
-    - .predictive-job
-    - .frontend:rules:fe-islands
-    - .fe-islands-parallel
-  stage: preflight
-  variables:
-    USE_BUNDLE_INSTALL: "false"
-  needs: ["cache:fe-islands-node-modules"]
-  cache:
-    - !reference [.fe-islands-yarn-cache, cache]
-  script:
-    - cd ee/frontend_islands/apps/${FE_APP_DIR}
-    - yarn run lint:types
 
 generate-frontend-fixtures-mapping:
   extends:

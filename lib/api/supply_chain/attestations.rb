@@ -14,13 +14,37 @@ module API
       end
 
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
       end
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
+        desc 'List all signing certificates for a project' do
+          detail 'Lists the unexpired certificate authority (CA) certificates of a project. GitLab uses these CAs to ' \
+            'issue the certificates that sign attestations with the LOCAL_CA attestation method. This feature ' \
+            'was introduced in GitLab 19.6.'
+          success ::API::Entities::SupplyChain::SigningCertificate
+          failure [
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
+          is_array true
+          tags ['attestations']
+        end
+        params do
+          use :pagination
+        end
+        route_setting :authorization, permissions: :read_attestation, boundary_type: :project
+        route_setting :lifecycle, :experiment
+        get ':id/attestations/signing_certificates', urgency: :low do
+          certificates = ::SupplyChain::SigningCertificate.for_project(user_project).not_expired
+
+          present paginate(certificates), with: ::API::Entities::SupplyChain::SigningCertificate
+        end
+
         desc 'List all attestations for a project' do
           detail 'Lists all attestations for a specified project and artifact hash. This feature was introduced in ' \
             'GitLab 18.7.'
           success ::API::Entities::SupplyChain::Attestation
+          is_array true
           failure [
             { code: 404, message: 'Artifact SHA-256 not found' }
           ]
@@ -28,7 +52,7 @@ module API
         end
         params do
           requires :subject_digest, type: String,
-            desc: 'The SHA-256 hash of the artifact'
+            desc: 'Hex-encoded SHA-256 hash of the artifact.'
         end
         route_setting :authorization, permissions: :read_attestation, boundary_type: :project
         get ':id/attestations/:subject_digest', urgency: :low,
@@ -49,7 +73,8 @@ module API
           tags ['attestations']
         end
         params do
-          requires :attestation_iid, types: [String, Integer], desc: 'The iid of the attestation'
+          requires :attestation_iid, types: [String, Integer], desc: 'Internal ID of the attestation, as returned by ' \
+                                                                 'the list attestations API endpoint.'
         end
         route_setting :authorization, permissions: :read_attestation, boundary_type: :project
         get ':id/attestations/:attestation_iid/download', urgency: :low do

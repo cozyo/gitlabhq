@@ -61,7 +61,7 @@ describe('Add to tree dropdown and modal components', () => {
     },
   });
 
-  const factory = ({ currentPath, extraProps = {}, mockRoute = {} } = {}) => {
+  const factory = ({ currentPath, extraProps = {} } = {}) => {
     const apolloProvider = createApolloProvider([[permissionsQuery, permissionsQuerySpy]]);
 
     apolloProvider.clients.defaultClient.cache.writeQuery({
@@ -86,7 +86,6 @@ describe('Add to tree dropdown and modal components', () => {
       mocks: {
         $route: {
           name: 'treePath',
-          ...mockRoute,
         },
       },
       mixins: [

@@ -84,6 +84,10 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
       expect(helper.visible_attributes).to include(:require_sha_for_merge)
     end
 
+    it 'does not contain :transitive_sharing_cutoff_at' do
+      expect(helper.visible_attributes).not_to include(:transitive_sharing_cutoff_at)
+    end
+
     describe ':mcp_server_enabled' do
       context 'when self-managed' do
         it 'is included' do
@@ -117,14 +121,28 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
         *%i[
           issues_create_limit notes_create_limit project_export_limit
           project_download_export_limit project_export_limit project_import_limit
+          github_gists_import_limit
           raw_blob_request_limit raw_blob_request_limit_unauthenticated group_export_limit group_download_export_limit
+          project_relations_export_limit project_relations_export_download_limit
+          group_relations_export_limit group_relations_export_download_limit
           group_import_limit users_get_by_id_limit search_rate_limit search_rate_limit_unauthenticated
           members_delete_limit downstream_pipeline_trigger_limit_per_project_user_sha
+          release_evidence_collections_limit_per_user
+          release_writes_limit_per_project release_writes_limit_per_user
           pipeline_cancel_limit_per_user_project
           pipeline_retry_limit_per_user_project
+          runner_job_list_completed_statuses_limit_per_user
+          runner_job_list_project_filtered_limit_per_user
+          runner_manager_list_limit_per_user
+          pipeline_schedule_management_limit_per_user
+          pipeline_trigger_management_limit_per_user
+          release_evidence_max_size_bytes
           job_retry_limit_per_user_project job_play_limit_per_user_project
           pipeline_delete_limit_per_user_project
           job_erase_limit_per_user_project
+          job_cancel_limit_per_user_project
+          git_push_per_project_limit
+          gitlab_shell_operation_per_actor_limit
           group_api_limit group_projects_api_limit groups_api_limit project_api_limit projects_api_limit
           user_contributed_projects_api_limit user_projects_api_limit user_starred_projects_api_limit
           users_api_limit_followers users_api_limit_following users_api_limit_status users_api_limit_ssh_keys
@@ -139,9 +157,26 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
           runner_jobs_request_api_limit
           runner_jobs_patch_trace_api_limit
           runner_jobs_endpoints_api_limit
+          runner_manager_creation_limit
           pipeline_limit_per_user
+          group_hooks_create_limit
+          discussions_resolve_limit
+          merge_requests_create_limit
+          environment_delete_rows_limit_per_user
+          feature_flag_user_list_write_bytes_limit_per_user
+          merge_requests_rebase_limit
+          draft_notes_create_limit
+          pages_domain_create_limit
+          pages_domain_verify_limit
+          project_hooks_create_limit
+          system_hooks_create_limit
           web_hook_event_resend_limit
           web_hook_test_limit
+          wiki_read_request_limit_unauthenticated
+          merge_request_diffs_page_request_limit
+          markdown_upload_limit_megabytes_per_day
+          ipv6_rate_limit_prefix_length
+          merge_request_diff_resources_request_limit
         ])
     end
 

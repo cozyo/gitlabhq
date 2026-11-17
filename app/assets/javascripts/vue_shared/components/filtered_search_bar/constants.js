@@ -94,7 +94,6 @@ export const TOKEN_TITLE_CONTACT = s__('Crm|Contact');
 export const TOKEN_TITLE_DRAFT = s__('MergeRequests|Draft');
 export const TOKEN_TITLE_DUE_DATE = __('Due date');
 export const TOKEN_TITLE_GROUP = __('Group');
-export const TOKEN_TITLE_GROUP_INVITE = __('Group invite');
 export const TOKEN_TITLE_LABEL = __('Label');
 export const TOKEN_TITLE_PROJECT = __('Project');
 export const TOKEN_TITLE_MILESTONE = __('Milestone');

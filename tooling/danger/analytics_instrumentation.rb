@@ -13,7 +13,7 @@ module Tooling
       REVIEW_LABEL = 'analytics instrumentation::review pending'
       CHANGED_FILES_MESSAGE = <<~MSG
         For the following files, a review from the [Data team and Analytics Instrumentation team](https://gitlab.com/groups/gitlab-org/analytics-section/analytics-instrumentation/engineers/-/group_members?with_inherited_permissions=exclude) is recommended
-        Please check the ~"analytics instrumentation" [Service Ping guide](https://docs.gitlab.com/ee/development/service_ping/) or the [Snowplow guide](https://docs.gitlab.com/ee/development/snowplow/).
+        Please check the ~"analytics instrumentation" [Service Ping guide](https://docs.gitlab.com/development/internal_analytics/service_ping) or the [Internal Event Tracking guide](https://docs.gitlab.com/development/internal_analytics/internal_event_instrumentation).
 
         For MR review guidelines, see the [Internal Analytics review guidelines](https://docs.gitlab.com/development/internal_analytics/review_guidelines/).
 

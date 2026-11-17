@@ -1,6 +1,9 @@
+import { setCurrentUser } from 'helpers/current_user_helper';
 import {
+  demoteCurrentUser,
   extractMentionedUsernames,
   prioritizeMentionedMembers,
+  threadParticipantUsernames,
 } from '~/lib/utils/autocomplete_mentions';
 
 describe('extractMentionedUsernames', () => {
@@ -71,6 +74,98 @@ describe('prioritizeMentionedMembers', () => {
       { username: 'milford' },
       { username: 'root' },
       { name: 'No username' },
+    ]);
+  });
+});
+
+describe('threadParticipantUsernames', () => {
+  beforeEach(() => {
+    setCurrentUser({ username: 'root' });
+  });
+
+  it('lists unique authors, most recent first, without the current user', () => {
+    const authors = [
+      { username: 'milford' },
+      { username: 'Nancee_Simonis' },
+      { username: 'root' },
+      { username: 'milford' },
+    ];
+
+    expect(threadParticipantUsernames(authors)).toEqual(['milford', 'nancee_simonis']);
+  });
+
+  it('skips notes without an author', () => {
+    expect(threadParticipantUsernames([null, { username: 'milford' }])).toEqual(['milford']);
+  });
+
+  describe('in a long thread', () => {
+    const others = Array.from({ length: 10 }, (_, i) => ({ username: `user${i}` }));
+
+    it('keeps the 8 most recent authors and the one who started the thread', () => {
+      const authors = [{ username: 'starter' }, ...others];
+
+      expect(threadParticipantUsernames(authors)).toEqual([
+        'user9',
+        'user8',
+        'user7',
+        'user6',
+        'user5',
+        'user4',
+        'user3',
+        'user2',
+        'starter',
+      ]);
+    });
+
+    it('keeps the 9 most recent authors when the thread starter replied recently', () => {
+      const authors = [{ username: 'starter' }, ...others, { username: 'starter' }];
+
+      expect(threadParticipantUsernames(authors)).toEqual([
+        'starter',
+        'user9',
+        'user8',
+        'user7',
+        'user6',
+        'user5',
+        'user4',
+        'user3',
+        'user2',
+      ]);
+    });
+  });
+});
+
+describe('demoteCurrentUser', () => {
+  const members = [{ username: 'root' }, { username: 'milford' }, { username: 'nancee_simonis' }];
+
+  it('returns the members unchanged when signed out', () => {
+    expect(demoteCurrentUser(members)).toBe(members);
+  });
+
+  it('returns the members unchanged when the signed-in user is not listed', () => {
+    setCurrentUser({ username: 'ghost' });
+
+    expect(demoteCurrentUser(members)).toBe(members);
+  });
+
+  it('moves the signed-in user to the end', () => {
+    setCurrentUser({ username: 'ROOT' });
+
+    expect(demoteCurrentUser(members).map(({ username }) => username)).toEqual([
+      'milford',
+      'nancee_simonis',
+      'root',
+    ]);
+  });
+
+  it('moves the signed-in user to the end of their tier only', () => {
+    setCurrentUser({ username: 'root' });
+    const tierOf = ({ username }) => (username === 'nancee_simonis' ? 1 : 0);
+
+    expect(demoteCurrentUser(members, tierOf).map(({ username }) => username)).toEqual([
+      'milford',
+      'root',
+      'nancee_simonis',
     ]);
   });
 });

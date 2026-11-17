@@ -113,6 +113,62 @@ RSpec.describe Slack::API, feature_category: :integrations do
     end
   end
 
+  describe '#auth_test' do
+    let(:api_url) { "#{described_class::BASE_URL}/auth.test" }
+    let(:response_body) { { ok: true, team_id: 'T123' } }
+
+    subject(:auth_test) { described_class.new(user_token: 'xoxp-user-token').auth_test(timeout: 5) }
+
+    before do
+      stub_request(:post, api_url)
+        .with(headers: { 'Authorization' => 'Bearer xoxp-user-token' })
+        .to_return(status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    it 'asks Slack as the user, with the given timeout', :aggregate_failures do
+      expect(Integrations::Clients::HTTP).to receive(:post).with(api_url, hash_including(timeout: 5)).and_call_original
+
+      expect(auth_test).to include('ok' => true, 'team_id' => 'T123')
+    end
+
+    context 'when Slack rejects the token' do
+      let(:response_body) { { ok: false, error: 'invalid_auth' } }
+
+      it 'logs the error' do
+        expect(Gitlab::IntegrationsLogger).to receive(:error)
+          .with(hash_including(message: 'Slack API error when testing auth'))
+
+        auth_test
+      end
+    end
+
+    context 'when Slack cannot be reached' do
+      before do
+        stub_request(:post, api_url).to_raise(Net::ReadTimeout)
+      end
+
+      it 'logs the error and returns a failure hash', :aggregate_failures do
+        expect(Gitlab::IntegrationsLogger).to receive(:error)
+          .with(hash_including(message: 'Slack API error when testing auth'))
+
+        expect(auth_test).to include('ok' => false)
+      end
+    end
+  end
+
+  describe '.new' do
+    it 'raises without an installation or a user token' do
+      expect { described_class.new }.to raise_error(ArgumentError, 'Slack installation or user token required')
+    end
+
+    it 'names the installation that has no bot token' do
+      slack_installation = build_stubbed(:slack_integration, :legacy)
+
+      expect { described_class.new(slack_installation) }
+        .to raise_error(ArgumentError, "No token for slack installation #{slack_installation.id}")
+    end
+  end
+
   describe '#add_reaction' do
     it_behaves_like 'a Slack API method' do
       let(:action) { 'reactions.add' }
@@ -125,21 +181,6 @@ RSpec.describe Slack::API, feature_category: :integrations do
       let(:expected_error_message) { 'Slack API error when adding reaction' }
 
       subject { api.add_reaction(**payload) }
-    end
-  end
-
-  describe '#remove_reaction' do
-    it_behaves_like 'a Slack API method' do
-      let(:action) { 'reactions.remove' }
-      let(:response_body) { { ok: true } }
-      let(:payload) { { channel: 'C123', name: 'eyes', timestamp: '123.456' } }
-      let(:expected_log_payload) do
-        { message: 'Slack API: removing reaction', reaction: 'eyes', timestamp: '123.456' }
-      end
-
-      let(:expected_error_message) { 'Slack API error when removing reaction' }
-
-      subject { api.remove_reaction(**payload) }
     end
   end
 

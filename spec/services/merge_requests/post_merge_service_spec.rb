@@ -69,32 +69,20 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
         described_class.new(project: project, current_user: merger, params: params).execute(merge_request)
       end
 
-      context 'when merge_request_merged_flow_trigger feature flag is enabled' do
-        it 'publishes MergedCloudEvent with the merging user' do
-          expect(MergeRequests::MergedCloudEvent)
-            .to receive(:build)
-            .with(merge_request: merge_request, current_user: merger)
-            .and_call_original
+      it 'publishes MergedCloudEvent with the merging user' do
+        expect(MergeRequests::MergedCloudEvent)
+          .to receive(:build)
+          .with(merge_request: merge_request, current_user: merger)
+          .and_call_original
 
-          execute_as_merger
-        end
-
-        it 'publishes MergedCloudEvent' do
-          expect { execute_as_merger }.to publish_event(MergeRequests::MergedCloudEvent)
-            .with(merge_request_id: merge_request.id,
-              merge_request_iid: merge_request.iid,
-              project_id: merge_request.project_id)
-        end
+        execute_as_merger
       end
 
-      context 'when merge_request_merged_flow_trigger feature flag is disabled' do
-        before do
-          stub_feature_flags(merge_request_merged_flow_trigger: false)
-        end
-
-        it 'does not publish MergedCloudEvent' do
-          expect { execute_as_merger }.not_to publish_event(MergeRequests::MergedCloudEvent)
-        end
+      it 'publishes MergedCloudEvent' do
+        expect { execute_as_merger }.to publish_event(MergeRequests::MergedCloudEvent)
+          .with(merge_request_id: merge_request.id,
+            merge_request_iid: merge_request.iid,
+            project_id: merge_request.project_id)
       end
     end
 
@@ -161,6 +149,48 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
           subject
 
           expect(merge_request.reload).to be_merged
+        end
+
+        context 'when the user cannot update the issue' do
+          let_it_be(:non_member) { create(:user) }
+
+          subject(:execute) do
+            described_class.new(project: project, current_user: non_member, params: params).execute(merge_request)
+          end
+
+          it 'does not schedule MergeRequests::CloseIssueWorker' do
+            create(:merge_request_issue, merge_request: merge_request, issue: issue)
+
+            expect(MergeRequests::CloseIssueWorker).not_to receive(:perform_in)
+
+            execute
+          end
+
+          context 'when the issue is not referenced in the merge request description' do
+            it 'schedules MergeRequests::CloseIssueWorker skipping authorization' do
+              create(:merge_request_issue, merge_request: merge_request, issue: issue, from_mr_description: false)
+
+              expect(MergeRequests::CloseIssueWorker)
+                .to receive(:perform_in)
+                .with(0.minutes, project.id, non_member.id, issue.id, merge_request.id, { skip_authorization: true })
+
+              execute
+            end
+          end
+        end
+
+        context 'when the project does not autoclose referenced issues' do
+          before do
+            project.update!(autoclose_referenced_issues: false)
+          end
+
+          it 'does not schedule MergeRequests::CloseIssueWorker' do
+            create(:merge_request_issue, merge_request: merge_request, issue: issue)
+
+            expect(MergeRequests::CloseIssueWorker).not_to receive(:perform_in)
+
+            subject
+          end
         end
       end
 
@@ -363,6 +393,36 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
 
       expect(event.state).to eq 'merged'
       expect(event.source_merge_request).to eq source
+    end
+  end
+
+  context 'when another process already ran the post merge steps for a stale copy of the merge request' do
+    let(:stale_merge_request) { MergeRequest.find(merge_request.id) }
+
+    before do
+      stale_merge_request
+      described_class.new(project: project, current_user: user).execute(merge_request)
+    end
+
+    it 'does not run them again' do
+      expect { described_class.new(project: project, current_user: user).execute(stale_merge_request) }
+        .not_to change { Event.count }
+    end
+  end
+
+  context 'when another process locked the merge request after it was loaded' do
+    let(:stale_merge_request) { MergeRequest.find(merge_request.id) }
+
+    before do
+      stale_merge_request
+      merge_request.lock_mr!
+    end
+
+    it 'does not mark it as merged or run the post merge steps' do
+      expect { described_class.new(project: project, current_user: user).execute(stale_merge_request) }
+        .not_to change { Event.count }
+
+      expect(merge_request.reload).to be_locked
     end
   end
 

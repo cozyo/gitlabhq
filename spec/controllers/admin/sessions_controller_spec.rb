@@ -312,6 +312,40 @@ RSpec.describe Admin::SessionsController, :do_not_mock_admin_mode, feature_categ
           expect(controller.current_user_mode.admin_mode?).to be(false)
         end
 
+        it 'redirects to sign in when the invalid otp locks the account' do
+          user.update!(failed_attempts: User.maximum_attempts.pred)
+          controller.current_user_mode.request_admin_mode!
+
+          authenticate_2fa(otp_attempt: 'invalid')
+
+          expect(user.reload).to be_access_locked
+          expect(response).to redirect_to(new_user_session_path)
+          expect(flash[:alert]).to eq('Your account is locked.')
+          expect(controller.current_user_mode.admin_mode?).to be(false)
+        end
+
+        it 'redirects to sign in when the account is already locked' do
+          controller.current_user_mode.request_admin_mode!
+          # Lock the signed-in instance; Devise rejects a locked user loaded fresh from the session
+          controller.current_user.lock_access!
+
+          authenticate_2fa(otp_attempt: user.current_otp)
+
+          expect(response).to redirect_to(new_user_session_path)
+          expect(flash[:alert]).to eq('Your account is locked.')
+          expect(controller.current_user_mode.admin_mode?).to be(false)
+        end
+
+        it 'fails with an invalid password' do
+          controller.current_user_mode.request_admin_mode!
+
+          post :create, params: { user: { password: 'invalid' } }
+
+          expect(response).to render_template :new
+          expect(flash[:alert]).to eq('Invalid login or password')
+          expect(controller.current_user_mode.admin_mode?).to be(false)
+        end
+
         context 'with password authentication disabled' do
           before do
             stub_application_setting(password_authentication_enabled_for_web: false)

@@ -1,6 +1,6 @@
 ---
-source_checksum: 6fdbb66acbdb3f01
-distilled_at_sha: 3378d9de7ce956458ecfbc5e1845591fa87448fc
+source_checksum: bd607c600a716097
+distilled_at_sha: 8f7fe15d45295205c185e1ae695f0c2522f13ac8
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -37,7 +37,7 @@ distilled_at_sha: 3378d9de7ce956458ecfbc5e1845591fa87448fc
 
 ### Rollout Lifecycle
 
-- Follow the two-phase rollout: Phase 1 enables live request claiming via `Cells::Claimable` callbacks (new writes only); Phase 2 is backfilling and ongoing drift correction via the verification service, which starts automatically once at least one attribute is enabled.
+- Follow the two-phase rollout: Phase 1 enables live request claiming via `Cells::Claimable` callbacks (new writes only); Phase 2 is backfilling and ongoing drift correction via the verification service, which starts automatically once at least one attribute is enabled. The per-attribute `feature_flag:` gates both phases, so a flagged attribute is skipped by live claiming and by verification.
 - Ensure the feature-owning team (not the Cells Infrastructure team) owns the rollout of both phases, including creating flags, enabling them, and monitoring correctness.
 - After enabling the per-attribute flag globally in production, validate the full attribute lifecycle (create claims a record, delete releases it, rename releases the old and creates the new); once claiming has run without issue for at least a week, remove the per-attribute `feature_flag:` parameter and delete its YAML file.
 
@@ -60,6 +60,7 @@ distilled_at_sha: 3378d9de7ce956458ecfbc5e1845591fa87448fc
 ### Verification and Backfilling
 
 - Rely on `Cells::Claims::VerificationService` for backfilling existing records and for ongoing drift correction — DO NOT attempt manual backfills; the service starts automatically when at least one of the model's attributes is enabled (no separate configuration step required).
+- Expect the verification service to reconcile only enabled attributes; an attribute still behind its `feature_flag:` is skipped for backfill and drift correction, and claims already written for a later-disabled attribute are left in place.
 - Expect the verification worker to skip records updated within the last hour to avoid conflicts with in-flight saves.
 - Expect the verification worker to persist progress (last processed ID) to Redis and reschedule itself if it runs out of time (4.5-minute limit), so DO NOT assume a single run processes all records.
 

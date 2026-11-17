@@ -131,6 +131,12 @@ describe('Rapid Diffs App Facade', () => {
     expect(useDiffsList().streamInitialDiffs).toHaveBeenCalledWith('/reload');
   });
 
+  it('sets the current file in the store', () => {
+    createApp();
+    app.setCurrentFile('abc123');
+    expect(useDiffsView().setCurrentFile).toHaveBeenCalledWith('abc123');
+  });
+
   describe('single file mode', () => {
     const initialFile = { old_path: 'old.txt', new_path: 'new.txt' };
     const initSingleFile = async (data = {}) => {

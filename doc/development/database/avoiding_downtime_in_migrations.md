@@ -878,6 +878,9 @@ table being converted, but in general it's done in the following steps:
    1. Lock the tables involved. To reduce the chance of hitting a deadlock, we recommended to do this in parent to child order ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L47)).
    1. Rename the columns to swap names ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L49-54))
    1. Reset the trigger function ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L56-57)).
+      This only clears cached function plans. It does not change which columns a trigger
+      fires on, which is handled by `swap_columns` as described in
+      [Triggers that reference a swapped column](#triggers-that-reference-a-swapped-column).
    1. Swap the defaults ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L59-62)).
    1. Swap the PK constraint (if any) ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L64-68)).
    1. Remove old indexes and rename new ones ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L70-72)).
@@ -896,10 +899,149 @@ table being converted, but in general it's done in the following steps:
 
 See example [merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/66088), and [migration](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb).
 
+#### Triggers that reference a swapped column
+
+A trigger can reference specific columns in two ways: an `UPDATE OF column_name` list, which
+limits when it fires, and a `WHEN` condition. PostgreSQL stores both as attribute numbers
+rather than column names, so renaming the columns would leave the trigger pointing at the old
+column.
+
+A trigger with a stale `UPDATE OF` list stops firing for application writes, and because
+[changes made by `BEFORE` triggers are not considered](https://www.postgresql.org/docs/17/sql-createtrigger.html),
+the conversion's own sync trigger does not compensate. A stale `WHEN` condition keeps firing
+but evaluates the wrong column.
+
+`swap_columns` handles both: it captures the definition of any trigger that depends on the
+columns being swapped, and recreates it afterwards so the trigger refers to the same column
+names as before. No extra step is needed in the migration.
+
+Four cases are worth knowing about:
+
+- On a partitioned table, replacing the trigger on the parent recurses into the clones on the
+  partitions, so they are updated along with it.
+- Constraint triggers cannot be replaced by PostgreSQL. If one depends on a column being
+  swapped, `swap_columns` raises before renaming anything, and the trigger has to be dropped
+  and recreated around the swap.
+- Recreating a trigger resets its firing mode, and the mode is not part of the definition that
+  gets replayed. `swap_columns` therefore captures the mode before the swap and reapplies it
+  afterwards, including a mode set on an individual partition.
+- `swap_columns` must run inside a transaction, so that the renames, the recreated triggers and
+  the restored firing modes all become visible at once. Transactional migrations and
+  `with_lock_retries` both satisfy this, and `swap_columns` raises when neither applies.
+
+To list the triggers that depend on a given table's columns before writing the migration:
+
+```sql
+SELECT t.tgname, a.attname
+FROM pg_trigger t
+JOIN pg_depend d ON d.classid = 'pg_trigger'::regclass AND d.objid = t.oid
+JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+WHERE t.tgrelid = 'your_table'::regclass
+  AND NOT t.tgisinternal
+  AND d.refobjsubid > 0;
+```
+
+#### Check constraints on a swapped column
+
+PostgreSQL keeps a check constraint on the physical column it was created for, not on the
+column name.
+After the swap, a constraint written for the `integer` column guards the
+`*_convert_to_bigint` column, which the cleanup migration drops.
+PostgreSQL drops the constraint along with the column and reports nothing, so the guarantee
+disappears without any error.
+
+To keep the guarantee, add an equivalent constraint that reads the `bigint` column, as
+`NOT VALID`, and validate it in a separate migration.
+For more information, see [`CHECK` constraints](check_constraints.md).
+The equivalent constraint must be validated before the swap.
+Pairing with a `NOT VALID` constraint would weaken the guarantee.
+
+Before it renames anything, `swap_columns` groups the check constraints by expression, reading
+every `*_convert_to_bigint` column under the name of the column it replaces.
+It raises when a group touched by the swap has no validated constraint that outlives the
+cleanup, and the error names the expression to add.
+
+The name of a constraint follows the physical column too, so without further work the name
+the table started with ends up on the column that cleanup drops.
+`swap_columns` therefore moves that name onto the constraint that reads the live columns
+after the swap, or, when no constraint does, onto the one that reads only `bigint` columns.
+A rollback moves it back.
+Pass `swap_check_constraint_names: false` when the migration exchanges the names itself.
+
+##### Constraints on more than one converting column
+
+A constraint such as `num_nonnulls(project_id, group_id) = 1` is swapped once per column, in
+the same migration or in different batches.
+Two ways of writing the equivalent constraint work:
+
+- One constraint that reads every `bigint` column, validated before the first swap:
+  `num_nonnulls(project_id_convert_to_bigint, group_id_convert_to_bigint) = 1`.
+- One constraint per batch that reads the `bigint` column of the columns swapped so far,
+  each validated before its batch.
+  For a first batch that swaps `project_id`, that is
+  `num_nonnulls(project_id_convert_to_bigint, group_id) = 1`, and for a second batch that
+  swaps `group_id`, `num_nonnulls(project_id, group_id_convert_to_bigint) = 1`.
+  The intermediate constraints are dropped at cleanup along with the columns they read, the
+  same way duplicate indexes are.
+
+In both cases the name the table started with ends up on the constraint that survives, and a
+rollback of any batch restores the names that batch changed.
+
+##### Constraints the comparison cannot pair
+
+The comparison relies on PostgreSQL rendering both constraints identically when both columns
+are read under the same name.
+Write the equivalent constraint with the same expression and the same column order, because
+the comparison is textual rather than logical.
+A constraint whose rendering depends on the column type never matches its equivalent, because
+PostgreSQL renders a literal with the type of the column it is compared against.
+`col IN (1, 2, 3)` and an explicit cast such as `col::bigint` both behave this way.
+For these constraints, confirm that the equivalent constraint exists, then pass the name of
+the constraint on the `integer` column to `skip_check_constraint_verification`:
+
+```ruby
+swap_columns(:my_table, :col, :col_convert_to_bigint,
+  skip_check_constraint_verification: %w[check_abc123])
+```
+
+Each name must belong to a check constraint on the table, so a name that matches nothing
+raises rather than being ignored.
+Excluding a constraint turns off the verification for its expression, not the renaming.
+A constraint the comparison cannot pair is in a group of its own, so its name is not moved.
+Exchange the names in the migration when the excluded constraint must keep its name.
+
+On a partitioned table, a constraint declared on a partition rather than on the parent cannot
+be handled, because the parent holds no record of it.
+`swap_columns` raises and names the partition.
+Recreate the constraint on the parent table before the swap, or drop and recreate it around
+the swap.
+
+A plain `NOT NULL` column needs no such handling, because PostgreSQL stores it as a column
+attribute rather than as a constraint.
+Only a named check constraint such as `CHECK (col IS NOT NULL)` is affected.
+
+To list the check constraints that depend on a given table's columns before writing the
+migration:
+
+```sql
+SELECT c.conname, a.attname, c.convalidated, pg_get_expr(c.conbin, c.conrelid)
+FROM pg_constraint c
+JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+WHERE c.conrelid = 'your_table'::regclass
+  AND c.contype = 'c';
+```
+
 ### Remove the trigger and old `integer` columns (release N + 2)
 
 Using post-deployment migration and the provided `cleanup_conversion_of_integer_to_bigint` helper,
 drop the database trigger and the old `integer` columns ([see an example](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/70351)).
+
+If a column-specific trigger is still attached to a `*_convert_to_bigint` column, this step fails
+with `cannot drop column ... because other objects depend on it`, because PostgreSQL records the
+dependency as a normal one rather than an automatic one. Do not resolve this with `CASCADE`, which
+drops the whole trigger instead of only its reference to the column. Recreate the trigger so it
+refers to the current column names, as described in
+[Triggers that reference a swapped column](#triggers-that-reference-a-swapped-column).
 
 ### Remove ignore rules (release N + 3)
 

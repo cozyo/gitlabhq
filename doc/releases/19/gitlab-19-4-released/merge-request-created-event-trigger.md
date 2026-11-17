@@ -3,7 +3,7 @@ title: Merge request created event trigger
 tier: [ Premium, Ultimate ]
 offering: [ gitlab_com, self_managed, gitlab_dedicated ]
 stage: ai_coding
-documentation_link: "../../../user/duo_agent_platform/triggers/"
+documentation_link: "../../../user/duo_agent_platform/automations/"
 work_item: https://gitlab.com/groups/gitlab-org/-/work_items/22279
 categories: [ DAP Triggers ]
 level: secondary

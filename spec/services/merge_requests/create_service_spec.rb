@@ -44,6 +44,46 @@ RSpec.describe MergeRequests::CreateService, :clean_gitlab_redis_shared_state, f
         service.execute
       end
 
+      context 'when the user is throttled' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:merge_requests_create, hash_including(scope: { user: user })).and_return(true)
+        end
+
+        it 'raises an error without creating the merge request' do
+          expect(NewMergeRequestWorker).not_to receive(:perform_async)
+
+          expect { service.execute }
+            .to raise_error(RateLimitedService::RateLimitedError)
+            .and not_change { MergeRequest.count }
+        end
+      end
+
+      context 'when the user exceeds the merge request create limit', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(merge_requests_create_limit: 1)
+        end
+
+        it 'raises an error on the second create' do
+          described_class.new(project: project, current_user: user, params: opts).execute
+
+          expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+        end
+      end
+
+      context 'when the merge request create limit is 0', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(merge_requests_create_limit: 0)
+        end
+
+        it 'does not limit merge request creation' do
+          described_class.new(project: project, current_user: user, params: opts).execute
+
+          expect { service.execute }.not_to raise_error
+        end
+      end
+
       it 'does not execute hooks' do
         expect(project).not_to receive(:execute_hooks)
 
@@ -714,25 +754,47 @@ RSpec.describe MergeRequests::CreateService, :clean_gitlab_redis_shared_state, f
 
     it_behaves_like 'when source and target projects are different'
 
-    context 'when merge_after is provided' do
-      let(:merge_after) { Time.utc(2025, 1, 9, 19, 47) }
-      let(:opts) do
+    context 'with merge schedule params' do
+      let(:base_opts) do
         {
           title: 'Awesome merge_request',
           source_branch: 'feature',
-          target_branch: 'master',
-          merge_after: merge_after
+          target_branch: 'master'
         }
       end
 
       before_all do
-        project.add_developer(user)
+        project.add_maintainer(user)
       end
 
-      it 'sets the merge schedule' do
-        merge_request = described_class.new(project: project, current_user: user, params: opts).execute
+      context 'when merge_after is before merge_before' do
+        it 'creates the merge request and persists the schedule' do
+          merge_after = 1.hour.from_now
+          merge_before = 2.hours.from_now
 
-        expect(merge_request.merge_schedule.merge_after).to eq(merge_after)
+          merge_request = described_class.new(
+            project: project,
+            current_user: user,
+            params: base_opts.merge(merge_after: merge_after, merge_before: merge_before)
+          ).execute
+
+          expect(merge_request).to be_persisted
+          expect(merge_request.merge_schedule.merge_after).to be_within(1.second).of(merge_after)
+          expect(merge_request.merge_schedule.merge_before).to be_within(1.second).of(merge_before)
+        end
+      end
+
+      context 'when merge_after is after merge_before' do
+        it 'does not create the merge request and adds an error' do
+          merge_request = described_class.new(
+            project: project,
+            current_user: user,
+            params: base_opts.merge(merge_after: 2.hours.from_now, merge_before: 1.hour.from_now)
+          ).execute
+
+          expect(merge_request).not_to be_persisted
+          expect(merge_request.errors['merge_schedule.merge_before']).to include(_('must be after the start time'))
+        end
       end
 
       context 'when the user cannot set merge request metadata on the target project' do
@@ -743,7 +805,11 @@ RSpec.describe MergeRequests::CreateService, :clean_gitlab_redis_shared_state, f
           merge_request = described_class.new(
             project: source_project,
             current_user: user2,
-            params: opts.merge(target_project_id: target_project.id)
+            params: base_opts.merge(
+              merge_after: 1.hour.from_now,
+              merge_before: 2.hours.from_now,
+              target_project_id: target_project.id
+            )
           ).execute
 
           expect(merge_request).to be_persisted

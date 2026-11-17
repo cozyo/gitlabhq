@@ -16,9 +16,9 @@ class Projects::IssuesController < Projects::ApplicationController
     end
   end
 
-  ISSUES_EXCEPT_ACTIONS = %i[index calendar new create bulk_update import_csv export_csv service_desk
+  ISSUES_EXCEPT_ACTIONS = %i[index calendar new create bulk_update export_csv service_desk
     can_create_branch].freeze
-  SET_ISSUABLES_INDEX_ONLY_ACTIONS = %i[index calendar service_desk].freeze
+  SET_ISSUABLES_INDEX_ONLY_ACTIONS = %i[index calendar].freeze
   WORK_ITEM_REDIRECT_EXCEPT_ACTIONS = (ISSUES_EXCEPT_ACTIONS + [
     :discussions,                # it's a JSON action, but not always passed on the tests requests
     :designs,                    # redirected on the show action
@@ -47,6 +47,7 @@ class Projects::IssuesController < Projects::ApplicationController
       issue_view_params[:search].present?
   }
 
+  before_action :render_404, only: :update, unless: -> { request.format.json? }
   before_action :redirect_if_work_item
   before_action :redirect_index_to_work_items, only: :index
 
@@ -59,14 +60,18 @@ class Projects::IssuesController < Projects::ApplicationController
   # Allow create a new branch and empty WIP merge request from current issue
   before_action :authorize_create_merge_request_from!, only: [:create_merge_request]
 
-  before_action :authorize_import_issues!, only: [:import_csv]
   before_action :authorize_read_code!, only: [:related_branches]
 
   before_action do
-    push_force_frontend_feature_flag(:glql_load_on_click, !!project&.glql_load_on_click_feature_flag_enabled?)
+    push_force_frontend_feature_flag(:glql_load_on_click, Banzai::FeatureFlags.glql_load_on_click_enabled?(project))
     push_frontend_feature_flag(:hide_incident_management_features, project)
-    push_force_frontend_feature_flag(:work_item_features_field,
-      Feature.enabled?(:work_item_features_field, current_user))
+    push_frontend_feature_flag(:todo_for_comment, current_user)
+    push_force_frontend_feature_flag(:work_item_features_field, true)
+    push_frontend_feature_flag(:work_item_ticket_migration, project&.root_ancestor)
+  end
+
+  before_action only: :service_desk do
+    push_frontend_feature_flag(:work_item_rest_api_frontend_users, current_user)
   end
 
   after_action :log_issue_show, only: :show
@@ -93,8 +98,7 @@ class Projects::IssuesController < Projects::ApplicationController
 
   feature_category :service_desk, [:service_desk]
   urgency :low, [:service_desk]
-  feature_category :importers, [:import_csv]
-  urgency :low, [:import_csv, :export_csv]
+  urgency :low, [:export_csv]
 
   def index
     return if redirect_if_epic_params
@@ -257,7 +261,9 @@ class Projects::IssuesController < Projects::ApplicationController
   end
 
   def export_csv
-    IssuableExportCsvWorker.perform_async(:issue, current_user.id, project.id, finder_options.to_h) # rubocop:disable CodeReuse/Worker
+    Issuables::ScheduleCsvExportService.new(
+      type: :issue, current_user: current_user, project: project, params: finder_options.to_h
+    ).execute
 
     index_path = project_issues_path(project)
     message = safe_format(_('Your CSV export has started. It will be emailed to %{email} when complete.'),
@@ -265,21 +271,7 @@ class Projects::IssuesController < Projects::ApplicationController
     redirect_to(index_path, notice: message)
   end
 
-  def import_csv
-    result = Issues::PrepareImportCsvService.new(project, current_user, file: params.permit(:file)[:file]).execute
-
-    if result.success?
-      flash[:notice] = result.message
-    else
-      flash[:alert] = result.message
-    end
-
-    redirect_to project_issues_path(project)
-  end
-
-  def service_desk
-    @issues = @issuables
-  end
+  def service_desk; end
 
   def discussions
     Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/425834')
@@ -447,16 +439,7 @@ class Projects::IssuesController < Projects::ApplicationController
     options[:issue_types] = Issue::TYPES_FOR_LIST
     options[:include_subepics] = true if action_name == 'export_csv'
 
-    if service_desk?
-      options.reject! { |key| key == 'author_username' || key == 'author_id' }
-      options[:author_id] = Users::Internal.in_organization(project.organization_id).support_bot
-    end
-
     options
-  end
-
-  def service_desk?
-    action_name == 'service_desk'
   end
 
   def add_related_issue

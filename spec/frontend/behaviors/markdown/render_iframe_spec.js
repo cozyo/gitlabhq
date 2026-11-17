@@ -1,16 +1,17 @@
 import { nextTick } from 'vue';
 import waitForPromises from 'helpers/wait_for_promises';
-import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
+import { resetHTMLFixture } from 'helpers/fixtures';
 import { iframeProviders, YOUTUBE_SANDBOX, FIGMA_SANDBOX } from 'helpers/iframe_providers';
-import renderIframes from '~/behaviors/markdown/render_iframe';
-import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 import {
   YOUTUBE_URL,
   YOUTUBE_EMBED_URL,
-  fixtureDefault,
-  fixtureWithDimensions,
-  fixtureWithWidthOnly,
-} from './mock_data';
+  buildParagraphWithIframeEmbed,
+} from 'helpers/iframe_embeds';
+import renderIframes, {
+  iframeEmbedFor,
+  isIframeProviderHost,
+} from '~/behaviors/markdown/render_iframe';
+import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 
 describe('Embedded iframe renderer', () => {
   const findEmbeddedIframes = (src = null) => {
@@ -25,6 +26,10 @@ describe('Embedded iframe renderer', () => {
     jest.runAllTimers();
   };
 
+  const mountEmbed = (options) => document.body.append(buildParagraphWithIframeEmbed(options));
+
+  const findContainer = () => document.querySelector('.js-render-iframe');
+  const findFallbackLink = () => document.querySelector('.js-render-iframe > a');
   const findWarning = () => document.querySelector('[data-testid="external-content-warning"]');
   const findOpenInNewTab = () =>
     document.querySelector('[data-testid="external-content-open-in-new-tab"]');
@@ -47,7 +52,7 @@ describe('Embedded iframe renderer', () => {
   });
 
   it('renders an embedded iframe', () => {
-    setHTMLFixture(fixtureDefault);
+    mountEmbed();
 
     expect(findEmbeddedIframes()).toHaveLength(0);
 
@@ -57,7 +62,7 @@ describe('Embedded iframe renderer', () => {
   });
 
   it("applies the provider's sandbox", () => {
-    setHTMLFixture(fixtureDefault);
+    mountEmbed();
 
     renderAllIframes();
 
@@ -66,10 +71,12 @@ describe('Embedded iframe renderer', () => {
 
   it("applies the matched provider's sandbox", async () => {
     const figmaEmbedUrl = 'https://embed.figma.com/design/abc?embed-host=gitlab';
-    setHTMLFixture(fixtureDefault);
-    const img = document.querySelector('img');
-    img.src = figmaEmbedUrl;
-    img.dataset.iframeProviderId = 'figma';
+    mountEmbed({
+      src: figmaEmbedUrl,
+      canonicalSrc: 'https://www.figma.com/design/abc',
+      viewUrl: 'https://www.figma.com/design/abc',
+      providerId: 'figma',
+    });
 
     renderAllIframes();
     findActivationButton().click();
@@ -79,7 +86,7 @@ describe('Embedded iframe renderer', () => {
   });
 
   it('warns that the content is external', () => {
-    setHTMLFixture(fixtureDefault);
+    mountEmbed();
 
     renderAllIframes();
 
@@ -88,27 +95,25 @@ describe('Embedded iframe renderer', () => {
     );
   });
 
-  it('links to the canonical source in a new tab', () => {
-    setHTMLFixture(fixtureDefault);
+  it("links to the provider's view URL in a new tab, not the canonical source #security", () => {
+    mountEmbed({ canonicalSrc: 'https://example.com\\@www.youtube.com/embed/FIWD2qvNQHM' });
 
     renderAllIframes();
 
     expect(findOpenInNewTab().getAttribute('href')).toBe(YOUTUBE_URL);
   });
 
-  it('keeps the original image hidden alongside the embed', () => {
-    setHTMLFixture(fixtureDefault);
-    const img = document.querySelector('img');
+  it('renders the embed inside the container', () => {
+    mountEmbed();
 
     renderAllIframes();
 
-    expect(img.hidden).toBe(true);
-    expect(img.parentElement.classList.contains('media-container')).toBe(true);
+    expect(findContainer().contains(findEmbeddedIframes(YOUTUBE_EMBED_URL)[0])).toBe(true);
   });
 
-  it('removes the link wrapping the original image', () => {
-    setHTMLFixture(fixtureDefault);
-    const link = document.querySelector('a');
+  it('removes the fallback link', () => {
+    mountEmbed();
+    const link = findFallbackLink();
 
     renderAllIframes();
 
@@ -123,7 +128,7 @@ describe('Embedded iframe renderer', () => {
     };
 
     beforeEach(() => {
-      setHTMLFixture(fixtureDefault);
+      mountEmbed();
       renderAllIframes();
     });
 
@@ -139,7 +144,7 @@ describe('Embedded iframe renderer', () => {
   });
 
   it('names the frame after the provider and host', () => {
-    setHTMLFixture(fixtureDefault);
+    mountEmbed();
 
     renderAllIframes();
 
@@ -150,7 +155,7 @@ describe('Embedded iframe renderer', () => {
 
   describe('when the provider requires activation', () => {
     beforeEach(() => {
-      setHTMLFixture(fixtureDefault);
+      mountEmbed();
       window.gon.iframe_rendering_providers.youtube.require_activation = true;
       renderAllIframes();
     });
@@ -197,34 +202,41 @@ describe('Embedded iframe renderer', () => {
 
   describe('when the provider is no longer enabled', () => {
     beforeEach(() => {
-      setHTMLFixture(fixtureDefault);
+      mountEmbed();
       window.gon.iframe_rendering_providers = { figma: iframeProviders().figma };
     });
 
-    it('does not render an embedded iframe and removes the image', () => {
+    it('does not render an embedded iframe and keeps the fallback link', () => {
       renderAllIframes();
 
       expect(findEmbeddedIframes()).toHaveLength(0);
-      expect(document.querySelectorAll('img')).toHaveLength(0);
+      expect(findFallbackLink().getAttribute('href')).toBe(YOUTUBE_URL);
     });
   });
 
-  describe("when the src origin does not match the provider's", () => {
-    beforeEach(() => {
-      setHTMLFixture(fixtureDefault);
-      document.querySelector('img').dataset.iframeProviderId = 'figma';
-    });
+  describe("when the src does not match the provider's src template", () => {
+    it.each`
+      description                            | src                                                | providerId
+      ${"another provider's src"}            | ${YOUTUBE_EMBED_URL}                               | ${'figma'}
+      ${'a different path on its host'}      | ${'https://www.youtube.com/watch?v=FIWD2qvNQHM'}   | ${'youtube'}
+      ${'extra path segments'}               | ${`${YOUTUBE_EMBED_URL}/extra`}                    | ${'youtube'}
+      ${'an extra query'}                    | ${`${YOUTUBE_EMBED_URL}?autoplay=1`}               | ${'youtube'}
+      ${'a reserved character'}              | ${'https://www.youtube.com/embed/abc&autoplay=1'}  | ${'youtube'}
+      ${'a missing literal query'}           | ${'https://embed.figma.com/design/abc'}            | ${'figma'}
+      ${'userinfo'}                          | ${'https://example.com@www.youtube.com/embed/abc'} | ${'youtube'}
+      ${'a prefix before the src #security'} | ${'https://x/?https://www.youtube.com/embed/abc'}  | ${'youtube'}
+    `('does not render $description and keeps the fallback link', ({ src, providerId }) => {
+      mountEmbed({ src, providerId });
 
-    it('does not render an embedded iframe and removes the image', () => {
       renderAllIframes();
 
       expect(findEmbeddedIframes()).toHaveLength(0);
-      expect(document.querySelectorAll('img')).toHaveLength(0);
+      expect(findFallbackLink().getAttribute('href')).toBe(YOUTUBE_URL);
     });
   });
 
   it('does not render an embedded iframe when the feature flag is not enabled for the project or group', () => {
-    setHTMLFixture(fixtureDefault);
+    mountEmbed();
 
     window.gon.features.allowIframesInMarkdown = false;
 
@@ -234,7 +246,7 @@ describe('Embedded iframe renderer', () => {
   });
 
   it('does not render an embedded iframe when the instance-wide setting is disabled', () => {
-    setHTMLFixture(fixtureDefault);
+    mountEmbed();
 
     window.gon.iframe_rendering_providers = null;
 
@@ -244,7 +256,7 @@ describe('Embedded iframe renderer', () => {
   });
 
   it('does not render an embedded iframe on a page that pushes no feature flags', () => {
-    setHTMLFixture(fixtureDefault);
+    mountEmbed();
 
     delete window.gon.features;
 
@@ -257,7 +269,7 @@ describe('Embedded iframe renderer', () => {
 
     describe('for any embed', () => {
       beforeEach(() => {
-        setHTMLFixture(fixtureDefault);
+        mountEmbed();
         renderAllIframes();
       });
 
@@ -274,7 +286,7 @@ describe('Embedded iframe renderer', () => {
 
     describe('when both width and height are provided', () => {
       beforeEach(() => {
-        setHTMLFixture(fixtureWithDimensions);
+        mountEmbed({ width: '560', height: '315' });
         renderAllIframes();
       });
 
@@ -295,7 +307,7 @@ describe('Embedded iframe renderer', () => {
 
     describe('when only width is provided', () => {
       beforeEach(() => {
-        setHTMLFixture(fixtureWithWidthOnly);
+        mountEmbed({ width: '560' });
         renderAllIframes();
       });
 
@@ -311,7 +323,7 @@ describe('Embedded iframe renderer', () => {
 
     describe('when no dimensions are provided', () => {
       beforeEach(() => {
-        setHTMLFixture(fixtureDefault);
+        mountEmbed();
         renderAllIframes();
       });
 
@@ -322,6 +334,54 @@ describe('Embedded iframe renderer', () => {
         expect(iframe.style.maxHeight).toBe('min(80vh, 315px)');
         expect(iframe.style.height).toBe('auto');
       });
+    });
+  });
+
+  describe('iframeEmbedFor', () => {
+    it.each`
+      src                                                           | providerId   | viewUrl
+      ${YOUTUBE_EMBED_URL}                                          | ${'youtube'} | ${YOUTUBE_URL}
+      ${'https://www.youtube.com/embed/abc%26autoplay%3D1'}         | ${'youtube'} | ${'https://www.youtube.com/watch?v=abc%26autoplay%3D1'}
+      ${'https://embed.figma.com/proto/a-b.c_d~?embed-host=gitlab'} | ${'figma'}   | ${'https://www.figma.com/proto/a-b.c_d~'}
+    `('derives $viewUrl from $src', ({ src, providerId, viewUrl }) => {
+      expect(iframeEmbedFor(src, providerId)).toEqual({
+        provider: iframeProviders()[providerId],
+        viewUrl,
+      });
+    });
+
+    describe('when the src template repeats a placeholder', () => {
+      beforeEach(() => {
+        window.gon.iframe_rendering_providers.youtube.src_template =
+          'https://www.youtube.com/embed/{v}/{v}';
+      });
+
+      it('derives the view URL when the captures agree', () => {
+        expect(iframeEmbedFor(`${YOUTUBE_EMBED_URL}/FIWD2qvNQHM`, 'youtube').viewUrl).toBe(
+          YOUTUBE_URL,
+        );
+      });
+
+      it('returns null when the captures disagree', () => {
+        expect(iframeEmbedFor(`${YOUTUBE_EMBED_URL}/other`, 'youtube')).toBeNull();
+      });
+    });
+
+    it('returns null for an unknown provider', () => {
+      expect(iframeEmbedFor(YOUTUBE_EMBED_URL, 'toString')).toBeNull();
+    });
+  });
+
+  describe('isIframeProviderHost', () => {
+    it.each`
+      description                                   | url                                      | expected
+      ${'a URL on a provider host'}                 | ${'https://www.youtube.com/watch?v=xyz'} | ${true}
+      ${"a URL on another of the provider's hosts"} | ${'https://youtu.be/xyz'}                | ${true}
+      ${'a URL on a host no provider matches'}      | ${'https://example.com/watch?v=xyz'}     | ${false}
+      ${'a relative URL'}                           | ${'/uploads/video.mp4'}                  | ${false}
+      ${'an unparseable URL'}                       | ${'https://['}                           | ${false}
+    `('returns $expected for $description', ({ url, expected }) => {
+      expect(isIframeProviderHost(url)).toBe(expected);
     });
   });
 });

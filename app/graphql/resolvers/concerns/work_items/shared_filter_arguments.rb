@@ -6,6 +6,20 @@ module WorkItems
     extend Gitlab::Utils::Override
 
     MAX_FIELD_LIMIT = 100
+    RELATIVE_DATE_FILTER_KEYS = %i[
+      created_after created_before updated_after updated_before closed_after closed_before due_after due_before
+    ].freeze
+    # `issues.due_date` is a date column, so these resolve to a Date instead of a midnight timestamp.
+    DATE_ONLY_RELATIVE_FILTER_KEYS = %i[due_after due_before].freeze
+
+    def self.validate_relative_date_conflicts!(relative_filters, absolute_filters)
+      key = RELATIVE_DATE_FILTER_KEYS.find { |k| relative_filters[k].present? && absolute_filters[k].present? }
+      return unless key
+
+      name = key.to_s.camelize(:lower)
+      raise Gitlab::Graphql::Errors::ArgumentError,
+        "Only one of `#{name}` or `relativeDateFilters.#{name}` can be provided."
+    end
 
     included do
       argument :ids,
@@ -99,6 +113,13 @@ module WorkItems
         required: false,
         description: 'Work items closed after the date.'
 
+      argument :relative_date_filters, ::Types::WorkItems::RelativeDateFiltersInputType,
+        required: false,
+        experiment: { milestone: '19.6' },
+        description: 'Date filters relative to today, in the instance time zone. ' \
+          'Cannot be combined with the matching absolute argument, such as `createdAfter`.',
+        prepare: ->(value, _ctx) { value.to_h }
+
       argument :subscribed, ::Types::Issuables::SubscriptionStatusEnum,
         description: 'Work items the current user is subscribed to.',
         required: false
@@ -169,6 +190,8 @@ module WorkItems
     def prepare_finder_params(args)
       params = super
 
+      apply_relative_date_filters!(params)
+
       rewrite_param_name(params, :assignee_usernames, :assignee_username)
       rewrite_param_name(params[:or], :assignee_usernames, :assignee_username)
       rewrite_param_name(params[:not], :assignee_usernames, :assignee_username)
@@ -186,6 +209,25 @@ module WorkItems
       rewrite_param_name(params, :release_tag_wildcard_id, :release_tag)
 
       params
+    end
+
+    # Replaces `relative_date_filters` with the matching absolute filters. Safe to call more than once.
+    def apply_relative_date_filters!(params)
+      relative_filters = params.delete(:relative_date_filters)
+      return params if relative_filters.blank?
+
+      ::WorkItems::SharedFilterArguments.validate_relative_date_conflicts!(relative_filters, params)
+
+      relative_filters.slice(*RELATIVE_DATE_FILTER_KEYS).each do |key, value|
+        next if value.blank?
+
+        date = ::Gitlab::RelativeDate.to_date(amount: value[:amount], unit: value[:unit])
+        params[key] = DATE_ONLY_RELATIVE_FILTER_KEYS.include?(key) ? date : date.in_time_zone
+      end
+
+      params
+    rescue ::Gitlab::RelativeDate::OutOfRangeError => e
+      raise Gitlab::Graphql::Errors::ArgumentError, e.message
     end
 
     def rewrite_param_name(params, old_name, new_name)

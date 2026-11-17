@@ -29,7 +29,7 @@ import {
   deleteTaskListItem,
   extractTaskTitleAndDescription,
   insertNextToTaskListItemText,
-  taskListSortableOptions,
+  listSortableOptions,
 } from '../utils';
 import TaskListItemActions from './task_list_item_actions.vue';
 
@@ -216,7 +216,7 @@ export default {
               forceFallback: true,
               revertOnEscape: true,
               handle: '.drag-icon',
-              ...taskListSortableOptions,
+              ...listSortableOptions,
               onUpdate: (event) => {
                 const description = convertDescriptionWithNewSort(this.descriptionText, event.to);
                 this.$emit('save-description', description);

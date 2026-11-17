@@ -23,6 +23,7 @@ module Ci
 
         validates :spec, json_schema: { filename: 'catalog_resource_component_spec' }
         validates :version, :catalog_resource, :project, :name, presence: true
+        validate :validate_inputs_count
 
         def self.names_by_ids(component_ids)
           where(id: component_ids).select(:id, :name)
@@ -55,6 +56,15 @@ module Ci
           return inputs unless order.is_a?(Array)
 
           inputs.slice(*order, *inputs.keys)
+        end
+
+        private
+
+        def validate_inputs_count
+          inputs = spec.is_a?(Hash) && spec.stringify_keys['inputs']
+          return unless inputs.is_a?(Hash) && inputs.size > ::Gitlab::Ci::Config::Header::Inputs::MAX_INPUTS
+
+          errors.add(:spec, "cannot declare more than #{::Gitlab::Ci::Config::Header::Inputs::MAX_INPUTS} inputs")
         end
       end
     end

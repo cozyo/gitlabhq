@@ -69,7 +69,8 @@ module ApplicationHelper
   #   current_controller?('gitlab/application') # => false
   def current_controller?(*args)
     args.any? do |v|
-      Gitlab::Utils.safe_downcase!(v.to_s) == controller.controller_name || Gitlab::Utils.safe_downcase!(v.to_s) == controller.controller_path
+      name = downcased_name(v)
+      name == controller.controller_name || name == controller.controller_path
     end
   end
 
@@ -84,7 +85,7 @@ module ApplicationHelper
   #   current_action?(:create)        # => false
   #   current_action?(:new, :create)  # => true
   def current_action?(*args)
-    args.any? { |v| Gitlab::Utils.safe_downcase!(v.to_s) == action_name }
+    args.any? { |v| downcased_name(v) == action_name }
   end
 
   def admin_section?
@@ -313,7 +314,6 @@ module ApplicationHelper
     class_names << 'with-performance-bar' if performance_bar_enabled?
     class_names << 'with-header'
     class_names << 'page-with-panels'
-    class_names << 'with-gl-container-queries'
     class_names << system_message_class
     class_names << (current_user ? 'user-logged-in' : 'user-logged-out')
 
@@ -526,6 +526,12 @@ module ApplicationHelper
   end
 
   private
+
+  # Symbol#to_s returns a chilled string in Ruby 3.4 that warns when mutated,
+  # so use the frozen Symbol#name to let safe_downcase! copy instead.
+  def downcased_name(value)
+    Gitlab::Utils.safe_downcase!(value.is_a?(Symbol) ? value.name : value.to_s)
+  end
 
   def browser_id
     browser.unknown? ? 'generic' : browser.id.to_s

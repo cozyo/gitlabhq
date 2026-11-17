@@ -14,9 +14,11 @@ import DiscussionReplyPlaceholder from '~/notes/components/discussion_reply_plac
 import ResolveDiscussionButton from '~/notes/components/resolve_discussion_button.vue';
 import ResolveWithIssueButton from '~/notes/components/discussion_resolve_with_issue_button.vue';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
+import { threadParticipantUsernames } from '~/lib/utils/autocomplete_mentions';
 import NoteSignedOutWidget from './note_signed_out_widget.vue';
 import NoteForm from './note_form.vue';
 import DiscussionNotes from './discussion_notes.vue';
+import { showQuickActionMessages } from './quick_actions';
 
 export default {
   name: 'NoteableDiscussion',
@@ -98,6 +100,9 @@ export default {
     };
   },
   computed: {
+    threadParticipants() {
+      return threadParticipantUsernames(this.discussion.notes.map((note) => note.author));
+    },
     commentType() {
       return this.discussion.internal ? __('internal note') : __('comment');
     },
@@ -219,7 +224,8 @@ export default {
         return;
       }
 
-      await this.store.replyToDiscussion(this.discussion, noteText, shouldResolve);
+      const status = await this.store.replyToDiscussion(this.discussion, noteText, shouldResolve);
+      showQuickActionMessages(status);
       this.$emit('stop-replying');
     },
     async saveDraft(noteText, shouldResolve) {
@@ -282,6 +288,7 @@ export default {
             v-else-if="discussion.isReplying"
             ref="noteForm"
             :internal="discussion.internal"
+            :thread-participants="threadParticipants"
             :save-button-title="saveButtonTitle"
             :save-note="saveNote"
             :save-draft="canStartReview ? saveDraft : null"

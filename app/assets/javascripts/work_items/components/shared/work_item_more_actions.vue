@@ -92,7 +92,9 @@ export default {
     },
     widgetMetadataFields() {
       return WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS.filter(
-        (field) => ![METADATA_KEYS.COMMENTS, METADATA_KEYS.POPULARITY].includes(field.key),
+        (field) =>
+          !field.isBoardOnly &&
+          ![METADATA_KEYS.COMMENTS, METADATA_KEYS.POPULARITY].includes(field.key),
       );
     },
     workItemRoadmapPathHref() {

@@ -60,7 +60,8 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Protect a repository tag' do
-        detail 'Protects a specified repository tag using a wildcard protected tag.'
+        detail 'Protects a single repository tag, or several project repository tags by using a wildcard ' \
+          'protected tag.'
         success code: 201, model: Entities::ProtectedTag
         failure [
           { code: 403, message: 'Unauthenticated' },

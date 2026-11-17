@@ -95,7 +95,9 @@ module Projects
       end
 
       def include_membership_from_project_group_shares?
-        !project.namespace.share_with_group_lock && project.project_group_links.any?
+        # Like Gitlab::ProjectAuthorizations and Authz::UserProjectGrants, only an explicit false allows
+        # project shares; NULL counts as locked.
+        project.namespace.share_with_group_lock == false && project.project_group_links.any?
       end
 
       # methods for `select` options

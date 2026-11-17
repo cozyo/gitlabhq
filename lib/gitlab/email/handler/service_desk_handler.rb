@@ -201,6 +201,7 @@ module Gitlab
         def create_note_from_reply_email
           @work_item = work_item_from_reply_to
 
+          validate_note_rate_limit!(external_author: from_address)
           create_note(message_including_reply)
 
           reopen_issue_on_external_participant_note(

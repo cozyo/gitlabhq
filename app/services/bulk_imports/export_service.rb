@@ -44,7 +44,7 @@ module BulkImports
     def validate_user_permissions!
       ability = "admin_#{portable.to_ability_name}"
 
-      current_user.can?(ability, portable) ||
+      Ability.allowed?(current_user, ability, portable) ||
         raise(::Gitlab::ImportExport::Error.permission_error(current_user, portable))
     end
   end

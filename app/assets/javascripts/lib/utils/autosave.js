@@ -4,7 +4,7 @@ import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 const normalizeKey = (autosaveKey) => {
   let normalizedKey;
 
-  if (Array.isArray(autosaveKey) && autosaveKey.every(isString)) {
+  if (Array.isArray(autosaveKey) && autosaveKey.every((key) => isString(key))) {
     normalizedKey = autosaveKey.join('/');
   } else if (isString(autosaveKey)) {
     normalizedKey = autosaveKey;

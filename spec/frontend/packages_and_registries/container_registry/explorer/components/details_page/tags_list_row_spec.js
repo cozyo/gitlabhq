@@ -362,6 +362,15 @@ describe('tags list row', () => {
       expect(findAdditionalActionsMenu().exists()).toBe(false);
     });
 
+    it.each(['select-tag-wrapper', 'additional-actions-wrapper'])(
+      'shows disabledTooltip on %s',
+      (testId) => {
+        mountComponent({ ...defaultProps, disabledTooltip: 'Unarchive the project' });
+
+        expect(getTooltipFor(wrapper.findByTestId(testId)).value).toBe('Unarchive the project');
+      },
+    );
+
     it('is hidden when disabled prop is set to true', () => {
       mountComponent({ ...defaultProps, disabled: true });
 

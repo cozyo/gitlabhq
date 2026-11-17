@@ -10,6 +10,7 @@ module API
     helpers ::API::Helpers::HeadersHelpers
     helpers ::API::Helpers::MilestonesHelpers
     helpers ::API::Helpers::Authz::PostfilteringHelpers
+    helpers ::Gitlab::MergeRequestRebaseRateLimit
 
     CONTEXT_COMMITS_POST_LIMIT = 20
 
@@ -19,7 +20,7 @@ module API
     allow_mcp_access_create
     allow_mcp_access_update
     allow_access_with_scope :ai_workflows, if: ->(request) do
-      request.get? || request.head? || mr_update?(request) || mr_create?(request)
+      request.get? || request.head? || mr_update?(request) || mr_create?(request) || mr_rebase?(request)
     end
 
     rescue_from ActiveRecord::QueryCanceled do |_e|
@@ -66,6 +67,10 @@ module API
       request.post? && request.path.match?(%r{/api/v\d+/projects/[^/]+/merge_requests$})
     end
 
+    def self.mr_rebase?(request)
+      request.put? && request.path.match?(%r{/api/v\d+/projects/[^/]+/merge_requests/\d+/rebase$})
+    end
+
     def self.update_params_at_least_one_of
       %i[
         assignee_id
@@ -93,7 +98,7 @@ module API
 
     helpers do
       # rubocop: disable CodeReuse/ActiveRecord
-      def find_merge_requests(args = {})
+      def find_merge_requests(count_cache_key: nil, **args)
         args = declared_params.merge(args)
         args[:milestone_title] = args.delete(:milestone)
         args[:not][:milestone_title] = args[:not]&.delete(:milestone)
@@ -106,7 +111,7 @@ module API
         args[:"attempt_#{parent_type}_search_optimizations"] = true
 
         merge_requests = MergeRequestsFinder.new(current_user, args).execute
-        merge_requests = paginate(merge_requests)
+        merge_requests = paginate(merge_requests, count_cache_key: count_cache_key)
                            .preload(:source_project, :target_project)
 
         return merge_requests if args[:view] == 'simple'
@@ -190,12 +195,18 @@ module API
       end
 
       def serializer_options_for(merge_requests)
-        options = { with: Entities::MergeRequestBasic, current_user: current_user, with_labels_details: declared_params[:with_labels_details] }
+        options = {
+          with: Entities::MergeRequestBasic,
+          current_user: current_user,
+          with_labels_details: declared_params[:with_labels_details],
+          skip_merge_status_recheck: !declared_params[:with_merge_status_recheck]
+        }
 
         if params[:view] == 'simple'
           options[:with] = Entities::MergeRequestSimple
         else
-          options[:skip_merge_status_recheck] = !declared_params[:with_merge_status_recheck]
+          # Rendering a list writes no refs, so checks can read branch heads from one ListRefs call
+          options[:batched_branch_heads] = true
         end
 
         options
@@ -217,6 +228,16 @@ module API
 
       def batch_process_mergeability_checks(merge_requests)
         ::MergeRequests::MergeabilityCheckBatchService.new(merge_requests, current_user).execute
+      end
+
+      def group_merge_requests_count_cache_key
+        [:group_merge_requests, user_group.id, current_user&.id]
+      end
+
+      def check_context_commits_write_rate_limit!
+        return unless Feature.enabled?(:rate_limit_context_commits_write, current_user)
+
+        check_rate_limit!(:context_commits_write, scope: { user: current_user })
       end
 
       params :merge_requests_params do
@@ -285,7 +306,11 @@ module API
       route_setting :authorization, permissions: :read_merge_request, boundary_type: :group
       get ":id/merge_requests", feature_category: :code_review_workflow, urgency: :low do
         validate_search_rate_limit! if declared_params[:search].present?
-        merge_requests = find_merge_requests(group_id: user_group.id, include_subgroups: true)
+        merge_requests = find_merge_requests(
+          group_id: user_group.id,
+          include_subgroups: true,
+          count_cache_key: group_merge_requests_count_cache_key
+        )
         options = serializer_options_for(merge_requests).merge(group: user_group)
 
         unless options[:skip_merge_status_recheck]
@@ -295,14 +320,7 @@ module API
           options[:skip_merge_status_recheck] = true
         end
 
-        unless Feature.enabled?(:cache_list_mr_on_group_api_responses, user_group)
-          present merge_requests, **options
-          next
-        end
-
-        skip_cache = declared_params[:with_labels_details] == true || !current_user&.bot?
-
-        render_merge_requests(merge_requests, options, skip_cache: skip_cache, ttl: 30.minutes)
+        present merge_requests, **options
       end
     end
 
@@ -339,13 +357,14 @@ module API
             documentation: { is_array: true }
           optional :milestone_id, type: Integer, desc: 'Global ID of a milestone to assign to the merge request. Set to `0` or leave empty to unassign the milestone.'
           optional :milestone, type: String, limit: 255,
-            desc: 'The title of a project or ancestor-group milestone to assign the merge request to.'
+            desc: 'The title of a project or ancestor-group milestone to assign the merge request to. The title must ' \
+              'match exactly, and matching is case-sensitive.'
           mutually_exclusive :milestone_id, :milestone
           optional :remove_source_branch, type: Boolean, desc: 'If `true`, the source branch is removed when the merge request merges.'
           optional :allow_collaboration, type: Boolean, desc: 'If `true`, allows commits from members who can merge to the target branch.'
           optional :allow_maintainer_to_push, type: Boolean, as: :allow_collaboration, desc: 'If `true`, allows commits from members who can merge to the target branch. Deprecated. Use `allow_collaboration` instead.'
           optional :squash, type: Grape::API::Boolean, desc: "If `true`, squashes all commits into a single commit on merge. When omitted, defaults to the [project's squash option setting](https://docs.gitlab.com/user/project/merge_requests/squash_and_merge/#configure-squash-options-for-a-project), which can override this value at merge time."
-          optional :merge_after, type: String, desc: 'Date after which the merge request can be merged. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/510992) in GitLab 17.8.'
+          optional :merge_after, type: DateTime, desc: 'Date after which the merge request can be merged. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/510992) in GitLab 17.8.'
 
           use :optional_params_ee
         end
@@ -558,7 +577,8 @@ module API
       # (https://gitlab.com/gitlab-org/gitlab/-/work_items/622712).
       route_setting :mcp, tool_name: :get_merge_request_commits, toolset: :merge_requests,
         params: [:id, :merge_request_iid, :per_page, :page], resource_name: "merge request",
-        unlisted: true
+        annotations: { title: 'Get merge request commits', readOnlyHint: true, idempotentHint: true,
+                       openWorldHint: false }, unlisted: true
       route_setting :authorization, permissions: :read_merge_request_commit, boundary_type: :project
       get ':id/merge_requests/:merge_request_iid/commits', feature_category: :code_review_workflow, urgency: :low do
         merge_request = find_merge_request_with_access(params[:merge_request_iid])
@@ -602,7 +622,10 @@ module API
           documentation: { is_array: true }
       end
       desc 'Create context commits for a merge request' do
-        detail 'Creates context commits for a specified merge request.'
+        detail 'Creates context commits for a specified merge request. This endpoint has a rate limit of 10 requests per ' \
+          'minute for each user. Requests to delete context commits count toward the same limit. Exceeding the limit ' \
+          'returns `429 Too Many Requests`. The rate limit is behind a feature flag named ' \
+          '`rate_limit_context_commits_write`, disabled by default.'
         success Entities::Commit
         is_array true
         failure [
@@ -623,6 +646,7 @@ module API
         merge_request = find_merge_request_with_access(params[:merge_request_iid])
 
         authorize!(:update_merge_request, merge_request)
+        check_context_commits_write_rate_limit!
 
         project = merge_request.target_project
         result = ::MergeRequests::AddContextService.new(project: project, current_user: current_user, params: { merge_request: merge_request, commits: commit_ids }).execute
@@ -642,7 +666,10 @@ module API
           documentation: { is_array: true }
       end
       desc 'Delete context commits from a merge request' do
-        detail 'Deletes specified context commits from a merge request.'
+        detail 'Deletes specified context commits from a merge request. This endpoint has a rate limit of 10 requests per ' \
+          'minute for each user. Requests to create context commits count toward the same limit. Exceeding the limit ' \
+          'returns `429 Too Many Requests`. The rate limit is behind a feature flag named ' \
+          '`rate_limit_context_commits_write`, disabled by default.'
         success code: 204
         failure [
           { code: 400, message: 'Bad request' },
@@ -657,6 +684,8 @@ module API
         merge_request = find_merge_request_with_access(params[:merge_request_iid])
 
         authorize!(:update_merge_request, merge_request)
+        check_context_commits_write_rate_limit!
+
         project = merge_request.target_project
         commits = project.repository.commits_by(oids: commit_ids)
 
@@ -669,7 +698,11 @@ module API
       end
 
       desc 'Retrieve merge request changes' do
-        detail 'Retrieves changes for a specified merge request.'
+        detail 'Retrieves changes for a specified merge request. The diffs have the same size limits as other ' \
+          'diffs returned by the API or shown in the UI. When the limits affect the results, the `overflow` field ' \
+          'is `true`. Deprecated in GitLab 15.7 and scheduled for removal in API v5. Use ' \
+          'GET /projects/:id/merge_requests/:merge_request_iid/diffs instead.'
+        deprecated true
         success Entities::MergeRequestChanges
         failure [
           { code: 404, message: 'Not found' }
@@ -692,7 +725,8 @@ module API
       end
 
       desc 'List all merge request diffs' do
-        detail 'Lists all merge request diffs.'
+        detail 'Lists all merge request diffs. This endpoint is subject to merge request diff limits. Merge ' \
+          'requests that exceed the diff limits return limited results.'
         success Entities::Diff
         is_array true
         failure [
@@ -711,7 +745,8 @@ module API
       route_setting :mcp, tool_name: :get_merge_request_diffs, toolset: :merge_requests,
         tool_aliases: [:list_merge_request_diffs],
         params: [:id, :merge_request_iid, :per_page, :page], resource_name: "merge request",
-        unlisted: true
+        annotations: { title: 'Get merge request diffs', readOnlyHint: true, idempotentHint: true,
+                       openWorldHint: false }, unlisted: true
       route_setting :authorization, permissions: :read_merge_request_diff, boundary_type: :project
       get ':id/merge_requests/:merge_request_iid/diffs', feature_category: :code_review_workflow, urgency: :low do
         merge_request = find_merge_request_with_access(params[:merge_request_iid])
@@ -759,7 +794,8 @@ module API
       # (https://gitlab.com/gitlab-org/gitlab/-/work_items/622712).
       route_setting :mcp, tool_name: :get_merge_request_pipelines, toolset: :merge_requests,
         params: [:id, :merge_request_iid, :per_page, :page], resource_name: "merge request",
-        unlisted: true
+        annotations: { title: 'Get merge request pipelines', readOnlyHint: true, idempotentHint: true,
+                       openWorldHint: false }, unlisted: true
       route_setting :authorization, permissions: :read_merge_request_pipeline, boundary_type: :project
       get ':id/merge_requests/:merge_request_iid/pipelines', urgency: :low, feature_category: :pipeline_composition do
         pipelines = merge_request_pipelines_with_access
@@ -768,7 +804,9 @@ module API
 
       desc 'Create a merge request pipeline' do
         detail 'Creates a merge request pipeline. Pipelines created with this operation must configure ' \
-          '`.gitlab-ci.yml` with `only: [merge_requests]` to create jobs.'
+          '`.gitlab-ci.yml` with `only: [merge_requests]` to create jobs. The pipeline does not run a regular ' \
+          'branch or tag pipeline. The new pipeline is a detached merge request pipeline, or a merged results ' \
+          'pipeline if merged results pipelines are enabled for the project.'
         success ::API::Entities::Ci::Pipeline
         failure [
           { code: 400, message: 'Bad request' },
@@ -821,8 +859,10 @@ module API
         tags %w[merge_requests]
       end
       params do
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
         optional :title, type: String, allow_blank: false, desc: 'Title of the merge request.'
-        optional :target_branch, type: String, allow_blank: false, desc: 'Target branch.'
+        optional :target_branch, type: String, allow_blank: false,
+          desc: 'Target branch. Ignored if the merge request is merged.'
         optional :state_event, type: String,
           values: %w[close reopen],
           desc: 'Event to change the state of the merge request.'
@@ -916,7 +956,8 @@ module API
       desc 'Merge to default merge ref path' do
         detail 'Merges the changes between the merge request source and target branches into the ' \
           '`refs/merge-requests/:iid/merge` ref, of the target project repository, if possible. This ref has the state ' \
-          'the target branch would have if a regular merge action was taken.'
+          'the target branch would have if a regular merge action was taken. The ref is not always overwritten, ' \
+          'but it is kept at the latest possible state.'
         success code: 200
         failure [
           { code: 400, message: 'Bad request' }
@@ -938,8 +979,11 @@ module API
 
       desc 'Cancel merge when pipeline succeeds' do
         detail 'Cancels an automatic merge for a merge request that has been set to merge when the pipeline ' \
-          'succeeds. This endpoint does not return the merge request. Deprecated in GitLab 19.5. Use ' \
-          'POST /projects/:id/merge_requests/:merge_request_iid/cancel_auto_merge instead.'
+          'succeeds. If the merge request is on a merge train, it is also removed from the train. This endpoint ' \
+          'does not return the merge request. When the merge request is not set to auto-merge, the response ' \
+          'has `status` `error` and an `http_status` field that is not the status code of the response. ' \
+          'Deprecated in GitLab 19.5. Use POST /projects/:id/merge_requests/:merge_request_iid/cancel_auto_merge ' \
+          'instead.'
         deprecated true
         success code: 201, message: 'The status field of the response body is success when an auto-merge was ' \
                              'canceled, and error when the merge request had none set'
@@ -961,8 +1005,9 @@ module API
 
       desc 'Cancel auto merge' do
         detail 'Cancels an automatic merge for a merge request that has been set to merge automatically. ' \
+          'If the merge request is on a merge train, it is also removed from the train. ' \
           'Use this endpoint instead of `cancel_merge_when_pipeline_succeeds`, which returns a status hash ' \
-          'rather than the merge request.'
+          'rather than the merge request. This feature was introduced in GitLab 19.5.'
         success code: 201, model: Entities::MergeRequest
         failure [
           { code: 403, message: 'Forbidden' },
@@ -988,12 +1033,16 @@ module API
 
       desc 'Rebase a merge request' do
         detail 'Rebases a merge request. Automatically rebases the `source_branch` of the merge request against its ' \
-          '`target_branch`.'
+          '`target_branch`. The rebase runs asynchronously. To check its status, poll the retrieve merge request ' \
+          'endpoint with `include_rebase_in_progress` set to `true`. While the rebase runs, `rebase_in_progress` ' \
+          'is `true`. When it ends, `rebase_in_progress` is `false`, and `merge_error` holds the error if the ' \
+          'rebase failed.'
         success code: 202
         failure [
           { code: 403, message: 'Forbidden' },
           { code: 404, message: 'Not found' },
-          { code: 409, message: 'Conflict' }
+          { code: 409, message: 'Conflict' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags %w[merge_requests]
       end
@@ -1005,6 +1054,7 @@ module API
         merge_request = find_project_merge_request(params[:merge_request_iid])
 
         authorize_merge_request_rebase!(merge_request)
+        check_merge_request_rebase_rate_limit!
 
         merge_request.rebase_async(current_user.id, skip_ci: params[:skip_ci])
 
@@ -1016,7 +1066,7 @@ module API
 
       desc 'List all issues that close on merge' do
         detail 'Lists all issues that close on merge.'
-        success Entities::MRNote
+        success Entities::IssueBasic
         is_array true
         failure [
           { code: 403, message: 'Forbidden' },
@@ -1042,7 +1092,8 @@ module API
       end
 
       desc 'List all issues related to the merge request' do
-        detail 'Lists all issues related to the merge request.'
+        detail 'Lists all issues related to the merge request. Related issues are the issues referenced in the ' \
+          'title, description, commit messages, comments, and discussions of the merge request.'
         success code: 200
         is_array true
         failure [

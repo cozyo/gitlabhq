@@ -20,6 +20,8 @@ RSpec.describe PlanLimits do
     it { is_expected.to validate_numericality_of(:web_hook_calls).is_greater_than_or_equal_to(0) }
     it { is_expected.to validate_numericality_of(:web_hook_calls_low).is_greater_than_or_equal_to(0) }
     it { is_expected.to validate_numericality_of(:web_hook_calls_mid).is_greater_than_or_equal_to(0) }
+    it { is_expected.to validate_numericality_of(:integration_executions).is_greater_than_or_equal_to(0) }
+    it { is_expected.to validate_numericality_of(:integration_executions_datadog).is_greater_than_or_equal_to(0) }
 
     it 'validates max_pipelines_per_merge_train is at least 1' do
       is_expected.to validate_numericality_of(:max_pipelines_per_merge_train)
@@ -290,6 +292,8 @@ RSpec.describe PlanLimits do
         web_hook_calls
         web_hook_calls_mid
         web_hook_calls_low
+        integration_executions
+        integration_executions_datadog
         import_placeholder_user_limit_tier_1
         import_placeholder_user_limit_tier_2
         import_placeholder_user_limit_tier_3
@@ -301,6 +305,10 @@ RSpec.describe PlanLimits do
         project_access_token_limit
         service_desk_outbound_emails_per_hour
         service_desk_outbound_emails_per_day
+        ci_pipeline_variables_count
+        ci_variable_value_size
+        ci_variable_file_value_size
+        ci_job_variables_count
       ] + disabled_max_artifact_size_columns
     end
 
@@ -382,7 +390,7 @@ RSpec.describe PlanLimits do
 
         limits = described_class.create!(plan_name_uid: opensource_uid)
 
-        expect(limits.plan_id).to eq(Plan.find_by!(name: 'opensource', title: 'Opensource').id)
+        expect(limits.plan_id).to eq(Plan.find_by!(name: 'opensource', title: 'Open Source Program').id)
       end
 
       it 'does not create the plan on validation' do

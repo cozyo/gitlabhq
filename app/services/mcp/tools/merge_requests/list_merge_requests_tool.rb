@@ -37,12 +37,6 @@ module Mcp
           }.compact
         end
 
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
-        end
-
         private
 
         def resolved_parent

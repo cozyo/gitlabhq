@@ -28,7 +28,14 @@ module Ci
 
         result = component_path.fetch_content!(current_user: current_user)
 
-        if result&.content
+        if result&.content && component_path.bundle
+          ServiceResponse.success(payload: {
+            content: result.content,
+            path: result.path,
+            bundle: component_path.bundle,
+            reference: component_path.reference
+          })
+        elsif result&.content
           ServiceResponse.success(payload: {
             content: result.content,
             path: result.path,

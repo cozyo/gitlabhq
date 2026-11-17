@@ -3,7 +3,9 @@
 module API
   module WorkItems
     class Discussions < ::API::Base
-      include PaginationParams
+      include APIGuard
+
+      allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
       before { authenticate! }
       before { check_work_item_rest_api_feature_flag! }
@@ -12,6 +14,7 @@ module API
       urgency :low
 
       helpers ::API::Helpers::WorkItems::Authorization
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
       helpers ::API::Helpers::NotesHelpers
@@ -31,27 +34,25 @@ module API
             values: UserPreference::NOTES_FILTERS.stringify_keys.keys,
             default: 'all_notes',
             desc: 'Filter discussions by note type. Supported values: all_notes, only_comments, only_activity.'
-          optional :cursor, type: String, desc: 'Cursor for keyset pagination.'
-          optional :per_page, type: Integer, default: 20, except_values: [0],
-            desc: 'Number of discussions to return per page (maximum 100).'
+          use :work_items_cursor_pagination_params
         end
 
         def render_discussions_for(parent_work_item)
           authorize_work_item_feature!(parent_work_item)
+          check_pagination_param!
           authorize! :read_note, parent_work_item
+          validate_cursor_param!(::Note)
 
           service = ::Issuable::DiscussionsListService.new(
             current_user, parent_work_item, discussions_list_params
           )
 
-          discussions = service.execute
+          discussions = rescue_invalid_keyset_cursor { service.execute }
           paginator = service.paginator
 
-          Gitlab::Pagination::Keyset::HeaderBuilder
+          Gitlab::Pagination::Keyset::CursorBasedRequestContext
             .new(self)
-            .add_prev_and_next_cursor_headers(
-              paginator.cursor_for_previous_page, paginator.cursor_for_next_page
-            )
+            .apply_headers(paginator.cursor_for_next_page, paginator.cursor_for_previous_page)
 
           present discussions, with: ::API::Entities::Discussion, current_user: current_user
         end
@@ -126,7 +127,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List discussions on a work item.' do
-            detail 'Get a paginated list of discussions for a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.2. ' \
+              'Get a paginated list of discussions for a work item in a namespace. ' \
               'Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::Discussion
@@ -150,7 +152,8 @@ module API
           end
 
           desc 'Get a discussion on a work item.' do
-            detail 'Get a single discussion (thread of notes) for a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.4. ' \
+              'Get a single discussion (thread of notes) for a work item in a namespace. ' \
               'Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::Discussion
@@ -173,7 +176,8 @@ module API
           end
 
           desc 'Create a discussion on a work item in a namespace.' do
-            detail 'Create a new discussion thread on a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.5. ' \
+              'Create a new discussion thread on a work item in a namespace. ' \
               'Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::Discussion
@@ -188,6 +192,7 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :create_note,
+            boundary: -> { namespace_path_boundary },
             boundaries: [{ boundary_type: :group }, { boundary_type: :project }]
 
           post ':work_item_iid/discussions' do
@@ -195,7 +200,8 @@ module API
           end
 
           desc 'Resolve or unresolve a discussion on a work item in a namespace.' do
-            detail 'Resolves or unresolves all resolvable notes in a discussion on a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.5. ' \
+              'Resolves or unresolves all resolvable notes in a discussion on a work item in a namespace. ' \
               'Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::Discussion
@@ -210,6 +216,7 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_issue_discussion,
+            boundary: -> { namespace_path_boundary },
             boundaries: [{ boundary_type: :group }, { boundary_type: :project }]
 
           put ':work_item_iid/discussions/:discussion_id' do
@@ -225,7 +232,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List discussions on a work item in a project.' do
-            detail 'Get a paginated list of discussions for a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.2. ' \
+              'Get a paginated list of discussions for a work item in a project.'
             hidden true
             success ::API::Entities::Discussion
             failure FAILURE_RESPONSES
@@ -243,11 +251,12 @@ module API
             boundary_type: :project
 
           get ':work_item_iid/discussions' do
-            render_discussions_for(work_item_for!(find_project!(params[:id]), params[:work_item_iid]))
+            render_discussions_for(work_item_for!(user_project, params[:work_item_iid]))
           end
 
           desc 'Get a discussion on a work item in a project.' do
-            detail 'Get a single discussion (thread of notes) for a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.4. ' \
+              'Get a single discussion (thread of notes) for a work item in a project.'
             hidden true
             success ::API::Entities::Discussion
             failure FAILURE_RESPONSES
@@ -264,11 +273,12 @@ module API
             boundary_type: :project
 
           get ':work_item_iid/discussions/:discussion_id' do
-            render_discussion_for(work_item_for!(find_project!(params[:id]), params[:work_item_iid]))
+            render_discussion_for(work_item_for!(user_project, params[:work_item_iid]))
           end
 
           desc 'Create a discussion on a work item in a project.' do
-            detail 'Create a new discussion thread on a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.5. ' \
+              'Create a new discussion thread on a work item in a project.'
             hidden true
             success ::API::Entities::Discussion
             failure FAILURE_RESPONSES
@@ -285,11 +295,12 @@ module API
             boundary_type: :project
 
           post ':work_item_iid/discussions' do
-            create_discussion_for(work_item_for!(find_project!(params[:id]), params[:work_item_iid]))
+            create_discussion_for(work_item_for!(user_project, params[:work_item_iid]))
           end
 
           desc 'Resolve or unresolve a discussion on a work item in a project.' do
-            detail 'Resolves or unresolves all resolvable notes in a discussion on a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.5. ' \
+              'Resolves or unresolves all resolvable notes in a discussion on a work item in a project.'
             hidden true
             success ::API::Entities::Discussion
             failure FAILURE_RESPONSES
@@ -306,7 +317,7 @@ module API
             boundary_type: :project
 
           put ':work_item_iid/discussions/:discussion_id' do
-            resolve_discussion_for(work_item_for!(find_project!(params[:id]), params[:work_item_iid]))
+            resolve_discussion_for(work_item_for!(user_project, params[:work_item_iid]))
           end
         end
       end
@@ -318,7 +329,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List discussions on a work item in a group.' do
-            detail 'Get a paginated list of discussions for a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.2. ' \
+              'Get a paginated list of discussions for a work item in a group.'
             hidden true
             success ::API::Entities::Discussion
             failure FAILURE_RESPONSES
@@ -340,7 +352,8 @@ module API
           end
 
           desc 'Get a discussion on a work item in a group.' do
-            detail 'Get a single discussion (thread of notes) for a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.4. ' \
+              'Get a single discussion (thread of notes) for a work item in a group.'
             hidden true
             success ::API::Entities::Discussion
             failure FAILURE_RESPONSES
@@ -361,7 +374,8 @@ module API
           end
 
           desc 'Create a discussion on a work item in a group.' do
-            detail 'Create a new discussion thread on a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.5. ' \
+              'Create a new discussion thread on a work item in a group.'
             hidden true
             success ::API::Entities::Discussion
             failure FAILURE_RESPONSES
@@ -382,7 +396,8 @@ module API
           end
 
           desc 'Resolve or unresolve a discussion on a work item in a group.' do
-            detail 'Resolves or unresolves all resolvable notes in a discussion on a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.5. ' \
+              'Resolves or unresolves all resolvable notes in a discussion on a work item in a group.'
             hidden true
             success ::API::Entities::Discussion
             failure FAILURE_RESPONSES

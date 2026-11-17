@@ -13,7 +13,9 @@ module WorkItems
       end
 
       def execute
-        raise ResourceNotAvailable, 'Cannot update work item' unless @current_user.can?(:update_work_item, @work_item)
+        unless Ability.allowed?(@current_user, :update_work_item, @work_item)
+          raise ResourceNotAvailable, 'Cannot update work item'
+        end
 
         if @work_item.get_widget(:development).blank?
           return ServiceResponse.error(message: _('Development widget is not enabled for this work item type'))

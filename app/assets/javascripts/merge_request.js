@@ -58,6 +58,7 @@ function MergeRequest(opts) {
 
 // Local jQuery finder
 MergeRequest.prototype.$ = function (selector) {
+  // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery expects a selector.
   return this.$el.find(selector);
 };
 

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Purchase additional compute minutes for group and personal namespaces on GitLab.com, including monthly rollover and troubleshooting.
 title: Purchase additional compute minutes
 ---
@@ -61,7 +61,7 @@ To purchase compute minutes for a group:
 {{< tab title="Billing account manager" >}}
 
 1. Go to [Customers Portal](https://customers.gitlab.com/customers/sign_in).
-1. On the subscription card, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and then **Buy more compute minutes**.
+1. By the relevant subscription, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and then **Buy more compute minutes**.
 1. In the **Subscription details** section, in the **Quantity** field, enter the desired quantity of compute minute packs.
 1. In the **Customer information** section, verify your address.
 1. In the **Billing information** section, select a payment method from the dropdown list.

@@ -16,6 +16,7 @@ module Spammable
     attr_writer :spam
     attr_accessor :needs_recaptcha
     attr_accessor :spam_log
+    attr_accessor :spam_check_throttled
 
     alias_method :spam?, :spam
     alias_method :needs_recaptcha?, :needs_recaptcha
@@ -35,7 +36,7 @@ module Spammable
   end
 
   def submittable_as_spam_by?(current_user)
-    current_user && current_user.admin? && submittable_as_spam?
+    current_user&.can_admin_all_resources? && submittable_as_spam?
   end
 
   def submittable_as_spam?
@@ -80,7 +81,9 @@ module Spammable
   end
 
   def invalidate_if_spam
-    if needs_recaptcha? && Gitlab::Recaptcha.enabled? && supports_recaptcha?
+    if spam_check_throttled
+      spam_check_throttled_error!
+    elsif needs_recaptcha? && Gitlab::Recaptcha.enabled? && supports_recaptcha?
       recaptcha_error!
     elsif needs_recaptcha? || spam?
       unrecoverable_spam_error!
@@ -96,6 +99,12 @@ module Spammable
   def unrecoverable_spam_error!
     self.errors.add(:base, format(_("Your %{spammable_entity_type} has been recognized as spam. "\
                     "Please, change the content to proceed."), spammable_entity_type: spammable_entity_type))
+  end
+
+  def spam_check_throttled_error!
+    self.errors.add(:base, format(_("Your %{spammable_entity_type} could not be saved because too many changes " \
+                    "were made in a short time. Wait a minute and try again."),
+      spammable_entity_type: spammable_entity_type))
   end
 
   def spammable_entity_type
@@ -146,9 +155,11 @@ module Spammable
     (changed & self.class.spammable_attrs.to_h.keys).any?
   end
 
-  def check_for_spam(user:, action:, extra_features: {})
-    strong_memoize_with(:check_for_spam, user, action, extra_features) do
-      Spam::SpamActionService.new(spammable: self, user: user, action: action, extra_features: extra_features).execute
+  def check_for_spam(user:, action:, extra_features: {}, skip_rate_limit: false)
+    strong_memoize_with(:check_for_spam, user, action, extra_features, skip_rate_limit) do
+      Spam::SpamActionService.new(
+        spammable: self, user: user, action: action, extra_features: extra_features, skip_rate_limit: skip_rate_limit
+      ).execute
     end
   end
 

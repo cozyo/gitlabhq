@@ -16,7 +16,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::Closed, :clean_gitlab_red
 
   let_it_be(:user) { create(:user) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issuable) { create(:issue, project: project) }
   let(:commit_id) { nil }
   let(:created_at) { 1.month.ago }

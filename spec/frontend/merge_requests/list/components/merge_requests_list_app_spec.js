@@ -50,6 +50,9 @@ import getMergeRequestsApprovalsQuery from 'ee_else_ce/merge_requests/list/queri
 import IssuableList from '~/vue_shared/issuable/list/components/issuable_list_root.vue';
 import MergeRequestReviewers from '~/merge_requests/list/components/merge_request_reviewers.vue';
 import MergeRequestByEmail from '~/merge_requests/list/components/merge_request_by_email.vue';
+import MergeRequestMoreActionsDropdown from '~/merge_requests/list/components/more_actions_dropdown.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
 import issuableEventHub from '~/merge_requests/list/eventhub';
 
 jest.mock('~/merge_requests/list', () => ({ initBulkUpdateSidebar: jest.fn() }));
@@ -63,6 +66,8 @@ let getQueryResponseMock;
 let getCountsQueryResponseMock;
 
 const findIssuableList = () => wrapper.findComponent(IssuableList);
+const findIndexLayout = () => wrapper.findComponent(IndexLayout);
+const findPanelActionsPortal = () => wrapper.findComponent(PanelActionsPortal);
 const findNewMrButton = () => wrapper.findByTestId('new-merge-request-button');
 const findMergeRequestByEmail = () => wrapper.findComponent(MergeRequestByEmail);
 const findBulkEditButton = () => wrapper.findComponentByTestId('bulk-edit');
@@ -119,7 +124,6 @@ function createComponent({
       issuableType: 'merge_request',
       issuableCount: 1,
       email: '',
-      exportCsvPath: '',
       rssUrl: '',
       canBulkUpdate: true,
       environmentNamesPath: '',
@@ -183,6 +187,35 @@ describe('Merge requests list app', () => {
     createComponent({ provide: { newMergeRequestPath: '/new-mr-path' } });
 
     expect(findNewMrButton().exists()).toBe(true);
+  });
+
+  it('renders a screen reader only "Merge requests" heading', () => {
+    createComponent();
+
+    expect(findIndexLayout().props()).toMatchObject({
+      heading: 'Merge requests',
+      pageHeadingSrOnly: true,
+    });
+  });
+
+  describe('panel header actions', () => {
+    it('renders a small "New merge request" button and the more actions dropdown', () => {
+      createComponent({ provide: { newMergeRequestPath: '/new-mr-path' } });
+
+      expect(
+        findPanelActionsPortal().find('[data-testid="new-merge-request-button"]').exists(),
+      ).toBe(true);
+      expect(wrapper.findComponentByTestId('new-merge-request-button').props('size')).toBe('small');
+      expect(findPanelActionsPortal().findComponent(MergeRequestMoreActionsDropdown).exists()).toBe(
+        true,
+      );
+    });
+
+    it('does not render when there are no merge requests', () => {
+      createComponent({ provide: { hasAnyMergeRequests: false } });
+
+      expect(findPanelActionsPortal().exists()).toBe(false);
+    });
   });
 
   describe('email a new merge request', () => {
@@ -552,6 +585,31 @@ describe('Merge requests list app', () => {
     });
   });
 
+  describe('CSV export variables', () => {
+    beforeEach(async () => {
+      setWindowLocation('?state=merged&merge_user=cleveland&target_branches[]=main');
+
+      createComponent();
+
+      await waitForPromises();
+    });
+
+    afterEach(() => {
+      setWindowLocation('?');
+    });
+
+    it('passes the list filters to the actions dropdown', () => {
+      expect(
+        wrapper.findComponent(MergeRequestMoreActionsDropdown).props('exportVariables'),
+      ).toMatchObject({
+        fullPath: 'gitlab-org/gitlab',
+        state: 'merged',
+        mergeUser: 'cleveland',
+        targetBranches: 'main',
+      });
+    });
+  });
+
   describe('events', () => {
     describe('when "filter" event is emitted by IssuableList', () => {
       it('updates IssuableList with url params', async () => {
@@ -726,6 +784,7 @@ describe('Merge requests list app', () => {
       createComponent({ provide: { canBulkUpdate: true }, mountFn: mountExtended });
 
       expect(findBulkEditButton().exists()).toBe(true);
+      expect(findBulkEditButton().props('size')).toBe('small');
     });
 
     it('does not render when user does not have permissions', () => {
@@ -789,6 +848,16 @@ describe('Merge requests list app', () => {
       if (exists) {
         expect(wrapper.findByTestId('merge-trains').attributes('href')).toBe(path);
       }
+    });
+
+    it('renders as a small tertiary button in the panel header', () => {
+      createComponent({ provide: { mergeTrainsPath: '/merge_trains' } });
+
+      expect(findPanelActionsPortal().find('[data-testid="merge-trains"]').exists()).toBe(true);
+      expect(wrapper.findComponentByTestId('merge-trains').props()).toMatchObject({
+        category: 'tertiary',
+        size: 'small',
+      });
     });
   });
 
@@ -865,6 +934,56 @@ describe('Merge requests list app', () => {
       expect(findIssuableList().props('searchTimeout')).toBe(true);
       expect(wrapper.html()).toContain('Too many results to display');
       expect(wrapper.html()).toContain('Edit your search or add a filter.');
+    });
+  });
+
+  describe('when the page is restored from the back/forward cache', () => {
+    const triggerPageShow = (persisted) => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted }));
+    };
+
+    it('refetches the merge requests, approvals and counts queries', async () => {
+      createComponent();
+
+      await waitForPromises();
+
+      const mergeRequestsRefetch = jest.spyOn(wrapper.vm.$apollo.queries.mergeRequests, 'refetch');
+      const approvalsRefetch = jest.spyOn(
+        wrapper.vm.$apollo.queries.mergeRequestApprovals,
+        'refetch',
+      );
+      const countsRefetch = jest.spyOn(wrapper.vm.$apollo.queries.mergeRequestCounts, 'refetch');
+
+      triggerPageShow(true);
+
+      expect(mergeRequestsRefetch).toHaveBeenCalledTimes(1);
+      expect(approvalsRefetch).toHaveBeenCalledTimes(1);
+      expect(countsRefetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not refetch when the page was not restored from the cache', async () => {
+      createComponent();
+
+      await waitForPromises();
+
+      const mergeRequestsRefetch = jest.spyOn(wrapper.vm.$apollo.queries.mergeRequests, 'refetch');
+
+      triggerPageShow(false);
+
+      expect(mergeRequestsRefetch).not.toHaveBeenCalled();
+    });
+
+    it('stops listening for page shows when the component is destroyed', async () => {
+      createComponent();
+
+      await waitForPromises();
+
+      const mergeRequestsRefetch = jest.spyOn(wrapper.vm.$apollo.queries.mergeRequests, 'refetch');
+
+      wrapper.destroy();
+      triggerPageShow(true);
+
+      expect(mergeRequestsRefetch).not.toHaveBeenCalled();
     });
   });
 });

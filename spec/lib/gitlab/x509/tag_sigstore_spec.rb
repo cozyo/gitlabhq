@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::X509::Tag, feature_category: :source_code_management do
   describe '#signature' do
     let(:tag_id) { 'v1.1.2' }
-    let(:tag) { instance_double('Gitlab::Git::Tag') }
+    let(:tag) { instance_double(Gitlab::Git::Tag) }
     let_it_be(:user) { create(:user, email: X509Helpers::User2.tag_email) }
     let_it_be(:project) { create(:project, path: X509Helpers::User2.path, creator: user) }
     let(:signature) { described_class.new(project.repository, described_class.context_from_tag(tag)).signature }

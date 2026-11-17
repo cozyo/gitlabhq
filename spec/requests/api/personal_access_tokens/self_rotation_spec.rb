@@ -105,9 +105,6 @@ RSpec.describe API::PersonalAccessTokens::SelfRotation, feature_category: :syste
         end
 
         it 'avoids N+1 queries', :aggregate_failures do
-          # Users::ActivityService's lease-gated write to last_activity_on would otherwise land on a random request.
-          User.find(token.user_id).update_column(:last_activity_on, Date.current)
-
           # Every token is rotated before the first request stubs the service.
           warm_up = rotate_through_service([project])
           one_scope = rotate_through_service([project])

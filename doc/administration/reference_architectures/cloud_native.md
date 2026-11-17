@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Deploy all GitLab components in Kubernetes using Cloud Native reference architectures with four standardized sizes and external PostgreSQL, Redis, and object storage.
 title: 'Reference architecture: Cloud Native'
 ---
@@ -70,7 +70,10 @@ sidekiq -[#ff8dd1,norank]--> database
 > [!note]
 > When deploying Gitaly on Kubernetes, Gitaly only supports sharded (non-cluster) configurations. You can upgrade Gitaly without downtime through
 > [client retries](../settings/gitaly_timeouts.md). Each Gitaly pod is a single point of failure for the repositories it serves.
-> Gitaly Cluster (Praefect) on Kubernetes is in beta (see [Gitaly Cluster on Kubernetes](../gitaly/praefect/_index.md#gitaly-cluster-on-kubernetes)) and is not included in this reference architecture.
+> Gitaly Cluster (Praefect) on Kubernetes is in beta, is not recommended for production use, and is not
+> included in this reference architecture.
+> GitLab has de-prioritized this configuration in favor of a new Gitaly storage backend.
+> For details of alternatives to using Gitaly Cluster (Praefect) on Kubernetes and available options, see [deployment options](../gitaly/kubernetes.md#deployment-options).
 >
 > If you require Gitaly high availability with automatic failover, consider [Cloud Native Hybrid architectures](_index.md#cloud-native-hybrid), which deploy Gitaly Cluster on virtual machines while running stateless components in Kubernetes. For Gitaly on Kubernetes requirements and limitations, see [Gitaly on Kubernetes](../gitaly/kubernetes.md#requirements).
 
@@ -162,8 +165,8 @@ For Gitaly on Kubernetes specific requirements and limitations, see [Gitaly on K
 | Service | Configuration | GCP Equivalent | AWS Equivalent |
 |---------|---------------|----------------|----------------|
 | PostgreSQL | 8 vCPU, 32 GB | n2-standard-8 | m6i.2xlarge |
-| Redis - Cache | 2 vCPU, 8 GB | n2-standard-2 | m6i.large |
-| Redis - Persistent | 2 vCPU, 8 GB | n2-standard-2 | m6i.large |
+| Redis - Cache | 2 vCPU, 8 GB | n2-standard-2 | m6g.large |
+| Redis - Persistent | 2 vCPU, 8 GB | n2-standard-2 | m6g.large |
 | Object Storage | Cloud provider service | Google Cloud Storage | Amazon S3 |
 
 ## Medium (M)
@@ -203,8 +206,8 @@ For Gitaly on Kubernetes specific requirements and limitations, see [Gitaly on K
 | Service | Configuration | GCP Equivalent | AWS Equivalent |
 |---------|---------------|----------------|----------------|
 | PostgreSQL | 16 vCPU, 64 GB | n2-standard-16 | m6i.4xlarge |
-| Redis - Cache | 2 vCPU, 8 GB | n2-standard-2 | m6i.large |
-| Redis - Persistent | 2 vCPU, 8 GB | n2-standard-2 | m6i.large |
+| Redis - Cache | 2 vCPU, 8 GB | n2-standard-2 | m6g.large |
+| Redis - Persistent | 2 vCPU, 8 GB | n2-standard-2 | m6g.large |
 | Object Storage | Cloud provider service | Google Cloud Storage | Amazon S3 |
 
 ## Large (L)
@@ -244,8 +247,8 @@ For Gitaly on Kubernetes specific requirements and limitations, see [Gitaly on K
 | Service | Configuration | GCP Equivalent | AWS Equivalent |
 |---------|---------------|----------------|----------------|
 | PostgreSQL | 32 vCPU, 128 GB | n2-standard-32 | m6i.8xlarge |
-| Redis - Cache | 2 vCPU, 16 GB | n2-highmem-2 | r6i.large |
-| Redis - Persistent | 2 vCPU, 16 GB | n2-highmem-2 | r6i.large |
+| Redis - Cache | 2 vCPU, 16 GB | n2-highmem-2 | r6g.large |
+| Redis - Persistent | 2 vCPU, 16 GB | n2-highmem-2 | r6g.large |
 | Object Storage | Cloud provider service | Google Cloud Storage | Amazon S3 |
 
 ## Extra Large (XL)
@@ -285,8 +288,8 @@ For Gitaly on Kubernetes specific requirements and limitations, see [Gitaly on K
 | Service | Configuration | GCP Equivalent | AWS Equivalent |
 |---------|---------------|----------------|----------------|
 | PostgreSQL | 64 vCPU, 256 GB | n2-standard-64 | m6i.16xlarge |
-| Redis - Cache | 2 vCPU, 16 GB | n2-highmem-2 | r6i.large |
-| Redis - Persistent | 2 vCPU, 16 GB | n2-highmem-2 | r6i.large |
+| Redis - Cache | 2 vCPU, 16 GB | n2-highmem-2 | r6g.large |
+| Redis - Persistent | 2 vCPU, 16 GB | n2-highmem-2 | r6g.large |
 | Object Storage | Cloud provider service | Google Cloud Storage | Amazon S3 |
 
 ## Additional information
@@ -328,7 +331,10 @@ Gitaly in Kubernetes with the Cloud Native architectures uses StatefulSets with 
 
 By design, Gitaly (non-Cluster) on Kubernetes is a single point of failure service for repositories stored on each pod. Data is sourced and served from a single instance per pod. Each Gitaly pod manages its own set of repositories, providing horizontal scaling of Git storage through repository distribution.
 
-Gitaly Cluster (Praefect) on Kubernetes is in beta and is not included in the Cloud Native architectures. For more information, see [Gitaly Cluster on Kubernetes](../gitaly/praefect/_index.md#gitaly-cluster-on-kubernetes) and [Gitaly on Kubernetes](../gitaly/kubernetes.md).
+Gitaly Cluster (Praefect) on Kubernetes is in beta, is not recommended for production use, and is not
+included in the Cloud Native architectures.
+GitLab has de-prioritized this configuration in favor of a new Gitaly storage backend.
+For details of alternatives to using Gitaly Cluster (Praefect) on Kubernetes and available options, see [deployment options](../gitaly/kubernetes.md#deployment-options).
 
 **Repository distribution:**
 

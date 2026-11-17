@@ -43,110 +43,78 @@ RSpec.describe Projects::GraphsController, feature_category: :source_code_manage
         stub_const('Projects::GraphsController::MAX_COMMITS', stubbed_limit)
       end
 
-      it 'renders json without commit stats by default', :aggregate_failures do
-        expect(Gitlab::Git::CommitStats).not_to receive(:new)
-
+      it 'renders json' do
         get_graph
 
         expect(json_response.size).to eq(stubbed_limit)
-        %w[id author_name author_email date].each do |key|
+        %w[author_name author_email date].each do |key|
           expect(json_response[0]).to have_key(key)
         end
-        expect(json_response[0]).not_to have_key('additions')
-        expect(json_response[0]).not_to have_key('deletions')
       end
 
-      context 'when commit stats are requested' do
+      context 'with caching', :use_clean_rails_memory_store_caching do
+        let_it_be(:project) { create(:project, :repository, maintainers: user) }
+
+        let(:repository) { project.repository }
+
         before do
-          params[:with_stats] = 'true'
+          allow_next_found_instance_of(Project) do |found_project|
+            allow(found_project).to receive(:repository).and_return(repository)
+          end
         end
 
-        it 'renders json with commit stats', :aggregate_failures do
-          expect(Gitlab::Git::CommitStats).not_to receive(:new)
+        # `get_graph` is a memoized subject, so repeat requests have to call `get` directly.
+        it 'serves a repeated request for the same ref from the cache', :aggregate_failures do
+          expect(repository).to receive(:commits).once.and_call_original
 
           get_graph
+          first_body = response.body
 
-          expect(json_response.size).to eq(stubbed_limit)
-          %w[id author_name author_email date additions deletions].each do |key|
-            expect(json_response[0]).to have_key(key)
-          end
-          expect(json_response[0]['additions']).to eq(1)
-          expect(json_response[0]['deletions']).to eq(0)
+          get(:show, params: params)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to eq(first_body)
         end
 
-        context 'with multiple commits' do
-          let_it_be(:project) { create(:project, :repository, maintainers: user) }
+        it 'walks the commits again once the cache entry has expired', :aggregate_failures do
+          expect(repository).to receive(:commits).twice.and_call_original
 
-          it 'does not make a Gitaly request per commit for commit stats', :request_store, :aggregate_failures do
-            gitaly_request_count_for_commit_limit(1)
+          get_graph
+          first_body = response.body
 
-            multiple_commits_request_count = gitaly_request_count_for_commit_limit(10)
-            expect(json_response.size).to eq(10)
-
-            single_commit_request_count = gitaly_request_count_for_commit_limit(1)
-            expect(json_response.size).to eq(1)
-
-            expect(multiple_commits_request_count - single_commit_request_count).to be <= 1
+          travel_to(described_class::CONTRIBUTOR_GRAPH_CACHE_EXPIRY.from_now + 1.second) do
+            get(:show, params: params)
           end
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to eq(first_body)
         end
 
-        context 'when serializing short stats' do
-          using RSpec::Parameterized::TableSyntax
+        it 'does not reuse the cache for a ref that points at another commit', :aggregate_failures do
+          expect(repository).to receive(:commits).twice.and_call_original
 
-          let(:repository) { project.repository }
-          let(:present_stats) { Gitaly::CommitStatInfo.new(additions: 5, deletions: 3) }
+          get_graph
+          get(:show, params: params.merge(id: 'feature'))
 
-          where(:short_stats, :additions, :deletions) do
-            ref(:present_stats) | 5 | 3
-            nil                 | 0 | 0
-          end
+          expect(response).to have_gitlab_http_status(:ok)
+        end
 
-          with_them do
-            let(:commit) do
-              instance_double(
-                Gitlab::Git::Commit,
-                id: '5937ac0a7beb003549fc5fd26fc247adbce4a52e',
-                author_name: 'Author',
-                author_email: 'author@example.com',
-                committed_date: Time.zone.parse('2024-01-01'),
-                short_stats: short_stats
-              )
-            end
+        it 'does not cache a Gitaly error and retries the walk on the next request', :aggregate_failures do
+          original_commits = repository.method(:commits)
+          expect(repository).to receive(:commits).twice.and_invoke(
+            ->(*) { raise Gitlab::Git::CommandError, 'Gitaly unavailable' },
+            ->(*args, **kwargs) { original_commits.call(*args, **kwargs) }
+          )
 
-            before do
-              allow(repository).to receive(:commits).and_return([commit])
+          get_graph
+          expect(response).to have_gitlab_http_status(:service_unavailable)
 
-              allow_next_found_instance_of(Project) do |found_project|
-                allow(found_project).to receive(:repository).and_return(repository)
-              end
-            end
-
-            it 'renders the expected counts', :aggregate_failures do
-              get_graph
-
-              expect(response).to have_gitlab_http_status(:ok)
-              expect(json_response).to contain_exactly(
-                'id' => commit.id,
-                'author_name' => 'Author',
-                'author_email' => 'author@example.com',
-                'date' => '2024-01-01',
-                'additions' => additions,
-                'deletions' => deletions
-              )
-            end
-          end
+          get(:show, params: params)
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response[0]).to have_key('author_name')
         end
       end
     end
-  end
-
-  def gitaly_request_count_for_commit_limit(limit)
-    stub_const('Projects::GraphsController::MAX_COMMITS', limit)
-    Gitlab::GitalyClient.reset_counts
-
-    get(:show, params: params)
-
-    Gitlab::GitalyClient.get_request_count
   end
 
   describe 'GET languages' do
@@ -255,6 +223,133 @@ RSpec.describe Projects::GraphsController, feature_category: :source_code_manage
            label: repository_language.name,
            color: repository_language.color,
            highlight: repository_language.color])
+      end
+    end
+  end
+
+  describe 'unauthenticated rate limit', :clean_gitlab_redis_rate_limiting do
+    let_it_be(:public_project) { create(:project, :small_repo, :public) }
+
+    let(:params) { { namespace_id: public_project.namespace.path, project_id: public_project.path, id: 'master' } }
+    let(:message) { _('You cannot view the contributor graphs. Please wait a minute or sign in and try again.') }
+
+    before do
+      sign_out(user)
+    end
+
+    def reach_rate_limit
+      limit = Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits
+        .limit_for(:contributor_graphs_unauthenticated)
+
+      limit.times do
+        Gitlab::ApplicationRateLimiter.throttled?(
+          :contributor_graphs_unauthenticated, scope: { project: public_project }
+        )
+      end
+    end
+
+    shared_examples 'not rate limited' do
+      it 'responds normally after the limit is reached' do
+        reach_rate_limit
+
+        request_graph
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    describe 'GET #show as JSON', :use_clean_rails_memory_store_caching do
+      subject(:request_graph) { get(:show, params: params.merge(format: :json)) }
+
+      let(:repository) { public_project.repository }
+
+      before do
+        allow_next_found_instance_of(Project) do |found_project|
+          allow(found_project).to receive(:repository).and_return(repository)
+        end
+      end
+
+      it 'returns 429 without walking the commits once the limit is reached', :aggregate_failures do
+        reach_rate_limit
+        expect(repository).not_to receive(:commits)
+
+        request_graph
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.body).to eq(message)
+      end
+
+      it 'serves a cached graph without counting it toward the limit' do
+        get(:show, params: params.merge(format: :json))
+        reach_rate_limit
+
+        request_graph
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when the user is signed in' do
+        before do
+          sign_in(user)
+        end
+
+        it_behaves_like 'not rate limited'
+      end
+
+      context 'when contributor_graphs_unauthenticated_rate_limit is disabled' do
+        before do
+          stub_feature_flags(contributor_graphs_unauthenticated_rate_limit: false)
+        end
+
+        it_behaves_like 'not rate limited'
+      end
+    end
+
+    describe 'GET #show as HTML' do
+      it 'is not rate limited' do
+        reach_rate_limit
+
+        get(:show, params: params)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    describe 'GET #charts' do
+      subject(:request_graph) { get(:charts, params: params) }
+
+      it 'returns 429 once the limit is reached', :aggregate_failures do
+        reach_rate_limit
+
+        request_graph
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.body).to eq(message)
+      end
+
+      it 'does not limit another project' do
+        other_project = create(:project, :small_repo, :public)
+        reach_rate_limit
+
+        get(:charts, params: params.merge(namespace_id: other_project.namespace.path, project_id: other_project.path))
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when the user is signed in' do
+        before do
+          sign_in(user)
+        end
+
+        it_behaves_like 'not rate limited'
+      end
+
+      context 'when contributor_graphs_unauthenticated_rate_limit is disabled' do
+        before do
+          stub_feature_flags(contributor_graphs_unauthenticated_rate_limit: false)
+        end
+
+        it_behaves_like 'not rate limited'
       end
     end
   end

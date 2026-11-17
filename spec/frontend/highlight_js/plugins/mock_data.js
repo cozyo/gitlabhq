@@ -34,3 +34,8 @@ export const PODSPEC_JSON_CONTENT = `{
 export const COMPOSER_JSON_FILE_TYPE = 'composer_json';
 
 export const GO_SUM_FILE_TYPE = 'go_sum';
+export const CARTFILE_FILE_TYPE = 'cartfile';
+export const GO_MOD_FILE_TYPE = 'go_mod';
+export const REQUIREMENTS_TXT_FILE_TYPE = 'requirements_txt';
+export const PODFILE_FILE_TYPE = 'podfile';
+export const PODSPEC_FILE_TYPE = 'podspec';

@@ -236,6 +236,7 @@ RSpec.describe CacheMarkdownField, :clean_gitlab_redis_cache, feature_category: 
       end
 
       it 'saves the changes' do
+        allow(thing).to receive(:markdown_cache_persistable?).and_return(true)
         expect(thing)
           .to receive(:save_markdown)
           .with({ "description_html" => updated_html, "title_html" => "", "cached_markdown_version" => cache_version })
@@ -496,6 +497,75 @@ RSpec.describe CacheMarkdownField, :clean_gitlab_redis_cache, feature_category: 
         thing.skip_markdown_cache_validation = true
 
         expect(thing.attribute_invalidated?(:description_html)).to be(false)
+      end
+    end
+
+    describe '#can_cache_field?' do
+      let(:klass) do
+        type_id = build(:work_item_system_defined_type, :issue).id
+
+        Class.new(ActiveRecord::Base) do
+          self.table_name = 'issues'
+          include CacheMarkdownField
+          cache_markdown_field :title, pipeline: :single_line
+          cache_markdown_field :description, invalidated_by: %i[confidential], if: ->(confidential:) { !confidential }
+
+          before_validation -> { self.work_item_type_id = type_id }
+        end
+      end
+
+      let(:thing) { klass.new(project_id: project.id, namespace_id: project.project_namespace_id, confidential: false) }
+
+      it 'allows caching a field without a condition' do
+        thing.confidential = true
+
+        expect(thing.can_cache_field?(:title)).to be(true)
+      end
+
+      it 'evaluates the condition against the declared inputs' do
+        expect { thing.confidential = true }.to change { thing.can_cache_field?(:description) }.from(true).to(false)
+      end
+
+      context 'when the condition takes an input the field does not declare' do
+        let(:klass) do
+          Class.new(ActiveRecord::Base) do
+            self.table_name = 'issues'
+            include CacheMarkdownField
+            cache_markdown_field :description, if: ->(confidential:) { !confidential }
+          end
+        end
+
+        it 'raises' do
+          expect { thing.can_cache_field?(:description) }.to raise_error(ArgumentError, /confidential/)
+        end
+      end
+    end
+
+    context 'when a field declares an invalidating input that is not a column' do
+      let(:klass) do
+        type_id = build(:work_item_system_defined_type, :issue).id
+
+        Class.new(ActiveRecord::Base) do
+          self.table_name = 'issues'
+          include CacheMarkdownField
+          cache_markdown_field :description, invalidated_by: %i[author], if: ->(author:) { author.nil? }
+
+          before_validation -> { self.work_item_type_id = type_id }
+        end
+      end
+
+      let(:thing) { klass.new(project_id: project.id, namespace_id: project.project_namespace_id, description: markdown) }
+
+      it 'raises when checking whether the field can be cached' do
+        expect { thing.can_cache_field?(:description) }.to raise_error(ArgumentError, /author/)
+      end
+
+      it 'raises when checking whether the cache is invalidated' do
+        expect { thing.attribute_invalidated?(:description_html) }.to raise_error(ArgumentError, /author/)
+      end
+
+      it 'raises when the record is saved' do
+        expect { thing.save! }.to raise_error(ArgumentError, /author/)
       end
     end
 

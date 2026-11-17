@@ -776,6 +776,65 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
         end
       end
     end
+
+    context 'with ticket type changes' do
+      let(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
+
+      it 'allows changing a ticket to another type' do
+        ticket = create(:work_item, :ticket, project: reusable_project)
+        ticket.work_item_type = build(:work_item_system_defined_type, :issue)
+
+        expect(ticket).to be_valid
+      end
+
+      it 'prevents changing to a ticket without a requester' do
+        issue = create(:work_item, :issue, project: reusable_project)
+        issue.work_item_type = ticket_type
+
+        expect(issue).not_to be_valid
+        expect(issue.errors[:work_item_type_id]).to contain_exactly(
+          'can only be changed to ticket with the /convert_to_ticket quick action.'
+        )
+      end
+
+      it 'allows changing to a ticket with a requester' do
+        issue = create(:work_item, :issue, project: reusable_project)
+        issue.assign_attributes(work_item_type: ticket_type, service_desk_reply_to: 'user@example.com')
+
+        expect(issue).to be_valid
+      end
+
+      it 'does not add a ticket error when the new type does not exist' do
+        issue = create(:work_item, :issue, project: reusable_project)
+        issue.work_item_type_id = non_existing_record_id
+
+        expect(issue).not_to be_valid
+        expect(issue.errors[:work_item_type_id]).not_to include(
+          'can only be changed to ticket with the /convert_to_ticket quick action.'
+        )
+      end
+    end
+  end
+
+  describe '#hierarchy_errors_for_move_to' do
+    it 'checks the existing parent without changing the source', :aggregate_failures do
+      parent = create(:work_item, :issue, project: reusable_project)
+      child = create(:work_item, :task, project: reusable_project)
+      create(:parent_link, work_item_parent: parent, work_item: child)
+
+      errors = child.hierarchy_errors_for_move_to(
+        target_namespace: reusable_project.project_namespace,
+        target_type: build(:work_item_system_defined_type, :issue)
+      )
+
+      validation_message = format(
+        _('cannot be changed to %{new_type} when linked to a parent %{parent_type}.'),
+        new_type: 'issue', parent_type: 'issue'
+      )
+
+      expect(errors).to include("#{described_class.human_attribute_name(:work_item_type_id)} #{validation_message}")
+      expect(child.reload.work_item_type_id).to eq(build(:work_item_system_defined_type, :task).id)
+    end
   end
 
   describe '#validate_child_restrictions' do

@@ -322,6 +322,14 @@ RSpec.describe Ci::PipelinesFinder, feature_category: :continuous_integration do
       it 'returns matches pipelines' do
         is_expected.to match_array([pipeline1])
       end
+
+      context 'when a child pipeline id is included' do
+        let(:params) { { ids: [pipeline1.id, pipeline3.id] } }
+
+        it 'does not filter out child pipelines' do
+          is_expected.to match_array([pipeline1, pipeline3])
+        end
+      end
     end
 
     context 'when iids filter is specified' do

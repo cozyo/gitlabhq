@@ -88,7 +88,9 @@ describe('~/ci/pipeline_editor/components/ui/editor_tab.vue', () => {
         const alert = findAlert();
 
         expect(alert.exists()).toBe(true);
-        expect(alert.text()).toContain(wrapper.vm.$options.i18n.unavailable);
+        expect(alert.text()).toContain(
+          "We're experiencing difficulties and this tab content is currently unavailable.",
+        );
       });
     });
 
@@ -101,7 +103,9 @@ describe('~/ci/pipeline_editor/components/ui/editor_tab.vue', () => {
         const alert = findAlert();
 
         expect(alert.exists()).toBe(true);
-        expect(alert.text()).toBe(wrapper.vm.$options.i18n.invalid);
+        expect(alert.text()).toBe(
+          'Your CI/CD configuration syntax is invalid. Select the Validate tab for more details.',
+        );
       });
     });
 

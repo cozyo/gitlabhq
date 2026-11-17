@@ -25,7 +25,7 @@ RSpec.describe BulkImports::BatchedRelationExportService, feature_category: :imp
 
       it 'removes existing batches' do
         expect_next_instance_of(BulkImports::Export) do |export|
-          expect(export.batches).to receive(:destroy_all)
+          expect(export).to receive(:remove_existing_batches!).and_call_original
         end
 
         service.execute
@@ -107,6 +107,31 @@ RSpec.describe BulkImports::BatchedRelationExportService, feature_category: :imp
           )
 
           service.execute
+        end
+
+        context 'with export uploads' do
+          let!(:batch_upload) do
+            create(:bulk_import_export_upload, :with_export_file, export: export, batch: export_batch)
+          end
+
+          let!(:export_upload) { create(:bulk_import_export_upload, :with_export_file, export: export) }
+
+          let(:batch_uploads) { Upload.for_model_type_and_id(BulkImports::ExportUpload, batch_upload.id) }
+          let(:export_uploads) { Upload.for_model_type_and_id(BulkImports::ExportUpload, export_upload.id) }
+
+          it 'removes the batch uploads with their files', :sidekiq_inline, :aggregate_failures do
+            file = batch_uploads.first.absolute_path
+
+            expect { service.execute }
+              .to change { BulkImports::ExportBatch.exists?(export_batch.id) }.from(true).to(false)
+              .and change { BulkImports::ExportUpload.exists?(batch_upload.id) }.from(true).to(false)
+              .and change { batch_uploads.count }.from(1).to(0)
+              .and change { File.exist?(file) }.from(true).to(false)
+          end
+
+          it 'keeps the upload of the export itself', :sidekiq_inline do
+            expect { service.execute }.to not_change { export_uploads.count }.from(1)
+          end
         end
 
         context 'when the export is for an offline transfer' do

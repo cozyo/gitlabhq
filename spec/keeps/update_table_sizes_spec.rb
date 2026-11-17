@@ -29,7 +29,7 @@ RSpec.describe Keeps::UpdateTableSizes, feature_category: :database do
       'gitlab_internal' => [base_model]
     )
 
-    allow(postgres_ai).to receive(:table_write_locked?).and_return(false)
+    allow(postgres_ai).to receive_messages(host: 'postgres-main', table_write_locked?: false)
     allow(postgres_ai).to receive(:table_write_locked?).with('write_locked_table').and_return(true)
 
     allow(postgres_ai).to receive(:fetch_postgres_table_size)
@@ -66,7 +66,33 @@ RSpec.describe Keeps::UpdateTableSizes, feature_category: :database do
     }
   end
 
+  describe '#recreate_when_closed?' do
+    it 'returns true so that a closed MR does not stop the following runs' do
+      expect(keep.recreate_when_closed?).to be(true)
+    end
+  end
+
   describe '#each_identified_change' do
+    it 'identifies the change by the database host so each run updates the same MR' do
+      changes = []
+      keep.each_identified_change { |change| changes << change }
+
+      expect(changes.first.identifiers).to eq(%w[UpdateTableSizes postgres-main])
+    end
+
+    context 'when the connection string has no host' do
+      before do
+        allow(postgres_ai).to receive(:host).and_return(nil)
+      end
+
+      it 'identifies the change by the keep name' do
+        changes = []
+        keep.each_identified_change { |change| changes << change }
+
+        expect(changes.first.identifiers).to eq(%w[UpdateTableSizes])
+      end
+    end
+
     it 'reclassifies empty and partitioned tables and skips write-locked, missing and internal ones' do
       changes = []
       keep.each_identified_change { |change| changes << change }

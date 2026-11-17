@@ -1818,6 +1818,12 @@ module Gitlab
             it_behaves_like 'returns errors', /does not have project/
           end
 
+          context "when a wildcard path is provided" do
+            let(:include_content) { [{ local: "/templates/*.yml" }] }
+
+            it_behaves_like 'returns errors', /does not have project/
+          end
+
           context "when an array of wrong keyed object is provided" do
             let(:include_content) { [{ yolo: "/local.gitlab-ci.yml" }] }
 
@@ -2582,6 +2588,88 @@ module Gitlab
           it 'returns provided timeout value' do
             expect(builds.size).to eq(1)
             expect(builds.first[:options]).to include(job_timeout: 63)
+          end
+        end
+
+        context 'when timeout is defined in default' do
+          before do
+            config[:default] = { timeout: '2m' }
+          end
+
+          it 'uses the default timeout' do
+            expect(builds.size).to eq(1)
+            expect(builds.first[:options]).to include(job_timeout: 120)
+          end
+
+          context 'when the ci_default_timeout_inheritance feature flag is disabled' do
+            before do
+              stub_feature_flags(ci_default_timeout_inheritance: false)
+            end
+
+            it 'does not include job_timeout' do
+              expect(builds.first[:options]).not_to include(:job_timeout)
+            end
+
+            context 'when the job defines its own timeout' do
+              before do
+                config[:deploy_to_production][:timeout] = '1m 3s'
+              end
+
+              it 'uses the job timeout' do
+                expect(builds.first[:options]).to include(job_timeout: 63)
+              end
+            end
+          end
+
+          context 'when the job defines its own timeout' do
+            before do
+              config[:deploy_to_production][:timeout] = '1m 3s'
+            end
+
+            it 'uses the job timeout' do
+              expect(builds.first[:options]).to include(job_timeout: 63)
+            end
+          end
+
+          context 'when the job does not inherit default' do
+            before do
+              config[:deploy_to_production][:inherit] = { default: false }
+            end
+
+            it 'does not include job_timeout' do
+              expect(builds.first[:options]).not_to include(:job_timeout)
+            end
+          end
+
+          context 'when the job inherits only timeout from default' do
+            before do
+              config[:deploy_to_production][:inherit] = { default: ['timeout'] }
+            end
+
+            it 'uses the default timeout' do
+              expect(builds.first[:options]).to include(job_timeout: 120)
+            end
+          end
+
+          context 'when the job inherits other keys but not timeout from default' do
+            before do
+              config[:deploy_to_production][:inherit] = { default: ['image'] }
+            end
+
+            it 'does not include job_timeout' do
+              expect(builds.first[:options]).not_to include(:job_timeout)
+            end
+          end
+
+          context 'when the job extends a template that defines timeout' do
+            before do
+              config[:'.template'] = { timeout: '1m 3s' }
+              config[:deploy_to_production][:extends] = '.template'
+            end
+
+            it 'uses the template timeout' do
+              expect(builds.first[:options]).to include(job_timeout: 63)
+            end
           end
         end
       end
@@ -3374,6 +3462,18 @@ module Gitlab
           it_behaves_like 'returns errors', /Invalid configuration format/
         end
 
+        context 'when workflow:name is not a string' do
+          let(:config) { YAML.dump({ workflow: { name: 123 }, rspec: { script: "test" } }) }
+
+          it_behaves_like 'returns errors', 'workflow name should be a string'
+        end
+
+        context 'when include:local is not a string' do
+          let(:config) { YAML.dump({ include: [{ local: true }], rspec: { script: "test" } }) }
+
+          it_behaves_like 'returns errors', 'Included file `true` does not have YAML extension!'
+        end
+
         context 'returns errors if tags parameter is invalid' do
           let(:config) { YAML.dump({ rspec: { script: "test", tags: "mysql" } }) }
 
@@ -3486,6 +3586,31 @@ module Gitlab
           let(:config) { YAML.dump({ rspec: { script: "test", stage: 1 } }) }
 
           it_behaves_like 'returns errors', 'jobs:rspec:stage config should be a string'
+        end
+
+        context 'returns errors if job description is not a string' do
+          let(:config) { YAML.dump({ rspec: { script: "test", description: 1 } }) }
+
+          it_behaves_like 'returns errors', 'jobs:rspec job description should be a string'
+        end
+
+        context 'returns errors if job description is longer than 128 characters' do
+          let(:config) { YAML.dump({ rspec: { script: "test", description: 'a' * 129 } }) }
+
+          it_behaves_like 'returns errors', 'jobs:rspec job description is too long (maximum is 128 characters)'
+        end
+
+        context 'when the job description is inherited with extends' do
+          let(:config) do
+            YAML.dump({
+              '.base': { script: 'test', description: 'Base description' },
+              rspec: { extends: '.base' }
+            })
+          end
+
+          it 'keeps the description in the job options' do
+            expect(subject.builds.first[:options][:description]).to eq('Base description')
+          end
         end
 
         context 'returns errors if job stage is not a pre-defined stage' do

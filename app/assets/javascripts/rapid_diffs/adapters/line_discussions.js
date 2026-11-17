@@ -1,4 +1,4 @@
-import Vue, { watch } from 'vue';
+import { nextTick, watch } from 'vue';
 import { MOUNTED, HIGHLIGHT_LINES, CLEAR_HIGHLIGHT } from '~/rapid_diffs/adapter_events';
 import DiffDiscussionRow from '~/rapid_diffs/app/discussions/diff_discussion_row.vue';
 import {
@@ -11,6 +11,7 @@ import { getCodeSuggestionsConfig } from '~/rapid_diffs/utils/code_suggestions';
 import { createAlert } from '~/alert';
 import { pinia } from '~/pinia/instance';
 import { apolloProvider } from '~/graphql_shared/issuable_client';
+import { initVueApp, unmountVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 
 function mountDiscussionRow({
   lineRow,
@@ -27,11 +28,14 @@ function mountDiscussionRow({
   const [rowOldLine, rowNewLine] = getLineNumbers(lineRow);
   const changed = lineRow.querySelector('[data-change]') !== null;
   const placeholder = lineRow.closest('tbody').insertRow(lineRow.sectionRowIndex + 1);
-  const instance = new Vue({
+  const instance = initVueApp({
     el: placeholder,
+    component: DiffDiscussionRow,
     pinia,
     apolloProvider,
     name: 'DiffDiscussionRowRoot',
+    // The comment form sizes itself on mount; inside the placeholder <tr> it would measure a nested row.
+    mountsNextToTarget: true,
     provide() {
       return {
         store,
@@ -52,6 +56,7 @@ function mountDiscussionRow({
         blobRawPath: appData.blobRawPath,
         suggestionsHelpPath: appData.suggestionsHelpPath,
         defaultSuggestionCommitMessage: appData.defaultSuggestionCommitMessage,
+        suggestionCommitMessageValues: appData.suggestionCommitMessageValues,
         linkedFileData: appData.linkedFileData,
         newCommentTemplatePaths: appData.newCommentTemplatePaths || [],
         showWhitespace,
@@ -65,55 +70,55 @@ function mountDiscussionRow({
           }),
       };
     },
-    render(h) {
-      return h(DiffDiscussionRow, {
-        props: {
-          oldLine: rowOldLine,
-          newLine: rowNewLine,
-          parallel,
-          changed,
-        },
-        on: {
-          'start-thread': ({ oldPath, newPath, oldLine, newLine }) => {
-            const side = newLine && !oldLine ? 'new' : 'old';
-            const lineChange = getLineChange(lineRow.querySelector(`[data-position="${side}"]`));
-            const lineCode = getLineCode({ id, row: lineRow, oldLine, newLine });
-            const linePos = { old_line: oldLine, new_line: newLine };
-            const lineRange = { start: linePos, end: linePos };
-            store.addNewLineDiscussionForm({
-              oldPath,
-              newPath,
-              lineChange,
-              lineCode,
-              lineRange,
-              diffRefs,
-            });
-          },
-          empty() {
-            trigger(CLEAR_HIGHLIGHT);
-            instance.$destroy();
-            instance.$el.remove();
-          },
-          highlight(lineRange) {
-            if (store.lineRangeEditing) return;
-            trigger(HIGHLIGHT_LINES, lineRange);
-          },
-          'clear-highlight': () => {
-            if (store.lineRangeEditing) return;
-            trigger(CLEAR_HIGHLIGHT);
-          },
-        },
-      });
+    props: {
+      oldLine: rowOldLine,
+      newLine: rowNewLine,
+      parallel,
+      changed,
+    },
+    events: {
+      'start-thread': ({ oldPath, newPath, oldLine, newLine }) => {
+        const side = newLine && !oldLine ? 'new' : 'old';
+        const lineChange = getLineChange(lineRow.querySelector(`[data-position="${side}"]`));
+        const lineCode = getLineCode({ id, row: lineRow, oldLine, newLine });
+        const linePos = { old_line: oldLine, new_line: newLine };
+        const lineRange = { start: linePos, end: linePos };
+        store.addNewLineDiscussionForm({
+          oldPath,
+          newPath,
+          lineChange,
+          lineCode,
+          lineRange,
+          diffRefs,
+        });
+      },
+      empty() {
+        const row = instance.$el;
+        unmountVueApp(instance);
+        row.remove();
+        // Clear after removal: focus inside the row would restore its own highlight
+        trigger(CLEAR_HIGHLIGHT);
+      },
+      // Hiding threads removes the focused element, so keep focus on the toggle that shows them again
+      hide() {
+        const cell = [...instance.$el.cells].find((td) => td.contains(document.activeElement));
+        if (!cell) return;
+        nextTick(() => {
+          cell.querySelector('[data-gutter-toggle] button')?.focus();
+          trigger(CLEAR_HIGHLIGHT);
+        });
+      },
+      highlight(lineRange) {
+        if (store.lineRangeEditing) return;
+        trigger(HIGHLIGHT_LINES, lineRange);
+      },
+      'clear-highlight': () => {
+        if (store.lineRangeEditing) return;
+        trigger(CLEAR_HIGHLIGHT);
+      },
     },
   });
-  const row = instance.$el;
-  // In Vue 3, createApp().mount(el) renders inside el rather than replacing it.
-  // This results in a nested <tr> inside the placeholder <tr>.
-  // Detect and fix by replacing the outer <tr> with the inner one.
-  if (row.parentNode?.tagName === 'TR') {
-    row.parentNode.replaceWith(row);
-  }
-  row.destroy = () => instance.$destroy();
+  instance.$el.destroy = () => unmountVueApp(instance);
 }
 
 export const createLineDiscussionsAdapter = ({ store, parallel, errorMessage }) => ({

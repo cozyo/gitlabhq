@@ -28,7 +28,7 @@ module QA
         def qa_tests(from_code_path_mapping: false)
           return [] if mr_diff.empty? || dependency_changes
           return changed_specs if only_spec_changes?
-          return selective_tests_from_code_paths_mapping if from_code_path_mapping
+          return E2eTestSelector.new(changed_files).execute if from_code_path_mapping
 
           []
         end
@@ -92,6 +92,13 @@ module QA
           mr_diff.all? { |change| change[:path].start_with?("spec/", "ee/spec/") }
         end
 
+        # Change files in merge request
+        #
+        # @return [Array<String>]
+        def changed_files
+          @changed_files ||= mr_diff.pluck(:path)
+        end
+
         private
 
         # @return [Array]
@@ -125,80 +132,6 @@ module QA
         # @return [Boolean]
         def dependency_changes
           changed_files.any? { |file| file.match?(DEPENDENCY_PATTERN) }
-        end
-
-        # Change files in merge request
-        #
-        # @return [Array<String>]
-        def changed_files
-          @changed_files ||= mr_diff.pluck(:path)
-        end
-
-        # Selective E2E tests based on code paths mapping
-        #
-        # @return [Array]
-        def selective_tests_from_code_paths_mapping
-          logger.info("Fetching tests to execute based on backend code paths mapping")
-
-          unless code_paths_map
-            logger.warn("Failed to obtain code mappings for test selection!")
-            return []
-          end
-
-          clean_map = code_paths_map.each_with_object(Hash.new { |h, k| h[k] = [] }) do |(example_id, mappings), hsh|
-            name = example_id.gsub("./", "").split(":").first
-
-            hsh[name] = (hsh[name] + mappings).uniq
-          end
-
-          tests_from_frontend_mapping = []
-          tests_from_backend_mapping = clean_map
-            .select { |_test, mappings| changed_files.any? { |file| mappings.include?(file) } }
-            .keys
-
-          if QA::Runtime::Env.frontend_selective_execution_enabled?
-            tests_from_frontend_mapping =
-              tests_from_frontend_code_paths_mapping
-          end
-
-          (tests_from_frontend_mapping + tests_from_backend_mapping).uniq
-        end
-
-        def tests_from_frontend_code_paths_mapping
-          logger.info("Fetching tests from frontend code paths mapping")
-
-          unless frontend_code_paths_map
-            logger.warn("Failed to obtain code mappings for test selection!")
-            return []
-          end
-
-          clean_e2e_frontend_map = frontend_code_paths_map.each_with_object(Hash.new { |h, k| h[k] = [] }) do
-          |(example_id, mappings), hsh|
-            name = example_id.gsub("./", "").split(":").first
-            cleaned_up_mappings = mappings.map { |path| path.sub(%r{^.*/gitlab/}, '') }
-
-            hsh[name] = (hsh[name] + cleaned_up_mappings).uniq
-          end
-
-          clean_e2e_frontend_map
-            .select { |_test, mappings| changed_files.any? { |file| mappings.include?(file) } }
-            .keys
-        end
-
-        # Get the mapping hash from GCP storage
-        #
-        # @return [Hash]
-        def code_paths_map
-          @code_paths_map ||= QA::Tools::Ci::CodePathsMapping.new.import("master", "e2e-test-on-cng")
-        end
-
-        # Get the frontend mapping hash from GCP storage
-        #
-        # @return [Hash]
-        def frontend_code_paths_map
-          @frontend_code_paths_map ||= QA::Tools::Ci::CodePathsMapping
-                                         .new.import("master", "e2e-test-on-cng",
-                                           file_name: "js-coverage-by-example-merged-pipeline")
         end
       end
     end

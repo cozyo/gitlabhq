@@ -39,10 +39,12 @@ export const WIDGET_TYPE_TIME_TRACKING = 'TIME_TRACKING';
 export const WIDGET_TYPE_WEIGHT = 'WEIGHT';
 export const WIDGET_TYPE_PARTICIPANTS = 'PARTICIPANTS';
 export const WIDGET_TYPE_PROGRESS = 'PROGRESS';
+export const WIDGET_TYPE_REQUESTER = 'REQUESTER';
 export const WIDGET_TYPE_HIERARCHY = 'HIERARCHY';
 export const WIDGET_TYPE_MILESTONE = 'MILESTONE';
 export const WIDGET_TYPE_ITERATION = 'ITERATION';
 export const WIDGET_TYPE_STATUS = 'STATUS';
+export const WIDGET_TYPE_AI_SESSION = 'AI_SESSION';
 export const WIDGET_TYPE_NOTES = 'NOTES';
 export const WIDGET_TYPE_HEALTH_STATUS = 'HEALTH_STATUS';
 export const WIDGET_TYPE_LINKED_ITEMS = 'LINKED_ITEMS';
@@ -67,6 +69,7 @@ export const WIDGET_TYPE_BY_FEATURE_KEY = {
   labels: WIDGET_TYPE_LABELS,
   startAndDueDate: WIDGET_TYPE_START_AND_DUE_DATE,
   milestone: WIDGET_TYPE_MILESTONE,
+  hierarchy: WIDGET_TYPE_HIERARCHY,
   weight: WIDGET_TYPE_WEIGHT,
   healthStatus: WIDGET_TYPE_HEALTH_STATUS,
   progress: WIDGET_TYPE_PROGRESS,
@@ -93,9 +96,6 @@ export const WORK_ITEM_TYPE_NAME_REQUIREMENTS = 'Requirement';
 export const WORK_ITEM_TYPE_NAME_TASK = 'Task';
 export const WORK_ITEM_TYPE_NAME_TEST_CASE = 'Test Case';
 export const WORK_ITEM_TYPE_NAME_TICKET = 'Ticket';
-
-export const RSS_FILTER_EXCLUDE_EPIC = { 'not[type][]': 'epic' };
-export const RSS_FILTER_EPIC_ONLY = { 'type[]': 'epic' };
 
 export const WORK_ITEM_TREE_COLLAPSE_TRACKING_ACTION_COLLAPSED = 'hierarchy_widget_collapsed';
 export const WORK_ITEM_TREE_COLLAPSE_TRACKING_ACTION_EXPANDED = 'hierarchy_widget_expanded';
@@ -139,6 +139,8 @@ export const DEFAULT_PAGE_SIZE_NOTES = 15; // Reduced from 20 to lower query com
 export const DEFAULT_PAGE_SIZE_EMOJIS = 100;
 export const DEFAULT_PAGE_SIZE_CHILD_ITEMS = 50;
 export const DEFAULT_PAGE_SIZE_BOARD_COLUMN = 20;
+// Board column counts stop here; anything above renders as "1,000+".
+export const BOARD_COLUMN_COUNT_LIMIT = 1000;
 export const DEFAULT_PAGE_SIZE_BOARD_COLUMN_SUBSEQUENT = 100;
 
 export const WORK_ITEM_NOTES_SORT_ORDER_KEY = 'sort_direction_work_item';
@@ -246,7 +248,6 @@ export const WORK_ITEM_REFERENCE_CHAR = '#';
 
 export const NEW_WORK_ITEM_IID = 'new-work-item-iid';
 export const NEW_WORK_ITEM_GID = 'gid://gitlab/WorkItem/new';
-export const NO_WORK_ITEM_IID = 'no-work-item-iid';
 
 export const DETAIL_VIEW_QUERY_PARAM_NAME = 'show';
 export const DETAIL_VIEW_DESIGN_VERSION_PARAM_NAME = 'version';
@@ -359,6 +360,7 @@ export const METADATA_KEYS = {
   PARENT: 'parent',
   COMMENTS: 'comments',
   POPULARITY: 'popularity',
+  AI_SESSION: 'aiSession',
 };
 
 export const WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS = [
@@ -434,6 +436,13 @@ export const WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS = [
     icon: 'thumb-up',
     isAvailableInBoard: false,
   },
+  {
+    key: 'aiSession',
+    label: __('AI session'),
+    icon: 'duo-chat',
+    isAvailableInBoard: true,
+    isBoardOnly: true,
+  },
 ];
 
 export const WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS_SORTED = [
@@ -465,6 +474,9 @@ export const VIEW_CONTEXT = {
 export const VIEW_MODE_LIST = 'list';
 export const VIEW_MODE_BOARD = 'board';
 export const VIEW_MODE_TABLE = 'table';
+
+// Remove the board view popover and its callout once this date has passed; see https://gitlab.com/gitlab-org/gitlab/-/work_items/635037.
+export const BOARD_VIEW_POPOVER_END_DATE = '2026-12-31';
 
 export const DISPLAY_SETTINGS_PAGE_ROOT = 'root';
 export const DISPLAY_SETTINGS_PAGE_GROUP_BY = 'groupBy';

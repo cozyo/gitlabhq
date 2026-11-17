@@ -322,7 +322,7 @@ describe('packages_list_row', () => {
     describe('PublishMessage component for group page', () => {
       const groupPageProps = {
         projectName: packageWithoutTags.project.name,
-        projectUrl: packageWithoutTags.project.webUrl,
+        projectUrl: packageWithoutTags.project.webPath,
         publishDate: packageWithoutTags.createdAt,
       };
 

@@ -216,9 +216,12 @@ module Gitlab
           end
 
           def parsed_timeout
-            return unless has_timeout?
+            return ChronicDuration.parse(timeout.to_s) if has_timeout?
 
-            ChronicDuration.parse(timeout.to_s)
+            # `timeout` only reads the job's own config, so a timeout inherited from `default:` needs the entry.
+            return unless timeout_defined? && ::Gitlab::Ci::Config::FeatureFlags.enabled?(:ci_default_timeout_inheritance)
+
+            ChronicDuration.parse(timeout_value.to_s)
           end
 
           def ignored?

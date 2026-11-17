@@ -217,6 +217,34 @@ RSpec.describe Namespaces::Groups::ArchiveService, '#execute', feature_category:
     end
   end
 
+  context 'when the group deletion is in progress' do
+    before do
+      group.start_deletion!(transition_user: user)
+    end
+
+    it 'returns an error response without archiving the group' do
+      response = service_response
+
+      expect(response).to be_error
+      expect(response.message).to eq("Cannot archive group since its deletion is in progress.")
+      expect(group.reload).not_to be_self_archived
+    end
+
+    context 'when the group is also scheduled for deletion' do
+      before do
+        stub_feature_flags(replace_group_deletion_schedule: false)
+        create(:group_deletion_schedule, group: group)
+      end
+
+      it 'returns the deletion in progress error' do
+        response = service_response
+
+        expect(response).to be_error
+        expect(response.message).to eq("Cannot archive group since its deletion is in progress.")
+      end
+    end
+  end
+
   describe "#error_response" do
     subject(:error_response_result) { described_class.new(group, user).send(:error_response, "Test error message") }
 

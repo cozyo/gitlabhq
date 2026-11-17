@@ -44,7 +44,7 @@ module Gitlab
 
     override :deploy_token_can_download?
     def deploy_token_can_download?
-      super && deploy_token.can?(download_ability, container)
+      super && Ability.allowed?(deploy_token, download_ability, container)
     end
 
     override :repository_access_level

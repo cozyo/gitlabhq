@@ -26,7 +26,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Get a work item.' do
-            detail 'Get a single work item in a namespace. Project and group namespaces are supported.'
+            detail 'This feature was introduced in GitLab 18.10. ' \
+              'Get a single work item in a namespace. Project and group namespaces are supported.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES
@@ -56,7 +57,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Get a work item in a project.' do
-            detail 'Get a single work item in a project.'
+            detail 'This feature was introduced in GitLab 18.10. ' \
+              'Get a single work item in a project.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES
@@ -74,7 +76,7 @@ module API
             job_token_policies: :read_work_items,
             allow_public_access_for_enabled_project_features: :issues
           get ':work_item_iid' do
-            project = find_project!(params[:id])
+            project = user_project
 
             render_work_item_for(project, params[:work_item_iid])
           end
@@ -88,7 +90,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Get a work item in a group.' do
-            detail 'Get a single work item in a group.'
+            detail 'This feature was introduced in GitLab 18.10. ' \
+              'Get a single work item in a group.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES

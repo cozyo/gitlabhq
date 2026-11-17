@@ -18,6 +18,9 @@ module Gitlab
 
       COUNTER = :sidekiq_jobs_skipped_total
 
+      WAL_LOCATION_KEYS = %w[wal_locations wal_location_sources dedup_wal_locations].freeze
+      ACTIVE_JOB_KEYS = %w[wrapped queue retry].freeze
+
       def initialize
         @metrics = init_metrics
       end
@@ -48,10 +51,10 @@ module Gitlab
         resolved_class = job['wrapped']&.safe_constantize || worker.class
         if drop_job?(resolved_class)
           # no-op, drop the job entirely
-          drop_job!(job, worker)
+          drop_job!(job, resolved_class)
           return
         elsif !!defer_job?(resolved_class, job)
-          defer_job!(job, worker)
+          defer_job!(job, worker, resolved_class)
           return
         end
 
@@ -122,32 +125,51 @@ module Gitlab
         )
       end
 
-      def drop_job!(job, worker)
+      def drop_job!(job, worker_class)
         job['dropped'] = true
         @metrics.fetch(COUNTER).increment({
-          worker: worker.class.name,
+          worker: worker_class.name,
           action: "dropped",
           reason: "feature_flag",
-          feature_category: worker.class.get_feature_category.to_s
+          feature_category: feature_category(worker_class)
         })
       end
 
-      def defer_job!(job, worker)
+      def defer_job!(job, worker, worker_class)
         # Referred in job_logger's 'log_job_done' method to compute proper 'job_status'
         job['deferred'] = true
         job['deferred_by'] = @deferred_by
         job['deferred_count'] ||= 0
         job['deferred_count'] += 1
 
-        worker.class.deferred(job['deferred_count'], @deferred_by)
-              .set(jid: job['jid'])
+        # The same job is pushed again, so it keeps its place in the call chain.
+        chain_keys = job.slice(*::Gitlab::SidekiqMiddleware::WorkerContext::Client::CHAIN_KEYS)
+        # It also keeps its WAL locations. Otherwise the client middleware records this session's, which
+        # can be a replica's location behind the data the job was queued for.
+        wal_keys = job.slice(*WAL_LOCATION_KEYS)
+        # ActiveJob jobs are pushed through their JobWrapper, which needs the wrapped class and the
+        # queue the adapter chose, otherwise the job lands on the wrapper's default queue.
+        active_job_keys = job['wrapped'] ? job.slice(*ACTIVE_JOB_KEYS) : {}
+
+        # ActiveJob's JobWrapper does not include ApplicationWorker, so it has no `deferred`.
+        setter = if worker.class.respond_to?(:deferred)
+                   worker.class.deferred(job['deferred_count'], @deferred_by)
+                 else
+                   worker.class.set(deferred: true, deferred_count: job['deferred_count'], deferred_by: @deferred_by)
+                 end
+
+        setter.set(jid: job['jid'], **chain_keys, **wal_keys, **active_job_keys)
               .perform_in(deferral_delay(job), *job['args'])
         @metrics.fetch(COUNTER).increment({
-          worker: worker.class.name,
+          worker: worker_class.name,
           action: "deferred",
           reason: @deferred_by.to_s,
-          feature_category: worker.class.get_feature_category.to_s
+          feature_category: feature_category(worker_class)
         })
+      end
+
+      def feature_category(worker_class)
+        worker_class.try(:get_feature_category).to_s
       end
 
       def deferral_delay(job)

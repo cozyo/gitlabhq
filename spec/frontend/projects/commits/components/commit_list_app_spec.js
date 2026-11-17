@@ -1,7 +1,7 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
-import { GlKeysetPagination, GlLoadingIcon } from '@gitlab/ui';
+import { GlButton, GlEmptyState, GlKeysetPagination } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -16,6 +16,7 @@ import CommitListItem from '~/projects/commits/components/commit_list_item.vue';
 import CommitFilteredSearch from '~/projects/commits/components/commit_filtered_search.vue';
 import PageSizeSelector from '~/vue_shared/components/page_size_selector.vue';
 import BaseLayout from '~/vue_shared/components/base_layout.vue';
+import BaseLayoutSkeleton from '~/vue_shared/components/base_layout_skeleton.vue';
 import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import commitsQuery from '~/projects/commits/graphql/queries/commits.query.graphql';
@@ -30,6 +31,9 @@ import {
   mockCommitsQueryResponseWithNextPage,
   mockCommitsQueryResponseSecondPage,
   mockEmptyCommitsQueryResponse,
+  mockCommitsWithSignaturesQueryResponse,
+  mockSshSignature,
+  mockX509Signature,
 } from './mock_data';
 
 Vue.use(VueApollo);
@@ -69,7 +73,7 @@ describe('CommitListApp', () => {
   const createComponent = (
     handler = commitsQueryHandler,
     routeQuery = {},
-    { provide = {}, router } = {},
+    { provide = {}, router, stubs = {} } = {},
   ) => {
     wrapper = shallowMountExtended(CommitListApp, {
       apolloProvider: createMockApollo([[commitsQuery, handler]]),
@@ -79,6 +83,7 @@ describe('CommitListApp', () => {
         IndexLayout,
         BaseLayout,
         PageHeading,
+        ...stubs,
       },
     });
   };
@@ -101,7 +106,7 @@ describe('CommitListApp', () => {
     ]);
   });
 
-  const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
+  const findLoadingSkeleton = () => wrapper.findComponent(BaseLayoutSkeleton);
   const findCommitRefSelector = () => wrapper.findComponent(CommitListRefSelector);
   const findCommitActions = () => wrapper.findComponent(CommitListActions);
   const findCommitsMergeRequestButton = () => wrapper.findComponent(CommitsMergeRequestButton);
@@ -109,6 +114,8 @@ describe('CommitListApp', () => {
   const findDailyCommits = () => wrapper.findAllByTestId('daily-commits');
   const findTimeElements = () => wrapper.findAll('time');
   const findEmptyState = () => wrapper.find('p');
+  const findFilteredEmptyState = () => wrapper.findComponent(GlEmptyState);
+  const findClearFiltersButton = () => findFilteredEmptyState().findComponent(GlButton);
   const findPagination = () => wrapper.findComponent(GlKeysetPagination);
   const findPageSizeSelector = () => wrapper.findComponent(PageSizeSelector);
 
@@ -117,8 +124,15 @@ describe('CommitListApp', () => {
       createComponent();
     });
 
-    it('renders loading icon', () => {
-      expect(findLoadingIcon().exists()).toBe(true);
+    it('renders loading skeleton', () => {
+      expect(findLoadingSkeleton().exists()).toBe(true);
+    });
+
+    it('keeps the heading and filtered search instead of skeletons', () => {
+      expect(wrapper.findByTestId('page-heading').text()).toBe('Commits');
+      expect(findCommitFilteredSearch().exists()).toBe(true);
+      expect(wrapper.findByTestId('base-layout-heading-skeleton').exists()).toBe(false);
+      expect(wrapper.findByTestId('base-layout-description-skeleton').exists()).toBe(false);
     });
 
     it('does not render commits', () => {
@@ -233,8 +247,44 @@ describe('CommitListApp', () => {
       expect(findDailyCommits()).toHaveLength(2);
     });
 
-    it('hides loading icon after data loads', () => {
-      expect(findLoadingIcon().exists()).toBe(false);
+    it('hides loading skeleton after data loads', () => {
+      expect(findLoadingSkeleton().exists()).toBe(false);
+    });
+  });
+
+  describe('signature details', () => {
+    beforeEach(async () => {
+      createComponent(jest.fn().mockResolvedValue(mockCommitsWithSignaturesQueryResponse));
+      await waitForPromises();
+    });
+
+    it('passes GPG, SSH and X.509 signature details from the query to the list', () => {
+      expect(groupCommitsByDay).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            signature: expect.objectContaining({
+              gpgKeyPrimaryKeyid: mockCommitsNodes[0].signature.gpgKeyPrimaryKeyid,
+            }),
+          }),
+          expect.objectContaining({
+            signature: expect.objectContaining({
+              keyFingerprintSha256: mockSshSignature.keyFingerprintSha256,
+            }),
+          }),
+          expect.objectContaining({
+            signature: expect.objectContaining({
+              x509Certificate: expect.objectContaining({
+                subject: mockX509Signature.x509Certificate.subject,
+                x509Issuer: expect.objectContaining({
+                  subject: mockX509Signature.x509Certificate.x509Issuer.subject,
+                  subjectKeyIdentifier:
+                    mockX509Signature.x509Certificate.x509Issuer.subjectKeyIdentifier,
+                }),
+              }),
+            }),
+          }),
+        ]),
+      );
     });
   });
 
@@ -341,8 +391,110 @@ describe('CommitListApp', () => {
       expect(findEmptyState().text()).toBe('No commits found');
     });
 
+    it('does not render the filtered empty state', () => {
+      expect(findFilteredEmptyState().exists()).toBe(false);
+    });
+
     it('does not render day groups', () => {
       expect(findDailyCommits()).toHaveLength(0);
+    });
+  });
+
+  describe('when filters match no commits', () => {
+    const emptyHandler = jest.fn().mockResolvedValue(mockEmptyCommitsQueryResponse);
+
+    beforeEach(() => {
+      groupCommitsByDay.mockReturnValue([]);
+      emptyHandler.mockClear();
+    });
+
+    it.each`
+      filter                | routeQuery
+      ${'author'}           | ${{ author: 'Administrator' }}
+      ${'message'}          | ${{ message: 'nomatch' }}
+      ${'committed_after'}  | ${{ committed_after: '2025-01-01' }}
+      ${'committed_before'} | ${{ committed_before: '2025-01-01' }}
+    `('renders the filtered empty state for the $filter filter', async ({ routeQuery }) => {
+      createComponent(emptyHandler, routeQuery, { stubs: { GlEmptyState } });
+      await waitForPromises();
+
+      expect(findFilteredEmptyState().props()).toMatchObject({
+        title: 'No results found',
+        description: 'To widen your search, change or remove filters above.',
+        illustrationName: 'empty-search-md',
+      });
+      expect(findClearFiltersButton().text()).toBe('Clear filters');
+      expect(wrapper.text()).not.toContain('No commits found');
+    });
+
+    it('renders the unfiltered empty state when the query fails', async () => {
+      createComponent(
+        jest.fn().mockRejectedValue(new Error('Invalid date')),
+        { message: 'nomatch' },
+        { stubs: { GlEmptyState } },
+      );
+      await waitForPromises();
+
+      expect(findFilteredEmptyState().exists()).toBe(false);
+      expect(findEmptyState().text()).toBe('No commits found');
+    });
+
+    describe('when clicking Clear filters', () => {
+      beforeEach(async () => {
+        createComponent(
+          emptyHandler,
+          { message: 'nomatch', page_size: '50' },
+          { stubs: { GlEmptyState } },
+        );
+        await waitForPromises();
+        emptyHandler.mockClear();
+      });
+
+      it('refetches commits without filters and keeps the page size', async () => {
+        findClearFiltersButton().vm.$emit('click');
+        await waitForPromises();
+
+        expect(emptyHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            author: null,
+            query: null,
+            committedAfter: null,
+            committedBefore: null,
+            first: 50,
+          }),
+        );
+        expect(wrapper.vm.$route.query).toEqual({ page_size: '50' });
+      });
+
+      it('resets the filtered search bar tokens', async () => {
+        const searchBefore = findCommitFilteredSearch().vm;
+
+        findClearFiltersButton().vm.$emit('click');
+        await waitForPromises();
+
+        expect(findCommitFilteredSearch().vm).not.toBe(searchBefore);
+        expect(findCommitFilteredSearch().props('initialFilterTokens')).toEqual([]);
+      });
+
+      it('tracks the filter event', () => {
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+        findClearFiltersButton().vm.$emit('click');
+
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'filter_commit_list',
+          { label: 'none' },
+          undefined,
+        );
+      });
+
+      it('renders the unfiltered empty state', async () => {
+        findClearFiltersButton().vm.$emit('click');
+        await waitForPromises();
+
+        expect(findFilteredEmptyState().exists()).toBe(false);
+        expect(findEmptyState().text()).toBe('No commits found');
+      });
     });
   });
 
@@ -1053,6 +1205,45 @@ describe('CommitListApp', () => {
         expect(pushSpy).toHaveBeenCalledWith({ query: { author: 'admin', page_size: '50' } });
       });
 
+      describe.each`
+        source                      | provide                 | routeQuery
+        ${'the injected ref type'}  | ${{ refType: 'heads' }} | ${{}}
+        ${'the ref_type URL param'} | ${{}}                   | ${{ ref_type: 'tags' }}
+      `('when the ref type comes from $source', ({ provide, routeQuery }) => {
+        const expectedRefType = provide.refType || routeQuery.ref_type;
+
+        beforeEach(async () => {
+          createComponent(commitsQueryHandler, routeQuery, { provide });
+          await waitForPromises();
+          commitsQueryHandler.mockClear();
+        });
+
+        it('keeps ref_type in the URL and the ref qualified when filtering', async () => {
+          findCommitFilteredSearch().vm.$emit('filter', [
+            { type: 'message', value: { data: 'fix' } },
+          ]);
+          await waitForPromises();
+
+          expect(wrapper.vm.$route.query).toEqual({ ref_type: expectedRefType, message: 'fix' });
+          expect(findCommitRefSelector().props('currentRefType')).toBe(expectedRefType);
+          expect(commitsQueryHandler).toHaveBeenLastCalledWith(
+            expect.objectContaining({ ref: `refs/${expectedRefType}/main`, query: 'fix' }),
+          );
+        });
+
+        it('keeps ref_type in the URL when filters are cleared', async () => {
+          findCommitFilteredSearch().vm.$emit('filter', [
+            { type: 'message', value: { data: 'fix' } },
+          ]);
+          await waitForPromises();
+          findCommitFilteredSearch().vm.$emit('filter', []);
+          await waitForPromises();
+
+          expect(wrapper.vm.$route.query).toEqual({ ref_type: expectedRefType });
+          expect(findCommitRefSelector().props('currentRefType')).toBe(expectedRefType);
+        });
+      });
+
       it('does not update URL if query has not changed', async () => {
         createComponent(commitsQueryHandler, { author: 'admin' });
         await waitForPromises();
@@ -1311,6 +1502,43 @@ describe('CommitListApp', () => {
       await waitForPromises();
 
       expect(handler).toHaveBeenCalledWith(expect.objectContaining({ path: 'app', after: null }));
+    });
+  });
+
+  describe('pull mirror status', () => {
+    const CommitListMirrorStatusStub = {
+      name: 'CommitListMirrorStatus',
+      props: ['currentRef', 'currentRefType'],
+      template: '<div />',
+    };
+    const findMirrorStatus = () => wrapper.findComponent(CommitListMirrorStatusStub);
+
+    it('renders the mirror status for the current ref when the project is a pull mirror', async () => {
+      createComponent(
+        commitsQueryHandler,
+        {},
+        {
+          provide: { pullMirror: { url: 'https://example.com/repo.git' }, refType: 'heads' },
+          stubs: { CommitListMirrorStatus: CommitListMirrorStatusStub },
+        },
+      );
+      await waitForPromises();
+
+      expect(findMirrorStatus().props()).toEqual({ currentRef: 'main', currentRefType: 'heads' });
+    });
+
+    it('does not render the alerts area when the project is not a pull mirror', async () => {
+      createComponent(
+        commitsQueryHandler,
+        {},
+        {
+          stubs: { CommitListMirrorStatus: CommitListMirrorStatusStub },
+        },
+      );
+      await waitForPromises();
+
+      expect(findMirrorStatus().exists()).toBe(false);
+      expect(wrapper.findByTestId('base-layout-alerts').exists()).toBe(false);
     });
   });
 });

@@ -50,6 +50,22 @@ RSpec.describe CommitStatusPresenter, feature_category: :continuous_integration 
       end
     end
 
+    context 'when a secret source group is not accessible from the project' do
+      let(:failure_reason) { :secrets_manager_source_not_accessible }
+
+      before do
+        build.failure_reason = failure_reason
+      end
+
+      it 'appends the troubleshooting link' do
+        is_expected.to eq(
+          "#{s_('Job|This job failed to retrieve secrets because a secret source group is not the project group or one of its parent groups.')} " \
+            "<a href=\"#{help_page_path('ci/secrets/secrets_manager/_index.md', anchor: 'error-secret-source-group-is-not-accessible-from-this-project')}\">" \
+            "#{s_('Job|How do I fix it?')}</a>"
+        )
+      end
+    end
+
     context 'when custom error message is available' do
       let_it_be(:project) { create(:project) }
       let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
@@ -92,6 +108,42 @@ RSpec.describe CommitStatusPresenter, feature_category: :continuous_integration 
         )
       end
     end
+
+    context 'when the rules could not be evaluated' do
+      let_it_be(:project) { create(:project) }
+      let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+      let_it_be_with_reload(:build) { create(:ci_build, pipeline: pipeline) }
+
+      let(:failure_reason) { :rules_parse_failure }
+
+      before do
+        build.failure_reason = failure_reason
+      end
+
+      context 'when the clause error was stored' do
+        before do
+          build.job_messages.create!(
+            content: 'rules:changes:compare_to is not a valid ref',
+            severity: :error,
+            project_id: build.project_id,
+            partition_id: build.partition_id
+          )
+        end
+
+        it 'includes the clause error' do
+          expect(callout_failure_message).to include('rules:changes:compare_to is not a valid ref')
+        end
+      end
+
+      context 'when no clause error was stored' do
+        it 'shows the generic message without an administrator fallback' do
+          expect(callout_failure_message).to eq(
+            s_('Job|This job could not be executed because its rules could not be evaluated. ' \
+              'Check the rules keyword in the CI/CD configuration for this job.')
+          )
+        end
+      end
+    end
   end
 
   describe 'covers all failure reasons' do
@@ -111,7 +163,7 @@ RSpec.describe CommitStatusPresenter, feature_category: :continuous_integration 
 
     context 'invalid failure message' do
       before do
-        expect(build).to receive(:failure_reason) { 'invalid failure message' }
+        expect(build).to receive(:failure_reason).and_return('invalid failure message')
       end
 
       it "is an invalid status" do

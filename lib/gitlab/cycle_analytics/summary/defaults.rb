@@ -8,17 +8,17 @@ module Gitlab
           self.class.name.demodulize.underscore.to_sym
         end
 
-        # :nocov: the class including this concern is expected to test this method.
+        # simplecov:disable the class including this concern is expected to test this method.
         def title
           raise NotImplementedError, "Expected #{self.name} to implement title"
         end
-        # :nocov:
+        # simplecov:enable
 
-        # :nocov: the class including this concern is expected to test this method.
+        # simplecov:disable the class including this concern is expected to test this method.
         def value
           raise NotImplementedError, "Expected #{self.name} to implement value"
         end
-        # :nocov:
+        # simplecov:enable
 
         def links
           []

@@ -29,12 +29,13 @@ module WorkItems
         type_response = verify_target_work_item_type
         return type_response if type_response.error?
 
+        conversion_response = verify_target_type_convertible
+        return conversion_response if conversion_response.error?
+
         data_sync_action
       end
 
       private
-
-      def verify_work_item_action_permission!; end
 
       def data_sync_action; end
 
@@ -110,6 +111,16 @@ module WorkItems
 
         @resolved_target_work_item_type = type
         success({})
+      end
+
+      def verify_target_type_convertible
+        return success({}) if resolved_target_work_item_type.can_be_conversion_target?
+        return success({}) if resolved_target_work_item_type == work_item.work_item_type
+
+        error(
+          s_('DataSync|Unable to perform this action. Work items cannot be converted to this type.'),
+          :unprocessable_entity
+        )
       end
 
       # Override to skip resolution entirely (e.g., same-namespace moves).

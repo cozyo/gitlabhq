@@ -38,20 +38,6 @@ RSpec.shared_examples 'a Doorkeeper model stuck to the database load balancer' d
       expect(Gitlab::ErrorTracking).to have_received(:track_and_raise_for_dev_exception)
         .with(an_instance_of(Redis::CannotConnectError), model: described_class.name, namespace: namespace)
     end
-
-    context 'when the oauth_lookups_use_load_balancer_sticking feature flag is disabled' do
-      before do
-        stub_feature_flags(oauth_lookups_use_load_balancer_sticking: false)
-      end
-
-      it 'finds the record without sticking' do
-        method, plaintext = lookups.first
-
-        expect(sticking).not_to receive(:find_caught_up_replica)
-
-        expect(described_class.public_send(method, plaintext)).to have_attributes(id: record.id)
-      end
-    end
   end
 
   describe 'creation' do
@@ -70,18 +56,6 @@ RSpec.shared_examples 'a Doorkeeper model stuck to the database load balancer' d
       expect(record).to be_persisted
       expect(Gitlab::ErrorTracking).to have_received(:track_and_raise_for_dev_exception)
         .with(an_instance_of(Redis::CannotConnectError), model: record.class.name, record_id: record.id)
-    end
-
-    context 'when the stick_new_oauth_tokens_to_primary feature flag is disabled' do
-      before do
-        stub_feature_flags(stick_new_oauth_tokens_to_primary: false)
-      end
-
-      it 'saves the record without sticking' do
-        expect(sticking).not_to receive(:bulk_stick)
-
-        expect(record).to be_persisted
-      end
     end
   end
 end

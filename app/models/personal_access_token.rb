@@ -5,7 +5,6 @@ class PersonalAccessToken < ApplicationRecord
   include Expirable
   include TokenAuthenticatable
   include Sortable
-  include EachBatch
   include CreatedAtFilterable
   include Gitlab::SQL::Pattern
   include SafelyChangeColumnDefault
@@ -126,7 +125,6 @@ class PersonalAccessToken < ApplicationRecord
   def active?
     return false if revoked?
     return false if expired?
-    return false if granular? && ::Feature.disabled?(:granular_personal_access_tokens, user)
 
     true
   end

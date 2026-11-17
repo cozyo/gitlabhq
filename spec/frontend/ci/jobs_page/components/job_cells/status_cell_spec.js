@@ -1,6 +1,7 @@
 import { shallowMount } from '@vue/test-utils';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import StatusCell from '~/ci/jobs_page/components/job_cells/status_cell.vue';
+import { mockJobsNodes } from 'jest/ci/jobs_mock_data';
 
 describe('Duration Cell', () => {
   let wrapper;
@@ -15,6 +16,8 @@ describe('Duration Cell', () => {
       shallowMount(StatusCell, {
         propsData: {
           job: {
+            id: mockJobsNodes[0].id,
+            detailedStatus: mockJobsNodes[0].detailedStatus,
             ...props,
           },
         },

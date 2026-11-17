@@ -43,21 +43,42 @@ RSpec.describe API::Helpers::WorkItems::Authorization, feature_category: :portfo
   describe '#authorize_work_item_feature!' do
     subject(:authorize) { helper.authorize_work_item_feature!(work_item) }
 
-    it 'gates on the feature flag before authorizing the work item' do
+    it 'gates on the feature flag before checking the work item' do
       expect(helper).to receive(:check_work_item_rest_api_feature_flag!).ordered
-      expect(helper).to receive(:authorize!).with(:read_work_item, work_item).ordered
+      expect(helper).to receive(:can?).with(user, :read_work_item, work_item).ordered.and_return(true)
 
       authorize
+    end
+
+    context 'when the user can read the work item' do
+      before_all do
+        work_item.project.add_guest(user)
+      end
+
+      it 'permits the request' do
+        expect(helper).not_to receive(:not_found!)
+
+        authorize
+      end
+    end
+
+    context 'when the user cannot read the work item' do
+      it 'returns not found rather than forbidden' do
+        expect(helper).to receive(:not_found!).with('Work Item')
+        expect(helper).not_to receive(:forbidden!)
+
+        authorize
+      end
     end
 
     context 'when the feature flag is disabled' do
       before do
         stub_feature_flags(work_item_rest_api: false)
+        allow(helper).to receive(:can?).and_return(true)
       end
 
       it 'returns not found' do
         expect(helper).to receive(:not_found!)
-        allow(helper).to receive(:authorize!)
 
         authorize
       end

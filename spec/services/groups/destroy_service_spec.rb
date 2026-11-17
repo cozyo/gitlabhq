@@ -3,6 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
+  include LooseForeignKeysHelper
   using RSpec::Parameterized::TableSyntax
 
   let_it_be_with_reload(:user) { create(:user) }
@@ -456,8 +457,10 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       context 'group is deleted' do
         shared_examples 'updates project authorization' do
           it 'updates project authorization' do
-            expect { destroy_group(group, user, false) }.to(
-              change { user.can?(:read_project, project) }.from(true).to(false))
+            expect do
+              destroy_group(group, user, false)
+              process_loose_foreign_key_deletions(record: project)
+            end.to change { Ability.allowed?(user, :read_project, project) }.from(true).to(false)
           end
         end
 
@@ -493,13 +496,12 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
           shared_examples 'updates project authorizations so users of the destroyed group no longer have access' do
             it 'updates project authorizations so users of the destroyed group no longer have access',
               :aggregate_failures do
-              expect(group1_user.can?(:read_project, group1_project)).to be(true)
-              expect(group2_user.can?(:read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(true)
 
               destroy_group(group2, group2_user, false)
-
-              expect(group1_user.can?(:read_project, group1_project)).to be(true)
-              expect(group2_user.can?(:read_project, group1_project)).to be(false)
+              expect(Ability.allowed?(group1_user, :read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(false)
             end
           end
 
@@ -509,12 +511,12 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
             end
 
             it 'retains the user\'s direct access to the project' do
-              expect(group2_user.can?(:read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(true)
               expect(group1_project.team.human_max_access(group2_user.id)).to eq('Developer')
 
               destroy_group(group2, group2_user, false)
 
-              expect(group2_user.can?(:read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(true)
               expect(group1_project.team.human_max_access(group2_user.id)).to eq('Guest')
             end
           end
@@ -522,6 +524,36 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
           it_behaves_like 'updates project authorizations so users of the destroyed group no longer have access'
 
           it 'calls the service to update project authorizations only with necessary project ids' do
+            expect(AuthorizedProjectUpdate::ProjectAccessChangedService)
+              .to receive(:new).with(array_including(group1_project.id)).and_call_original
+
+            destroy_group(group2, group2_user, false)
+          end
+
+          it 'leaves the refresh to the refresh queue once it replaces both groups of Sidekiq refreshes' do
+            stub_feature_flags(authz_refresh_sidekiq_projects: false, authz_refresh_sidekiq_memberships: false)
+
+            expect(AuthorizedProjectUpdate::ProjectAccessChangedService).not_to receive(:new)
+            Authz::ProjectAuthorizations::RefreshEvent.delete_all
+
+            destroy_group(group2, group2_user, false)
+
+            expect(Authz::ProjectAuthorizations::RefreshEvent.status_pending
+              .where(target_type: :project, target_id: group1_project.id)).to exist
+          end
+
+          it 'keeps the refresh while the projects group of Sidekiq refreshes is still on' do
+            stub_feature_flags(authz_refresh_sidekiq_memberships: false)
+
+            expect(AuthorizedProjectUpdate::ProjectAccessChangedService)
+              .to receive(:new).with(array_including(group1_project.id)).and_call_original
+
+            destroy_group(group2, group2_user, false)
+          end
+
+          it 'keeps the refresh while the memberships group of Sidekiq refreshes is still on' do
+            stub_feature_flags(authz_refresh_sidekiq_projects: false)
+
             expect(AuthorizedProjectUpdate::ProjectAccessChangedService)
               .to receive(:new).with(array_including(group1_project.id)).and_call_original
 
@@ -564,15 +596,14 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
 
           shared_examples 'updates project authorizations so group2 and group3 users no longer have access' do
             it 'updates project authorizations so group2 and group3 users no longer have access', :aggregate_failures do
-              expect(group1_user.can?(:read_project, group1_project)).to be(true)
-              expect(group2_user.can?(:read_project, group1_project)).to be(true)
-              expect(group3_user.can?(:read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group3_user, :read_project, group1_project)).to be(true)
 
               destroy_group(group2, group2_user, false)
-
-              expect(group1_user.can?(:read_project, group1_project)).to be(true)
-              expect(group2_user.can?(:read_project, group1_project)).to be(false)
-              expect(group3_user.can?(:read_project, group1_project)).to be(false)
+              expect(Ability.allowed?(group1_user, :read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(false)
+              expect(Ability.allowed?(group3_user, :read_project, group1_project)).to be(false)
             end
           end
 
@@ -603,13 +634,14 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
           shared_examples 'updates project authorizations since the project has been deleted with the group' do
             it 'updates project authorizations since the project has been deleted with the group',
               :aggregate_failures do
-              expect(group1_user.can?(:read_project, group2_project)).to be(true)
-              expect(group2_user.can?(:read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group2_project)).to be(true)
 
               destroy_group(group2, group2_user, false)
+              process_loose_foreign_key_deletions(record: group2_project)
 
-              expect(group1_user.can?(:read_project, group2_project)).to be(false)
-              expect(group2_user.can?(:read_project, group2_project)).to be(false)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(false)
+              expect(Ability.allowed?(group2_user, :read_project, group2_project)).to be(false)
             end
           end
 
@@ -635,17 +667,17 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
 
           shared_examples 'updates project authorizations so users of both groups lose access' do
             it 'updates project authorizations so users of both groups lose access', :aggregate_failures do
-              expect(group1_user.can?(:read_project, group2_project)).to be(true)
-              expect(group2_user.can?(:read_project, group2_project)).to be(true)
-              expect(group1_user.can?(:read_project, group2_subgroup_project)).to be(true)
-              expect(group2_user.can?(:read_project, group2_subgroup_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_subgroup_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group2_subgroup_project)).to be(true)
 
               destroy_group(group1, group1_user, false)
 
-              expect(group1_user.can?(:read_project, group2_project)).to be(false)
-              expect(group2_user.can?(:read_project, group2_project)).to be(true)
-              expect(group1_user.can?(:read_project, group2_subgroup_project)).to be(false)
-              expect(group2_user.can?(:read_project, group2_subgroup_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(false)
+              expect(Ability.allowed?(group2_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_subgroup_project)).to be(false)
+              expect(Ability.allowed?(group2_user, :read_project, group2_subgroup_project)).to be(true)
             end
           end
 
@@ -655,15 +687,15 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
             end
 
             it 'retains the user\'s direct access to the shared group\'s projects' do
-              expect(group1_user.can?(:read_project, group2_project)).to be(true)
-              expect(group1_user.can?(:read_project, group2_subgroup_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_subgroup_project)).to be(true)
               expect(group2_project.team.human_max_access(group1_user.id)).to eq('Developer')
               expect(group2_subgroup_project.team.human_max_access(group1_user.id)).to eq('Developer')
 
               destroy_group(group1, group1_user, false)
 
-              expect(group1_user.can?(:read_project, group2_project)).to be(true)
-              expect(group1_user.can?(:read_project, group2_subgroup_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_subgroup_project)).to be(true)
               expect(group2_project.team.human_max_access(group1_user.id)).to eq('Guest')
               expect(group2_subgroup_project.team.human_max_access(group1_user.id)).to eq('Guest')
             end
@@ -713,8 +745,10 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       context 'the shared group is deleted' do
         shared_examples 'updates project authorization' do
           it 'updates project authorization' do
-            expect { destroy_group(shared_group, user, false) }.to(
-              change { shared_with_group_user.can?(:read_project, project) }.from(true).to(false))
+            expect do
+              destroy_group(shared_group, user, false)
+              process_loose_foreign_key_deletions(record: project)
+            end.to change { Ability.allowed?(shared_with_group_user, :read_project, project) }.from(true).to(false)
           end
         end
 
@@ -734,13 +768,13 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       context 'the shared_with group is deleted' do
         shared_examples 'updates project authorization' do
           it 'updates project authorization', :aggregate_failures do
-            expect(user.can?(:read_project, project)).to be(true)
-            expect(shared_with_group_user.can?(:read_project, project)).to be(true)
+            expect(Ability.allowed?(user, :read_project, project)).to be(true)
+            expect(Ability.allowed?(shared_with_group_user, :read_project, project)).to be(true)
 
             destroy_group(shared_with_group, user, false)
 
-            expect(user.can?(:read_project, project)).to be(true)
-            expect(shared_with_group_user.can?(:read_project, project)).to be(false)
+            expect(Ability.allowed?(user, :read_project, project)).to be(true)
+            expect(Ability.allowed?(shared_with_group_user, :read_project, project)).to be(false)
           end
         end
 

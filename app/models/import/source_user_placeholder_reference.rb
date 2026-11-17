@@ -3,7 +3,6 @@
 module Import
   class SourceUserPlaceholderReference < ApplicationRecord
     include BulkInsertSafe
-    include EachBatch
 
     self.table_name = 'import_source_user_placeholder_references'
 
@@ -55,12 +54,6 @@ module Import
 
     def aliased_user_reference_column
       PlaceholderReferences::AliasResolver.aliased_column(model, user_reference_column, version: alias_version)
-    end
-
-    def aliased_composite_key
-      composite_key.transform_keys do |key|
-        PlaceholderReferences::AliasResolver.aliased_column(model, key, version: alias_version)
-      end
     end
 
     def to_serialized

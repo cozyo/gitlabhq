@@ -37,7 +37,7 @@ module Ci
       end
 
       def execute
-        unless current_user.can?(:download_code, project)
+        unless Ability.allowed?(current_user, :download_code, project)
           return error_response(s_('Pipelines|Insufficient permissions to read inputs'))
         end
 
@@ -46,6 +46,8 @@ module Ci
         if !project.repository.branch_or_tag?(ref) || sha.blank?
           return error_response(s_('Pipelines|The branch or tag does not exist'))
         end
+
+        return error_response(::Gitlab::ApplicationRateLimiter.throttled_error_message) if new_cache_entry_limited?(sha)
 
         with_reactive_cache(sha) { |result| result }
       end
@@ -59,6 +61,12 @@ module Ci
       end
 
       private
+
+      def new_cache_entry_limited?(sha)
+        return false if within_reactive_cache_lifetime?(sha)
+
+        ::Gitlab::ApplicationRateLimiter.throttled?(:ci_config_cache_entries_per_user, scope: { user: current_user })
+      end
 
       def fetch_inputs(sha)
         # The project config may not exist if the project is using a policy or security scan profile.
@@ -75,6 +83,8 @@ module Ci
           yaml_context = ::Gitlab::Ci::Config::Yaml::Context.new
           yaml_content = ::Gitlab::Ci::Config::Yaml.load!(config.content, yaml_context)
           file = internal_include_file(yaml_content, sha)
+          return error_response(file.error_message) if file && !file.valid?
+
           yaml_result = file&.load_uninterpolated_yaml
           return error_response(s_('Pipelines|Invalid YAML syntax')) unless yaml_result&.valid?
 

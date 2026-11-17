@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"sync"
 
@@ -182,4 +183,22 @@ func (*coupledWriter) newTempfile() (tempfile *os.File, err error) {
 	}
 
 	return tempfile, nil
+}
+
+type flushWriter struct {
+	http.ResponseWriter
+	controller *http.ResponseController
+}
+
+func newFlushWriter(w http.ResponseWriter) *flushWriter {
+	return &flushWriter{ResponseWriter: w, controller: http.NewResponseController(w)} //nolint:bodyclose // false-positive https://github.com/timakin/bodyclose/issues/52
+}
+
+func (f *flushWriter) Write(p []byte) (int, error) {
+	n, err := f.ResponseWriter.Write(p)
+	if err != nil {
+		return n, err
+	}
+
+	return n, f.controller.Flush()
 }

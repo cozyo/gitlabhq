@@ -301,6 +301,43 @@ RSpec.describe BulkImports::ProcessService, feature_category: :importers do
       end
     end
 
+    context 'when importing an offline project' do
+      let!(:entity) { create(:bulk_import_entity, :project_entity, bulk_import: bulk_import) }
+      let(:snippets_tracker) do
+        entity.trackers.find_by(relation: BulkImports::Projects::Pipelines::SnippetsPipeline.to_s)
+      end
+
+      let(:snippets_repository_tracker) do
+        entity.trackers.find_by(relation: Import::Offline::Projects::Pipelines::SnippetsRepositoryPipeline.to_s)
+      end
+
+      before do
+        bulk_import.update!(source_type: :offline_export, source_version: source_version)
+      end
+
+      context 'when the source version is older than 19.6' do
+        let(:source_version) { '19.5.0' }
+
+        it 'skips the snippets and snippets repository pipelines' do
+          subject.execute
+
+          expect(snippets_tracker.status_name).to eq(:skipped)
+          expect(snippets_repository_tracker.status_name).to eq(:skipped)
+        end
+      end
+
+      context 'when the source version is 19.6 or later' do
+        let(:source_version) { '19.6.0' }
+
+        it 'creates the snippets and snippets repository pipelines' do
+          subject.execute
+
+          expect(snippets_tracker.status_name).to eq(:created)
+          expect(snippets_repository_tracker.status_name).to eq(:created)
+        end
+      end
+    end
+
     context 'when tracker configuration has a minimum version defined' do
       before do
         allow_next_instance_of(BulkImports::Groups::Stage) do |stage|

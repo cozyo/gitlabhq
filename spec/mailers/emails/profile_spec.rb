@@ -49,11 +49,28 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
       is_expected.to have_body_text(/Click here to set your password/)
     end
 
-    it 'includes a link for user to set password' do
-      params = "reset_password_token=#{token}"
-      is_expected.to have_body_text(
-        %r{http://#{Gitlab.config.gitlab.host}(:\d+)?/users/password/edit\?#{params}}
-      )
+    context 'when the user belongs to a non-default organization' do
+      it 'includes an organization-scoped link for user to set password' do
+        is_expected.to have_body_text(
+          edit_user_password_url(reset_password_token: token, organization_path: new_user.organization.path)
+        )
+      end
+    end
+
+    context 'when the user belongs to the default organization' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- asserting the default organization's unscoped link
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be(:new_user) do
+        create(:user, email: 'default-org-user@example.com', created_by_id: 1, organization: default_organization)
+      end
+
+      it 'includes an unscoped link for user to set password' do
+        params = "reset_password_token=#{token}"
+        is_expected.to have_body_text(
+          %r{http://#{Gitlab.config.gitlab.host}(:\d+)?/users/password/edit\?#{params}}
+        )
+      end
     end
 
     it 'explains the reset link expiration' do
@@ -389,7 +406,7 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
 
     context 'when invalid' do
       context 'when user does not exist' do
-        it do
+        it 'does not send an email' do
           expect { Notify.access_token_expired_email(nil) }.not_to change { ActionMailer::Base.deliveries.count }
         end
       end
@@ -397,7 +414,7 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
       context 'when user is not active' do
         let(:user) { build_stubbed(:user, state: 'blocked') }
 
-        it do
+        it 'does not send an email' do
           expect { Notify.access_token_expired_email(user) }.not_to change { ActionMailer::Base.deliveries.count }
         end
       end
@@ -497,7 +514,7 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
 
     context 'when invalid' do
       context 'when user does not exist' do
-        it do
+        it 'does not send an email' do
           expect { Notify.access_token_rotated_email(nil, token.name) }.not_to change { ActionMailer::Base.deliveries.count }
         end
       end
@@ -505,7 +522,7 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
       context 'when user is not active' do
         let(:user) { build_stubbed(:user, state: 'blocked') }
 
-        it do
+        it 'does not send an email' do
           expect { Notify.access_token_rotated_email(user, token.name) }.not_to change { ActionMailer::Base.deliveries.count }
         end
       end
@@ -532,7 +549,7 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
     end
 
     shared_examples 'includes the email reason' do
-      it do
+      it 'explains why the user received the email' do
         is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost</a>}
       end
     end
@@ -548,7 +565,7 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
     end
 
     shared_examples 'does not send email' do
-      it do
+      it 'does not send an email' do
         expect { subject }.not_to change { ActionMailer::Base.deliveries.count }
       end
     end

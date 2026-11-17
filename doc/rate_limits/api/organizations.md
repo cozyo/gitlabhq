@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Organizations API rate limits
 ---
 
@@ -31,6 +31,18 @@ For example, if you set a limit of 400 for `POST /organizations`, requests to th
 exceed a rate of 400 within one minute are blocked. Access to the endpoint is restored after one minute.
 
 You can configure the per minute rate limit per user for requests to the [POST /organizations API](../../api/organizations.md#create-an-organization). The default is 10.
+
+## Organization user limits
+
+The following organization user endpoints have fixed, per-minute rate limits for each authenticated user that you cannot change.
+The limits apply to the user making the request, not to the user being added or removed:
+
+| Endpoint | Limit |
+|----------|-------|
+| [`GET /organizations/:id/users`](../../api/organizations.md#list-organization-users) | 120 |
+| [`POST /organizations/:id/users`](../../api/organizations.md#add-a-user-to-an-organization) | 20 |
+| [`PUT /organizations/:id/users/:user_id`](../../api/organizations.md#update-an-organization-user) | 20 |
+| [`DELETE /organizations/:id/users/:user_id`](../../api/organizations.md#remove-a-user-from-an-organization) | 20 |
 
 ## Change the rate limit
 

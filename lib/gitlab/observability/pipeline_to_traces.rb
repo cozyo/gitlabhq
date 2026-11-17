@@ -67,7 +67,7 @@ module Gitlab
           parentSpanId: pipeline_span_id,
           name: "job: #{build[:name]}",
           kind: 1,
-          startTimeUnixNano: time_to_nanoseconds(build[:started_at]),
+          startTimeUnixNano: time_to_nanoseconds(build[:started_at] || build[:finished_at]),
           endTimeUnixNano: time_to_nanoseconds(build[:finished_at]),
           status: build_job_status(build),
           attributes: compact_attributes(job_legacy_attributes(build) + job_semconv_attributes(build))

@@ -52,5 +52,29 @@ RSpec.describe Gitlab::GitalyClient::DiffBlobsStitcher, feature_category: :gital
       expect(diff_blobs.last.binary).to be(false)
       expect(diff_blobs.last.over_patch_bytes_limit).to be(false)
     end
+
+    it 'combines frozen chunks, as gRPC returns them' do
+      chunks = ['a' * 100, 'b' * 100, 'c' * 100].map(&:freeze)
+      statuses = %i[STATUS_INCOMPLETE STATUS_INCOMPLETE STATUS_END_OF_PATCH]
+      messages = chunks.zip(statuses).map do |chunk, status|
+        message.new('357406f3075a57708d0163752905cc1576fceacc', '8e5177d718c561d36efde08bad36b43687ee6bf0',
+          chunk, status, false, false)
+      end
+
+      expect(described_class.new(messages).map(&:patch)).to eq([chunks.join])
+    end
+
+    it 'does not modify unfrozen chunks passed in' do
+      chunk = +'a'
+      statuses = %i[STATUS_INCOMPLETE STATUS_INCOMPLETE STATUS_END_OF_PATCH]
+      messages = statuses.map do |status|
+        message.new('357406f3075a57708d0163752905cc1576fceacc', '8e5177d718c561d36efde08bad36b43687ee6bf0',
+          chunk, status, false, false)
+      end
+
+      expect(described_class.new(messages).map(&:patch)).to eq(['aaa'])
+      expect(described_class.new(messages).map(&:patch)).to eq(['aaa'])
+      expect(chunk).to eq('a')
+    end
   end
 end

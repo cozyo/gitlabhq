@@ -59,6 +59,24 @@ RSpec.describe Projects::ProjectMembersController, feature_category: :groups_and
 
             expect(assigns(:project_members).map(&:user_id)).to contain_exactly(user_in_group.id, shared_group_user.id)
           end
+
+          context 'when a direct member holds a higher role through the shared group' do
+            let_it_be(:guest) { create(:user) }
+
+            before_all do
+              shared_group.add_developer(guest)
+              project_in_group.add_guest(guest)
+              AuthorizedProjectUpdate::ProjectRecalculateService.new(project_in_group).execute
+            end
+
+            it 'reports the access level that applies when listing direct members only' do
+              get :index, params: { namespace_id: project_in_group.namespace, project_id: project_in_group, with_inherited_permissions: 'exclude' }
+
+              guest_member = assigns(:project_members).find { |member| member.user_id == guest.id }
+
+              expect(guest_member.access_level).to eq(Gitlab::Access::DEVELOPER)
+            end
+          end
         end
 
         context 'when project belongs to a sub-group' do

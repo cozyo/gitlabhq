@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::InternalEventsTracking, feature_category: :product_analytics do
+RSpec.describe Gitlab::InternalEventsTracking, feature_category: :application_instrumentation do
   before do
     stub_const('TestModule::ClassThatTracks', Class.new do
       include Gitlab::InternalEventsTracking

@@ -69,8 +69,11 @@ RSpec.describe 'getting the packages cleanup policy linked to a project', featur
         subject
 
         if policy_visible
-          expect(packages_cleanup_policy_response)
-            .to eq('keepNDuplicatedPackageFiles' => 'ALL_PACKAGE_FILES', 'nextRunAt' => nil)
+          expect(packages_cleanup_policy_response).to eq(
+            'keepNDuplicatedPackageFiles' => 'ALL_PACKAGE_FILES',
+            'deleteGenericPackagesNotDownloadedInDays' => nil,
+            'nextRunAt' => nil
+          )
         else
           expect(packages_cleanup_policy_response).to be_blank
         end

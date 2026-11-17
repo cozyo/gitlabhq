@@ -79,7 +79,13 @@ RSpec.shared_examples 'index validators' do |validator, expected_result|
         'CREATE UNIQUE INDEX unique_schema_migrations ON public.schema_migrations USING btree (version)'],
       ['public_partition_index_2',
         'CREATE INDEX public_partition_index_2 ON public.public_partitioned_table_1 USING btree (id)',
-        'public', 'index_public_partitioned_table_on_id']
+        'public', 'index_public_partitioned_table_on_id'],
+      # The last value marks an invalid index.
+      ['invalid_index', 'CREATE INDEX invalid_index ON public.events USING btree (author_id)', nil, nil, true],
+      ['redefined_invalid_index',
+        'CREATE INDEX redefined_invalid_index ON public.events USING btree (target_id)', nil, nil, true],
+      ['invalid_index_ccnew',
+        'CREATE INDEX invalid_index_ccnew ON public.events USING btree (author_id)', nil, nil, true]
     ]
   end
 
@@ -88,9 +94,16 @@ RSpec.shared_examples 'index validators' do |validator, expected_result|
 
   # rubocop:disable RSpec/VerifiedDoubleReference
   let(:connection) do
-    instance_double('connection', class: connection_class, select_rows: database_indexes, current_schema: 'public')
+    instance_double('connection', class: connection_class, current_schema: 'public')
   end
   # rubocop:enable RSpec/VerifiedDoubleReference
+
+  before do
+    allow(connection).to receive(:transaction).and_yield
+    allow(connection).to receive(:exec_query)
+    allow(connection).to receive(:exec_query).with(/pg_get_indexdef/, nil, anything)
+      .and_return(Struct.new(:rows).new(database_indexes))
+  end
 
   let(:schema) { 'public' }
 

@@ -109,6 +109,63 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
     end
   end
 
+  describe '#issue_comment' do
+    it 'returns the details of an issue comment' do
+      expect(client.octokit).to receive(:issue_comment).with('foo/bar', 999)
+      expect(client).to receive(:with_rate_limit).and_yield
+
+      client.issue_comment('foo/bar', 999)
+    end
+  end
+
+  describe '#release' do
+    it 'returns the details of a release' do
+      expect(client.octokit).to receive(:release).with('repos/foo/bar/releases/999').and_return({ id: 999 })
+      expect(client).to receive(:with_rate_limit).and_yield
+
+      expect(client.release('foo/bar', 999)).to eq(id: 999)
+    end
+  end
+
+  describe '#each_hook_delivery_page' do
+    before do
+      allow(client).to receive(:with_rate_limit).and_yield
+      stub_request(:get, 'https://api.github.com/repositories/1/hooks/2/deliveries?per_page=100')
+        .to_return(
+          status: 200,
+          body: [{ id: 3 }].to_json,
+          headers: {
+            'Content-Type' => 'application/json',
+            link: '<https://api.github.com/repositories/1/hooks/2/deliveries?cursor=a&per_page=100>; rel="next"'
+          }
+        )
+      stub_request(:get, 'https://api.github.com/repositories/1/hooks/2/deliveries?cursor=a&per_page=100')
+        .to_return(status: 200, body: [{ id: 4 }].to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    it 'yields every page of the webhook deliveries' do
+      ids = []
+
+      client.each_hook_delivery_page(1, 2) { |page| ids.concat(page.objects.map { |delivery| delivery.to_h[:id] }) }
+
+      expect(ids).to eq([3, 4])
+    end
+  end
+
+  describe '#hook_delivery' do
+    it 'returns the details of a webhook delivery' do
+      stub_request(:get, 'https://api.github.com/repositories/1/hooks/2/deliveries/3')
+        .to_return(
+          status: 200,
+          body: { id: 3, request: { payload: { comment: { id: 4 } } } }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+      expect(client).to receive(:with_rate_limit).and_yield
+
+      expect(client.hook_delivery(1, 2, 3)).to eq({ id: 3, request: { payload: { comment: { id: 4 } } } })
+    end
+  end
+
   describe '#create_hook' do
     let(:config) { { url: 'https://gitlab.example.com/hook', content_type: 'json', secret: 'secret' } }
     let(:options) { { events: %w[push pull_request], active: true } }
@@ -395,6 +452,33 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
         expect(enum.next.next_url).to be_nil
 
         expect { enum.next }.to raise_error(Gitlab::GithubImport::Exceptions::InvalidURLError, 'Invalid pagination URL')
+      end
+    end
+
+    context 'when the token expires after the first page' do
+      subject(:client) { described_class.new('foo', token_refresher: -> { 'refreshed-token' }) }
+
+      before do
+        allow(client).to receive(:with_rate_limit).and_call_original
+        allow(client).to receive(:requests_remaining?).and_return(true)
+
+        stub_request(:get, 'https://api.github.com/repositories/1/issues?page=2&per_page=100')
+          .with(headers: { 'Authorization' => 'token foo' })
+          .to_return(status: 401, body: { message: 'Bad credentials' }.to_json,
+            headers: { 'Content-Type' => 'application/json' })
+      end
+
+      it 'retries the page with the refreshed token' do
+        pages = []
+
+        client.each_page(:issues, nil, 'foo/bar') { |page| pages << page }
+
+        expect(pages.flat_map { |page| page.objects.map(&:to_h) })
+          .to eq([{ title: 'Issue 1' }, { title: 'Issue 2' }, { title: 'Issue 3' }])
+        expect(
+          a_request(:get, 'https://api.github.com/repositories/1/issues?page=2&per_page=100')
+            .with(headers: { 'Authorization' => 'token refreshed-token' })
+        ).to have_been_made.once
       end
     end
   end
@@ -762,6 +846,16 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
           .and_return('https://github.enterprise.com/api/v3')
 
         expect(client.custom_web_endpoint).to eq(endpoint)
+      end
+    end
+
+    context 'with the github.com API endpoint' do
+      it 'returns the github.com web endpoint' do
+        expect(client)
+          .to receive(:custom_api_endpoint).twice
+          .and_return('https://api.github.com')
+
+        expect(client.custom_web_endpoint).to eq('https://github.com')
       end
     end
 

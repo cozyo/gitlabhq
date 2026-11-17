@@ -45,14 +45,32 @@ module API
 
           desc 'List experiments' do
             success Entities::Ml::Mlflow::ListExperiment
-            detail 'https://www.mlflow.org/docs/2.19.0/rest-api.html#search-experiments'
+            detail 'https://mlflow.org/docs/1.28.0/rest-api.html#list-experiments'
             tags ['mlops']
+          end
+          params do
+            optional :max_results,
+              type: Integer,
+              desc: 'Maximum number of experiments to fetch in a page. The maximum is 1000.',
+              default: 1000
+            optional :page_token,
+              type: String,
+              desc: 'Token for pagination.'
           end
           route_setting :authorization, permissions: :read_ml_experiment, boundary_type: :project
           get 'list', urgency: :low do
-            response = { experiments: experiment_repository.all }
+            experiments = experiment_repository.all.including_metadata
 
-            present response, with: Entities::Ml::Mlflow::ListExperiment
+            if bounded_list_responses?
+              paginator = keyset_paginator_for(experiments)
+              result = { experiments: paginator.records, next_page_token: paginator.cursor_for_next_page }
+            else
+              result = { experiments: experiments.load }
+            end
+
+            track_mlflow_event('search_mlflow_experiments', label: 'list')
+
+            present result, with: Entities::Ml::Mlflow::ListExperiment
           end
 
           desc 'Search experiments' do
@@ -66,9 +84,10 @@ module API
               desc: 'Maximum number of experiments to fetch in a page. The maximum is 1000.',
               default: 200
             optional :order_by,
-              type: String,
+              types: [String, Array[String]],
               desc: 'Column and direction to sort experiments by, for example `created_at DESC` or `name`. Supported ' \
-                'columns are `created_at` and `name`.',
+                'columns are `name`, `created_at`, `updated_at`, `last_updated_timestamp` and `id`. A list uses ' \
+                'its first entry.',
               default: 'created_at DESC'
             optional :page_token,
               type: String,
@@ -79,17 +98,16 @@ module API
           end
           route_setting :authorization, permissions: :read_ml_experiment, boundary_type: :project
           post 'search', urgency: :low do
-            max_results = [params[:max_results], 1000].min
-
             finder_params = model_order_params(params)
 
             finder = ::Projects::Ml::ExperimentFinder.new(user_project, finder_params)
-            paginator = finder.execute.keyset_paginate(cursor: params[:page_token], per_page: max_results)
+            paginator = keyset_paginator_for(finder.execute.including_metadata)
 
             result = {
               experiments: paginator.records,
               next_page_token: paginator.cursor_for_next_page
             }
+            track_mlflow_event('search_mlflow_experiments', label: 'search')
 
             present result, with: Entities::Ml::Mlflow::SearchExperiments
           end
@@ -106,8 +124,12 @@ module API
           end
           route_setting :authorization, permissions: :create_ml_experiment, boundary_type: :project
           post 'create', urgency: :low do
-            present experiment_repository.create!(params[:name], params[:tags]),
-              with: Entities::Ml::Mlflow::NewExperiment
+            check_tags_limit!(ApiHelpers::MAX_TAGS_PER_BULK_CREATE_REQUEST)
+
+            new_experiment = experiment_repository.create!(params[:name], params[:tags])
+            track_mlflow_event('create_mlflow_experiment')
+
+            present new_experiment, with: Entities::Ml::Mlflow::NewExperiment
           rescue ActiveRecord::RecordInvalid
             resource_already_exists!
           end
@@ -125,6 +147,7 @@ module API
           route_setting :authorization, permissions: :update_ml_experiment, boundary_type: :project
           post 'set-experiment-tag', urgency: :low do
             bad_request! unless experiment_repository.add_tag!(experiment, params[:key], params[:value])
+            track_mlflow_event('set_mlflow_experiment_tag')
 
             {}
           end

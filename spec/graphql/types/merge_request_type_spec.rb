@@ -36,11 +36,11 @@ RSpec.describe GitlabSchema.types['MergeRequest'], feature_category: :code_revie
       total_time_spent human_time_estimate human_total_time_spent reference author merged_at closed_at
       commit_count current_user_todos conflicts auto_merge_enabled approved_by source_branch_protected
       squash_on_merge squash_read_only available_auto_merge_strategies
-      has_ci mergeable commits committers commits_without_merge_commits squash security_auto_fix default_squash_commit_message
+      has_ci mergeable commits committers commits_without_merge_commits squash security_auto_fix default_squash_commit_message squash_commit_message
       auto_merge_strategy merge_user award_emoji prepared_at codequality_reports_comparer supports_lock_on_merge
-      mergeability_checks merge_after
+      mergeability_checks merge_after merge_before preparing
       allows_multiple_assignees allows_multiple_reviewers retargeted name pipeline_creation_requests
-      linked_work_items
+      linked_work_items merge_source
     ]
 
     expect(described_class).to have_graphql_fields(*expected_fields).at_least
@@ -151,6 +151,246 @@ RSpec.describe GitlabSchema.types['MergeRequest'], feature_category: :code_revie
       end
 
       execute_query
+    end
+  end
+
+  describe '#preparing' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:preparing_merge_request) { create(:merge_request, source_project: project, merge_status: 'preparing') }
+    let_it_be(:merge_request) do
+      create(:merge_request, source_project: project, source_branch: 'feature-2', merge_status: 'can_be_merged')
+    end
+
+    it 'returns whether the merge request diff is still being created' do
+      expect(resolve_field(:preparing, preparing_merge_request, current_user: project.owner)).to be(true)
+      expect(resolve_field(:preparing, merge_request, current_user: project.owner)).to be(false)
+    end
+  end
+
+  describe '#squash_commit_message' do
+    let_it_be_with_reload(:project) { create(:project, :public, :repository) }
+    let_it_be(:user) { create(:user) }
+
+    let(:squash) { true }
+    let(:merge_params) { {} }
+    let(:merge_request) do
+      create(:merge_request, source_project: project, squash: squash, merge_params: merge_params)
+    end
+
+    before_all do
+      project.add_developer(user)
+    end
+
+    subject(:squash_commit_message) do
+      resolve_field(:squash_commit_message, merge_request, current_user: user)
+    end
+
+    it 'calls Gitaly' do
+      expect(described_class.fields['squashCommitMessage']).to have_attributes(calls_gitaly?: true)
+    end
+
+    context 'when the merge request is not set to be squashed' do
+      let(:squash) { false }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the merge request is set to be squashed' do
+      it 'returns the default squash commit message' do
+        expect(squash_commit_message).to eq(merge_request.title)
+      end
+
+      context 'when the project has a squash commit template' do
+        before do
+          project.squash_commit_template = 'Squashed %{source_branch} into %{target_branch}'
+        end
+
+        it 'returns the message built from the template' do
+          expect(squash_commit_message)
+            .to eq("Squashed #{merge_request.source_branch} into #{merge_request.target_branch}")
+        end
+
+        context 'when the template uses the merged_by placeholder' do
+          let_it_be(:other_user) { create(:user) }
+
+          let(:merge_request) do
+            create(:merge_request, source_project: project, squash: squash, merge_user: merge_user)
+          end
+
+          let(:merge_user) { nil }
+
+          before do
+            project.squash_commit_template = '%{merged_by}'
+          end
+
+          it 'renders the user running the query when auto-merge is not set' do
+            expect(squash_commit_message).to eq("#{user.name} <#{user.commit_email_or_default}>")
+          end
+
+          context 'when auto-merge was set by another user' do
+            let(:merge_user) { other_user }
+
+            it 'renders the user who set auto-merge' do
+              expect(squash_commit_message).to eq("#{other_user.name} <#{other_user.commit_email_or_default}>")
+            end
+          end
+
+          context 'when the merge request is merged by a different user than the one who set auto-merge' do
+            let_it_be(:auto_merge_user) { create(:user) }
+            let(:merge_user) { auto_merge_user }
+
+            before do
+              merge_request.metrics.update!(merged_by: other_user)
+            end
+
+            it 'renders the user who merged it' do
+              expect(squash_commit_message).to eq("#{other_user.name} <#{other_user.commit_email_or_default}>")
+            end
+          end
+        end
+      end
+
+      context 'when a custom squash commit message is stored in the merge params' do
+        let(:merge_params) { { 'squash_commit_message' => 'Custom squash message' } }
+
+        it 'returns the custom message' do
+          expect(squash_commit_message).to eq('Custom squash message')
+        end
+      end
+
+      context 'when the merge request is merged' do
+        let(:merge_request) { create(:merged_merge_request, source_project: project, squash: squash) }
+
+        it 'builds the message from the current project template' do
+          project.squash_commit_template = 'Squashed %{target_branch}'
+
+          expect(squash_commit_message).to eq("Squashed #{merge_request.target_branch}")
+        end
+      end
+    end
+
+    context 'when queried through the schema' do
+      subject(:execute_query) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+
+      let(:query) do
+        %(
+          {
+            project(fullPath: "#{project.full_path}") {
+              mergeRequest(iid: "#{merge_request.iid}") {
+                squashCommitMessage
+              }
+            }
+          }
+        )
+      end
+
+      it 'returns the squash commit message' do
+        expect(execute_query.dig('data', 'project', 'mergeRequest', 'squashCommitMessage'))
+          .to eq(merge_request.title)
+      end
+
+      context 'when the merge request is not set to be squashed' do
+        let(:squash) { false }
+
+        it 'returns null' do
+          result = execute_query.dig('data', 'project', 'mergeRequest')
+
+          expect(result).to eq('squashCommitMessage' => nil)
+        end
+      end
+    end
+
+    describe 'authorization' do
+      let_it_be(:reporter) { create(:user) }
+      let_it_be(:guest) { create(:user) }
+      let_it_be(:non_member) { create(:user) }
+
+      let(:current_user) { user }
+      let(:query) do
+        %(
+          {
+            project(fullPath: "#{project.full_path}") {
+              mergeRequest(iid: "#{merge_request.iid}") {
+                title
+                squashCommitMessage
+              }
+            }
+          }
+        )
+      end
+
+      subject(:merge_request_data) do
+        GitlabSchema.execute(query, context: { current_user: current_user })
+          .as_json.dig('data', 'project', 'mergeRequest')
+      end
+
+      before_all do
+        project.add_reporter(reporter)
+        project.add_guest(guest)
+      end
+
+      context 'when the user is a developer' do
+        it 'returns the squash commit message' do
+          expect(merge_request_data['squashCommitMessage']).to eq(merge_request.title)
+        end
+      end
+
+      %i[reporter guest non_member].each do |role|
+        context "when the user is a #{role.to_s.tr('_', ' ')}" do
+          let(:current_user) { public_send(role) }
+
+          it 'returns the squash commit message' do
+            expect(merge_request_data)
+              .to eq('title' => merge_request.title, 'squashCommitMessage' => merge_request.title)
+          end
+        end
+      end
+
+      context 'when the user is anonymous' do
+        let(:current_user) { nil }
+
+        it 'returns the squash commit message' do
+          expect(merge_request_data)
+            .to eq('title' => merge_request.title, 'squashCommitMessage' => merge_request.title)
+        end
+      end
+
+      context 'when the user cannot read the merge request' do
+        let_it_be(:private_project) { create(:project, :private, :repository) }
+
+        let(:merge_request) { create(:merge_request, source_project: private_project, squash: squash) }
+        let(:query) do
+          %(
+            {
+              project(fullPath: "#{private_project.full_path}") {
+                mergeRequest(iid: "#{merge_request.iid}") {
+                  squashCommitMessage
+                }
+              }
+            }
+          )
+        end
+
+        let(:current_user) { non_member }
+
+        it { is_expected.to be_nil }
+      end
+    end
+
+    context 'when the merge_request_squash_commit_message feature flag is disabled' do
+      let(:merge_params) { { 'squash_commit_message' => 'Custom squash message' } }
+
+      before do
+        stub_feature_flags(merge_request_squash_commit_message: false)
+      end
+
+      it { is_expected.to be_nil }
+
+      it 'does not compute the squash commit message' do
+        expect(merge_request).not_to receive(:squash_commit_message_on_merge)
+
+        squash_commit_message
+      end
     end
   end
 
@@ -358,6 +598,12 @@ RSpec.describe GitlabSchema.types['MergeRequest'], feature_category: :code_revie
       end
 
       resolve_field(:pipeline_creation_requests, merge_request, current_user: user)
+    end
+  end
+
+  describe 'commits field' do
+    it 'keeps the complexity it had before the resolver' do
+      expect(described_class.fields['commits'].complexity).to eq(2)
     end
   end
 

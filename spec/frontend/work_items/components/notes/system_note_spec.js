@@ -50,6 +50,14 @@ describe('Work Items system note component', () => {
     });
   });
 
+  it('should render the issue open icon for opened notes', () => {
+    createComponent({
+      note: { ...workItemSystemNoteWithMetadata, systemNoteIconName: 'work-item-issue' },
+    });
+
+    expect(findTimelineIcon().props('name')).toBe('issue-open-m');
+  });
+
   it('should not show compare previous version for FOSS', () => {
     expect(findComparePreviousVersionButton().exists()).toBe(false);
   });

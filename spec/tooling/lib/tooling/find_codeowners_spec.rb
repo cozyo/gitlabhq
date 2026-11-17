@@ -3,7 +3,8 @@
 require_relative '../../../../tooling/lib/tooling/find_codeowners'
 
 RSpec.describe Tooling::FindCodeowners do
-  let(:subject) { described_class.new }
+  subject { described_class.new }
+
   let(:root) { File.expand_path('../../fixtures/find_codeowners', __dir__) }
 
   describe '#execute' do

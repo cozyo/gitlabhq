@@ -99,7 +99,7 @@ module Mutations
         strong_memoize_with(:resource_parent, full_path) do
           parent = find_parent_by_full_path(full_path)
 
-          unless parent && current_user.can?("read_#{parent.to_ability_name}", parent)
+          unless parent && Ability.allowed?(current_user, "read_#{parent.to_ability_name}", parent)
             raise_resource_not_available_error!
           end
 

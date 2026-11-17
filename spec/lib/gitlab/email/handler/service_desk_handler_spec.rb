@@ -352,6 +352,29 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
               .to match_array(%w[alan@adventuretime.ooo jake@adventuretime.ooo])
           end
 
+          context 'when the sender is over the note creation rate limit',
+            :freeze_time, :clean_gitlab_redis_rate_limiting do
+            let(:work_item) { WorkItem.last }
+
+            before do
+              stub_application_setting(notes_create_limit: 1)
+            end
+
+            it 'rejects further replies from the same sender only' do
+              receive_reply
+
+              expect { receive_reply }
+                .to raise_error(Gitlab::Email::RateLimitedError)
+                .and not_change { work_item.notes.count }
+
+              other_sender_reply = email_fixture('emails/service_desk_reply.eml')
+                .gsub('alan@adventuretime.ooo', 'finn@adventuretime.ooo')
+
+              expect { Gitlab::Email::Receiver.new(other_sender_reply).execute }
+                .to change { work_item.notes.count }.by(1)
+            end
+          end
+
           context 'when issue is closed and reopen_on_external_participant_note is enabled' do
             let(:reopen_note) { WorkItem.last.notes.last }
             let(:work_item) { WorkItem.last }
@@ -373,6 +396,36 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
               expect(reopen_note).to be_confidential
               expect(reopen_note.author).to eq(support_bot)
               expect(reopen_note.note).to include(reopen_comment_body)
+            end
+
+            context 'when the support bot is over the work item update limit' do
+              before do
+                allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+                allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+                  .with(:work_item_update, anything).and_return(true)
+              end
+
+              it 'still reopens the issue' do
+                subject
+
+                expect(work_item.reload).to be_open
+              end
+            end
+
+            context 'when over the note creation rate limit' do
+              before do
+                allow_next_instance_of(Notes::CreateRateLimiter) do |rate_limiter|
+                  allow(rate_limiter).to receive(:throttled?).and_return(true)
+                end
+              end
+
+              it 'does not add the comment or reopen the issue' do
+                expect { subject }
+                  .to raise_error(Gitlab::Email::RateLimitedError)
+                  .and not_change { work_item.notes.count }
+
+                expect(work_item.reload).to be_closed
+              end
             end
           end
         end
@@ -503,6 +556,12 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
 
             expect(note.note).to include("WARNING: The template file unknown.md used for service desk issues is empty or could not be found.")
             expect(note.author).to eq(support_bot)
+          end
+
+          it 'does not apply the note creation rate limit to the new ticket' do
+            expect(Notes::CreateRateLimiter).not_to receive(:new)
+
+            receiver.execute
           end
 
           it 'does not send warning note email', :sidekiq_inline do

@@ -1,5 +1,5 @@
 <script>
-import { GlDisclosureDropdown, GlTooltipDirective } from '@gitlab/ui';
+import { GlDisclosureDropdown } from '@gitlab/ui';
 import { getHTTPProtocol } from '~/lib/utils/url_utility';
 import { __, sprintf } from '~/locale';
 import CodeDropdownCloneItem from '~/repository/components/code_dropdown/code_dropdown_clone_item.vue';
@@ -9,9 +9,6 @@ export default {
   components: {
     GlDisclosureDropdown,
     CodeDropdownCloneItem,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     sshUrl: {

@@ -1,17 +1,11 @@
+const { dirname } = require('path');
+const resolve = require('resolve');
 const IS_EE = require('./config/helpers/is_ee_env');
 const isESLint = require('./config/helpers/is_eslint');
 const IS_JH = require('./config/helpers/is_jh_env');
 const { CONTEXT_ALIASES } = require('./config/vue3migration/aliases');
-
-const { VUE_VERSION: EXPLICIT_VUE_VERSION } = process.env;
-const { VUE_COMPILER_VERSION } = process.env;
-if (![undefined, '2', '3'].includes(EXPLICIT_VUE_VERSION)) {
-  throw new Error(
-    `Invalid VUE_VERSION value: ${EXPLICIT_VUE_VERSION}. Only '2' and '3' are supported`,
-  );
-}
-const USE_VUE_3 = EXPLICIT_VUE_VERSION === '3';
-const USE_VUE3_COMPILER = USE_VUE_3 && VUE_COMPILER_VERSION === '3';
+const { isCustomElement } = require('./config/vue3migration/compilers/vue3_template');
+const { USE_VUE3: USE_VUE_3, USE_VUE3_COMPILER } = require('./config/vue3migration/version');
 
 const { TEST_HOST } = require('./spec/frontend/__helpers__/test_constants');
 
@@ -38,9 +32,6 @@ module.exports = (path, options = {}) => {
     '@gitlab/ui$': '@gitlab/ui/src',
   };
   const globals = {};
-
-  const customElements = ['fe-island-duo-next'];
-  const isCE = (tag) => customElements.includes(tag);
 
   if (USE_VUE_3) {
     setupFilesAfterEnv.unshift('<rootDir>/spec/frontend/vue_compat_test_setup.js');
@@ -75,7 +66,7 @@ module.exports = (path, options = {}) => {
             compatConfig: {
               MODE: 2,
             },
-            isCustomElement: isCE,
+            isCustomElement,
           },
         },
       });
@@ -161,11 +152,14 @@ module.exports = (path, options = {}) => {
     '^spec/test_constants$': '<rootDir>/spec/frontend/__helpers__/test_constants',
     '^jest/(.*)$': '<rootDir>/spec/frontend/$1',
     '^ee_else_ce_jest/(.*)$': '<rootDir>/spec/frontend/$1',
-    '^jquery$': '<rootDir>/node_modules/jquery/dist/jquery.slim.js',
-    '^lodash$': '<rootDir>/node_modules/lodash-es/lodash.js',
-    '^lodash/(.*)$': '<rootDir>/node_modules/lodash-es/$1',
-    '^dexie$': '<rootDir>/node_modules/dexie/dist/dexie.min.js',
-    '^remend$': '<rootDir>/node_modules/remend/dist/index.js',
+    '^jquery$': 'jquery/dist/jquery.slim.js',
+    // `resolve` reaches files that these packages' `exports` fields hide from Jest.
+    // From @gitlab/duo-ui, which depends on it.
+    '^remend$': resolve.sync('remend/dist/index.js', {
+      basedir: dirname(resolve.sync('@gitlab/duo-ui/package.json')),
+    }),
+    // The ESM build the bundler loads; patches/@tiptap+vue-2+*.patch only patches this one.
+    '^@tiptap/vue-2$': resolve.sync('@tiptap/vue-2/dist/index.js'),
     '^eve$': 'eve-raphael',
     ...extModuleNameMapper,
     ...vueModuleNameMappers,
@@ -176,7 +170,6 @@ module.exports = (path, options = {}) => {
   if (isEE) {
     const rootDirEE = '<rootDir>/ee/app/assets/javascripts$1';
     const specDirEE = '<rootDir>/ee/spec/frontend/$1';
-    const feIslandsDirEE = '<rootDir>/ee/frontend_islands/apps/$1';
     Object.assign(moduleNameMapper, {
       '^ee(/.*)$': rootDirEE,
       '^ee_component(/.*)$': rootDirEE,
@@ -185,7 +178,6 @@ module.exports = (path, options = {}) => {
       '^ee_else_ce_jest/(.*)$': specDirEE,
       '^any_else_ce(/.*)$': rootDirEE,
       '^jh_else_ee(/.*)$': rootDirEE,
-      '^fe_islands(/.*)$': feIslandsDirEE,
       [TEST_FIXTURES_PATTERN]: `<rootDir>${TEST_FIXTURES_HOME_EE}$1`,
       ...extModuleNameMapperEE,
     });
@@ -245,9 +237,9 @@ module.exports = (path, options = {}) => {
     'fault',
     'dateformat',
     'lowlight',
+    '@tiptap/vue-2',
     'vscode-languageserver-types',
     'yaml',
-    'dexie',
     'markdown-table',
     'mdast-util-.*',
     'micromark.*',
@@ -257,6 +249,14 @@ module.exports = (path, options = {}) => {
     'escape-string-regexp',
     'lodash-es',
     'remend',
+    // Yarn 4 nests msw's ESM-only deferred-promise under msw, where the
+    // @gitlab/frontend-tests pattern for `@open-draft/.*` doesn't reach.
+    'msw/node_modules/@open-draft',
+    '@gitlab-mfe/context',
+    'd3',
+    'internmap',
+    'delaunator',
+    'robust-predicates',
   ];
 
   return {
@@ -330,7 +330,6 @@ module.exports = (path, options = {}) => {
      */
     maxWorkers: process.env.CI ? '' : '60%',
     testPathIgnorePatterns: [
-      '<rootDir>/ee/frontend_islands',
       // Frontend integration tests are EE-only and run via jest.config.integration.js.
       '<rootDir>/ee/spec/frontend/integration/',
     ],

@@ -385,6 +385,15 @@ module Gitlab
         end
       end
 
+      # Object pools are not supported for MVCC repositories (Gitaly rejects
+      # CreateObjectPool / LinkRepositoryToObjectPool with INVALID_ARGUMENT).
+      def mvcc_reference_backend?
+        gitaly_repository_client.repository_info.references.reference_backend == :REFERENCE_BACKEND_MVCC
+      rescue GRPC::BadStatus => e
+        Gitlab::ErrorTracking.track_exception(e)
+        false
+      end
+
       # Return git object directory size in bytes
       def object_directory_size
         gitaly_repository_client.get_object_directory_size.to_f * 1024
@@ -1171,8 +1180,10 @@ module Gitlab
         end
       end
 
-      def search_files_by_regexp(filter, ref = 'HEAD', limit: 0, offset: 0)
-        gitaly_repository_client.search_files_by_regexp(ref, filter, limit: limit, offset: offset).map do |file|
+      def search_files_by_regexp(filter, ref = 'HEAD', limit: 0, offset: 0, timeout: nil)
+        gitaly_repository_client.search_files_by_regexp(
+          ref, filter, limit: limit, offset: offset, timeout: timeout
+        ).map do |file|
           Gitlab::EncodingHelper.encode_utf8(file)
         end
       rescue GRPC::NotFound
@@ -1292,7 +1303,9 @@ module Gitlab
       end
 
       # rubocop: disable CodeReuse/ActiveRecord -- not an active record operation
-      def detect_generated_files(base, head, changed_paths)
+      # `base` and `head` are the two sides of the diff that `changed_paths` come from.
+      # `.gitattributes` is read from `attributes_revision`.
+      def detect_generated_files(base, head, changed_paths, attributes_revision: base)
         return Set.new if changed_paths.blank?
 
         # We only display diffs upto the diff_max_files size so we can avoid
@@ -1301,7 +1314,7 @@ module Gitlab
 
         # Check .gitattributes overrides first
         checked_files = get_file_attributes(
-          base,
+          attributes_revision,
           changed_paths.map(&:path),
           Gitlab::Git::ATTRIBUTE_OVERRIDES[:generated]
         ).map { |attrs| { path: attrs[:path], generated: attrs[:value] == "set" } }

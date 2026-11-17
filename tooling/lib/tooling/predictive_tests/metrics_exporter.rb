@@ -38,8 +38,8 @@ module Tooling
       }.freeze
       # @return [Integer] default spec runtime for tracking purposes
       DEFAULT_SPEC_RUNTIME_SECONDS = 0
-      # @return [Array] feature spec path prefixes (system tests)
-      FEATURE_SPEC_PREFIXES = %w[spec/features/ ee/spec/features/].freeze
+      # @return [Regexp] feature spec path (system tests), also under domains/<name>/
+      FEATURE_SPEC_PATH = %r{\A(?:domains/[^/]+/)?(?:ee/)?spec/features/}
 
       def initialize(
         test_type:,
@@ -167,9 +167,7 @@ module Tooling
       #
       # @return [Array]
       def duo_failed_test_files
-        @duo_failed_test_files ||= failed_test_files.select do |f|
-          FEATURE_SPEC_PREFIXES.any? { |prefix| f.start_with?(prefix) }
-        end
+        @duo_failed_test_files ||= failed_test_files.select { |f| f.match?(FEATURE_SPEC_PATH) }
       end
 
       # Project root folder

@@ -3,6 +3,7 @@
 require_relative "http_router/version"
 require_relative "http_router/routes_snapshot"
 require_relative "http_router/router_snapshot"
+require_relative "http_router/base_snapshot"
 require_relative "http_router/snapshot_comparison"
 
 module Gitlab

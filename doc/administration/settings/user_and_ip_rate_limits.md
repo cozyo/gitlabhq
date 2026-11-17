@@ -1,7 +1,7 @@
 ---
 stage: Production Engineering
 group: Networking and Incident Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: User and IP rate limits
 ---
 
@@ -267,10 +267,19 @@ To disable the bypass mechanism, make sure the environment variable
 
 ## Allow specific users to bypass authenticated request rate limiting
 
+{{< history >}}
+
+- Bypass of application rate limits scoped to a user [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/251953) in GitLab 19.4.
+
+{{< /history >}}
+
 Similarly to the bypass header described previously, it is possible to allow
 a certain set of users to bypass the rate limiter. This only applies
 to authenticated requests: with unauthenticated requests, by definition
 GitLab does not know who the user is.
+
+Users in the allowlist also bypass application rate limits scoped to a user,
+such as the [limit on listing a project's jobs](#maximum-authenticated-requests-to-projectidjobs-per-minute).
 
 The allowlist is configured as a comma-separated list of user IDs in
 the `GITLAB_THROTTLE_USER_ALLOWLIST` environment variable. If you want
@@ -321,6 +330,16 @@ The possible names are:
 - `throttle_unauthenticated_git_http`
 - `throttle_authenticated_git_http`
 - `throttle_authenticated_mcp`
+- `throttle_unauthenticated_git_http_project`
+- `throttle_authenticated_git_http_project`
+- `throttle_authenticated_git_lfs_project`
+
+The three throttles that end in `_project` are companion throttles for the per-project Git rate
+limit override. They enforce a project's own limit, and run alongside the instance-wide throttle
+of the same name, not instead of it. Because they're separate throttles, setting the instance-wide
+throttle to dry run doesn't also set its companion to dry run. To observe rather than enforce Git
+rate limits for a project with an override, name both throttles, for example
+`throttle_authenticated_git_http` and `throttle_authenticated_git_http_project`.
 
 For example, you can try out throttles for all authenticated requests to
 non-protected paths by setting

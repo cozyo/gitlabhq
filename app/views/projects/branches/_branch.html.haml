@@ -44,7 +44,7 @@
               = issuable_reference(related_merge_request)
 
       - elsif mr_status.nil? && create_mr_button?(from: branch.name, source_project: @project)
-        = render Pajamas::ButtonComponent.new(icon: 'merge-request', href: create_mr_path(from: branch.name, source_project: @project), button_options: { class: 'has-tooltip', title: _('New merge request') }) do
+        = render Pajamas::ButtonComponent.new(icon: 'merge-request', href: create_mr_path(from: branch.name, source_project: @project), button_options: { class: 'has-tooltip', title: _('New merge request'), aria: { label: format(s_('Branches|New merge request from %{branch_name}'), branch_name: branch.name) } }) do
           = _('New')
 
     = render 'projects/buttons/download', project: @project, ref: branch.name, ref_type: :heads, pipeline: pipeline, css_class: '!gl-mr-2'

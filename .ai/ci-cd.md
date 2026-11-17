@@ -30,10 +30,7 @@ The CI/CD configuration spans ~58 YAML files and ~12,500 lines across `.gitlab-c
   test-on-cng/                    # Cloud-Native GitLab E2E tests
   test-on-omnibus/                # Omnibus-based E2E tests (internal + external)
   cng/                            # CNG image build jobs
-  templates/
-    gem.gitlab-ci.yml             # Reusable gem child pipeline template (uses spec:inputs)
-  gitlab-gems.gitlab-ci.yml       # Child pipelines for gems/ directory
-  vendored-gems.gitlab-ci.yml     # Child pipelines for vendor/gems/ directory
+  gems.gitlab-ci.yml              # Child pipeline for the gems in gems/ and vendor/gems/ affected by the changes
   overrides/
     skip.yml                      # No-op pipeline for security-canonical-sync MRs
     gem-cache.rails-next.yml      # Cache override for rails-next pipelines
@@ -198,18 +195,7 @@ Set `GLCI_DUO_SYSTEM_TESTS_DISABLED = "true"` to disable Duo selection; the full
 
 ### Gem pipelines
 
-`templates/gem.gitlab-ci.yml` uses `spec:inputs` to create parameterized gem pipelines:
-
-```yaml
-# In vendored-gems.gitlab-ci.yml:
-include:
-  - local: .gitlab/ci/templates/gem.gitlab-ci.yml
-    inputs:
-      gem_name: "microsoft_graph_mailer"
-      gem_path_prefix: "vendor/gems/"
-```
-
-Each gem gets its own child pipeline triggered from its `.gitlab-ci.yml`.
+In `gems.gitlab-ci.yml`, `gems:dependency_graph` selects the changed gems and the gems that depend on them, and generates a child pipeline YAML with one trigger job per selected gem. `gems:test` triggers that child pipeline, and each trigger job runs the `.gitlab-ci.yml` of its gem. Set `GLCI_GEMS_TEST_ALL = "true"` to test all gems.
 
 ### QA/E2E pipelines
 
@@ -277,16 +263,7 @@ Target is 30 minutes per job. Snowflake dashboard links are in the comments next
 
 ### Add a new gem child pipeline
 
-In `gitlab-gems.gitlab-ci.yml` or `vendored-gems.gitlab-ci.yml`, add:
-
-```yaml
-- local: .gitlab/ci/templates/gem.gitlab-ci.yml
-  inputs:
-    gem_name: "my-gem"
-    gem_path_prefix: "gems/"  # or "vendor/gems/"
-```
-
-The gem must have its own `.gitlab-ci.yml` at its root.
+Add a `.gitlab-ci.yml` at the root of the gem. `gems:dependency_graph` finds every gem in `gems/` and `vendor/gems/` that has one.
 
 ## External Dependencies
 

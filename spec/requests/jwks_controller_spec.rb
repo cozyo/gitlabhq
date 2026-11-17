@@ -50,6 +50,23 @@ RSpec.describe JwksController, feature_category: :system_access do
     end
   end
 
+  describe 'token_endpoint_auth_methods_supported' do
+    let(:parsed_response) { Gitlab::Json.parse(response.body) }
+
+    [*described_class::OAUTH_PATHS, '/.well-known/openid-configuration'].each do |path|
+      context "for #{path}" do
+        before do
+          get path
+        end
+
+        it 'advertises both token endpoint auth methods' do
+          expect(parsed_response['token_endpoint_auth_methods_supported'])
+            .to eq(%w[client_secret_basic client_secret_post])
+        end
+      end
+    end
+  end
+
   describe '/.well-known/webfinger' do
     let(:parsed_response) { Gitlab::Json.parse(response.body) }
     let(:forged_host) { 'attacker.example.com:1337' }

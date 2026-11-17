@@ -86,11 +86,13 @@ module Gitlab
         branch_name
       end
 
-      private
-
+      # Public so callers that run their own git commands (fetch, reset, delete) can target the same
+      # remote this class pushes to.
       def housekeeper_remote
         housekeeper_remote_exists? ? HOUSEKEEPER_REMOTE : FALLBACK_REMOTE
       end
+
+      private
 
       def housekeeper_remote_exists?
         Shell.execute("git", "config", "remote.#{HOUSEKEEPER_REMOTE}.url")

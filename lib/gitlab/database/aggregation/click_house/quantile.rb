@@ -16,7 +16,7 @@ module Gitlab
           end
 
           def to_outer_arel(context)
-            quantile = instance_parameter(:quantile, context[name]) || DEFAULT_QUANTILE
+            quantile = context[name][:quantile] || DEFAULT_QUANTILE
 
             inner_column = Arel::Table.new(context[:inner_query_name])[context.fetch(:local_alias, name)]
 

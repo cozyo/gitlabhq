@@ -8,6 +8,15 @@ module Gitlab
           include Chain::Helpers
           include Gitlab::Utils::StrongMemoize
 
+          DEFAULT_TIMEOUT_SECONDS = 900
+          TIMEOUT_SECONDS = (
+            Integer(ENV.fetch('GITLAB_CI_PIPELINE_SEED_TIMEOUT_SECONDS', DEFAULT_TIMEOUT_SECONDS), exception: false) ||
+            DEFAULT_TIMEOUT_SECONDS
+          ).clamp(1, 1800).seconds
+          OVERRIDE_TIMEOUT_SECONDS = 1800.seconds
+          TIMEOUT_MESSAGE = 'Pipeline creation timed out while evaluating rules. ' \
+            'Pipelines with many jobs defined in the configuration can take longer to evaluate.'
+
           def perform!
             raise ArgumentError, 'missing YAML processor result' unless @command.yaml_processor_result
             raise ArgumentError, 'missing workflow rules result' unless @command.workflow_rules_result
@@ -29,11 +38,13 @@ module Gitlab
               pipeline_seed.errors
             end
 
-            log_swallowed_rule_errors(seed_errors)
-
             return error(seed_errors.join("\n"), failure_reason: :config_error) if seed_errors
 
+            log_rules_parse_failure_jobs
+
             @command.pipeline_seed = pipeline_seed
+          rescue Gitlab::Ci::Pipeline::Seed::Context::TimeoutError => e
+            handle_timeout(e)
           end
 
           def break?
@@ -42,23 +53,19 @@ module Gitlab
 
           private
 
-          # Measures https://gitlab.com/gitlab-org/gitlab/-/issues/606330 before changing behaviour:
-          # these errors are currently discarded, so `would_newly_fail` counts the pipelines that
-          # would start failing if we surfaced them.
-          def log_swallowed_rule_errors(seed_errors)
+          def log_rules_parse_failure_jobs
             return if @command.readonly?
 
-            excluded_errors = pipeline_seed.excluded_stage_errors
-            return unless excluded_errors
+            seeds = pipeline_seed.rules_parse_failure_seeds
+            return if seeds.empty?
 
             Gitlab::AppJsonLogger.info(
               class_name: self.class.name,
-              message: 'rule errors dropped with fully excluded stage',
+              message: 'jobs marked as failed because rules could not be evaluated',
               project_id: project.id,
               extra: {
                 pipeline_source: @command.source.to_s,
-                would_newly_fail: seed_errors.nil?,
-                dropped_errors: excluded_errors
+                job_errors: seeds.map { |seed| "#{seed.name}: #{seed.rules_parse_error_message}" }
               }
             )
           end
@@ -79,7 +86,30 @@ module Gitlab
               pipeline,
               root_variables: root_variables,
               logger: logger
+            ).tap do |ctx|
+              ctx.set_deadline(seed_timeout) if Feature.enabled?(:ci_pipeline_seed_timeout, project)
+            end
+          end
+          strong_memoize_attr :context
+
+          def seed_timeout
+            if Feature.enabled?(:ci_pipeline_seed_timeout_override, project.root_namespace, type: :ops)
+              OVERRIDE_TIMEOUT_SECONDS
+            else
+              TIMEOUT_SECONDS
+            end
+          end
+
+          def handle_timeout(exception)
+            Gitlab::ErrorTracking.log_exception(
+              exception,
+              Labkit::Fields::GL_PROJECT_ID => project.id,
+              pipeline_source: pipeline.source,
+              job_candidates_count: @command.yaml_processor_result.jobs.size,
+              evaluated_job_candidates_count: context.evaluated_job_candidates_count
             )
+
+            error(TIMEOUT_MESSAGE, failure_reason: :seed_timeout)
           end
 
           def root_variables

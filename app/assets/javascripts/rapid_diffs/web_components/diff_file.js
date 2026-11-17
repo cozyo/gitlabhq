@@ -112,8 +112,8 @@ export class DiffFile extends HTMLElement {
   }
 
   selectFile() {
+    this.app.setCurrentFile(this.id);
     settledScrollIntoView(this, this.closest('[data-rapid-diffs]'));
-    // TODO: add outline for active file
   }
 
   async selectLine(oldLine, newLine) {

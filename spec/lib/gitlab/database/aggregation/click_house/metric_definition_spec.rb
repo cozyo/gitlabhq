@@ -51,7 +51,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::MetricDefinition,
     end
   end
 
-  describe '#validate_part' do
+  describe 'plan part validation' do
     let(:query_plan) { instance_double(Gitlab::Database::Aggregation::QueryPlan) }
 
     def build_part(metric, configuration)
@@ -76,13 +76,13 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::MetricDefinition,
       it 'adds no errors when the value is valid' do
         part = build_part(metric, { identifier: :rate, parameters: { status: 'success' } })
         part.valid?
-        expect(part.errors[:status]).to be_empty
+        expect(part.errors[:base]).to be_empty
       end
 
       it 'adds an error when the value is invalid' do
         part = build_part(metric, { identifier: :rate, parameters: { status: 'bogus' } })
         part.valid?
-        expect(part.errors[:status]).to include(a_string_matching(/Invalid value.*bogus/))
+        expect(part.errors[:base]).to include(a_string_matching(/Invalid value.*bogus/))
       end
     end
 
@@ -95,13 +95,13 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::MetricDefinition,
       it 'adds no errors when all values are valid' do
         part = build_part(metric, { identifier: :rate, parameters: { status: %w[success failed] } })
         part.valid?
-        expect(part.errors[:status]).to be_empty
+        expect(part.errors[:base]).to be_empty
       end
 
       it 'adds an error listing only invalid elements' do
         part = build_part(metric, { identifier: :rate, parameters: { status: %w[success bogus] } })
         part.valid?
-        expect(part.errors[:status]).to include(a_string_matching(/bogus/))
+        expect(part.errors[:base]).to include(a_string_matching(/bogus/))
       end
     end
   end

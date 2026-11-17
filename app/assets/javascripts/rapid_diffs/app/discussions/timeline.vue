@@ -1,6 +1,7 @@
 <script>
 import { isLoggedIn } from '~/lib/utils/common_utils';
 import { detectAndConfirmSensitiveTokens } from '~/lib/utils/secret_detection';
+import { showQuickActionMessages } from './quick_actions';
 import DiffDiscussions from './diff_discussions.vue';
 import NoteForm from './note_form.vue';
 import NoteSignedOutWidget from './note_signed_out_widget.vue';
@@ -28,7 +29,7 @@ export default {
       const confirmSubmit = await detectAndConfirmSensitiveTokens({ content: noteText });
       if (!confirmSubmit) return;
 
-      await this.store.createNewDiscussion({ note: noteText });
+      showQuickActionMessages(await this.store.createNewDiscussion({ note: noteText }));
     },
   },
 };

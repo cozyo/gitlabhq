@@ -19,6 +19,28 @@ RSpec.describe ::MergeRequests::Mergeability::DetailedMergeStatusService, featur
     detailed_merge_status
   end
 
+  it 'does not let the checks read batched branch heads by default' do
+    expect(merge_request).to receive(:execute_merge_checks)
+      .with(anything, params: hash_excluding(:batched_branch_heads))
+      .and_call_original
+
+    detailed_merge_status
+  end
+
+  context 'when the caller allows batched branch heads' do
+    subject(:detailed_merge_status) do
+      described_class.new(merge_request: merge_request, batched_branch_heads: true).execute
+    end
+
+    it 'passes the option to the checks' do
+      expect(merge_request).to receive(:execute_merge_checks)
+        .with(anything, params: hash_including(batched_branch_heads: true))
+        .and_call_original
+
+      detailed_merge_status
+    end
+  end
+
   context 'when check results are passed in' do
     let(:results) { merge_request.all_mergeability_checks_results }
 
@@ -41,22 +63,6 @@ RSpec.describe ::MergeRequests::Mergeability::DetailedMergeStatusService, featur
         expect(
           described_class.new(merge_request: merge_request, precomputed_results: results_without_ci).execute
         ).to eq(:ci_must_pass)
-      end
-    end
-
-    context 'when the reuse_mergeability_check_results feature flag is disabled' do
-      before do
-        stub_feature_flags(reuse_mergeability_check_results: false)
-      end
-
-      it 'runs its own checks' do
-        results
-
-        expect(merge_request).to receive(:execute_merge_checks)
-          .with(MergeRequest.all_mergeability_checks, any_args)
-          .and_call_original
-
-        described_class.new(merge_request: merge_request, precomputed_results: results).execute
       end
     end
   end
@@ -151,7 +157,7 @@ RSpec.describe ::MergeRequests::Mergeability::DetailedMergeStatusService, featur
           :created   | :ci_still_running
           :pending   | :ci_still_running
           :running   | :ci_still_running
-          :manual    | :ci_still_running
+          :blocked   | :ci_still_running
           :scheduled | :ci_still_running
           :failed    | :ci_must_pass
           :success   | :mergeable

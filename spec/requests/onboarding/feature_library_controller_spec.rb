@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Onboarding::FeatureLibraryController, feature_category: :onboarding do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:user) { create(:user) }
 
   describe 'GET /-/onboarding/feature_library/search', :clean_gitlab_redis_rate_limiting do
@@ -96,24 +98,47 @@ RSpec.describe Onboarding::FeatureLibraryController, feature_category: :onboardi
     end
   end
 
-  describe 'GET /-/onboarding/feature_library/ai_search', :clean_gitlab_redis_rate_limiting do
-    context 'when signed in' do
+  describe 'GET /-/onboarding/feature_library/catalog', :clean_gitlab_redis_rate_limiting do
+    let_it_be(:group) { create(:group, developers: user) }
+
+    let(:params) { { panel: 'group', resource_id: group.id } }
+
+    subject(:request) { get onboarding_feature_library_catalog_path, params: params }
+
+    before do
+      sign_in(user)
+    end
+
+    # EE overrides the gate, so its access and payload are covered in the EE request spec.
+    it 'returns 404 in CE', unless: Gitlab.ee? do
+      request
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    context 'when the rate limit is exceeded' do
       before do
-        sign_in(user)
+        allow(Gitlab::ApplicationRateLimiter)
+          .to receive(:throttled_request?)
+          .with(anything, anything, :feature_library_catalog, scope: { user: user })
+          .and_return(true)
       end
 
-      it 'returns 404 when the feature_discovery_gemini_search flag is disabled' do
-        stub_feature_flags(feature_discovery_gemini_search: false)
+      it 'returns 429 with a JSON error message', :aggregate_failures do
+        request
 
-        get onboarding_feature_library_ai_search_path, params: { query: 'pr', panel: 'project' }
-
-        expect(response).to have_gitlab_http_status(:not_found)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['error']).to be_present
       end
     end
 
     context 'when not authenticated' do
+      before do
+        sign_out(user)
+      end
+
       it 'redirects to sign in' do
-        get onboarding_feature_library_ai_search_path, params: { query: 'pr', panel: 'project' }
+        request
 
         expect(response).to redirect_to(new_user_session_path)
       end

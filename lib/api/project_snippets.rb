@@ -74,7 +74,9 @@ module API
       end
 
       desc 'Create a project snippet' do
-        detail 'Creates a project snippet. The user must have permission to create snippets.'
+        detail 'Creates a project snippet. The user must have permission to create snippets. Creating snippets ' \
+          'has a rate limit of 300 requests every hour for each authenticated user. The limit is shared between ' \
+          'this endpoint, the endpoint that creates a personal snippet, and the `createSnippet` GraphQL mutation.'
         success Entities::ProjectSnippet
         failure [
           { code: 400, message: 'Validation error' },
@@ -184,7 +186,7 @@ module API
         snippet = snippets_for_current_user.find_by(id: params[:snippet_id])
         not_found!('Snippet') unless snippet
 
-        authorize! :admin_snippet, snippet
+        authorize! :delete_snippet, snippet
 
         destroy_conditionally!(snippet) do |snippet|
           service = ::Snippets::DestroyService.new(current_user, snippet)

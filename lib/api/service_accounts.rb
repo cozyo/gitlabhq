@@ -10,7 +10,8 @@ module API
 
     resource :service_accounts do
       desc 'Create an instance service account' do
-        detail 'Creates an instance service account.'
+        detail 'Creates an instance service account. If the email address is already in use by another user, ' \
+          '`400 Bad request` is returned.'
         tags ['service_accounts']
         success Entities::ServiceAccount
         failure [
@@ -21,10 +22,18 @@ module API
       end
 
       params do
-        optional :name, type: String, desc: 'Name of the user'
-        optional :username, type: String, desc: 'Username of the user'
-        optional :email, type: String, desc: 'Custom email address for the user'
-        optional :external, type: Boolean, desc: 'Flag indicating the user is an external user'
+        optional :name, type: String, desc: 'Name of the user. If omitted, uses `Service account user`.'
+        optional :username, type: String, desc: 'Username of the user account. If omitted, generates a name prefixed ' \
+                                            'with `service_account_`.'
+        optional :email, type: String,
+          desc: 'Email address of the user account. If omitted, generates a no-reply email address prefixed with ' \
+            '`service_account_`. Custom email addresses require confirmation, unless the email confirmation ' \
+            'settings are ' \
+            '[turned off](https://docs.gitlab.com/administration/settings/sign_up_restrictions/#confirm-user-email). ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/178689) in GitLab 17.9.'
+        optional :external, type: Boolean,
+          desc: 'Flag indicating the user is an external user. Default is `true`. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/583452) in GitLab 19.5.'
       end
 
       route_setting :authorization, permissions: :create_service_account, boundary_type: :instance,
@@ -48,8 +57,9 @@ module API
       desc 'List all instance service accounts' do
         tags ['service_accounts']
         detail 'Lists all instance service accounts. Use the `page` and `per_page` pagination parameters to filter ' \
-          'the results.'
+          'the results. This feature was introduced in GitLab 17.1.'
         success Entities::ServiceAccount
+        is_array true
         failure [
           { code: 400, message: '400 Bad request' },
           { code: 401, message: '401 Unauthorized' },
@@ -60,8 +70,9 @@ module API
       params do
         use :pagination
         optional :order_by, type: String, values: %w[id username], default: 'id',
-          desc: 'Attribute to sort by'
-        optional :sort, type: String, values: %w[asc desc], default: 'desc', desc: 'Order of sorting'
+          desc: 'Sort results by the specified field.'
+        optional :sort, type: String, values: %w[asc desc], default: 'desc', desc: 'Sort results in ascending or ' \
+                                                                               'descending order.'
       end
 
       # rubocop: disable CodeReuse/ActiveRecord -- for the user or reorder
@@ -80,7 +91,7 @@ module API
 
       desc 'Update an instance service account' do
         tags ['service_accounts']
-        detail 'Updates a specified instance service account.'
+        detail 'Updates a specified instance service account. This feature was introduced in GitLab 18.2.'
         success Entities::ServiceAccount
         failure [
           { code: 400, message: '400 Bad request' },
@@ -91,11 +102,19 @@ module API
       end
 
       params do
-        requires :user_id, type: Integer, desc: 'The ID of the service account user'
-        optional :name, type: String, desc: 'Name of the user'
-        optional :username, type: String, desc: 'Username of the user'
-        optional :email, type: String, desc: 'Custom email address for the user'
-        optional :external, type: Boolean, desc: 'Flag indicating the user is an external user'
+        requires :user_id, type: Integer, desc: 'ID of the service account.'
+        optional :name, type: String, desc: 'Name of the user. If omitted when creating a new service account, ' \
+                                        'uses `Service account user`.'
+        optional :username, type: String, desc: 'Username of the user account. If omitted when creating a new ' \
+                                            'service account, generates a name prefixed with `service_account_`.'
+        optional :email, type: String,
+          desc: 'Email address of the user account. If omitted when creating a new service account, generates a ' \
+            'no-reply email address. Custom email addresses require confirmation, unless the email confirmation ' \
+            'settings are ' \
+            '[turned off](https://docs.gitlab.com/administration/settings/sign_up_restrictions/#confirm-user-email).'
+        optional :external, type: Boolean,
+          desc: 'Flag indicating the user is an external user. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/583452) in GitLab 19.5.'
       end
 
       route_setting :authorization, permissions: :update_service_account, boundary_type: :instance,

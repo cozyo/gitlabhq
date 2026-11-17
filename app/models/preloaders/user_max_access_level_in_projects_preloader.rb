@@ -5,6 +5,8 @@ module Preloaders
   # stores the values in requests store via the ProjectTeam class.
   class UserMaxAccessLevelInProjectsPreloader
     def initialize(projects, user)
+      # Kept so lookups from memberships can use projects and IDs already cached for the request.
+      @project_list = projects if projects.is_a?(Array)
       @projects = if projects.is_a?(Array)
                     Project.id_in(projects)
                   else
@@ -19,6 +21,25 @@ module Preloaders
     def execute
       return unless @user
 
+      Gitlab::Instrumentation::Authz.measure do
+        next preload_from_memberships if Authz::UserProjectGrants.enabled_for?(@user.id)
+
+        preload_from_project_authorizations
+      end
+    end
+
+    private
+
+    # The request cache key only needs the project's class and ID, so the full record isn't loaded.
+    def preload_from_memberships
+      levels = Authz::UserProjectGrants.new(@user.id).max_access_levels(@project_list || @projects)
+
+      levels.each do |project_id, access_level|
+        ProjectTeam.new(Project.instantiate('id' => project_id)).write_member_access_for_user_id(@user.id, access_level)
+      end
+    end
+
+    def preload_from_project_authorizations
       project_authorizations = ProjectAuthorization.arel_table
 
       auths = @projects
@@ -34,8 +55,6 @@ module Preloaders
         ProjectTeam.new(project).write_member_access_for_user_id(@user.id, access_level)
       end
     end
-
-    private
 
     def project_auth_join
       project_authorizations = ProjectAuthorization.arel_table

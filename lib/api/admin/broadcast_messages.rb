@@ -18,6 +18,7 @@ module API
         desc 'List all broadcast messages' do
           detail 'Lists all broadcast messages for the instance.'
           success Entities::System::BroadcastMessage
+          is_array true
           tags ['broadcast_messages']
         end
         params do

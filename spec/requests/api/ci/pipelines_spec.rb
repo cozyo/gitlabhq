@@ -17,7 +17,7 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
 
   let_it_be(:pipeline) do
     create(
-      :ci_empty_pipeline,
+      :ci_pipeline,
       project: project,
       sha: project.commit.id,
       ref: project.default_branch,
@@ -69,7 +69,9 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
         it 'includes pipeline source' do
           get api("/projects/#{project.id}/pipelines", user)
 
-          expect(json_response.first.keys).to contain_exactly(*%w[id iid project_id sha ref status web_url created_at updated_at source name])
+          expect(json_response.first.keys).to match_array(
+            %w[id iid project_id sha ref status web_url created_at updated_at source name]
+          )
         end
       end
 
@@ -83,7 +85,7 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
 
         3.times do
           create(
-            :ci_empty_pipeline,
+            :ci_pipeline,
             project: project,
             sha: project.commit.id,
             ref: project.default_branch,
@@ -356,7 +358,7 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
         end
 
         context 'when name is provided' do
-          let_it_be(:pipeline2) { create(:ci_empty_pipeline, project: project, user: user, name: 'Chatops pipeline') }
+          let_it_be(:pipeline2) { create(:ci_pipeline, project: project, user: user, name: 'Chatops pipeline') }
 
           it 'filters by name' do
             get api("/projects/#{project.id}/pipelines", user), params: { name: 'Build pipeline' }
@@ -365,6 +367,36 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
             expect(response).to include_pagination_headers
             expect(json_response.length).to eq(1)
             expect(json_response.first['name']).to eq('Build pipeline')
+          end
+        end
+
+        context 'when iids are specified' do
+          let_it_be(:child_pipeline) { create(:ci_pipeline, project: project, source: :parent_pipeline) }
+          let_it_be(:other_pipeline) { create(:ci_pipeline, project: project) }
+
+          it 'returns the requested pipelines, including child pipelines', :aggregate_failures do
+            get api("/projects/#{project.id}/pipelines", user), params: { iids: [pipeline.iid, child_pipeline.iid] }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.pluck('id')).to contain_exactly(pipeline.id, child_pipeline.id)
+          end
+
+          it 'accepts a comma-separated list' do
+            get api("/projects/#{project.id}/pipelines", user), params: { iids: "#{pipeline.iid},#{other_pipeline.iid}" }
+
+            expect(json_response.pluck('id')).to contain_exactly(pipeline.id, other_pipeline.id)
+          end
+        end
+
+        context 'when ids are specified' do
+          let_it_be(:child_pipeline) { create(:ci_pipeline, project: project, source: :parent_pipeline) }
+          let_it_be(:other_pipeline) { create(:ci_pipeline, project: project) }
+
+          it 'returns the requested pipelines, including child pipelines', :aggregate_failures do
+            get api("/projects/#{project.id}/pipelines", user), params: { ids: [other_pipeline.id, child_pipeline.id] }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.pluck('id')).to contain_exactly(other_pipeline.id, child_pipeline.id)
           end
         end
       end
@@ -503,7 +535,7 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
         end
 
         context 'jobs in different pipelines' do
-          let!(:pipeline2) { create(:ci_empty_pipeline, project: project) }
+          let!(:pipeline2) { create(:ci_pipeline, project: project) }
           let!(:job2) { create(:ci_build, pipeline: pipeline2) }
 
           it 'excludes jobs from other pipelines' do
@@ -599,6 +631,37 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
         let(:request) do
           get api("/projects/#{project.id}/pipelines/#{pipeline.id}/jobs", personal_access_token: pat)
         end
+      end
+
+      # A second invocation on a public boundary, so the shared example's public-access-bypass case
+      # runs instead of skipping. The private invocation above still covers the other scenarios.
+      context 'when the project is public' do
+        before do
+          project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+        end
+
+        it_behaves_like 'authorizing granular token permissions', :read_pipeline_job do
+          let(:boundary_object) { project }
+          let(:request) do
+            get api("/projects/#{project.id}/pipelines/#{pipeline.id}/jobs", personal_access_token: pat)
+          end
+        end
+      end
+    end
+
+    # With Public pipelines off an anonymous user cannot read the jobs, so the public access bypass
+    # does not grant read_pipeline_job.
+    context 'when the project is public and public_builds is false' do
+      before do
+        project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC, public_builds: false)
+      end
+
+      it 'refuses a fine-grained token without Pipeline: Read for the project', :aggregate_failures do
+        get api("/projects/#{project.id}/pipelines/#{pipeline.id}/jobs",
+          personal_access_token: create(:granular_pat, user: non_member))
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_granular_scope')
       end
     end
   end
@@ -721,7 +784,7 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
         end
 
         context 'bridges in different pipelines' do
-          let!(:pipeline2) { create(:ci_empty_pipeline, project: project) }
+          let!(:pipeline2) { create(:ci_pipeline, project: project) }
           let!(:bridge2) { create(:ci_bridge, pipeline: pipeline2) }
 
           it 'excludes bridges from other pipelines' do
@@ -812,6 +875,37 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
         let(:request) do
           get api("/projects/#{project.id}/pipelines/#{pipeline.id}/#{route_suffix}", personal_access_token: pat)
         end
+      end
+
+      # A second invocation on a public boundary, so the shared example's public-access-bypass case
+      # runs instead of skipping. The private invocation above still covers the other scenarios.
+      context 'when the project is public' do
+        before do
+          project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+        end
+
+        it_behaves_like 'authorizing granular token permissions', :read_pipeline_bridge do
+          let(:boundary_object) { project }
+          let(:request) do
+            get api("/projects/#{project.id}/pipelines/#{pipeline.id}/#{route_suffix}", personal_access_token: pat)
+          end
+        end
+      end
+    end
+
+    # With Public pipelines off an anonymous user cannot read the bridges, so the public access bypass
+    # does not grant read_pipeline_bridge.
+    context 'when the project is public and public_builds is false' do
+      before do
+        project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC, public_builds: false)
+      end
+
+      it 'refuses a fine-grained token without Pipeline: Read for the project', :aggregate_failures do
+        get api("/projects/#{project.id}/pipelines/#{pipeline.id}/#{route_suffix}",
+          personal_access_token: create(:granular_pat, user: non_member))
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_granular_scope')
       end
     end
   end
@@ -1114,10 +1208,12 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
       it 'has all the required keys in the response' do
         get api("/projects/#{project.id}/pipelines/#{pipeline.id}", user)
 
-        expect(json_response.keys).to contain_exactly(*%w[
-          id iid project_id sha ref status web_url created_at updated_at source name before_sha tag yaml_errors user
-          started_at finished_at committed_at duration queued_duration coverage detailed_status archived
-        ])
+        expect(json_response.keys).to match_array(
+          %w[
+            id iid project_id sha ref status web_url created_at updated_at source name before_sha tag yaml_errors user
+            started_at finished_at committed_at duration queued_duration coverage detailed_status archived
+          ]
+        )
       end
 
       it 'returns project pipeline', :aggregate_failures do
@@ -1207,7 +1303,7 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
 
       let_it_be(:second_pipeline) do
         create(
-          :ci_empty_pipeline,
+          :ci_pipeline,
           project: project,
           sha: second_branch.target,
           ref: second_branch.name,
@@ -1218,7 +1314,7 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
 
       before_all do
         create(
-          :ci_empty_pipeline,
+          :ci_pipeline,
           project: project,
           sha: project.commit.parent.id,
           ref: project.default_branch,
@@ -1299,6 +1395,21 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
         end
       end
 
+      context 'when the pipeline variables file is missing from storage' do
+        let_it_be(:pipeline) { create(:ci_pipeline, project: project, user: user) }
+
+        before_all do
+          create(:ci_pipeline_artifact, :with_pipeline_variables, pipeline: pipeline).file.remove!
+        end
+
+        it 'returns not found', :aggregate_failures do
+          subject
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(json_response['message']).to eq('404 Pipeline variables file Not Found')
+        end
+      end
+
       it_behaves_like 'authorizing granular token permissions', :read_pipeline_variable do
         let(:boundary_object) { project }
         let(:request) do
@@ -1309,7 +1420,7 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
 
     context 'user is a developer' do
       let_it_be(:pipeline_owner_user) { create(:user) }
-      let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project, user: pipeline_owner_user) }
+      let_it_be(:pipeline) { create(:ci_pipeline, project: project, user: pipeline_owner_user) }
 
       before do
         project.add_developer(api_user)
@@ -1589,6 +1700,30 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
       end
     end
 
+    context 'when all jobs have completed successfully' do
+      before do
+        create(:ci_build, :success, pipeline: pipeline)
+        ::Ci::ProcessPipelineService.new(pipeline).execute
+      end
+
+      it 'preserves the completion timestamp and jobs', :aggregate_failures do
+        finished_at = pipeline.reload.finished_at
+        job_ids = pipeline.builds.ids
+
+        expect(pipeline).to be_success
+        expect(finished_at).to be_present
+        expect(pipeline.needs_processing?).to be(false)
+
+        post api("/projects/#{project.id}/pipelines/#{pipeline.id}/retry", user)
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['status']).to eq('success')
+        expect(json_response['finished_at']).to eq(finished_at.iso8601(3))
+        expect(pipeline.reload.finished_at).to eq(finished_at)
+        expect(pipeline.builds.ids).to match_array(job_ids)
+      end
+    end
+
     context 'unauthorized user' do
       it 'does not return a project pipeline', :aggregate_failures do
         post api("/projects/#{project.id}/pipelines/#{pipeline.id}/retry", non_member)
@@ -1659,7 +1794,7 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
 
   describe 'POST /projects/:id/pipelines/:pipeline_id/cancel' do
     let_it_be(:pipeline) do
-      create(:ci_empty_pipeline, project: project, sha: project.commit.id, ref: project.default_branch)
+      create(:ci_pipeline, project: project, sha: project.commit.id, ref: project.default_branch)
     end
 
     let_it_be_with_reload(:job) { create(:ci_build, :running, pipeline: pipeline) }
@@ -1911,7 +2046,8 @@ RSpec.describe API::Ci::Pipelines, feature_category: :continuous_integration do
           },
           'pipeline_id' => {
             type: 'integer',
-            description: 'ID of the pipeline.'
+            description: 'ID of the pipeline. In a CI/CD job, the `CI_PIPELINE_ID` predefined variable holds this ' \
+              'value.'
           },
           'per_page' => {
             type: 'integer',

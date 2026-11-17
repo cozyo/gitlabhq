@@ -94,6 +94,8 @@ module Gitlab
 
         def collect(node)
           each_selection(node) do |child|
+            collect_directive_variables(child)
+
             case child
             when GraphQL::Language::Nodes::Field
               @future_field_names << child.name unless child.name.start_with?('__')
@@ -119,6 +121,8 @@ module Gitlab
             next if definition.nil?
 
             each_selection(definition) do |node|
+              collect_directive_variables(node)
+
               case node
               when GraphQL::Language::Nodes::Field
                 node.arguments.each { |argument| collect_variables(argument.value) }
@@ -135,6 +139,12 @@ module Gitlab
           return unless node.respond_to?(:selections)
 
           node.selections.each { |child| each_selection(child, &block) }
+        end
+
+        def collect_directive_variables(node)
+          node.directives.each do |directive|
+            directive.arguments.each { |argument| collect_variables(argument.value) }
+          end
         end
 
         def collect_variables(value)

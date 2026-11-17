@@ -60,6 +60,18 @@ RSpec.describe RateLimitedService, feature_category: :rate_limiting do
           expect { subject.rate_limit!(service) }.to raise_error(described_class::RateLimitedError, 'This endpoint has been requested too many times. Try again later.')
         end
       end
+
+      context 'when called more than once' do
+        let(:allowlist) { -> { %w[support-bot] } }
+        let(:opts) { { scope: scope, users_allowlist: allowlist } }
+
+        it 'reads the allowlist on every call' do
+          allow(rate_limiter).to receive(:throttled?).and_return(false)
+          expect(allowlist).to receive(:call).twice.and_call_original
+
+          2.times { subject.rate_limit!(service) }
+        end
+      end
     end
   end
 
@@ -134,6 +146,18 @@ RSpec.describe RateLimitedService, feature_category: :rate_limiting do
       context 'but does not apply rate limiting' do
         it 'calls super' do
           expect(rate_limiter_scoped_and_keyed).to receive(:rate_limit!).with(subject).and_return(nil)
+
+          expect(subject.execute).to eq('main logic here')
+        end
+      end
+
+      context 'when the service exempts the caller' do
+        before do
+          allow(subject).to receive(:rate_limit_exempt?).and_return(true)
+        end
+
+        it 'calls super without rate limiting' do
+          expect(rate_limiter_scoped_and_keyed).not_to receive(:rate_limit!)
 
           expect(subject.execute).to eq('main logic here')
         end

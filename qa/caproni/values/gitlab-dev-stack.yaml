@@ -24,6 +24,18 @@ postgres:
             - btree_gist
             - amcheck
             - pg_stat_statements
+        # For the OIDC consumer (caproni.oidc-consumer.yaml); an empty database costs nothing
+        - name: gitlabhq_consumer
+          owner: gitlab-dev-stack
+          extensions:
+            - pg_trgm
+            - btree_gist
+            - amcheck
+            - pg_stat_statements
+        # Declaring it creates the database, its owner role and the *-openbao-conn secret;
+        # OpenBao itself only deploys when caproni.openbao.yaml is composed
+        - name: openbao
+          owner: openbao
 
 valkey:
   enabled: true

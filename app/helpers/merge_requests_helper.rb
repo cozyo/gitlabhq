@@ -3,7 +3,6 @@
 module MergeRequestsHelper
   include Gitlab::Utils::StrongMemoize
   include CompareHelper
-  DIFF_BATCH_ENDPOINT_PER_PAGE = 5
 
   def create_mr_button_from_event?(event)
     create_mr_button?(from: event.branch_name, source_project: event.project)
@@ -133,7 +132,7 @@ module MergeRequestsHelper
       _('Not available for private projects')
     elsif ProtectedBranch.protected?(merge_request.source_project, merge_request.source_branch)
       _('Not available for protected branches')
-    elsif !merge_request.author.can?(:push_code, merge_request.source_project)
+    elsif !Ability.allowed?(merge_request.author, :push_code, merge_request.source_project)
       _('Merge request author cannot push to target project')
     end
   end
@@ -167,40 +166,6 @@ module MergeRequestsHelper
 
   # Overridden in EE
   def summarize_new_merge_request_disabled_reason(_merge_request); end
-
-  def diffs_tab_pane_data(project, merge_request, params)
-    {
-      "is-locked": merge_request.discussion_locked?,
-      endpoint: diffs_project_merge_request_path(project, merge_request, 'json', params),
-      endpoint_metadata: @endpoint_metadata_url,
-      endpoint_batch: diffs_batch_project_json_merge_request_path(project, merge_request, 'json', params),
-      endpoint_coverage: @coverage_path,
-      endpoint_diff_for_path: diff_for_path_namespace_project_merge_request_path(
-        format: 'json',
-        id: merge_request.iid,
-        namespace_id: project.namespace.to_param,
-        project_id: project.path
-      ),
-      help_page_path: help_page_path('user/project/merge_requests/reviews/suggestions.md'),
-      current_user_data: @current_user_data,
-      update_current_user_path: @update_current_user_path,
-      project_path: merge_request.project.full_path,
-      changes_empty_state_illustration: image_path('illustrations/empty-state/empty-commit-md.svg'),
-      is_fluid_layout: fluid_layout.to_s,
-      dismiss_endpoint: callouts_path,
-      show_suggest_popover: show_suggest_popover?.to_s,
-      show_whitespace_default: @show_whitespace_default.to_s,
-      file_by_file_default: @file_by_file_default.to_s,
-      default_suggestion_commit_message: default_suggestion_commit_message(project),
-      source_project_default_url: merge_request.source_project && default_url_to_repo(merge_request.source_project),
-      source_project_full_path: merge_request.source_project&.full_path,
-      is_forked: project.forked?.to_s,
-      new_comment_template_paths: new_comment_template_paths(project.group, project).to_json,
-      iid: merge_request.iid,
-      per_page: DIFF_BATCH_ENDPOINT_PER_PAGE,
-      linked_file_url: @linked_file_url
-    }
-  end
 
   def award_emoji_merge_request_api_path(merge_request)
     api_v4_projects_merge_requests_award_emoji_path(id: merge_request.project.id, merge_request_iid: merge_request.iid)
@@ -272,7 +237,6 @@ module MergeRequestsHelper
       full_path: project.full_path,
       has_any_merge_requests: project_merge_requests(project).exists?.to_s,
       new_merge_request_path: merge_project && project_new_merge_request_path(merge_project),
-      export_csv_path: export_csv_project_merge_requests_path(project),
       releases_endpoint: project_releases_path(project, format: :json),
       can_bulk_update: can?(current_user, :admin_merge_request, project).to_s,
       environment_names_path: unfoldered_environment_names_project_path(project, :json),
@@ -371,8 +335,7 @@ module MergeRequestsHelper
         Gitlab::CurrentSettings.restricted_visibility_levels&.include?(Gitlab::VisibilityLevel::PUBLIC).to_s,
       is_signed_in: current_user.present?.to_s,
       saved_view_limit: ::MergeRequests::SavedView.views_limit,
-      saved_views_enabled: Feature.enabled?(:mr_dashboard_saved_views, current_user).to_s,
-      vue_search_enabled: Feature.enabled?(:mr_dashboard_vue_search, current_user).to_s
+      saved_views_enabled: Feature.enabled?(:mr_dashboard_saved_views, current_user).to_s
     }
   end
 
@@ -382,10 +345,6 @@ module MergeRequestsHelper
     return unless Gitlab::CurrentSettings.gitpod_enabled && current_user&.gitpod_enabled
 
     "#{Gitlab::CurrentSettings.gitpod_url}##{Gitlab::UrlBuilder.build(merge_request)}"
-  end
-
-  def default_suggestion_commit_message(project)
-    project.suggestion_commit_message.presence || Gitlab::Suggestions::CommitMessage::DEFAULT_SUGGESTION_COMMIT_MESSAGE
   end
 
   def merge_request_source_branch(merge_request)

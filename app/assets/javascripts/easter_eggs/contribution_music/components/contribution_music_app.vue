@@ -113,7 +113,42 @@ export default {
     },
     PlayerLogo: {
       mounted() {
-        drawLogo(this.$el, LOGO_HEIGHT);
+        this.draw();
+        window.addEventListener('resize', this.scheduleDraw);
+        window.visualViewport?.addEventListener('resize', this.scheduleDraw);
+        this.watchPixelRatio();
+      },
+      beforeDestroy() {
+        window.removeEventListener('resize', this.scheduleDraw);
+        window.visualViewport?.removeEventListener('resize', this.scheduleDraw);
+        cancelAnimationFrame(this.drawFrame);
+        this.pixelRatioMediaQuery.removeEventListener('change', this.handlePixelRatioChange);
+      },
+      methods: {
+        draw() {
+          drawLogo(this.$el, LOGO_HEIGHT);
+        },
+        scheduleDraw() {
+          if (this.drawFrame != null) {
+            return;
+          }
+
+          this.drawFrame = requestAnimationFrame(() => {
+            this.drawFrame = null;
+            this.draw();
+          });
+        },
+        handlePixelRatioChange() {
+          this.scheduleDraw();
+          this.watchPixelRatio();
+        },
+        watchPixelRatio() {
+          this.pixelRatioMediaQuery?.removeEventListener('change', this.handlePixelRatioChange);
+          this.pixelRatioMediaQuery = window.matchMedia(
+            `(resolution: ${window.devicePixelRatio}dppx)`,
+          );
+          this.pixelRatioMediaQuery.addEventListener('change', this.handlePixelRatioChange);
+        },
       },
       render(createElement) {
         return createElement('canvas', { attrs: { role: 'img', 'aria-label': 'GitLab' } });

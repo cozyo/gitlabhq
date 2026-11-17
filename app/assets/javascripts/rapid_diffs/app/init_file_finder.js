@@ -4,12 +4,28 @@ import { pinia } from '~/pinia/instance';
 import { useFileBrowser } from '~/diffs/stores/file_browser';
 import { DiffFile } from '~/rapid_diffs/web_components/diff_file';
 import FindFile from '~/vue_shared/components/file_finder/index.vue';
+import { Mousetrap } from '~/lib/mousetrap';
+import { keysFor, MR_GO_TO_FILE } from '~/behaviors/shortcuts/keybindings';
+import { addShortcutsExtension } from '~/behaviors/shortcuts';
+
+function createFileFinderShortcuts(vm) {
+  // Extensions are instantiated after the global shortcuts bind `t` (find file),
+  // so binding here deterministically gives `t` to the finder.
+  return class ShortcutsFileFinder {
+    constructor() {
+      Mousetrap.bind(keysFor(MR_GO_TO_FILE), (e) => {
+        e?.preventDefault?.();
+        vm.toggle(!vm.visible);
+      });
+    }
+  };
+}
 
 export function initFileFinder() {
   const el = document.getElementById('js-diff-file-finder');
   if (!el) return null;
 
-  return new Vue({
+  const vm = new Vue({
     el,
     name: 'RapidDiffsFileFinder',
     pinia,
@@ -51,4 +67,8 @@ export function initFileFinder() {
       });
     },
   });
+
+  addShortcutsExtension(createFileFinderShortcuts(vm));
+
+  return vm;
 }

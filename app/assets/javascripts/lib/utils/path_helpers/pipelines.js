@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { resolveOrganizationScope, splitProjectFullPath } from '~/lib/utils/path_helpers/utils';
+import { splitProjectFullPath } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -16,21 +16,14 @@ import { resolveOrganizationScope, splitProjectFullPath } from '~/lib/utils/path
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectPipelinesSettingsPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectPipelinesSettingsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[6,"settings"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
   const _namespaceProjectPipelinesSettingsPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[6,"settings"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectPipelinesSettingsPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectPipelinesSettingsPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectPipelinesSettingsPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -43,21 +36,14 @@ export const projectPipelinesSettingsPath = /*#__PURE__*/ (projectFullPath, ...a
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const chartsProjectPipelinesPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _chartsOrganizationNamespaceProjectPipelinesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[6,"charts"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
   const _chartsNamespaceProjectPipelinesPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[6,"charts"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _chartsOrganizationNamespaceProjectPipelinesPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _chartsNamespaceProjectPipelinesPath(namespacePath, projectPath, ...routeArgs);
+  return _chartsNamespaceProjectPipelinesPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -70,21 +56,14 @@ export const chartsProjectPipelinesPath = /*#__PURE__*/ (projectFullPath, ...arg
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const latestProjectPipelinesPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _latestOrganizationNamespaceProjectPipelinesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"ref":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[1,[2,[7,"/"],[5,[3,"ref"]]]],[2,[7,"/"],[2,[6,"latest"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]);
   const _latestNamespaceProjectPipelinesPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"ref":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[1,[2,[7,"/"],[5,[3,"ref"]]]],[2,[7,"/"],[2,[6,"latest"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _latestOrganizationNamespaceProjectPipelinesPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _latestNamespaceProjectPipelinesPath(namespacePath, projectPath, ...routeArgs);
+  return _latestNamespaceProjectPipelinesPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -98,21 +77,14 @@ export const latestProjectPipelinesPath = /*#__PURE__*/ (projectFullPath, ...arg
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const stageProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _stageOrganizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"stage"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _stageNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"stage"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _stageOrganizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _stageNamespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _stageNamespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -126,21 +98,14 @@ export const stageProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args)
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const cancelProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _cancelOrganizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"cancel"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _cancelNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"cancel"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _cancelOrganizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _cancelNamespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _cancelNamespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -154,21 +119,14 @@ export const cancelProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const retryProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _retryOrganizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"retry"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _retryNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"retry"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _retryOrganizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _retryNamespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _retryNamespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -182,21 +140,14 @@ export const retryProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args)
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const buildsProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _buildsOrganizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"builds"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _buildsNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"builds"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _buildsOrganizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _buildsNamespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _buildsNamespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -210,21 +161,14 @@ export const buildsProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const failuresProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _failuresOrganizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"failures"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _failuresNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"failures"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _failuresOrganizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _failuresNamespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _failuresNamespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -238,21 +182,14 @@ export const failuresProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...ar
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const statusProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _statusOrganizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"status"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _statusNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"status"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _statusOrganizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _statusNamespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _statusNamespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -266,21 +203,14 @@ export const statusProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const testReportProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _testReportOrganizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"test_report"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _testReportNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"test_report"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _testReportOrganizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _testReportNamespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _testReportNamespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -294,21 +224,14 @@ export const testReportProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const manualVariablesProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _manualVariablesOrganizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"manual_variables"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _manualVariablesNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"manual_variables"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _manualVariablesOrganizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _manualVariablesNamespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _manualVariablesNamespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -322,21 +245,14 @@ export const manualVariablesProjectPipelinePath = /*#__PURE__*/ (projectFullPath
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const downloadableArtifactsProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _downloadableArtifactsOrganizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"downloadable_artifacts"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _downloadableArtifactsNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"downloadable_artifacts"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _downloadableArtifactsOrganizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _downloadableArtifactsNamespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _downloadableArtifactsNamespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -351,21 +267,14 @@ export const downloadableArtifactsProjectPipelinePath = /*#__PURE__*/ (projectFu
  * @param {any} pipelineId
  * @param {any} stageName
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectPipelineStagePlayManualPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectPipelineStagePlayManualPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"pipeline_id":{"r":true},"stage_name":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"pipeline_id"],[2,[7,"/"],[2,[6,"stages"],[2,[7,"/"],[2,[3,"stage_name"],[2,[7,"/"],[2,[6,"play_manual"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]]]);
   const _namespaceProjectPipelineStagePlayManualPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"pipeline_id":{"r":true},"stage_name":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"pipeline_id"],[2,[7,"/"],[2,[6,"stages"],[2,[7,"/"],[2,[3,"stage_name"],[2,[7,"/"],[2,[6,"play_manual"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectPipelineStagePlayManualPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectPipelineStagePlayManualPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectPipelineStagePlayManualPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -379,21 +288,14 @@ export const projectPipelineStagePlayManualPath = /*#__PURE__*/ (projectFullPath
  * @param {string} projectFullPath
  * @param {any} pipelineId
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const summaryProjectPipelineTestsPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _summaryOrganizationNamespaceProjectPipelineTestsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"pipeline_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"pipeline_id"],[2,[7,"/"],[2,[6,"tests"],[2,[7,"/"],[2,[6,"summary"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]);
   const _summaryNamespaceProjectPipelineTestsPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"pipeline_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"pipeline_id"],[2,[7,"/"],[2,[6,"tests"],[2,[7,"/"],[2,[6,"summary"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _summaryOrganizationNamespaceProjectPipelineTestsPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _summaryNamespaceProjectPipelineTestsPath(namespacePath, projectPath, ...routeArgs);
+  return _summaryNamespaceProjectPipelineTestsPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -408,21 +310,14 @@ export const summaryProjectPipelineTestsPath = /*#__PURE__*/ (projectFullPath, .
  * @param {any} pipelineId
  * @param {any} suiteName
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectPipelineTestPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectPipelineTestPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"pipeline_id":{"r":true},"suite_name":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"pipeline_id"],[2,[7,"/"],[2,[6,"tests"],[2,[7,"/"],[2,[3,"suite_name"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]);
   const _namespaceProjectPipelineTestPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"pipeline_id":{"r":true},"suite_name":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"pipeline_id"],[2,[7,"/"],[2,[6,"tests"],[2,[7,"/"],[2,[3,"suite_name"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectPipelineTestPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectPipelineTestPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectPipelineTestPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -435,21 +330,14 @@ export const projectPipelineTestPath = /*#__PURE__*/ (projectFullPath, ...args) 
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectPipelinesPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectPipelinesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
   const _namespaceProjectPipelinesPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectPipelinesPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectPipelinesPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectPipelinesPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -462,21 +350,14 @@ export const projectPipelinesPath = /*#__PURE__*/ (projectFullPath, ...args) => 
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const newProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _newOrganizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
   const _newNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _newOrganizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _newNamespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _newNamespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -490,21 +371,14 @@ export const newProjectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) =
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
   const _namespaceProjectPipelinePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipelines"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectPipelinePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectPipelinePath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectPipelinePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -518,21 +392,14 @@ export const projectPipelinePath = /*#__PURE__*/ (projectFullPath, ...args) => {
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const playProjectPipelineSchedulePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _playOrganizationNamespaceProjectPipelineSchedulePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"play"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _playNamespaceProjectPipelineSchedulePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"play"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _playOrganizationNamespaceProjectPipelineSchedulePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _playNamespaceProjectPipelineSchedulePath(namespacePath, projectPath, ...routeArgs);
+  return _playNamespaceProjectPipelineSchedulePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -546,21 +413,14 @@ export const playProjectPipelineSchedulePath = /*#__PURE__*/ (projectFullPath, .
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const takeOwnershipProjectPipelineSchedulePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _takeOwnershipOrganizationNamespaceProjectPipelineSchedulePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"take_ownership"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _takeOwnershipNamespaceProjectPipelineSchedulePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"take_ownership"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _takeOwnershipOrganizationNamespaceProjectPipelineSchedulePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _takeOwnershipNamespaceProjectPipelineSchedulePath(namespacePath, projectPath, ...routeArgs);
+  return _takeOwnershipNamespaceProjectPipelineSchedulePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -573,21 +433,14 @@ export const takeOwnershipProjectPipelineSchedulePath = /*#__PURE__*/ (projectFu
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectPipelineSchedulesPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectPipelineSchedulesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
   const _namespaceProjectPipelineSchedulesPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectPipelineSchedulesPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectPipelineSchedulesPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectPipelineSchedulesPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -600,21 +453,14 @@ export const projectPipelineSchedulesPath = /*#__PURE__*/ (projectFullPath, ...a
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const newProjectPipelineSchedulePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _newOrganizationNamespaceProjectPipelineSchedulePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
   const _newNamespaceProjectPipelineSchedulePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _newOrganizationNamespaceProjectPipelineSchedulePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _newNamespaceProjectPipelineSchedulePath(namespacePath, projectPath, ...routeArgs);
+  return _newNamespaceProjectPipelineSchedulePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -628,21 +474,14 @@ export const newProjectPipelineSchedulePath = /*#__PURE__*/ (projectFullPath, ..
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const editProjectPipelineSchedulePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _editOrganizationNamespaceProjectPipelineSchedulePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
   const _editNamespaceProjectPipelineSchedulePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _editOrganizationNamespaceProjectPipelineSchedulePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _editNamespaceProjectPipelineSchedulePath(namespacePath, projectPath, ...routeArgs);
+  return _editNamespaceProjectPipelineSchedulePath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -656,20 +495,13 @@ export const editProjectPipelineSchedulePath = /*#__PURE__*/ (projectFullPath, .
  * @param {string} projectFullPath
  * @param {any} id
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectPipelineSchedulePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectPipelineSchedulePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
   const _namespaceProjectPipelineSchedulePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectPipelineSchedulePath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectPipelineSchedulePath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectPipelineSchedulePath(namespacePath, projectPath, ...args);
 };
 

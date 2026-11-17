@@ -13,10 +13,6 @@ import ValidationSegment from './validation_segment.vue';
 
 export default {
   name: 'PipelineEditorHeader',
-  i18n: {
-    pipelineStatusText: s__('Pipeline|Checking pipeline status'),
-    pipelineIidFetchError: s__('Pipelines|There was a problem fetching the pipeline iid.'),
-  },
   components: {
     GlCard,
     GlLoadingIcon,
@@ -74,7 +70,7 @@ export default {
         return project?.pipeline?.iid || '';
       },
       error() {
-        createAlert({ message: this.$options.i18n.pipelineIidFetchError });
+        createAlert({ message: s__('Pipelines|There was a problem fetching the pipeline iid.') });
       },
     },
   },
@@ -102,7 +98,7 @@ export default {
     <template v-if="showPipelineSummary" #header>
       <div v-if="isWaitingForIid" class="gl-mx-2 gl-flex gl-items-center">
         <gl-loading-icon class="gl-mr-4" />
-        {{ $options.i18n.pipelineStatusText }}
+        {{ s__('Pipeline|Checking pipeline status') }}
       </div>
       <pipeline-summary
         v-else

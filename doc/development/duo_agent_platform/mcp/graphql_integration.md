@@ -158,6 +158,10 @@ module Mcp
 
         QUERIES_ROOT = Rails.root.join('app/graphql/queries/mcp').freeze
         IMPORT_PATTERN = %r{^#\s*import "\./(?<path>[^"]+)"$}
+        HIDDEN_DENIAL_REASONS = [
+          ::Mcp::Tools::Base::Response::Reason::NOT_FOUND,
+          ::Mcp::Tools::Base::Response::Reason::UNAUTHORIZED
+        ].freeze
 
         def self.load_graphql(relative_path)
           query = read_graphql_file(relative_path)
@@ -173,11 +177,12 @@ module Mcp
           File.read(QUERIES_ROOT.join(relative_path))
         end
 
-        attr_reader :current_user, :params
+        attr_reader :current_user, :params, :access_token
 
-        def initialize(current_user:, params:, version: nil)
+        def initialize(current_user:, params:, access_token:, version: nil)
           @current_user = current_user
           @params = params
+          @access_token = access_token
           initialize_version(version)
         end
 
@@ -199,21 +204,48 @@ module Mcp
         end
 
         def execute
+          denied_earlier = ::Current.granular_denied_permissions
+          ::Current.granular_denied_permissions = nil
+
           result = GitlabSchema.execute(
             graphql_operation_for_version,
             variables: build_variables_for_version,
             context: execution_context
           )
+          denied = Array(::Current.granular_denied_permissions)
 
-          process_result(result)
+          response = process_result(result)
+          return granular_denied_error(denied) if denied.any? && hides_denial?(response)
+
+          response
+        ensure
+          ::Current.add_granular_denied_permissions(denied_earlier)
         end
 
         private
 
+        def hides_denial?(response)
+          ::Mcp::Tools::Base::Response.error?(response) &&
+            HIDDEN_DENIAL_REASONS.include?(response[:reason])
+        end
+
+        # GraphQL turns a granular token denial on a query into null data, which tools report as not found.
+        # Denials are recorded only after the boundary visibility check, so hidden projects and groups stay hidden.
+        def granular_denied_error(permissions)
+          ::Mcp::Tools::Base::Response.error(
+            ::Authz::Tokens::AuthorizeGranularScopesService.access_denied_message(
+              token: access_token, permissions: permissions
+            ),
+            reason: ::Mcp::Tools::Base::Response::Reason::UNAUTHORIZED
+          )
+        end
+
         def execution_context
           {
             current_user: current_user,
-            is_sessionless_user: false
+            access_token: access_token,
+            is_sessionless_user: false,
+            mcp_tool: mcp_tool_identifier
           }
         end
 
@@ -352,6 +384,7 @@ module Mcp
     module Base
       class GraphqlService < BaseService
         include Mcp::Tools::Concerns::Versionable
+        include Mcp::Tools::Concerns::GranularTokenAuthorization
         extend Gitlab::Utils::Override
 
         def initialize(name:, version: nil)
@@ -362,7 +395,7 @@ module Mcp
         override :set_cred
         def set_cred(current_user: nil, access_token: nil)
           @current_user = current_user
-          _ = access_token # access_token is not used in GraphqlService
+          @access_token = access_token
         end
 
         override :execute
@@ -394,7 +427,8 @@ module Mcp
           tool = graphql_tool_class.new(
             current_user: current_user,
             params: arguments,
-            version: version
+            version: version,
+            access_token: access_token
           )
 
           tool.execute
@@ -411,6 +445,7 @@ end
 - **Versionable**: Supports multiple versions with `register_version`
 - **User validation**: Ensures `current_user` is set before execution
 - **GraphQL tool integration**: Provides `execute_graphql_tool` helper to instantiate and execute GraphQL tools
+- **Access token**: Passes the caller's access token to the GraphQL tool, so granular token checks apply
 - **Template pattern**: Subclasses define `graphql_tool_class` and version-specific `perform_X_Y_Z` methods
 
 ### Versionable Concern Enhancements
@@ -448,27 +483,6 @@ def build_variables_for_version
 end
 ```
 
-**Version-Specific Variable Building:**
-
-Tools can define version-specific variable building methods:
-
-```ruby
-# Default implementation
-def build_variables
-  { input: { projectPath: params[:project_path] } }
-end
-
-# Version 2.0.0 specific implementation
-def build_variables_v2_0_0
-  {
-    input: {
-      projectPath: params[:project_path],
-      includeArchived: params[:include_archived]
-    }.compact
-  }
-end
-```
-
 ### Service Wrapper Pattern
 
 **File**: `app/services/mcp/tools/notes/save_note_service.rb`
@@ -484,11 +498,15 @@ module Mcp
     module Notes
       class SaveNoteService < Base::GraphqlService
         register_version '0.1.0', {
+          toolset: :core,
           description: 'Add a comment to a GitLab merge request or work item, or reply to an existing ' \
             'discussion thread',
           annotations: {
+            title: 'Add comment',
             readOnlyHint: false,
-            destructiveHint: false
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false
           },
           input_schema: {
             type: 'object',
@@ -544,7 +562,10 @@ end
 - **Inheritance from GraphqlService**: Provides user validation and GraphQL tool execution infrastructure
 - **Version registration**: Uses register_version to define tool metadata per version
 - **Automatic `additionalProperties: false`**: The shared tool abstraction rejects unrecognized arguments by default, so you do not add `additionalProperties` to `input_schema`. To accept arbitrary arguments, set `additionalProperties: true`. Schemas that use `oneOf`, `anyOf`, `allOf`, or `$ref` keep their own behavior.
-- **Version-specific methods**: Implement perform_v0_1_0, perform_v0_2_0, etc. for different versions
+- **Version-specific methods**: Implement `perform_v0_1_0` for the tool's registered version.
+  The `Mcp/VersionedMethodNaming` RuboCop rule detects legacy method names such as `perform_0_1_0` and
+  `build_variables_0_1_0`. `rubocop -A` corrects them to the `perform_v0_1_0` and `build_variables_v0_1_0`
+  forms expected by version dispatch. The `build_variables_v*` methods take no arguments.
 - **GraphQL tool class**: Override `graphql_tool_class` to specify which tool to use
 - **Simplified perform methods**: Just call `execute_graphql_tool(arguments)` which handles tool instantiation and execution
 - **Response handling**: Tool execution returns MCP Response directly
@@ -587,7 +608,10 @@ mutation createNote($input: CreateNoteInput!) {
 ```
 
 `SaveNoteTool` inherits from `Base::GraphqlTool` directly and resolves the target noteable from
-either a URL, a project and merge request IID pair, or a project/group and work item IID pair:
+either a URL, a project and merge request IID pair, or a project/group and work item IID pair.
+The tool class registers only the GraphQL operation; annotations such as `title`, `readOnlyHint`,
+`destructiveHint`, `idempotentHint`, and `openWorldHint` are declared in
+`SaveNoteService`'s `register_version` (see the [Service Wrapper Pattern](#service-wrapper-pattern) section above):
 
 ```ruby
 module Mcp
@@ -632,38 +656,11 @@ module Mcp
 end
 ```
 
-#### Register a later version
+#### Later versions
 
-A tool with a single version loads an unversioned file, such as
-`notes/create_note.mutation.graphql`. When you add a second version, rename that file to
-include its version and add a file for the new version, so every registered version maps to its own
-file:
-
-```plain
-app/graphql/queries/mcp/notes/
-  create_note.v0_1_0.mutation.graphql
-  create_note.v0_2_0.mutation.graphql
-```
-
-Register each version against its own file:
-
-```ruby
-register_version VERSIONS[:v0_1_0], {
-  operation_name: 'createNote',
-  graphql_operation: load_graphql('notes/create_note.v0_1_0.mutation.graphql')
-}
-
-# A later version returns more fields from its own file
-register_version '0.2.0', {
-  operation_name: 'createNote',
-  graphql_operation: load_graphql('notes/create_note.v0_2_0.mutation.graphql')
-}
-```
-
-To send different variables for a version, define a `build_variables_v<version>` method, such as
-`build_variables_v0_2_0` for version `0.2.0`. The suffix is the version with each dot replaced by an
-underscore. `build_variables_for_version` calls that method when it exists, and otherwise falls back
-to `build_variables`. Version-specific `perform_v<version>` methods follow the same pattern.
+Do not register a later version. Clients that don't pin a version get the newest one, so it
+changes the tool for them.
+For more information, see [Modifying an existing tool](_index.md#modifying-an-existing-tool).
 
 ### Composite Tool Example
 
@@ -701,16 +698,54 @@ invocation.
 1. `perform` method calls `execute_graphql_tool(arguments)`
 1. GraphQL tool executes mutation/query
 1. GraphQL enforces authorization via `authorize` directive in mutations/resolvers
+1. For a fine-grained token, GraphQL also checks the `authorize_granular_token`
+   directive on each type and mutation the operation reaches
 
 **GraphQL Context**:
 
 - `current_user`: Set on every GraphQL execution
+- `access_token`: The token that called the MCP endpoint, used for granular token checks
 - `is_sessionless_user: false`: Marks as API/MCP request
+- `mcp_tool`: The tool's `mcp_tool_identifier`, `nil` unless the tool overrides it. GraphQL code
+  can read it to change behavior for one tool, as `CreateWorkItemTool` does.
 - Context is consistent across all mutations in a multi-mutation request
 
 For details on how `ResourceFinder` folds authorization into the DB lookup to prevent
 resource enumeration, see
 [Resource identification](_index.md#tool-naming-and-consolidation-conventions).
+
+#### Fine-grained token checks
+
+Fine-grained tokens can call the MCP endpoint if they grant the `execute_mcp_tool` permission at
+the user level. This includes fine-grained personal access tokens, and fine-grained OAuth tokens
+when the `granular_oauth_tokens` feature flag is enabled. Each tool then checks its own permissions.
+In a top-level group that enforces fine-grained tokens, legacy personal access tokens go through
+the same checks and are denied.
+
+A GraphQL tool runs its operation with the caller's token, so the token's permissions limit what
+the tool can read and change.
+
+- Every type and mutation that the tool's operation reaches needs an `authorize_granular_token`
+  directive. GraphQL denies a fine-grained token on a type without one. The tool then works for
+  other tokens but returns no data or an error for fine-grained tokens. Types still missing a
+  directive are listed in `config/authz/graphql/authorization_todo.txt`. If your operation reaches
+  one, add the directive in a separate merge request first. A new directive changes what every
+  fine-grained token can reach in the GraphQL API, so it needs its own authorization review.
+  For more information, see the
+  [GraphQL implementation guide](../../permissions/granular_access/graphql_implementation_guide.md).
+- What the agent gets for a denied token depends on where GraphQL denies it:
+  - When a directive denies a query's root type, GraphQL returns null data, and
+    `GraphqlTool#execute` returns an `UNAUTHORIZED` error that names the missing permissions.
+  - When a query's root type has no directive, the tool returns `Operation returned no data`.
+  - When a mutation's directive denies the token, the tool returns the GraphQL error, which names
+    the missing permissions. A mutation without a directive returns a generic access error instead.
+  - Below the root, a denied object is null, or dropped from a list, and the tool still succeeds.
+- Some services do part of their work outside GraphQL, for example by calling a Rails service
+  directly. Before that work, check the token with
+  `authorize_granular_token!(resource, permissions, not_found_message:)` from
+  `Mcp::Tools::Concerns::GranularTokenAuthorization`. Use the permission that the matching REST
+  endpoint or GraphQL mutation checks. For examples, see `SaveMergeRequestReviewService` and
+  `SavePipelineService`.
 
 ### Error Handling Strategy
 
@@ -788,19 +823,6 @@ module Mcp
             }.compact
           }
         end
-
-        # Optional: Version-specific variable building
-        private
-
-        def build_variables_v0_2_0
-          {
-            input: {
-              projectPath: params[:project_path],
-              title: params[:title],
-              extraField: params[:extra_field]
-            }.compact
-          }
-        end
       end
     end
   end
@@ -818,6 +840,13 @@ module Mcp
         # Register version with metadata
         register_version '0.1.0', {
           description: 'Description of what this tool does',
+          annotations: {
+            title: 'Your title',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false
+          },
           input_schema: {
             type: 'object',
             properties: {
@@ -863,8 +892,25 @@ GRAPHQL_TOOLS = {
 
 **Step 5: Add tests**
 
-- Unit tests for GraphQL tool
+- Unit tests for GraphQL tool. `GraphqlTool#initialize` requires the `access_token:` keyword, so
+  construct the tool with `described_class.new(current_user:, params:, version:, access_token: nil)`.
+  `spec/services/mcp/tools/base/graphql_tool_spec.rb` already checks that the token reaches the
+  GraphQL context. If your tool overrides `execute`, add an example that checks it for your tool,
+  as in `spec/services/mcp/tools/labels/search_tool_spec.rb`.
 - Integration tests for service
+- A context for the tool in `spec/requests/api/mcp/granular_token_authorization_spec.rb`.
+  It checks that a fine-grained token is denied without the tool's permissions and allowed with
+  them, so it also catches a missing directive.
+- For a tool that returns more than one record, add an N+1 test with the
+  `'an MCP tool that avoids N+1 queries'` shared example.
+  Copy the setup from `spec/services/mcp/tools/merge_requests/list_merge_requests_service_spec.rb`:
+  create one record before the control call, and put each added record in its own new subgroup and project.
+  If the extra queries come from existing GraphQL code, find or open an issue, set `threshold:` to the exact increase,
+  and link the issue in a `# TODO:` comment above the `it_behaves_like` line.
+  Measure in EE and with `FOSS_ONLY=1`.
+  If the counts differ, gate the CE example with `context 'when CE edition', unless: Gitlab.ee?`
+  and put the EE example under `ee/spec/services/ee/mcp/tools/`.
+  When both reach zero, delete the EE example and unwrap the CE one.
 - Update test in `ee/spec/services/ee/mcp/tools/manager_spec.rb`
 - Update tests in `spec/requests/api/mcp/handlers/list_tools_spec.rb` and `ee/spec/requests/api/mcp/handlers/list_tools_spec.rb`
 
@@ -949,7 +995,9 @@ Manual tool creation provides better control and documentation.
 
 **Caching**: GraphQL resolver-level caching applies automatically.
 
-**Batch Loading**: GraphQL's built-in batch loading prevents N+1 queries for nested fields.
+**Batch Loading**: Batch loading and lookahead preloads do not cover everything.
+Authorizing each returned object can still run queries for each project or group the records belong to,
+so test list tools for N+1 queries.
 
 **Monitoring**: All GraphQL executions logged via existing `GraphqlLogger`.
 

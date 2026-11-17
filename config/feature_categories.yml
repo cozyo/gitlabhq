@@ -70,7 +70,6 @@
 - duo_chat
 - duo_cli
 - duo_client_sdk
-- duo_code_review
 - duo_developer
 - duo_service_infra
 - duo_setting
@@ -91,6 +90,7 @@
 - gitlab_cli
 - gitlab_docs
 - global_search
+- glql
 - groups_and_projects
 - health_and_connectivity
 - helm_chart_registry

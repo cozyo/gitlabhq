@@ -80,7 +80,6 @@ module Gitlab
         def trace_line_range(old_position, result)
           new_position = result[:position]
           return result if result[:outdated] || new_position.nil? || old_position.line_range.blank?
-          return result unless Feature.enabled?(:trace_diff_note_line_range, project, type: :gitlab_com_derisk)
 
           note_endpoint = line_range_endpoint(new_position)
           line_range = traced_line_range(old_position, new_position, note_endpoint) ||
@@ -246,7 +245,7 @@ module Gitlab
           else # !d_line && (c_line || !c_line)
             # If the line is no longer in D, it has turned from an unchanged line
             # into a removed one.
-            { position: new_position(bd_diff, b_line, nil), outdated: true }
+            { position: new_position(bd_diff, b_line, nil, position.line_range), outdated: true }
           end
         end
 

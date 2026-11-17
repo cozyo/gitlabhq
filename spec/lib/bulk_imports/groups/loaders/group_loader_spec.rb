@@ -217,6 +217,11 @@ RSpec.describe BulkImports::Groups::Loaders::GroupLoader, feature_category: :imp
             namespace: created_group,
             additional_properties: { label: 'gitlab_migration', property: entity.hashed_import_source }
           )
+          .and increment_usage_metrics(
+            'counts.count_total_start_group_import',
+            'counts.count_total_start_group_import_weekly',
+            'counts.count_total_start_group_import_monthly'
+          )
       end
 
       it 'forwards the request_channel captured at creation', :clean_gitlab_redis_shared_state do

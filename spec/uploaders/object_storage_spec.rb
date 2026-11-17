@@ -194,7 +194,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
   describe '#file_cache_storage?' do
     context 'when file storage is used' do
       before do
-        expect(uploader_class).to receive(:cache_storage) { CarrierWave::Storage::File }
+        expect(uploader_class).to receive(:cache_storage).and_return(CarrierWave::Storage::File)
       end
 
       it { expect(uploader).to be_file_cache_storage }
@@ -202,7 +202,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
     context 'when is remote storage' do
       before do
-        expect(uploader_class).to receive(:cache_storage) { CarrierWave::Storage::Fog }
+        expect(uploader_class).to receive(:cache_storage).and_return(CarrierWave::Storage::Fog)
       end
 
       it { expect(uploader).not_to be_file_cache_storage }
@@ -551,6 +551,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
   describe '.workhorse_authorize' do
     let(:has_length) { true }
     let(:maximum_size) { nil }
+    let(:maximum_size_response) { nil }
     let(:use_final_store_path) { false }
     let(:upload_hash_functions) { nil }
     let(:final_store_path_root_hash) { nil }
@@ -560,6 +561,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
       uploader_class.workhorse_authorize(
         has_length: has_length,
         maximum_size: maximum_size,
+        maximum_size_response: maximum_size_response,
         upload_hash_functions: upload_hash_functions,
         use_final_store_path: use_final_store_path,
         final_store_path_config: final_store_path_config
@@ -613,6 +615,24 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
     shared_examples 'returns the maximum size given' do
       it "returns temporary path" do
         expect(subject[:MaximumSize]).to eq(maximum_size)
+      end
+    end
+
+    describe 'maximum size response' do
+      it 'is absent by default' do
+        expect(subject).not_to have_key(:MaximumSizeResponse)
+      end
+
+      context 'when given' do
+        let(:maximum_size_response) do
+          { status_code: 400, content_type: 'application/json', body: '{"message":"too large"}' }
+        end
+
+        it 'returns it with the Workhorse keys' do
+          expect(subject[:MaximumSizeResponse]).to eq(
+            StatusCode: 400, ContentType: 'application/json', Body: '{"message":"too large"}'
+          )
+        end
       end
     end
 
@@ -796,7 +816,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
     context 'when object storage is disabled' do
       before do
-        allow(Gitlab.config.uploads.object_store).to receive(:enabled) { false }
+        allow(Gitlab.config.uploads.object_store).to receive(:enabled).and_return(false)
       end
 
       it_behaves_like 'uses local storage'
@@ -804,12 +824,12 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
     context 'when object storage is enabled' do
       before do
-        allow(Gitlab.config.uploads.object_store).to receive(:enabled) { true }
+        allow(Gitlab.config.uploads.object_store).to receive(:enabled).and_return(true)
       end
 
       context 'when direct upload is enabled' do
         before do
-          allow(Gitlab.config.uploads.object_store).to receive(:direct_upload) { true }
+          allow(Gitlab.config.uploads.object_store).to receive(:direct_upload).and_return(true)
         end
 
         context 'uses AWS' do
@@ -963,7 +983,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
       context 'when direct upload is disabled' do
         before do
-          allow(Gitlab.config.uploads.object_store).to receive(:direct_upload) { false }
+          allow(Gitlab.config.uploads.object_store).to receive(:direct_upload).and_return(false)
         end
 
         it_behaves_like 'uses local storage'

@@ -7,7 +7,8 @@ module Authn
       DELIVERED = :delivered
       SKIPPED = :skipped
       ERROR = :error
-      UNSUPPORTED_SECRET_DIGEST = :unsupported_secret_digest
+      FAILED_PRECONDITION = :failed_precondition
+      INVALID_REQUEST = :invalid_request
     end
   end
 end

@@ -508,7 +508,7 @@ export const MOCK_NAVIGATION_ITEMS = [
   },
   {
     title: 'Issues',
-    icon: 'issues',
+    icon: 'work-item-issue',
     id: 'menu-issues-3',
     link: '/search?scope=issues&search=et',
     is_active: true,
@@ -517,7 +517,7 @@ export const MOCK_NAVIGATION_ITEMS = [
   },
   {
     title: 'Epics',
-    icon: 'epic',
+    icon: 'work-item-epic',
     id: 'menu-epics-4',
     link: '/search?scope=epics&search=et',
     is_active: false,

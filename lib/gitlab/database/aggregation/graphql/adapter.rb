@@ -56,6 +56,15 @@ module Gitlab
               end
             end
 
+            # Appends the number of values the argument accepts, so every limited argument states it
+            # the same way. Returns the description as is when there is no limit.
+            def with_size_limit(description, max_size)
+              return description unless max_size
+
+              description = description&.then { |d| d.end_with?('.') ? d : "#{d}." }
+              [description, "Up to #{max_size} values."].compact.join(' ')
+            end
+
             private
 
             def coerce_parameters(definition, config)
@@ -123,9 +132,13 @@ module Gitlab
             end
 
             def filter_description(filter)
-              return filter.description unless filter.metric?
+              description = filter.description
+              if filter.metric?
+                description = "#{description} The `#{filter.identifier}` metric must also be requested " \
+                  "when using this filter"
+              end
 
-              "#{filter.description} The `#{filter.identifier}` metric must also be requested when using this filter"
+              with_size_limit(description, filter.max_size)
             end
           end
         end

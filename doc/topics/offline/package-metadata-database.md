@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Download the Package Metadata Database and copy it to an offline GitLab Self-Managed instance.
 title: Package Metadata Database for offline instances
 ---
@@ -269,10 +269,10 @@ If you upgrade from an earlier version, replace your existing CVE enrichment lin
 
 {{< /details >}}
 
-v3 licenses and malware advisories are not in a public bucket. They come from an authenticated GitLab service,
+v3 licenses, advisories, and malware advisories are not in a public bucket. They come from an authenticated GitLab service,
 the Package Metadata Database distribution service (PDS), so an offline instance can't download them directly.
 Instead, run the following script on a machine with internet access, then copy the data to the offline instance.
-The script works for both datasets. Pass the dataset name as the first argument.
+The script works for all three datasets. Pass the dataset name as the first argument.
 
 For each package registry the script downloads the deltas published since the snapshot already on disk, or a
 fresh snapshot when there is none and when a registry is too far behind for deltas to be the cheaper option.
@@ -326,7 +326,7 @@ MAX_DELTAS="${MAX_DELTAS:-100}"
 
 if [ $# -lt 5 ]; then
   echo "Usage: download_pmdb_data.sh <license_file> <gitlab_version> <dataset> <output_dir> <registry>"
-  echo "dataset is licenses or malware_advisories."
+  echo "dataset is licenses, advisories, or malware_advisories."
   echo "Pass the package registries to download separated by space, or 'all' for every supported registry."
   exit 1
 fi
@@ -338,19 +338,23 @@ OUTPUT_DIR=$4
 shift 4
 REQUESTED_REGISTRIES="$*"
 
-# The two datasets differ only in their distribution service path and the name
-# used in the closing message. Everything after this point is common to both.
+# The datasets differ only in their distribution service path and the name
+# used in the closing message. Everything after this point is common to all of them.
 case "$DATASET" in
 licenses)
   DATASET_PATH="licenses"
   DATASET_LABEL="License data"
   ;;
+advisories)
+  DATASET_PATH="advisories"
+  DATASET_LABEL="Security advisory data"
+  ;;
 malware_advisories)
   DATASET_PATH="malware/advisories"
-  DATASET_LABEL="Advisories"
+  DATASET_LABEL="Malware advisory data"
   ;;
 *)
-  echo "dataset must be licenses or malware_advisories"
+  echo "dataset must be licenses, advisories, or malware_advisories"
   exit 1
   ;;
 esac
@@ -674,7 +678,7 @@ The following table describes what each flag of the script represents:
 |------------------|-------------|
 | `license_file`   | Path to a file holding the instance's license key, which is the output of `sudo gitlab-rails runner 'puts License.current.data'`. An activation code is not a license key. |
 | `gitlab_version` | Version of the GitLab instance that imports the data, which is the output of `sudo gitlab-rails runner 'puts Gitlab::VERSION'`. For example, `19.4.0-ee`. |
-| `dataset`        | `licenses` or `malware_advisories`. |
+| `dataset`        | `licenses`, `advisories`, or `malware_advisories`. |
 | `output_dir`     | Directory to write to. Created if it does not exist. Use the same directory on every run, so an unchanged snapshot is skipped. |
 | `registry`   | One or more package registries, for example `npm` or `pypi`, or `all` for every supported registry. Pass the registries whose types are enabled in [admin settings](../../administration/settings/security_and_compliance.md#choose-package-registry-metadata-to-sync). Multiple registries must be separated by space. The script prints the supported list before it downloads anything. |
 
@@ -721,7 +725,7 @@ When there is nothing newer than what the output directory already holds, the sc
 is safe to run on a schedule.
 
 Copy each dataset into place with the steps in its own section:
-[license data](#download-v3-license-data) and [malware advisories](#download-gitlab-v3-malware-advisories).
+[license data](#download-v3-license-data), [security advisory data](#download-v3-security-advisory-data), and [malware advisories](#download-gitlab-v3-malware-advisories).
 
 ## Download GitLab v3 malware advisories
 
@@ -741,7 +745,7 @@ Copy each dataset into place with the steps in its own section:
 > [!note]
 > Besides Ultimate, this feature is available to Premium customers with the dependency firewall add-on.
 
-[GitLab malware advisories](../../user/application_security/gitlab_advisory_database/_index.md#gitlab-malware-advisories) cover known malicious packages found in package registries.
+[GitLab malware advisories](../../user/application_security/gitlab_advisory_database/_index.md#gitlab-advisories-for-malware) cover known malicious packages found in package registries.
 They are distributed by the Package Metadata Database distribution service, so you download them on a machine with
 internet access and copy them to the offline instance.
 Download them with the shared script and its prerequisites, described in
@@ -754,7 +758,6 @@ Download them with the shared script and its prerequisites, described in
 To copy the advisories to the offline instance:
 
 1. Transfer the output directory to the offline instance.
-
 1. On the offline instance, find the root of the GitLab Rails directory, then copy the advisories into place and update the permissions.
 
    ```shell
@@ -813,7 +816,6 @@ instead of the `v2` directory. Complete the copy step below before the sync job 
 To copy the license data to the offline instance:
 
 1. Transfer the output directory to the offline instance.
-
 1. On the offline instance, find the root of the GitLab Rails directory, then copy the license data into place and update the permissions.
 
    ```shell
@@ -903,6 +905,80 @@ About the v3 folder structure:
   Sharding large deltas the way snapshots are sharded is tracked in
   [issue 608196](https://gitlab.com/gitlab-org/gitlab/-/issues/608196).
 
+## Download v3 security advisory data
+
+{{< details >}}
+
+- Tier: Ultimate
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/groups/gitlab-org/-/epics/23045) in GitLab 19.6 with a flag named `sync_v3_advisories`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+>
+> If you turn the flag off, the instance falls back to the v2 layout and drops its v3 checkpoints.
+> If you turn the flag back on, the instance re-imports v3 data from the beginning instead of resuming from the last synchronized snapshot.
+
+The Package Metadata Database distribution service distributes v3 security advisory data. You download the advisory
+data on a machine with internet access and copy it to the offline instance.
+The script downloads only the data for the registries you specify and does not require `gsutil`.
+
+Download the advisory data with the shared script and its prerequisites,
+described in
+[Download v3 Package Metadata Database data](#download-v3-package-metadata-database-data):
+
+```shell
+./download_pmdb_data.sh ./Gitlab.gitlab-license 19.6.0-ee advisories ./advisories npm pypi
+```
+
+When the `sync_v3_advisories` flag is enabled and a `v3` directory exists under `vendor/package_metadata/advisories`,
+the instance synchronizes advisories from the `v3` directory instead of the `v2` directory. Complete the copy step below before the
+sync job runs.
+
+To copy the advisory data to the offline instance:
+
+1. Copy the output directory to the offline instance.
+1. On the offline instance, find the root of the GitLab Rails directory, then copy the advisory data into place and update the permissions.
+
+   ```shell
+   export GITLAB_RAILS_ROOT_DIR="$(sudo gitlab-rails runner 'puts Rails.root.to_s')"
+   echo $GITLAB_RAILS_ROOT_DIR
+   export ADVISORIES_DIR="$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/advisories"
+   sudo rm -rf "$ADVISORIES_DIR/v3.old" "$ADVISORIES_DIR/v3.incoming"
+   sudo mkdir -p "$ADVISORIES_DIR/v3" "$ADVISORIES_DIR/v3.incoming"
+   sudo rsync --recursive ./advisories/v3/ "$ADVISORIES_DIR/v3.incoming/"
+   sudo mv "$ADVISORIES_DIR/v3" "$ADVISORIES_DIR/v3.old" && \
+     sudo mv "$ADVISORIES_DIR/v3.incoming" "$ADVISORIES_DIR/v3" && \
+     sudo rm -rf "$ADVISORIES_DIR/v3.old"
+   sudo chmod -R 755 "$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/"
+   ```
+
+   The commands write only to the `v3` directory, so an existing `v2` directory stays unused on disk.
+
+   The instance reads advisories from the `v3` directory as soon as that directory exists.
+   The sync job runs every five minutes, so if you copy directly into `v3`, the sync job may read
+   a directory that is still being written and `v3` might have missing or half-written data.
+   Copy into `v3.incoming` and publish with renames instead.
+
+The `PackageMetadata::AdvisoriesSyncWorker` cron job runs every five minutes and imports the advisory data on its next run.
+As with the other datasets, the job imports only the package registry types enabled in the **Admin** area, so the instance
+can hold data for registries it never imports.
+
+To update the advisory data, repeat this procedure.
+Publishing replaces the whole `v3` directory, so a registry left out of a later run stops receiving updates.
+The advisories already imported for that registry stay in the database, and updates resume the next time you
+include it in a run.
+
+The v3 folder structure and what GitLab reads from it are the same as for licenses.
+For more information, see [v3 license data format version](#v3-license-data-format-version).
+
 ## Instances installed with the Helm chart
 
 These procedures write to the Rails directory of a Linux package installation.
@@ -980,9 +1056,10 @@ For example, if `maven` is selected, but `golang` is not, you will only see advi
 
 The file structure in `vendor/package_metadata` must coincide with the package registry type enabled previously. For example, to sync `maven` license or advisory data, the package metadata directory under the Rails directory must have the following structure where `$GITLAB_RAILS_ROOT_DIR` matches the output of the command `gitlab-rails runner 'puts Rails.root.to_s'`:
 
-- For licenses on v2 (GitLab 19.3 and earlier):`$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/licenses/v2/maven/**/*.ndjson`.
-- For licenses on v3 (GitLab 19.4 and later):`$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/licenses/v3/maven/full_dataset/*`. See [v3 license data format version](#v3-license-data-format-version).
-- For advisories on v2:`$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/advisories/v2/maven/**/*.ndjson`.
+- For licenses on v2 (GitLab 19.3 and earlier): `$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/licenses/v2/maven/**/*.ndjson`.
+- For licenses on v3 (GitLab 19.4 and later): `$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/licenses/v3/maven/full_dataset/*`. See [v3 license data format version](#v3-license-data-format-version).
+- For security advisories on v2: `$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/advisories/v2/maven/**/*.ndjson`.
+- For security advisories on v3 (GitLab 19.6 and later, with the `sync_v3_advisories` flag enabled): `$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/advisories/v3/maven/full_dataset/*`.
 
 CVE enrichment is not divided by package registry type.
 In GitLab 19.5 and later, GitLab reads a copy of the bucket made as it is,

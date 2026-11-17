@@ -2,6 +2,7 @@ import { builders } from 'prosemirror-test-builder';
 import { closeHistory } from '@tiptap/pm/history';
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
+import { iframeProviders } from 'helpers/iframe_providers';
 import {
   ContentEditor,
   COLLABORATION_SYNC_TIMEOUT_MS,
@@ -27,6 +28,7 @@ describe('content_editor/services/content_editor', () => {
   let tiptapEditor;
   let serializer;
   let deserializer;
+  let assetResolver;
   let eventHub;
   let doc;
   let p;
@@ -40,11 +42,13 @@ describe('content_editor/services/content_editor', () => {
 
     serializer = { serialize: jest.fn() };
     deserializer = { deserialize: jest.fn() };
+    assetResolver = { resolveIframeSrc: jest.fn() };
     eventHub = eventHubFactory();
     contentEditor = new ContentEditor({
       tiptapEditor,
       serializer,
       deserializer,
+      assetResolver,
       eventHub,
     });
   });
@@ -78,6 +82,51 @@ describe('content_editor/services/content_editor', () => {
       contentEditor.setEditable(false);
 
       expect(contentEditor.editable).toBe(false);
+    });
+  });
+
+  describe('resolveEmbed', () => {
+    beforeEach(() => {
+      window.gon = {
+        iframe_rendering_providers: iframeProviders(),
+        features: { allowIframesInMarkdown: true },
+      };
+    });
+
+    describe('when the URL resolves to a src its provider allows', () => {
+      beforeEach(() => {
+        assetResolver.resolveIframeSrc.mockResolvedValue({
+          src: 'https://www.youtube.com/embed/abc',
+          providerId: 'youtube',
+        });
+      });
+
+      it('returns the resolved src and provider', async () => {
+        expect(await contentEditor.resolveEmbed('https://www.youtube.com/watch?v=abc')).toEqual({
+          src: 'https://www.youtube.com/embed/abc',
+          providerId: 'youtube',
+        });
+        expect(assetResolver.resolveIframeSrc).toHaveBeenCalledWith(
+          'https://www.youtube.com/watch?v=abc',
+        );
+      });
+    });
+
+    describe('#security: when the URL does not resolve to a src its provider allows', () => {
+      // eslint-disable-next-line no-script-url
+      const javascriptUrl = 'javascript:alert(document.domain)';
+
+      it.each`
+        description                            | src                                                       | providerId
+        ${'a javascript: URL'}                 | ${javascriptUrl}                                          | ${'youtube'}
+        ${"an origin outside the provider's"}  | ${'https://evil.example.com/embed/abc'}                   | ${'youtube'}
+        ${'no provider'}                       | ${'https://evil.example.com/embed/abc'}                   | ${null}
+        ${"another enabled provider's origin"} | ${'https://embed.figma.com/design/xyz?embed-host=gitlab'} | ${'youtube'}
+      `('returns null for $description', async ({ src, providerId }) => {
+        assetResolver.resolveIframeSrc.mockResolvedValue({ src, providerId });
+
+        expect(await contentEditor.resolveEmbed('https://www.youtube.com/watch?v=abc')).toBeNull();
+      });
     });
   });
 

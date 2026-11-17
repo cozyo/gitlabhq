@@ -3,7 +3,16 @@ import dateFormat from '~/lib/dateformat';
 import { roundToNearestHalf } from '~/lib/utils/common_utils';
 import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
 import { sanitize } from '~/lib/dompurify';
-import { s__, n__, __, sprintf, createDateTimeFormat } from '~/locale';
+import {
+  s__,
+  n__,
+  __,
+  sprintf,
+  createDateTimeFormat,
+  createListFormat,
+  formatNumber,
+  languageCode,
+} from '~/locale';
 
 /**
  * Returns i18n month names array.
@@ -576,6 +585,43 @@ export const humanTimeframe = (startDate, dueDate) => {
 export const formatTimeSpent = (seconds, limitToHours) => {
   const negative = seconds < 0;
   return (negative ? '- ' : '') + stringifyTime(parseSeconds(seconds, { limitToHours }));
+};
+
+const TIME_TRACKING_UNITS = {
+  y: 'year',
+  mo: 'month',
+  w: 'week',
+  d: 'day',
+  h: 'hour',
+  m: 'minute',
+  s: 'second',
+};
+
+const TIME_TRACKING_PART_REGEX = /^(\d+(?:\.\d+)?)(y|mo|w|d|h|m|s)$/;
+
+/**
+ * Localizes a duration in the short time tracking syntax (`1mo 2d 3h 30m`) for display only.
+ * English keeps the syntax, because it is also the input syntax. Other languages use
+ * the unit names from the browser's locale data.
+ *
+ * @param {string|null} duration
+ * @returns {string|null}
+ */
+export const localizeTimeTrackingDuration = (duration) => {
+  if (!duration || languageCode().startsWith('en')) return duration;
+
+  const parts = duration.split(' ').map((part) => part.match(TIME_TRACKING_PART_REGEX));
+  if (parts.some((match) => !match)) return duration;
+
+  const formatted = parts.map(([, value, symbol]) =>
+    formatNumber(Number(value), {
+      style: 'unit',
+      unit: TIME_TRACKING_UNITS[symbol],
+      unitDisplay: 'short',
+    }),
+  );
+
+  return createListFormat({ type: 'unit', style: 'short' }).format(formatted);
 };
 
 /**

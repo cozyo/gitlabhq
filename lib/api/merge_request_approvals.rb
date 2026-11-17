@@ -7,6 +7,7 @@ module API
     feature_category :source_code_management
 
     helpers ::API::Helpers::MergeRequestsHelpers
+    helpers ::Gitlab::NotesCreateRateLimit
 
     helpers do
       def present_approval(merge_request)
@@ -30,7 +31,10 @@ module API
         desc 'Retrieve approval state for a merge request' do
           detail 'Retrieves the approval state for a specified merge request. In the response, `approved_by` ' \
             'contains information about all approvers of the merge request, regardless of whether those approvals ' \
-            'satisfy any approval rule.'
+            'satisfy any approval rule. In GitLab Community Edition, the response contains only `approved`, ' \
+            '`approved_by`, `user_can_approve`, and `user_has_approved`, and `approved` is `true` only when at ' \
+            'least one approval exists. Otherwise, `approved` is `true` when the approval rules are satisfied, ' \
+            'including when no approval rules apply and `approved_by` is empty.'
           success ::API::Entities::MergeRequestApprovals
           failure [
             { code: 404, message: 'Not found' }
@@ -55,7 +59,13 @@ module API
         desc 'Approve merge request' do
           detail 'Approves a specified merge request. The currently authenticated user must be an eligible approver. ' \
             'The `sha` parameter ensures you are approving the current version of the merge request. If defined, ' \
-            'the value must match the merge request’s HEAD commit SHA. A mismatch returns a `409 Conflict` response.'
+            'the value must match the merge request’s HEAD commit SHA. A mismatch returns a `409 Conflict` response. ' \
+            'An approval sent immediately after the merge request is created can come before its commit is ' \
+            'processed, and a new commit can then reset the approval. To avoid this, wait until ' \
+            '`detailed_merge_status` is not `checking` or `approvals_syncing` and the merge request diff has a ' \
+            '`patch_id_sha`, or send `sha`. With `sha`, GitLab records the approved version even before a diff ' \
+            'exists, so a later push does not reset the approval. The response has the same attributes as ' \
+            'retrieving the approval state, which depend on the edition.'
           success code: 201, model: ::API::Entities::MergeRequestApprovals
           failure [
             { code: 404, message: 'Not found' },
@@ -74,6 +84,10 @@ module API
           merge_request = find_merge_request_with_access(params[:merge_request_iid], :approve_merge_request)
 
           check_sha_param!(params, merge_request)
+
+          if params[:publish_review]
+            check_notes_create_rate_limit!(cost: merge_request.draft_notes.authored_by(current_user).count)
+          end
 
           # Started after the lookup and SHA check so 404s and 409s stay out of the SLI.
           experience = Labkit::UserExperienceSli.start(:approve_merge_request)
@@ -111,7 +125,8 @@ module API
 
         desc 'Unapprove a merge request' do
           detail 'Unapproves a merge request. Removes the approval for the currently authenticated user from a ' \
-            'specified merge request.'
+            'specified merge request. The response has the same attributes as retrieving the approval state, which ' \
+            'depend on the edition.'
           success code: 201, model: ::API::Entities::MergeRequestApprovals
           failure [
             { code: 404, message: 'Not found' },
@@ -145,17 +160,12 @@ module API
         put 'reset_approvals', urgency: :low do
           merge_request = find_project_merge_request(params[:merge_request_iid])
 
-          unauthorized! unless current_user.can?(:reset_merge_request_approvals, merge_request) &&
+          unauthorized! unless Ability.allowed?(current_user, :reset_merge_request_approvals, merge_request) &&
             !merge_request.merged?
 
           merge_request.approvals.delete_all
 
           merge_request.delete_approval_mergeability_cache
-
-          merge_request.log_approval_deletion_on_merged_or_locked_mr(
-            source: 'API::MergeRequestApprovals#reset_approvals',
-            current_user: current_user
-          )
 
           status :accepted
         end

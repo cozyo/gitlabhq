@@ -67,13 +67,6 @@ RSpec/NamedSubject:
     - 'spec/gitlab/http_v2/new_connection_adapter_spec.rb'
     - 'spec/gitlab/http_v2/url_blocker_spec.rb'
 
-# Offense count: 24
-# This cop supports safe autocorrection (--autocorrect).
-RSpec/RedundantPredicateMatcher:
-  Exclude:
-    - 'spec/gitlab/http_v2/domain_allowlist_entry_spec.rb'
-    - 'spec/gitlab/http_v2/ip_allowlist_entry_spec.rb'
-
 # Offense count: 4
 RSpec/RemoveConst:
   Exclude:

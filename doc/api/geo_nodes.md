@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geo Nodes API (deprecated)
 ---
 
@@ -382,10 +382,10 @@ Example response:
     "bulk_import_export_upload_uploads_verification_failed_count": null,
     "bulk_import_export_upload_uploads_synced_in_percentage": "0.00%",
     "bulk_import_export_upload_uploads_verified_in_percentage": "0.00%",
-    "ai_vectorizable_file_uploads_count": 0,
-    "ai_vectorizable_file_uploads_checksum_total_count": 0,
-    "ai_vectorizable_file_uploads_checksummed_count": 0,
-    "ai_vectorizable_file_uploads_checksum_failed_count": 0,
+    "ai_vectorizable_file_uploads_count": null,
+    "ai_vectorizable_file_uploads_checksum_total_count": null,
+    "ai_vectorizable_file_uploads_checksummed_count": null,
+    "ai_vectorizable_file_uploads_checksum_failed_count": null,
     "ai_vectorizable_file_uploads_synced_count": null,
     "ai_vectorizable_file_uploads_failed_count": null,
     "ai_vectorizable_file_uploads_registry_count": null,
@@ -923,10 +923,10 @@ Example response:
     "bulk_import_export_upload_uploads_verification_failed_count": null,
     "bulk_import_export_upload_uploads_synced_in_percentage": "0.00%",
     "bulk_import_export_upload_uploads_verified_in_percentage": "0.00%",
-    "ai_vectorizable_file_uploads_count": 0,
-    "ai_vectorizable_file_uploads_checksum_total_count": 0,
-    "ai_vectorizable_file_uploads_checksummed_count": 0,
-    "ai_vectorizable_file_uploads_checksum_failed_count": 0,
+    "ai_vectorizable_file_uploads_count": null,
+    "ai_vectorizable_file_uploads_checksum_total_count": null,
+    "ai_vectorizable_file_uploads_checksummed_count": null,
+    "ai_vectorizable_file_uploads_checksum_failed_count": null,
     "ai_vectorizable_file_uploads_synced_count": null,
     "ai_vectorizable_file_uploads_failed_count": null,
     "ai_vectorizable_file_uploads_registry_count": null,
@@ -1659,10 +1659,10 @@ Example response:
   "bulk_import_export_upload_uploads_verification_failed_count": null,
   "bulk_import_export_upload_uploads_synced_in_percentage": "0.00%",
   "bulk_import_export_upload_uploads_verified_in_percentage": "0.00%",
-  "ai_vectorizable_file_uploads_count": 0,
-  "ai_vectorizable_file_uploads_checksum_total_count": 0,
-  "ai_vectorizable_file_uploads_checksummed_count": 0,
-  "ai_vectorizable_file_uploads_checksum_failed_count": 0,
+  "ai_vectorizable_file_uploads_count": null,
+  "ai_vectorizable_file_uploads_checksum_total_count": null,
+  "ai_vectorizable_file_uploads_checksummed_count": null,
+  "ai_vectorizable_file_uploads_checksum_failed_count": null,
   "ai_vectorizable_file_uploads_synced_count": null,
   "ai_vectorizable_file_uploads_failed_count": null,
   "ai_vectorizable_file_uploads_registry_count": null,

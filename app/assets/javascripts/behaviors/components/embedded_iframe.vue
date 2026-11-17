@@ -16,7 +16,7 @@ export default {
       type: String,
       required: true,
     },
-    canonicalSrc: {
+    viewUrl: {
       type: String,
       required: true,
     },
@@ -50,7 +50,7 @@ export default {
   <external-content
     #default="{ title }"
     :provider="provider"
-    :href="canonicalSrc"
+    :href="viewUrl"
     :width="dimensions.width"
     :height="dimensions.height"
     data-gfm-ignore

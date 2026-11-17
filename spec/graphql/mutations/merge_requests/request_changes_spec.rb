@@ -13,7 +13,7 @@ RSpec.describe Mutations::MergeRequests::RequestChanges, feature_category: :code
 
   subject(:mutation) { described_class.new(object: nil, context: context, field: nil) }
 
-  specify { expect(described_class).to require_graphql_authorizations(:update_merge_request) }
+  specify { expect(described_class).to require_graphql_authorizations(:create_merge_request_review) }
 
   describe '#resolve' do
     subject(:resolve_mutation) do
@@ -21,10 +21,6 @@ RSpec.describe Mutations::MergeRequests::RequestChanges, feature_category: :code
         project_path: merge_request.project.full_path,
         iid: merge_request.iid.to_s
       )
-    end
-
-    it_behaves_like 'permission level for merge request mutation is correctly verified' do
-      subject { resolve_mutation }
     end
 
     context 'when the user can update the merge request' do

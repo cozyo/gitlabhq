@@ -9,7 +9,10 @@ import Vue, { nextTick } from 'vue';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { stubComponent } from 'helpers/stub_component';
+import { extendedWrapper } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import { TEST_HOST } from 'spec/test_constants';
+import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
 import noteActions from '~/notes/components/note_actions.vue';
 import EmojiPicker from '~/emoji/components/picker.vue';
@@ -21,9 +24,11 @@ import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useDiscussions } from '~/notes/store/discussions';
 import { globalAccessorPlugin } from '~/pinia/plugins';
-import { userDataMock } from '../mock_data';
+import { userDataMock, noteableDataMock } from '../mock_data';
 
 Vue.use(PiniaVuePlugin);
+
+jest.mock('~/alert');
 
 describe('noteActions', () => {
   let wrapper;
@@ -73,6 +78,10 @@ describe('noteActions', () => {
       pinia,
       propsData,
       stubs: {
+        DuoCodeReviewDepthBadge: stubComponent({
+          name: 'DuoCodeReviewDepthBadge',
+          props: { depth: { type: String, required: true } },
+        }),
         ViewSessionButton: stubComponent({
           name: 'ViewSessionButton',
           props: {
@@ -154,6 +163,16 @@ describe('noteActions', () => {
 
     it('should render emoji link', () => {
       expect(wrapper.find('[data-testid="note-emoji-button"]').exists()).toBe(true);
+    });
+
+    it('shows the server message when the award fails', async () => {
+      const message = 'This item has the maximum number of emoji reactions.';
+      useNotes().toggleAwardRequest.mockRejectedValue({ response: { data: { message } } });
+
+      wrapper.findComponent(EmojiPicker).vm.$emit('click', 'thumbsup');
+      await waitForPromises();
+
+      expect(createAlert).toHaveBeenCalledWith({ message });
     });
 
     describe('actions dropdown group', () => {
@@ -620,6 +639,24 @@ describe('noteActions', () => {
         expect(ariaLabel).not.toContain('that');
         expect(ariaLabel).not.toContain('should');
       });
+
+      describe('when note preview is short and has repeated whitespace', () => {
+        beforeEach(async () => {
+          wrapper = mountNoteActions({
+            ...props,
+            notePreview: '<p>Done.  Thanks</p>',
+            canEdit: true,
+          });
+
+          await nextTick();
+        });
+
+        it('should not add an ellipsis', () => {
+          expect(findEditButton().attributes('aria-label')).toBe(
+            `Edit comment, @${props.author.username}: 'Done.  Thanks'`,
+          );
+        });
+      });
     });
 
     describe('without note preview', () => {
@@ -751,6 +788,22 @@ describe('noteActions', () => {
     });
   });
 
+  describe('Duo Code Review depth badge', () => {
+    const findDepthBadge = () => wrapper.findComponent({ name: 'DuoCodeReviewDepthBadge' });
+
+    it('does not render without a review depth', () => {
+      wrapper = mountNoteActions(props);
+
+      expect(findDepthBadge().exists()).toBe(false);
+    });
+
+    it('renders the review depth', () => {
+      wrapper = mountNoteActions({ ...props, duoCodeReviewDepth: 'standard' });
+
+      expect(findDepthBadge().props('depth')).toBe('standard');
+    });
+  });
+
   describe('view session button', () => {
     const findViewSessionButton = () => wrapper.findComponent({ name: 'ViewSessionButton' });
 
@@ -840,6 +893,144 @@ describe('noteActions', () => {
       wrapper.findComponent('.js-note-edit').vm.$emit('click');
 
       expect(wrapper.emitted('handle-edit')).toEqual([[], []]);
+    });
+  });
+
+  describe('comment todo', () => {
+    const findAddCommentTodoItem = () => wrapper.findComponentByTestId('comment-todo-action');
+    const findMarkCommentTodoDoneItem = () =>
+      wrapper.findComponentByTestId('comment-todo-done-action');
+
+    const openMoreActions = () => {
+      findMoreActionsDropdown().vm.$emit('shown');
+      return nextTick();
+    };
+
+    const mountWithTodo = ({ todoForComment = true, ...todoProps } = {}) => {
+      wrapper = extendedWrapper(
+        shallowMount(noteActions, {
+          pinia,
+          propsData: { ...props, ...todoProps },
+          provide: { glFeatures: { todoForComment } },
+          stubs: {
+            GlDisclosureDropdown: stubComponent(GlDisclosureDropdown, {
+              methods: { close: mockCloseDropdown },
+            }),
+            GlDisclosureDropdownGroup,
+            GlDisclosureDropdownItem,
+          },
+        }),
+      );
+    };
+
+    beforeEach(() => {
+      useNotes().setUserData(userDataMock);
+      useNotes().noteableData = noteableDataMock;
+    });
+
+    it('does not render the to-do items until the menu opens', () => {
+      mountWithTodo();
+
+      expect(findAddCommentTodoItem().exists()).toBe(false);
+      expect(wrapper.emitted('more-actions-shown')).toBeUndefined();
+    });
+
+    it('emits more-actions-shown when the menu opens', async () => {
+      mountWithTodo();
+      await openMoreActions();
+
+      expect(wrapper.emitted('more-actions-shown')).toHaveLength(1);
+    });
+
+    it('renders the add to-do item when the comment has no to-do', async () => {
+      mountWithTodo();
+      await openMoreActions();
+
+      expect(findAddCommentTodoItem().text()).toContain('Add a to-do');
+      expect(findMarkCommentTodoDoneItem().exists()).toBe(false);
+    });
+
+    it('renders the mark done item when the comment has a to-do', async () => {
+      mountWithTodo({ hasCommentTodo: true });
+      await openMoreActions();
+
+      expect(findMarkCommentTodoDoneItem().text()).toBe('Mark as done');
+      expect(findAddCommentTodoItem().exists()).toBe(false);
+    });
+
+    it('shows a New badge on the add to-do item', async () => {
+      mountWithTodo();
+      await openMoreActions();
+
+      expect(wrapper.findByTestId('comment-todo-new-badge').text()).toBe('New');
+    });
+
+    it('renders the add to-do item after the common actions and outside the bordered group', async () => {
+      mountWithTodo({ canReportAsAbuse: true, canEdit: true, canAwardEmoji: true });
+      await openMoreActions();
+
+      const itemName = (item) => {
+        if (item.classes('js-note-delete')) return 'delete';
+        if (item.classes('js-btn-copy-note-link')) return 'copy-link';
+        return item.attributes('data-testid');
+      };
+      const allItems = wrapper
+        .findAllComponents(GlDisclosureDropdownItem)
+        .wrappers.map((item) => itemName(item));
+      const borderedGroups = findBorderedDropdownGroups();
+      const groupItems = borderedGroups
+        .at(borderedGroups.length - 1)
+        .findAllComponents(GlDisclosureDropdownItem)
+        .wrappers.map((item) => itemName(item));
+
+      expect(groupItems).toEqual(['report-abuse-button', 'delete']);
+      expect(allItems.indexOf('comment-todo-action')).toBe(
+        allItems.indexOf('report-abuse-button') - 1,
+      );
+      expect(allItems.indexOf('comment-todo-action')).toBeGreaterThan(
+        allItems.indexOf('copy-link'),
+      );
+    });
+
+    it('renders the to-do item when the user cannot edit or report abuse', async () => {
+      mountWithTodo({ canReportAsAbuse: false, canEdit: false });
+      await openMoreActions();
+
+      expect(findAddCommentTodoItem().exists()).toBe(true);
+    });
+
+    it('hides both to-do items while the to-do state loads', async () => {
+      mountWithTodo({ isCommentTodoLoading: true });
+      await openMoreActions();
+
+      expect(findAddCommentTodoItem().exists()).toBe(false);
+      expect(findMarkCommentTodoDoneItem().exists()).toBe(false);
+    });
+
+    it('hides both to-do items when todoForComment is disabled', async () => {
+      mountWithTodo({ todoForComment: false });
+      await openMoreActions();
+
+      expect(findAddCommentTodoItem().exists()).toBe(false);
+      expect(findMarkCommentTodoDoneItem().exists()).toBe(false);
+    });
+
+    it('emits create-comment-todo when the add to-do item is actioned', async () => {
+      mountWithTodo();
+      await openMoreActions();
+
+      findAddCommentTodoItem().vm.$emit('action');
+
+      expect(wrapper.emitted('create-comment-todo')).toHaveLength(1);
+    });
+
+    it('emits mark-comment-todo-done when the mark done item is actioned', async () => {
+      mountWithTodo({ hasCommentTodo: true });
+      await openMoreActions();
+
+      findMarkCommentTodoDoneItem().vm.$emit('action');
+
+      expect(wrapper.emitted('mark-comment-todo-done')).toHaveLength(1);
     });
   });
 });

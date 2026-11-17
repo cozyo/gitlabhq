@@ -38,7 +38,17 @@ module API
         get ':id/resource_groups' do
           authorize! :read_resource_group, user_project
 
-          present paginate(user_project.resource_groups), with: Entities::Ci::ResourceGroup
+          resource_groups = user_project.resource_groups
+
+          if Feature.enabled?(:resource_groups_list_index_only_scan, user_project)
+            resource_groups = ::Gitlab::Pagination::Offset::PaginationWithIndexOnlyScan.new(
+              scope: resource_groups.order(:id), # rubocop: disable CodeReuse/ActiveRecord -- the order paginate applies by default
+              page: params[:page],
+              per_page: params[:per_page]
+            ).paginate_with_kaminari
+          end
+
+          present paginate(resource_groups), with: Entities::Ci::ResourceGroup
         end
 
         desc 'Retrieve a resource group' do
@@ -62,7 +72,8 @@ module API
         end
 
         desc 'Retrieve current job for a resource group' do
-          detail 'Retrieves the current job for a specified resource group in a project.'
+          detail 'Retrieves the current job for a specified resource group in a project. This feature was ' \
+            'introduced in GitLab 18.6.'
           success Entities::Ci::JobBasic
           failure [
             { code: 401, message: 'Unauthorized' },

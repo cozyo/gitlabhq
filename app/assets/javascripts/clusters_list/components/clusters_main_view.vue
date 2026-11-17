@@ -20,12 +20,6 @@ const trackingMixin = Tracking.mixin({ label: EVENT_LABEL_TABS });
 
 export default {
   name: 'ClustersMainView',
-  i18n: {
-    alertTitle: s__('ClusterAgents|%{agentName} successfully created'),
-    alertText: s__(
-      'ClusterAgents|Optionally, for additional configuration settings, a %{linkStart}configuration file%{linkEnd} can be created in the repository. You can do so within the default branch by creating the file at: %{codeStart}.gitlab/agents/%{agentName}/config.yaml%{codeEnd}',
-    ),
-  },
   configurationDocsLink: helpPagePath('user/clusters/agent/install/_index', {
     anchor: 'create-an-agent-configuration-file',
   }),
@@ -65,14 +59,19 @@ export default {
       return this.certificateBasedClustersEnabled ? clusterTabs : [AGENT_TAB];
     },
     alertTitle() {
-      return sprintf(this.$options.i18n.alertTitle, {
+      return sprintf(s__('ClusterAgents|%{agentName} successfully created'), {
         agentName: this.newAgentName,
       });
     },
     alertText() {
-      return sprintf(this.$options.i18n.alertText, {
-        agentName: this.newAgentName,
-      });
+      return sprintf(
+        s__(
+          'ClusterAgents|Optionally, for additional configuration settings, a %{linkStart}configuration file%{linkEnd} can be created in the repository. You can do so within the default branch by creating the file at: %{codeStart}.gitlab/agents/%{agentName}/config.yaml%{codeEnd}',
+        ),
+        {
+          agentName: this.newAgentName,
+        },
+      );
     },
   },
   watch: {

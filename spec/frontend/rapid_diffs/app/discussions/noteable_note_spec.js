@@ -75,6 +75,11 @@ describe('NoteableNote', () => {
           props: ['agentName', 'sessionId', 'status', 'isReply'],
           template: '<div />',
         },
+        DuoCodeReviewFindingRow: {
+          name: 'DuoCodeReviewFindingRow',
+          props: ['finding'],
+          template: '<div />',
+        },
         NoteAgentActorLine: {
           name: 'NoteAgentActorLine',
           props: {
@@ -110,6 +115,8 @@ describe('NoteableNote', () => {
   const findNoteBody = () => wrapper.findComponent(NoteBody);
   const findTimelineEntryItem = () => wrapper.findComponent(TimelineEntryItem);
   const findNoteSessionBar = () => wrapper.findComponent({ name: 'NoteSessionBar' });
+  const findDuoCodeReviewFindingRow = () =>
+    wrapper.findComponent({ name: 'DuoCodeReviewFindingRow' });
   const findNoteHeader = () => wrapper.findComponent(NoteHeader);
   const findAgentActorLine = () => wrapper.findComponent({ name: 'NoteAgentActorLine' });
 
@@ -416,6 +423,21 @@ describe('NoteableNote', () => {
     });
   });
 
+  describe('DuoCodeReviewFindingRow', () => {
+    it('renders the stored finding', () => {
+      const finding = { severity: 'major', category: 'logic-error', depth: 'standard' };
+      createComponent({ note: createNote({ duo_code_review_finding: finding }) });
+
+      expect(findDuoCodeReviewFindingRow().props('finding')).toEqual(finding);
+    });
+
+    it('does not render without a stored finding', () => {
+      createComponent();
+
+      expect(findDuoCodeReviewFindingRow().exists()).toBe(false);
+    });
+  });
+
   describe('NoteSessionBar', () => {
     const SESSION_ID = 42;
     const AGENT_NAME = 'Duo';
@@ -426,12 +448,11 @@ describe('NoteableNote', () => {
       duo_session_status: 'running',
     });
 
-    describe('when noteAgentSessionBar feature flag is disabled', () => {
+    const createSessionComponent = (props = {}) => createComponent({ note: sessionNote, ...props });
+
+    describe('when duo_session_id_triggered is absent', () => {
       beforeEach(() => {
-        createComponent(
-          { note: sessionNote },
-          { ...defaultProvisions, glFeatures: { noteAgentSessionBar: false } },
-        );
+        createSessionComponent({ note: { ...sessionNote, duo_session_id_triggered: null } });
       });
 
       it('does not render', () => {
@@ -439,79 +460,61 @@ describe('NoteableNote', () => {
       });
     });
 
-    describe('when noteAgentSessionBar feature flag is enabled', () => {
-      const createSessionComponent = (props = {}) =>
-        createComponent(
-          { note: sessionNote, ...props },
-          { ...defaultProvisions, glFeatures: { noteAgentSessionBar: true } },
-        );
-
-      describe('when duo_session_id_triggered is absent', () => {
-        beforeEach(() => {
-          createSessionComponent({ note: { ...sessionNote, duo_session_id_triggered: null } });
-        });
-
-        it('does not render', () => {
-          expect(findNoteSessionBar().exists()).toBe(false);
-        });
+    describe('when duo_session_agent_name is absent', () => {
+      beforeEach(() => {
+        createSessionComponent({ note: { ...sessionNote, duo_session_agent_name: null } });
       });
 
-      describe('when duo_session_agent_name is absent', () => {
-        beforeEach(() => {
-          createSessionComponent({ note: { ...sessionNote, duo_session_agent_name: null } });
-        });
+      it('does not render', () => {
+        expect(findNoteSessionBar().exists()).toBe(false);
+      });
+    });
 
-        it('does not render', () => {
-          expect(findNoteSessionBar().exists()).toBe(false);
-        });
+    describe('when session fields are present', () => {
+      beforeEach(() => {
+        createSessionComponent();
       });
 
-      describe('when session fields are present', () => {
-        beforeEach(() => {
-          createSessionComponent();
-        });
-
-        it('renders', () => {
-          expect(findNoteSessionBar().exists()).toBe(true);
-        });
-
-        it('passes correct props', () => {
-          expect(findNoteSessionBar().props()).toMatchObject({
-            agentName: AGENT_NAME,
-            sessionId: SESSION_ID,
-            status: 'running',
-          });
-        });
+      it('renders', () => {
+        expect(findNoteSessionBar().exists()).toBe(true);
       });
 
-      describe('when status is finished', () => {
-        beforeEach(() => {
-          createSessionComponent({ note: { ...sessionNote, duo_session_status: 'finished' } });
-        });
-
-        it('renders (NoteSessionBar handles its own visibility)', () => {
-          expect(findNoteSessionBar().exists()).toBe(true);
+      it('passes correct props', () => {
+        expect(findNoteSessionBar().props()).toMatchObject({
+          agentName: AGENT_NAME,
+          sessionId: SESSION_ID,
+          status: 'running',
         });
       });
+    });
 
-      describe('when isFirstNote is true', () => {
-        beforeEach(() => {
-          createSessionComponent({ isFirstNote: true });
-        });
-
-        it('passes isReply as false', () => {
-          expect(findNoteSessionBar().props('isReply')).toBe(false);
-        });
+    describe('when status is finished', () => {
+      beforeEach(() => {
+        createSessionComponent({ note: { ...sessionNote, duo_session_status: 'finished' } });
       });
 
-      describe('when isFirstNote is false', () => {
-        beforeEach(() => {
-          createSessionComponent({ isFirstNote: false });
-        });
+      it('renders (NoteSessionBar handles its own visibility)', () => {
+        expect(findNoteSessionBar().exists()).toBe(true);
+      });
+    });
 
-        it('passes isReply as true', () => {
-          expect(findNoteSessionBar().props('isReply')).toBe(true);
-        });
+    describe('when isFirstNote is true', () => {
+      beforeEach(() => {
+        createSessionComponent({ isFirstNote: true });
+      });
+
+      it('passes isReply as false', () => {
+        expect(findNoteSessionBar().props('isReply')).toBe(false);
+      });
+    });
+
+    describe('when isFirstNote is false', () => {
+      beforeEach(() => {
+        createSessionComponent({ isFirstNote: false });
+      });
+
+      it('passes isReply as true', () => {
+        expect(findNoteSessionBar().props('isReply')).toBe(true);
       });
     });
   });
@@ -521,8 +524,8 @@ describe('NoteableNote', () => {
       session_id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
       agent_name: 'Developer Agent',
       agent_catalog_web_path: '/-/ai/catalog/agents/3',
-      initiator_type: 'USER',
-      initiator: { label: '@nokafor', web_path: '/nokafor' },
+      trigger_source: 'HUMAN',
+      user: { id: 'gid://gitlab/User/7', username: 'nokafor', web_path: '/nokafor' },
       user_permissions: { read_duo_workflow: true },
     };
 
@@ -573,8 +576,8 @@ describe('NoteableNote', () => {
           sessionId: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
           agentName: 'Developer Agent',
           agentCatalogWebPath: '/-/ai/catalog/agents/3',
-          initiatorType: 'USER',
-          initiator: { label: '@nokafor', webPath: '/nokafor' },
+          triggerSource: 'HUMAN',
+          user: { id: 'gid://gitlab/User/7', username: 'nokafor', webPath: '/nokafor' },
           userPermissions: { readDuoWorkflow: true },
         });
       });

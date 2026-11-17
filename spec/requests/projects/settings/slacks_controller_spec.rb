@@ -28,6 +28,16 @@ RSpec.describe Projects::Settings::SlacksController, feature_category: :integrat
     end
   end
 
+  describe 'GET edit' do
+    before do
+      create(:gitlab_slack_application_integration, project: project)
+    end
+
+    it_behaves_like 'hides the settings search bar' do
+      subject { get edit_project_settings_slack_path(project) }
+    end
+  end
+
   describe 'PUT update' do
     let_it_be(:integration) { create(:gitlab_slack_application_integration, project: project) }
 

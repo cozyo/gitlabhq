@@ -39,7 +39,8 @@ module Emails
     end
 
     def service_desk_new_note_email(work_item_id, note_id, recipient)
-      @note = Note.find(note_id)
+      @note = Note.find_by_id(note_id)
+      return unless @note
 
       setup_service_desk_mail(work_item_id, recipient)
       # Prepare uploads for text replacement in markdown content

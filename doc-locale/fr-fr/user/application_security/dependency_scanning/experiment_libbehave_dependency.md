@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Analyser les dépendances pour détecter des comportements
 description: "Libbehave analyse les nouvelles dépendances ajoutées dans les merge requests à la recherche de comportements à risque et attribue à chaque comportement un score de risque. Les résultats sont affichés dans la sortie du job, les commentaires de merge request et les artefacts de job."
 ---

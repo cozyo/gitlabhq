@@ -166,7 +166,7 @@ class ProjectsFinder < UnionFinder
   end
 
   def by_deleted_status(items)
-    return items_without_deleted(items) unless current_user&.can?(:admin_all_resources)
+    return items_without_deleted(items) unless Ability.allowed?(current_user, :admin_all_resources)
 
     params[:include_pending_delete].present? ? items : items_without_deleted(items)
   end

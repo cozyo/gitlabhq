@@ -71,8 +71,9 @@ RSpec.describe GroupAccessTokens::RotateService, feature_category: :system_acces
 
       context 'when the user has the `manage_resource_access_tokens` ability' do
         before do
-          allow(current_user).to receive(:can?).and_call_original
-          allow(current_user).to receive(:can?).with(:manage_resource_access_tokens, group).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(current_user, :manage_resource_access_tokens, group)
+            .and_return(true)
         end
 
         it_behaves_like 'rotates the token successfully'

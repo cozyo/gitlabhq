@@ -1305,50 +1305,24 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
             .with(:ci_lint, scope: { user: user }).and_return(true)
         end
 
-        context 'when ci_enforce_ci_lint_rate_limit is enabled' do
-          it 'raises a rate limit error without validating', :aggregate_failures do
-            expect(Gitlab::Ci::YamlProcessor).not_to receive(:new)
+        it 'raises a rate limit error without validating', :aggregate_failures do
+          expect(Gitlab::Ci::YamlProcessor).not_to receive(:new)
 
-            expect { subject }.to raise_error(described_class::RateLimitError)
-          end
-
-          it 'logs the throttled request' do
-            expect(Gitlab::AppJsonLogger).to receive(:info).with(
-              a_hash_including(
-                Labkit::Fields::CLASS_NAME => described_class.name,
-                Labkit::Fields::GL_PROJECT_ID => project&.id,
-                Labkit::Fields::GL_USER_ID => user.id,
-                throttled: true,
-                message: 'CI Lint rate limit exceeded'
-              )
-            )
-
-            expect { subject }.to raise_error(described_class::RateLimitError)
-          end
+          expect { subject }.to raise_error(described_class::RateLimitError)
         end
 
-        context 'when ci_enforce_ci_lint_rate_limit is disabled (log-only mode)' do
-          before do
-            stub_feature_flags(ci_enforce_ci_lint_rate_limit: false)
-          end
-
-          it 'validates normally and does not raise' do
-            expect { subject }.not_to raise_error
-          end
-
-          it 'logs the throttled request as not enforced' do
-            # Validation proceeds in log-only mode and may emit its own log entries.
-            allow(Gitlab::AppJsonLogger).to receive(:info)
-            expect(Gitlab::AppJsonLogger).to receive(:info).with(
-              a_hash_including(
-                Labkit::Fields::GL_USER_ID => user.id,
-                throttled: false,
-                message: 'CI Lint rate limit exceeded'
-              )
+        it 'logs the throttled request' do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(
+            a_hash_including(
+              Labkit::Fields::CLASS_NAME => described_class.name,
+              Labkit::Fields::GL_PROJECT_ID => project&.id,
+              Labkit::Fields::GL_USER_ID => user.id,
+              throttled: true,
+              message: 'CI Lint rate limit exceeded'
             )
+          )
 
-            subject
-          end
+          expect { subject }.to raise_error(described_class::RateLimitError)
         end
       end
 
@@ -1400,6 +1374,31 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
       subject { lint.validate(content, dry_run: false, ref: ref) }
 
       it_behaves_like 'rate-limited lint entry point'
+
+      context 'when the pipeline creation limit is exceeded' do
+        let(:throttle_message) { 'Too many pipelines created in the last minute. Try again later.' }
+
+        before do
+          stub_application_setting(pipeline_limit_per_user: 1)
+          stub_feature_flags(ci_enforce_throttle_pipelines_creation_override: false)
+        end
+
+        it 'excludes static lint requests from the limit' do
+          lint.validate(content, dry_run: false, ref: ref)
+
+          expect(subject.errors).not_to include(throttle_message)
+        end
+
+        context 'when simulating a pipeline' do
+          subject { lint.validate(content, dry_run: true, ref: ref) }
+
+          it 'applies the limit' do
+            lint.validate(content, dry_run: true, ref: ref)
+
+            expect(subject.errors).to include(throttle_message)
+          end
+        end
+      end
     end
   end
 

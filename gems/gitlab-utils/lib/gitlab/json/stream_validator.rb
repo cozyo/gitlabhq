@@ -25,7 +25,7 @@ module Gitlab
       # TODO - remove once Oj gem releases improvements to raise ParseError prior to
       # parsing oversized integers
       GMP_LINKED = RbConfig::CONFIG['MAINLIBS'].to_s.include?('gmp').freeze
-      INTEGER_DIGIT_SCAN_REGEX = /"(?:[^"\\]|\\.)*"|(-?\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?/
+      INTEGER_DIGIT_SCAN_REGEX = /"(?:[^"\\]|\\.)*"|-?(\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?/
 
       attr_reader :result, :options
 
@@ -96,7 +96,7 @@ module Gitlab
         # Oj.sc_parse does not handle primitive values (see https://github.com/ohler55/oj/issues/979)
         # so we need to handle them separately before calling the streaming parser
         return if %w[true false null].include?(body)
-        return if body.encoding == Encoding::UTF_8 && body.valid_encoding? && NUMERIC_REGEX.match?(body)
+        return if body.encoding.ascii_compatible? && NUMERIC_REGEX.match?(body)
 
         # Simple JSON strings need validation via Oj.load since sc_parse doesn't handle them
         if simple_json_string?(body)

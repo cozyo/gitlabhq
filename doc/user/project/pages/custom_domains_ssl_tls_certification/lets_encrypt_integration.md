@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Automatic Let's Encrypt SSL certificates for GitLab Pages.
 title: GitLab Pages Let's Encrypt certificates
 ---
@@ -47,14 +47,14 @@ For **GitLab Self-Managed** instances, make sure your administrator has
 
 After you've met the requirements, turn on Let's Encrypt integration:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Next to the domain name, select **Edit** ({{< icon name="pencil" >}}).
-1. Turn on the **Automatic certificate management using Let's Encrypt** toggle.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Next to the domain name, select {{< ui text="GitLabPages|Edit" >}} ({{< icon name="pencil" >}}).
+1. Turn on the {{< ui text="Automatic certificate management using Let's Encrypt" >}} toggle.
 
    ![The Let's Encrypt toggle in the custom domain settings.](img/lets_encrypt_integration_v12_1.png)
 
-1. Select **Save changes**.
+1. Select {{< ui text="Save changes" >}}.
 
 After you turn it on, GitLab obtains a Let's Encrypt certificate and adds it to the
 associated Pages domain. GitLab also renews it automatically.
@@ -69,19 +69,19 @@ associated Pages domain. GitLab also renews it automatically.
 
 ### Something went wrong while obtaining the Let's Encrypt certificate
 
-You might get an error that states **Something went wrong while obtaining the Let's Encrypt certificate**.
+You might get an error that states {{< ui text="Something went wrong while obtaining the Let's Encrypt certificate." >}}
 
 This issue occurs when Let's Encrypt cannot reach or validate your domain.
 
 To resolve this issue:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **Visibility, project features, permissions**.
-1. Under **Pages**, from the dropdown list, select **Everyone With Access**.
-1. Select **Deploy** > **Pages** > **Domains & settings**.
-1. Next to the domain name, select **Edit** ({{< icon name="pencil" >}}).
-1. In **Verification status**, select **Retry verification** ({{< icon name="retry" >}}).
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Visibility, project features, permissions" >}}.
+1. Under {{< ui text="ProjectSettings|Pages" >}}, from the dropdown list, select {{< ui text="Everyone With Access" >}}.
+1. Select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}} > {{< ui text="GitLabPages|Domains & settings" >}}.
+1. Next to the domain name, select {{< ui text="GitLabPages|Edit" >}} ({{< icon name="pencil" >}}).
+1. In {{< ui text="Verification status" >}}, select {{< ui text="Retry verification" >}} ({{< icon name="retry" >}}).
 
 If you get the same error, check the following:
 
@@ -94,7 +94,7 @@ If you get the same error, check the following:
   deployment has an empty `path_prefix`. A non-empty `path_prefix` (for example, `latest`)
   prevents the `/.well-known/acme-challenge` path from being served.
 
-Go back to the **Deploy** > **Pages** settings, and retry the verification.
+Go back to the {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}} settings, and retry the verification.
 
 ### Obtaining a certificate hangs for more than an hour
 
@@ -107,9 +107,9 @@ This process can take some time. Please try again later.
 
 Remove and add the domain for GitLab Pages again by following these steps:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Next to the domain name, select **Remove**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Next to the domain name, select {{< ui text="GitLabPages|Remove domain" >}}.
 1. [Add the domain again, and verify it](_index.md#step-1-add-a-custom-domain).
 1. [Turn on Let's Encrypt integration for your domain](#enabling-lets-encrypt-integration-for-your-custom-domain).
 1. If you're still getting the same error:

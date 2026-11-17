@@ -7,6 +7,8 @@ module Mcp
       class CustomService < BaseService
         include Mcp::Tools::Concerns::Versionable
         include ::Mcp::Tools::Concerns::ResourceFinder
+        include ::Mcp::Tools::Concerns::GranularTokenAuthorization
+        include ::Gitlab::Utils::StrongMemoize
         extend ::Gitlab::Utils::Override
 
         def initialize(name:, version: nil)
@@ -17,7 +19,7 @@ module Mcp
         override :set_cred
         def set_cred(current_user: nil, access_token: nil)
           @current_user = current_user
-          _ = access_token # access_token is not used in CustomService
+          @access_token = access_token
         end
 
         def execute(request: nil, params: nil)
@@ -26,6 +28,7 @@ module Mcp
           end
 
           authorize!(params)
+          authorize_target_granular_token!(params) unless skip_granular_token_authorization?
 
           super
         rescue Mcp::Tools::Concerns::ResourceFinder::ResourceNotFoundError => e
@@ -40,7 +43,7 @@ module Mcp
         end
 
         def authorize!(params)
-          target = auth_target(params)
+          target = authorized_target(params)
           return if target && ::Ability.allowed?(current_user, auth_ability, target)
 
           raise ::Mcp::Tools::Concerns::ResourceFinder::ResourceForbiddenError, authorization_error_message
@@ -56,6 +59,45 @@ module Mcp
 
         def auth_target(_params)
           raise NoMethodError, "#{self.class.name}#auth_target should be implemented in a subclass"
+        end
+
+        # Permissions a granular token needs on the target's boundary.
+        # Left empty, granular tokens are denied.
+        def granular_permissions
+          []
+        end
+
+        def granular_boundary(target)
+          return target if target.is_a?(::Project) || target.is_a?(::Group)
+          return target.project if target.respond_to?(:project)
+
+          raise NoMethodError, "#{self.class.name}#granular_boundary should be implemented for #{target.class.name}"
+        end
+
+        # Only for tools that return no user data.
+        def skip_granular_token_authorization?
+          false
+        end
+
+        # Tools read as the token's user, so a token that only the public access rule admits is
+        # denied. Return true only when what the tool returns for the target is the same for
+        # every reader, anonymous users included.
+        def granular_public_access_allowed?(_target)
+          false
+        end
+
+        private
+
+        def authorized_target(params)
+          strong_memoize_with(:authorized_target, params) { auth_target(params) }
+        end
+
+        def authorize_target_granular_token!(params)
+          target = authorized_target(params)
+
+          authorize_granular_token!(granular_boundary(target), granular_permissions,
+            not_found_message: authorization_error_message,
+            allow_public_access: granular_public_access_allowed?(target))
         end
       end
     end

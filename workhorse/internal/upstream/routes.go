@@ -78,6 +78,10 @@ const (
 	apiProjectPattern    = apiPattern + `v4/projects/[^/]+` // API: Projects can be encoded via group%2Fsubgroup%2Fproject
 	apiGroupPattern      = apiPattern + `v4/groups/[^/]+`
 	apiTopicPattern      = apiPattern + `v4/topics`
+	// Path segments can't start with '-' (Gitlab::PathRegex::PATH_START_CHAR), so /-/create/<ref>/dir/uploads doesn't match.
+	// Optional '-/' matches /groups/<path>/-/uploads and /<project>/-/uploads; both also work under /o/<org>/.
+	// /<project>/-/uploads has no Rails route today; keep matching it in case project uploads move under /-/ (gitlab-org/gitlab#407579).
+	uploadsPattern       = `^/([^/-][^/]*/){2,}(-/)?uploads\z`
 	snippetUploadPattern = `^/uploads/personal_snippet`
 	userUploadPattern    = `^/uploads/user`
 	importPattern        = `^/import/`
@@ -417,6 +421,7 @@ func configureRoutes(u *upstream) {
 	}
 	authorizeRoute := oauthHandler.BuildAuthorizeRoute()
 	tokenRoute := oauthHandler.BuildTokenRoute()
+	registerRoute := oauthHandler.BuildRegisterRoute()
 
 	u.Routes = []routeEntry{
 		// Git Clone
@@ -611,6 +616,8 @@ func configureRoutes(u *upstream) {
 		// Uploads via API
 		u.route("POST",
 			newRoute(apiProjectPattern+`/uploads\z`, "api_projects_uploads", railsBackend), mimeMultipartUploader),
+		u.route("POST",
+			newRoute(apiGroupPattern+`/uploads\z`, "api_groups_uploads", railsBackend), mimeMultipartUploader),
 
 		// Project Avatar
 		u.route("POST",
@@ -641,6 +648,14 @@ func configureRoutes(u *upstream) {
 		// SBOM Vulnerability Scans
 		u.route("POST",
 			newRoute(apiPattern+`v4/jobs/[0-9]+/sbom_scans\z`, "api_jobs_sbom_scans", railsBackend), mimeMultipartUploader),
+
+		// Duo Workflow session files
+		u.route("POST",
+			newRoute(apiPattern+`v4/ai/duo_workflows/workflows/[0-9]+/session_files\z`, "api_duo_workflows_session_files", railsBackend), mimeMultipartUploader),
+
+		// Duo Workflow session capsules
+		u.route("POST",
+			newRoute(apiPattern+`v4/ai/duo_workflows/workflows/[0-9]+/capsules\z`, "api_duo_workflows_capsules", railsBackend), mimeMultipartUploader),
 
 		// Commits
 		u.route("POST", newRoute(apiProjectPattern+`/repository/commits\z`, "api_projects_repository_commits", railsBackend), requestBodyUploader),
@@ -681,16 +696,16 @@ func configureRoutes(u *upstream) {
 
 		// Uploads
 		u.route("POST",
-			newRoute(projectPattern+`uploads\z`, "project_uploads", railsBackend), mimeMultipartUploader),
+			newRoute(uploadsPattern, "project_uploads", railsBackend), mimeMultipartUploader),
 		u.route("POST",
 			newRoute(snippetUploadPattern, "personal_snippet_uploads", railsBackend), mimeMultipartUploader),
 		u.route("POST",
 			newRoute(userUploadPattern, "user_uploads", railsBackend), mimeMultipartUploader),
 
 		// AUTH-011: OAuth endpoints routed through the oauthproxy handler. When
-		// IAMServiceURL is unset, authorizeRoute and tokenRoute are the Rails
-		// proxy unchanged, so these entries have no effect on existing
-		// behavior. Static OIDC discovery endpoints
+		// IAMServiceURL is unset, authorizeRoute, tokenRoute, and registerRoute
+		// are the Rails proxy unchanged, so these entries have no effect on
+		// existing behavior. Static OIDC discovery endpoints
 		// (/.well-known/openid-configuration, /oauth/discovery/keys) are
 		// intentionally NOT wired here because AUTH-011 Phase 1 handles them
 		// via a Cloudflare Origin Rule independent of Workhorse.
@@ -706,6 +721,8 @@ func configureRoutes(u *upstream) {
 			newRoute(`^/oauth/revoke\z`, "oauth_revoke", railsBackend), tokenRoute),
 		u.route("",
 			newRoute(`^/oauth/introspect\z`, "oauth_introspect", railsBackend), tokenRoute),
+		u.route("POST",
+			newRoute(`^/oauth/register\z`, "oauth_register", railsBackend), registerRoute),
 
 		// health checks don't intercept errors and go straight to rails
 		// TODO: We should probably not return a HTML deploy page?

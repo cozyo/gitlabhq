@@ -586,7 +586,7 @@ RSpec.describe Gitlab::Auth::AuthFinders, feature_category: :system_access do
       end
     end
 
-    context 'when the the deploy token is restricted with external_authorization' do
+    context 'when the deploy token is restricted with external_authorization' do
       before do
         allow(Gitlab::ExternalAuthorization).to receive(:allow_deploy_tokens_and_deploy_keys?).and_return(false)
         set_header(described_class::DEPLOY_TOKEN_HEADER, deploy_token.token)
@@ -737,6 +737,33 @@ RSpec.describe Gitlab::Auth::AuthFinders, feature_category: :system_access do
 
       it 'returns user for valid IAM JWT token' do
         expect(find_user_from_access_token).to eq(user)
+      end
+
+      shared_examples 'a revoked IAM token' do
+        it 'raises RevokedError and records the failure' do
+          expect { find_user_from_access_token }.to raise_error(Gitlab::Auth::RevokedError)
+
+          expect(Gitlab::ApplicationContext.current).to include(
+            'meta.auth_fail_reason' => 'token_revoked',
+            'meta.auth_fail_token_id' => a_string_starting_with('Authn::Tokens::IamOauthToken/')
+          )
+        end
+      end
+
+      context 'when IAM reports the token revoked' do
+        before do
+          stub_iam_revocation_check(revoked: true)
+        end
+
+        it_behaves_like 'a revoked IAM token'
+      end
+
+      context 'when IAM cannot answer' do
+        before do
+          stub_iam_revocation_check_failure
+        end
+
+        it_behaves_like 'a revoked IAM token'
       end
     end
   end
@@ -1001,15 +1028,21 @@ RSpec.describe Gitlab::Auth::AuthFinders, feature_category: :system_access do
       end
 
       it 'calls find_caught_up_replica to ensure a recent replica is used' do
-        # The model lookup sticks as well while stick_new_oauth_tokens_to_primary rolls out
-        #
-        # Revert https://gitlab.com/gitlab-org/gitlab/-/merge_requests/211007 after
-        # rollouts for oauth_lookups_use_load_balancer_sticking and stick_new_oauth_tokens_to_primary
-        # are completed and change this expectation to
-        # expect(OauthAccessToken.sticking).to receive(:find_caught_up_replica)
-        expect(OauthAccessToken.sticking).to receive(:find_caught_up_replica).at_least(:once)
+        expect(OauthAccessToken.sticking).to receive(:find_caught_up_replica)
 
         find_oauth_access_token
+      end
+    end
+
+    context 'when passed as header and the routable_oauth_access_token feature flag is disabled' do
+      before do
+        stub_feature_flags(routable_oauth_access_token: false)
+        set_bearer_token(oauth_access_token.plaintext_token)
+      end
+
+      it 'returns token if valid hex oauth_access_token', :aggregate_failures do
+        expect(oauth_access_token.plaintext_token).to match(/\A\h{64}\z/)
+        expect(find_oauth_access_token.token).to eq oauth_access_token.token
       end
     end
 
@@ -1046,7 +1079,7 @@ RSpec.describe Gitlab::Auth::AuthFinders, feature_category: :system_access do
         let(:scoped_user) { create(:user) }
         let(:scopes) { "user:#{scoped_user.id}" }
 
-        context 'when linking composite identitiy succeeds' do
+        context 'when linking composite identity succeeds' do
           it 'returns the oauth token' do
             expect(find_oauth_access_token.token).to eq(oauth_access_token.token)
           end

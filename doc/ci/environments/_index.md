@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Environments
 description: Environments, variables, dashboards, and review apps.
 ---
@@ -128,7 +128,8 @@ Prerequisites:
 
 To create a static environment, in your `.gitlab-ci.yml` file:
 
-1. Define a job in the `deploy` stage.
+1. Define a job in any stage.
+   The following example uses `deploy` by convention.
 1. In the job, define the environment `name` and `url`. If an
    environment of that name doesn't exist when the pipeline runs, it is created.
 
@@ -159,7 +160,8 @@ Prerequisites:
 
 To create a dynamic environment, in your `.gitlab-ci.yml` file:
 
-1. Define a job in the `deploy` stage.
+1. Define a job in any stage.
+   The following example uses `deploy` by convention.
 1. In the job, define the following environment attributes:
    - `name`: Use a related CI/CD variable like `$CI_COMMIT_REF_SLUG`. Optionally, add a static
      prefix to the environment's name, which [groups in the UI](#group-similar-environments) all
@@ -243,7 +245,7 @@ Note the following:
 - If the script that runs in `stop_review` exists only in your repository and therefore can't use
   `GIT_STRATEGY: none` or `GIT_STRATEGY: empty`, configure [merge request pipelines](../pipelines/merge_request_pipelines.md)
   for these jobs. This ensures that runners can fetch the repository even after a feature branch is
-  deleted. For more information, see [Ref Specs for Runners](../pipelines/_index.md#ref-specs-for-runners).
+  deleted. For more information, see [Ref Specs for Runners](../jobs/job_execution.md#ref-specs-for-runners).
 
 > [!note]
 > For Windows runners, you should use the PowerShell `Add-Content` command to write to `.env` files.

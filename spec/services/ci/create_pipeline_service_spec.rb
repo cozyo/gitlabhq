@@ -160,6 +160,73 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
           'Ci::PipelineCreatedEvent', { 'pipeline_id' => pipeline.id, 'partition_id' => pipeline.partition_id })
       end
 
+      context 'with a pipeline_creation_request' do
+        let(:creation_request) { { 'key' => 'request-key', 'id' => 'request-id' } }
+        let(:event_without_request) { { 'pipeline_id' => kind_of(Integer), 'partition_id' => kind_of(Integer) } }
+
+        before do
+          allow(Ci::TrackPipelineTriggerEventsWorker).to receive(:perform_async)
+        end
+
+        it 'includes the request in PipelineCreatedEvent' do
+          execute_service(pipeline_creation_request: creation_request)
+
+          expect(Ci::TrackPipelineTriggerEventsWorker).to have_received(:perform_async).with(
+            'Ci::PipelineCreatedEvent', event_without_request.merge('pipeline_creation_request' => creation_request)
+          )
+        end
+
+        it 'does not include a project request in PipelineCreatedEvent' do
+          project_request = Ci::PipelineCreation::Requests.start_for_project(project)
+
+          execute_service(pipeline_creation_request: project_request)
+
+          expect(Ci::TrackPipelineTriggerEventsWorker).to have_received(:perform_async)
+            .with('Ci::PipelineCreatedEvent', event_without_request)
+          expect(Ci::PipelineCreation::Requests.hget(project_request)['status'])
+            .to eq(Ci::PipelineCreation::Requests::SUCCEEDED)
+        end
+
+        it 'does not include a deferred request in PipelineCreatedEvent' do
+          execute_service(pipeline_creation_request: creation_request, defer_request_completion: true)
+
+          expect(Ci::TrackPipelineTriggerEventsWorker).to have_received(:perform_async)
+            .with('Ci::PipelineCreatedEvent', event_without_request)
+        end
+
+        context 'when the pipeline is skipped and the project has no CI config' do
+          before do
+            stub_ci_pipeline_yaml_file(nil)
+          end
+
+          it 'completes the request itself because no PipelineCreatedEvent is published' do
+            ref_request = Ci::PipelineCreation::Requests.start_for_ref(project, ref_name)
+
+            response = execute_service(
+              pipeline_creation_request: ref_request, push_options: { 'ci' => { 'skip' => true } }
+            )
+
+            expect(response).to be_success
+            expect(response.payload).not_to be_persisted
+            expect(Ci::TrackPipelineTriggerEventsWorker).not_to have_received(:perform_async)
+            expect(Ci::PipelineCreation::Requests.hget(ref_request)).to be_nil
+          end
+        end
+
+        context 'when track_ref_pipeline_creation feature flag is disabled' do
+          before do
+            stub_feature_flags(track_ref_pipeline_creation: false)
+          end
+
+          it 'does not include the request in PipelineCreatedEvent' do
+            execute_service(pipeline_creation_request: creation_request)
+
+            expect(Ci::TrackPipelineTriggerEventsWorker).to have_received(:perform_async)
+              .with('Ci::PipelineCreatedEvent', event_without_request)
+          end
+        end
+      end
+
       it 'records pipeline size in a prometheus histogram' do
         histogram = spy('pipeline size histogram')
 
@@ -199,8 +266,14 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
         end
       end
 
+      # The cache path is covered by create_pipeline_service_redundant_pipelines_spec.rb.
       context 'auto-cancel enabled' do
         before do
+          stub_feature_flags(
+            ci_redundant_pipeline_candidates_cache: false,
+            ci_redundant_pipeline_cancel_from_cache: false
+          )
+
           project.update!(auto_cancel_pending_pipelines: 'enabled')
         end
 
@@ -1399,10 +1472,6 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
               end
             end
 
-            context 'when pull request is created from fork' do
-              it 'does not create an external pull request pipeline'
-            end
-
             context "when there are no matched jobs" do
               let(:config) do
                 {
@@ -1908,31 +1977,86 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
       end
 
       context 'when the pipeline creation succeeds' do
-        it 'updates the status with `succeeded` and the pipeline ID' do
+        it 'leaves the request in progress for UpdateHeadPipelineWorker to complete' do
           creation_request = ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request)
-
-          response = execute_service(
-            merge_request: merge_request, pipeline_creation_request: creation_request, source: :merge_request_event
-          )
-
-          successful_request = ::Ci::PipelineCreation::Requests.hget(creation_request)
-          expect(successful_request['pipeline_id']).to eq(response.payload.id)
-          expect(successful_request['status']).to eq(::Ci::PipelineCreation::Requests::SUCCEEDED)
-        end
-
-        it 'triggers GraphQL subscription for the merge request' do
-          creation_request = ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request)
-
-          expect(GraphqlTriggers).to receive(:ci_pipeline_creation_requests_updated).with(merge_request)
 
           execute_service(
             merge_request: merge_request, pipeline_creation_request: creation_request, source: :merge_request_event
+          )
+
+          request_data = ::Ci::PipelineCreation::Requests.hget(creation_request)
+          expect(request_data['status']).to eq(::Ci::PipelineCreation::Requests::IN_PROGRESS)
+        end
+
+        it 'does not trigger GraphQL subscription' do
+          creation_request = ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request)
+
+          expect(GraphqlTriggers).not_to receive(:ci_pipeline_creation_requests_updated)
+
+          execute_service(
+            merge_request: merge_request, pipeline_creation_request: creation_request, source: :merge_request_event
+          )
+        end
+
+        context 'when track_ref_pipeline_creation feature flag is disabled' do
+          before do
+            stub_feature_flags(track_ref_pipeline_creation: false)
+          end
+
+          it 'updates the status with `succeeded` and the pipeline ID' do
+            creation_request = ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request)
+
+            response = execute_service(
+              merge_request: merge_request, pipeline_creation_request: creation_request, source: :merge_request_event
+            )
+
+            successful_request = ::Ci::PipelineCreation::Requests.hget(creation_request)
+            expect(successful_request['pipeline_id']).to eq(response.payload.id)
+            expect(successful_request['status']).to eq(::Ci::PipelineCreation::Requests::SUCCEEDED)
+          end
+
+          it 'triggers GraphQL subscription for the merge request' do
+            creation_request = ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request)
+
+            expect(GraphqlTriggers).to receive(:ci_pipeline_creation_requests_updated).with(merge_request)
+
+            execute_service(
+              merge_request: merge_request, pipeline_creation_request: creation_request, source: :merge_request_event
+            )
+          end
+        end
+      end
+
+      context 'when the pipeline is saved with an error' do
+        let(:config) { { test: { script: 'ls', stage: 'nonexistent' } } }
+
+        it 'marks the request failed and leaves it out of PipelineCreatedEvent' do
+          creation_request = ::Ci::PipelineCreation::Requests.start_for_project(project)
+          allow(MergeRequests::UpdateHeadPipelineWorker).to receive(:perform_async)
+
+          response = execute_service(pipeline_creation_request: creation_request, source: :push)
+
+          expect(response.payload).to be_persisted
+          expect(::Ci::PipelineCreation::Requests.hget(creation_request)['status'])
+            .to eq(::Ci::PipelineCreation::Requests::FAILED)
+          expect(MergeRequests::UpdateHeadPipelineWorker).to have_received(:perform_async).with(
+            'Ci::PipelineCreatedEvent', { 'pipeline_id' => response.payload.id, 'partition_id' => kind_of(Integer) }
           )
         end
       end
 
       context 'when the pipeline creation fails' do
         let_it_be_with_reload(:user) { create(:user) }
+
+        it 'leaves a ref request in progress for CreatePipelineWorker to fail' do
+          ref_request = ::Ci::PipelineCreation::Requests.start_for_ref(project, ref_name)
+
+          response = execute_service(pipeline_creation_request: ref_request)
+
+          expect(response).to be_error
+          expect(::Ci::PipelineCreation::Requests.hget(ref_request)['status'])
+            .to eq(::Ci::PipelineCreation::Requests::IN_PROGRESS)
+        end
 
         it 'updates the status with `failed`' do
           creation_request = ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request)
@@ -2196,6 +2320,23 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
 
       expect(response).to be_success
       expect(response.payload).to eq('test-id')
+    end
+
+    context 'when a pre-created pipeline_creation_request is provided' do
+      let(:pre_created_request) { { 'key' => 'pre-created-key', 'id' => 'pre-created-id' } }
+
+      it 'uses the pre-created request instead of creating a new one' do
+        expect(Ci::PipelineCreation::Requests).not_to receive(:start_for_project)
+
+        expect(CreatePipelineWorker).to receive(:perform_async).with(
+          project.id, user.id, project.default_branch, 'web', { 'save_on_errors' => false },
+          hash_including('pipeline_creation_request' => pre_created_request)
+        )
+
+        service = described_class.new(project, user, ref: project.default_branch,
+          pipeline_creation_request: pre_created_request)
+        service.execute_async('web', { save_on_errors: false })
+      end
     end
   end
 end

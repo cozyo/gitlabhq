@@ -27,7 +27,7 @@ module Types
         field :existing_errors,
           type: [CodequalityReportsComparer::DegradationType],
           null: true,
-          description: 'All code quality degradations.'
+          description: 'Code quality degradations found in both the base and head reports.'
 
         field :summary,
           type: CodequalityReportsComparer::SummaryType,

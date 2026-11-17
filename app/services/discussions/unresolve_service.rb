@@ -3,6 +3,9 @@
 module Discussions
   class UnresolveService < Discussions::BaseService
     include Gitlab::Utils::StrongMemoize
+    prepend RateLimitedService
+
+    rate_limit key: :discussions_resolve, opts: { scope: { user: :current_user } }
 
     def initialize(discussion, user)
       @discussion = discussion

@@ -8,8 +8,6 @@ module Mutations
       include ::Gitlab::Allowable
       include Mutations::ResolvesGroup
 
-      authorize :admin_group_or_admin_runners
-
       authorize_granular_token permissions: :update_group,
         boundary_argument: :full_path,
         boundary_type: :group
@@ -59,10 +57,15 @@ module Mutations
         resolve_group(full_path: full_path)
       end
 
-      def authorized_args(group, args)
-        return args if can?(current_user, :admin_group, group)
+      # update_runners_setting alone passes this check. authorized_args then limits it to that setting.
+      def authorized_resource?(group)
+        can_any?(current_user, %i[update_group update_runners_setting], group)
+      end
 
-        if can?(current_user, :admin_runners, group) && args.keys == [:shared_runners_setting]
+      def authorized_args(group, args)
+        return args if can?(current_user, :update_group, group)
+
+        if can?(current_user, :update_runners_setting, group) && args.keys == [:shared_runners_setting]
           return { shared_runners_setting: args[:shared_runners_setting] }
         end
 

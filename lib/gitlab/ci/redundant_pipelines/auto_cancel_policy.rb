@@ -17,11 +17,13 @@ module Gitlab
         # Whether auto-cancel applies to this pipeline on its own. We exclude child
         # pipelines because they can only be canceled together with their parent.
         def applies?
-          enabled? && !pipeline.parent_pipeline? && affects_ref_status?
+          enabled? && !pipeline.parent_pipeline?
         end
 
+        # Only pipelines that affect the ref status are canceled, but any
+        # pipeline may cancel them.
         def cancelable_by_newer_pipeline?
-          applies? && cancelable?
+          applies? && affects_ref_status? && cancelable?
         end
 
         #   :all             cancel every cancelable job
@@ -31,12 +33,6 @@ module Gitlab
           return unless cancelable?
 
           interruptible_only? ? :interruptible : :all
-        end
-
-        # Whether starting a non-interruptible job protects the pipeline for good
-        # (prevents auto-cancel on all its jobs, including interruptible ones).
-        def protected_after_non_interruptible_job_starts?
-          enabled? && conservative?
         end
 
         private
@@ -51,10 +47,6 @@ module Gitlab
 
         def interruptible_only?
           auto_cancel_on_new_commit == ONLY_INTERRUPTIBLE_JOBS
-        end
-
-        def conservative?
-          auto_cancel_on_new_commit == CONSERVATIVE
         end
 
         # The cache holds the protection until the worker writes the column.

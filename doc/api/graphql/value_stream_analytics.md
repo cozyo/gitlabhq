@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Retrieve Value Stream Analytics data
 ---
 
@@ -26,6 +26,8 @@ The following metrics are available:
 - Number of completed items in the stage. The count is limited to a maximum of 10,000 items.
 - Median duration for the completed items in the stage.
 - Average duration for the completed items in the stage.
+
+The [value stream analytics](../../user/group/value_stream_analytics/_index.md) page shows data from the last two years.
 
 ## Retrieve configured value streams
 

@@ -20,4 +20,16 @@ module FilterSpecHelper
     pipeline = HTML::Pipeline.new([described_class], context)
     pipeline.call(body)
   end
+
+  # Without the project, user and redaction context of the monolith version.
+  def reference_pipeline(filter: described_class, **context)
+    HTML::Pipeline.new([Banzai::Filter::MarkdownFilter, filter].compact, context)
+  end
+
+  # Run Markdown through `MarkdownFilter` and then the current filter.
+  #
+  # Returns a Nokogiri::XML::DocumentFragment
+  def reference_filter(text, context = {})
+    reference_pipeline(**context).to_document(text)
+  end
 end

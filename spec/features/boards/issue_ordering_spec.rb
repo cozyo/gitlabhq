@@ -89,7 +89,7 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
     end
 
     it 'moves from middle to bottom' do
-      drag(from_index: 1, to_index: 2)
+      drag(from_index: 1, to_index: 2, drop_on: '.board-card-footer')
 
       wait_for_requests
 
@@ -97,7 +97,7 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
     end
 
     it 'moves from top to bottom' do
-      drag(from_index: 0, to_index: 2)
+      drag(from_index: 0, to_index: 2, drop_on: '.board-card-footer')
 
       wait_for_requests
 
@@ -236,7 +236,10 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
     end
   end
 
-  def drag(list_from_index: 1, from_index: 0, to_index: 0, list_to_index: 1)
-    board_card(list_from_index, from_index).drag_to(board_card(list_to_index, to_index))
+  # Dropping on a card's centre lets Sortable insert before or after it, so aim at the half we expect.
+  def drag(list_from_index: 1, from_index: 0, to_index: 0, list_to_index: 1, drop_on: '.board-card-title')
+    drop_zone = board_card(list_to_index, to_index).find(drop_on)
+
+    board_card(list_from_index, from_index).drag_to(drop_zone)
   end
 end

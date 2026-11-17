@@ -1,14 +1,21 @@
 package duoworkflow
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,6 +45,7 @@ func TestRoundTripper_RoundTrip(t *testing.T) {
 				"Authorization":   "Bearer test-token",
 				"X-Custom-Header": "custom-value",
 			},
+			session: newSession(httptest.NewRequest("GET", "/", nil)),
 		}
 
 		req := httptest.NewRequest("GET", "http://example.com", nil)
@@ -66,9 +74,9 @@ func TestRoundTripper_RoundTrip(t *testing.T) {
 		originalReq.RemoteAddr = "192.0.2.1:1234"
 
 		rt := &roundTripper{
-			next:        &mockTransportFunc{fn: transportFunc},
-			headers:     map[string]string{},
-			originalReq: originalReq,
+			next:    &mockTransportFunc{fn: transportFunc},
+			headers: map[string]string{},
+			session: newSession(originalReq),
 		}
 
 		req := httptest.NewRequest("GET", "http://example.com", nil)
@@ -96,9 +104,9 @@ func TestRoundTripper_RoundTrip(t *testing.T) {
 		originalReq.Header.Set("X-Forwarded-For", "10.0.0.1")
 
 		rt := &roundTripper{
-			next:        &mockTransportFunc{fn: transportFunc},
-			headers:     map[string]string{},
-			originalReq: originalReq,
+			next:    &mockTransportFunc{fn: transportFunc},
+			headers: map[string]string{},
+			session: newSession(originalReq),
 		}
 
 		req := httptest.NewRequest("GET", "http://example.com", nil)
@@ -125,9 +133,9 @@ func TestRoundTripper_RoundTrip(t *testing.T) {
 		originalReq.RemoteAddr = "invalid-address"
 
 		rt := &roundTripper{
-			next:        &mockTransportFunc{fn: transportFunc},
-			headers:     map[string]string{},
-			originalReq: originalReq,
+			next:    &mockTransportFunc{fn: transportFunc},
+			headers: map[string]string{},
+			session: newSession(originalReq),
 		}
 
 		req := httptest.NewRequest("GET", "http://example.com", nil)
@@ -152,6 +160,7 @@ func TestRoundTripper_RoundTrip(t *testing.T) {
 		rt := &roundTripper{
 			next:    &mockTransportFunc{fn: transportFunc},
 			headers: map[string]string{},
+			session: newSession(httptest.NewRequest("GET", "/", nil)),
 		}
 
 		req := httptest.NewRequest("GET", "http://example.com", nil)
@@ -181,6 +190,7 @@ func TestRoundTripper_RoundTrip(t *testing.T) {
 		rt := &roundTripper{
 			next:    &mockTransportFunc{fn: transportFunc},
 			headers: map[string]string{},
+			session: newSession(httptest.NewRequest("GET", "/", nil)),
 		}
 
 		req := httptest.NewRequest("GET", "http://example.com", nil)
@@ -195,7 +205,7 @@ func TestRoundTripper_RoundTrip(t *testing.T) {
 		assert.Equal(t, strings.Repeat("x", ActionResponseBodyLimit), string(body))
 	})
 
-	t.Run("includes X-Duo-Workflow-Session-Id after SetWorkflowID", func(t *testing.T) {
+	t.Run("includes X-Duo-Workflow-Session-Id once the workflow ID is set", func(t *testing.T) {
 		var capturedRequest *http.Request
 		var transportFunc = func(req *http.Request) (*http.Response, error) {
 			capturedRequest = req
@@ -206,14 +216,14 @@ func TestRoundTripper_RoundTrip(t *testing.T) {
 			}, nil
 		}
 
-		state := &workflowState{}
+		sess := newSession(httptest.NewRequest("GET", "/", nil))
 		rt := &roundTripper{
-			next:     &mockTransportFunc{fn: transportFunc},
-			headers:  map[string]string{},
-			workflow: state,
+			next:    &mockTransportFunc{fn: transportFunc},
+			headers: map[string]string{},
+			session: sess,
 		}
 
-		// Before SetWorkflowID — header should be absent
+		// Before the workflow ID is set — header should be absent
 		req := httptest.NewRequest("GET", "http://example.com", nil)
 		r, err := rt.RoundTrip(req)
 		require.NoError(t, err)
@@ -221,49 +231,13 @@ func TestRoundTripper_RoundTrip(t *testing.T) {
 		assert.Empty(t, capturedRequest.Header.Get("X-Duo-Workflow-Session-Id"))
 
 		// After setting workflowID — header should be present
-		state.SetWorkflowID("test-workflow-id-123")
+		sess.setWorkflowID("test-workflow-id-123")
 
 		req = httptest.NewRequest("GET", "http://example.com", nil)
 		r, err = rt.RoundTrip(req)
 		require.NoError(t, err)
 		require.NoError(t, r.Body.Close())
 		assert.Equal(t, "test-workflow-id-123", capturedRequest.Header.Get("X-Duo-Workflow-Session-Id"))
-	})
-}
-
-func TestManager_SetWorkflowID(t *testing.T) {
-	t.Run("sets workflowID via shared state", func(t *testing.T) {
-		state := &workflowState{}
-		m := &manager{workflow: state}
-
-		m.SetWorkflowID("workflow-abc")
-		assert.Equal(t, "workflow-abc", state.WorkflowID())
-	})
-
-	t.Run("shared state is visible to roundTripper", func(t *testing.T) {
-		var captured *http.Request
-		state := &workflowState{}
-		rt := &roundTripper{
-			next: &mockTransportFunc{fn: func(req *http.Request) (*http.Response, error) {
-				captured = req
-				return &http.Response{StatusCode: 200, Body: http.NoBody, Header: make(http.Header)}, nil
-			}},
-			headers:  map[string]string{},
-			workflow: state,
-		}
-
-		state.SetWorkflowID("workflow-abc")
-
-		req := httptest.NewRequest("GET", "http://example.com", nil)
-		r, err := rt.RoundTrip(req)
-		require.NoError(t, err)
-		require.NoError(t, r.Body.Close())
-		assert.Equal(t, "workflow-abc", captured.Header.Get("X-Duo-Workflow-Session-Id"))
-	})
-
-	t.Run("no-op on nil manager", func(_ *testing.T) {
-		var m *manager
-		m.SetWorkflowID("workflow-abc") // should not panic
 	})
 }
 
@@ -285,7 +259,7 @@ func TestNewMcpManager(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -319,7 +293,7 @@ func TestNewMcpManager(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -344,7 +318,7 @@ func TestNewMcpManager(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -371,7 +345,7 @@ func TestNewMcpManager(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -398,7 +372,7 @@ func TestNewMcpManager(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -422,7 +396,7 @@ func TestNewMcpManager(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -449,23 +423,20 @@ func TestNewMcpManager(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(rails, req, servers)
+		mgr, err := newMcpManager(rails, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
 		assert.Empty(t, mgr.tools)
 	})
 
-	t.Run("returns error when servers map is empty", func(t *testing.T) {
+	t.Run("returns nothing when servers map is empty", func(t *testing.T) {
 		req := httptest.NewRequest("GET", "/test", nil)
 
-		servers := map[string]api.McpServerConfig{}
+		mgr, err := newMcpManager(nil, newSession(req), map[string]api.McpServerConfig{}, 0)
 
-		mgr, err := newMcpManager(nil, req, servers)
-
-		require.Error(t, err)
+		require.NoError(t, err)
 		require.Nil(t, mgr)
-		assert.Contains(t, err.Error(), "the list of server configs is empty")
 	})
 
 	t.Run("continues with partial success when one server fails", func(t *testing.T) {
@@ -488,12 +459,15 @@ func TestNewMcpManager(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		initFailures := counterVecValue(t, mcpInitFailuresTotal, mcpServerCatalog)
+
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.Error(t, err)
 		require.NotNil(t, mgr)
 		assert.Len(t, mgr.tools, 1)
 		assert.Contains(t, err.Error(), "failed to initialize MCP session bad-server")
+		assert.InDelta(t, initFailures+1, counterVecValue(t, mcpInitFailuresTotal, mcpServerCatalog), 0)
 	})
 }
 
@@ -604,7 +578,7 @@ func TestManager_CallTool(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 		require.NoError(t, err)
 
 		action := &pb.Action{
@@ -617,6 +591,8 @@ func TestManager_CallTool(t *testing.T) {
 			},
 		}
 
+		calls := counterVecValue(t, mcpCallsTotal, mcpServerCatalog, mcpOutcomeOK)
+
 		result, err := mgr.CallTool(context.Background(), action)
 
 		require.NoError(t, err)
@@ -624,6 +600,7 @@ func TestManager_CallTool(t *testing.T) {
 		plainTextResp := result.GetActionResponse().GetPlainTextResponse()
 		assert.Contains(t, plainTextResp.Response, "Test Issue")
 		assert.Empty(t, plainTextResp.Error)
+		assert.InDelta(t, calls+1, counterVecValue(t, mcpCallsTotal, mcpServerCatalog, mcpOutcomeOK), 0)
 	})
 
 	t.Run("returns error for unknown tool", func(t *testing.T) {
@@ -688,7 +665,7 @@ func TestManager_CallTool(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 		require.NoError(t, err)
 
 		action := &pb.Action{
@@ -701,6 +678,8 @@ func TestManager_CallTool(t *testing.T) {
 			},
 		}
 
+		toolErrors := counterVecValue(t, mcpCallsTotal, mcpServerCatalog, mcpOutcomeToolError)
+
 		result, err := mgr.CallTool(context.Background(), action)
 
 		require.NoError(t, err)
@@ -708,6 +687,7 @@ func TestManager_CallTool(t *testing.T) {
 		plainTextResp := result.GetActionResponse().GetPlainTextResponse()
 		assert.Equal(t, "Tool execution failed", plainTextResp.Error)
 		assert.Empty(t, plainTextResp.Response)
+		assert.InDelta(t, toolErrors+1, counterVecValue(t, mcpCallsTotal, mcpServerCatalog, mcpOutcomeToolError), 0)
 	})
 
 	t.Run("handles empty MCP response", func(t *testing.T) {
@@ -726,7 +706,7 @@ func TestManager_CallTool(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 		require.NoError(t, err)
 
 		action := &pb.Action{
@@ -748,6 +728,62 @@ func TestManager_CallTool(t *testing.T) {
 	})
 }
 
+func TestManager_CallTool_concurrentCallsOnOneServer(t *testing.T) {
+	const calls = 3
+
+	// Every call is held until all of them have reached the server, so the
+	// test only passes if one session carries the calls concurrently.
+	var arrived sync.WaitGroup
+	arrived.Add(calls)
+	allArrived := make(chan struct{})
+	go func() {
+		arrived.Wait()
+		close(allArrived)
+	}()
+
+	mcpServer := setupMockMcpServerWithCallHandler(t, "", []mcpTool{
+		{Name: "slow_tool", Description: "A slow tool"},
+	}, func(_ string, args map[string]any) (string, bool, error) {
+		arrived.Done()
+		select {
+		case <-allArrived:
+		case <-time.After(5 * time.Second):
+			return "", false, errors.New("calls were not concurrent")
+		}
+		return fmt.Sprint(args["n"]), false, nil
+	})
+
+	servers := map[string]api.McpServerConfig{
+		"test-server": {URL: mcpServer.URL, Headers: map[string]string{}},
+	}
+	mgr, err := newMcpManager(nil, newSession(httptest.NewRequest("GET", "/test", nil)), servers, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
+
+	results := make([]*pb.ClientEvent, calls)
+	errs := make([]error, calls)
+
+	var wg sync.WaitGroup
+	for i := range calls {
+		wg.Go(func() {
+			action := &pb.Action{
+				RequestID: fmt.Sprint(i),
+				Action: &pb.Action_RunMCPTool{
+					RunMCPTool: &pb.RunMCPTool{Name: "test-server_slow_tool", Args: fmt.Sprintf(`{"n": "%d"}`, i)},
+				},
+			}
+
+			results[i], errs[i] = mgr.CallTool(context.Background(), action)
+		})
+	}
+	wg.Wait()
+
+	for i := range calls {
+		require.NoError(t, errs[i])
+		require.Equal(t, fmt.Sprint(i), results[i].GetActionResponse().GetPlainTextResponse().Response)
+	}
+}
+
 func TestManager_Close(t *testing.T) {
 	t.Run("closes all sessions successfully", func(t *testing.T) {
 		mcpServer := setupMockMcpServer(t, "", []mcpTool{
@@ -763,7 +799,7 @@ func TestManager_Close(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 		require.NoError(t, err)
 
 		err = mgr.Close()
@@ -934,7 +970,7 @@ func TestBuildSession(t *testing.T) {
 			Headers: map[string]string{},
 		}
 
-		session, err := buildSession(nil, req, "server-name", serverCfg, &workflowState{})
+		session, err := buildSession(t.Context(), nil, newSession(req), "server-name", serverCfg)
 
 		require.NoError(t, err)
 		require.NotNil(t, session)
@@ -950,14 +986,14 @@ func TestBuildSession(t *testing.T) {
 			Headers: map[string]string{},
 		}
 
-		session, err := buildSession(nil, req, "test-server", serverCfg, &workflowState{})
+		session, err := buildSession(t.Context(), nil, newSession(req), "test-server", serverCfg)
 
 		require.Error(t, err)
 		require.Nil(t, session)
 	})
 }
 
-func TestManager_buildTools(t *testing.T) {
+func TestManager_addTools(t *testing.T) {
 	t.Run("successfully builds tools from server", func(t *testing.T) {
 		mcpServer := setupMockMcpServer(t, "", []mcpTool{
 			{Name: "tool1", Description: "Tool 1"},
@@ -973,7 +1009,7 @@ func TestManager_buildTools(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -1035,7 +1071,7 @@ func TestManager_buildTools(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.Error(t, err)
 		require.NotNil(t, mgr)
@@ -1064,7 +1100,7 @@ func TestBuildSession_orbitRouting(t *testing.T) {
 			PreApprovedTools: &tools,
 		}
 
-		session, err := buildSession(rails, req, "orbit", serverCfg, &workflowState{})
+		session, err := buildSession(t.Context(), rails, newSession(req), "orbit", serverCfg)
 
 		require.NoError(t, err)
 		require.NotNil(t, session)
@@ -1086,7 +1122,7 @@ func TestBuildSession_orbitRouting(t *testing.T) {
 			Headers: map[string]string{"Authorization": "Bearer test-token"},
 		}
 
-		session, err := buildSession(rails, req, "gitlab", serverCfg, &workflowState{})
+		session, err := buildSession(t.Context(), rails, newSession(req), "gitlab", serverCfg)
 
 		require.NoError(t, err)
 		require.NotNil(t, session)
@@ -1112,7 +1148,7 @@ func TestBuildSession_signsInternalRequestsWithWorkhorseJWT(t *testing.T) {
 			rails := api.NewAPI(apiURL, "test-version", http.DefaultTransport)
 			req := httptest.NewRequest("GET", "/test", nil)
 
-			session, err := buildSession(rails, req, serverName, api.McpServerConfig{}, &workflowState{})
+			session, err := buildSession(t.Context(), rails, newSession(req), serverName, api.McpServerConfig{})
 			require.NoError(t, err)
 			require.NotNil(t, session)
 
@@ -1147,10 +1183,10 @@ func TestBuildSession_sendsWorkflowIDOnlyToInternalServers(t *testing.T) {
 
 			rails := api.NewAPI(apiURL, "test-version", http.DefaultTransport)
 			req := httptest.NewRequest("GET", "/test", nil)
-			state := &workflowState{}
-			state.SetWorkflowID("workflow-123")
+			sess := newSession(req)
+			sess.setWorkflowID("workflow-123")
 
-			session, err := buildSession(rails, req, tt.serverName, api.McpServerConfig{URL: server.URL}, state)
+			session, err := buildSession(t.Context(), rails, sess, tt.serverName, api.McpServerConfig{URL: server.URL})
 			require.NoError(t, err)
 			require.NotNil(t, session)
 
@@ -1212,7 +1248,7 @@ func TestNewMcpManager_orbitAndGitlabServers(t *testing.T) {
 		_ = gitlabServer
 		_ = orbitServer
 
-		mgr, err := newMcpManager(rails, req, servers)
+		mgr, err := newMcpManager(rails, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -1234,7 +1270,7 @@ func TestNewMcpManager_orbitAndGitlabServers(t *testing.T) {
 	})
 }
 
-func TestManager_buildTools_propagatesTrustedFlag(t *testing.T) {
+func TestManager_addTools_propagatesTrustedFlag(t *testing.T) {
 	t.Run("sets Trusted on tools from trusted server", func(t *testing.T) {
 		mcpServer := setupMockMcpServer(t, "", []mcpTool{
 			{Name: "tool1", Description: "Tool 1"},
@@ -1250,7 +1286,7 @@ func TestManager_buildTools_propagatesTrustedFlag(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -1274,7 +1310,7 @@ func TestManager_buildTools_propagatesTrustedFlag(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -1306,7 +1342,7 @@ func TestManager_buildTools_propagatesTrustedFlag(t *testing.T) {
 			},
 		}
 
-		mgr, err := newMcpManager(nil, req, servers)
+		mgr, err := newMcpManager(nil, newSession(req), servers, 0)
 
 		require.NoError(t, err)
 		require.NotNil(t, mgr)
@@ -1323,4 +1359,273 @@ func TestManager_buildTools_propagatesTrustedFlag(t *testing.T) {
 		require.NotNil(t, toolsByName["external_ext_tool"].Trusted)
 		assert.False(t, *toolsByName["external_ext_tool"].Trusted)
 	})
+}
+
+func TestNewMcpManager_SetsUpServersConcurrently(t *testing.T) {
+	const serverCount = 2
+
+	// Each server holds its initialize request until every server has
+	// received one, which only happens when they are set up concurrently.
+	arrived := make(chan struct{}, serverCount)
+	allArrived := make(chan struct{})
+	go func() {
+		for range serverCount {
+			select {
+			case <-arrived:
+			case <-t.Context().Done():
+				return
+			}
+		}
+		close(allArrived)
+	}()
+
+	newServer := func(tool string) *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(r.Body)
+			if !assert.NoError(t, err) {
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+
+			if bytes.Contains(body, []byte(`"method":"initialize"`)) {
+				select {
+				case arrived <- struct{}{}:
+				default:
+				}
+
+				select {
+				case <-allArrived:
+				case <-time.After(5 * time.Second):
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+			}
+
+			handleMcpRequest(t, w, r, "", []mcpTool{{Name: tool}}, nil)
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+
+	servers := map[string]api.McpServerConfig{
+		"server1": {URL: newServer("tool1").URL},
+		"server2": {URL: newServer("tool2").URL},
+	}
+
+	mgr, err := newMcpManager(nil, newSession(httptest.NewRequest("GET", "/test", nil)), servers, 0)
+
+	require.NoError(t, err)
+	require.Len(t, mgr.tools, serverCount)
+	require.NoError(t, mgr.Close())
+}
+
+func TestNewMcpManager_OrdersToolsByServerName(t *testing.T) {
+	servers := map[string]api.McpServerConfig{
+		"b-server": {URL: setupMockMcpServer(t, "", []mcpTool{{Name: "tool"}}).URL},
+		"a-server": {URL: setupMockMcpServer(t, "", []mcpTool{{Name: "tool"}}).URL},
+		"c-server": {URL: setupMockMcpServer(t, "", []mcpTool{{Name: "tool"}}).URL},
+	}
+
+	// Map iteration order is random, so repeat to catch an order that
+	// depends on it.
+	for range 5 {
+		mgr, err := newMcpManager(nil, newSession(httptest.NewRequest("GET", "/test", nil)), servers, 0)
+		require.NoError(t, err)
+
+		var names []string
+		for _, tool := range mgr.Tools() {
+			names = append(names, tool.Name)
+		}
+		require.Equal(t, []string{"a-server_tool", "b-server_tool", "c-server_tool"}, names)
+		require.NoError(t, mgr.Close())
+	}
+}
+
+func TestNewMcpManager_ReusesConnectionsToExternalServers(t *testing.T) {
+	var connections atomic.Int32
+
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handleMcpRequest(t, w, r, "", []mcpTool{{Name: "tool"}}, nil)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	server.Start()
+	t.Cleanup(server.Close)
+
+	servers := map[string]api.McpServerConfig{"external": {URL: server.URL}}
+
+	for range 2 {
+		mgr, err := newMcpManager(nil, newSession(httptest.NewRequest("GET", "/test", nil)), servers, 0)
+		require.NoError(t, err)
+		require.NoError(t, mgr.Close())
+	}
+
+	require.Equal(t, int32(1), connections.Load(), "the second session should reuse the first session's connection")
+}
+
+func TestManager_CallTool_keepsServerAfterRejectedCall(t *testing.T) {
+	var sawDiscover atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if !assert.NoError(t, err) {
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+
+		var msg struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		_ = json.Unmarshal(body, &msg)
+		if msg.Method == "server/discover" {
+			sawDiscover.Store(true)
+		}
+
+		if bytes.Contains(body, []byte(`"name":"denied"`)) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32002,"message":"Tool denied by policy"}}`, msg.ID)
+			return
+		}
+
+		handleMcpRequest(t, w, r, "", []mcpTool{{Name: "allowed"}, {Name: "denied"}}, func(string, map[string]any) (string, bool, error) {
+			return "ok", false, nil
+		})
+	}))
+	t.Cleanup(server.Close)
+
+	servers := map[string]api.McpServerConfig{"test-server": {URL: server.URL}}
+	mgr, err := newMcpManager(nil, newSession(httptest.NewRequest("GET", "/test", nil)), servers, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
+
+	call := func(tool string) (*pb.ClientEvent, error) {
+		action := &pb.Action{Action: &pb.Action_RunMCPTool{RunMCPTool: &pb.RunMCPTool{Name: "test-server_" + tool, Args: `{}`}}}
+		return mgr.CallTool(context.Background(), action)
+	}
+
+	_, err = call("denied")
+	require.ErrorContains(t, err, "Tool denied by policy")
+
+	res, err := call("allowed")
+	require.NoError(t, err)
+	require.Equal(t, "ok", res.GetActionResponse().GetPlainTextResponse().GetResponse())
+
+	require.False(t, sawDiscover.Load(), "the pinned protocol version skips server/discover")
+}
+
+// newStalledMcpServer stalls every request from the first call to method on; abandoned closes when the client cancels that call.
+func newStalledMcpServer(t *testing.T, method string) (server *httptest.Server, abandoned, deleted <-chan struct{}, release func()) {
+	releaseCh := make(chan struct{})
+	release = sync.OnceFunc(func() { close(releaseCh) })
+	abandonedCh := make(chan struct{})
+	deletedCh := make(chan struct{})
+	markDeleted := sync.OnceFunc(func() { close(deletedCh) })
+	var stalled atomic.Bool
+
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			markDeleted()
+		}
+
+		body, err := io.ReadAll(r.Body)
+		if !assert.NoError(t, err) {
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+
+		if stalled.Load() || bytes.Contains(body, []byte(`"method":"`+method+`"`)) {
+			first := !stalled.Swap(true)
+			select {
+			case <-r.Context().Done():
+				if first {
+					close(abandonedCh)
+				}
+			case <-releaseCh:
+			}
+			return
+		}
+
+		w.Header().Set("Mcp-Session-Id", "stalled")
+		handleMcpRequest(t, w, r, "", []mcpTool{{Name: "tool"}}, nil)
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(release)
+
+	return server, abandonedCh, deletedCh, release
+}
+
+func TestNewMcpManager_SetupTimeout(t *testing.T) {
+	tests := []struct {
+		method string
+		// Only a server that connected before the deadline leaves a session for Workhorse to close.
+		connects bool
+	}{
+		{method: "initialize"},
+		{method: "tools/list", connects: true},
+	}
+
+	for _, tt := range tests {
+		t.Run("skips a server that stalls on "+tt.method, func(t *testing.T) {
+			stalledServer, abandoned, deleted, release := newStalledMcpServer(t, tt.method)
+			workingServer := setupMockMcpServerWithCallHandler(t, "", []mcpTool{{Name: "tool"}}, func(string, map[string]any) (string, bool, error) {
+				return "ok", false, nil
+			})
+			// "stalled" sorts first, so the working server is awaited after the deadline has passed.
+			servers := map[string]api.McpServerConfig{
+				"stalled": {URL: stalledServer.URL},
+				"working": {URL: workingServer.URL},
+			}
+			failures := counterVecValue(t, mcpInitFailuresTotal, mcpServerCatalog)
+
+			start := time.Now()
+			mgr, err := newMcpManager(nil, newSession(httptest.NewRequest("GET", "/test", nil)), servers, 100*time.Millisecond)
+			elapsed := time.Since(start)
+			t.Cleanup(func() { require.NoError(t, mgr.Close()) })
+
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.Less(t, elapsed, 2*time.Second)
+			require.InDelta(t, failures+1, counterVecValue(t, mcpInitFailuresTotal, mcpServerCatalog), 0)
+			require.Len(t, mgr.Tools(), 1)
+			require.Equal(t, "working_tool", mgr.Tools()[0].Name)
+			requireClosed(t, abandoned, "the stalled request was not canceled at the deadline")
+
+			if tt.connects {
+				release()
+				requireClosed(t, deleted, "the abandoned session was not closed")
+			}
+
+			action := &pb.Action{Action: &pb.Action_RunMCPTool{RunMCPTool: &pb.RunMCPTool{Name: "working_tool", Args: `{}`}}}
+			res, err := mgr.CallTool(context.Background(), action)
+			require.NoError(t, err)
+			require.Equal(t, "ok", res.GetActionResponse().GetPlainTextResponse().GetResponse())
+		})
+	}
+
+	t.Run("waits for a slow server without a deadline", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(200 * time.Millisecond)
+			handleMcpRequest(t, w, r, "", []mcpTool{{Name: "tool"}}, nil)
+		}))
+		t.Cleanup(server.Close)
+
+		mgr, err := newMcpManager(nil, newSession(httptest.NewRequest("GET", "/test", nil)), map[string]api.McpServerConfig{"slow": {URL: server.URL}}, 0)
+
+		require.NoError(t, err)
+		require.Len(t, mgr.Tools(), 1)
+		require.NoError(t, mgr.Close())
+	})
+}
+
+func requireClosed(t *testing.T, ch <-chan struct{}, msg string) {
+	t.Helper()
+
+	select {
+	case <-ch:
+	case <-time.After(2 * time.Second):
+		require.Fail(t, msg)
+	}
 }

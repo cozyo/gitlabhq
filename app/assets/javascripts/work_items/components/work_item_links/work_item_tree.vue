@@ -3,7 +3,6 @@ import { GlAlert } from '@gitlab/ui';
 import { sprintf, s__ } from '~/locale';
 import { createAlert } from '~/alert';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { getParameterByName } from '~/lib/utils/url_utility';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -56,7 +55,6 @@ export default {
     WorkItemRolledUpCount,
     WorkItemToggleClosedItems,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: ['hasSubepicsFeature'],
   provide() {
     return {
@@ -170,7 +168,7 @@ export default {
           id: this.workItemId,
           pageSize: getDefaultHierarchyChildrenCount(),
           endCursor: '',
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {

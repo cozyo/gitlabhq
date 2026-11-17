@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Compare the Jira issues integration and the Jira development panel to choose how GitLab connects with Jira.
 title: Jira
 ---
@@ -56,6 +56,29 @@ including related branches, commits, and merge requests. To configure the Jira d
 
 - **For Jira Cloud**, use the [GitLab for Jira Cloud app](connect-app.md) developed and maintained by GitLab.
 - **For Jira Data Center or Jira Server**, use the [Jira DVCS connector](dvcs/_index.md) developed and maintained by Atlassian.
+
+## Migrate from Jira Data Center to Jira Cloud
+
+When you move from Jira Data Center or Jira Server to Jira Cloud,
+the two integrations need different actions:
+
+- The Jira issues integration keeps working after you update its configuration.
+  Follow [Migrate from one Jira site to another](configure.md#migrate-from-one-jira-site-to-another) and enter your Jira Cloud site URL.
+  Under **Authentication method**, select **Basic authentication** and enter your email and a
+  [Jira Cloud API token](configure.md#create-a-jira-cloud-api-token).
+- The Jira DVCS connector works only with Jira Data Center and Jira Server.
+  For the development panel in Jira Cloud, install the GitLab for Jira Cloud app instead.
+  On GitLab Self-Managed, an administrator chooses between the Atlassian Marketplace listing and a private Forge app.
+  For more information, see [GitLab for Jira Cloud app administration](../../administration/settings/jira_cloud_app.md).
+
+GitLab does not move development information between Jira instances.
+After you link a group in the GitLab for Jira Cloud app,
+GitLab syncs existing data for the projects in that group.
+This sync includes only the
+[last 400 merge requests and the last 400 branches](connect-app.md#gitlab-data-synced-to-jira) of each project.
+GitLab syncs pipelines, deployments, and feature flags only for events after you link the group.
+Older development information does not appear in Jira Cloud.
+For more information, see [epic 17346](https://gitlab.com/groups/gitlab-org/-/work_items/17346).
 
 ## Feature availability
 

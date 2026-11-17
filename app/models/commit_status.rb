@@ -261,6 +261,12 @@ class CommitStatus < Ci::ApplicationRecord
     false
   end
 
+  # Job tokens of finished jobs are no longer accepted, so the db_key_base re-encryption skips them and
+  # they age out. The token is the only column of the table encrypted with db_key_base.
+  def self.db_key_base_reencryption_filter(relation)
+    relation.where.not(token_encrypted: nil).where(status: ALIVE_STATUSES)
+  end
+
   def locking_enabled?
     will_save_change_to_status?
   end
@@ -400,6 +406,7 @@ class CommitStatus < Ci::ApplicationRecord
   private
 
   def unrecoverable_failure?
-    script_failure? || missing_dependency_failure? || archived_failure? || scheduler_failure? || data_integrity_failure?
+    script_failure? || missing_dependency_failure? || archived_failure? || scheduler_failure? ||
+      data_integrity_failure? || pipeline_variables_file_missing? || runtime_environment_unavailable?
   end
 end

@@ -33,6 +33,7 @@ class Repository
   FORMAT_SHA256 = 'sha256'
 
   include Gitlab::RepositoryCacheAdapter
+  include Gitlab::Utils::StrongMemoize
 
   attr_accessor :full_path, :shard, :disk_path, :container, :repo_type
 
@@ -52,7 +53,7 @@ class Repository
   #
   # For example, for entry `:commit_count` there's a method called `commit_count` which
   # stores its data in the `commit_count` cache key.
-  CACHED_METHODS = %i[size recent_objects_size commit_count readme_path contribution_guide
+  CACHED_METHODS = %i[size recent_objects_size commit_count readme_path contribution_guide citation_blob
     changelog license_blob license_gitaly gitignore
     branch_names tag_names branch_count
     tag_count avatar exists? root_ref merged_branch_names
@@ -67,6 +68,7 @@ class Repository
     changelog: :changelog,
     license: %i[license_blob license_gitaly],
     contributing: :contribution_guide,
+    citation: :citation_blob,
     gitignore: :gitignore,
     avatar: :avatar,
     issue_template: :issue_template_names_hash,
@@ -166,7 +168,6 @@ class Repository
       literal_pathspec: opts.fetch(:literal_pathspec, true),
       trailers: opts[:trailers]
     }
-    options[:include_shortstat] = true if opts[:include_shortstat]
 
     commits = Gitlab::Git::Commit.where(options)
     commits = Commit.decorate(commits, container) if commits.present?
@@ -246,6 +247,20 @@ class Repository
       raw_repository.find_tag(name)
     else
       tags.find { |tag| tag.name == name }
+    end
+  end
+
+  def cached_tag_message(name)
+    return if name.blank?
+
+    cached = redis_hash_cache.read_members(:tag_messages, [name])[name]
+    return cached unless cached.nil?
+
+    tag = find_tag(name)
+    return unless tag
+
+    tag.message.to_s.tap do |message|
+      redis_hash_cache.write(:tag_messages, { name => message })
     end
   end
 
@@ -331,16 +346,33 @@ class Repository
     branch_names + tag_names
   end
 
-  def lazy_ref_exists?(ref_name)
+  # Queues a ref in the batch that existence checks read. The batch keeps ref targets,
+  # so {#batched_ref_target} shares its ListRefs call.
+  #
+  # @param ref_name [String] full ref name
+  # @return [BatchLoader] the lazy target sha, nil when the ref is missing
+  def lazy_ref(ref_name)
     BatchLoader.for(ref_name).batch(key: self) do |ref_names, loader, _args|
-      # Make a single Gitaly call to check all refs at once
-      existing_refs = list_refs(ref_names).to_h { |r| [Gitlab::Git.ref_name(r.name, types: nil), true] }
+      targets = list_refs(ref_names).to_h { |r| [Gitlab::Git.ref_name(r.name, types: nil), r.target] }
 
-      # Load results for each requested ref
       ref_names.each do |ref|
-        loader.call(ref, existing_refs.key?(ref))
+        loader.call(ref, targets[ref])
       end
     end
+  end
+
+  # Returns the object a ref points at, from the same ListRefs call as the other refs
+  # collected for this project in the request. Targets are not refreshed when a branch
+  # moves later in the request, so only call this where no refs are written.
+  #
+  # @param ref_name [String] full ref name, for example `refs/heads/main`
+  # @return [String, nil] nil when the ref is missing
+  def batched_ref_target(ref_name)
+    return unless exists?
+
+    Gitlab::Git::RefPreloader.preload_refs_for_project(project)
+
+    lazy_ref(ref_name).itself
   end
 
   def branch_exists?(branch_name)
@@ -355,7 +387,7 @@ class Repository
 
       Gitlab::Git::RefPreloader.preload_refs_for_project(project)
 
-      return lazy_ref_exists?(Gitlab::Git::BRANCH_REF_PREFIX + branch_name).itself
+      return lazy_ref(Gitlab::Git::BRANCH_REF_PREFIX + branch_name).itself.present?
     end
 
     branch_names_include?(branch_name)
@@ -368,7 +400,7 @@ class Repository
       return false unless exists?
       return false if tag_name.blank?
 
-      return lazy_ref_exists?(Gitlab::Git::TAG_REF_PREFIX + tag_name).itself
+      return lazy_ref(Gitlab::Git::TAG_REF_PREFIX + tag_name).itself.present?
     end
 
     tag_names_include?(tag_name)
@@ -425,6 +457,7 @@ class Repository
 
   def expire_tags_cache
     expire_method_caches(%i[tag_names tag_count has_ambiguous_refs?])
+    redis_hash_cache.delete(:tag_messages)
     BatchLoader::Executor.clear_current if Feature.enabled?(:ref_existence_check_gitaly, project)
     @tags = nil
     @tag_names_include = nil
@@ -668,6 +701,12 @@ class Repository
   end
   cache_method :recent_objects_size, fallback: 0.0
 
+  def mvcc_reference_backend?
+    return false unless exists?
+
+    raw_repository.mvcc_reference_backend?
+  end
+
   def commit_count
     root_ref ? raw_repository.count_commits(revisions: root_ref) : 0
   end
@@ -683,7 +722,7 @@ class Repository
   cache_method_as_redis_set :branch_names, fallback: []
 
   delegate :tag_names, to: :raw_repository
-  cache_method_as_redis_set :tag_names, fallback: [], avoid_cache: -> { Feature.enabled?(:avoid_tag_names_cache, project) }
+  cache_method_as_redis_set :tag_names, fallback: []
 
   delegate :branch_count, :tag_count, :has_visible_content?, to: :raw_repository
   cache_method :branch_count, fallback: 0
@@ -731,6 +770,11 @@ class Repository
     file_on_head(:contributing)
   end
   cache_method :contribution_guide
+
+  def citation_blob
+    file_on_head(:citation)
+  end
+  cache_method :citation_blob
 
   def changelog
     file_on_head(:changelog)
@@ -824,12 +868,12 @@ class Repository
   end
 
   def next_branch(name, opts = {})
-    branch_ids = self.branch_names.map do |n|
+    branch_ids = self.branch_names.filter_map do |n|
       next 1 if n == name
 
       result = n.match(/\A#{name}-([0-9]+)\z/)
       result[1].to_i if result
-    end.compact
+    end
 
     highest_branch_id = branch_ids.max || 0
 
@@ -1473,11 +1517,12 @@ class Repository
   def ignore_revs_file_blob
     return unless project&.default_branch
 
-    # Qualify the ref so that branch names Gitaly's revision validation would
-    # reject (for example, names starting with a dash) resolve cleanly instead
-    # of raising. This matches the blame call sites which already use the
-    # fully qualified form for this file.
-    blob_at("refs/heads/#{project.default_branch}", Gitlab::Blame::IGNORE_REVS_FILE_NAME, limit: 0)
+    blob_at(ignore_revs_file_ref, Gitlab::Blame::IGNORE_REVS_FILE_NAME, limit: 0)
+  end
+
+  # Revision (`<ref>:<path>`) of the ignore revs file, as passed to Gitaly blame
+  def ignore_revs_file_revision
+    "#{ignore_revs_file_ref}:#{Gitlab::Blame::IGNORE_REVS_FILE_NAME}"
   end
 
   def diffs_by_changed_paths(diff_refs, offset = 0, batch_size = 30, sorted: false)
@@ -1496,6 +1541,7 @@ class Repository
 
     if Gitlab::Git.tag_ref?(ref)
       cache_key = 'tag_names'
+      redis_hash_cache.delete(:tag_messages)
     elsif Gitlab::Git.branch_ref?(ref)
       cache_key = 'branch_names'
     else
@@ -1507,6 +1553,12 @@ class Repository
   end
 
   private
+
+  # Qualified so that branch names Gitaly's revision validation would reject
+  # (for example, names starting with a dash) resolve instead of raising.
+  def ignore_revs_file_ref
+    "refs/heads/#{project.default_branch}"
+  end
 
   def expand_author_with_user_emails(author)
     return author if author.blank?

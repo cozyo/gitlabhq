@@ -12,7 +12,6 @@ RSpec.describe 'User views diff by commit', :js, feature_category: :code_review_
 
   before do
     visit(diffs_project_merge_request_path(project, merge_request, commit_id: commit_id))
-    wait_for_requests # rubocop:disable RSpec/AvoidWaitForRequests -- Rapid Diffs streams diffs asynchronously
   end
 
   it 'shows full commit description by default' do

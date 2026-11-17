@@ -118,7 +118,7 @@ Most teams are seeing their first traces within 5-10 minutes of enabling the fea
 
 ### Cost-effective and scalable
 
-- No cost for all tiers during the beta. No per-seat, per-metric, or per-host charges. No limits on traces, metrics, or logs.
+- No cost for all tiers during the beta. No per-seat, per-metric, or per-host charges. No limits on the volume of traces, metrics, or logs.
 - No cardinality limits. Send high-cardinality metrics without cost concerns.
 - Open source model. Contribute features and fixes directly.
 - Predictable costs. No surprise bills from metric explosions.
@@ -127,6 +127,24 @@ Most teams are seeing their first traces within 5-10 minutes of enabling the fea
 
 The integration creates comprehensive audit trails that link code changes to system behavior.
 These trails are valuable for compliance requirements and post-incident analysis.
+
+## Data retention
+
+{{< details >}}
+
+- Offering: GitLab.com
+
+{{< /details >}}
+
+GitLab Observability retains data for the following periods:
+
+| Data type | Retention period |
+|-----------|------------------|
+| Traces    | 15 days          |
+| Metrics   | 30 days          |
+| Logs      | 15 days          |
+
+GitLab deletes data older than the retention period.
 
 ## Learn more
 

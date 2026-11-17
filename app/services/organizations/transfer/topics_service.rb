@@ -5,6 +5,8 @@ module Organizations
     class TopicsService
       include Gitlab::Utils::StrongMemoize
 
+      BATCH_SIZE = 100
+
       def initialize(group:, old_organization:, new_organization:)
         @group = group
         @old_organization = old_organization
@@ -15,12 +17,16 @@ module Organizations
         avatar_transfer_pairs = []
         counter_deltas = Hash.new { |h, k| h[k] = { total: 0, non_private: 0 } }
 
-        old_topics.find_each do |old_topic|
-          new_topic = find_or_create_in_new_organization(old_topic)
-          next if new_topic.id == old_topic.id
+        old_topics.each_batch(of: BATCH_SIZE) do |batch|
+          new_topic_ids = copy_to_new_organization(batch)
 
-          avatar_transfer_pairs << [old_topic.id, new_topic.id] if old_topic.avatar.present?
-          repoint_and_accumulate_deltas(old_topic, new_topic, counter_deltas)
+          batch.each do |old_topic|
+            new_topic_id = new_topic_ids.fetch(old_topic.name)
+            next if new_topic_id == old_topic.id
+
+            avatar_transfer_pairs << [old_topic.id, new_topic_id] if old_topic.avatar.present?
+            repoint_and_accumulate_deltas(old_topic, new_topic_id, counter_deltas)
+          end
         end
 
         flush_counter_deltas(counter_deltas)
@@ -47,38 +53,58 @@ module Organizations
           .where_exists(project_topics)
       end
 
-      # rubocop:disable Performance/ActiveRecordSubtransactionMethods -- safe_find_or_create_by requires subtransaction for atomicity
-      def find_or_create_in_new_organization(old_topic)
-        Projects::Topic.safe_find_or_create_by!(
-          organization_id: new_organization.id,
-          name: old_topic.name
-        ) do |topic|
-          topic.title = old_topic.title.presence || old_topic.name
-          topic.description = old_topic.description
-          topic.slug = Gitlab::Slug::Path.new(old_topic.name).generate
+      # Skips model validations: old topics can fail current rules (for example, non-ASCII
+      # names) but satisfy the table's constraints. Conflicting rows are skipped, so a same-name
+      # topic is reused, and a slug owned by another target topic is retried without a slug.
+      def copy_to_new_organization(old_topics)
+        rows = old_topics.map do |old_topic|
+          {
+            organization_id: new_organization.id,
+            name: old_topic.name,
+            title: old_topic.title,
+            description: old_topic.description,
+            slug: old_topic.slug
+          }
         end
-      end
-      # rubocop:enable Performance/ActiveRecordSubtransactionMethods
 
-      def repoint_and_accumulate_deltas(old_topic, new_topic, counter_deltas)
+        Projects::Topic.insert_all(rows, returning: false)
+        new_topic_ids = new_topic_ids_by_name(rows)
+
+        slug_conflicts = rows.reject { |row| new_topic_ids.key?(row[:name]) }
+        return new_topic_ids if slug_conflicts.empty?
+
+        Projects::Topic.insert_all(slug_conflicts.map { |row| row.merge(slug: nil) }, returning: false)
+        new_topic_ids.merge(new_topic_ids_by_name(slug_conflicts))
+      end
+
+      # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by BATCH_SIZE
+      def new_topic_ids_by_name(rows)
+        Projects::Topic
+          .where(organization_id: new_organization.id, name: rows.pluck(:name))
+          .pluck(:name, :id)
+          .to_h
+      end
+      # rubocop:enable Database/AvoidUsingPluckWithoutLimit
+
+      def repoint_and_accumulate_deltas(old_topic, new_topic_id, counter_deltas)
         scoped_project_topics = Projects::ProjectTopic
           .where(topic_id: old_topic.id, project_id: projects)
 
         already_assigned = Projects::ProjectTopic
           .from('project_topics AS pt_dup')
-          .where(pt_dup: { topic_id: new_topic.id })
+          .where(pt_dup: { topic_id: new_topic_id })
           .where('pt_dup.project_id = project_topics.project_id')
 
         non_private_count = non_private_project_count(old_topic)
 
         duplicates_deleted = scoped_project_topics.where_exists(already_assigned).delete_all
-        moved_count = scoped_project_topics.update_all(topic_id: new_topic.id)
+        moved_count = scoped_project_topics.update_all(topic_id: new_topic_id)
 
         total_removed = moved_count + duplicates_deleted
         counter_deltas[old_topic.id][:total] -= total_removed
         counter_deltas[old_topic.id][:non_private] -= non_private_count
-        counter_deltas[new_topic.id][:total] += moved_count
-        counter_deltas[new_topic.id][:non_private] += non_private_count
+        counter_deltas[new_topic_id][:total] += moved_count
+        counter_deltas[new_topic_id][:non_private] += non_private_count
       end
 
       def non_private_project_count(topic)

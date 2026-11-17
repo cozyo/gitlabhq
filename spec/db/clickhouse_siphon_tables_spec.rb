@@ -89,6 +89,7 @@ RSpec.describe 'ClickHouse siphon tables', feature_category: :database do
         expect(content).to have_correct_replication_target(
           clickhouse_table_names, pg_table, dedup_by_pk_prefix_allowed.include?(table)
         )
+        expect(content).to have_correct_gcs_replication_target(pg_table)
 
         # Partitions have no db/docs entry of their own, the parent table's config covers these checks
         next unless schema_for(content) == 'public'
@@ -119,6 +120,34 @@ RSpec.describe 'ClickHouse siphon tables', feature_category: :database do
       content['replication_targets'].first['dedup_by'] = ['partition_id']
 
       expect(content).not_to have_correct_replication_target(clickhouse_table_names, pg_table, true)
+    end
+  end
+
+  describe 'GCS parquet consumer dedup_by' do
+    let(:content) { YAML.safe_load_file(Rails.root.join('db/siphon/tables/p_ci_builds.yml')) }
+    let(:pg_table) { 'public.p_ci_builds' }
+    let(:gcs_target) { content['replication_targets'].find { |target| target['name'] == 'gcs_parquet_consumer' } }
+
+    it 'accepts the complete primary key' do
+      expect(content).to have_correct_gcs_replication_target(pg_table)
+    end
+
+    it 'rejects a leading prefix of the primary key' do
+      gcs_target['dedup_by'] = %w[id]
+
+      expect(content).not_to have_correct_gcs_replication_target(pg_table)
+    end
+
+    it 'rejects columns that are not the primary key' do
+      gcs_target['dedup_by'] = %w[id project_id]
+
+      expect(content).not_to have_correct_gcs_replication_target(pg_table)
+    end
+
+    it 'does not require dedup_by' do
+      gcs_target.delete('dedup_by')
+
+      expect(content).to have_correct_gcs_replication_target(pg_table)
     end
   end
 

@@ -17,6 +17,17 @@ module API
           super
         end
 
+        # A token GitLab can't find gets the guard's invalid_token 401, as an expired or revoked one
+        # does (RFC 6750 section 3.1), not the 401 of a request without a token.
+        override :find_current_user!
+        def find_current_user!
+          super
+        rescue ::Gitlab::Auth::UnauthorizedError
+          raise ::Gitlab::Auth::TokenNotFoundError if authentication_token_present?
+
+          raise
+        end
+
         private
 
         override :bearer_challenge

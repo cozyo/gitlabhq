@@ -108,7 +108,7 @@ module Repositories
         page.each(&:lazy_author)
 
         # Preload author permissions
-        @project.team.max_member_access_for_user_ids(page.map(&:author).compact.map(&:id))
+        @project.team.max_member_access_for_user_ids(page.filter_map(&:author).map(&:id))
 
         page.each do |commit|
           release.add_entry(

@@ -99,15 +99,37 @@ describe('BaseLayout', () => {
     });
   });
 
-  describe('loading', () => {
-    it('does not render loading icon by default', () => {
+  describe('hidePageHeading', () => {
+    it('renders PageHeading by default', () => {
       createComponent({ heading: 'Test Heading' });
-      expect(findLoadingIcon().exists()).toBe(false);
+      expect(findPageHeading().exists()).toBe(true);
     });
 
-    it('renders loading icon when loading prop is true', () => {
+    it('does not render PageHeading when hidePageHeading is true', () => {
+      createComponent({ heading: 'Test Heading', hidePageHeading: true });
+      expect(findPageHeading().exists()).toBe(false);
+      expect(findHeading().exists()).toBe(false);
+    });
+  });
+
+  describe('loading', () => {
+    const findSkeleton = () => wrapper.findByTestId('base-layout-skeleton');
+    const findSkeletonContent = () => wrapper.findByTestId('base-layout-skeleton-content');
+    const findHeadingSkeleton = () => wrapper.findByTestId('base-layout-heading-skeleton');
+
+    it('does not render a loading state by default', () => {
+      createComponent({ heading: 'Test Heading' });
+      expect(findLoadingIcon().exists()).toBe(false);
+      expect(findSkeleton().exists()).toBe(false);
+      expect(findHeadingSkeleton().exists()).toBe(false);
+    });
+
+    it('renders the content skeleton when loading prop is true', () => {
       createComponent({ heading: 'Test Heading', loading: true });
-      expect(findLoadingIcon().exists()).toBe(true);
+      expect(findSkeleton().attributes('role')).toBe('status');
+      expect(findSkeleton().text()).toBe('Loading');
+      expect(findSkeletonContent().exists()).toBe(true);
+      expect(findLoadingIcon().exists()).toBe(false);
     });
 
     it('does not render content slot when loading', () => {
@@ -115,7 +137,7 @@ describe('BaseLayout', () => {
         { heading: 'Test Heading', loading: true },
         { default: '<div>Content</div>' },
       );
-      expect(findLoadingIcon().exists()).toBe(true);
+      expect(findSkeleton().exists()).toBe(true);
       expect(findContent().text()).not.toContain('Content');
     });
 
@@ -124,8 +146,100 @@ describe('BaseLayout', () => {
         { heading: 'Test Heading', loading: false },
         { default: '<div>Content</div>' },
       );
-      expect(findLoadingIcon().exists()).toBe(false);
+      expect(findSkeleton().exists()).toBe(false);
       expect(findContent().text()).toContain('Content');
+    });
+
+    it('renders the loading-skeleton slot instead of the default skeleton', () => {
+      createComponent({ loading: true }, { 'loading-skeleton': '<div>Custom skeleton</div>' });
+      expect(findSkeleton().text()).toContain('Custom skeleton');
+      expect(findSkeletonContent().exists()).toBe(false);
+    });
+
+    describe('heading skeleton', () => {
+      it('keeps the heading-wrapper slot', () => {
+        createComponent({ loading: true }, { 'heading-wrapper': '<div>Wrapper</div>' });
+        expect(findHeadingSkeleton().exists()).toBe(false);
+        expect(wrapper.text()).toContain('Wrapper');
+      });
+
+      it('renders the heading-wrapper slot when not loading', () => {
+        createComponent({}, { 'heading-wrapper': '<div>Wrapper</div>' });
+        expect(findHeadingSkeleton().exists()).toBe(false);
+        expect(wrapper.text()).toContain('Wrapper');
+      });
+
+      it('renders when the heading is empty', () => {
+        createComponent({ loading: true });
+        expect(findHeadingSkeleton().exists()).toBe(true);
+        expect(findHeading().exists()).toBe(false);
+      });
+
+      it('keeps the heading slot', () => {
+        createComponent({ loading: true }, { heading: 'Slot heading' });
+        expect(findHeadingSkeleton().exists()).toBe(false);
+        expect(wrapper.text()).toContain('Slot heading');
+      });
+
+      it('keeps the heading prop', () => {
+        createComponent({ loading: true, heading: 'Test Heading' });
+        expect(findHeadingSkeleton().exists()).toBe(false);
+        expect(findHeading().text()).toBe('Test Heading');
+      });
+
+      it('renders the heading prop when not loading', () => {
+        createComponent({ heading: 'Test Heading' });
+        expect(findHeadingSkeleton().exists()).toBe(false);
+        expect(findHeading().text()).toBe('Test Heading');
+      });
+    });
+
+    describe('description skeleton', () => {
+      const findDescriptionSkeleton = () =>
+        wrapper.findByTestId('base-layout-description-skeleton');
+
+      it('renders when the description is empty', () => {
+        createComponent({ loading: true });
+        expect(findDescriptionSkeleton().exists()).toBe(true);
+      });
+
+      it('does not render when not loading', () => {
+        createComponent();
+        expect(findDescriptionSkeleton().exists()).toBe(false);
+      });
+
+      it('keeps the description slot', () => {
+        createComponent({ loading: true }, { description: 'Slot description' });
+        expect(findDescriptionSkeleton().exists()).toBe(false);
+        expect(wrapper.text()).toContain('Slot description');
+      });
+
+      it('keeps the description prop', () => {
+        createComponent({ loading: true, description: 'Description' });
+        expect(findDescriptionSkeleton().exists()).toBe(false);
+        expect(wrapper.text()).toContain('Description');
+      });
+
+      it('renders the description slot when not loading', () => {
+        createComponent({}, { description: 'Slot description' });
+        expect(findDescriptionSkeleton().exists()).toBe(false);
+        expect(findDescription().text()).toBe('Slot description');
+      });
+
+      it('does not render when a custom loading slot is used', () => {
+        createComponent({ loading: true }, { loading: 'Custom loading' });
+        expect(findDescriptionSkeleton().exists()).toBe(false);
+      });
+    });
+
+    describe('when a custom loading slot is provided', () => {
+      it('renders only the loading slot', () => {
+        createComponent({ loading: true }, { loading: '<div>Custom loading</div>' });
+        expect(findContent().text()).toBe('Custom loading');
+        expect(findSkeleton().exists()).toBe(false);
+        expect(findHeadingSkeleton().exists()).toBe(false);
+        expect(findLoadingIcon().exists()).toBe(false);
+      });
     });
   });
 

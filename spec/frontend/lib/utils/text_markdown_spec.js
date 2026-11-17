@@ -1028,6 +1028,32 @@ describe('init markdown', () => {
         );
       });
 
+      describe.each`
+        condition                                               | value               | start | end   | expected
+        ${'when the selection starts at a line break'}          | ${'test\nbold'}     | ${4}  | ${9}  | ${'test\n**bold**'}
+        ${'when the selection starts at several line breaks'}   | ${'test\n\n\nbold'} | ${4}  | ${11} | ${'test\n\n\n**bold**'}
+        ${'when the selection starts and ends at a line break'} | ${'test\nbold\n'}   | ${4}  | ${10} | ${'test\n**bold**\n'}
+        ${'when the selection ends at a line break'}            | ${'test\nbold\n'}   | ${5}  | ${10} | ${'test\n**bold**\n'}
+      `('$condition', ({ value, start, end, expected }) => {
+        beforeEach(() => {
+          textArea.value = value;
+          textArea.setSelectionRange(start, end);
+
+          insertMarkdownText({
+            textArea,
+            text: value,
+            tag: '**',
+            blockTag: null,
+            selected: value.slice(start, end),
+            wrap: true,
+          });
+        });
+
+        it('wraps the selected text and keeps its line breaks', () => {
+          expect(textArea.value).toBe(expected);
+        });
+      });
+
       describe('and text to be selected', () => {
         const tag = '[{text}](url)';
         const select = 'url';

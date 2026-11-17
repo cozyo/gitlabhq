@@ -9,7 +9,6 @@ import DropdownContentsCreateView from '~/sidebar/components/labels/labels_selec
 import groupLabelsQuery from '~/sidebar/components/labels/labels_select_widget/graphql/group_labels.query.graphql';
 import projectLabelsQuery from '~/sidebar/components/labels/labels_select_widget/graphql/project_labels.query.graphql';
 import { isScopedLabel } from '~/lib/utils/common_utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import Tracking from '~/tracking';
 import { ISSUABLE_CHANGE_LABEL } from '~/behaviors/shortcuts/keybindings';
 import workItemByIidQuery from '../graphql/work_item_by_iid.query.graphql';
@@ -32,7 +31,7 @@ export default {
     GlLabel,
     WorkItemSidebarDropdownWidget,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     canCreateLabel: 'canCreateLabel',
     issuesListPath: 'issuesListPath',
@@ -128,17 +127,24 @@ export default {
         : this.searchLabels;
     },
     listboxItems() {
-      const listboxLabels = this.fuzzyFilteredLabels.map(formatLabelForListbox);
+      const listboxLabels = this.fuzzyFilteredLabels.map((label) => formatLabelForListbox(label));
 
       if (this.searchTerm || this.widgetLabelsIds.length === 0) {
         return listboxLabels;
       }
 
-      const selectedLabels = this.labelsToShowAtTopOfListbox.map(formatLabelForListbox);
+      const selectedLabels = this.labelsToShowAtTopOfListbox.map((label) =>
+        formatLabelForListbox(label),
+      );
+      const selectedValues = selectedLabels.map(({ value }) => value);
 
       return [
         { text: __('Selected'), options: selectedLabels },
-        { text: __('All'), textSrOnly: true, options: listboxLabels },
+        {
+          text: __('All'),
+          textSrOnly: true,
+          options: listboxLabels.filter(({ value }) => !selectedValues.includes(value)),
+        },
       ];
     },
     labelsWidget() {
@@ -182,7 +188,7 @@ export default {
         return {
           fullPath: this.workItemFullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       update(data) {
@@ -291,7 +297,7 @@ export default {
                   removeLabelIds,
                 },
               },
-              useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+              useWorkItemFeatures: true,
             },
           });
 

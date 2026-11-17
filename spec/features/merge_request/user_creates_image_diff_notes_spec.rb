@@ -52,10 +52,6 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
       create(:merge_request_with_diffs, :with_image_diffs, source_project: project, author: user)
     end
 
-    before do
-      set_cookie('rapid_diffs_enabled', 'true')
-    end
-
     it 'creates an image diff note' do
       visit diffs_project_merge_request_path(project, merge_request)
 
@@ -98,8 +94,10 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
 
       it 'deletes the note' do
         accept_gl_confirm(button_text: 'Delete comment') do
-          find('[title="More actions"] button', match: :first).click
-          click_button 'Delete comment'
+          within_testid('noteable-note-container') do
+            find('[title="More actions"] button').click
+            click_button 'Delete comment'
+          end
         end
 
         expect(page).not_to have_content('existing image comment')

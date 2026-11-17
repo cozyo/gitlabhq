@@ -25,7 +25,7 @@ module Sidebars
             :admin_integrations
           ],
           webhooks_menu_item: [
-            :read_web_hook
+            :read_webhook
           ],
           access_tokens_menu_item: [
             :manage_resource_access_tokens
@@ -33,7 +33,7 @@ module Sidebars
           repository_menu_item: [
             :admin_push_rules,
             :read_deploy_token,
-            :admin_protected_branch,
+            :update_protected_branch,
             :manage_merge_request_settings,
             :manage_protected_tags
           ],

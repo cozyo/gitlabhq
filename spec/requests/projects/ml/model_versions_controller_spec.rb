@@ -147,6 +147,12 @@ RSpec.describe Projects::Ml::ModelVersionsController, feature_category: :mlops d
       it { is_expected.to have_gitlab_http_status(:not_found) }
     end
 
+    context 'when the model is marked for deletion' do
+      let(:model_id) { create(:ml_models, project: project, deleted_on: Time.current).id }
+
+      it { is_expected.to have_gitlab_http_status(:not_found) }
+    end
+
     context 'when model id are correct but project is not' do
       let(:request_project) { another_project }
 

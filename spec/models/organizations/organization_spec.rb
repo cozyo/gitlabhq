@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Organizations::Organization, type: :model, feature_category: :organization do
+RSpec.describe Organizations::Organization, feature_category: :organization do
   let_it_be_with_refind(:organization) { create(:organization) }
 
   it_behaves_like 'cells claimable model',
@@ -481,7 +481,7 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
     let_it_be(:organization_users) { create_list(:organization_user, 3, :owner, organization: organization) }
 
     it 'returns the owner user ids' do
-      expect(organization.owner_user_ids).to contain_exactly(*organization_users.map(&:user_id))
+      expect(organization.owner_user_ids).to match_array(organization_users.map(&:user_id))
     end
 
     it 'memoize results' do
@@ -559,6 +559,46 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
     context 'when the organization has projects' do
       before do
         create(:project, organization: organization)
+      end
+
+      it 'returns false' do
+        expect(organization.empty?).to be(false)
+      end
+    end
+
+    context 'when the organization has snippets' do
+      before do
+        create(:personal_snippet, organization: organization)
+      end
+
+      it 'returns false' do
+        expect(organization.empty?).to be(false)
+      end
+    end
+
+    context 'when the organization has topics' do
+      before do
+        create(:topic, organization: organization)
+      end
+
+      it 'returns false' do
+        expect(organization.empty?).to be(false)
+      end
+    end
+
+    context 'when the organization has integrations' do
+      before do
+        create(:integration, :instance, organization: organization)
+      end
+
+      it 'returns false' do
+        expect(organization.empty?).to be(false)
+      end
+    end
+
+    context 'when the organization has system hooks' do
+      before do
+        create(:system_hook, organization: organization)
       end
 
       it 'returns false' do
@@ -697,6 +737,10 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
     it { expect(organization.scoped_paths?).to be(true) }
   end
 
+  describe '#scoped_path' do
+    it { expect(organization.scoped_path).to eq(organization.path) }
+  end
+
   describe '#root_path' do
     it { expect(organization.root_path).to eq("/o/#{organization.path}") }
   end
@@ -735,7 +779,7 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
       end
 
       with_them do
-        it { is_expected.to contain_exactly(*expected_organizations) }
+        it { is_expected.to match_array(expected_organizations) }
       end
     end
 
@@ -746,7 +790,7 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
       end
 
       with_them do
-        it { is_expected.to contain_exactly(*expected_organizations) }
+        it { is_expected.to match_array(expected_organizations) }
       end
     end
   end
@@ -885,6 +929,15 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
       end
     end
 
+    describe '#traversal_path' do
+      it 'returns the organization prefix of the namespace traversal paths', :aggregate_failures do
+        group = create(:group, organization: organization)
+
+        expect(organization.traversal_path).to eq("#{organization.id}/")
+        expect(group.traversal_path(with_organization: true)).to start_with(organization.traversal_path)
+      end
+    end
+
     describe '#name' do
       context 'when organization is default' do
         it 'returns Default' do
@@ -895,6 +948,10 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
 
     describe '#scoped_paths?' do
       it { expect(default_organization.scoped_paths?).to be(false) }
+    end
+
+    describe '#scoped_path' do
+      it { expect(default_organization.scoped_path).to be_nil }
     end
 
     describe '#root_path' do

@@ -45,6 +45,7 @@ class SystemNoteMetadata < ApplicationRecord
     issue_email_participants requested_changes reviewed custom_field duo_agent_started
     duo_agent_completed
     duo_agent_failed
+    duo_agent_stopped
   ].freeze
 
   validates :note, presence: true, unless: :importing?

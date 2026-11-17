@@ -91,12 +91,7 @@ export default {
           return !this.pipelines?.projectId;
         },
         updateQuery(previousData, { subscriptionData }) {
-          const updated = subscriptionData?.data?.ciPipelineStatusesUpdated;
-
-          if (!updated) {
-            return previousData;
-          }
-
+          const updated = subscriptionData.data.ciPipelineStatusesUpdated;
           const pipelines = previousData?.project?.pipelines;
           const nodes = pipelines?.nodes || [];
           const alreadyShown = nodes.some((node) => node.id === updated.id);

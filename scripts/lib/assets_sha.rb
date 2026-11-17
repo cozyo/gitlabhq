@@ -18,7 +18,7 @@ module AssetsSha
   JS_ASSET_PATTERNS = %w[
     *.js
     config/**/*.{js,mjs}
-    scripts/frontend/*.{mjs,js}
+    scripts/frontend/*.{mjs,js,cjs}
     locale/**/gitlab.po
     patches/**/*.patch
   ].freeze
@@ -38,6 +38,9 @@ module AssetsSha
     config/application.rb
     Gemfile
     Gemfile.lock
+    Gemfile.next
+    Gemfile.next.lock
+    lib/tasks/gitlab/assets.rake
   ].freeze
 
   EXCLUDE_PATTERNS = %w[
@@ -56,16 +59,10 @@ module AssetsSha
     def sha256_of_assets_impacting_compilation
       assets_sha256 = assets_impacting_compilation.map { |asset_file| Digest::SHA256.file(asset_file).hexdigest }.join
 
-      assets_sha256 += bundler_name
-
       Digest::SHA256.hexdigest(assets_sha256)
     end
 
     private
-
-    def bundler_name
-      ENV['ENABLE_RSPACK'] == 'true' ? 'rspack' : 'webpack'
-    end
 
     # Files listed here should match the list in:
     # .assets-compilation-patterns in .gitlab/ci/rules.gitlab-ci.yml

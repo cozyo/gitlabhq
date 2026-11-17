@@ -110,6 +110,49 @@ RSpec.describe Current, feature_category: :organization do
     end
   end
 
+  describe '.with_organization' do
+    it 'assigns the organization for the block only' do
+      described_class.with_organization(current_organization) do
+        expect(described_class.organization_assigned).to be(true)
+        expect(described_class.organization).to eq(current_organization)
+      end
+
+      expect(described_class.organization_assigned).to be_nil
+    end
+
+    it 'restores the organization when the block raises' do
+      expect do
+        described_class.with_organization(current_organization) { raise 'boom' }
+      end.to raise_error('boom')
+
+      expect(described_class.organization_assigned).to be_nil
+    end
+
+    it 'keeps other attributes assigned inside the block' do
+      described_class.with_organization(current_organization) do
+        described_class.token_info = { token_id: 1 }
+      end
+
+      expect(described_class.token_info).to eq(token_id: 1)
+    end
+
+    context 'when an organization is already assigned' do
+      let_it_be(:other_organization) { create(:organization) }
+
+      before do
+        described_class.organization = other_organization
+      end
+
+      it 'overrides the organization for the block and restores it afterwards' do
+        described_class.with_organization(current_organization) do
+          expect(described_class.organization).to eq(current_organization)
+        end
+
+        expect(described_class.organization).to eq(other_organization)
+      end
+    end
+  end
+
   describe '.cells_claims_leases?' do
     subject(:cells_claims_leases?) { described_class.cells_claims_leases? }
 

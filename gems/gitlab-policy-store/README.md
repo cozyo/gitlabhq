@@ -10,8 +10,14 @@ in-monolith backend used today can be swapped for a remote service later without
 changing any caller.
 
 ```
-Facade  →  Port (interface)  →  Adapter (in-memory today, persistent or remote later)
+Facade  →  Port (interface)  →  Adapter (ActiveRecord today, remote later)
 ```
+
+The gem ships no adapter of its own. A host application configures one before
+calling the facade; GitLab's EE initializer configures the ActiveRecord adapters that
+back `govern_policies` and, for recorded evaluations, `govern_policy_evaluations` and
+`govern_policy_violations`. Calling the facade without configuring a repository raises
+`Gitlab::PolicyStore::NotConfigured`.
 
 The facade returns `Gitlab::PolicyStore::Policy` value objects, so no
 persistence object ever crosses the component boundary.
@@ -22,7 +28,6 @@ persistence object ever crosses the component boundary.
 # Create a new policy
 policy = Gitlab::PolicyStore.create(
   organization_id: 1,
-  namespace_id: 7, # omit for a policy owned by the organization itself
   name: "My deployment policy",
   trigger_type: "deployment_requested",
   rules: [{ type: "environment", value: { tiers: ["production"] } }],
@@ -58,15 +63,18 @@ group or by the organization itself.
 persistence adapter declares them `NOT NULL`. Omitting them takes their defaults on
 `create` and leaves the stored value on `update`; an explicit `nil` is rejected by both.
 
-The gem does not constrain `trigger_type`. A persistence adapter may, by mapping it onto
-a column that only accepts known values, so a value this gem stores is not necessarily
-one every adapter accepts.
+A policy owned by a namespace accepts only a `trigger_type` in
+`Gitlab::PolicyStore::Triggers::NAMESPACE_SCOPED_TYPES`, because only those triggers carry
+the group hierarchy. The gem does not otherwise constrain `trigger_type`. A persistence
+adapter may, by mapping it onto a column that only accepts known values, so a value this
+gem stores is not necessarily one every adapter accepts.
 
-Swap the storage backend by injecting a different repository:
+Configure the storage backend by injecting a repository and an evaluation recorder:
 
 ```ruby
 Gitlab::PolicyStore.configure do |config|
   config.repository = MyRemotePolicyRepository.new
+  config.evaluation_recorder = MyRemoteEvaluationRecorder.new
 end
 ```
 
@@ -309,4 +317,6 @@ Every method that returns a policy returns copies of its structured attributes, 
 caller cannot reach stored data through one.
 
 `spec/support/shared_examples/policy_repository_shared_examples.rb` is the executable
-form of this contract, and every adapter runs it.
+form of this contract, and every adapter runs it. The adapters live in their host
+application, so the contract runs there too: GitLab's EE suite loads these shared
+examples from `ee/spec/lib/govern/policy_store/`.

@@ -44,6 +44,35 @@ RSpec.describe RuboCop::Cop::Gitlab::NoCodeCoverageComment, feature_category: :t
     end
   end
 
+  context 'with simplecov:disable directive' do
+    let(:nocov_comment) { 'simplecov:disable' }
+
+    it 'flags disable directives' do
+      expect_offense(<<~RUBY, msg: msg)
+        # simplecov:disable
+          ^^^^^^^^^^^^^^^^^ %{msg}
+        def method
+        end
+        # simplecov:enable
+
+        def other_method
+          #simplecov:disable line, branch -- some reason
+           ^^^^^^^^^^^^^^^^^ %{msg}
+          value << line.strip # simplecov:disable
+                                ^^^^^^^^^^^^^^^^^ %{msg}
+        end
+      RUBY
+    end
+
+    it 'ignores unrelated comments' do
+      expect_no_offenses(<<~RUBY)
+        # Other comments are ignored simplecov:disable
+        # simplecov:enable
+        # simplecov:disabled
+      RUBY
+    end
+  end
+
   context 'with configured comment token' do
     it_behaves_like 'nocov check' do
       let(:comment_token) { 'skipit' }

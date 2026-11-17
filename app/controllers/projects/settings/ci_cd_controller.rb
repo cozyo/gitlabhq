@@ -15,8 +15,6 @@ module Projects
 
       before_action do
         push_frontend_feature_flag(:ci_variables_pages, current_user)
-        push_frontend_feature_flag(:vue3_migrate_admin_runners, current_user)
-        push_frontend_feature_flag(:vue3_migrate_pipelines, current_user)
         push_frontend_ability(ability: :admin_project, resource: @project, user: current_user)
         push_frontend_ability(ability: :admin_protected_environments, resource: @project, user: current_user)
       end
@@ -28,7 +26,7 @@ module Projects
 
       def show
         @entity = :project
-        @variable_limit = ::Plan.default.actual_limits.project_ci_variables
+        @variable_limit = ::GitlabSubscriptions::SystemDefined::Plan.default.actual_limits.project_ci_variables
 
         triggers = ::Ci::TriggerSerializer.new.represent(
           @project.triggers.with_last_used, current_user: current_user, project: @project
@@ -47,6 +45,7 @@ module Projects
           if result[:status] == :success
             flash[:toast] = safe_format(_("Pipelines settings for '%{project_name}' were successfully updated."),
               project_name: @project.name)
+            flash_update_warnings(result)
 
             run_autodevops_pipeline(service)
 

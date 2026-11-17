@@ -6,7 +6,7 @@ module QA
       let(:api_client) { Runtime::API::Client.as_admin }
       let(:user) { create(:user, is_admin: admin, api_client: api_client) }
 
-      it do
+      it 'loads all images on the welcome page' do
         Flow::Login.sign_in(as: user)
 
         Page::Dashboard::Welcome.perform do |welcome|

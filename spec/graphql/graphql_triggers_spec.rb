@@ -398,6 +398,7 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
     end
 
     it 'checks the broadcast flag against the root ancestor' do
+      allow(Feature).to receive(:enabled?).and_call_original
       expect(Feature).to receive(:enabled?)
         .with(:work_items_realtime_broadcast, subgroup.root_ancestor)
         .and_return(true)
@@ -407,7 +408,7 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
 
     it 'checks the rate limit for the saved view' do
       expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(:work_item_saved_view_broadcast, scope: { saved_view: saved_view.id })
+        .with(:work_item_saved_view_broadcast, scope: { saved_view: saved_view.id.to_s })
         .and_return(false)
 
       described_class.work_item_saved_view_updated(saved_view)
@@ -416,12 +417,12 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
     context 'when the broadcast rate limit for the saved view is exhausted' do
       before do
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-          .with(:work_item_saved_view_broadcast, scope: { saved_view: saved_view.id })
+          .with(:work_item_saved_view_broadcast, scope: { saved_view: saved_view.id.to_s })
           .and_return(true)
       end
 
-      it 'does not trigger the work_item_saved_view_updated subscription' do
-        expect(GitlabSchema.subscriptions).not_to receive(:trigger)
+      it 'does not broadcast the work_item_saved_view_updated subscription' do
+        expect(GitlabSchema.subscriptions).not_to receive(:execute_all)
 
         described_class.work_item_saved_view_updated(saved_view)
       end

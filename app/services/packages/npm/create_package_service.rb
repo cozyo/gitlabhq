@@ -17,6 +17,7 @@ module Packages
       def execute
         return error('Version is empty.', ERROR_REASON_INVALID_PARAMETER) if version.blank?
         return error('Name is empty.', ERROR_REASON_INVALID_PARAMETER) if name.blank?
+        return error('Attachment is missing.', ERROR_REASON_INVALID_PARAMETER) if attachment.blank?
         return error('Attachment data is empty.', ERROR_REASON_INVALID_PARAMETER) if attachment['data'].blank?
         return error('Package already exists.', ERROR_REASON_PACKAGE_EXISTS) if current_package_exists?
         return error('File is too large.', ERROR_REASON_INVALID_PARAMETER) if file_size_exceeded?
@@ -111,7 +112,7 @@ module Packages
       strong_memoize_attr :package_file_name
 
       def attachment
-        params['_attachments'][package_file_name]
+        params.dig('_attachments', package_file_name)
       end
       strong_memoize_attr :attachment
 

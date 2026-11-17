@@ -46,7 +46,7 @@ RSpec.describe Packages::Npm::Metadatum, feature_category: :package_registry do
 
       it { is_expected.not_to allow_value({}).for(:package_json) }
 
-      it do
+      it 'rejects a value whose structure is too large' do
         is_expected.not_to allow_value(test: 'test' * 10000).for(:package_json).with_message(/structure is too large/)
       end
 

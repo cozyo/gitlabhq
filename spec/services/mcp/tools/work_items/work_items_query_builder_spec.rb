@@ -95,6 +95,18 @@ RSpec.describe Mcp::Tools::WorkItems::WorkItemsQueryBuilder, feature_category: :
       expect(variables).not_to have_key(:bogusFilter)
     end
 
+    it 'passes relative date filters from a saved view through' do
+      relative_date_filters = { 'createdAfter' => { 'amount' => -7, 'unit' => 'DAY' } }
+
+      variables, unsupported = described_class.build_variables(
+        full_path: 'group/project',
+        filters: { 'relativeDateFilters' => relative_date_filters }
+      )
+
+      expect(variables[:relativeDateFilters]).to eq(relative_date_filters)
+      expect(unsupported).to be_empty
+    end
+
     it 'lets a fullPath filter override the namespace scope' do
       variables, unsupported = described_class.build_variables(
         full_path: 'group/project',

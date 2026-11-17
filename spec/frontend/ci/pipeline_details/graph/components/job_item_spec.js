@@ -7,6 +7,7 @@ import axios from '~/lib/utils/axios_utils';
 import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import ActionComponent from '~/ci/common/private/job_action_component.vue';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
+import { hideGlTooltip } from '~/vue_shared/utils/tooltips';
 
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
@@ -21,6 +22,8 @@ import {
   triggerJobWithRetryAction,
   triggerManualJob,
 } from '../mock_data';
+
+jest.mock('~/vue_shared/utils/tooltips');
 
 describe('pipeline graph job item', () => {
   useLocalStorageSpy();
@@ -196,6 +199,15 @@ describe('pipeline graph job item', () => {
       createWrapper({ props: { job: mockFailedJob } });
 
       expect(findActionComponent().props('tooltipText')).toBe('Retry');
+    });
+
+    it('hides tooltips when the action is focused', async () => {
+      createWrapper();
+
+      await wrapper.findComponent(ActionComponent).vm.$emit('focus');
+
+      expect(hideGlTooltip).toHaveBeenCalledTimes(1);
+      expect(hideGlTooltip).toHaveBeenCalledWith(expect.anything());
     });
 
     describe('spacing', () => {

@@ -14,8 +14,10 @@ RSpec.shared_context 'with build, pipeline and artifacts' do
     )
   end
 
+  let(:build_stage) { create(:ci_stage, name: "build", pipeline: pipeline) }
   let(:build) do
-    create(:ci_build, :slsa_artifacts, :finished, runner_manager: runner_manager, pipeline: pipeline, stage: "build")
+    create(:ci_build, :slsa_artifacts, :finished,
+      runner_manager: runner_manager, pipeline: pipeline, ci_stage: build_stage)
   end
 
   let_it_be(:runner, freeze: false) { create(:ci_runner, :hosted_runner) }

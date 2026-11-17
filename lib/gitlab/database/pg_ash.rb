@@ -24,7 +24,9 @@ module Gitlab
       def self.execute(connection, sql)
         Gitlab::Database::QueryAnalyzers::RestrictAllowedSchemas.with_suppressed do
           Gitlab::Database::QueryAnalyzers::GitlabSchemasValidateConnection.with_suppressed do
-            connection.execute(sql)
+            Gitlab::Database::QueryAnalyzers::PreventCrossDatabaseModification.with_suppressed do
+              connection.execute(sql)
+            end
           end
         end
       end

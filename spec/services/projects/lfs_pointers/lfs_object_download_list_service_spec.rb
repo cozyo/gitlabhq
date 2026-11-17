@@ -82,6 +82,61 @@ RSpec.describe Projects::LfsPointers::LfsObjectDownloadListService, feature_cate
           subject.each_list_item { |lfs_object| checksum += 1 }
           expect(checksum).to eq 2
         end
+
+        it 'checks the pointers against the project in one query' do
+          expect_next_instance_of(Projects::LfsPointers::LfsDownloadLinkListService) do |service|
+            expect(service).to receive(:each_link).with(oids)
+          end
+
+          recorder = ActiveRecord::QueryRecorder.new { subject.each_list_item {} }
+
+          expect(recorder.log.grep(/FROM "lfs_objects"/).size).to eq(1)
+          expect(recorder.log.grep(/"lfs_objects"\."oid" IN/).size).to eq(1)
+        end
+
+        context 'when there are more pointers than one query checks' do
+          before do
+            stub_const("#{described_class}::OIDS_BATCH_SIZE", all_oids.size - 1)
+          end
+
+          it 'loads the project LFS objects instead of checking each pointer' do
+            expect_next_instance_of(Projects::LfsPointers::LfsDownloadLinkListService) do |service|
+              expect(service).to receive(:each_link).with(oids)
+            end
+
+            recorder = ActiveRecord::QueryRecorder.new { subject.each_list_item {} }
+
+            expect(recorder.log.grep(/FROM "lfs_objects"/).size).to eq(1)
+            expect(recorder.log.grep(/"lfs_objects"\."oid" IN/)).to be_empty
+          end
+        end
+
+        context 'when every ref is scanned' do
+          where(updated_revisions: [nil, ['--all']])
+
+          with_them do
+            it 'loads the project LFS objects instead of checking each pointer' do
+              expect_next_instance_of(Projects::LfsPointers::LfsDownloadLinkListService) do |service|
+                expect(service).to receive(:each_link).with(oids)
+              end
+
+              recorder = ActiveRecord::QueryRecorder.new { subject.each_list_item {} }
+
+              expect(recorder.log.grep(/FROM "lfs_objects"/).size).to eq(1)
+              expect(recorder.log.grep(/"lfs_objects"\."oid" IN/)).to be_empty
+            end
+          end
+        end
+      end
+    end
+
+    context 'when the listed revisions add no LFS pointers' do
+      let(:all_oids) { {} }
+
+      it 'does not query the LFS objects' do
+        recorder = ActiveRecord::QueryRecorder.new { subject.each_list_item {} }
+
+        expect(recorder.log.grep(/FROM "lfs_objects"/)).to be_empty
       end
     end
 
@@ -178,6 +233,48 @@ RSpec.describe Projects::LfsPointers::LfsObjectDownloadListService, feature_cate
           expect_any_instance_of(Projects::LfsPointers::LfsListService).not_to receive(:execute)
 
           subject.each_list_item {}
+        end
+      end
+    end
+
+    context 'with a URL and an authorization header' do
+      let(:sync_url) { 'https://www.gitlab.com/demo/renamed.git' }
+      let(:link_service) { instance_double(Projects::LfsPointers::LfsDownloadLinkListService, each_link: nil) }
+      let(:sync_service) do
+        described_class.new(project, user, { import_url: sync_url, http_authorization_header: 'Basic token' })
+      end
+
+      it 'requests the batch API at the given URL and binds the header to its origin' do
+        expect(Projects::LfsPointers::LfsDownloadLinkListService).to receive(:new).with(
+          project,
+          remote_uri: URI.parse("#{sync_url}/info/lfs/objects/batch"),
+          authorization_header: 'Basic token',
+          authorization_origin: URI.parse(sync_url)
+        ).and_return(link_service)
+
+        sync_service.each_list_item {}
+
+        expect(link_service).to have_received(:each_link).with(oids)
+      end
+
+      context 'when lfsconfig points to a third party service' do
+        let(:lfs_endpoint) { 'https://third-party.example.com/info/lfs/objects/batch' }
+
+        before do
+          allow(project.repository).to receive(:lfsconfig_for).and_return("[lfs]\n\turl = #{lfs_endpoint}\n")
+        end
+
+        it 'keeps LFS enabled and passes the endpoint on for the origin check' do
+          expect(Projects::LfsPointers::LfsDownloadLinkListService).to receive(:new).with(
+            project,
+            remote_uri: remote_uri,
+            authorization_header: 'Basic token',
+            authorization_origin: URI.parse(sync_url)
+          ).and_return(link_service)
+
+          sync_service.each_list_item {}
+
+          expect(project.reload.lfs_enabled).to be(true)
         end
       end
     end

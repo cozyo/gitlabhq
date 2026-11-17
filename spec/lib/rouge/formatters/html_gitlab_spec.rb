@@ -69,6 +69,39 @@ RSpec.describe Rouge::Formatters::HTMLGitlab, feature_category: :source_code_man
       end
     end
 
+    context 'when line limit is provided' do
+      let(:lang) { 'c' }
+      let(:code) { "int a; /* one\ntwo */\nint b;\n" }
+      let(:tokens) { lexer.lex(code, continue: false) }
+      let(:options) { { tag: lang, line_limit: 1 } }
+
+      it 'returns the first lines as they are when the whole code is formatted' do
+        code = %(<span id="LC1" class="line" data-lang="c"><span class="kt">int</span> <span class="n">a</span><span class="p">;</span> <span class="cm">/* one</span></span>\n)
+
+        is_expected.to eq(code)
+        is_expected.to eq(described_class.format(tokens, tag: lang).lines.first)
+      end
+
+      context 'when the code has fewer lines than the limit' do
+        let(:options) { { tag: lang, line_limit: 4 } }
+
+        it { is_expected.to eq(described_class.format(tokens, tag: lang)) }
+      end
+
+      context 'when more tokens follow the limit' do
+        let(:tokens) do
+          Enumerator.new do |yielder|
+            yielder << [Rouge::Token['Text'], "one\n"] << [Rouge::Token['Text'], "two\n"]
+            raise 'read past the limit'
+          end
+        end
+
+        it 'stops reading tokens' do
+          is_expected.to eq(%(<span id="LC1" class="line" data-lang="c">one</span>\n))
+        end
+      end
+    end
+
     context 'when unicode control characters are used' do
       let(:lang) { 'javascript' }
       let(:tokens) { lexer.lex(code, continue: false) }

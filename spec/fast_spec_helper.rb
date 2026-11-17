@@ -28,7 +28,12 @@ module FastSpecHelper
     # `Banzai::Filter` and some of `Banzai::Filter::Concerns`, so the namespace
     # has to be real before `rails_autoload` sets up Zeitwerk over `lib/`.
     require 'banzai/all'
+    require 'gitlab/diff/all'
+    require 'gitlab/platform/core/all'
+    require 'gitlab/platform/database/all'
     require_relative 'rails_autoload'
+    require_relative '../config/initializers/0_banzai'
+    require_relative '../config/initializers/0_gitlab_diff'
     ENV['IN_MEMORY_APPLICATION_SETTINGS'] = 'true'
     require_relative '../config/settings'
     require_relative '../lib/gitlab'
@@ -64,7 +69,8 @@ module FastSpecHelper
 
       # Mock out the GettextI18nRails `_` method to just pass through the key as the text
       config.before do
-        allow(described_class).to(receive(:_)) { |key| key }
+        # `described_class` is a Symbol inside rspec-parameterized `where` hash cases, which can't be stubbed.
+        allow(described_class).to(receive(:_)) { |key| key } if described_class.is_a?(Module)
       end
     end
 

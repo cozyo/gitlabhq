@@ -8,7 +8,7 @@ title: Accessibility
 Accessibility is important for users who use screen readers or rely on keyboard-only functionality
 to ensure they have an equivalent experience to sighted mouse users.
 
-[We aim to conform to level AA of the World Wide Web Consortium (W3C) Web Content Accessibility Guidelines 2.1](https://design.gitlab.com/accessibility/a11y).
+[We aim to conform to level AA of the World Wide Web Consortium (W3C) Web Content Accessibility Guidelines 2.2](https://design.gitlab.com/accessibility/a11y).
 
 ## How our accessibility tools work together
 
@@ -108,6 +108,7 @@ Follow these [best practices](best_practices.md) to implement accessible web app
 
 - [Quick checklist](best_practices.md#quick-checklist)
 - [Accessible names for screen readers](best_practices.md#provide-accessible-names-for-screen-readers)
+- [Tooltips with interactive content](best_practices.md#tooltips-with-interactive-content)
 - [Icons](best_practices.md#icons)
 - [When to use ARIA](best_practices.md#when-to-use-aria)
 

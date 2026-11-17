@@ -198,7 +198,7 @@ module Ci
     strong_memoize_attr :scoped_user
 
     def retryable?
-      return false if retried? || archived? || deployment_rejected?
+      return false if retried? || archived? || deployment_rejected? || rules_parse_failure?
 
       success? || failed? || canceled? || canceling?
     end

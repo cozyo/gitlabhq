@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlIcon, GlLoadingIcon } from '@gitlab/ui';
+import { GlIcon, GlLoadingIcon } from '@gitlab/ui';
 import { mapActions } from 'pinia';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { createAlert } from '~/alert';
@@ -24,7 +24,6 @@ export default {
     GlLoadingIcon,
   },
   directives: {
-    GlTooltip: GlTooltipDirective,
     SafeHtml,
   },
   props: {

@@ -19,8 +19,8 @@ RSpec.shared_examples 'a BulkUsersByEmailLoad model' do
       let(:passed_emails) { [user1.emails.first.email, user2.email, user1.email] }
       let(:resource_data) do
         {
-          user1.emails.first.email => instance_double('User'),
-          user2.email => instance_double('User')
+          user1.emails.first.email => instance_double(User),
+          user2.email => instance_double(User)
         }
       end
 

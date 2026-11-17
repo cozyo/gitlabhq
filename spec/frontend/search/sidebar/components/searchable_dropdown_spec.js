@@ -60,11 +60,17 @@ describe('Global Search Searchable Dropdown', () => {
 
     const propItems = [
       {
-        value: 'Any',
         text: 'Any',
-        id: null,
-        name: 'Any',
-        name_with_namespace: 'Any',
+        textSrOnly: true,
+        options: [
+          {
+            value: 'Any',
+            text: 'Any',
+            id: null,
+            name: 'Any',
+            name_with_namespace: 'Any',
+          },
+        ],
       },
       {
         text: 'Frequently searched',
@@ -133,7 +139,7 @@ describe('Global Search Searchable Dropdown', () => {
         stubs: {
           GlCollapsibleListbox: {
             props: ['items'],
-            template: '<div><slot name="list-item" :item="items[0]" /></div>',
+            template: '<div><slot name="list-item" :item="items[0].options[0]" /></div>',
           },
         },
       });
@@ -167,7 +173,7 @@ describe('Global Search Searchable Dropdown', () => {
         stubs: {
           GlCollapsibleListbox: {
             props: ['items'],
-            template: '<div><slot name="list-item" :item="items[0]" /></div>',
+            template: '<div><slot name="list-item" :item="items[0].options[0]" /></div>',
           },
         },
       });

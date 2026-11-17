@@ -22,7 +22,8 @@ describe QA::Specs::Helpers::FeatureSetup do
     allow(QA::Runtime::Feature).to receive(:enable)
     allow(QA::Runtime::Feature).to receive(:set).with(feature_flags)
     allow(QA::Runtime::Feature).to receive(:enabled?).and_return(feature_enabled)
-    allow(QA::Runtime::Logger).to receive(:logger).and_return(instance_double(ActiveSupport::Logger, error: nil))
+    allow(QA::Runtime::Logger).to receive(:logger)
+      .and_return(instance_double(ActiveSupport::Logger, error: nil, warn: nil))
 
     described_class.configure!
   end
@@ -89,6 +90,15 @@ describe QA::Specs::Helpers::FeatureSetup do
       let(:feature_flags) { { "some_flag" => "enabled" } }
 
       it "skips invalid pair" do
+        expect(QA::Runtime::Feature).to have_received(:set).with(feature_flags)
+      end
+    end
+
+    context "with an ignored flag" do
+      let(:feature_flags_env) { "some_flag=enabled,repository_single_vue_app=enabled" }
+      let(:feature_flags) { { "some_flag" => "enabled" } }
+
+      it "does not set the ignored flag" do
         expect(QA::Runtime::Feature).to have_received(:set).with(feature_flags)
       end
     end

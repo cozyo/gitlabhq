@@ -77,6 +77,9 @@ export default {
   },
   apollo: {
     issuable: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return this.dateQueries[this.issuableType].query;
       },

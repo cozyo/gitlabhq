@@ -53,7 +53,8 @@ and Merge Request pages.
 
 ### Run DAP feature tests when making a change in AI Gateway
 
-These feature tests also run when we make a change to the AI Gateway repository, to verify that an MR does not accidentally break DAP features, for example:
+These feature tests run when we make a change to the AI Gateway repository to prevent accidentally breaking
+DAP features. For example:
 
 1. A developer opens an MR in AI Gateway project.
 1. A pipeline runs for the MR, which triggers downstream pipeline in GitLab project against `aigw/test-branch` test branch.
@@ -62,6 +63,25 @@ These feature tests also run when we make a change to the AI Gateway repository,
 
 > [!note]
 > `aigw/test-branch` branch is unprotected by default for allowing AIGW & DWS maintainers to trigger downstream pipelines in GitLab project.
+
+### Why these specs run only on merged results pipelines
+
+The tests clone the AI Gateway repository from `main`, so the specs always run against the newest revision.
+A detached pipeline tests the merge request's branch tip on its own.
+An older merge request might not have changes that a newer AI Gateway needs.
+This version skew between repositories causes the agentic chat specs to fail for reasons unrelated
+to the merge request's changes.
+A merged results pipeline merges the source branch into the default branch first,
+so the change is always present.
+
+In `gitlab-org/gitlab`, merge train pipelines require the latest pipeline to be a merged results pipeline.
+When the job rules match the merge request changes, this requirement runs the agentic chat feature tests
+before a change is merged to the `master` branch.
+If a merge conflict prevents a merged results pipeline, GitLab runs a detached pipeline and skips these specs.
+
+Pipelines triggered from the AI Gateway project are not affected. Those pipelines run on the
+`aigw/test-branch` branch instead of on a merge request, so they carry no merge request event
+type. The `triggered-by-aigw-project` rule also selects the job before the skip is reached.
 
 ### Run a feature spec locally with your DWS/AIGW change
 
@@ -119,11 +139,15 @@ Use [end-to-end tests](end_to_end/_index.md) sparingly to verify AI features wor
 ### Duo Agent Platform foundational flows
 
 The Duo Agent Platform foundational-flow smoke tests are orchestrated end-to-end tests that drive a flow through a real CI pipeline.
-The `gitlab-qa` orchestrator runs both tests as the `duo-agent-platform` job in the `e2e:test-on-omnibus-ee` child pipeline.
+The `gitlab-qa` orchestrator runs the tests as the `duo-agent-platform` job in the `e2e:test-on-omnibus-ee` child pipeline.
+The `cng-duo-agent-platform` job in the `e2e:test-on-cng` child pipeline runs the same tests on a CNG deployment.
 
 The `developer/v1` test creates a workflow through `POST /ai/duo_workflows/workflows` with `start_workflow: true`, then asserts that the `duo_workflow` source pipeline succeeds and the workflow reaches `finished`.
 The `code_review/v1` test creates a merge request, then assigns the `GitLabDuo` review bot as its reviewer, the way a review is requested in the product.
 It then asserts that the `duo_workflow` source pipeline succeeds, the flow reaches `finished`, and the review bot posts its review summary on the merge request.
+The mention trigger test enables `developer/v1`, which creates an automation for the mention event.
+It then mentions the flow's service account in an issue comment.
+It asserts that an automation started the workflow, the `duo_workflow` source pipeline succeeds, the workflow reaches `finished`, and the service account replies in the same thread.
 
 The tests span two repositories.
 The GitLab repository holds the specs and the flow provisioning helpers.
@@ -138,6 +162,8 @@ Where those directives go depends on the flow.
 The `developer/v1` goal is free-form, so its test puts directives in the flow goal.
 A `code_review/v1` goal is validated to be a merge request IID or a merge request URL, so anything else returns `400`.
 The Code Review test instead puts its directives in custom instructions, committed to the project's default branch as `.gitlab/duo/mr-review-instructions.yaml`, because that is the only field the flow copies into the model prompt unescaped.
+A mention-triggered test cannot script the mock, because Rails HTML-escapes the comment body before it goes into the prompt.
+It relies on the default response of the mock instead, which has no tool calls, so the flow finishes and posts that text as the reply.
 
 Getting the escaping wrong makes the mock silently return placeholder text, so keep these rules in mind:
 
@@ -158,9 +184,10 @@ The following files in the GitLab repository make up the tests:
 | ---- | ----------- |
 | `qa/qa/specs/features/ee/api/16_ai_powered/duo_foundational_flow_in_ci_spec.rb` | The Duo Developer flow spec. Provisions the flow, creates the workflow, and asserts the pipeline and workflow status. |
 | `qa/qa/specs/features/ee/api/16_ai_powered/duo_code_review_flow_in_ci_spec.rb` | The Code Review flow spec. Seeds a merge request and the agentic-mock script, requests a review from the bot, then asserts the pipeline, the flow status, and the review posted on the merge request. |
-| `qa/qa/ee/flow/foundational_flow.rb` | Provisioning helpers for the group, project, Duo seat, and flow consumer, and for requesting a code review from the bot. |
-| `qa/qa/ee/resource/ai/duo_workflow.rb` | The `DuoWorkflow` API resource, the `FOUNDATIONAL_FLOWS` registry of flow references the resource can create, and the finder for a flow that GitLab created itself. |
-| `qa/qa/ee/scenario/test/integration/duo_agent_platform.rb` | The scenario that selects the specs into the `duo-agent-platform` omnibus job. |
+| `qa/qa/specs/features/ee/api/16_ai_powered/duo_mention_trigger_flow_in_ci_spec.rb` | The mention trigger spec. Mentions the Duo Developer service account in an issue comment, then asserts that a flow trigger started the flow, the pipeline and workflow status, and the reply in the mention thread. |
+| `qa/qa/ee/flow/foundational_flow.rb` | Provisioning helpers for the group, project, Duo seat, and flow consumer, for looking up the flow's service account, and for requesting a code review from the bot. |
+| `qa/qa/ee/resource/ai/duo_workflow.rb` | The `DuoWorkflow` API resource, the `FOUNDATIONAL_FLOWS` registry of flow references the resource can create, and the finder for a flow that GitLab created itself, with the flow trigger that started it. |
+| `qa/qa/ee/scenario/test/integration/duo_agent_platform.rb` | The scenario that selects the specs into the `duo-agent-platform` omnibus job and the `cng-duo-agent-platform` CNG job. |
 
 A foundational flow runs after four setup steps have completed in `foundational_flow.rb`:
 
@@ -172,6 +199,7 @@ A foundational flow runs after four setup steps have completed in `foundational_
 
 To add another foundational flow:
 
+1. Name the spec `duo_<name>_flow_in_ci_spec.rb`, so the `.rules:test:duo-agent-platform` CI rule runs it in merge requests that change it.
 1. Pass the flow reference to the provisioning helpers from the spec.
 1. Extend `enable_on_group!` if the flow gates on namespace consent or on a specific add-on.
 1. Work out where the flow's prompt accepts mock directives, because the goal is not always available for that.

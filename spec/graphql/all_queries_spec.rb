@@ -19,7 +19,6 @@ RSpec.describe 'graphql queries', feature_category: :api do
     end
   end
 
-  # rubocop:disable Layout/LineLength -- GraphQL query paths can exceed the line length limit
   foss_queries_using_ee_fields = %w[
     app/assets/javascripts/work_items/graphql/ai_permissions_for_project.query.graphql
     app/assets/javascripts/security_configuration/graphql/set_validity_checks.graphql
@@ -67,30 +66,8 @@ RSpec.describe 'graphql queries', feature_category: :api do
     app/assets/javascripts/explore/analytics_dashboards/graphql/get_dashboards.query.graphql
     app/assets/javascripts/explore/analytics_dashboards/graphql/get_dashboard.query.graphql
     app/assets/javascripts/explore/analytics_dashboards/graphql/get_system_dashboard.query.graphql
-    app/assets/javascripts/explore/analytics_dashboards/graphql/get_organization_group.query.graphql
-    app/assets/javascripts/explore/analytics_dashboards/graphql/get_scope_namespace.query.graphql
-    app/assets/javascripts/explore/analytics_dashboards/graphql/get_subgroup_projects.query.graphql
-    app/assets/javascripts/explore/analytics_dashboards/graphql/get_top_level_groups.query.graphql
-    app/assets/javascripts/explore/analytics_dashboards/graphql/search_namespaces_global.query.graphql
-    app/assets/javascripts/analytics/dashboards/graphql/dora_metrics_by_project.query.graphql
-    app/assets/javascripts/analytics/dashboards/graphql/vulnerabilities.query.graphql
-    app/assets/javascripts/analytics/dashboards/graphql/contributor_count.query.graphql
-    app/assets/javascripts/analytics/dashboards/graphql/merge_requests_throughput_clickhouse.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/ai_agent_platform_flow_metrics.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/ai_agent_platform_flows_usage_by_user.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/ai_metrics.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/code_suggestions_acceptance_by_ide.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/code_suggestions_acceptance_by_language.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/duo_agent_platform_agent_flows_users_count.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/duo_agent_platform_chats.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/duo_feature_usage.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/duo_power_users_count.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/duo_used_count.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/duo_pipelines_rate.query.graphql
-    app/assets/javascripts/analytics/dashboards/ai_impact/graphql/finished_pipelines_using_dap.query.graphql
     app/assets/javascripts/ai/settings/graphql/mutations/auto_remediation_profile_attach.mutation.graphql
   ]
-  # rubocop:enable Layout/LineLength
 
   # Selecting one response key with two different types violates the GraphQL
   # specification. GitlabSchema lets these queries run (see
@@ -135,6 +112,11 @@ RSpec.describe 'graphql queries', feature_category: :api do
     describe relative_path do
       it 'is a valid query', :aggregate_failures do
         skip if !Gitlab.ee? && foss_queries_using_ee_fields.include?(relative_path)
+        # Frontend that lands ahead of its backend lists its queries there. Only a listed query that is still
+        # invalid is skipped, so a stale entry keeps its coverage.
+        if Gitlab::Graphql::Queries.known_failure?(relative_path) && definition.validate(GitlabSchema).second.any?
+          skip 'listed in config/known_invalid_graphql_queries.yml until its backend lands'
+        end
 
         expect(definition).to be_a_valid_graphql_query
       end
@@ -187,7 +169,7 @@ RSpec.describe 'graphql queries', feature_category: :api do
   # `__typename` is injected because Apollo Client adds it at runtime and it counts
   # towards complexity; we assert `<=` since the server only rejects queries that exceed
   # the limit. See https://gitlab.com/gitlab-org/gitlab/-/issues/587970
-  describe 'work item detail/mutation query complexity with workItem.features field enabled', unless: Gitlab.ee? do
+  describe 'work item detail/mutation query complexity', unless: Gitlab.ee? do
     %w[
       app/assets/javascripts/work_items/graphql/work_item_by_iid.query.graphql
       app/assets/javascripts/work_items/graphql/work_item_by_id.query.graphql
@@ -201,14 +183,14 @@ RSpec.describe 'graphql queries', feature_category: :api do
       describe query_path do
         let(:definition) { Gitlab::Graphql::Queries.find(Rails.root.join(query_path)).first }
 
-        it 'does not exceed authenticated max complexity with features enabled' do
-          complexity = query_complexity_with_typename(definition.text, { "useWorkItemFeatures" => true })
+        it 'does not exceed authenticated max complexity' do
+          complexity = query_complexity_with_typename(definition.text, {})
 
           expect(complexity).to be <= GitlabSchema::AUTHENTICATED_MAX_COMPLEXITY
         end
 
-        it 'does not exceed admin max complexity with features enabled' do
-          complexity = query_complexity_with_typename(definition.text, { "useWorkItemFeatures" => true })
+        it 'does not exceed admin max complexity' do
+          complexity = query_complexity_with_typename(definition.text, {})
 
           expect(complexity).to be <= GitlabSchema::ADMIN_MAX_COMPLEXITY
         end
@@ -228,8 +210,8 @@ RSpec.describe 'graphql queries', feature_category: :api do
       describe query_path do
         let(:definition) { Gitlab::Graphql::Queries.find(Rails.root.join(query_path)).first }
 
-        it 'does not exceed unauthenticated max complexity with features enabled' do
-          complexity = query_complexity_with_typename(definition.text, { "useWorkItemFeatures" => true })
+        it 'does not exceed unauthenticated max complexity' do
+          complexity = query_complexity_with_typename(definition.text, {})
 
           expect(complexity).to be <= GitlabSchema::DEFAULT_MAX_COMPLEXITY
         end

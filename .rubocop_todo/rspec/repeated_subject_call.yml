@@ -1,18 +1,6 @@
 ---
 RSpec/RepeatedSubjectCall:
   Exclude:
-    - 'ee/spec/controllers/ee/projects/settings/repository_controller_spec.rb'
-    - 'ee/spec/graphql/mutations/compliance_management/frameworks/update_spec.rb'
-    - 'ee/spec/graphql/mutations/vulnerabilities/bulk_dismiss_spec.rb'
-    - 'ee/spec/models/burndown_spec.rb'
-    - 'ee/spec/requests/api/graphql/mutations/branch_rules/destroy_spec.rb'
-    - 'ee/spec/requests/api/graphql/mutations/compliance_management/frameworks/update_spec.rb'
-    - 'ee/spec/requests/api/graphql/mutations/dependency_proxy/packages/settings/update_spec.rb'
-    - 'ee/spec/requests/ee/api/graphql/merge_requests_query_spec.rb'
-    - 'ee/spec/requests/projects/pipelines_controller_spec.rb'
-    - 'ee/spec/services/app_sec/dast/profiles/update_service_spec.rb'
-    - 'ee/spec/services/app_sec/dast/site_validations/revoke_service_spec.rb'
-    - 'ee/spec/services/branch_rules/external_status_checks/create_service_spec.rb'
     - 'ee/spec/services/branch_rules/external_status_checks/destroy_service_spec.rb'
     - 'ee/spec/services/branch_rules/external_status_checks/update_service_spec.rb'
     - 'ee/spec/services/ee/incident_management/issuable_escalation_statuses/after_update_service_spec.rb'
@@ -40,7 +28,6 @@ RSpec/RepeatedSubjectCall:
     - 'spec/models/environment_spec.rb'
     - 'spec/requests/api/groups_spec.rb'
     - 'spec/requests/api/projects_spec.rb'
-    - 'spec/requests/api/releases_spec.rb'
     - 'spec/requests/api/users_spec.rb'
     - 'spec/services/issue_links/list_service_spec.rb'
     - 'spec/services/jira_connect_subscriptions/create_service_spec.rb'

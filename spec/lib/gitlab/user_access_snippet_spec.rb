@@ -24,7 +24,7 @@ RSpec.describe Gitlab::UserAccessSnippet do
 
     context 'when can not access_git' do
       it 'disallows access' do
-        expect(Ability).to receive(:allowed?).with(user, :access_git, :global).and_return(false)
+        expect(Ability).to receive(:allowed?).with(user, :access_git).and_return(false)
 
         expect(access.can_do_action?(:ability)).to be(false)
       end
@@ -58,7 +58,7 @@ RSpec.describe Gitlab::UserAccessSnippet do
 
         context 'when can not access_git' do
           it 'disallows access' do
-            expect(Ability).to receive(:allowed?).with(user, :access_git, :global).and_return(false) if user
+            expect(Ability).to receive(:allowed?).with(user, :access_git).and_return(false) if user
 
             expect(access.can_push_to_branch?('random_branch')).to be(false)
           end

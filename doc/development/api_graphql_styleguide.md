@@ -119,7 +119,7 @@ which is an accessible but shortened version of information in the [GraphQL spec
 
 ### Deep Dive
 
-In March 2019, Nick Thomas hosted a Deep Dive (GitLab team members only: `https://gitlab.com/gitlab-org/create-stage/issues/1`)
+In March 2019, Nick Thomas hosted a Deep Dive (GitLab team members only: `https://gitlab.com/gitlab-org/create-stage/-/issues/1`)
 on the GitLab [GraphQL API](../api/graphql/_index.md) to share domain-specific knowledge
 with anyone who may work in this part of the codebase in the future. You can find the
 <i class="fa-youtube-play" aria-hidden="true"></i>
@@ -252,6 +252,14 @@ module Resolvers
 end
 ```
 
+To roll the limit out behind a feature flag, pass an `enabled:` lambda. The extension calls it with
+the object the field is resolved on, and counts calls only while it returns `true`:
+
+```ruby
+extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: 1,
+  enabled: ->(object) { Feature.enabled?(:environments_field_call_limit, object) })
+```
+
 When you add this limit, make sure that the affected field's `description` is also updated accordingly. For example,
 
 ```ruby
@@ -338,6 +346,10 @@ The following are a list of tools to help you to optimize your GraphQL code:
   a field can return data where optimizations cannot be improved.
 
 ## How to see N+1 problems in development
+
+Frontend-only `.graphql` changes can introduce N+1 problems too. For what to look for in a
+`.graphql` diff, see [query performance](fe_guide/graphql.md#query-performance) in the frontend
+GraphQL guide.
 
 N+1 problems can be discovered during development of a feature by:
 
@@ -778,8 +790,10 @@ situation.
 > This signals to consumers of the public GraphQL API that the field is not
 > meant to be used yet.
 > You can also
-> [change or remove experimental items at any time](#breaking-change-exemptions) without needing to deprecate them. When the flag is removed, "release"
-> the schema item by removing its `experiment` property to make it public.
+> [change or remove experimental items at any time](#breaking-change-exemptions) without needing to deprecate them.
+> Remove the `experiment` property to make the item public only when its schema is stable.
+> This can be after the feature flag is removed, because releasing the API schema is separate
+> from releasing the feature it supports.
 
 ### Descriptions for feature-flagged items
 
@@ -2121,6 +2135,95 @@ the object to authorize.
 
 Define a method under the `GraphqlTriggers` module to trigger a subscription. Do not call `GitlabSchema.subscriptions.trigger` directly in application
 code so that we have a single source of truth and we do not trigger a subscription with different arguments and objects.
+
+### Limit and coalesce subscription updates
+
+Each trigger runs the subscription again for every subscriber, on every websocket node that has one.
+When a record changes many times in a short time, such as a pipeline with hundreds of jobs, the updates arrive in bursts.
+
+A subscription class can declare two policies.
+Declare them on the class, not at each call site.
+`Gitlab::Graphql::Subscriptions::ActionCableWithLoadBalancing` applies them to every trigger of the subscription.
+
+| Policy | Where it runs | What happens in a burst | Use for |
+| ------ | ------------- | ----------------------- | ------- |
+| `rate_limit` | In the process that calls the trigger | Events over the limit are dropped and counted | A safety limit against a runaway producer |
+| `coalesce` | On each websocket node, before the fan-out to subscribers | Updates for the same record are merged, and the newest one is sent when the window ends | Subscriptions that send the current state of one record |
+
+#### Rate limits
+
+A rate limit drops the events over the limit, including the last one of a burst.
+Subscribers then show stale data until they fetch again.
+Use a rate limit only as a safety limit, and set it high enough that typical traffic never reaches it.
+
+To declare a rate limit:
+
+1. Add a rule to `Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits`.
+   Each trigger is one event against the limit.
+1. Declare the rule and its scope on the subscription class.
+   The scope receives the trigger arguments and the object.
+   When the trigger arguments include a global ID, build the scope from it, so it does not depend on the object:
+
+   ```ruby
+   class JobProcessed < Subscriptions::BaseSubscription
+     rate_limit :ci_job_processed_subscription, scope: ->(args, _job) { { project: args[:project_id].model_id } }
+   end
+   ```
+
+   If some topics have no global ID, build the scope from the object instead.
+   All topics of a subscription share one budget, so the scope must be the same for each topic.
+
+Dropped events are counted in the `gitlab_graphql_subscription_events_dropped_total` metric, with the
+`subscription` and `reason` labels.
+
+#### Coalesce bursts of updates
+
+When a subscription declares `coalesce`, each websocket node handles the updates for one record like this:
+
+1. The first update runs at once and opens a window.
+1. Updates that arrive during the window are merged into one pending update.
+1. When the window ends, the pending update runs and opens the next window.
+   When nothing is pending, the window closes.
+
+Subscribers get at most one update for each record in each window, and they always get the last one.
+The update loads the record again, so it carries the current state.
+Coalescing makes no Redis calls, runs no Sidekiq jobs, and runs no extra database queries.
+
+```ruby
+class StatusesUpdated < ::Subscriptions::BaseSubscription
+  coalesce
+end
+```
+
+The default window is 500 milliseconds.
+To set another window, pass `window`, for example `coalesce window: 1.second`.
+
+Declare `coalesce` only when all of these are true:
+
+- The trigger object is one record, such as a pipeline.
+  Updates for other payloads are not merged.
+- Each update sends the current state of that record, so a subscriber does not need the updates in between.
+- Subscribers can accept an update that is up to one window late.
+
+Do not declare `coalesce` for subscriptions that send events, such as a note that was created,
+or a payload like `{ work_item_id:, action: }`.
+Merging these updates loses events.
+
+Start with the default window.
+A longer window merges more updates, but subscribers wait longer for the last one.
+The window is the longest time that a subscriber waits for the last update of a burst.
+
+Coalescing is behind the `graphql_subscription_coalescing` feature flag.
+The flag actor is the user who subscribes.
+Updates for subscribers who are not signed in are coalesced only when the flag is enabled for everyone.
+The following metrics show how coalescing works on the websocket nodes:
+
+- `gitlab_graphql_subscription_coalesced_events_total` counts updates by the `subscription` and `outcome` labels.
+  The outcome is `run`, `deferred`, `flushed`, or `overflow`.
+  `overflow` means that a key cap was full, so the update ran at once without coalescing.
+- `action_cable_graphql_coalescer_keys` is the number of records with an open window.
+
+For the background of this design, see [work item 630854](https://gitlab.com/gitlab-org/gitlab/-/work_items/630854).
 
 ## Pagination implementation
 

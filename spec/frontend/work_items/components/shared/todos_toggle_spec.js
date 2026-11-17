@@ -30,8 +30,9 @@ describe('TodosToggle', () => {
       expect(findAnimatedTodoIcon().props('isOn')).toBe(false);
       expect(findButton().props('selected')).toBe(false);
       expect(findButton().props('category')).toBe('tertiary');
-      expect(findButton().attributes('aria-pressed')).toBe('false');
-      expect(findButton().attributes('title')).toBe('Add a to-do item');
+      expect(findButton().props('size')).toBe('small');
+      expect(findButton().attributes('aria-pressed')).toBeUndefined();
+      expect(findButton().attributes('title')).toBe('Add to To-Do List');
     });
 
     it('emits toggle with no payload on click', () => {
@@ -50,8 +51,8 @@ describe('TodosToggle', () => {
       expect(findAnimatedTodoIcon().attributes('name')).toBe(TODO_DONE_ICON);
       expect(findAnimatedTodoIcon().props('isOn')).toBe(true);
       expect(findButton().props('selected')).toBe(true);
-      expect(findButton().attributes('aria-pressed')).toBe('true');
-      expect(findButton().attributes('title')).toBe('Mark to-do items done');
+      expect(findButton().attributes('aria-pressed')).toBeUndefined();
+      expect(findButton().attributes('title')).toBe('Mark as done');
     });
   });
 
@@ -63,7 +64,7 @@ describe('TodosToggle', () => {
     });
 
     it('updates the label and icon', () => {
-      expect(findButton().attributes('title')).toBe('Mark to-do items done');
+      expect(findButton().attributes('title')).toBe('Mark as done');
       expect(findAnimatedTodoIcon().attributes('name')).toBe(TODO_DONE_ICON);
     });
   });
@@ -73,8 +74,14 @@ describe('TodosToggle', () => {
       createComponent({ isUpdating: true });
     });
 
-    it('disables the button', () => {
-      expect(findButton().props('disabled')).toBe(true);
+    it('keeps the button enabled so focus stays on it', () => {
+      expect(findButton().props('disabled')).toBe(false);
+    });
+
+    it('does not emit toggle on click', () => {
+      findButton().vm.$emit('click');
+
+      expect(wrapper.emitted('toggle')).toBeUndefined();
     });
   });
 
@@ -86,5 +93,11 @@ describe('TodosToggle', () => {
     it('renders a secondary button', () => {
       expect(findButton().props('category')).toBe('secondary');
     });
+  });
+
+  it('renders a medium button when requested', () => {
+    createComponent({ size: 'medium' });
+
+    expect(findButton().props('size')).toBe('medium');
   });
 });

@@ -18,3 +18,7 @@ replication_targets:
           - id
         source_keys:
           - issue_id
+  - name: gcs_parquet_consumer
+    dedup_by:
+      - issue_id
+      - user_id

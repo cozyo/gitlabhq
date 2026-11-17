@@ -2,6 +2,8 @@
 
 class Projects::ReleasesController < Projects::ApplicationController
   ALLOWED_ORDER_BY_VALUES = %w[released_at].freeze
+  ATOM_RELEASES_LIMIT = 100
+  JSON_RELEASES_LIMIT = 1_000
 
   # Authorize
   before_action :require_non_empty_project, except: [:index]
@@ -25,10 +27,10 @@ class Projects::ReleasesController < Projects::ApplicationController
         require_non_empty_project
       end
       format.json do
-        render json: ReleaseSerializer.new.represent(releases)
+        render json: ReleaseSerializer.new.represent(json_releases)
       end
       format.atom do
-        @releases = releases
+        @releases = atom_releases
         render layout: 'xml'
       end
     end
@@ -62,8 +64,20 @@ class Projects::ReleasesController < Projects::ApplicationController
     params.permit(:suffix_path)[:suffix_path]
   end
 
-  def releases(params = {})
-    ReleasesFinder.new(@project, current_user, params).execute
+  def releases(preload: true, **params)
+    ReleasesFinder.new(@project, current_user, params).execute(preload: preload)
+  end
+
+  def json_releases
+    return releases unless Feature.enabled?(:project_releases_json_limit, project)
+
+    releases(preload: false).limit(JSON_RELEASES_LIMIT)
+  end
+
+  def atom_releases
+    return releases unless Feature.enabled?(:project_releases_atom_limit, project)
+
+    releases(preload: false).includes(:author, :project).limit(ATOM_RELEASES_LIMIT) # rubocop:disable CodeReuse/ActiveRecord -- the feed reads only these associations
   end
 
   def authorize_update_release!

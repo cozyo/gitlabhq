@@ -2,9 +2,12 @@
 
 module Types
   module WorkItems
-    # rubocop:disable Graphql/AuthorizeTypes -- only a wrapper type
+    # rubocop:disable Graphql/AuthorizeTypes -- parent work item type already authorizes
     class FeaturesType < BaseObject
       graphql_name 'WorkItemFeatures'
+
+      # Parent WorkItem type already declares authorize_granular_token with read_work_item
+      authorize_granular_token skip_reason: :parent_authorizes
 
       include Types::WorkItems::WidgetVisibility
 

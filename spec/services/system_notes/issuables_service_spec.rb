@@ -734,6 +734,31 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
     end
 
+    context 'when task contains references' do
+      let_it_be(:mentioned_user) { create(:user, :with_namespace, username: 'mentioneduser', developer_of: project) }
+
+      let(:task) { Taskable.get_tasks(description).first }
+
+      where(:description, :expected_text) do
+        [
+          ['- [ ] ask `@mentioneduser` to help', 'ask \@mentioneduser to help'],
+          ['- [ ] ask \@mentioneduser to help', 'ask \@mentioneduser to help'],
+          ['- [ ] [ask @mentioneduser](https://example.com)', 'ask \@mentioneduser'],
+          ['- [ ] <a href="https://example.com">@mentioneduser</a>', '\@mentioneduser'],
+          ["- [ ] item\n\n  <pre>@mentioneduser</pre>", 'item&#10;\@mentioneduser'],
+          ['- [ ] ask @mentioneduser to help', 'ask \@mentioneduser to help'],
+          ['- [ ] see %Backlog, $1 and ^alert#1', 'see \%Backlog, \$1 and \^alert\#1']
+        ]
+      end
+
+      with_them do
+        it 'escapes them so nobody is mentioned' do
+          expect(subject.note).to eq("marked the checklist item **#{expected_text}** as incomplete")
+          expect(subject.mentioned_users(mentioned_user)).to be_empty
+        end
+      end
+    end
+
     context 'with task table items' do
       let(:markdown_before) do
         <<~MARKDOWN

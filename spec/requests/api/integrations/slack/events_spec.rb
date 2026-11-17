@@ -26,6 +26,19 @@ RSpec.describe API::Integrations::Slack::Events, feature_category: :integrations
 
     it_behaves_like 'Slack request verification'
 
+    it_behaves_like 'Slack per-workspace rate limited endpoint', rate_limit_key: :slack_app_events do
+      let(:team_id) { slack_installation.team_id }
+      let(:service_class) { ::Integrations::SlackEventService }
+      let(:params) do
+        {
+          type: 'event_callback',
+          team_id: team_id,
+          event_id: 'Ev03SA75UJKB',
+          event: { type: 'app_home_opened', user: 'U0123ABCDEF' }
+        }
+      end
+    end
+
     context 'when type param is unknown' do
       let(:params) do
         { type: 'unknown_type' }
@@ -54,6 +67,14 @@ RSpec.describe API::Integrations::Slack::Events, feature_category: :integrations
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to eq({ 'challenge' => '3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P' })
+      end
+
+      it 'is not rate limited per workspace' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:ok)
       end
     end
 

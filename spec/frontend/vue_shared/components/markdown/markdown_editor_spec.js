@@ -440,6 +440,18 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
     expect(findTextarea().attributes('data-noteable-type')).toBe('MergeRequest');
   });
 
+  it('renders thread participants on the textarea for the plain text autocomplete', () => {
+    buildWrapper({ propsData: { threadParticipants: ['arlie', 'deloras'] } });
+
+    expect(findTextarea().attributes('data-thread-participants')).toBe('["arlie","deloras"]');
+  });
+
+  it('renders no thread participants on the textarea outside a thread', () => {
+    buildWrapper();
+
+    expect(findTextarea().attributes('data-thread-participants')).toBeUndefined();
+  });
+
   it('renders data on textarea for can suggest', () => {
     buildWrapper({ propsData: { codeSuggestionsConfig: { canSuggest: true, lines: [] } } });
 
@@ -555,6 +567,12 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
             markdown: value,
           }),
         );
+      });
+
+      it('passes the thread participants to the content editor', async () => {
+        await wrapper.setProps({ threadParticipants: ['arlie'] });
+
+        expect(findContentEditor().props('threadParticipants')).toEqual(['arlie']);
       });
 
       it('adds hidden field with current markdown', () => {
@@ -690,6 +708,69 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
 
       it('shows the markdown field', () => {
         expect(findMarkdownField().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('focus when switching editing modes', () => {
+    let focusContentEditor;
+
+    const buildWrapperWithFocusSpy = () => {
+      focusContentEditor = jest.fn();
+      buildWrapper({
+        attachTo: document.body,
+        stubs: {
+          ContentEditor: stubComponent(ContentEditor, { methods: { focus: focusContentEditor } }),
+        },
+      });
+    };
+
+    describe('when the rich text editor initializes on load', () => {
+      beforeEach(() => {
+        window.gon = { text_editor: 'rich_text_editor' };
+        buildWrapperWithFocusSpy();
+
+        findContentEditor().vm.$emit('initialized');
+      });
+
+      it('does not focus the rich text editor', () => {
+        expect(focusContentEditor).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when switching to the rich text editor', () => {
+      beforeEach(async () => {
+        buildWrapperWithFocusSpy();
+
+        findMarkdownField().vm.$emit('enable-content-editor');
+        await nextTick();
+      });
+
+      describe('before the rich text editor initializes', () => {
+        it('does not focus the rich text editor', () => {
+          expect(focusContentEditor).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when the rich text editor initializes', () => {
+        beforeEach(() => {
+          findContentEditor().vm.$emit('initialized');
+        });
+
+        it('focuses the rich text editor', () => {
+          expect(focusContentEditor).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      describe('when switching back to plain text', () => {
+        beforeEach(async () => {
+          findContentEditor().vm.$emit('enable-markdown-editor');
+          await nextTick();
+        });
+
+        it('focuses the textarea', () => {
+          expect(document.activeElement).toBe(findTextarea().element);
+        });
       });
     });
   });
@@ -839,6 +920,113 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
 
     it('removes the focus outline on the textarea', () => {
       expect(findTextarea().classes()).toContain('focus-visible:gl-outline-none');
+    });
+  });
+
+  describe('customAlert', () => {
+    const customAlert = {
+      message: 'Custom alert message',
+      variant: 'info',
+      primaryButtonText: 'Primary',
+      secondaryButtonText: 'Secondary',
+      primaryAction: jest.fn(),
+      secondaryAction: jest.fn(),
+      dismiss: jest.fn(),
+    };
+
+    describe('when not immersive', () => {
+      beforeEach(() => {
+        buildWrapper({ propsData: { customAlert } });
+      });
+
+      it('renders the alert', () => {
+        const alert = wrapper.findComponent(GlAlert);
+
+        expect(alert.text()).toBe('Custom alert message');
+        expect(alert.props()).toMatchObject({
+          variant: 'info',
+          primaryButtonText: 'Primary',
+          secondaryButtonText: 'Secondary',
+        });
+      });
+
+      it.each`
+        event                 | handler
+        ${'primary-action'}   | ${'primaryAction'}
+        ${'secondary-action'} | ${'secondaryAction'}
+        ${'dismiss'}          | ${'dismiss'}
+      `('calls $handler when the alert emits $event', ({ event, handler }) => {
+        wrapper.findComponent(GlAlert).vm.$emit(event);
+
+        expect(customAlert[handler]).toHaveBeenCalled();
+      });
+
+      it('is dismissible when it has a dismiss handler', () => {
+        expect(wrapper.findComponent(GlAlert).props('dismissible')).toBe(true);
+      });
+
+      it('is not dismissible without a dismiss handler', async () => {
+        await wrapper.setProps({ customAlert: { ...customAlert, dismiss: undefined } });
+
+        expect(wrapper.findComponent(GlAlert).props('dismissible')).toBe(false);
+      });
+
+      it('removes the alert when the prop is cleared', async () => {
+        await wrapper.setProps({ customAlert: null });
+
+        expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+      });
+
+      describe('when applying a template asks for confirmation', () => {
+        const templateAlertText =
+          'Applying a template will replace the existing content. Any changes you have made will be lost.';
+
+        beforeEach(async () => {
+          wrapper.vm.setTemplate('Test template');
+          await nextTick();
+        });
+
+        it('shows the confirmation in place of the custom alert', () => {
+          expect(wrapper.findAllComponents(GlAlert)).toHaveLength(1);
+          expect(wrapper.findComponent(GlAlert).text()).toBe(templateAlertText);
+        });
+
+        it('keeps the confirmation when the custom alert changes', async () => {
+          await wrapper.setProps({ customAlert: { ...customAlert, message: 'Updated message' } });
+
+          expect(wrapper.findComponent(GlAlert).text()).toBe(templateAlertText);
+        });
+
+        it('shows the custom alert again once the confirmation is answered', async () => {
+          wrapper.findComponent(GlAlert).vm.$emit('secondary-action');
+          await nextTick();
+
+          expect(wrapper.findComponent(GlAlert).text()).toBe('Custom alert message');
+        });
+      });
+    });
+
+    describe('when immersive in the plain text editor', () => {
+      beforeEach(() => {
+        buildWrapper({ propsData: { customAlert, immersive: true } });
+      });
+
+      it('renders the alert once, inside the markdown field', () => {
+        expect(wrapper.findAllComponents(GlAlert)).toHaveLength(1);
+        expect(findMarkdownField().findComponent(GlAlert).text()).toBe('Custom alert message');
+      });
+    });
+
+    describe('when immersive in the rich text editor', () => {
+      beforeEach(async () => {
+        buildWrapper({ propsData: { customAlert, immersive: true } });
+        await enableContentEditor();
+        await nextTick();
+      });
+
+      it('renders the alert inside the content editor', () => {
+        expect(findContentEditor().findComponent(GlAlert).text()).toBe('Custom alert message');
+      });
     });
   });
 });

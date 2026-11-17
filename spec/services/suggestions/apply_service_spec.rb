@@ -295,6 +295,22 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
 
       it_behaves_like 'successfully creates commit and updates suggestions'
 
+      context 'when the commit email of the user applying the suggestion is not verified' do
+        let(:committer) { create(:user) }
+
+        before do
+          project.add_maintainer(committer)
+          committer.update_column(:commit_email, create(:email, user: committer).email)
+        end
+
+        it 'authors the commit with the primary email', :aggregate_failures do
+          result = apply_service.new(committer, suggestion).execute
+
+          expect(result[:status]).to eq(:success)
+          expect(project.repository.commit.author_email).to eq(committer.email)
+        end
+      end
+
       context 'when it fails to apply because a file was changed' do
         before do
           params = {

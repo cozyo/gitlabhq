@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Merge request > User sees diff', :js, feature_category: :code_review_workflow do
   include ProjectForksHelper
+  include Features::BlobSpecHelpers
   include RapidDiffsHelpers
   include RepoHelpers
 
@@ -60,9 +61,7 @@ RSpec.describe 'Merge request > User sees diff', :js, feature_category: :code_re
   end
 
   context 'when merge request has overflow' do
-    it 'displays warning',
-      skip: 'Rapid Diffs has no overflow warning; ' \
-        'https://gitlab.com/gitlab-org/gitlab/-/issues/628508' do
+    it 'displays warning' do
       allow(Commit).to receive(:max_diff_options).and_return(max_files: 3)
 
       visit diffs_project_merge_request_path(project, merge_request)
@@ -100,18 +99,15 @@ RSpec.describe 'Merge request > User sees diff', :js, feature_category: :code_re
       it 'contains direct edit link', :sidekiq_might_not_need_inline do
         sign_in(author_user)
         visit diffs_project_merge_request_path(project, merge_request)
-        wait_for_requests # rubocop:disable RSpec/AvoidWaitForRequests -- Rapid Diffs streams diffs asynchronously
 
-        find('diff-file', match: :first).find('button[aria-label="Show options"]').click
+        open_file_options(find('diff-file', match: :first))
 
         expect(page).to have_link('Edit single file')
       end
     end
 
     context 'as user who needs to fork' do
-      it 'shows fork/cancel confirmation', :sidekiq_might_not_need_inline,
-        skip: 'Rapid Diffs: no inline fork suggestion yet (diff_file_component TODO); ' \
-          'https://gitlab.com/gitlab-org/gitlab/-/issues/628501' do
+      it 'offers a fork on the source branch file page', :sidekiq_inline do
         sign_in(user)
         visit diffs_project_merge_request_path(project, merge_request)
 
@@ -120,8 +116,21 @@ RSpec.describe 'Merge request > User sees diff', :js, feature_category: :code_re
         changelog_file.find('button[aria-label="Show options"]').click
         changelog_file.click_link('Edit single file')
 
-        expect(page).to have_selector('.js-fork-suggestion-button', count: 1)
-        expect(page).to have_selector('.js-cancel-fork-suggestion-button', count: 1)
+        expect(page).to have_current_path(
+          project_blob_path(forked_project, File.join(merge_request.source_branch, 'CHANGELOG'))
+        )
+
+        edit_in_single_file_editor
+
+        expect(page).to have_content(
+          "You're not allowed to make changes to this project directly. " \
+            "Create a fork to make changes and submit a merge request."
+        )
+
+        click_link_or_button('Fork')
+        edit_in_single_file_editor
+
+        expect(page).to have_selector('.file-editor')
       end
     end
 
@@ -228,5 +237,19 @@ RSpec.describe 'Merge request > User sees diff', :js, feature_category: :code_re
 
       project.commit(branch_name)
     end
+  end
+
+  # The options menu only opens once the file's scripts attach, so click until it does.
+  def open_file_options(file)
+    wait_for('file options menu to open') do
+      file_options_open?(file, wait: 0) || begin
+        file.click_button('Show options')
+        file_options_open?(file, wait: 1)
+      end
+    end
+  end
+
+  def file_options_open?(file, wait:)
+    file.has_button?('Show options', wait: wait) { |toggle| toggle['aria-expanded'] == 'true' }
   end
 end

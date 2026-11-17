@@ -32,6 +32,8 @@ module Gitlab
         'unmergeable' => 'Could not merge.',
         'merge_train_removed' => 'Removed from Merge Train.',
         'review_submitted' => 'reviewed your merge request.',
+        'review_approved' => 'approved your merge request.',
+        'review_changes_requested' => 'requested changes to your merge request.',
         'member_access_requested' => 'has requested access.',
         'okr_checkin_requested' => 'requested an OKR update.',
         'ssh_key_expired' => 'Your SSH key has expired.',

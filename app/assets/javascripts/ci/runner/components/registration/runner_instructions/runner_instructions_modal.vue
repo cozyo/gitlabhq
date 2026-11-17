@@ -14,7 +14,7 @@ import {
   GlResizeObserverDirective,
 } from '@gitlab/ui';
 import { GlBreakpointInstance } from '@gitlab/ui/src/utils'; // eslint-disable-line no-restricted-syntax -- This content is shown in a modal, we can refer to viewport breakpoints
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import getRunnerPlatformsQuery from './graphql/get_runner_platforms.query.graphql';
 import {
@@ -155,12 +155,7 @@ export default {
     },
   },
   i18n: {
-    environment: __('Environment'),
-    installARunner: s__('Runners|Install a runner'),
     downloadInstallBinary: s__('Runners|Download and install binary'),
-    downloadLatestBinary: s__('Runners|Download latest binary'),
-    fetchError: s__('Runners|An error has occurred fetching instructions'),
-    deprecationAlertTitle: s__('Runners|Support for registration tokens is deprecated'),
     deprecationAlertContent: s__(
       "Runners|In GitLab Runner 15.6, the use of registration tokens and runner parameters in the 'register' command was deprecated. They have been replaced by authentication tokens. %{linkStart}How does this impact my current registration workflow?%{linkEnd}",
     ),
@@ -173,13 +168,17 @@ export default {
     ref="modal"
     :modal-id="modalId"
     :no-focus-on-show="true"
-    :title="$options.i18n.installARunner"
+    :title="s__('Runners|Install a runner')"
     v-bind="$attrs"
     hide-footer
     v-on="glListeners()"
     @shown="onShown"
   >
-    <gl-alert :title="$options.i18n.deprecationAlertTitle" variant="warning" :dismissible="false">
+    <gl-alert
+      :title="s__('Runners|Support for registration tokens is deprecated')"
+      variant="warning"
+      :dismissible="false"
+    >
       <gl-sprintf :message="$options.i18n.deprecationAlertContent">
         <template #link="{ content }">
           <gl-link target="_blank" :href="$options.LEGACY_REGISTER_HELP_URL"
@@ -190,14 +189,14 @@ export default {
     </gl-alert>
 
     <gl-alert v-if="showErrorAlert" variant="danger" @dismiss="toggleAlert(false)">
-      {{ $options.i18n.fetchError }}
+      {{ s__('Runners|An error has occurred fetching instructions') }}
     </gl-alert>
 
     <gl-skeleton-loader v-if="!platforms.length && $apollo.loading" />
 
     <template v-if="platforms.length">
       <h5>
-        {{ $options.i18n.environment }}
+        {{ __('Environment') }}
       </h5>
       <div v-gl-resize-observer="onPlatformsButtonResize">
         <gl-button-group

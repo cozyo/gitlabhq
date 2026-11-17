@@ -113,18 +113,6 @@ RSpec.describe Groups::RestoreService, feature_category: :groups_and_projects do
           end
         end
 
-        context 'when deletion_schedule is already nil after cancel_deletion succeeds' do
-          before do
-            group.deletion_scheduled_at = nil
-          end
-
-          it 'returns success' do
-            result = execute
-
-            expect(result).to be_success
-          end
-        end
-
         context 'when cancel_deletion fails' do
           before do
             allow(group).to receive(:cancel_deletion).and_return(false)
@@ -182,6 +170,21 @@ RSpec.describe Groups::RestoreService, feature_category: :groups_and_projects do
 
           expect(group.self_deletion_scheduled_deletion_created_on).to be_nil
           expect(group.deleting_user).to be_nil
+        end
+
+        it 'returns error' do
+          result = execute
+
+          expect(result).to be_error
+          expect(result.message).to eq('Group has not been marked for deletion')
+        end
+      end
+
+      context 'for a group that inherited deletion_scheduled from an ancestor' do
+        let(:group) { create(:group) }
+
+        before do
+          group.update!(state: :deletion_scheduled)
         end
 
         it 'returns error' do

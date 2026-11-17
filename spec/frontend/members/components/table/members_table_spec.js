@@ -12,7 +12,6 @@ import MemberSource from '~/members/components/table/member_source.vue';
 import MemberActivity from '~/members/components/table/member_activity.vue';
 import MembersTable from '~/members/components/table/members_table.vue';
 import MembersPagination from '~/members/components/table/members_pagination.vue';
-import MaxRole from '~/members/components/table/max_role.vue';
 import RoleDetailsDrawer from '~/members/components/table/drawer/role_details_drawer.vue';
 import {
   MEMBERS_TAB_TYPES,
@@ -60,7 +59,7 @@ describe('MembersTable', () => {
     });
   };
 
-  const createComponent = (state, { showRoleDetailsInDrawer = true } = {}) => {
+  const createComponent = (state) => {
     wrapper = mountExtended(MembersTable, {
       propsData: {
         tabQueryParamValue: TAB_QUERY_PARAM_VALUES.invite,
@@ -73,13 +72,11 @@ describe('MembersTable', () => {
         namespace: MEMBERS_TAB_TYPES.user,
         namespaceReachedLimit: false,
         namespaceUserLimit: 1,
-        glFeatures: { showRoleDetailsInDrawer },
       },
       stubs: {
         RemoveGroupLinkModal: true,
         RemoveMemberModal: true,
         MemberActions: true,
-        MaxRole: true,
         RoleDetailsDrawer: true,
       },
     });
@@ -105,15 +102,12 @@ describe('MembersTable', () => {
       ${'source'}     | ${'Source'}     | ${memberMock}      | ${MemberSource}
       ${'invited'}    | ${'Invited'}    | ${invite}          | ${CreatedAt}
       ${'requested'}  | ${'Requested'}  | ${accessRequest}   | ${CreatedAt}
-      ${'maxRole'}    | ${'Role'}       | ${memberCanUpdate} | ${MaxRole}
+      ${'maxRole'}    | ${'Role'}       | ${memberCanUpdate} | ${GlButton}
       ${'expiration'} | ${'Expiration'} | ${memberMock}      | ${ExpirationDatepicker}
       ${'activity'}   | ${'Activity'}   | ${memberMock}      | ${MemberActivity}
     `('$label field', ({ field, label, member, expectedComponent }) => {
       beforeEach(() => {
-        createComponent(
-          { members: [member], tableFields: [field] },
-          { showRoleDetailsInDrawer: false },
-        );
+        createComponent({ members: [member], tableFields: [field] });
       });
 
       it('shows the table header', () => {
@@ -278,12 +272,6 @@ describe('MembersTable', () => {
       createComponent();
 
       expect(findRoleDetailsDrawer().props('member')).toBe(null);
-    });
-
-    it('does not show drawer if showRoleDetailsInDrawer feature flag is off', () => {
-      createComponent(null, { showRoleDetailsInDrawer: false });
-
-      expect(findRoleDetailsDrawer().exists()).toBe(false);
     });
 
     describe('with member selected', () => {

@@ -31,8 +31,6 @@ Vue.use(VueApollo);
 
 jest.mock('~/lib/logger');
 
-Vue.config.ignoredElements = ['gl-emoji'];
-
 describe('Pipeline editor tabs component', () => {
   let wrapper;
   const MockTextEditor = {
@@ -78,7 +76,6 @@ describe('Pipeline editor tabs component', () => {
       stubs: {
         TextEditor: MockTextEditor,
         EditorTab,
-        'gl-emoji': true,
       },
       listeners,
       ...options,
@@ -208,7 +205,7 @@ describe('Pipeline editor tabs component', () => {
 
       it('show an error message', () => {
         expect(findAlert().exists()).toBe(true);
-        expect(findAlert().text()).toBe(wrapper.vm.$options.errorTexts.loadMergedYaml);
+        expect(findAlert().text()).toBe('Could not load full configuration content');
       });
 
       it('does not render the `merged_preview` component', () => {

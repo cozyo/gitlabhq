@@ -5,7 +5,7 @@ module Projects
     include ::Observability::ShowActions
     include Gitlab::InternalEventsTracking
 
-    content_security_policy_with_context do |p|
+    content_security_policy do |p|
       o11y_url = observability_setting&.o11y_service_url
       next unless o11y_url.present?
 

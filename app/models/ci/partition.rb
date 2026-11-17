@@ -2,6 +2,8 @@
 
 module Ci
   class Partition < Ci::ApplicationRecord
+    ignore_column :builds_id_range, remove_with: '19.8', remove_after: '2026-12-17' # https://gitlab.com/gitlab-org/gitlab/-/work_items/638408
+
     INITIAL_PARTITION_VALUE = 100
     LAST_STATIC_PARTITION_VALUE = 102
     DEFAULT_PARTITION_VALUES = (INITIAL_PARTITION_VALUE..LAST_STATIC_PARTITION_VALUE).to_a.freeze

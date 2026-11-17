@@ -2,10 +2,14 @@
 
 module Oauth
   class DynamicRegistrationsController < ApplicationController
+    include Gitlab::InternalEventsTracking
+
     feature_category :system_access
 
     skip_before_action :authenticate_user!, only: [:create]
     skip_before_action :verify_authenticity_token, only: [:create]
+    # Declared before the checks so it also tracks the 403 when registration is disabled.
+    around_action :track_registration, only: [:create]
     before_action :check_rate_limit, only: [:create]
     before_action :check_dynamic_client_registration_enabled, only: [:create]
 
@@ -16,9 +20,23 @@ module Oauth
 
     MCP_SCOPES_BY_SPECIFICITY = RESOURCE_SCOPE_MAP.values.freeze
 
+    MAX_REDIRECT_URIS = 100
+    MAX_REDIRECT_URI_LENGTH = 2048
+
+    def self.skip_rate_limit?
+      Rails.env.test? || Rails.env.development?
+    end
+
     # POST /oauth/register
     def create
-      client_metadata = Gitlab::Json.safe_parse(request.body.read).symbolize_keys
+      client_metadata = Gitlab::Json.safe_parse(request.body.read)
+
+      unless client_metadata.is_a?(Hash)
+        render json: error_data('client metadata must be a JSON object'), status: :bad_request
+        return
+      end
+
+      client_metadata = client_metadata.symbolize_keys
 
       allowed_params = [:redirect_uris, :client_name, :resource, :scope]
 
@@ -50,6 +68,8 @@ module Oauth
       )
 
       if application.persisted?
+        @registered_application = application
+
         render json: {
           client_id: application.uid,
           client_id_issued_at: application.created_at.to_i,
@@ -72,6 +92,25 @@ module Oauth
 
     private
 
+    def track_registration
+      yield
+
+      # Throttled requests are uncapped and have no user or IP, so they would skew the failure rate.
+      # auth.log already records them.
+      return if response.status == 429
+
+      client_info = Gitlab::Mcp::ClientInfo.from_request(nil, user_agent: request.user_agent)
+
+      track_internal_event(
+        'register_oauth_dynamic_application',
+        additional_properties: {
+          response_status: response.status,
+          oauth_application_id: @registered_application&.id,
+          **client_info.to_h
+        }.compact
+      )
+    end
+
     def resolve_mcp_scope(resource, requested_scope)
       if resource.present?
         RESOURCE_SCOPE_MAP.each do |path, scope|
@@ -93,9 +132,30 @@ module Oauth
     end
 
     def validate_dynamic_fields(client_metadata)
-      return if client_metadata[:client_name].present? && (client_metadata[:client_name].length < 200)
+      unless client_metadata[:client_name].present? && (client_metadata[:client_name].length < 200)
+        return error_data("client_name is too long")
+      end
 
-      error_data("client_name is too long")
+      validate_redirect_uris_size(client_metadata[:redirect_uris])
+    end
+
+    # Anonymous callers can register, so bound how much each registration stores.
+    def validate_redirect_uris_size(redirect_uris)
+      return unless Feature.enabled?(:oauth_dynamic_registration_redirect_uri_limits, :instance)
+
+      redirect_uris = Array(redirect_uris)
+      return error_data("redirect_uris must be an array of strings") unless redirect_uris.all?(String)
+
+      # Doorkeeper splits the stored value on whitespace, so count what it will store.
+      redirect_uris = redirect_uris.flat_map(&:split)
+
+      if redirect_uris.size > MAX_REDIRECT_URIS
+        return error_data("redirect_uris must contain at most #{MAX_REDIRECT_URIS} URIs")
+      end
+
+      return unless redirect_uris.any? { |uri| uri.length > MAX_REDIRECT_URI_LENGTH }
+
+      error_data("each redirect URI must be at most #{MAX_REDIRECT_URI_LENGTH} characters")
     end
 
     def error_data(error_description)
@@ -106,11 +166,7 @@ module Oauth
     end
 
     def check_rate_limit
-      return if Rails.env.test? || Rails.env.development?
-
-      unless Feature.enabled?(:oauth_dynamic_registration_json_rate_limit_error, :instance)
-        return check_rate_limit!(:oauth_dynamic_registration, scope: { ip: request.ip })
-      end
+      return if self.class.skip_rate_limit?
 
       check_rate_limit!(:oauth_dynamic_registration, scope: { ip: request.ip }) do
         # RFC 6749 section 5.2 / RFC 7591 section 3.2.2 define a JSON

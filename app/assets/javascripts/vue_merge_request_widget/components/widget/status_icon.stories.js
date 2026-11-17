@@ -2,7 +2,7 @@ import { EXTENSION_ICON_CLASS } from '../../constants';
 import StatusIcon from './status_icon.vue';
 
 export default {
-  title: 'merge_request_widget/status_icon',
+  title: 'vue_merge_request_widget/components/widget/status_icon',
   component: StatusIcon,
   argTypes: {
     level: { control: { type: 'select', options: [1, 2, 3] } },

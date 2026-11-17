@@ -12,7 +12,7 @@ RSpec.describe Users::CreateService, feature_category: :user_management do
       { name: 'John Doe', username: 'jduser', email: email, password: password, organization_id: organization.id }
     end
 
-    context 'with an admin user' do
+    context 'with an admin user', :enable_admin_mode do
       let(:service) { described_class.new(admin_user, params) }
 
       context 'when required parameters are provided' do
@@ -174,7 +174,7 @@ RSpec.describe Users::CreateService, feature_category: :user_management do
     end
   end
 
-  describe 'Organization Administrator role sync' do
+  describe 'Organization Administrator role sync', :enable_admin_mode do
     let_it_be(:current_user) { create(:admin) }
     let_it_be(:organization) { create(:organization) }
 

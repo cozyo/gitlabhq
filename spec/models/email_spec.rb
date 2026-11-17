@@ -20,7 +20,7 @@ RSpec.describe Email do
   describe 'relationships' do
     subject { build(:email) }
 
-    it do
+    it 'belongs to banned_user through user_id' do
       is_expected.to belong_to(:banned_user).class_name('::Users::BannedUser')
         .with_foreign_key('user_id').inverse_of(:emails)
     end
@@ -164,7 +164,6 @@ RSpec.describe Email do
   end
 
   describe 'delegations' do
-    it { is_expected.to delegate_method(:can?).to(:user) }
     it { is_expected.to delegate_method(:username).to(:user) }
     it { is_expected.to delegate_method(:pending_invitations).to(:user) }
     it { is_expected.to delegate_method(:accept_pending_invitations!).to(:user) }

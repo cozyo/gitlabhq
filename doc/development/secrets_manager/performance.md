@@ -17,9 +17,9 @@ For general advice, see [Merge request performance guidelines](../merge_request_
 |------|----------------------|--------------|
 | CI job pickup, `EE::Ci::RegisterJobService#secrets_manager_access_denied?` | License, availability, and entitlement checks for builds that request `gitlab_secrets_manager` secrets | One-second HTTP timeout per CustomersDot call, one-minute shared cache. Fails open on errors. |
 | Runner payload, `EE::Ci::BuildRunnerPresenter` | Availability and entitlement checks, secrets manager lookups, CI JWT minting | Checks memoized once per project and once per distinct group. Same one-minute cache. Fails closed. |
-| Sidebar menu item, `ChecksNavReadCapability` | OpenBao capability lookup on every project or group page render for users who can read secrets | Three-second OpenBao timeout, 30-second cache per user and secrets manager |
-| Secrets page, `Projects::SecretsController#check_read_capability!` | Same capability lookup | Same 30-second cache, no timeout |
+| Secrets page and settings section, GraphQL `userPermissions` | OpenBao capability lookup, once per page load | 30-second cache per user and secrets manager. Ten-second timeout for each of the three calls. |
 | GraphQL secret list and count | OpenBao `LIST` on every request | None |
+| Secrets page and settings section, GraphQL `openbaoHealth` | OpenBao `sys/health`, once per page load | Five-second timeout. Returns `false` on errors. |
 
 At job pickup, a CustomersDot error is logged and the build is scheduled.
 The presenter then resolves the entitlement again with the default timeout, and raises `SecretsManagement::Entitlement::AccessDeniedError` when access is denied.
@@ -51,9 +51,9 @@ The list is not paginated in OpenBao.
 `ProjectSecrets::ListService` and `GroupSecrets::ListService` load every secret, and the GraphQL connection pages the array in memory.
 The services that list secrets needing rotation load the full list with rotation records, then filter and sort it in Ruby.
 
-`SecretsManagerClient` accepts a `timeout:` option, but the secret services do not set it.
-Those calls use the `Net::HTTP` defaults of 60 seconds for open and read.
-Only the capability lookup from the sidebar sets a timeout.
+`SecretsManagerClient` accepts a `timeout:` option.
+Only the `openbaoHealth` query and the capability lookup set it.
+Other calls use the `Net::HTTP` defaults of 60 seconds for open and read.
 
 ## CI policy refresh cost
 
@@ -133,8 +133,17 @@ The endpoint skips request-type lines and enqueues `AuditLogWorker`.
 
 ## Rate limits
 
-The refresh entitlement mutations are the only Secrets Manager endpoints with their own application rate limit: `secrets_manager_entitlement_refresh`, 10 per user per minute.
-Each refresh skips the CustomersDot caches and makes two live CustomersDot calls.
+Two Secrets Manager rate limits exist:
+
+- `secrets_manager_entitlement_refresh`: 10 per user per minute, on the refresh entitlement mutations.
+  Each refresh skips the CustomersDot caches and makes two live CustomersDot calls.
+- `secrets_manager_initialize`: 30 per top-level group per minute, on the project and group Initialize mutations.
+  Each new secrets manager adds an OpenBao namespace, and OpenBao loads every namespace on startup and failover.
+  The limit is a `staged_rule`, so it only logs until the `secrets_manager_initialize_rate_limit` flag is enabled.
+  `StartTrial` and `EnableAddOn` also provision, but they are not limited, because they change billing state first.
+  Requests for a resource that already has a secrets manager, or for a project in a user namespace, are not counted.
+  A throttled request gets the rate limit message in the payload `errors`.
+
 No other Secrets Manager endpoint or mutation has its own rate limit.
 The access token REST endpoint mints a JWT locally and makes no OpenBao call.
 

@@ -1,29 +1,32 @@
 ---
 stage: Application Security Testing
 group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: Business logic scanning uses an AI agent to find authorization and access control vulnerabilities in your source code.
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Business logic scanning uses an AI agent, the Business Logic Security Analyzer (BLSA), to find authorization and access control vulnerabilities in how your application enforces its own rules.
 title: Business logic scanning
 ---
 
 {{< details >}}
 
 - Tier: Ultimate
-- Offering: GitLab.com, GitLab Self-Managed
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 - Status: Beta
 
 {{< /details >}}
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257199) in GitLab 19.5 [with feature flags](../../../administration/feature_flags/_index.md) named `bl_security_analyzer` (`experiment` type) and `agentic_analyzer_security_ingestion` (`gitlab_com_derisk` type). Disabled by default.
-- Starting a scan from GitLab Duo Chat also requires the [feature flag](../../../administration/feature_flags/_index.md) named `duo_chat_flow_commands` (`wip` type). Disabled by default.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257199) in GitLab 19.5 as an [experiment](../../../policy/development_stages_support.md#experiment) [with a feature flag](../../../administration/feature_flags/_index.md) named `bl_security_analyzer`. Disabled by default.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264192) from experiment to beta in GitLab 19.6.
+- [Available on GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262270) in GitLab 19.6.
+- [Available on GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269040) in GitLab 19.6.
+- [Enabled on GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270207) in GitLab 19.6. Feature flags `bl_security_analyzer` and `agentic_analyzer_security_ingestion` enabled by default.
 
 {{< /history >}}
 
 > [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the
-> history.
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
 
 Business logic scanning uses an AI agent, the Business Logic Security Analyzer (BLSA), to find
 vulnerabilities in how your application enforces its own rules. Pattern-based analyzers like
@@ -42,6 +45,23 @@ Business logic scanning looks for vulnerabilities like:
 - Mass assignment. For example, an update endpoint passes every request parameter to the model,
   so a user can change their own `role` or `is_admin` attribute.
 
+## Compare with Security Review Flow
+
+Business logic scanning and [Security Review Flow](../security_review.md) both use AI
+to find vulnerabilities that pattern-based scanners miss, such as broken access control.
+They differ in scope, how they start, where results appear, and whether findings are tracked as vulnerabilities:
+
+|                            | Security Review Flow                                                         | Business logic scanning                                                                                              |
+|----------------------------|------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------|
+| Scope                      | The merge request diff and its surrounding context.                          | The files a merge request changes (partial scan), or the whole repository on the default branch.                     |
+| How it starts              | You manually assign the **Duo Security Review** reviewer to a merge request. | Automatically on merge requests when the scan profile is attached. For a full scan, from GitLab Duo Chat or the API. |
+| Where results appear       | Threaded diff comments with suggested fixes, and an internal note. On public projects, only the internal note. | Merge request scans: the merge request security widget. Full scans: the vulnerability report. |
+| Tracked as vulnerabilities | No. | Yes, for full scans of the default branch. |
+
+The two features complement each other. Use Security Review Flow for advisory feedback
+during merge request review. Use business logic scanning to track findings in the
+vulnerability report or to scan the whole repository.
+
 ## How business logic scanning works
 
 Business logic scanning runs as a [GitLab Duo Agent Platform](../../duo_agent_platform/_index.md)
@@ -59,18 +79,28 @@ A scan starts in one of these ways:
 
 ## Turn on business logic scanning
 
-Business logic scanning is in a closed beta. On GitLab.com, GitLab enables the feature flags for
-participating top-level groups. To request access, contact your account team.
-
 Prerequisites:
 
 - A GitLab Ultimate subscription.
-- [GitLab Duo Agent Platform turned on](../../duo_agent_platform/turn_on_off.md) for the
-  top-level group.
-- The `bl_security_analyzer` and `agentic_analyzer_security_ingestion` feature flags enabled for
-  the top-level group. Without `agentic_analyzer_security_ingestion`, scan results do not appear
-  in the vulnerability report.
-  On GitLab Self-Managed, an administrator must enable these feature flags.
+- On GitLab.com:
+  - [GitLab Duo Agent Platform turned on](../../duo_agent_platform/turn_on_off.md) for the
+    top-level group.
+  - [Experiment and beta features turned on](../../duo_agent_platform/turn_on_off.md#turn-on-beta-and-experimental-features)
+    in the GitLab Duo settings of the top-level group.
+- On GitLab Self-Managed and GitLab Dedicated:
+  - Experiment and beta features turned on for the instance.
+  - GitLab must turn on business logic scanning for your instance. Contact your account team.
+- On GitLab Self-Managed:
+  - GitLab Duo Agent Platform turned on for the instance.
+  - An instance runner, or a group runner assigned to the top-level group,
+    [configured to execute flows](../../duo_agent_platform/flows/execution/_index.md#configure-runners-to-execute-flows).
+    The runner must use an executor that supports Docker images and have the `gitlab--duo` tag.
+  - The runner must have [network access to `gitlab.com` and `registry.gitlab.com`](../../../administration/gitlab_duo/configure/_index.md#allow-connections-from-the-runner).
+    Offline environments and custom image registries are not supported.
+  - GitLab-managed models for GitLab Duo.
+    Business logic scanning uses the default model.
+    Self-hosted models are not supported.
+    Running your own GitLab Duo Workflow Service (GitLab Duo Self-Hosted) is not supported.
 
 To turn on business logic scanning:
 
@@ -78,8 +108,8 @@ To turn on business logic scanning:
    [turn on foundational flows](../../duo_agent_platform/flows/foundational_flows/_index.md#turn-foundational-flows-on-or-off),
    including the **Business Logic Security Scan** flow.
 1. [Attach the business logic scan profile](../configuration/security_configuration_profiles.md#business-logic-profile)
-   to each project you want to scan. Until the scan profile UI is available,
-   [attach the profile with the GraphQL API](../configuration/security_configuration_profiles.md#apply-a-profile-with-the-graphql-api).
+   to each project you want to scan, by
+   [applying the profile with the GraphQL API](../configuration/security_configuration_profiles.md#apply-profiles-with-the-graphql-api).
 
 ## Automatic merge request scans
 
@@ -121,9 +151,8 @@ Prerequisites:
 
 - You must have at least the Developer role for the project.
 - You must meet the [GitLab Duo Agent Platform prerequisites](../../duo_agent_platform/_index.md#prerequisites).
-- The `bl_security_analyzer`, `agentic_analyzer_security_ingestion`, and `duo_chat_flow_commands`
-  feature flags must be enabled, and the **Business Logic Security Scan** flow must be turned on.
-  The project does not need the business logic scan profile.
+- The **Business Logic Security Scan** flow must be turned on. The project does not need the
+  business logic scan profile.
 
 To start a scan:
 
@@ -131,6 +160,7 @@ To start a scan:
 1. Open [GitLab Duo Chat](../../gitlab_duo_chat/agentic_chat.md#use-gitlab-duo-chat-in-the-gitlab-ui)
    and ensure the **Agentic** toggle is turned on.
 1. In the chat text box, type `/flow:` and select **Business Logic Security Scan**.
+   If the flow is not listed, reload the page.
 1. Send the command without any other text.
 1. Follow the scan in the agent session. When the session finishes, the results appear in the
    vulnerability report.
@@ -153,25 +183,23 @@ Prerequisites:
 
 - You must have at least the Developer role for the project.
 - You must have a personal access token with the `api` scope.
-- The `bl_security_analyzer` and `agentic_analyzer_security_ingestion` feature flags must be enabled,
-  and the **Business Logic Security Scan** flow must be turned on. The project does not need the
+- The **Business Logic Security Scan** flow must be turned on. The project does not need the
   business logic scan profile.
 
-To start a scan, send a request:
+To start a scan, pass `ai_catalog_item_consumer_id` with the ID of the project's
+**Business Logic Security Scan** flow consumer. To get the ID, use the GraphQL
+`aiCatalogConfiguredItems` query, as described in
+[look up the consumer ID](../../../api/duo_agent_platform_flows.md#look-up-the-consumer-id).
+Then send a request:
 
 ```shell
 curl --request POST \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --data "project_id=<project_id>" \
-  --data "workflow_definition=bl_security/experimental" \
+  --data "ai_catalog_item_consumer_id=<consumer_id>" \
   --data "start_workflow=true" \
   --url "https://gitlab.example.com/api/v4/ai/duo_workflows/workflows"
 ```
-
-Instead of `workflow_definition`, you can pass `ai_catalog_item_consumer_id` with the ID of the
-project's **Business Logic Security Scan** flow consumer. To get the ID, use the GraphQL
-`aiCatalogConfiguredItems` query, as described in
-[look up the consumer ID](../../../api/duo_agent_platform_flows.md#look-up-the-consumer-id).
 
 To scan only the files a merge request changes, pass the merge request IID as the `goal`, and
 the merge request's source branch as the `source_branch`. The merge request must not come from a
@@ -198,24 +226,38 @@ the `*` environment scope.
 
 | CI/CD variable    | Description |
 |-------------------|-------------|
-| `BL_SCAN_EFFORT`  | The scan's effort tier: `low`, `standard`, or `high`. When unset, blank, or any other value, the tier is `low`. A higher tier scans more deeply and uses more GitLab Duo Agent Platform usage. |
+| `BL_SCAN_EFFORT`  | The scan's effort tier: `low`, `standard`, or `high`. When unset, blank, or any other value, the tier is `low`. A higher tier scans more deeply and uses more GitLab Duo Agent Platform usage. The tier sets how many [file groups](#known-issues) the scan reviews: 62 for `low`, 150 for `standard`, and 400 for `high`. |
 | `BL_TARGET_FILES` | A newline- or comma-separated list of file paths to scan. Applies to scans on any branch other than the default branch, and replaces the files the merge request changes. Ignored on the default branch, so scans of the default branch check the whole repository. |
 
 The scan reads these variables from the project's CI/CD settings when it starts. Variables set in
 `.gitlab-ci.yml` or when you run a pipeline do not apply.
 
+On GitLab.com, the scan uses the model set for **Business Logic Security Scan** in the top-level group.
+To change it, [select a model for a feature](../../duo_agent_platform/model_selection.md#select-a-model-for-a-feature).
+On GitLab Self-Managed and GitLab Dedicated, the scan uses the model set for the instance.
+To change it, [select a model for the instance](../../../administration/gitlab_duo/model_selection.md#select-a-model-for-the-instance).
+
 ## Known issues
 
 Business logic scanning has the following known issues:
 
+- A top-level group can run at most 20 business logic scans at the same time. Full scans and
+  merge request scans count toward the same limit. Another scan is refused with a message until
+  one of the running scans finishes. GitLab can adjust the limit.
 - When a merge request changes more than 400 files, or its diff is too large to collect, the scan
   does not limit itself to the changed files. It runs a full scan of the repository instead, and
   the result is not a partial scan.
-- A scan analyzes up to a fixed amount of code. A scan that reaches this limit still counts as a
-  full scan. Vulnerabilities in code that the scan skipped can be marked as no longer detected,
-  and reappear in a later scan.
-- Scans run only when the feature flags in the prerequisites are enabled. Automatic scans run only
-  for the users described in [automatic merge request scans](#automatic-merge-request-scans).
+- A scan reviews up to a fixed number of file groups, set by `BL_SCAN_EFFORT`: 62 for `low`
+  (the default), 150 for `standard`, and 400 for `high`. A file group is up to eight related files
+  that the scan reviews together, such as a request handler and the files near it. Each entry point
+  also gets its own group, so a repository with many entry points reaches the limit sooner.
+  When a scan reaches the limit, the `gl-sast-report.json` job artifact includes the message
+  `The scan limit was reached` in `scan.messages`. To review more, set a higher
+  [`BL_SCAN_EFFORT`](#configure-a-scan).
+  A scan that reaches this limit still counts as a full scan. Vulnerabilities in code that the
+  scan skipped can be marked as no longer detected, and reappear in a later scan.
+- Automatic scans run only for the users described in
+  [automatic merge request scans](#automatic-merge-request-scans).
 - Scheduled scans are not available yet. For details, see
   [scheduled default-branch scans](#scheduled-default-branch-scans).
 - A scan from GitLab Duo Chat always runs on the default branch. If you add a merge request

@@ -53,6 +53,97 @@ describe('initVueApp', () => {
     );
   });
 
+  describe('with mountsNextToTarget', () => {
+    const createRowComponent = (onMounted) =>
+      createComponent({
+        mounted() {
+          onMounted(this.$el);
+        },
+        render(h) {
+          return h('tr', { attrs: { id: 'component' } }, [h('td', 'My App')]);
+        },
+      });
+
+    it('mounts a table row root as a row of its table, not inside the mount element', () => {
+      setHTMLFixture('<table><tbody><tr id="app"></tr></tbody></table>');
+      let rowAncestorDuringMount;
+
+      initVueApp({
+        el: '#app',
+        mountsNextToTarget: true,
+        component: createRowComponent((el) => {
+          rowAncestorDuringMount = el.parentElement.closest('tr');
+        }),
+      });
+
+      expect(rowAncestorDuringMount).toBe(null);
+      expect(document.querySelector('tbody').children).toHaveLength(1);
+      expect(document.querySelector('tbody > tr').id).toBe('component');
+    });
+
+    it('keeps focus on an element focused while mounting', () => {
+      initVueApp({
+        el: '#app',
+        mountsNextToTarget: true,
+        component: createComponent({
+          mounted() {
+            this.$el.focus();
+          },
+          render(h) {
+            return h('textarea', { attrs: { id: 'component' } });
+          },
+        }),
+      });
+
+      expect(document.activeElement).toBe(document.getElementById('component'));
+      expect(document.querySelector('[data-info="gitlab-vue3-compat-wrapper"]')).toBe(null);
+    });
+
+    describe('when the browser supports moveBefore', () => {
+      beforeEach(() => {
+        // jsdom has no moveBefore; this stand-in moves the node like a browser does
+        Element.prototype.moveBefore = jest.fn(function moveBefore(node, child) {
+          this.insertBefore(node, child);
+        });
+      });
+
+      afterEach(() => {
+        delete Element.prototype.moveBefore;
+      });
+
+      it('moves the rendered nodes into place with moveBefore', () => {
+        initVueApp({
+          el: '#app',
+          name: 'MyApp',
+          mountsNextToTarget: true,
+          component: createComponent(),
+        });
+
+        expect(Element.prototype.moveBefore).toHaveBeenCalledTimes(isVue3 ? 1 : 0);
+        expect(document.body.innerHTML).toBe(
+          isVue3
+            ? '<div id="component" data-gitlab-vue3-app="MyApp">My App</div>'
+            : '<div id="component">My App</div>',
+        );
+      });
+    });
+
+    it('keeps mounting inside the mount element without the option', () => {
+      setHTMLFixture('<table><tbody><tr id="app"></tr></tbody></table>');
+      let rowAncestorDuringMount;
+
+      initVueApp({
+        el: '#app',
+        component: createRowComponent((el) => {
+          rowAncestorDuringMount = el.parentElement.closest('tr');
+        }),
+      });
+
+      expect(rowAncestorDuringMount !== null).toBe(isVue3);
+      expect(document.querySelector('tbody > tr').id).toBe('component');
+    });
+  });
+
   it('accepts an element as `el`', () => {
     initVueApp({
       el: document.getElementById('app'),
@@ -107,6 +198,27 @@ describe('initVueApp', () => {
     });
 
     expect(document.body.textContent).toBe('from-props');
+  });
+
+  it('passes attrs that the root component does not declare as props through $attrs', () => {
+    initVueApp({
+      el: '#app',
+      component: createComponent({
+        props: {
+          message: {
+            type: String,
+            required: true,
+          },
+        },
+        render(h) {
+          return h('div', undefined, `${this.message} ${this.$attrs.target}`);
+        },
+      }),
+      props: { message: 'from-props' },
+      attrs: { target: 'from-attrs' },
+    });
+
+    expect(document.body.textContent).toBe('from-props from-attrs');
   });
 
   describe('events', () => {

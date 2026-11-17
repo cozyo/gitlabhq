@@ -66,7 +66,9 @@ module RapidDiffs
     end
 
     def only_context_commits?
-      request_params&.dig(:only_context_commits) == 'true'
+      return true if request_params&.dig(:only_context_commits) == 'true'
+
+      request_params&.dig(:commit_id).blank? && resource.has_no_commits?
     end
 
     def sorted?
@@ -122,6 +124,10 @@ module RapidDiffs
         Gitlab::Suggestions::CommitMessage::DEFAULT_SUGGESTION_COMMIT_MESSAGE
     end
 
+    def suggestion_commit_message_values
+      Gitlab::Suggestions::CommitMessage.context_values(current_user, resource.project, resource.source_branch)
+    end
+
     def register_path
       new_user_registration_path(redirect_to_referer: 'yes')
     end
@@ -153,7 +159,7 @@ module RapidDiffs
         diff_id: request_params[:diff_id],
         start_sha: request_params[:start_sha],
         commit_id: request_params[:commit_id],
-        only_context_commits: request_params[:only_context_commits]
+        only_context_commits: only_context_commits?
       ).as_json
     end
 

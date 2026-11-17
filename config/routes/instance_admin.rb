@@ -140,8 +140,12 @@ namespace :admin do
       get :schema_check_results
       post :run_lfk_backlog_check
       get :lfk_backlog_check_results
+      get :active_session_history
+      get :active_session_history_queries
+      get :active_session_history_timeline
     end
   end
+  resources :database_pre_upgrade_checks, controller: 'database_pre_upgrade_checks', only: [:index]
 
   resource :system_info, controller: 'system_info', only: [:show]
 

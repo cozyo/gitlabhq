@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planning Views
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure separate issue boards and workflow labels so two teams can hand off issues to each other in sequence.
 title: 'Tutorial: Set up issue boards for team hand-off'
 ---
@@ -61,10 +61,10 @@ You add your users as members in the group, and assign them a role.
 
 To create a group:
 
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New group**.
-1. Select **Create group**.
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}) and {{< ui text="New group" >}}.
+1. Select {{< ui text="GroupsNew|Create group" >}}.
 1. Complete the fields. Name your group `Paperclip Software Factory`.
-1. Select **Create group**.
+1. Select {{< ui text="GroupsNew|Create group" >}}.
 
 You've created an empty group. Next, you'll create a project that will store your issues and code.
 
@@ -76,12 +76,12 @@ upcoming code changes.
 
 To create a blank project:
 
-1. In your group, in the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and then select
-   **In this group** > **New project/repository**.
-1. Select **Create blank project**.
+1. In your group, in the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}) and then select
+   {{< ui text="In this group" >}} > {{< ui text="New project/repository" >}}.
+1. Select {{< ui text="ProjectsNew|Create blank project" >}}.
 1. Enter the project details:
-   - In the **Project name** text box, name your project `Paperclip Assistant`.
-1. Select **Create project**.
+   - In the {{< ui text="Project name" >}} text box, name your project `Paperclip Assistant`.
+1. Select {{< ui text="Create project" >}}.
 
 ## Create labels
 
@@ -93,13 +93,13 @@ projects you create later.
 
 To create each label:
 
-1. In the top bar, select **Search or go to** and find your **Paperclip Software Factory** group.
-1. Select **Manage** > **Labels**.
-1. Select **New label**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your **Paperclip Software Factory** group.
+1. Select {{< ui text="Navigation|Manage" >}} > {{< ui text="Labels" >}}.
+1. Select {{< ui text="New label" >}}.
 1. In the **Title** text box, enter the name of the label. Start with `Frontend`.
 1. Optional. Select a color by selecting from the available colors, or enter a hex color value for
-   a specific color in the **Background color** text box.
-1. Select **Create label**.
+   a specific color in the {{< ui text="Background color" >}} text box.
+1. Select {{< ui text="Create label" >}}.
 
 Repeat these steps to create all the labels you'll need:
 
@@ -118,21 +118,21 @@ manage issues from all the projects that you might create later in this group.
 
 To create a new group issue board:
 
-1. In the top bar, select **Search or go to** and find your **Paperclip Software Factory** group.
-1. Select **Plan** > **Issue boards**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your **Paperclip Software Factory** group.
+1. Select {{< ui text="Navigation|Plan" >}} > {{< ui text="Issue boards" >}}.
 1. Create the UX workflow and Frontend workflow boards.
 
 To create the **UX workflow** issue board:
 
 1. In the upper-left corner of the issue board page, select the dropdown list with the current board name.
-1. Select **Create new board**.
-1. In the **Title field**, enter `UX workflow`.
-1. Clear the **Show the Open list** and **Show the Closed list** checkboxes.
-1. Select **Create board**. You should see an empty board.
+1. Select {{< ui text="Boards|Create new board" >}}.
+1. In the {{< ui text="Title" >}} field, enter `UX workflow`.
+1. Clear the {{< ui text="Show the Open list" >}} and {{< ui text="Show the Closed list" >}} checkboxes.
+1. Select {{< ui text="Boards|Create board" >}}. You should see an empty board.
 1. Create a list for the `Workflow::Ready for design` label:
-   1. In the upper-right corner of the issue board page, select **Create list**.
-   1. In the column that appears, from the **Value** dropdown list, select the `Workflow::Ready for design` label.
-   1. Select **Add to board**.
+   1. In the upper-right corner of the issue board page, select {{< ui text="New list" >}}.
+   1. In the column that appears, from the {{< ui text="Value" >}} dropdown list, select the `Workflow::Ready for design` label.
+   1. Select {{< ui text="Add to board" >}}.
 1. Repeat the previous step for labels `Workflow::Design` and `Workflow::Ready for development`.
 
 ![Empty "UX workflow" issue board with three workflow columns.](img/ux_board_empty_v16_0.png)
@@ -140,16 +140,16 @@ To create the **UX workflow** issue board:
 To create the **Frontend workflow** board:
 
 1. In the upper-left corner of the issue board page, select the dropdown list with the current board name.
-1. Select **Create new board**.
-1. In the **Title field**, enter `Frontend workflow`.
-1. Clear the **Show the Open list** and **Show the Closed list** checkboxes.
-1. Expand **Scope**.
-1. Next to **Labels**, select **Edit** and select the `Frontend` label.
-1. Select **Create board**.
+1. Select {{< ui text="Boards|Create new board" >}}.
+1. In the {{< ui text="Title" >}} field, enter `Frontend workflow`.
+1. Clear the {{< ui text="Show the Open list" >}} and {{< ui text="Show the Closed list" >}} checkboxes.
+1. Expand {{< ui text="Scope" >}}.
+1. Next to {{< ui text="BoardScope|Labels" >}}, select {{< ui text="BoardScope|Edit" >}} and select the `Frontend` label.
+1. Select {{< ui text="Boards|Create board" >}}.
 1. Create a list for the `Workflow::Ready for development` label:
-   1. In the upper-right corner of the issue board page, select **Create list**.
-   1. In the column that appeared, from the **Value** dropdown list, select the `Workflow::Ready for development` label.
-   1. Select **Add to board**.
+   1. In the upper-right corner of the issue board page, select {{< ui text="New list" >}}.
+   1. In the column that appeared, from the {{< ui text="Value" >}} dropdown list, select the `Workflow::Ready for development` label.
+   1. Select {{< ui text="Add to board" >}}.
 1. Repeat the previous step for labels `Workflow::In development` and `Workflow::Complete`.
 
 ![Empty "Frontend workflow" issue board with three workflow columns.](img/frontend_board_empty_v16_0.png)
@@ -165,18 +165,18 @@ To create an issue from your board:
 
 1. In the upper-left corner of the issue board page, select the dropdown list with the current board name.
 1. Select **UX workflow**.
-1. On the `Workflow::Ready for development` list, select **Create new issue** ({{< icon name="plus" >}}).
+1. On the `Workflow::Ready for development` list, select {{< ui text="Boards|Create new issue" >}} ({{< icon name="plus" >}}).
 1. Complete the fields:
-   1. Under **Title**, enter `Redesign user profile page`.
-   1. Under **Projects**, select **Paperclip Software Factory / Paperclip Assistant**.
-1. Select **Create issue**. Because you created the new issue in the label list, it gets created
+   1. Under {{< ui text="Title" >}}, enter `Redesign user profile page`.
+   1. Under {{< ui text="BoardNewIssue|Projects" >}}, select **Paperclip Software Factory / Paperclip Assistant**.
+1. Select {{< ui text="Create issue" >}}. Because you created the new issue in the label list, it gets created
    with this label.
 1. Add the `Frontend` label, because only issues with this label appear on the Frontend team's board:
    1. Select the issue card (not its title), and a sidebar appears on the right.
-   1. In the **Labels** section of the sidebar, select **Edit**.
-   1. From the **Assign labels** dropdown list, select the `Workflow::Ready for design` and
+   1. In the {{< ui text="Labels" >}} section of the sidebar, select {{< ui text="Edit" >}}.
+   1. From the {{< ui text="Select labels" >}} dropdown list, select the `Workflow::Ready for design` and
       `Frontend` labels. The selected labels are marked with a checkmark.
-   1. To apply your changes to labels, select **X** next to **Assign labels** or select any area
+   1. To apply your changes to labels, select {{< ui text="Close" >}} next to {{< ui text="Select labels" >}} or select any area
       outside the label section.
 
 Repeat these steps to create a few more issues with the same labels.

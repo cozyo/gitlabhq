@@ -347,7 +347,9 @@ namespace :gitlab do
     task :create_dynamic_partitions, [:skip] => :environment do |_, args|
       next if args.skip
 
-      skipped_partition_sync_note(Gitlab::Database::Partitioning.sync_partitions)
+      blocking_flags, synced = Gitlab::Database::Partitioning.sync_partitions
+
+      skipped_partition_sync_note(blocking_flags) unless synced
     end
 
     namespace :create_dynamic_partitions do
@@ -356,7 +358,9 @@ namespace :gitlab do
         task database_name, [:skip] => :environment do |_, args|
           next if args.skip
 
-          skipped_partition_sync_note(Gitlab::Database::Partitioning.sync_partitions(only_on: database_name))
+          blocking_flags, synced = Gitlab::Database::Partitioning.sync_partitions(only_on: database_name)
+
+          skipped_partition_sync_note(blocking_flags) unless synced
         end
       end
     end
@@ -393,11 +397,11 @@ namespace :gitlab do
     # wish to setup the geo database before the other databases have been setup,
     # and partition management attempts to connect to the main database.
     each_database(databases) do |database_name|
-      # :nocov:
+      # simplecov:disable
       Rake::Task["db:schema:load:#{database_name}"].enhance do
         Rake::Task["gitlab:db:create_dynamic_partitions:#{database_name}"].invoke
       end
-      # :nocov:
+      # simplecov:enable
     end
 
     # During testing, db:test:load_schema restores the database schema from scratch
@@ -443,8 +447,8 @@ namespace :gitlab do
       end
     end
 
-    def disabled_db_flags_note
-      return unless Feature.enabled?(:disallow_database_ddl_feature_flags, type: :ops)
+    def disabled_db_ddl_flag_note(skip_check: false)
+      return if !skip_check && Feature.disabled?(:disallow_database_ddl_feature_flags, type: :ops)
 
       puts Rainbow(<<~NOTE).yellow
         Note: disallow_database_ddl_feature_flags feature is currently enabled. Disable it to proceed.
@@ -455,16 +459,17 @@ namespace :gitlab do
       yield if block_given?
     end
 
-    def skipped_partition_sync_note(blocking_flag)
-      case blocking_flag
-      when :disallow_database_ddl_feature_flags
-        disabled_db_flags_note
-      when :partition_manager_sync_partitions
-        puts Rainbow(<<~NOTE).yellow
-          Note: partition_manager_sync_partitions feature is currently disabled. Dynamic partitions were not synced.
+    def skipped_partition_sync_note(blocking_flags)
+      blocking_flags.each do |blocking_flag|
+        if blocking_flag == :disallow_database_ddl_feature_flags
+          disabled_db_ddl_flag_note(skip_check: true)
+        else
+          puts Rainbow(<<~NOTE).yellow
+            Note: #{blocking_flag} feature is currently disabled. Dynamic partitions were not synced.
 
-          Enable with: Feature.enable(:partition_manager_sync_partitions)
-        NOTE
+            Enable with: Feature.enable(:#{blocking_flag})
+          NOTE
+        end
       end
     end
 
@@ -479,7 +484,7 @@ namespace :gitlab do
         puts "There are #{Gitlab::Database::Reindexing::QueuedAction.queued.size} queued actions in total."
       end
 
-      disabled_db_flags_note
+      disabled_db_ddl_flag_note
 
       if Feature.disabled?(:database_reindexing, type: :ops)
         puts Rainbow(<<~NOTE).yellow
@@ -495,7 +500,7 @@ namespace :gitlab do
         task database_name, [:pick] => :environment do |_, args|
           args.with_defaults(pick: 2)
 
-          disabled_db_flags_note { exit }
+          disabled_db_ddl_flag_note { exit }
 
           if Feature.disabled?(:database_async_index_operations, type: :ops)
             puts Rainbow(<<~NOTE).yellow
@@ -527,7 +532,7 @@ namespace :gitlab do
         task database_name, [:pick] => :environment do |_, args|
           args.with_defaults(pick: 2)
 
-          disabled_db_flags_note { exit }
+          disabled_db_ddl_flag_note { exit }
 
           if Feature.disabled?(:database_async_foreign_key_validation, type: :ops)
             puts Rainbow(<<~NOTE).yellow
@@ -701,28 +706,26 @@ namespace :gitlab do
       end
     end
 
-    # Exit-code contract (consumed by omnibus-gitlab's pre-upgrade schema gate):
+    # Exit-code contract
     #   0 - schema consistent with db/structure.sql
     #   1 - inconsistencies detected (details on stdout)
     #   2 - operational error (DB unreachable, boot failure, etc.)
     desc 'GitLab | DB | Validate the database schema against db/structure.sql'
-    task validate_schema: :environment do
+    task :validate_schema do
+      # Boot inside the rescue so a boot failure exits 2 like any other operational error
+      Rake::Task['environment'].invoke
       Rake::Task['gitlab:db:schema_checker:run'].invoke(:stable)
     rescue SystemExit
       raise # propagate exit(1) from schema_checker:run (inconsistencies) as-is
-    rescue StandardError => e
-      Gitlab::ErrorTracking.track_exception(e)
+    rescue StandardError, ScriptError => e # LoadError/SyntaxError from a broken install are not StandardErrors
+      # Tracking needs a booted app: after a failed boot it would raise again
+      Gitlab::ErrorTracking.track_exception(e) if Rails.application.initialized?
 
       warn("Schema validation failed: #{e.message}")
       exit(2) # operational error
     end
 
     namespace :schema_checker do
-      # TODO: Remove `test_replication` after PG 14 upgrade is finished
-      # https://gitlab.com/gitlab-com/gl-infra/db-migration/-/merge_requests/406#note_1369214728
-      IGNORED_TABLES = %w[test_replication].freeze
-      IGNORED_TRIGGERS = ['gitlab_schema_write_trigger_for_'].freeze
-
       STABLE_VALIDATORS = [
         Gitlab::Schema::Validation::Validators::MissingTables,
         Gitlab::Schema::Validation::Validators::MissingIndexes,
@@ -748,7 +751,7 @@ namespace :gitlab do
         structure_sql_path = Rails.root.join('db/structure.sql')
         structure_sql = Gitlab::Schema::Validation::Sources::StructureSql.new(structure_sql_path)
 
-        filter = Gitlab::Database::SchemaValidation::InconsistencyFilter.new(IGNORED_TABLES, IGNORED_TRIGGERS)
+        filter = Gitlab::Database::SchemaValidation::InconsistencyFilter.new
 
         inconsistencies =
           Gitlab::Schema::Validation::Runner.new(structure_sql, database, validators: validators)

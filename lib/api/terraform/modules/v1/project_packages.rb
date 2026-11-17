@@ -145,7 +145,7 @@ module API
                   end
 
                   desc 'Upload Terraform Module package file' do
-                    detail 'This feature was introduced in GitLab 13.11'
+                    detail 'Uploads a module for a specified project. This feature was introduced in GitLab 13.11'
                     success code: 201
                     failure [
                       { code: 400, message: 'Invalid file' },
@@ -167,31 +167,33 @@ module API
                   put do
                     authorize_upload!(authorized_user_project)
 
-                    bad_request!('File is too large') if authorized_user_project.actual_limits.exceeded?(
-                      :terraform_module_max_file_size, params[:file].size
-                    )
+                    discarding_unstored_upload(authorized_user_project) do
+                      bad_request!('File is too large') if authorized_user_project.actual_limits.exceeded?(
+                        :terraform_module_max_file_size, params[:file].size
+                      )
 
-                    create_package_file_params = {
-                      module_name: params['module_name'],
-                      module_system: params['module_system'],
-                      module_version: params['module_version'],
-                      file: params['file'],
-                      build: current_authenticated_job
-                    }
+                      create_package_file_params = {
+                        module_name: params['module_name'],
+                        module_system: params['module_system'],
+                        module_version: params['module_version'],
+                        file: params['file'],
+                        build: current_authenticated_job
+                      }
 
-                    result = ::Packages::TerraformModule::CreatePackageService
-                      .new(authorized_user_project, current_user, create_package_file_params)
-                      .execute
+                      result = ::Packages::TerraformModule::CreatePackageService
+                        .new(authorized_user_project, current_user, create_package_file_params)
+                        .execute
 
-                    if result.error?
-                      forbidden!(result.message) if result.cause.package_protected?
-                      render_api_error!(result.message, result.reason)
+                      if result.error?
+                        forbidden!(result.message) if result.cause.package_protected?
+                        render_api_error!(result.message, result.reason)
+                      end
+
+                      track_package_event('push_package', :terraform_module, project: authorized_user_project,
+                        namespace: authorized_user_project.namespace)
+
+                      created!
                     end
-
-                    track_package_event('push_package', :terraform_module, project: authorized_user_project,
-                      namespace: authorized_user_project.namespace)
-
-                    created!
                   rescue ObjectStorage::RemoteStoreError => e
                     Gitlab::ErrorTracking.track_exception(e,
                       extra: { file_name: params[:file_name], project_id: authorized_user_project.id })

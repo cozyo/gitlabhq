@@ -252,7 +252,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
       all_types = described_class.file_types.keys
       erasable_types = all_types - Enums::Ci::JobArtifact.non_erasable_file_types
 
-      expect(subject).to contain_exactly(*erasable_types)
+      expect(subject).to match_array(erasable_types)
     end
   end
 
@@ -303,6 +303,45 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
       _not_downloadable_artifact = create(:ci_job_artifact, :trace, job: job)
 
       expect(subject).to contain_exactly(downloadable_artifact)
+    end
+  end
+
+  describe '.access_subjects_by_job_id' do
+    let_it_be(:other_job) do
+      create(:ci_build, pipeline: create(:ci_pipeline, project: create(:project), source: :duo_workflow))
+    end
+
+    let_it_be(:artifacts) do
+      [
+        create(:ci_job_artifact, :junit, :private, job: job),
+        create(:ci_job_artifact, :codequality, :maintainer_only_access, job: job),
+        create(:ci_job_artifact, :junit, :public, job: other_job)
+      ]
+    end
+
+    let(:jobs) { Ci::Build.id_in([job, other_job]) }
+
+    # An attribute set in Authz::JobArtifactAccess.for but not here would make the test
+    # report summary authorize on a different subject than every other path.
+    it 'builds the same subjects as Authz::JobArtifactAccess.for' do
+      expected = artifacts.group_by(&:job_id).transform_values { |list| list.to_set { |a| Authz::JobArtifactAccess.for(a) } }
+
+      expect(described_class.access_subjects_by_job_id(jobs).transform_values(&:to_set)).to eq(expected)
+    end
+
+    it 'marks the artifacts of duo_workflow jobs' do
+      subjects = described_class.access_subjects_by_job_id(jobs)
+
+      expect(subjects[job.id].map(&:duo_workflow)).to all(be(false))
+      expect(subjects[other_job.id].map(&:duo_workflow)).to all(be(true))
+    end
+
+    it 'skips jobs without artifacts in the relation' do
+      expect(described_class.none.access_subjects_by_job_id(jobs)).to eq({})
+    end
+
+    it 'returns nothing without jobs' do
+      expect(described_class.access_subjects_by_job_id(Ci::Build.none)).to eq({})
     end
   end
 
@@ -1030,7 +1069,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
     end
 
     context 'when the job artifact is not saved' do
-      let(:job_artifact) { build(:ci_job_artifact, :junit) }
+      let(:job_artifact) { build(:ci_job_artifact, :junit, job: create(:ci_build)) }
 
       it 'creates a report artifact for junit reports and saves when job artifact saves' do
         job_artifact.each_blob { |b| }

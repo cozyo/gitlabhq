@@ -27,7 +27,6 @@ describe('ml/model_registry/components/candidate_list.vue', () => {
   const findEmptyState = () => wrapper.findComponent(GlEmptyState);
 
   const mountComponent = ({
-    props = {},
     resolver = jest.fn().mockResolvedValue(modelCandidatesQuery()),
   } = {}) => {
     const requestHandlers = [[getModelCandidatesQuery, resolver]];
@@ -37,7 +36,6 @@ describe('ml/model_registry/components/candidate_list.vue', () => {
       apolloProvider,
       propsData: {
         modelId: 'gid://gitlab/Ml::Model/2',
-        ...props,
       },
       stubs: {
         SearchableTable,

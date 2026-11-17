@@ -20,6 +20,10 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to render_template(:index)
     end
+
+    it_behaves_like 'hides the settings search bar' do
+      subject { get :index, params: { namespace_id: project.namespace, project_id: project } }
+    end
   end
 
   describe '#update' do
@@ -118,6 +122,10 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
     end
 
     render_views
+
+    it_behaves_like 'hides the settings search bar' do
+      subject { get :edit, params: params }
+    end
 
     it 'does not error if the hook cannot be found' do
       get :edit, params: params.merge(id: non_existing_record_id)
@@ -235,6 +243,17 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
 
     it_behaves_like 'Web hook destroyer'
 
+    context 'when the project is archived' do
+      let_it_be(:archived_project) { create(:project, :archived) }
+      let!(:hook) { create(:project_hook, project: archived_project) }
+      let(:user) { archived_project.first_owner }
+      let(:params) { { namespace_id: archived_project.namespace, project_id: archived_project, id: hook } }
+
+      it 'deletes the hook' do
+        expect { delete :destroy, params: params }.to change { archived_project.hooks.count }.by(-1)
+      end
+    end
+
     context 'when user does not have permission' do
       let(:user) { create(:user, developer_of: project) }
 
@@ -303,6 +322,57 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
         expect(response.body).to eq(_('This endpoint has been requested too many times. Try again later.'))
         expect(response).to have_gitlab_http_status(:too_many_requests)
       end
+    end
+  end
+
+  context 'when the user is a developer' do
+    let_it_be(:hook) { create(:project_hook, project: project) }
+    let_it_be(:developer) { create(:user, developer_of: project) }
+
+    let(:user) { developer }
+    let(:project_params) { { namespace_id: project.namespace, project_id: project } }
+    let(:hook_params) { project_params.merge(id: hook.id) }
+
+    it 'returns 404 for index' do
+      get :index, params: project_params
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for create and does not create a hook' do
+      expect do
+        post :create, params: project_params.merge(hook: { url: 'http://example.com' })
+      end.not_to change { ProjectHook.count }
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for edit' do
+      get :edit, params: hook_params
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for update and does not change the hook' do
+      expect do
+        patch :update, params: hook_params.merge(hook: { url: 'http://example.org' })
+      end.not_to change { hook.reload.url }
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for destroy and does not delete the hook' do
+      expect { delete :destroy, params: hook_params }.not_to change { ProjectHook.count }
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for test and does not execute the hook' do
+      expect(TestHooks::ProjectService).not_to receive(:new)
+
+      post :test, params: hook_params
+
+      expect(response).to have_gitlab_http_status(:not_found)
     end
   end
 end

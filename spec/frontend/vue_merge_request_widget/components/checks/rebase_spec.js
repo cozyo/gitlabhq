@@ -95,7 +95,7 @@ describe('Merge request merge checks rebase component', () => {
     describe('Rebase buttons', () => {
       it('renders both buttons', async () => {
         createWrapper({
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+          handler: mockQueryHandler(),
         });
 
         await waitForPromises();
@@ -112,7 +112,7 @@ describe('Merge request merge checks rebase component', () => {
               poll: pollMock,
             },
           },
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+          handler: mockQueryHandler(),
         });
 
         await waitForPromises();
@@ -130,7 +130,7 @@ describe('Merge request merge checks rebase component', () => {
               poll: pollMock,
             },
           },
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+          handler: mockQueryHandler(),
         });
 
         await waitForPromises();
@@ -155,7 +155,6 @@ describe('Merge request merge checks rebase component', () => {
             },
           },
           handler: mockQueryHandler({
-            pushToSourceBranch: true,
             allowMergeOnSkippedPipeline: false,
           }),
         });
@@ -191,7 +190,7 @@ describe('Merge request merge checks rebase component', () => {
               poll: pollMock,
             },
           },
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+          handler: mockQueryHandler(),
         });
 
         await waitForPromises();
@@ -234,7 +233,7 @@ describe('Merge request merge checks rebase component', () => {
             },
           },
           provideData: { canCreatePipelineInTargetProject: true },
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+          handler: mockQueryHandler(),
         });
 
         await waitForPromises();
@@ -261,7 +260,7 @@ describe('Merge request merge checks rebase component', () => {
             },
           },
           provideData: { canCreatePipelineInTargetProject: false },
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+          handler: mockQueryHandler(),
         });
 
         await waitForPromises();

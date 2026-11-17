@@ -95,6 +95,28 @@ RSpec.describe Gitlab::Ci::Status::Build::Failed, feature_category: :continuous_
       end
     end
 
+    context 'with rules_parse_failure reason' do
+      let_it_be(:build) { create(:ci_build, :failed, failure_reason: :rules_parse_failure, project: project) }
+      let(:status) { described_class.new(core_status) }
+
+      it 'shows no fallback message in tooltip' do
+        is_expected.to eq('Failed - (rules could not be evaluated)')
+      end
+
+      context 'with the clause error stored' do
+        before do
+          create(:ci_job_message, job: build, severity: :error,
+            content: 'rules:changes:compare_to is not a valid ref')
+        end
+
+        it 'includes the clause error in tooltip' do
+          is_expected.to eq(
+            'Failed - (rules could not be evaluated: rules:changes:compare_to is not a valid ref)'
+          )
+        end
+      end
+    end
+
     context 'with other failure reasons' do
       let(:build) { create(:ci_build, :script_failure, project: project) }
       let(:status) { described_class.new(core_status) }

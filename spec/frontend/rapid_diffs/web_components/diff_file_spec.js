@@ -58,6 +58,7 @@ describe('DiffFile Web Component', () => {
       appData,
       observe: jest.fn(),
       unobserve: jest.fn(),
+      setCurrentFile: jest.fn(),
     };
   };
 
@@ -142,6 +143,7 @@ describe('DiffFile Web Component', () => {
     const element = getWebComponentElement();
     const root = document.querySelector('[data-rapid-diffs]');
     element.selectFile();
+    expect(app.setCurrentFile).toHaveBeenCalledWith(element.id);
     expect(settledScrollIntoView).toHaveBeenCalledWith(element, root);
   });
 

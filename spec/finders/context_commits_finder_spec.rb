@@ -51,5 +51,44 @@ RSpec.describe ContextCommitsFinder, feature_category: :code_review_workflow do
       expect(commits[0].id).to eq('b83d6e391c22777fca1ed3012fce84f633d7fed0')
       expect(commits[1].id).to eq('498214de67004b1da3d820901307bed2a68a8ef6')
     end
+
+    describe 'limit' do
+      let(:max_limit) { described_class::DEFAULT_LIMIT }
+
+      it 'uses the default limit when none is given' do
+        expect(project.repository).to receive(:commits)
+          .with(merge_request.target_branch, { limit: max_limit }).and_call_original
+
+        described_class.new(project, merge_request).execute
+      end
+
+      it 'passes a limit below the maximum unchanged' do
+        expect(project.repository).to receive(:commits)
+          .with(merge_request.target_branch, { limit: 5 }).and_call_original
+
+        described_class.new(project, merge_request, { limit: '5' }).execute
+      end
+
+      it 'caps a limit above the maximum' do
+        expect(project.repository).to receive(:commits)
+          .with(merge_request.target_branch, { limit: max_limit }).and_call_original
+
+        described_class.new(project, merge_request, { limit: (max_limit + 1).to_s }).execute
+      end
+
+      it 'raises a negative limit to 1' do
+        expect(project.repository).to receive(:commits)
+          .with(merge_request.target_branch, { limit: 1 }).and_call_original
+
+        described_class.new(project, merge_request, { limit: '-1' }).execute
+      end
+
+      it 'caps a limit above the maximum when searching' do
+        expect(project.repository).to receive(:list_commits)
+          .with(hash_including(pagination_params: { limit: max_limit })).and_call_original
+
+        described_class.new(project, merge_request, { search: 'zzz', limit: (max_limit + 1).to_s }).execute
+      end
+    end
   end
 end

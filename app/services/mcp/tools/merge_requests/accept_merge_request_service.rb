@@ -12,8 +12,11 @@ module Mcp
             'merge request by url, or by project_id and merge_request_iid. To approve a merge ' \
             'request instead, use save_merge_request_review.',
           annotations: {
+            title: 'Merge merge request',
             readOnlyHint: false,
-            destructiveHint: true
+            destructiveHint: true,
+            idempotentHint: true,
+            openWorldHint: true
           },
           input_schema: {
             type: 'object',

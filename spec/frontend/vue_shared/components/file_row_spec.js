@@ -11,10 +11,11 @@ HTMLElement.prototype.scrollIntoView = scrollIntoViewMock;
 describe('File row component', () => {
   let wrapper;
 
-  function createComponent(propsData, router) {
+  function createComponent(propsData, router, slots) {
     wrapper = shallowMountExtended(FileRow, {
       propsData,
       router,
+      slots,
       stubs: {
         GlTruncate: {
           template: '<div>{{ text }}</div>',
@@ -171,6 +172,29 @@ describe('File row component', () => {
     });
 
     expect(wrapper.findComponent(GlIcon).props('name')).toBe('link');
+  });
+
+  describe('accessible name', () => {
+    it('uses the file name by default', () => {
+      createComponent({ file: file('t4'), level: 0 });
+
+      expect(findFileButton().attributes('aria-label')).toBe('t4');
+    });
+
+    it('uses the ariaLabel prop when set', () => {
+      createComponent({ file: file('t4'), level: 0, ariaLabel: 't4, has a conflict' });
+
+      expect(findFileButton().attributes('aria-label')).toBe('t4, has a conflict');
+    });
+  });
+
+  it('replaces the file icon with the icon slot', () => {
+    createComponent({ file: file('t4'), level: 0 }, undefined, {
+      icon: '<span data-testid="custom-icon"></span>',
+    });
+
+    expect(wrapper.findByTestId('custom-icon').exists()).toBe(true);
+    expect(wrapper.findComponent(FileIcon).exists()).toBe(false);
   });
 
   describe('Show more button', () => {

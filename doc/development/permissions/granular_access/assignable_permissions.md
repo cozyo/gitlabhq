@@ -9,6 +9,89 @@ title: Assignable Permissions
 
 Assignable permissions bundle one or more raw permissions into user-facing permission groups. You can use them to adjust the level of granularity presented to users, letting the product group decide whether to group permissions finely (e.g., read issue and read snippet permissions separately) or more broadly (e.g., all read work item permissions together). This maintains fine-grained control at the code level while providing a user-friendly experience in the UI.
 
+### Choose the granularity
+
+An assignable permission sets what users can grant on its own, to a granular token or to a role.
+No single rule fits every resource. The right name and scope depend on how users work with the resource.
+Treat the factors in this section as a starting point, not as rules.
+When the factors point in different directions, explain the choice in the merge request.
+For guidance, contact the [Authorization team](https://handbook.gitlab.com/handbook/engineering/development/sec/software-supply-chain-security/authorization).
+
+Decide the granularity before tokens or roles hold the assignable permission.
+You can add a raw permission to an existing assignable permission later without a migration, but tokens and roles that hold it gain the new access.
+For details, see [Adding raw permissions to an assignable permission](#adding-raw-permissions-to-an-assignable-permission).
+Splitting or merging assignable permissions later changes what existing tokens and roles can do:
+
+- If you move a raw permission to a new assignable permission, tokens and roles that hold the existing one lose that access.
+  For the token migration, see [Removing raw permissions from an assignable permission](#removing-raw-permissions-from-an-assignable-permission).
+- If you merge an assignable permission into a broader one, tokens and roles that hold the narrower one gain access.
+  For the token migration, see [Renaming assignable permissions](#renaming-assignable-permissions).
+
+#### Decide whether a raw permission needs an assignable permission
+
+Add a raw permission to an assignable permission when users should be able to grant the access that the raw permission controls.
+Set `available_for` to where users grant the access:
+
+- `granular_access_token`: token requests check the raw permission, usually through a REST
+  `route_setting :authorization` decorator or a GraphQL `authorize_granular_token` directive.
+- `role`: users can add the access to a custom role.
+
+An assignable permission can declare both.
+The validation task fails when a REST decorator or GraphQL directive checks a raw permission
+that is in no assignable permission.
+
+A raw permission usually needs no assignable permission if it meets either of these conditions:
+
+- The raw permission is private, with a name that starts with `_`.
+- The raw permission only hides or shows fields inside an endpoint or type that another assignable permission
+  already grants. GitLab checks the outer permission first, so a separate grant adds nothing.
+
+Create the assignable permission in the merge request that adds the first check for its raw permissions.
+
+#### Decide between a new or an existing assignable permission
+
+Start from the user permission that authorizes the endpoint, type, or action.
+A request with a granular token runs as the token owner, so that user permission still applies.
+When that permission differs from the permission for the parent resource, a separate assignable permission is often the better fit.
+
+Factors that favor a new assignable permission:
+
+- The action requires more than read access to the parent, such as a higher role, a license, or an add-on.
+- The action exposes sensitive data, or data from other projects or groups, such as secrets, tokens, and keys.
+- The resource has its own endpoints and lifecycle, and users grant access to the resource on its own.
+  For example, `read_pipeline_schedule` is separate from `read_pipeline`.
+- The action has more impact than the existing assignable permission grants.
+  For example, `merge_merge_request` and `approve_merge_request` are separate from `update_merge_request`.
+- The action needs different `assignable_when` conditions than the existing assignable permission at the same boundary.
+  The validation task compares the YAML conditions with the conditions that all endpoints at that boundary share.
+  If you combine an administrator-only endpoint with an endpoint without conditions, the assignable permission cannot declare the `admin` condition.
+
+Factors that favor an existing assignable permission:
+
+- The raw permission covers a nested resource that users reach only through the parent,
+  such as merge request diffs in `read_merge_request`.
+- The raw permission reverses an action that the assignable permission already grants,
+  such as `unarchive_project` in `archive_project`.
+- The raw permission performs the same action on another format or source.
+  For example, `create_package` includes the upload permission of each package format, and `create_import` includes each import source.
+- The raw permission changes the state of the parent.
+  For example, `update_pipeline` includes `cancel_pipeline` and `retry_pipeline`.
+- The raw permission covers metadata that anyone who can read the parent already sees,
+  such as `read_work_item_type` in `read_work_item`.
+
+As a default, keep read, create, update, and delete actions on a resource in separate assignable permissions.
+
+Existing assignable permissions do not always follow these factors.
+For example, `read_pipeline` includes `read_pipeline_variable`, `restore_project` is in `update_project` instead of `delete_project`,
+and merge request notes are in `read_work_item` instead of `read_merge_request`.
+Check related assignable permissions for the resource, and stay consistent with them.
+
+#### Fields with different user permissions
+
+When different user permissions protect the fields in one response, one assignable permission covers the response.
+The user permission checks decide which fields the response includes.
+For example, `read_user` authorizes `GET /users/:id`, and the endpoint returns administrator fields only to users who can read them.
+
 ### Create the Assignable Permission File
 
 Create a new YAML file manually at `config/authz/permission_groups/assignable_permissions/<category>/<resource>/<action>.yml`:
@@ -276,6 +359,10 @@ This requires a three-step process:
 
    The task deletes every deprecated permission file whose rename migration was finalized in a
    previous milestone. It prints each deleted path and exits silently if nothing is ready.
+
+While the deprecated file exists, a raw permission can belong to both the old and the new
+assignable permission. The token creation form lists only the new one. When a fine-grained token
+lacks the raw permission, the access denied error also names the new one, as the form does.
 
 <details><summary>Creating the rename migration</summary>
 

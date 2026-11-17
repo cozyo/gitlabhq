@@ -26,6 +26,7 @@ module Gitlab
           allow_cdn(directives)
           allow_zuora(directives)
           allow_sentry(directives)
+          allow_mfe_server_origin(directives)
           allow_framed_gitlab_paths(directives)
           allow_customersdot(directives)
           csp_level_3_backport(directives)
@@ -156,6 +157,18 @@ module Gitlab
 
         def sentry_client_side_dsn_enabled?
           Gitlab::CurrentSettings.try(:sentry_enabled) && Gitlab::CurrentSettings.try(:sentry_clientside_dsn)
+        end
+
+        def allow_mfe_server_origin(directives)
+          return unless Rails.env.development?
+
+          origin = ENV['MFE_SERVER_ORIGIN'].presence
+          return unless origin
+
+          append_to_directive(directives, 'connect_src', origin)
+          append_to_directive(directives, 'script_src', origin)
+          append_to_directive(directives, 'style_src', origin)
+          append_to_directive(directives, 'font_src', origin)
         end
 
         # Using 'self' in the CSP introduces several CSP bypass opportunities

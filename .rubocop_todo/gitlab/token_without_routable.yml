@@ -4,7 +4,6 @@ Gitlab/TokenWithoutRoutable:
     - 'app/models/application_setting.rb'
     - 'app/models/ci/build.rb'
     - 'app/models/ci/trigger.rb'
-    - 'app/models/deploy_token.rb'
     - 'app/models/group.rb'
     - 'app/models/operations/feature_flags_client.rb'
     - 'app/models/project.rb'

@@ -10,7 +10,10 @@ module Mcp
           toolset: :core,
           description: 'Search labels in a GitLab project or group',
           annotations: {
-            readOnlyHint: true
+            title: 'Search labels',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           },
           input_schema: {
             type: 'object',
@@ -35,18 +38,35 @@ module Mcp
 
         register_version '0.2.0', {
           description: 'Search labels in a GitLab project or group by multiple terms',
-          annotations: { readOnlyHint: true },
+          annotations: {
+            title: 'Search labels',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
+          },
           toolset: :core,
           input_schema: {
             type: 'object',
             properties: {
+              # Namespace identification (exactly one required)
+              project_id: {
+                type: 'string',
+                description: 'ID or path of the project to search labels in. ' \
+                  'Alternative to group_id or full_path.'
+              },
+              group_id: {
+                type: 'string',
+                description: 'ID or path of the group to search labels in. ' \
+                  'Alternative to project_id or full_path.'
+              },
               full_path: {
                 type: 'string',
-                description: 'Full path of the project or group. Required.'
+                description: 'Full path of the project or group. Alternative to project_id or group_id. ' \
+                  'Requires is_project.'
               },
               is_project: {
                 type: 'boolean',
-                description: 'Whether to search in a project (true) or group (false). Required.'
+                description: 'Whether full_path is a project (true) or group (false). Required with full_path.'
               },
               search: {
                 oneOf: [
@@ -55,8 +75,7 @@ module Mcp
                 ],
                 description: 'Search term, or up to 10 terms, to filter labels by title. Omit to list labels.'
               }
-            },
-            required: %w[full_path is_project]
+            }
           }
         }
 

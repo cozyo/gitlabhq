@@ -5,32 +5,7 @@ import {
   getConsoleCalls,
   useConsoleWatcherThrowsImmediately,
 } from 'helpers/console_watcher';
-
-const VueRenderWarningsComponent = {
-  name: 'VueRenderWarningsComponent',
-  props: {
-    readUndefinedProperty: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    readRunWithContext: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-  },
-  data() {
-    return { definedProperty: 'defined' };
-  },
-  template: `
-    <div>
-      <span v-if="readUndefinedProperty">{{ notDefinedAnywhere }}</span>
-      <span v-else-if="readRunWithContext">{{ runWithContext }}</span>
-      <span v-else>{{ definedProperty }}</span>
-    </div>
-  `,
-};
+import VueRenderWarningsComponent from './vue_render_warnings_component.vue';
 
 describe('Vue render warnings', () => {
   useConsoleWatcherThrowsImmediately(false);
@@ -71,17 +46,10 @@ describe('Vue render warnings', () => {
   });
 
   describe('when a template reads runWithContext', () => {
-    it('is ignored under Vue 3, since Pinia expects this property to be missing there', () => {
+    it('is ignored, since Pinia expects this property to be missing', () => {
       shallowMount(VueRenderWarningsComponent, { propsData: { readRunWithContext: true } });
 
-      const calls = getConsoleCalls();
-      if (process.env.VUE_VERSION === '3') {
-        expect(calls).toEqual([]);
-      } else {
-        // Vue 2 never triggers this warning for Pinia's actual (non-template) access pattern, but
-        // it does for a literal template read like this one, so it's expected here too.
-        expect(calls).toHaveLength(1);
-      }
+      expect(getConsoleCalls()).toEqual([]);
     });
   });
 });

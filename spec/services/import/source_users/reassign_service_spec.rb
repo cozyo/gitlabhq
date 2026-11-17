@@ -201,7 +201,9 @@ RSpec.describe Import::SourceUsers::ReassignService, feature_category: :importer
 
     context 'when import source user does not have an reassignable status' do
       before do
-        allow(current_user).to receive(:can?).with(:admin_import_source_user, import_source_user).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?)
+          .with(current_user, :admin_import_source_user, import_source_user).and_return(true)
         allow(import_source_user).to receive(:reassignable_status?).and_return(false)
       end
 
@@ -333,7 +335,7 @@ RSpec.describe Import::SourceUsers::ReassignService, feature_category: :importer
     end
 
     context 'when the top level namespace is a personal namespace' do
-      let(:personal_import_source_user) { create(:import_source_user, :user_type_namespace) }
+      let(:personal_import_source_user) { build_stubbed(:import_source_user, :user_type_namespace) }
       let(:current_user) { personal_import_source_user.namespace.owner }
       let(:service) { described_class.new(personal_import_source_user, assignee_user, current_user: current_user) }
 

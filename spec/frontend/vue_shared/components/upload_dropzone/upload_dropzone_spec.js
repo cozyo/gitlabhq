@@ -204,6 +204,22 @@ describe('Upload dropzone component', () => {
         expect(wrapper.emitted()).not.toHaveProperty('error');
       });
 
+      it('passes file, index, and array to an unbound validation function', () => {
+        createComponent({
+          props: {
+            isFileValid(file, index, files) {
+              return this === undefined && files[index] === file;
+            },
+          },
+        });
+        const files = [{ type: 'image/jpg' }, { type: 'image/png' }];
+
+        wrapper.trigger('drop', mockDragEvent({ files }));
+
+        expect(wrapper.emitted('change')).toEqual([[files]]);
+        expect(wrapper.emitted('error')).toBeUndefined();
+      });
+
       describe('singleFileSelection = true', () => {
         it('emits a single file on drop', () => {
           createComponent({

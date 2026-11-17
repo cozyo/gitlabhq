@@ -56,6 +56,9 @@ Cron entries live in `ee/config/schedule.yml`.
 | `ReconcileNamespaceSecretCountsCronWorker` | Daily at 02:23 |
 | `EmitSecretsStoredBillableEventCronWorker` | Daily at 04:30 |
 
+`ReconcileNamespaceSecretCountWorker` has 3 Sidekiq retries.
+If a count refresh still fails after them, the next daily `ReconcileNamespaceSecretCountsCronWorker` run refreshes it.
+
 ## Maintenance task retry and reaper rules
 
 `ProjectSecretsManagerMaintenanceTasksCronWorker` and `GroupSecretsManagerMaintenanceTasksCronWorker` both inherit from `SecretsManagement::BaseMaintenanceTasksCronWorker`.
@@ -70,12 +73,20 @@ It then re-enqueues the matching provision or deprovision worker per task:
 
 Each task is retried in isolation. A `StandardError` on one task is tracked and does not stop the rest of the batch.
 
+The provision task workers and the deprovision workers set `sidekiq_options retry: false`.
+Sidekiq does not retry them, so this cron worker and `MAX_RETRIES` control how often a task runs again.
+
 A task that reaches `MAX_RETRIES` drops out of the `retryable` scope and is never retried again by the cron worker.
 `ProjectSecretsManagerReapOrphanTasksCronWorker` and `GroupSecretsManagerReapOrphanTasksCronWorker`, both inheriting from `SecretsManagement::BaseReapOrphanTasksCronWorker`, are the safety net for these stuck rows.
 They select tasks with `retry_count` at or above `MAX_RETRIES` and `last_processed_at` older than `GRACE_PERIOD` (30 minutes).
 They then call the deprovision service directly, regardless of whether the task's `action` was `provision` or `deprovision`.
 The deprovision service tears down whatever OpenBao state exists at the task's snapshot paths, deletes the secrets manager row if it still exists, and deletes the task.
 After this pass the parent project or group has no secrets manager and no maintenance task, so the user can initialize again.
+
+If the deprovision service raises, the reaper increments the task's `retry_count` and sets `last_processed_at` to the current time.
+The first reap waits `GRACE_PERIOD`. Each failed reap doubles the wait before the next attempt, up to one day (`MAX_REAP_INTERVAL`).
+The reaper never deletes a task it could not deprovision, because that would leave the task's OpenBao data behind.
+Until a reap succeeds, the parent project or group cannot initialize Secrets Manager again.
 
 The `GRACE_PERIOD` is longer than both `STALE_THRESHOLD` and the provisioning and deprovisioning lease duration.
 So the reaper never races a worker that is about to retry naturally, or a lease that is about to expire on its own.
@@ -85,6 +96,7 @@ So the reaper never races a worker that is about to retry naturally, or a lease 
 `SecretsManagement::ProjectSecretRotationReminderBatchWorker` and `SecretsManagement::GroupSecretRotationReminderBatchWorker` both inherit from `SecretsManagement::BaseSecretRotationReminderBatchWorker`.
 Each run calls its service class (`ProjectSecretRotationBatchReminderService` or `GroupSecretRotationBatchReminderService`) in a loop.
 The loop is bounded by a `MAX_RUNTIME` of 30 seconds, and stops after a batch returns fewer processed and skipped rows than the service's batch size.
+Each row is processed in isolation. A `StandardError` on one row is tracked, and the row's `next_reminder_at` moves one day later, so the row does not block the rest of the batch.
 `SecretsManagement::SecretRotationReminderBatchWorker` is deprecated. It does nothing and is no longer scheduled.
 The class stays until removal so that jobs queued by older versions still run.
 
@@ -105,6 +117,7 @@ Every one of them delegates entirely to the parent resource's policy instead of 
 | `ProjectSecretsPermissionPolicy` | The permission's resource, through `@subject.resource` |
 | `GroupSecretsPermissionPolicy` | The permission's resource, through `@subject.resource` |
 | `NamespaceEnrollmentPolicy` | The enrollment's namespace, through `@subject.namespace` |
+| `EntitlementPolicy` | The `GroupPolicy` of the group the entitlement was queried through (`@subject.queried_group`, or `@subject.group` when it is not set), or `GlobalPolicy` for the instance-wide entitlement |
 
 `EE::ProjectPolicy` and `EE::GroupPolicy` hold the actual ability rules.
 Both follow the same shape:
@@ -113,6 +126,7 @@ Both follow the same shape:
 - When entitlement awareness is active, further conditions call `SecretsManagement::Entitlement.for` and prevent reads, writes, or JWT issuance based on the entitlement state.
 - When the top-level group is `trial_eligible` and the namespace is not in the beta cohort, conditions on every project and every group that is not the top-level group prevent reads and deletes on the entitlement-aware path, because only the top-level group can start a trial.
 - On `EE::GroupPolicy`, a separate enrollment-allowed condition controls the enrollment and trial abilities (`create_secrets_manager_enrollment`, `delete_secrets_manager_enrollment`, `read_secrets_manager_enrollment`, `enable_secrets_manager_add_on`, `start_secrets_manager_trial`).
+- On `EE::GroupPolicy`, the Maintainer role grants `read_secrets_manager_entitlement` in every state. The Reporter role grants the private `_read_secrets_manager_entitlement` instead. It enables `read_secrets_manager_entitlement` only when the entitlement conditions above leave `read_secret` allowed.
 
 A Rails ability passing is not enough on its own.
 OpenBao ACL policies are a second, independent layer: the caller's JWT must also carry the right OpenBao policy for the operation to succeed.

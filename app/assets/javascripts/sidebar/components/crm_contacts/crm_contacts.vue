@@ -38,6 +38,9 @@ export default {
   },
   apollo: {
     contacts: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query: getIssueCrmContactsQuery,
       variables() {
         return this.queryVariables;
@@ -58,6 +61,8 @@ export default {
           return this.queryVariables;
         },
         updateQuery(prev, { subscriptionData }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           const draftData = subscriptionData?.data?.issueCrmContactsUpdated;
           if (prev && draftData) return { issue: draftData };
           return prev;

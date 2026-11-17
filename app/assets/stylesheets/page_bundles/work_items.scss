@@ -14,49 +14,21 @@ $work-item-overview-gap-width: 2rem;
 }
 
 
-// stylelint-disable-next-line gitlab/no-gl-class, gitlab/no-has -- scoped to a specific work-item-view element
+// stylelint-disable-next-line gitlab/no-gl-class -- scoped to a specific work-item-view element
 .gl-modal .work-item-view,
-:where(.page-with-panels) .work-item-view, // when it's in a panel, treat work items like drawers
-.work-item-detail-panel .work-item-view:not(:has(.design-detail)) {
+:where(.page-with-panels) .work-item-view { // when it's in a panel, treat work items like drawers
   container-name: work-item-view;
   container-type: inline-size;
-}
-
-.work-item-detail-panel {
-  // Bottom clearance from the panel's rounded edge is provided by .panel-content;
-  // duplicating it here made the drawer's scroll area shorter than other panels.
-  @apply gl-pt-0;
-  @apply gl-h-full;
-  @apply gl-bg-default;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  contain: layout;
-  transition: none;
 }
 
 .workplan-editor {
   margin-inline: calc(var(--container-padding-x) * -1);
 }
 
-.work-item-detail-panel-content {
-  @apply gl-flex-1;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  // these allow space for focus rings that are up against the edges of the content div to show
-  margin-inline: -4px;
-  padding-inline: 4px;
-}
-
-// In the work item detail panel the dynamic panel's .panel-content-inner is the
-// scroll container, so the work item detail must not become one itself: its
-// overflow would trap the sticky sidebar and stop it from sticking. Scope this
-// to the .panel-content-inner structure so panels that reuse these classes
-// without a dynamic panel (e.g. the work plan panel) keep their own scrolling.
-.work-item-detail-panel .panel-content-inner .work-item-detail-panel-content {
-  overflow: visible;
+// Side panels don't support deep links to headings, so hide GLFM heading anchors.
+[data-testid="work-item-detail-panel"] a.anchor,
+[data-testid="workplan-panel"] a.anchor {
+  @apply gl-hidden;
 }
 
 @include gl-container-width-down(md, panel) {
@@ -132,14 +104,6 @@ $work-item-overview-gap-width: 2rem;
 @include gl-container-width-up(md) {
    .work-item-attributes-wrapper {
     padding-inline: $gl-spacing-scale-3;
-  }
-
-  .work-item-overview .work-item-overview-right-sidebar {
-    margin-top: 0;
-    grid-row-start: 1;
-    grid-column-start: 2;
-    grid-row-end: 50;
-    @apply gl-pb-10;
   }
 }
 
@@ -358,6 +322,7 @@ $disclosure-hierarchy-chevron-dimension: 1.2rem;
   border: 2px solid var(--gl-focus-ring-outer-color);
   border-radius: var(--gl-border-radius-lg);
   color: var(--gl-text-color-default);
+  padding-block-start: 4rem;
 
   > * {
     display: none;
@@ -365,6 +330,7 @@ $disclosure-hierarchy-chevron-dimension: 1.2rem;
 
   &::after {
     content: attr(data-drop-text);
+    margin-block-end: auto;
   }
 }
 
@@ -567,15 +533,6 @@ ul.content-list {
   top: calc(#{$calc-application-header-height} + var(--layout-sticky-header-height, 3rem) + $gl-spacing-scale-3);
 }
 
-.work-item-detail-panel .flash-container.sticky {
-  top: 0;
-}
-
-// stylelint-disable-next-line gitlab/no-has -- scoped to a specific work-item-detail element
-.work-item-detail-panel [data-testid="work-item-detail"]:has(.issue-sticky-header) .flash-container.sticky {
-  top: calc(var(--layout-sticky-header-height, 3rem) + $gl-spacing-scale-3);
-}
-
 /* stylelint-disable-next-line gitlab/no-gl-class, gitlab/no-has -- scoped to specific dropdown items */
 .gl-new-dropdown-item:has(.sidebar-participant-disabled),
 /* stylelint-disable-next-line gitlab/no-gl-class */
@@ -670,4 +627,66 @@ pre[data-lang-params='duo-question'] {
 // same. Tailwind has no utility for the shared timeline token, so the rule lives here.
 .decision-log-item.is-target {
   background-color: var(--timeline-entry-target-background-color);
+}
+
+// Tailwind has no utility for the illustration base fill token, so the rule lives here.
+.board-empty-state-icon {
+  background-color: var(--gl-illustration-base-fill-color);
+}
+
+// GlAvatarsInline keeps 12px text in its +N badge at every avatar size, which crowds the
+// 16px badge. There is no prop or utility for the badge text, so the rule lives here.
+// stylelint-disable-next-line gitlab/no-gl-class -- the badge is internal to GlAvatarsInline
+.avatars-inline-compact .gl-avatars-inline-badge {
+  font-size: 9px;
+}
+
+// The Workplan status bar flows its Duo gradient while Duo is working, with an aura that
+// follows it. The aura sits behind the bar with `z-index: -1`, so the bar's parent in the
+// Workplan row sets `gl-isolate` to keep it from slipping behind the widget itself.
+.workplan-status-bar-animated {
+  position: relative;
+  background-size: 100% 400%;
+  animation: workplan-status-bar-flow 3s linear infinite;
+
+  @include gl-prefers-reduced-motion-animation;
+
+  &::after {
+    content: '';
+    @apply gl-pointer-events-none;
+    @apply gl-absolute;
+    inset: -2px -3px;
+    z-index: -1;
+    border-radius: inherit;
+    background: inherit;
+    filter: blur(6px);
+    opacity: 0.35;
+    animation:
+      workplan-status-bar-flow 3s linear infinite,
+      workplan-status-bar-aura 3s ease-in-out infinite;
+
+    @include gl-prefers-reduced-motion-animation;
+  }
+}
+
+// The background holds two gradient cycles, so moving it by one cycle loops seamlessly.
+@keyframes workplan-status-bar-flow {
+  from {
+    background-position: 0 66.667%;
+  }
+
+  to {
+    background-position: 0 0;
+  }
+}
+
+@keyframes workplan-status-bar-aura {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+
+  50% {
+    opacity: 0.6;
+  }
 }

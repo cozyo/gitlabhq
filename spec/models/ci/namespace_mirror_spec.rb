@@ -31,6 +31,10 @@ RSpec.describe Ci::NamespaceMirror, feature_category: :continuous_integration do
     end
   end
 
+  describe 'validations' do
+    it { is_expected.to validate_presence_of(:organization_id) }
+  end
+
   context 'scopes' do
     describe '.by_group_and_descendants' do
       subject(:result) { described_class.by_group_and_descendants(id) }

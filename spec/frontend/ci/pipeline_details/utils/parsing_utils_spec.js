@@ -6,7 +6,6 @@ import {
   keepLatestDownstreamPipelines,
   listByLayers,
   parseData,
-  getMaxNodes,
 } from '~/ci/pipeline_details/utils/parsing_utils';
 import { createNodeDict } from '~/ci/pipeline_details/utils';
 import {
@@ -81,25 +80,6 @@ describe('DAG visualization parsing utilities', () => {
       expect(parsed).toHaveProperty('links');
       expect(Array.isArray(parsed.links)).toBe(true);
       expect(parsed.links.filter(Boolean)).not.toHaveLength(0);
-    });
-  });
-
-  describe('getMaxNodes', () => {
-    it('returns the number of nodes in the most populous generation', () => {
-      const layerNodes = [
-        { layer: 0 },
-        { layer: 0 },
-        { layer: 1 },
-        { layer: 1 },
-        { layer: 0 },
-        { layer: 3 },
-        { layer: 2 },
-        { layer: 4 },
-        { layer: 1 },
-        { layer: 3 },
-        { layer: 4 },
-      ];
-      expect(getMaxNodes(layerNodes)).toBe(3);
     });
   });
 

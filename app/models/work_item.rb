@@ -29,6 +29,8 @@ class WorkItem < Issue
   has_many :work_item_children_by_relative_position, ->(work_item) { work_item_children_keyset_order(work_item) },
     through: :child_links, class_name: 'WorkItem', source: :work_item
 
+  validate :validate_ticket_type_change, on: :update, if: :work_item_type_id_changed?
+
   scope :inc_relations_for_permission_check, -> {
     includes(
       :author, { project: [:project_feature, { namespace: :route }, :group] }, { namespace: [:route] }
@@ -440,6 +442,24 @@ class WorkItem < Issue
     end
   end
 
+  # Isolate the check from pending edits and preserve the source's validation errors.
+  def hierarchy_errors_for_move_to(target_namespace:, target_type:)
+    return [] if target_type.persistable_id == work_item_type_id
+
+    candidate = self.class.find(id)
+    candidate.namespace = target_namespace
+    candidate.work_item_type_id = target_type.persistable_id
+    candidate.hierarchy_type_change_errors
+  end
+
+  protected
+
+  # Check only hierarchy rules so unrelated validation cannot block a move.
+  def hierarchy_type_change_errors
+    allowed_work_item_type_change
+    errors.full_messages
+  end
+
   private
 
   override :parent_link_confidentiality
@@ -485,6 +505,13 @@ class WorkItem < Issue
     validate_parent_restrictions(parent_link)
     validate_child_restrictions(child_links)
     validate_depth(parent_link, child_links)
+  end
+
+  # Tickets need a requester, which only Issues::ConvertToTicketService sets alongside the type change.
+  def validate_ticket_type_change
+    return unless work_item_type&.ticket? && service_desk_reply_to.blank?
+
+    errors.add(:work_item_type_id, _('can only be changed to ticket with the /convert_to_ticket quick action.'))
   end
 
   def validate_parent_restrictions(parent_link)

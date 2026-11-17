@@ -85,6 +85,8 @@ Gems stored in the same repository should be referenced in `Gemfile` with the `p
 You can see example adding a new gem: [!121676](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121676).
 
 1. Pick a good name for the gem, by following the [Gem naming](#gem-naming) convention.
+1. [Reserve the gem name](#reserve-a-gem-name) on RubyGems with a merge request to
+   [`gitlab-org/ruby/gitlab-rubygems-stubs`](https://gitlab.com/gitlab-org/ruby/gitlab-rubygems-stubs).
 1. Create the new gem in `gems/<name-of-gem>` with `bundle gem gems/<name-of-gem> --no-exe --no-coc --no-ext --no-mit`.
 1. Remove the `.git` folder in `gems/<name-of-gem>` with `rm -rf gems/<name-of-gem>/.git`.
 1. Remove the auto-generated RBS `sig/` directory with `rm -r gems/<name-of-gem>/sig/`.
@@ -132,14 +134,18 @@ You can see example adding a new gem: [!121676](https://gitlab.com/gitlab-org/gi
            gem_name: "<name-of-gem>"
      ```
 
-   - To `.gitlab/ci/gitlab-gems.gitlab-ci.yml` add:
+     The `validate-gem` job runs `scripts/validate-monorepo-gem`, which fails until the
+     gem name is reserved on RubyGems with `gitlab_rubygems` as an owner. Until the
+     reservation is published, set `skip_gem_validation: true` in `inputs`, with a
+     comment linking the reservation merge request. Remove it once
+     `scripts/validate-monorepo-gem <name-of-gem>` passes.
 
-     ```yaml
-     include:
-       - local: .gitlab/ci/templates/gem.gitlab-ci.yml
-         inputs:
-           gem_name: "<name-of-gem>"
-     ```
+     The `gems:dependency_graph` job finds every gem in `gems/` and `vendor/gems/` that has a
+     `.gitlab-ci.yml`, so you do not have to add the gem to another CI file.
+
+     If a job in the gem's `.gitlab-ci.yml` uses `needs:pipeline:job` for a root pipeline
+     job other than `clone-gitlab-repo`, add that root pipeline job to the `needs` of
+     `gems:test` in `.gitlab/ci/gems.gitlab-ci.yml`.
 
 1. Reference Gem in `Gemfile` with:
 
@@ -324,22 +330,17 @@ to store them in monorepo:
 ### Handling of an existing gems in `vendor/gems`
 
 - For in-house Gems that do not have external repository and are currently stored in `vendor/gems/`:
-
   - For Gems that are used by other repositories:
-
     - We will migrate it into its own repository.
     - We will start or continue publishing them via RubyGems.
     - Those Gems will be referenced via version in `Gemfile` and fetched from RubyGems.
-
   - For Gems that are only used by monorepo:
-
     - We will stop publishing new versions to RubyGems.
     - We will not pull from RubyGems already published versions since there might
       be applications dependent on those.
     - We will move those gems to `gems/`.
     - Those Gems will be referenced via `path:` in `Gemfile`.
 - For `vendor/gems/` that are external and vendored in monorepo:
-
   - We will maintain them in the repository if they require some fixes that cannot be or are not yet upstreamed.
   - It is expected that vendored gems might be published by third-party.
   - Those Gems will not be published by us to RubyGems.
@@ -351,7 +352,31 @@ to store them in monorepo:
 
 We may reserve gem names as a precaution before publishing any public code that contains a new gem, to avoid name-squatters taking over the name in RubyGems.
 
-To reserve a gem name, follow the steps to [Create and publish a Ruby gem](#create-and-publish-a-ruby-gem), with the following changes:
+Reserve gem names with a merge request to
+[`gitlab-org/ruby/gitlab-rubygems-stubs`](https://gitlab.com/gitlab-org/ruby/gitlab-rubygems-stubs).
+Everyone can contribute to it:
+
+1. Add `gems/<name-of-gem>/README.md` that names the gem and links to where it is developed.
+1. Optional. Add `gems/<name-of-gem>/maintainers.txt` with the RubyGems handles, one for each
+   line, of the people who work on the gem. Maintainers can push releases but not manage
+   ownership. Every gem is owned by `gitlab_rubygems`.
+1. Check the `plan` job in the merge request pipeline. It shows what the reservation publishes.
+1. After the merge, the `publish` job publishes a `0.0.0` stub whose `lib/<name-of-gem>.rb`
+   raises `Reserved for GitLab`, and invites `gitlab_rubygems` as owner and the listed
+   maintainers. Check the job output and `https://rubygems.org/gems/<name-of-gem>`.
+1. Each invitation must be accepted before the role counts. Ask the `gitlab_rubygems` owners
+   to accept theirs, and confirm the ownership in the private
+   [RubyGems committee project](https://gitlab.com/gitlab-dependency-committees/rubygems-committee/-/issues/).
+   Once `gitlab_rubygems` has accepted, the `release` job removes the account that published
+   the stub.
+1. Run `scripts/validate-monorepo-gem <name-of-gem>` to verify the reservation, then remove
+   `skip_gem_validation: true` from the gem's `.gitlab-ci.yml`.
+
+The project's [README](https://gitlab.com/gitlab-org/ruby/gitlab-rubygems-stubs/-/blob/main/README.md)
+describes its pipeline and how to set up the dedicated RubyGems account it publishes from.
+
+If you cannot use the project, reserve the name manually by following the steps to
+[Create and publish a Ruby gem](#create-and-publish-a-ruby-gem), with the following changes:
 
 - Use `0.0.0` as the version.
 - Include a single file `lib/NAME.rb` with the content `raise "Reserved for GitLab"`.

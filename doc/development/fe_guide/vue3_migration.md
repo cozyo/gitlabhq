@@ -139,6 +139,8 @@ Component's computed properties / methods or external helpers.
 **Why**
 
 `$on`, `$once`, and `$off` methods [are removed](https://github.com/vuejs/rfcs/blob/master/active-rfcs/0020-events-api-change.md) from the Vue instance, so in Vue 3 it can't be used to create an event hub.
+The `bv::show::tooltip` and `bv::hide::tooltip` BootstrapVue root events rely on the same `$root.$on` mechanism.
+See [Tooltips on elements that cannot take focus](accessibility/best_practices.md#tooltips-on-elements-that-cannot-take-focus).
 
 **When to use**
 
@@ -357,7 +359,14 @@ The scanner prints output like this:
 
 The fields are:
 
-- `holds` is the kind of state found in the module.
+- `holds` is the kind of state found in the module. Besides stores, Apollo clients, and event hubs,
+  the scanner finds module state written in plain JavaScript:
+  - `reassigned-let`: a module-scope `let` that a function assigns, such as a memoized app.
+  - `mutated-collection`: a module-scope `Map`, `Set`, `WeakMap`, or `WeakSet` that a function writes.
+  - `vue-instance`: a `new Vue()` at module scope.
+  - `import-at-load`: a dynamic `import()` that runs when the module loads.
+  - `listener-at-load`: an event listener or an `axios` interceptor added when the module loads.
+  - `static-state`: a static class field that a method assigns.
 - The chain shows how each lane reaches the module. `V2` or `V3` marks the lane of each step.
 - `sink` names the module that reverted the subtree to Vue 2, when there is one.
   After the bundler follows `exposedToVue`, only a module on `INFECTION_BLOCKLIST` can be a sink.
@@ -368,13 +377,26 @@ The fields are:
 1. Usual fix: Move the state into its own module that is not exposed to Vue. It imports nothing, or only modules that are not exposed to Vue themselves.
    The bundler never duplicates such a module, so every lane shares one copy.
    `app/assets/javascripts/lib/graphql_pending_requests.js` and `app/assets/javascripts/graphql_shared/issuable_client_state.js` are existing examples.
-1. Alternative: When the state module must keep its imports, add it to `INFECTION_BLOCKLIST` in `config/vue3migration/aliases.js`.
-   Every lane then shares one copy, but the subtree below the module runs Vue 2 inside a Vue 3 page.
-   `app/assets/javascripts/lib/utils/breadcrumbs_state.js` is an existing example.
+   A module that only configures a library can import the library's config module directly, as
+   `ee/app/assets/javascripts/commons/duo_ui.js` does.
+   When Vue code imports the module only for constants, move the constants to their own module,
+   as `app/assets/javascripts/behaviors/preview_markdown_events.js` does. Then only one lane
+   imports the module with the state.
+1. Alternative: When the state cannot move out of a module that is exposed to Vue, create it with
+   `pageSingleton(key, create)` from `~/lib/utils/page_singleton`. The module is still built
+   twice, but both copies share the value. The copy that runs first creates it, and that is
+   usually `main`. Use this for an app mounted once per page, an Apollo client, or listeners
+   added at import time. `app/assets/javascripts/tooltips/index.js` and
+   `app/assets/javascripts/lib/utils/axios_utils.js` are existing examples.
 1. For flat reactive state, use `observable()` from `~/lib/utils/observable`.
+1. When each copy can keep its own state, add the module to `DUPLICATION_EXPECTED` in
+   `scripts/frontend/infection_scanner/infection_scanner.mjs`. Examples are a cache of values the
+   copy computes itself, or state that only the copy that writes it reads.
 
-Use the blocklist only for a module that runs no Vue-version-specific setup.
-A Pinia instance or a `VueApollo` provider is bound to the Vue version that built it, so one shared copy binds the wrong one.
+Do not share a Pinia instance or a `VueApollo` provider. Each is bound to the Vue version that built it.
+
+`INFECTION_BLOCKLIST` in `config/vue3migration/aliases.js` is a last resort. A blocklisted module
+and its whole import tree build as Vue 2, also inside a Vue 3 page.
 
 ### Handling libraries that do not work with `@vue/compat`
 
@@ -471,11 +493,12 @@ the same optional fields. The described module must be a bundler entry. The load
 entry name from `config/helpers/entry_points.js` or from the page's path, and raises an error for
 any other module.
 
-You cannot migrate `main` this way. `config/helpers/entry_points.js` declares it as
-`default: ['./main']`, and `config/webpack.helpers.js` prepends it to every page entry instead of
-emitting it as a bundle of its own, so there is no asset for Rails to swap. The loader raises an
-error if it finds a `main.vue3_migration.yml`. For code reached from `main.js`, use
-[Option 2](#option-2-migrate-your-page-partially-using-vue3) instead.
+`main` is a global bundle too. `config/helpers/entry_points.js` declares it as
+`entrypoints/main.js`, and the layout loads it before the page entry, so its migration file is
+`entrypoints/main.vue3_migration.yml`. With the `main` flag on, every page whose own flag is off
+runs `main` on Vue 3 next to a Vue 2 page entry. A module that holds page-wide state and is reached
+from both sides must share that state. For how, see
+[Module-scope singletons](#module-scope-singletons).
 
 The migration steps below apply unchanged, except that step 1 points at the bundle's entry module
 in `config/helpers/entry_points.js` instead of a page under `pages/`.
@@ -582,10 +605,6 @@ page entrypoint.
 1. Proceed with the feature flag rollout with the `user` actor.
 1. Upon removing the feature flag, import `~/my_app?vue3` directly and delete both the conditional
    and the Vue 2 import.
-
-Option 2 is also the only route for code reached from `main.js`, including `main_ee.js` and
-`main_jh.js`. These files run on every page and are compiled into every page entry, so they have
-no bundle name a `vue3_migration.yml` could target.
 
 One caution applies. A module shared between an infected subtree and the rest of the app is built
 twice, once per runtime. This is fine for stateless code, but a module-level singleton, such as an

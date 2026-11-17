@@ -7,7 +7,7 @@ RSpec.describe Mcp::Tools::Projects::GetProjectTool, feature_category: :mcp_serv
   let_it_be(:project) { create(:project, :public, :repository) }
 
   let(:params) { { project_id: project.id.to_s } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -25,7 +25,7 @@ RSpec.describe Mcp::Tools::Projects::GetProjectTool, feature_category: :mcp_serv
 
   describe '#build_variables' do
     it 'resolves the project from its numeric ID' do
-      expect(tool.build_variables).to eq({ fullPath: project.full_path })
+      expect(tool.build_variables).to eq({ includeWorkItemTypes: false, fullPath: project.full_path })
     end
 
     context 'with a full path' do
@@ -59,6 +59,14 @@ RSpec.describe Mcp::Tools::Projects::GetProjectTool, feature_category: :mcp_serv
         expect { tool.build_variables }.to raise_error(ArgumentError, /Provide exactly one of/)
       end
     end
+
+    context 'with the work_item_types facet' do
+      let(:params) { { project_id: project.id.to_s, include: ['work_item_types'] } }
+
+      it 'turns the facet on' do
+        expect(tool.build_variables[:includeWorkItemTypes]).to be(true)
+      end
+    end
   end
 
   describe 'integration' do
@@ -69,7 +77,7 @@ RSpec.describe Mcp::Tools::Projects::GetProjectTool, feature_category: :mcp_serv
 
       expect(GitlabSchema).to have_received(:execute).with(
         anything,
-        variables: { fullPath: project.full_path },
+        variables: { includeWorkItemTypes: false, fullPath: project.full_path },
         context: hash_including(current_user: user)
       )
     end
@@ -86,6 +94,24 @@ RSpec.describe Mcp::Tools::Projects::GetProjectTool, feature_category: :mcp_serv
         visibility: 'public',
         web_url: project.web_url
       })
+    end
+
+    it 'omits work_item_types unless the facet is requested' do
+      expect(tool.execute[:structuredContent]).not_to have_key(:work_item_types)
+    end
+
+    context 'with the work_item_types facet' do
+      let(:params) { { project_id: project.id.to_s, include: ['work_item_types'] } }
+
+      it 'returns each type with its widget types flattened', :aggregate_failures do
+        types = tool.execute[:structuredContent][:work_item_types]
+        issue = types.find { |type| type[:name] == 'Issue' }
+
+        expect(types).to be_an(Array)
+        expect(issue.keys).to match_array(%i[id name icon_name widget_types])
+        expect(issue[:id]).to start_with('gid://gitlab/WorkItems::Type/')
+        expect(issue[:widget_types]).to include('DESCRIPTION', 'LABELS')
+      end
     end
 
     it 'unwraps the global ID into a plain numeric ID' do
@@ -112,7 +138,7 @@ RSpec.describe Mcp::Tools::Projects::GetProjectTool, feature_category: :mcp_serv
       let(:params) { { project_id: private_project.id.to_s } }
 
       context 'when the caller is not a member' do
-        let(:tool) { described_class.new(current_user: non_member, params: params) }
+        let(:tool) { described_class.new(current_user: non_member, params: params, access_token: nil) }
 
         it 'uses the same wording as a missing project so existence cannot be inferred' do
           expect { tool.execute }.to raise_error(StandardError, /not found or inaccessible/)

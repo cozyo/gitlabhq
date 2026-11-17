@@ -1,12 +1,16 @@
 <script>
 import produce from 'immer';
 import { debounce, isEmpty, isNull } from 'lodash-es';
-import { GlAvatarLabeled, GlButton, GlCollapsibleListbox, GlModal, GlToastMixin } from '@gitlab/ui';
 import {
-  getFirstPropertyValue,
-  normalizeHeaders,
-  parseIntPagination,
-} from '~/lib/utils/common_utils';
+  GlAvatar,
+  GlBadge,
+  GlButton,
+  GlCollapsibleListbox,
+  GlModal,
+  GlToastMixin,
+} from '@gitlab/ui';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
+import { getFirstPropertyValue, parseIntPagination } from '~/lib/utils/common_utils';
 import { __, s__ } from '~/locale';
 import { createAlert } from '~/alert';
 import searchUsersQuery from '~/graphql_shared/queries/users_search_all_paginated.query.graphql';
@@ -38,7 +42,8 @@ export default {
   name: 'PlaceholderActions',
   components: {
     BypassConfirmationMessage,
-    GlAvatarLabeled,
+    GlAvatar,
+    GlBadge,
     GlButton,
     GlCollapsibleListbox,
     GlModal,
@@ -72,6 +77,8 @@ export default {
 
   data() {
     return {
+      users: undefined,
+      nonEnterpriseMembers: undefined,
       isConfirmLoading: false,
       isCancelLoading: false,
       isNotifyLoading: false,
@@ -91,7 +98,6 @@ export default {
   },
 
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     users: {
       query: searchUsersQuery,
       variables() {
@@ -109,7 +115,6 @@ export default {
         this.onError();
       },
     },
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     nonEnterpriseMembers: {
       query: groupNonEnterpriseMembersQuery,
       variables() {
@@ -433,6 +438,7 @@ export default {
         id: gid,
         text: name,
         value: gid,
+        isEnterprise: true,
       };
     },
 
@@ -586,13 +592,25 @@ export default {
         @bottom-reached="loadMoreUsers"
       >
         <template #list-item="{ item }">
-          <gl-avatar-labeled
-            shape="circle"
-            :size="32"
-            :src="item.avatarUrl"
-            :label="item.text"
-            :sub-label="`@${item.username}`"
-          />
+          <span class="gl-flex gl-items-center">
+            <gl-avatar
+              class="gl-mr-3 gl-shrink-0"
+              :size="32"
+              :src="item.avatarUrl"
+              :entity-name="item.text"
+              :alt="''"
+            />
+            <span class="gl-flex gl-min-w-0 gl-flex-col gl-gap-1">
+              <gl-badge
+                v-if="isNonEnterpriseMembersMode && item.isEnterprise"
+                class="gl-self-start"
+                variant="info"
+                >{{ __('Enterprise') }}</gl-badge
+              >
+              <span class="gl-break-words gl-font-bold">{{ item.text }}</span>
+              <span class="gl-break-words gl-text-subtle">@{{ item.username }}</span>
+            </span>
+          </span>
         </template>
 
         <template #footer>

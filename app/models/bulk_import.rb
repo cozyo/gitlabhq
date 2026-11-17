@@ -10,6 +10,7 @@ class BulkImport < ApplicationRecord
   MIN_MAJOR_VERSION = 14
   MIN_MINOR_VERSION_FOR_PROJECT = 4
   PURGE_CONFIGURATION_DELAY = 24.hours
+  TRACKER_COUNT_BATCH_SIZE = 100
 
   belongs_to :user, optional: false
   belongs_to :organization, class_name: 'Organizations::Organization'
@@ -55,7 +56,7 @@ class BulkImport < ApplicationRecord
     end
 
     event :cancel do
-      transition any => :canceled
+      transition [:created, :started] => :canceled
     end
 
     after_transition any => [:finished, :failed, :timeout] do |bulk_import|
@@ -103,7 +104,7 @@ class BulkImport < ApplicationRecord
       bulk_import.track_job_import_event('finish_gitlab_migration')
     end
 
-    # fail_op and cancel are allowed from any state, so only count imports that were still running.
+    # fail_op is allowed from any state, so only count imports that were still running.
     after_transition [:created, :started] => :failed do |bulk_import|
       bulk_import.track_job_import_event('fail_gitlab_migration')
     end
@@ -252,17 +253,57 @@ class BulkImport < ApplicationRecord
     when 'start_gitlab_migration'
       properties[:same_instance] = source_equals_destination?.to_s
     when 'finish_gitlab_migration'
+      imported_objects_count, source_objects_count, imported_with_tracked_source_count = tracker_object_counts
+
       properties.merge!(
-        total_failure_count: failures.count,
-        duration_seconds: duration_seconds,
-        imported_objects_count: trackers.sum(:imported_objects_count),
-        migrated_entities_count: entities.with_status(:finished).count
+        {
+          total_failure_count: failures.count,
+          duration_seconds: duration_seconds,
+          imported_objects_count: imported_objects_count,
+          fidelity_rate: fidelity_rate(imported_with_tracked_source_count, source_objects_count),
+          migrated_entities_count: entities.with_status(:finished).count
+        }.compact
       )
     else # fail_gitlab_migration, cancel_gitlab_migration, timeout_gitlab_migration
       properties.merge!(total_failure_count: failures.count, duration_seconds: duration_seconds)
     end
 
     properties
+  end
+
+  # Sums tracker object counts across every entity of the import, in batches.
+  # Not every pipeline records a source count, so the values used for fidelity_rate
+  # filter for trackers whose source_objects_count is at least 1.
+  #
+  # @return [Array(Integer, Integer, Integer)] imported_count across all trackers,
+  #   source_objects_count and imported_with_tracked_source_count across trackers with a tracked source count
+  def tracker_object_counts
+    imported_count = 0
+    source_objects_count = 0
+    imported_with_tracked_source_count = 0
+
+    entities.each_batch(of: TRACKER_COUNT_BATCH_SIZE) do |batch|
+      batch_imported_count, batch_source_objects_count, batch_imported_with_tracked_source_count =
+        BulkImports::Tracker
+          .where(bulk_import_entity_id: batch.select(:id))
+          .pick(Arel.sql(<<~SQL.squish))
+            SUM(imported_objects_count),
+            SUM(source_objects_count) FILTER (WHERE source_objects_count >= 1),
+            SUM(imported_objects_count) FILTER (WHERE source_objects_count >= 1)
+          SQL
+
+      imported_count += batch_imported_count.to_i
+      source_objects_count += batch_source_objects_count.to_i
+      imported_with_tracked_source_count += batch_imported_with_tracked_source_count.to_i
+    end
+
+    [imported_count, source_objects_count, imported_with_tracked_source_count]
+  end
+
+  def fidelity_rate(imported_with_tracked_source_count, source_objects_count)
+    return if source_objects_count == 0
+
+    imported_with_tracked_source_count.fdiv(source_objects_count)
   end
 
   # For Offline Transfer, "source" is a file uploaded from another instance, so

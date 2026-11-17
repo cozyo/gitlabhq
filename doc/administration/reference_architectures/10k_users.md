@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Deploy and scale a GitLab Self-Managed instance for up to 10,000 users or 200 RPS with high availability, database replication, and infrastructure sizing.
 title: 'Reference architecture: Up to 200 RPS or 10,000 users'
 ---
@@ -1522,7 +1522,6 @@ To configure the Praefect nodes, on each one:
    must be configured first before the others as follows:
 
    1. In the `/etc/gitlab/gitlab.rb` file, change the `praefect['auto_migrate']` setting value from `false` to `true`
-
    1. To ensure database migrations are only run during reconfigure and not automatically on upgrade, run:
 
    ```shell

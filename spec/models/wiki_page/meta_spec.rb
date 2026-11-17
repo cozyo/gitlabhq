@@ -145,7 +145,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
     it { is_expected.to have_many(:todos) }
     it { is_expected.to have_many(:notes) }
 
-    it do
+    it 'has many Wikis::UserMention user_mentions keyed by wiki_page_meta_id' do
       is_expected
         .to have_many(:user_mentions)
         .class_name('Wikis::UserMention')

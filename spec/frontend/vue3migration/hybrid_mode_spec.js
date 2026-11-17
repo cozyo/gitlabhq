@@ -25,6 +25,8 @@ import VIfElseWithDirective from './components/v_if_else_with_directive.vue';
 import ParentWithSlotOrder from './components/parent_with_slot_order.vue';
 import ParentWithSlotOrderForStub from './components/parent_with_slot_order_for_stub.vue';
 import ChildWithMultipleSlots from './components/child_with_multiple_slots.vue';
+import KeydownSpaceHandler from './components/keydown_space_handler.vue';
+import ParentWithAsyncChild from './components/async_slot_directive/parent_with_async_child.vue';
 
 describe('Vue.js 3 + Vue.js 2 compiler edge cases', () => {
   it('correctly renders fallback content', () => {
@@ -103,7 +105,6 @@ describe('Vue.js 3 + Vue.js 2 compiler edge cases', () => {
    * the W3C standard key values.
    */
   it('handles keydown.space event triggered via test-utils', async () => {
-    const KeydownSpaceHandler = (await import('./components/keydown_space_handler.vue')).default;
     const wrapper = mount(KeydownSpaceHandler);
 
     expect(wrapper.find('[data-testid="activated"]').exists()).toBe(false);
@@ -544,9 +545,6 @@ describe('Vue.js 3 + Vue.js 2 compiler edge cases', () => {
    * if it's not already set, preserving the original slot context from the defining component.
    */
   it('resolves directives in slot content of async components from the defining component', async () => {
-    const ParentWithAsyncChild = (
-      await import('./components/async_slot_directive/parent_with_async_child.vue')
-    ).default;
     const wrapper = mount(ParentWithAsyncChild);
     await waitForPromises();
 

@@ -12,7 +12,7 @@ import { frecentProjectsMock } from '../../../mock_data';
 
 Vue.use(VueApollo);
 
-describe('FrequentlyVisitedProjects', () => {
+describe('FrequentProjects', () => {
   /** @type {import('@vue/test-utils').Wrapper} */
   let wrapper;
   /** @type {jest.Mock} */

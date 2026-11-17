@@ -94,7 +94,7 @@ describe('IntegrationStatus', () => {
         icon: 'license',
         variant: 'tier',
       });
-      expect(findBadge().text()).toBe(wrapper.vm.$options.i18n.premiumTitle);
+      expect(findBadge().text()).toBe('Premium');
     });
 
     it('displays premium feature badge when featureName is provided and is not available for the project via glLicensedFeatures', () => {
@@ -106,7 +106,7 @@ describe('IntegrationStatus', () => {
         icon: 'license',
         variant: 'tier',
       });
-      expect(findBadge().text()).toBe(wrapper.vm.$options.i18n.premiumTitle);
+      expect(findBadge().text()).toBe('Premium');
     });
   });
 });

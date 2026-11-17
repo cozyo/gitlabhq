@@ -11,10 +11,6 @@ $wiki-page-gap: var(--gl-spacing-scale-6);
       @apply gl-flex-grow;
   }
 
-  .wiki-sidebar-header-toggle {
-    flex-grow: 0;
-  }
-
   @include gl-container-width-up(md) {
     button.sidebar-toggle {
       display: none;
@@ -469,8 +465,8 @@ ul.wiki-pages-list.content-list {
     // the middle of the printed page. Unstick it and let the browser repeat
     // `<thead>` across page breaks instead.
     [data-print-scale-container][data-sticky-header] > table:not(.code) {
-      > thead th,
-      > tbody > tr:first-child > th {
+      > thead:first-of-type > tr:first-child > th,
+      > tbody:first-of-type > tr:first-child > th {
         position: static;
       }
     }

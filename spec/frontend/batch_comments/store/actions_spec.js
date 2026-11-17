@@ -246,7 +246,49 @@ describe('Batch comments store actions', () => {
       await expect(store.publishReviewInBatches({}, 1)).resolves.toEqual({
         review_id: 5,
         reviewer_state_error: 'error',
+        unpublished_drafts: [],
       });
+    });
+
+    it('keeps drafts that failed to publish and publishes the remaining batches', async () => {
+      mock
+        .onPost()
+        .replyOnce(HTTP_STATUS_OK, {
+          review_id: 5,
+          unpublished_drafts: [{ id: 1, errors: ['boom'] }],
+        })
+        .onPost()
+        .replyOnce(HTTP_STATUS_OK, { review_id: 5 })
+        .onPost()
+        .replyOnce(HTTP_STATUS_OK, {
+          review_id: 5,
+          unpublished_drafts: [{ id: 3, errors: ['bang'] }],
+        });
+      jest.spyOn(axios, 'post');
+
+      store.$patch({ drafts: [{ id: 1 }, { id: 2 }, { id: 3 }] });
+
+      await expect(store.publishReviewInBatches({}, 1)).resolves.toEqual({
+        review_id: 5,
+        unpublished_drafts: [
+          { id: 1, errors: ['boom'] },
+          { id: 3, errors: ['bang'] },
+        ],
+      });
+      expect(axios.post).toHaveBeenCalledTimes(3);
+      expect(store.drafts).toEqual([
+        { id: 1, publish_errors: ['boom'] },
+        { id: 3, publish_errors: ['bang'] },
+      ]);
+    });
+
+    it('stops publishing when a batch fails', async () => {
+      mock.onPost().replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+
+      store.$patch({ drafts: [{ id: 1 }] });
+
+      await expect(store.publishReviewInBatches({}, 1)).rejects.toThrow();
+      expect(store[types.RECEIVE_PUBLISH_REVIEW_ERROR]).toHaveBeenCalled();
     });
 
     it('publishes every batch into one review when improvedReviewEmail is enabled', async () => {

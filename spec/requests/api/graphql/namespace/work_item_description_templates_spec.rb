@@ -63,7 +63,27 @@ RSpec.describe 'getting work item description templates', feature_category: :gro
       expect(".gitlab/issue_templates/#{template['name']}.md").to eq(template_files.to_a[index][0])
       expect(template["content"]).to eq(template_files.to_a[index][1])
       expect(template["category"]).to eq("Project Templates")
-      expect(template["projectId"]).to eq(project.id)
+      expect(template["projectId"]).to eq(project.id.to_s)
+    end
+  end
+
+  context 'with a project ID that does not fit in a 32-bit integer' do
+    let_it_be(:large_id_project) do
+      create(:project, :custom_repo, id: 9_000_000_004_834, files: template_files, group: group)
+    end
+
+    # The fixed ID means a fixed repository path that outlives the database
+    # rollback, so remove it or later runs fail the repository absence check.
+    after(:context) do
+      large_id_project.repository.raw.remove
+    end
+
+    it 'returns the project ID of each template' do
+      post_graphql(generate_query(full_path: large_id_project.project_namespace.full_path), current_user: current_user)
+
+      expect(graphql_errors).to be_nil
+      expect(expected_graphql_data.pluck('projectId')).to all(eq('9000000004834'))
+      expect(expected_graphql_data.count).to eq(template_files.count)
     end
   end
 

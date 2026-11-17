@@ -22,6 +22,10 @@ RSpec.describe 'Merge Requests Diffs stream', feature_category: :code_review_wor
   end
 
   describe 'GET diffs_stream' do
+    before do
+      stub_feature_flags(rapid_diffs_diff_blobs: false)
+    end
+
     def go(**extra_params)
       params = {
         namespace_id: project.namespace.to_param,
@@ -86,26 +90,6 @@ RSpec.describe 'Merge Requests Diffs stream', feature_category: :code_review_wor
         end
 
         go
-      end
-
-      context 'when rapid_diffs_on_mr_show feature flag is disabled' do
-        before do
-          stub_feature_flags(rapid_diffs_on_mr_show: false)
-        end
-
-        it 'does not include only_context_commits in options' do
-          expected_options = diff_options_hash.except(:only_context_commits)
-
-          expect_next_instance_of(::Projects::MergeRequests::DiffsStreamController) do |controller|
-            context = controller.view_context
-            allow(controller).to receive(:view_context).and_return(context)
-            expect(controller).to receive(:stream_diff_files)
-              .with(expected_options, context)
-              .and_call_original
-          end
-
-          go
-        end
       end
     end
 
@@ -212,14 +196,38 @@ RSpec.describe 'Merge Requests Diffs stream', feature_category: :code_review_wor
       end
     end
 
-    include_examples 'with diffs_blobs param'
+    include_examples 'with rapid_diffs_diff_blobs enabled'
 
     context 'when changed paths are not returned in sorted order' do
       let_it_be(:merge_request) do
         create(:merge_request_with_diffs, target_project: project, source_project: project)
       end
 
-      include_examples 'with diffs_blobs param'
+      include_examples 'with rapid_diffs_diff_blobs enabled'
+    end
+
+    context 'with a deleted file' do
+      let_it_be(:deleted_file_merge_request) do
+        project.repository.delete_file(
+          user, 'files/ruby/popen.rb',
+          message: 'Delete popen', branch_name: 'delete-popen-stream', start_branch_name: 'master'
+        )
+        create(:merge_request, source_project: project, target_project: project,
+          source_branch: 'delete-popen-stream', target_branch: 'master')
+      end
+
+      def go_deleted
+        get diffs_stream_namespace_project_merge_request_path(
+          namespace_id: project.namespace.to_param, project_id: project, id: deleted_file_merge_request.iid
+        )
+      end
+
+      it 'streams it collapsed' do
+        go_deleted
+
+        expect(response.body).to include('File deleted.')
+        expect(response.body).not_to include('System commands must be given as an array of strings')
+      end
     end
 
     context 'when only_context_commits is true' do
@@ -256,6 +264,126 @@ RSpec.describe 'Merge Requests Diffs stream', feature_category: :code_review_wor
         end
 
         go(only_context_commits: true)
+      end
+
+      context 'when merge request has no commits' do
+        before do
+          allow_next_found_instance_of(MergeRequest) do |instance|
+            allow(instance).to receive(:has_no_commits?).and_return(true)
+          end
+        end
+
+        it 'streams context commit diffs by default' do
+          expected_options = diff_options_hash.merge(only_context_commits: true)
+
+          expect_next_instance_of(::Projects::MergeRequests::DiffsStreamController) do |controller|
+            context = controller.view_context
+            allow(controller).to receive(:view_context).and_return(context)
+            expect(controller).to receive(:stream_diff_files)
+              .with(expected_options, context)
+              .and_call_original
+          end
+
+          go
+        end
+
+        it 'streams the requested commit when commit_id is set' do
+          expected_options = diff_options_hash.merge(commit_id: commit_id)
+
+          expect_next_instance_of(::Projects::MergeRequests::DiffsStreamController) do |controller|
+            context = controller.view_context
+            allow(controller).to receive(:view_context).and_return(context)
+            expect(controller).to receive(:stream_diff_files)
+              .with(expected_options, context)
+              .and_call_original
+          end
+
+          go(commit_id: commit_id)
+        end
+      end
+    end
+  end
+
+  describe 'GET diffs_stream rate limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+    let_it_be(:public_project) { create(:project, :public, :repository) }
+    let_it_be(:public_merge_request) do
+      create(:merge_request, source_project: public_project, target_project: public_project)
+    end
+
+    let_it_be(:other_project) { create(:project, :public, :repository) }
+    let_it_be(:other_merge_request) do
+      create(:merge_request, source_project: other_project, target_project: other_project)
+    end
+
+    let(:ip) { '203.0.113.1' }
+    let(:other_ip) { '203.0.113.2' }
+
+    def stream(merge_request, from: ip)
+      get diffs_stream_namespace_project_merge_request_path(
+        namespace_id: merge_request.project.namespace.to_param,
+        project_id: merge_request.project,
+        id: merge_request.iid
+      ), env: { 'REMOTE_ADDR' => from }
+    end
+
+    before do
+      stub_application_setting(merge_request_diff_resources_request_limit: 1)
+    end
+
+    context 'when anonymous' do
+      before do
+        sign_out(:user)
+      end
+
+      it 'blocks the IP address on every project and merge request', :aggregate_failures do
+        stream(public_merge_request)
+        expect(response).to have_gitlab_http_status(:success)
+
+        stream(other_merge_request)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'does not count requests from another IP address' do
+        stream(public_merge_request)
+        stream(public_merge_request, from: other_ip)
+
+        expect(response).to have_gitlab_http_status(:success)
+      end
+    end
+
+    context 'when signed in' do
+      it 'blocks the user from any IP address', :aggregate_failures do
+        stream(public_merge_request)
+        expect(response).to have_gitlab_http_status(:success)
+
+        stream(other_merge_request, from: other_ip)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
+    context 'when the merge_request_diff_resources_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(merge_request_diff_resources_rate_limit: false)
+      end
+
+      it 'logs the requests over the limit without blocking them', :aggregate_failures do
+        # RequestStore::Middleware clears the store when the request ends, so read the state while it runs.
+        states = []
+        allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_wrap_original do |original, results|
+          original.call(results)
+          next unless results.key?('applimiter_merge_request_diff_resources')
+
+          states << Gitlab::Instrumentation::RateLimitState.payload[:rate_limit_state].last
+        end
+
+        2.times do
+          stream(public_merge_request)
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+
+        log_state = 'applimiter_merge_request_diff_resources:limit_mr_diff_resources_by_user_or_ip_log'
+        expect(states).to eq(["#{log_state}:allow", "#{log_state}:log"])
       end
     end
   end

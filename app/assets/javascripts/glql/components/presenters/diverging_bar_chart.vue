@@ -1,19 +1,17 @@
 <script>
-import { GlSkeletonLoader } from '@gitlab/ui';
-import DivergingBarChart from '~/analytics/analytics_dashboards/components/visualizations/diverging_bar_chart.vue';
-import { __ } from '~/locale';
+import DivergingBarChart from '~/explore/analytics_dashboards/components/visualizations/diverging_bar_chart.vue';
 import {
-  dimensionsOf,
-  metricsOf,
   dimensionValue,
   dimensionLabelFormatter,
   labelWithParameter,
   baseFieldKeyOf,
 } from '../../utils/chart_data';
 import { axisFormatterFor, formatCountCompact, unitFor } from '../../utils/value_format';
+import { pageOf } from './bar_list/fold_tail';
+import DimensionRoutedChart from './chart/dimension_routed_chart.vue';
 
 // The two halves are a pair, so the type takes exactly two metrics rather than
-// the "one or more" the shared shell validates.
+// the "one or more" the shared shell validates by default.
 const SERIES_COUNT = 2;
 
 // Counts render thousands as a lowercase `k`, matching the bar list on the same
@@ -29,12 +27,13 @@ const valueFormatterFor = (metric) => {
 export default {
   name: 'DivergingBarChartPresenter',
   components: {
+    DimensionRoutedChart,
     DivergingBarChart,
-    GlSkeletonLoader,
   },
   inject: {
     getVisualizationTitle: { default: () => () => '' },
   },
+  SERIES_COUNT,
   props: {
     data: {
       required: false,
@@ -51,77 +50,63 @@ export default {
       type: Boolean,
       default: false,
     },
+    /**
+     * How many rows each page shows, from the block's `limit`. Null shows all.
+     */
+    pageSize: {
+      required: false,
+      type: Number,
+      default: null,
+    },
   },
   emits: { error: null },
   computed: {
     visualizationTitle() {
       return this.getVisualizationTitle();
     },
-    dimensions() {
-      return dimensionsOf(this.fields);
-    },
-    metrics() {
-      return metricsOf(this.fields);
-    },
-    dimension() {
-      return this.dimensions[0];
-    },
-    nodes() {
-      return this.data?.nodes ?? [];
-    },
-    // Fields arrive after the first render, and an empty set is not yet an
-    // error, so the chart waits for a complete pair rather than drawing one
-    // half of itself.
-    hasSeries() {
-      return Boolean(this.dimension) && this.metrics.length === SERIES_COUNT;
-    },
-    validationError() {
-      if (!this.fields.length) return null;
-      if (this.dimensions.length !== 1) {
-        return __('divergingBarChart display type requires exactly 1 dimension');
-      }
-      if (this.metrics.length !== SERIES_COUNT) {
-        return __('divergingBarChart display type requires exactly 2 metrics');
-      }
-      return null;
-    },
-    rows() {
-      if (this.validationError || !this.dimension) return [];
-
-      const formatLabel = dimensionLabelFormatter(this.nodes, this.dimension);
-
-      return this.nodes.map((node) => ({
-        name: formatLabel(dimensionValue(node, this.dimension)),
-        values: this.metrics.map((metric) => node[metric.key] ?? 0),
-      }));
-    },
-    seriesNames() {
-      return this.metrics.map((metric) => labelWithParameter(metric));
-    },
-    valueFormatters() {
-      return this.metrics.map(valueFormatterFor);
-    },
   },
-  watch: {
-    validationError: {
-      immediate: true,
-      handler(message) {
-        if (message) this.$emit('error', new Error(message));
-      },
+  methods: {
+    // Labels are formatted against every row, so a date bucket reads the same on every page,
+    // and only then sliced to the page.
+    rowsFor(dimension, metrics, page) {
+      const nodes = this.data?.nodes ?? [];
+      const formatLabel = dimensionLabelFormatter(nodes, dimension);
+      const rows = nodes.map((node) => ({
+        name: formatLabel(dimensionValue(node, dimension)),
+        values: metrics.map((metric) => node[metric.key] ?? 0),
+      }));
+
+      return this.pageSize ? pageOf(rows, page, this.pageSize) : rows;
+    },
+    seriesNamesFor(metrics) {
+      return metrics.map((metric) => labelWithParameter(metric));
+    },
+    valueFormattersFor(metrics) {
+      return metrics.map(valueFormatterFor);
     },
   },
 };
 </script>
 
 <template>
-  <div>
-    <gl-skeleton-loader v-if="loading" />
-    <diverging-bar-chart
-      v-else-if="!validationError && hasSeries"
-      :data="rows"
-      :series-names="seriesNames"
-      :value-formatters="valueFormatters"
-      :accessible-title="visualizationTitle"
-    />
-  </div>
+  <dimension-routed-chart
+    display-type="divergingBarChart"
+    :data="data"
+    :fields="fields"
+    :loading="loading"
+    :max-dimensions="1"
+    :min-metrics="$options.SERIES_COUNT"
+    :max-metrics="$options.SERIES_COUNT"
+    :page-size="pageSize"
+    @error="$emit('error', $event)"
+  >
+    <template #one-dimension="{ dimension, metrics, page }">
+      <diverging-bar-chart
+        :data="rowsFor(dimension, metrics, page)"
+        :series-names="seriesNamesFor(metrics)"
+        :value-formatters="valueFormattersFor(metrics)"
+        :accessible-title="visualizationTitle"
+      />
+    </template>
+  </dimension-routed-chart>
 </template>

@@ -3,8 +3,6 @@
 module API
   module WorkItems
     class EmailParticipants < ::API::Base
-      include PaginationParams
-
       before { authenticate! }
       before { check_work_item_rest_api_feature_flag! }
 
@@ -12,6 +10,7 @@ module API
       urgency :low
 
       helpers ::API::Helpers::WorkItems::Authorization
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
 
@@ -28,8 +27,11 @@ module API
 
       helpers do
         def render_email_participants_for(resource_parent, work_item_iid)
+          validate_requested_keys!(available_fields: EMAIL_PARTICIPANT_FIELD_LOOKUP, available_features: nil)
+
           work_item = work_item_for!(resource_parent, work_item_iid)
           authorize_work_item_feature!(work_item)
+          check_pagination_param!
 
           widget = work_item.get_widget(:email_participants)
           not_found!('Email participants are not available for this work item type') unless widget
@@ -37,7 +39,7 @@ module API
           participants = widget.email_participants.with_issue_and_project_ordered
           field_keys = filter_field_keys(params)
 
-          present paginate(participants),
+          present paginate_with_offset_cursor(participants),
             with: Entities::WorkItems::EmailParticipant,
             current_user: current_user,
             fields: field_keys
@@ -56,7 +58,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List email participants of a work item in a namespace.' do
-            detail 'Get a paginated list of email participants for a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of email participants for a work item in a namespace. ' \
               'Project and groups namespaces are supported.'
             hidden true
             success Entities::WorkItems::EmailParticipant
@@ -70,7 +73,7 @@ module API
               desc: 'Comma-separated list of fields to include. ' \
                 "Defaults to #{EMAIL_PARTICIPANT_DEFAULT_FIELDS.join(', ')}. " \
                 "Supported values: #{EMAIL_PARTICIPANT_SUPPORTED_FIELDS.join(', ')}."
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,
@@ -92,7 +95,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List email participants of a work item in a project.' do
-            detail 'Get a paginated list of email participants for a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of email participants for a work item in a project.'
             hidden true
             success Entities::WorkItems::EmailParticipant
             failure FAILURE_RESPONSES
@@ -105,14 +109,14 @@ module API
               desc: 'Comma-separated list of fields to include. ' \
                 "Defaults to #{EMAIL_PARTICIPANT_DEFAULT_FIELDS.join(', ')}. " \
                 "Supported values: #{EMAIL_PARTICIPANT_SUPPORTED_FIELDS.join(', ')}."
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
             boundary_type: :project
           get ':work_item_iid/email_participants' do
-            project = find_project!(params[:id])
+            project = user_project
 
             render_email_participants_for(project, params[:work_item_iid])
           end
@@ -126,7 +130,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List email participants of a work item in a group.' do
-            detail 'Get a paginated list of email participants for a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of email participants for a work item in a group.'
             hidden true
             success Entities::WorkItems::EmailParticipant
             failure FAILURE_RESPONSES
@@ -139,7 +144,7 @@ module API
               desc: 'Comma-separated list of fields to include. ' \
                 "Defaults to #{EMAIL_PARTICIPANT_DEFAULT_FIELDS.join(', ')}. " \
                 "Supported values: #{EMAIL_PARTICIPANT_SUPPORTED_FIELDS.join(', ')}."
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,

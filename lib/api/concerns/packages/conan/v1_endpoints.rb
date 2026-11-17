@@ -238,7 +238,8 @@ module API
               # where the url is the upload url for the file that the conan client will use
               desc 'List all package upload URLs' do
                 detail 'Lists all the upload URLs for a specified collection of package files. The request must ' \
-                  'include a JSON object with the name and size of the individual files.'
+                  'include a JSON object with the name and size of the individual files. The response maps each ' \
+                  'file name to its upload URL.'
                 success code: 200, model: ::API::Entities::Packages::Conan::UploadUrls
                 failure [
                   { code: 400, message: 'Bad Request' },
@@ -268,7 +269,8 @@ module API
 
               desc 'List all recipe upload URLs' do
                 detail 'Lists all the upload URLs for a specified collection of recipe files. The request must ' \
-                  'include a JSON object with the name and size of the individual files.'
+                  'include a JSON object with the name and size of the individual files. The response maps each ' \
+                  'file name to its upload URL.'
                 success code: 200, model: ::API::Entities::Packages::Conan::UploadUrls
                 failure [
                   { code: 400, message: 'Bad Request' },

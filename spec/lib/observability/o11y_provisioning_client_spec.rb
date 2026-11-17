@@ -3,12 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe Observability::O11yProvisioningClient, feature_category: :observability do
+  using RSpec::Parameterized::TableSyntax
+
   let(:user) { create(:user) }
   let(:group) { create(:group) }
   let(:client) { described_class.new }
 
+  let(:provisioner_url) { 'https://provisioner.example.com/api/v1/provision_requests' }
+  let(:api_key) { 'provisioner-api-key' }
+
   before do
-    stub_request(:post, described_class::PROVISIONER_API)
+    stub_application_setting(o11y_provisioner_url: provisioner_url, o11y_provisioner_api_key: api_key)
+    stub_request(:post, provisioner_url)
       .to_return(status: 200, body: '{"status": "success"}')
   end
 
@@ -30,7 +36,7 @@ RSpec.describe Observability::O11yProvisioningClient, feature_category: :observa
       it 'makes an API request to the provisioner service' do
         provision_namespace
 
-        expect(WebMock).to have_requested(:post, described_class::PROVISIONER_API)
+        expect(WebMock).to have_requested(:post, provisioner_url)
           .with(
             body: hash_including(
               'o11y_provision_request' => hash_including(
@@ -44,7 +50,7 @@ RSpec.describe Observability::O11yProvisioningClient, feature_category: :observa
             headers: {
               'Content-Type' => 'application/json',
               'User-Agent' => "GitLab/#{Gitlab::VERSION}",
-              'X-API-Key' => described_class::DEFAULT_API_KEY
+              'X-API-Key' => api_key
             }
           )
       end
@@ -69,7 +75,7 @@ RSpec.describe Observability::O11yProvisioningClient, feature_category: :observa
       it 'sends is_user as true' do
         provision_namespace
 
-        expect(WebMock).to have_requested(:post, described_class::PROVISIONER_API)
+        expect(WebMock).to have_requested(:post, provisioner_url)
           .with(
             body: hash_including(
               'o11y_provision_request' => hash_including(
@@ -82,9 +88,31 @@ RSpec.describe Observability::O11yProvisioningClient, feature_category: :observa
       end
     end
 
+    context 'when the provisioner is not configured' do
+      where(:url, :key) do
+        nil                        | 'provisioner-api-key'
+        ''                         | 'provisioner-api-key'
+        'https://provisioner.test' | nil
+        'https://provisioner.test' | ''
+      end
+
+      with_them do
+        before do
+          stub_application_setting(o11y_provisioner_url: url, o11y_provisioner_api_key: key)
+        end
+
+        it 'returns failure without calling the provisioner' do
+          result = provision_namespace
+
+          expect(result).to eq(success: false, error: 'Observability provisioner is not configured')
+          expect(WebMock).not_to have_requested(:post, /.*/)
+        end
+      end
+    end
+
     context 'when API call fails' do
       before do
-        stub_request(:post, described_class::PROVISIONER_API)
+        stub_request(:post, provisioner_url)
           .to_return(status: 500, body: '{"error": "Internal server error"}')
       end
 
@@ -107,66 +135,6 @@ RSpec.describe Observability::O11yProvisioningClient, feature_category: :observa
         expect(result[:success]).to be false
         expect(result[:error]).to eq('API call failed for observability group setting')
       end
-    end
-  end
-
-  describe '#api_key' do
-    subject(:api_key) { client.send(:api_key) }
-
-    context 'when in production environment' do
-      before do
-        allow(Rails.env).to receive(:production?).and_return(true)
-      end
-
-      context 'with production group setting' do
-        let!(:production_setting) do
-          create(:observability_group_o11y_setting,
-            group: create(:group, id: described_class::PRODUCTION_GROUP_ID),
-            o11y_service_post_message_encryption_key: 'production-secret-key')
-        end
-
-        it { is_expected.to eq('production-secret-key') }
-      end
-
-      context 'without production group setting' do
-        it { is_expected.to be_nil }
-      end
-    end
-
-    context 'when not in production environment' do
-      before do
-        allow(Rails.env).to receive(:production?).and_return(false)
-      end
-
-      it { is_expected.to eq(described_class::DEFAULT_API_KEY) }
-    end
-  end
-
-  describe '#production_api_key' do
-    subject(:production_api_key) { client.send(:production_api_key) }
-
-    context 'with production group setting' do
-      let!(:production_setting) do
-        create(:observability_group_o11y_setting,
-          group: create(:group, id: described_class::PRODUCTION_GROUP_ID),
-          o11y_service_post_message_encryption_key: 'production-secret-key')
-      end
-
-      it { is_expected.to eq('production-secret-key') }
-    end
-
-    context 'without production group setting' do
-      it { is_expected.to be_nil }
-    end
-
-    context 'with other group settings' do
-      before do
-        create(:observability_group_o11y_setting,
-          group: create(:group),
-          o11y_service_post_message_encryption_key: 'other-secret-key')
-      end
-
-      it { is_expected.to be_nil }
     end
   end
 

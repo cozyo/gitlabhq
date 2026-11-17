@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemTypesService, feature_category:
   let_it_be(:project) { create(:project, :public, group: group) }
 
   let(:service) { described_class.new(name: 'get_work_item_types') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     project.add_developer(user)

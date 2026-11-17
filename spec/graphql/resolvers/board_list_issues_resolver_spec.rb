@@ -45,6 +45,12 @@ RSpec.describe Resolvers::BoardListIssuesResolver, feature_category: :planning_v
         expect(result).to match_array([issue1, issue2])
       end
 
+      it 'finds only issues with a milestone when negating the none milestone wildcard' do
+        result = resolve_board_list_issues(args: { filters: { not: { milestone_wildcard_id: 'NONE' } } })
+
+        expect(result).to match_array([issue1, issue2, issue3])
+      end
+
       it 'finds only issues matching search param' do
         result = resolve_board_list_issues(args: { filters: { search: issue1.title } })
 

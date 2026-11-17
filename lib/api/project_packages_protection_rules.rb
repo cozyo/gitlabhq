@@ -39,7 +39,8 @@ module API
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not Found' },
-            { code: 422, message: 'Unprocessable Entity' }
+            { code: 422, message: 'Package protection rule could not be created, for example because the ' \
+                           '`package_name_pattern` is already taken' }
           ]
           tags %w[projects]
         end
@@ -90,7 +91,8 @@ module API
               { code: 401, message: 'Unauthorized' },
               { code: 403, message: 'Forbidden' },
               { code: 404, message: 'Not Found' },
-              { code: 422, message: 'Unprocessable Entity' }
+              { code: 422, message: 'Package protection rule could not be updated, for example because the ' \
+                             '`package_name_pattern` is already taken' }
             ]
             tags %w[projects]
           end

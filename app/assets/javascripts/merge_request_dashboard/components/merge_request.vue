@@ -135,8 +135,8 @@ export default {
     </div>
     <div role="cell" class="gl-flex gl-flex-col gl-items-start gl-gap-2">
       <gl-link
-        :href="mergeRequest.webUrl"
-        class="gl-font-bold gl-text-default hover:gl-text-default"
+        :href="mergeRequest.webPath"
+        class="gl-font-bold gl-text-default gl-wrap-anywhere hover:gl-text-default"
       >
         {{ mergeRequest.title }}
       </gl-link>
@@ -145,7 +145,7 @@ export default {
           <template #reference>{{ mergeRequest.reference }}</template>
           <template #author>
             <gl-link
-              :href="mergeRequest.author.webUrl"
+              :href="mergeRequest.author.webPath"
               :data-name="mergeRequest.author.name"
               :data-user-id="authorId"
               :data-username="mergeRequest.author.username"
@@ -192,11 +192,19 @@ export default {
                   <gl-icon name="doc-new" />
                   <span>{{ diffStats.fileCount }}</span>
                 </div>
-                <div class="gl-flex gl-items-center gl-text-success">
+                <div
+                  v-if="diffStats.additions"
+                  class="gl-flex gl-items-center gl-text-success"
+                  data-testid="diff-stats-additions"
+                >
                   <span>+</span>
                   <span>{{ diffStats.additions }}</span>
                 </div>
-                <div class="gl-flex gl-items-center gl-text-danger">
+                <div
+                  v-if="diffStats.deletions"
+                  class="gl-flex gl-items-center gl-text-danger"
+                  data-testid="diff-stats-deletions"
+                >
                   <span>−</span>
                   <span>{{ diffStats.deletions }}</span>
                 </div>

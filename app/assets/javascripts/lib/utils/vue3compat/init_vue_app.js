@@ -91,6 +91,11 @@ const vue3AppTeardowns = new WeakMap();
  *     Evaluated once at init time; app roots are mounted once with static
  *     (usually dataset-derived) props, so do not pass values that are
  *     expected to be re-read reactively.
+ * @param {Object} [config.attrs] - Attributes passed to the root component,
+ *     the Vue 2 `attrs:` vnode-data shape. Use it for values the component
+ *     does not declare as props but forwards through `$attrs`: Vue 2 drops
+ *     undeclared keys passed in `props`. On Vue 3 they are merged into the
+ *     flat props. Evaluated once at init time, like `props`.
  * @param {Object} [config.events] - Event listeners attached to the root
  *     component, as `{ 'event-name': handler }` (the Vue 2 `on:` vnode-data
  *     shape). On Vue 2 they are passed as `on`; on Vue 3 they are flattened
@@ -111,6 +116,11 @@ const vue3AppTeardowns = new WeakMap();
  *     globally (`Vue.use`, idempotent — equivalent to today's module-scope
  *     installs); on Vue 3 they are applied per-app (`app.use`), which is the
  *     endgame model for global plugin state.
+ * @param {boolean} [config.mountsNextToTarget] - Vue 3 only. Mount the app
+ *     next to `el` instead of inside it, then move it into place without
+ *     resetting focus. Use it for apps that measure or focus themselves while
+ *     mounting, such as a root that renders a table row. Remove it together
+ *     with the Vue 2 replace emulation.
  * @returns {Object|null} The root component instance. On Vue 3, `null` is
  *     returned when `el` does not resolve to an element (the Vue 2 path
  *     keeps the legacy behavior of constructing an unmounted instance).
@@ -123,6 +133,7 @@ export function initVueApp({
   el,
   component,
   props,
+  attrs,
   events,
   name,
   provide,
@@ -131,6 +142,7 @@ export function initVueApp({
   apolloProvider,
   pinia,
   plugins = [],
+  mountsNextToTarget = false,
 }) {
   if (Vue.version.startsWith('2')) {
     plugins.forEach((plugin) => (Array.isArray(plugin) ? Vue.use(...plugin) : Vue.use(plugin)));
@@ -146,6 +158,7 @@ export function initVueApp({
       render(createElement) {
         const data = {
           ...(props !== undefined ? { props } : {}),
+          ...(attrs !== undefined ? { attrs } : {}),
           ...(events !== undefined ? { on: events } : {}),
         };
 
@@ -217,7 +230,12 @@ export function initVueApp({
       // misclassified as a Vue 2 render (and warned about as RENDER_FUNCTION).
       compatConfig: { RENDER_FUNCTION: false },
       render: () =>
-        Vue.h(component, events !== undefined ? { ...props, ...toFlatListeners(events) } : props),
+        Vue.h(
+          component,
+          attrs !== undefined || events !== undefined
+            ? { ...attrs, ...props, ...toFlatListeners(events) }
+            : props,
+        ),
     },
     bvRootListeners,
   );
@@ -262,7 +280,7 @@ export function initVueApp({
     assertPluginsInstalled({ store, router, apolloProvider }, () => app._context.mixins, name);
   }
 
-  const wrapperEl = createMountWrapper(targetEl);
+  const wrapperEl = createMountWrapper(targetEl, { nextToTarget: mountsNextToTarget });
   const vm = app.mount(wrapperEl);
   replaceWithMountWrapperContents(targetEl, wrapperEl, name);
 

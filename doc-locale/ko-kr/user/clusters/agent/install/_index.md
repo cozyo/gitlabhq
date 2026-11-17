@@ -1,20 +1,20 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Kubernetes용 에이전트 설치
 ---
 
 {{< details >}}
 
 - 티어:  Free, Premium, Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
 Kubernetes 클러스터를 GitLab에 연결하려면 클러스터에 에이전트를 설치해야 합니다.
 
-## 사전 요구 사항 {#prerequisites}
+## 전제 조건 {#prerequisites}
 
 클러스터에 에이전트를 설치하기 전에 다음이 필요합니다:
 
@@ -26,14 +26,14 @@ Kubernetes 클러스터를 GitLab에 연결하려면 클러스터에 에이전�
   - [코드 기반 인프라](../../../infrastructure/iac/_index.md) 기법을 사용하여 규모에 맞게 인프라 리소스를 관리해야 합니다.
 - 에이전트 서버 액세스:
   - GitLab.com에서는 에이전트 서버를 `grpcs://kas.gitlab.com`에서 사용할 수 있습니다. WebSocket 주소 `wss://kas.gitlab.com`도 사용할 수 있습니다.
-  - GitLab Self-Managed에서는 GitLab 관리자가 [에이전트 서버](../../../../administration/clusters/kas.md)를 설정해야 합니다. 그러면 기본적으로 `wss://gitlab.example.com/-/kubernetes-agent/`에서 사용할 수 있습니다.
+  - GitLab Self-Managed에서는 GitLab 관리자가 [에이전트 서버](../../../../administration/clusters/kas.md)를 설정해야 합니다. 기본적으로 `grpcs://gitlab.example.com`에서 사용할 수 있으며, HTTPS가 없거나 상대 URL 루트가 있는 인스턴스에서는 `wss://gitlab.example.com/-/kubernetes-agent/`에서 사용할 수 있습니다.
   - GitLab Dedicated에서는 에이전트 서버를 `wss://kas.<instance-domain>`에서 사용할 수 있습니다. 예를 들어 `wss://kas.example.gitlab-dedicated.com`. GitLab Dedicated 인스턴스에 [사용자 지정 도메인](../../../../administration/dedicated/configure_instance/network_security.md#custom-domains)을 사용하는 경우 KAS 서비스에도 사용자 지정 도메인을 사용할 수 있습니다.
 
 ## Flux 지원을 통해 에이전트 부트스트랩(권장) {#bootstrap-the-agent-with-flux-support-recommended}
 
 [GitLab CLI (`glab`)](../../../../editor_extensions/gitlab_cli/_index.md)와 Flux를 사용하여 에이전트를 부트스트랩하면 에이전트를 설치할 수 있습니다.
 
-사전 요구 사항:
+전제 조건:
 
 - 다음 명령줄 도구가 설치되어 있습니다:
   - `glab`
@@ -73,7 +73,7 @@ Kubernetes 클러스터를 GitLab에 연결하려면 클러스터에 에이전�
 
 클러스터에 에이전트를 설치하려면 세 가지 단계가 필요합니다:
 
-1. 선택 사항입니다. [에이전트 구성 파일 만들기](#create-an-agent-configuration-file).
+1. 선택사항. [에이전트 구성 파일 만들기](#create-an-agent-configuration-file).
 1. [GitLab에 에이전트 등록](#register-the-agent-with-gitlab).
 1. [클러스터에 에이전트 설치](#install-the-agent-in-the-cluster).
 
@@ -132,7 +132,7 @@ GitLab UI에서 직접 새 에이전트 레코드를 만들 수 있습니다. �
 {{< details >}}
 
 - 티어:  Ultimate
-- 제공 서비스: GitLab Self-Managed
+- 제공 서비스:  GitLab Self-Managed
 
 {{< /details >}}
 
@@ -201,7 +201,30 @@ Helm을 사용하여 클러스터에 에이전트를 설치하려면:
        --set config.kasAddress=<address_to_GitLab_KAS_instance>
    ```
 
-1. 선택 사항입니다. [Helm 설치 사용자 지정](#customize-the-helm-installation). 프로덕션 시스템에 에이전트를 설치하는 경우 Helm 설치를 사용자 지정하여 서비스 계정의 권한을 제한해야 합니다. 관련 사용자 지정 옵션은 아래에서 설명합니다.
+1. 선택사항. [Helm 설치 사용자 지정](#customize-the-helm-installation). 프로덕션 시스템에 에이전트를 설치하는 경우 Helm 설치를 사용자 지정하여 서비스 계정의 권한을 제한해야 합니다. 관련 사용자 지정 옵션은 아래에서 설명합니다.
+
+##### OCI 레지스트리에서 에이전트 설치 {#install-the-agent-from-an-oci-registry}
+
+`https://charts.gitlab.io` Helm 리포지토리를 추가하는 대신 OCI 레지스트리에서 직접 에이전트를 설치합니다.
+
+전제 조건:
+
+- 차트 2.32.0 이상.
+- Helm 3.8 이상.
+
+OCI 레지스트리에서 직접 에이전트를 설치하려면:
+
+```shell
+helm upgrade --install test oci://registry.gitlab.com/charts/charts.gitlab.io/release/gitlab-agent \
+  --version <chart_version> \
+  --namespace gitlab-agent-test \
+  --create-namespace \
+  --set image.tag=<current agentk version> \
+  --set config.token=<your_token> \
+  --set config.kasAddress=<address_to_GitLab_KAS_instance>
+```
+
+`--version`을(를) 지정해야 합니다. Helm은 OCI 레지스트리에서 직접 끌어올 때 최신 차트 버전을 확인하지 않습니다. 나중에 에이전트를 업데이트하려면 새 차트 버전으로 동일한 명령을 실행합니다.
 
 ##### Helm 설치 사용자 지정 {#customize-the-helm-installation}
 

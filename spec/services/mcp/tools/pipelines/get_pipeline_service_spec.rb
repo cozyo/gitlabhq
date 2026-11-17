@@ -27,7 +27,9 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineService, feature_category: :mcp
     end
 
     it 'is read-only' do
-      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq({ readOnlyHint: true })
+      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq(
+        { title: 'Get pipeline', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+      )
     end
   end
 
@@ -79,7 +81,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineService, feature_category: :mcp
   end
 
   describe '#execute' do
-    let(:request) { instance_double(ActionDispatch::Request) }
+    let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
     let(:params) { { arguments: { id: project.full_path, pipeline_id: pipeline.id } } }
 
     it 'retrieves the base pipeline metadata', :aggregate_failures do
@@ -93,7 +95,9 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineService, feature_category: :mcp
       expect(Mcp::Tools::Pipelines::GetPipelineTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)

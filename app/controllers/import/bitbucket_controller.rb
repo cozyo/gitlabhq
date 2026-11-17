@@ -52,7 +52,7 @@ class Import::BitbucketController < Import::BaseController
         if namespace_id.present?
           @namespace = Namespace.find_by_id(namespace_id)
 
-          render_404 unless current_user.can?(:import_projects, @namespace)
+          render_404 unless Ability.allowed?(current_user, :import_projects, @namespace)
         end
       end
     end
@@ -77,7 +77,7 @@ class Import::BitbucketController < Import::BaseController
       extra: { user_role: user_role(current_user, target_namespace), import_type: 'bitbucket' }
     )
 
-    if current_user.can?(:import_projects, target_namespace)
+    if Ability.allowed?(current_user, :import_projects, target_namespace)
       # The token in a session can be expired, we need to get most recent one because
       # Bitbucket::Connection class refreshes it.
       session[:bitbucket_token] = client.connection.token

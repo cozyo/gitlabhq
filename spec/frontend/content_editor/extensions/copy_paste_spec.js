@@ -2,12 +2,14 @@ import { builders } from 'prosemirror-test-builder';
 import { CellSelection } from '@tiptap/pm/tables';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { iframeProviders } from 'helpers/iframe_providers';
+import { buildIframeEmbed, buildParagraphWithIframeEmbed } from 'helpers/iframe_embeds';
 import CopyPaste from '~/content_editor/extensions/copy_paste';
 import CodeBlockHighlight from '~/content_editor/extensions/code_block_highlight';
 import Loading, { findAllLoaders } from '~/content_editor/extensions/loading';
 import Diagram from '~/content_editor/extensions/diagram';
 import Frontmatter from '~/content_editor/extensions/frontmatter';
 import Selection from '~/content_editor/extensions/selection';
+import HardBreak from '~/content_editor/extensions/hard_break';
 import Heading from '~/content_editor/extensions/heading';
 import HTMLComment from '~/content_editor/extensions/html_comment';
 import HorizontalRule from '~/content_editor/extensions/horizontal_rule';
@@ -44,6 +46,7 @@ describe('content_editor/extensions/copy_paste', () => {
   let heading;
   let htmlComment;
   let horizontalRule;
+  let hardBreak;
   let codeBlock;
   let blockquote;
   let bulletList;
@@ -80,6 +83,7 @@ describe('content_editor/extensions/copy_paste', () => {
         CodeBlockHighlight,
         Diagram,
         Frontmatter,
+        HardBreak,
         Heading,
         HTMLComment,
         HorizontalRule,
@@ -107,6 +111,7 @@ describe('content_editor/extensions/copy_paste', () => {
       heading,
       htmlComment,
       horizontalRule,
+      hardBreak,
       codeBlock,
       blockquote,
       bulletList,
@@ -815,6 +820,79 @@ describe('content_editor/extensions/copy_paste', () => {
     });
   });
 
+  describe('when the paste as plain text shortcut is pressed', () => {
+    beforeEach(() => {
+      tiptapEditor.view.dom.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'V', ctrlKey: true, shiftKey: true }),
+      );
+    });
+
+    describe('when indented markdown lines are pasted', () => {
+      beforeEach(async () => {
+        await triggerPasteEventHandler(
+          buildClipboardEvent({ data: { 'text/plain': '  **bold** text  \n    second line' } }),
+        );
+      });
+
+      it('inserts each line as literal text without its surrounding whitespace', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(p('**bold** text', hardBreak(), 'second line')).toJSON(),
+        );
+      });
+
+      it('does not render the text as markdown', () => {
+        expect(renderMarkdown).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when paragraphs separated by blank lines are pasted', () => {
+      beforeEach(async () => {
+        await triggerPasteEventHandler(
+          buildClipboardEvent({
+            data: { 'text/plain': '  first line\nsecond line\n\n   \n\n  third paragraph  \n' },
+          }),
+        );
+      });
+
+      it('inserts a paragraph for each block of lines', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(p('first line', hardBreak(), 'second line'), p('third paragraph')).toJSON(),
+        );
+      });
+    });
+
+    describe('when text with Windows line endings is pasted', () => {
+      beforeEach(async () => {
+        await triggerPasteEventHandler(
+          buildClipboardEvent({ data: { 'text/plain': 'one\r\ntwo\r\n\r\nthree' } }),
+        );
+      });
+
+      it('treats each line ending as a line break', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(p('one', hardBreak(), 'two'), p('three')).toJSON(),
+        );
+      });
+    });
+
+    describe('when the cursor is in a plaintext code block', () => {
+      beforeEach(async () => {
+        tiptapEditor.commands.setContent(doc(codeBlock({ language: 'plaintext' })).toJSON());
+        tiptapEditor.commands.setTextSelection(1);
+
+        await triggerPasteEventHandler(
+          buildClipboardEvent({ data: { 'text/plain': '  indented text' } }),
+        );
+      });
+
+      it('keeps the indentation', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(codeBlock({ language: 'plaintext' }, '  indented text')).toJSON(),
+        );
+      });
+    });
+  });
+
   describe('when pasting raw markdown source', () => {
     it('shows a loading indicator while markdown is being processed', async () => {
       await triggerPasteEventHandler(buildClipboardEvent());
@@ -1382,30 +1460,10 @@ describe('content_editor/extensions/copy_paste', () => {
   });
 
   describe('when pasting an iframe embed', () => {
-    const buildEmbed = () => {
-      const container = document.createElement('span');
-      container.classList.add('media-container', 'img-container');
-
-      const img = document.createElement('img');
-      img.classList.add('js-render-iframe');
-      img.setAttribute('src', 'https://www.youtube.com/embed/abc123');
-      img.dataset.iframeCanonicalSrc = 'https://www.youtube.com/watch?v=abc123';
-      img.dataset.iframeProviderId = 'youtube';
-      container.appendChild(img);
-
-      return container;
-    };
-
-    const buildParagraphWithEmbed = () => {
-      const paragraph = document.createElement('p');
-      paragraph.appendChild(buildEmbed());
-      return paragraph;
-    };
-
     const buildTableWithEmbed = () => {
       const table = document.createElement('table');
       const row = table.insertRow();
-      row.insertCell().appendChild(buildEmbed());
+      row.insertCell().appendChild(buildIframeEmbed());
       row.insertCell().textContent = 'Y';
       return table;
     };
@@ -1432,32 +1490,32 @@ describe('content_editor/extensions/copy_paste', () => {
             types: ['text/plain', 'text/html', 'text/x-gfm'],
             data: {
               'text/plain': 'https://www.youtube.com/watch?v=abc123',
-              'text/html': buildParagraphWithEmbed().outerHTML,
+              'text/html': buildParagraphWithIframeEmbed().outerHTML,
               'text/x-gfm': '![](https://www.youtube.com/watch?v=abc123)',
             },
           }),
         );
-        await resolveRenderMarkdownPromiseAndWait(buildParagraphWithEmbed().outerHTML);
+        await resolveRenderMarkdownPromiseAndWait(buildParagraphWithIframeEmbed().outerHTML);
 
         expect(findNodeTypes()).toContain('iframe');
       });
     });
 
     describe('when the clipboard carries only HTML', () => {
-      it('pastes an image node rather than an iframe node', async () => {
+      it('pastes the fallback link rather than an iframe node', async () => {
         await triggerPasteEventHandler(
           buildClipboardEvent({
             types: ['text/plain', 'text/html'],
             data: {
               'text/plain': 'https://www.youtube.com/embed/abc123',
-              'text/html': buildParagraphWithEmbed().outerHTML,
+              'text/html': buildParagraphWithIframeEmbed().outerHTML,
             },
           }),
         );
         await waitForPromises();
 
-        expect(findNodeTypes()).toContain('image');
         expect(findNodeTypes()).not.toContain('iframe');
+        expect(tiptapEditor.getText()).toBe('YouTube embed');
       });
     });
 
@@ -1469,7 +1527,7 @@ describe('content_editor/extensions/copy_paste', () => {
         tiptapEditor.commands.setTextSelection(4);
       });
 
-      it('pastes an image node rather than an iframe node', async () => {
+      it('pastes the fallback link rather than an iframe node', async () => {
         const result = await triggerPasteEventHandler(
           buildClipboardEvent({
             types: ['text/plain', 'text/html'],
@@ -1481,23 +1539,22 @@ describe('content_editor/extensions/copy_paste', () => {
         );
 
         expect(result).toBe(true);
-        expect(findNodeTypes()).toContain('image');
         expect(findNodeTypes()).not.toContain('iframe');
+        expect(tiptapEditor.getText()).toContain('YouTube embed');
       });
     });
 
     describe('when ProseMirror parses the clipboard itself', () => {
-      it('parses an image node rather than an iframe node', () => {
+      it('parses the fallback link rather than an iframe node', () => {
         const parser = tiptapEditor.view.someProp('clipboardParser');
-        const slice = parser.parseSlice(buildParagraphWithEmbed());
+        const slice = parser.parseSlice(buildParagraphWithIframeEmbed());
 
         const types = [];
         slice.content.descendants((node) => {
           types.push(node.type.name);
         });
 
-        expect(types).toContain('image');
-        expect(types).not.toContain('iframe');
+        expect(types).toEqual(['text']);
       });
     });
   });

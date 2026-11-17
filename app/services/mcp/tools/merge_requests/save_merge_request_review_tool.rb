@@ -6,11 +6,13 @@ module Mcp
       class SaveMergeRequestReviewTool < Mcp::Tools::Base::GraphqlTool
         include Mcp::Tools::Concerns::ContentValidation
         include Mcp::Tools::Concerns::ResourceFinder
+        include Mcp::Tools::Concerns::UrlParser
         include Mcp::Tools::Concerns::MergeRequestResolution
 
         CREATE_NOTE_QUERY = load_graphql('merge_requests/create_note.mutation.graphql')
         CREATE_DIFF_NOTE_QUERY = load_graphql('merge_requests/create_diff_note.mutation.graphql')
         TOGGLE_RESOLVE_QUERY = load_graphql('merge_requests/discussion_toggle_resolve.mutation.graphql')
+        UPDATE_NOTE_QUERY = load_graphql('merge_requests/update_note.mutation.graphql')
 
         register_version VERSIONS[:v0_1_0], {}
 
@@ -18,6 +20,7 @@ module Mcp
           case params[:method]
           when 'create_diff_note' then CREATE_DIFF_NOTE_QUERY
           when 'resolve_discussion' then TOGGLE_RESOLVE_QUERY
+          when 'update_note' then UPDATE_NOTE_QUERY
           else CREATE_NOTE_QUERY
           end
         end
@@ -26,6 +29,7 @@ module Mcp
           case params[:method]
           when 'create_diff_note' then 'createDiffNote'
           when 'resolve_discussion' then 'discussionToggleResolve'
+          when 'update_note' then 'updateNote'
           else 'createNote'
           end
         end
@@ -57,15 +61,12 @@ module Mcp
             raise ArgumentError, 'resolved is required for resolve_discussion' if params[:resolved].nil?
 
             { input: { id: discussion_global_id, resolve: params[:resolved] } }
+          when 'update_note'
+            validate_no_quick_actions!(params[:body], field_name: 'note body')
+            { input: { id: note_global_id, body: params[:body] } }
           else
             raise ArgumentError, "Unsupported method: #{params[:method]}"
           end
-        end
-
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
         end
 
         private
@@ -86,6 +87,34 @@ module Mcp
           return raw if raw.start_with?('gid://')
 
           ::Gitlab::GlobalId.build(model_name: 'Discussion', id: raw).to_s
+        end
+
+        def note_global_id
+          note = merge_request.notes.id_in(note_record_id).first
+          unless note && Ability.allowed?(current_user, :read_note, note)
+            raise ResourceNotFoundError, 'Note not found on this merge request'
+          end
+
+          note.to_global_id.to_s
+        end
+
+        def note_record_id
+          raw = params[:note_id]
+          raise ArgumentError, 'note_id must be an integer note ID' if raw.present? && !raw.is_a?(Integer)
+
+          raw = raw.to_s
+          url_note_id = note_id_from_url(params[:url])&.to_s
+          raise ArgumentError, 'note_id is required for this method' if raw.blank? && url_note_id.blank?
+
+          if raw.present? && url_note_id.present? && raw != url_note_id
+            raise ArgumentError, 'note_id does not match the note ID in the URL'
+          end
+
+          raw.presence || url_note_id
+        end
+
+        def resolve_merge_request!(args)
+          super.tap { |merge_request| validate_url_identification!(args, merge_request) }
         end
 
         def build_position

@@ -39,7 +39,7 @@ module Groups
           find_groups,
           groups_originating_from_group_shares_with_owner_access
         ]
-      )
+      ).in_organization(group_to_be_transferred.organization)
     end
 
     def groups_originating_from_group_shares_with_owner_access

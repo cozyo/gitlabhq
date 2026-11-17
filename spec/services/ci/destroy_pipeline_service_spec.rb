@@ -9,6 +9,36 @@ RSpec.describe ::Ci::DestroyPipelineService, :clean_gitlab_redis_rate_limiting,
 
   let(:service) { described_class.new(project, user) }
 
+  shared_examples 'pipeline destruction with concurrent changes' do
+    context 'with concurrent updates' do
+      it 'destroys the pipeline' do
+        expect(service).to receive(:destroy_all_records).and_wrap_original do |original_method, *args, &block|
+          ::Ci::Pipeline.id_in(pipeline).update_all('lock_version = lock_version + 1')
+
+          original_method.call(*args, &block)
+        end
+
+        expect(response).to be_success
+
+        expect { pipeline.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+
+    context 'with concurrent destroy actions' do
+      it 'destroys the pipeline' do
+        expect(service).to receive(:destroy_all_records).and_wrap_original do |original_method, *args, &block|
+          ::Ci::Pipeline.id_in(pipeline).each(&:destroy!)
+
+          original_method.call(*args, &block)
+        end
+
+        expect(response).to be_success
+
+        expect { pipeline.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+  end
+
   shared_examples 'pipeline destruction service' do
     it 'destroys the pipeline' do
       response
@@ -63,6 +93,50 @@ RSpec.describe ::Ci::DestroyPipelineService, :clean_gitlab_redis_rate_limiting,
         it 'inserts deleted objects for object storage files' do
           expect { response }.to change { Ci::DeletedObject.count }
         end
+
+        it 'destroys artifacts outside the pipeline destroy transaction' do
+          expect(transaction_depth_during_artifact_destroy).to eq(0)
+        end
+
+        it 'reads artifacts from the primary' do
+          # Factory writes above stick the session to the primary; start fresh as a new request would.
+          ::Gitlab::Database::LoadBalancing::SessionMap.clear_session
+
+          expect_next_instance_of(Ci::Pipelines::DestroyAssociationsService) do |service|
+            expect(service).to receive(:destroy_records).and_wrap_original do |original|
+              session = ::Gitlab::Database::LoadBalancing::SessionMap.current(Ci::ApplicationRecord.load_balancer)
+
+              expect(session.use_primary?).to be(true)
+              original.call
+            end
+          end
+
+          response
+        end
+
+        it 'updates project statistics before destroying the pipeline' do
+          expect(ProjectStatistics).to receive(:bulk_increment_statistic)
+            .with(project, Ci::JobArtifact.project_statistics_name, anything) do
+              expect(Ci::Pipeline.id_in(pipeline)).to exist
+            end
+
+          response
+        end
+
+        def transaction_depth_during_artifact_destroy
+          base_depth = Ci::ApplicationRecord.connection.open_transactions
+          depth = nil
+
+          expect_next_instance_of(Ci::Pipelines::DestroyAssociationsService) do |service|
+            expect(service).to receive(:destroy_records).and_wrap_original do |original|
+              depth = Ci::ApplicationRecord.connection.open_transactions - base_depth
+              original.call
+            end
+          end
+
+          response
+          depth
+        end
       end
 
       context 'when job has trace chunks' do
@@ -105,31 +179,27 @@ RSpec.describe ::Ci::DestroyPipelineService, :clean_gitlab_redis_rate_limiting,
       end
     end
 
-    context 'with concurrent updates' do
-      it 'destroys the pipeline' do
-        expect(service).to receive(:destroy_all_records).and_wrap_original do |original_method, *args, &block|
-          ::Ci::Pipeline.id_in(pipeline).update_all('lock_version = lock_version + 1')
+    it_behaves_like 'pipeline destruction with concurrent changes'
 
-          original_method.call(*args, &block)
+    context 'with an artifact uploaded during a concurrent update' do
+      let!(:build) { create(:ci_build, project: project, pipeline: pipeline) }
+
+      it 'destroys the artifact on retry' do
+        late_artifact = nil
+
+        expect_next_instances_of(Ci::Pipelines::DestroyAssociationsService, 2) do |associations_service|
+          expect(associations_service).to receive(:destroy_records).and_wrap_original do |original|
+            original.call
+
+            next if late_artifact
+
+            late_artifact = create(:ci_job_artifact, :archive, job: build)
+            ::Ci::Pipeline.id_in(pipeline).update_all('lock_version = lock_version + 1')
+          end
         end
 
-        expect(response).to be_success
-
-        expect { pipeline.reload }.to raise_error(ActiveRecord::RecordNotFound)
-      end
-    end
-
-    context 'with concurrent destroy actions' do
-      it 'destroys the pipeline' do
-        expect(service).to receive(:destroy_all_records).and_wrap_original do |original_method, *args, &block|
-          ::Ci::Pipeline.id_in(pipeline).each(&:destroy!)
-
-          original_method.call(*args, &block)
-        end
-
-        expect(response).to be_success
-
-        expect { pipeline.reload }.to raise_error(ActiveRecord::RecordNotFound)
+        expect { response }.to change { Ci::DeletedObject.count }.by(1)
+        expect { late_artifact.reload }.to raise_error(ActiveRecord::RecordNotFound)
       end
     end
   end
@@ -268,17 +338,6 @@ RSpec.describe ::Ci::DestroyPipelineService, :clean_gitlab_redis_rate_limiting,
         15.times { described_class.new(project, user).execute(target) }
 
         expect(delete_pipeline).to be_success
-      end
-    end
-
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(rate_limit_pipeline_delete: false)
-        stub_application_setting(pipeline_delete_limit_per_user_project: 1)
-      end
-
-      it 'does not throttle' do
-        2.times { expect(delete_pipeline).to be_success }
       end
     end
 

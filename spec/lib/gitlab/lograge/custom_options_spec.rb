@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Lograge::CustomOptions, feature_category: :observability do
+RSpec.describe Gitlab::Lograge::CustomOptions, feature_category: :scalability do
   describe '.call' do
     let(:params) do
       {

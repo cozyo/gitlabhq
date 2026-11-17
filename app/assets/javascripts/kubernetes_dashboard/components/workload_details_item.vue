@@ -34,17 +34,13 @@ export default {
       return this.isVisible ? 'chevron-down' : 'chevron-right';
     },
     collapsibleLabel() {
-      return this.isVisible ? this.$options.i18n.collapse : this.$options.i18n.expand;
+      return this.isVisible ? __('Collapse') : __('Expand');
     },
   },
   methods: {
     toggleCollapse() {
       this.isVisible = !this.isVisible;
     },
-  },
-  i18n: {
-    collapse: __('Collapse'),
-    expand: __('Expand'),
   },
 };
 </script>

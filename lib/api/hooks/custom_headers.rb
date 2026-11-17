@@ -11,7 +11,8 @@ module API
       end
       namespace ':hook_id/custom_headers' do
         desc 'Update a custom header' do
-          detail 'Updates a custom header for a specified webhook.'
+          detail 'Updates a custom header for a specified webhook. This feature was introduced in GitLab 17.1.'
+          success code: 204
           tags ['hooks']
         end
         params do
@@ -23,18 +24,21 @@ module API
         route_setting :authorization, permissions: :update_webhook_custom_header,
           boundary_type: configuration[:boundary_type]
         put ":key" do
+          authorize! :update_webhook_custom_header, hook_authorization_subject
+
           hook = find_hook
           key = params.delete(:key)
           value = params.delete(:value)
           custom_headers = hook.custom_headers.merge(key => value)
 
-          error!('Illegal key or value', 422) unless hook.update(custom_headers: custom_headers)
+          result = ::WebHooks::UpdateService.new(current_user).execute(hook, custom_headers: custom_headers)
+          error!('Illegal key or value', 422) unless result.success?
 
           status :no_content
         end
 
         desc 'Delete a custom header' do
-          detail 'Deletes a custom header from a specified webhook.'
+          detail 'Deletes a custom header from a specified webhook. This feature was introduced in GitLab 17.1.'
           tags ['hooks']
         end
         given configuration[:tier] do
@@ -43,13 +47,16 @@ module API
         route_setting :authorization, permissions: :delete_webhook_custom_header,
           boundary_type: configuration[:boundary_type]
         delete ":key" do
+          authorize! :delete_webhook_custom_header, hook_authorization_subject
+
           hook = find_hook
           key = params.delete(:key)
           not_found!('Custom header') unless hook.custom_headers.key?(key)
 
           vars = hook.custom_headers.reject { |k, _| k == key }
 
-          error!('Could not unset custom header', 422) unless hook.update(custom_headers: vars)
+          result = ::WebHooks::UpdateService.new(current_user).execute(hook, custom_headers: vars)
+          error!('Could not unset custom header', 422) unless result.success?
 
           status :no_content
         end

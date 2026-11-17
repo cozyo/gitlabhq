@@ -3,7 +3,7 @@ import { GlLink } from '@gitlab/ui';
 import ClickhouseHelpPopover from '~/ci/analytics/project_ci_cd_analytics/components/clickhouse_help_popover.vue';
 import HelpPopover from '~/vue_shared/components/help_popover.vue';
 
-describe('DashboardHeader', () => {
+describe('ClickhouseHelpPopover', () => {
   let wrapper;
 
   const createComponent = () => {

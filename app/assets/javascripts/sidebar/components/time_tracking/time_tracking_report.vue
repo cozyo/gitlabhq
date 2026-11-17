@@ -3,11 +3,11 @@ import { GlLoadingIcon, GlTableLite, GlButton, GlTooltipDirective } from '@gitla
 import { createAlert } from '~/alert';
 import { TYPENAME_ISSUE, TYPENAME_MERGE_REQUEST } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { TYPE_ISSUE } from '~/issues/constants';
 import {
   localeDateFormat,
   newDate,
+  localizeTimeTrackingDuration,
   parseSeconds,
   stringifyTime,
 } from '~/lib/utils/datetime_utility';
@@ -28,7 +28,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: {
     issuableType: {
       default: null,
@@ -72,7 +71,7 @@ export default {
         const type = this.issuableType === TYPE_ISSUE ? TYPENAME_ISSUE : TYPENAME_MERGE_REQUEST;
         return {
           id: convertToGraphQLId(type, this.issuableId),
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       update(data) {
@@ -121,7 +120,9 @@ export default {
       const negative = seconds < 0;
       return (
         (negative ? '- ' : '') +
-        stringifyTime(parseSeconds(seconds, { limitToHours: this.limitToHours }))
+        localizeTimeTrackingDuration(
+          stringifyTime(parseSeconds(seconds, { limitToHours: this.limitToHours })),
+        )
       );
     },
     deleteTimelog(timelogId) {
@@ -190,7 +191,7 @@ export default {
 
     <template #cell(actions)="{ item: { id, userPermissions } }">
       <gl-button
-        v-if="userPermissions.adminTimelog"
+        v-if="userPermissions.deleteTimelog"
         v-gl-tooltip="$options.i18n.deleteButtonText"
         category="tertiary"
         icon="remove"

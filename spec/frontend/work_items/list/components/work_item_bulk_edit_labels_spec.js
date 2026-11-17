@@ -155,7 +155,6 @@ describe('WorkItemBulkEditLabels component', () => {
             textSrOnly: true,
             options: [
               expect.objectContaining({ text: 'Label 1' }),
-              expect.objectContaining({ text: 'Label::2' }),
               expect.objectContaining({ text: 'Label 3' }),
               expect.objectContaining({ text: 'Label 4' }),
             ],

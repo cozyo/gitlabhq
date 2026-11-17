@@ -29,6 +29,8 @@ class SessionsController < Devise::SessionsController
   prepend_before_action :check_captcha, only: [:create]
   prepend_before_action :start_time_for_sign_in_dashboard_ux_sli, only: [:create]
   prepend_before_action :store_redirect_uri, only: [:new]
+  # Prepended so the session that `new` writes survives a redirect from a later filter.
+  prepend_before_action :allow_cross_cell_session_overwrite, only: [:new]
   prepend_before_action :ensure_password_authentication_enabled!,
     if: -> { action_name == 'create' && password_based_login? }
   before_action :redirect_to_connector_provider, only: [:new]
@@ -57,6 +59,10 @@ class SessionsController < Devise::SessionsController
   # RequestForgeryProtection#verify_authenticity_token would fail because of
   # token mismatch.
   protect_from_forgery with: :exception, prepend: true, except: :destroy
+
+  # Runs right after require_no_authentication_without_flash, which already accepted the
+  # challenge if a user is signed in, and before any filter that can render.
+  prepend_before_action :reject_silent_login_challenge, only: [:new]
 
   # Runs before CSRF verification (protect_from_forgery). An already-signed-in user who
   # navigates "back" to a cached 2FA page and resubmits would otherwise hit a stale-token
@@ -153,9 +159,14 @@ class SessionsController < Devise::SessionsController
     return super unless iam_login_enabled? && session[:login_challenge].present?
 
     challenge = session.delete(:login_challenge)
-    result = Authn::IamService::AcceptLoginChallengeService.new(challenge: challenge, user: resource).execute
+    client_id = session.delete(:login_challenge_client_id)
+    result = Authn::IamService::AcceptLoginChallengeService.new(
+      challenge: challenge, user: resource, client_id: client_id
+    ).execute
 
     if result.success?
+      return reauthenticate_for_login_challenge(challenge, client_id) if result.payload[:reauthenticate]
+
       result.payload[:redirect_to]
     else
       flash[:alert] = _('An error occurred. Please try again.')
@@ -167,11 +178,9 @@ class SessionsController < Devise::SessionsController
 
   # TODO: Replace !Group.exists? with a cookie-based approach in a follow-up MR.
   # See issue #579942 / epic #19488 for the onboarding presenter plan.
-  # Overridden in EE to add SaaS guard.
+  # Overridden in EE to add SaaS and Dedicated guards.
   def should_redirect_to_sm_onboarding?(resource)
-    !Gitlab::CurrentSettings.gitlab_dedicated_instance? &&
-      resource.can_admin_all_resources? &&
-      !Group.exists?
+    resource.can_admin_all_resources? && !Group.exists?
   end
 
   # Overridden in EE
@@ -261,6 +270,12 @@ class SessionsController < Devise::SessionsController
     return if current_user
 
     Gitlab::AnonymousSession.new(request.remote_ip).count_session_ip
+  end
+
+  # The router sends the password POST to the cell in the session cookie, so the cell
+  # that renders the sign-in form must own the cookie, even if another cell set it.
+  def allow_cross_cell_session_overwrite
+    Gitlab::Middleware::PreventCrossCellSessionOverwrite.allow_overwrite!(request)
   end
 
   # Handle an "initial setup" state, where there's only one user, it's an admin,
@@ -443,11 +458,63 @@ class SessionsController < Devise::SessionsController
     return if failed_login?
 
     session.delete(:login_challenge)
+    session.delete(:login_challenge_client_id)
 
     challenge = params.permit(:login_challenge)[:login_challenge]
     return unless challenge.present?
 
     session[:login_challenge] = challenge
+    # IAM puts the OAuth client on the login redirect so the consent facts sent
+    # back on accept can be looked up for it.
+    client_id = params.permit(:client_id)[:client_id]
+    session[:login_challenge_client_id] = client_id if client_id.present?
+  end
+
+  # IAM sends silent=true for prompt=none, where no page may render.
+  def reject_silent_login_challenge
+    return unless iam_login_enabled?
+    return unless params.permit(:silent)[:silent] == 'true'
+    return if user_signed_in?
+
+    challenge = session.delete(:login_challenge)
+    return unless challenge
+
+    return head_silent_login_error(:too_many_requests) if silent_login_reject_throttled?
+
+    result = Authn::IamService::RejectLoginChallengeService.new(challenge: challenge).execute
+
+    if result.success?
+      redirect_to result.payload[:redirect_to]
+    else
+      head_silent_login_error(result.reason == :service_unavailable ? :bad_gateway : :bad_request)
+    end
+  end
+
+  # The only IAM call an anonymous request can start.
+  def silent_login_reject_throttled?
+    Gitlab::ApplicationRateLimiter.throttled_request?(
+      request, nil, :iam_silent_login_reject, scope: { ip: request.ip }
+    )
+  end
+
+  # Without the header, Workhorse replaces the error with its static page, and 502.html reloads
+  # every 5 seconds, which calls IAM again.
+  def head_silent_login_error(status)
+    response.headers['X-GitLab-Custom-Error'] = '1'
+    head(status)
+  end
+
+  # Signs the user out like the reauthenticate_resource_owner block in config/initializers/doorkeeper_openid_connect.rb,
+  # but resets the whole session, so admin mode and impersonation do not pass to the next sign-in.
+  # The challenge and client ID return through the sign-in URL, so OmniAuth and SAML sign-ins do not resume it yet:
+  # https://gitlab.com/gitlab-org/gitlab/-/issues/635062
+  def reauthenticate_for_login_challenge(challenge, client_id)
+    # The after_action check finds no user after the sign-out.
+    verify_known_sign_in if action_name == 'create'
+    # Also locks warden, so a later current_user call cannot sign the user in again from the
+    # credentials still on this request.
+    sign_out_all_scopes
+    new_user_session_path({ login_challenge: challenge, client_id: client_id }.compact)
   end
 
   def iam_login_enabled?

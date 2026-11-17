@@ -108,7 +108,7 @@ module Projects
     protected
 
     def validate_create_permissions
-      return if current_user.can?(:create_projects, parent_namespace)
+      return if Ability.allowed?(current_user, :create_projects, parent_namespace)
 
       @project.errors.add(:namespace, "is not valid")
     end
@@ -120,7 +120,7 @@ module Projects
       # See: https://gitlab.com/gitlab-org/gitlab/-/issues/414046#note_1945586449.
       return if Gitlab::ImportSources.template?(@project.import_type)
 
-      return if current_user.can?(:import_projects, parent_namespace)
+      return if Ability.allowed?(current_user, :import_projects, parent_namespace)
 
       @project.errors.add(:user, 'is not allowed to import projects')
     end
@@ -179,11 +179,13 @@ module Projects
           @project.team.purge_member_access_cache_for_user_id(current_user.id)
         end
 
-        AuthorizedProjectUpdate::ProjectRecalculateWorker.perform_async(@project.id)
+        unless Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+          AuthorizedProjectUpdate::ProjectRecalculateWorker.perform_async(@project.id)
 
-        # Low-priority safety net for the specialized refresh above, to catch
-        # authorizations it may have missed.
-        AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker.perform_async(@project.group.id)
+          # Low-priority safety net for the specialized refresh above, to catch
+          # authorizations it may have missed.
+          AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker.perform_async(@project.group.id)
+        end
       else
         owner_user = @project.namespace.owner
         owner_member = @project.add_owner(owner_user, current_user: current_user)

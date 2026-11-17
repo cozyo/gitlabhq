@@ -109,7 +109,11 @@ module Gitlab
           end
 
           def template
-            @template ||= Template.new(content, context)
+            @template ||= Template.new(content, context, size_tracker: size_tracker)
+          end
+
+          def size_tracker
+            external_context&.interpolation_size_tracker || SizeTracker.new
           end
 
           def component_data

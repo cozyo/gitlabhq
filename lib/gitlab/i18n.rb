@@ -40,47 +40,17 @@ module Gitlab
     # https://gitlab.com/gitlab-org/gitlab/-/issues/221012
     MINIMUM_TRANSLATION_LEVEL = 2
 
-    # Currently monthly updated manually by ~group::import PM.
+    # Percentage of approved translations per locale, loaded from
+    # data/translation_levels.yml. The daily Crowdin sync job updates the file.
     # https://gitlab.com/gitlab-org/gitlab/-/issues/18923
-    TRANSLATION_LEVELS = {
-      'bg' => 0,
-      'cs_CZ' => 0,
-      'da_DK' => 11,
-      'de' => 95,
-      'en' => 100,
-      'eo' => 4,
-      'es' => 98,
-      'fil_PH' => 0,
-      'fr' => 98,
-      'gl_ES' => 0,
-      'ga_IE' => 99,
-      'id_ID' => 45,
-      'it' => 98,
-      'ja' => 99,
-      'ko' => 96,
-      'nb_NO' => 12,
-      'nl_NL' => 0,
-      'pl_PL' => 1,
-      'pt_BR' => 98,
-      'ro_RO' => 29,
-      'ru' => 51,
-      'si_LK' => 5,
-      'tr_TR' => 3,
-      'uk' => 22,
-      'zh_CN' => 99,
-      'zh_HK' => 0,
-      'zh_TW' => 72
-    }.freeze
-    private_constant :TRANSLATION_LEVELS
+    def percentage_translated_for(code)
+      translation_levels.fetch(code, 0)
+    end
 
     def selectable_locales(minimum_translation_level = MINIMUM_TRANSLATION_LEVEL)
       AVAILABLE_LANGUAGES.reject do |code, _name|
         percentage_translated_for(code) < minimum_translation_level
       end
-    end
-
-    def percentage_translated_for(code)
-      TRANSLATION_LEVELS.fetch(code, 0)
     end
 
     def trimmed_language_name(code)
@@ -133,6 +103,13 @@ module Gitlab
     end
 
     private
+
+    def translation_levels
+      @translation_levels ||= (YAML.safe_load_file(
+        Rails.root.join('data/translation_levels.yml'),
+        permitted_classes: []
+      ) || {}).freeze
+    end
 
     def custom_pluralization
       Gitlab::I18n::Pluralization.install_on(FastGettext)

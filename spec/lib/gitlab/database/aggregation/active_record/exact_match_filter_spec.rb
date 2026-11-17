@@ -88,7 +88,7 @@ RSpec.describe Gitlab::Database::Aggregation::ActiveRecord::ExactMatchFilter,
     )
 
     expect(engine).to execute_aggregation(request).with_errors([
-      "Values maximum size of 2 exceeded for filter `created_at`"
+      "Filter `created_at` supports at most 2 values"
     ])
   end
 end

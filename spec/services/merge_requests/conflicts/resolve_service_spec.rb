@@ -5,6 +5,8 @@ require 'spec_helper'
 RSpec.describe MergeRequests::Conflicts::ResolveService, feature_category: :code_review_workflow do
   include ProjectForksHelper
 
+  using RSpec::Parameterized::TableSyntax
+
   let(:user) { create(:user) }
   let(:project) { create(:project, :public, :repository, developers: user) }
 
@@ -295,6 +297,33 @@ RSpec.describe MergeRequests::Conflicts::ResolveService, feature_category: :code
       end
     end
 
+    context 'when a file that cannot be split into sections is given sections' do
+      let(:params) do
+        {
+          files: [
+            {
+              old_path: 'files/ruby/popen.rb',
+              new_path: 'files/ruby/popen.rb',
+              sections: { '2f6fcd96b88b36ce98c38da085c795a27d92a3dd_14_14' => 'head' }
+            }
+          ],
+          commit_message: 'This is a commit message!'
+        }
+      end
+
+      let(:reason) { described_class::REASON_CONTENT_ONLY_FILE }
+      let(:message) { 'File files/ruby/popen.rb can only be resolved with content.' }
+
+      before do
+        allow(Gitlab::Git::Conflict::Parser).to receive(:parse).and_call_original
+        allow(Gitlab::Git::Conflict::Parser).to receive(:parse)
+          .with(anything, a_hash_including(our_path: 'files/ruby/popen.rb'))
+          .and_raise(Gitlab::Git::Conflict::Parser::UnexpectedDelimiter)
+      end
+
+      it_behaves_like 'a refusal before resolving'
+    end
+
     context 'when a tree-conflict-tolerant lister cached the resolvability check as true', :clean_gitlab_redis_cache do
       let(:merge_request) do
         create(
@@ -324,55 +353,83 @@ RSpec.describe MergeRequests::Conflicts::ResolveService, feature_category: :code
     end
 
     context 'when the user cannot push to the source branch' do
-      let(:project) { create(:project, :public, :repository) }
       let(:reason) { described_class::REASON_NO_PUSH_ACCESS }
       let(:message) { 'Cannot push to source branch' }
 
-      it_behaves_like 'a refusal before resolving'
+      context 'when the user is not a member of the source project' do
+        let(:project) { create(:project, :public, :repository) }
+
+        it_behaves_like 'a refusal before resolving'
+      end
+
+      context 'when the source branch is protected' do
+        before do
+          create(:protected_branch, :no_one_can_push, project: project, name: merge_request.source_branch)
+        end
+
+        it_behaves_like 'a refusal before resolving'
+      end
+
+      context 'when the source project was deleted' do
+        before do
+          merge_request.update_column(:source_project_id, nil)
+        end
+
+        it_behaves_like 'a refusal before resolving'
+      end
     end
 
-    context 'when the conflicts cannot be resolved in the UI' do
+    context 'when the conflicts cannot be parsed' do
       let(:reason) { described_class::REASON_NOT_RESOLVABLE_IN_UI }
       let(:message) do
         'The merge conflicts for this merge request cannot be resolved through GitLab. ' \
           'Please try to resolve them locally.'
       end
 
-      context 'when the merge request can be merged' do
-        before do
-          merge_request.update_column(:merge_status, :can_be_merged)
-        end
-
-        it_behaves_like 'a refusal before resolving'
+      before do
+        allow(Gitlab::Git::Conflict::Parser).to receive(:parse)
+          .and_raise(Gitlab::Git::Conflict::Parser::UnmergeableFile)
       end
 
-      context 'when the conflicts cannot be parsed' do
-        before do
-          allow(Gitlab::Git::Conflict::Parser).to receive(:parse)
-            .and_raise(Gitlab::Git::Conflict::Parser::UnmergeableFile)
-        end
-
-        it_behaves_like 'a refusal before resolving'
-      end
+      it_behaves_like 'a refusal before resolving'
     end
 
-    context 'when the conflicts are resolvable in the UI but the merge request can be merged' do
-      before do
-        allow_next_instance_of(MergeRequests::Conflicts::ListService) do |list_service|
-          allow(list_service).to receive(:can_be_resolved_in_ui?).and_return(true)
-        end
+    context 'when the merge request can be merged' do
+      let(:reason) { described_class::REASON_ALREADY_RESOLVED }
+      let(:message) { 'The merge conflicts for this merge request have already been resolved.' }
 
+      before do
         merge_request.update_column(:merge_status, :can_be_merged)
       end
 
-      it 'returns an already resolved error after tracking the attempt', :aggregate_failures do
-        result = service.execute(user, params)
+      it_behaves_like 'a refusal before resolving'
+    end
 
-        expect(result).to be_error
-        expect(result.reason).to eq(described_class::REASON_ALREADY_RESOLVED)
-        expect(result.message).to eq('The merge conflicts for this merge request have already been resolved.')
-        expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
-          .to have_received(:track_resolve_conflict_action).with(user: user)
+    context 'when the mergeability is still being checked' do
+      let(:reason) { described_class::REASON_MERGEABILITY_UNCHECKED }
+      let(:message) do
+        'The mergeability of this merge request is still being checked. Please try again in a moment.'
+      end
+
+      where(:merge_status, :queued_checks) do
+        :preparing                   | 0
+        :unchecked                   | 1
+        :checking                    | 1
+        :cannot_be_merged_recheck    | 1
+        :cannot_be_merged_rechecking | 1
+      end
+
+      with_them do
+        before do
+          merge_request.update_column(:merge_status, merge_status)
+        end
+
+        it_behaves_like 'a refusal before resolving'
+
+        it 'queues a mergeability check unless the merge request is still preparing' do
+          expect { service.execute(user, params) }
+            .to change { MergeRequestMergeabilityCheckWorker.jobs.size }.by(queued_checks)
+        end
       end
     end
 

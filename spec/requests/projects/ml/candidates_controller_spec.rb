@@ -72,6 +72,55 @@ RSpec.describe Projects::Ml::CandidatesController, feature_category: :mlops do
     it_behaves_like 'requires read_model_experiments'
   end
 
+  describe 'GET show metrics' do
+    let_it_be(:public_project) { create(:project, :public) }
+    let_it_be(:public_experiment) { create(:ml_experiments, project: public_project) }
+
+    let_it_be(:long_run) do
+      create(:ml_candidates, experiment: public_experiment, project: public_project).tap do |run|
+        run.metrics.create!(name: 'num_params', value: 1000, step: 0)
+        5.times do |step|
+          run.metrics.create!([{ name: 'loss', value: step, step: step }, { name: 'accuracy', value: 1, step: step }])
+        end
+      end
+    end
+
+    let_it_be(:short_run) do
+      create(:ml_candidates, experiment: public_experiment, project: public_project).tap do |run|
+        run.metrics.create!([{ name: 'loss', value: 1, step: 0 }, { name: 'loss', value: 0.5, step: 1 }])
+      end
+    end
+
+    before do
+      sign_out(user)
+      stub_const("#{Ml::CandidateDetailsPresenter}::MAX_EMBEDDED_METRICS", 4)
+    end
+
+    def embedded_candidate(run)
+      get project_ml_candidate_path(public_project, iid: run.iid)
+
+      expect(response).to have_gitlab_http_status(:ok)
+
+      view_model = Nokogiri::HTML(response.body).at_css('#js-show-ml-candidate')['data-view-model']
+      Gitlab::Json::SafeParser.parse(view_model)['candidate']
+    end
+
+    it 'embeds only the most recent metric rows of a long run', :aggregate_failures do
+      candidate = embedded_candidate(long_run)
+
+      expect(candidate['metrics'].pluck('id')).to eq(long_run.metrics.order(:id).last(4).map(&:id))
+      expect(candidate['metrics'].pluck('name')).not_to include('num_params')
+      expect(candidate['metricsTruncated']).to be(true)
+    end
+
+    it 'embeds every metric row of a short run', :aggregate_failures do
+      candidate = embedded_candidate(short_run)
+
+      expect(candidate['metrics'].pluck('id')).to eq(short_run.metrics.order(:id).map(&:id))
+      expect(candidate['metricsTruncated']).to be(false)
+    end
+  end
+
   describe 'GET promote' do
     before do
       promote_candidate

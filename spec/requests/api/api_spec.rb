@@ -766,18 +766,16 @@ RSpec.describe API::API, feature_category: :system_access do
     context 'with allowed clients' do
       using RSpec::Parameterized::TableSyntax
 
-      where(:is_dedicated, :enforce_language_server_version, :enable_language_server_restrictions, :client_version,
+      where(:enforce_language_server_version, :enable_language_server_restrictions, :client_version,
         :user_agent) do
-        false | false | false | '0.1.0' | 'gitlab-language-server 0.1.0'
-        false | false | true  | '0.1.0' | 'gitlab-language-server 0.1.0'
-        false | false | false | nil     | 'code-completions-language-server-experiment (gitlab.vim: 1.0.0)'
-        false | false | false | nil     | 'gitlab-language-server 1.0.0'
-        false | false | false | nil     | 'unknown-app 1.0.0'
-        false | false | false | nil     | nil
-        false | true  | true  | '1.0.0' | 'gitlab-language-server 1.0.0'
-        false | true  | true  | '2.0.0' | 'gitlab-language-server 2.0.0'
-        true  | false | true  | '1.0.0' | 'gitlab-language-server 1.0.0'
-        true  | false | true  | '2.0.0' | 'gitlab-language-server 2.0.0'
+        false | false | '0.1.0' | 'gitlab-language-server 0.1.0'
+        false | true  | '0.1.0' | 'gitlab-language-server 0.1.0'
+        false | false | nil     | 'code-completions-language-server-experiment (gitlab.vim: 1.0.0)'
+        false | false | nil     | 'gitlab-language-server 1.0.0'
+        false | false | nil     | 'unknown-app 1.0.0'
+        false | false | nil     | nil
+        true  | true  | '1.0.0' | 'gitlab-language-server 1.0.0'
+        true  | true  | '2.0.0' | 'gitlab-language-server 2.0.0'
       end
 
       with_them do
@@ -786,7 +784,6 @@ RSpec.describe API::API, feature_category: :system_access do
 
           allow(Gitlab::CurrentSettings.current_application_settings).to receive_messages(
             enable_language_server_restrictions: enable_language_server_restrictions,
-            gitlab_dedicated_instance?: is_dedicated,
             minimum_language_server_version: '1.0.0')
         end
 
@@ -824,26 +821,12 @@ RSpec.describe API::API, feature_category: :system_access do
       end
     end
 
-    context 'with unallowed clients on dedicated' do
-      before do
-        stub_feature_flags(enforce_language_server_version: false)
-
-        allow(Gitlab::CurrentSettings.current_application_settings).to receive_messages(
-          enable_language_server_restrictions: true,
-          gitlab_dedicated_instance?: true,
-          minimum_language_server_version: '1.0.0')
-      end
-
-      it_behaves_like 'unallowed clients'
-    end
-
-    context 'with unallowed clients outside of dedicated' do
+    context 'with unallowed clients' do
       before do
         stub_feature_flags(enforce_language_server_version: true)
 
         allow(Gitlab::CurrentSettings.current_application_settings).to receive_messages(
           enable_language_server_restrictions: true,
-          gitlab_dedicated_instance?: false,
           minimum_language_server_version: '1.0.0')
       end
 

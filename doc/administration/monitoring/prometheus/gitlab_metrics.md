@@ -1,7 +1,7 @@
 ---
 stage: Shared responsibility based on functional area
 group: Shared responsibility based on functional area
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Prometheus metrics
 ---
 
@@ -60,12 +60,20 @@ The following metrics are available:
 | `dependency_linker_usage`                                                      | Counter   |  16.8 | `used_on`                                                               | The number of times dependency linker is used |
 | `email_receiver_error`                                                         | Counter   |  14.1 |                                                                         | Total number of errors when processing incoming emails |
 | `failed_login_captcha_total`                                                   | Gauge     |  11.0 |                                                                         | Counter of failed CAPTCHA attempts during login |
+| `gitlab_aggregation_engine_query_duration_seconds`                             | Histogram |  19.5 | `engine`, `query_type`, `feature_category`                              | Duration of analytics aggregation engine queries, by engine. `query_type` is `data` for a page of rows or `count` for a total count query. Premium and Ultimate only. |
 | `gitlab_application_rate_limiter_throttle_utilization_ratio`                   | Histogram |  17.6 | `throttle_key`, `peek`, `feature_category`                              | Utilization ratio of a throttle in GitLab Application Rate Limiter. |
 | `gitaly_circuit_breaker_requests_total`                                        | Counter   |  18.9 | `circuit_state`, `result`, `reason`                                     | Total Gitaly requests processed by circuit breaker. `result` can be `allowed`, `rejected`, or `error`. `reason` provides error detail (for example, `resource_exhausted`) |
 | `gitaly_circuit_breaker_transitions_total`                                     | Counter   |  18.9 | `from_state`, `to_state`                                                | Total circuit breaker state transitions. States are `closed`, `open`. Detailed endpoint and storage information is available in structured logs |
+| `gitlab_audit_event_streaming_circuit_breaker_deliveries_skipped_total`        | Counter   |  19.6 | `feature_category`, `scope`, `destination_category`, `delivery_mode`    | Audit events not sent to a streaming destination because its circuit breaker was open. Counted per event and per destination, before event and namespace filters run, so it can exceed what the filters would have allowed. `delivery_mode` is `per_event` or `batched`. For more information, see [batched event delivery](../../../user/compliance/audit_event_streaming.md#batched-event-delivery). A redelivered batch counts again for destinations whose breaker is still open. `scope` is `group` or `instance`. `destination_category` is `http`, `aws`, or `gcp` |
+| `gitlab_audit_event_streaming_circuit_breaker_total`                           | Counter   |  19.0 | `scope`, `category`                                                     | Times the circuit breaker of a streaming destination opened. After repeated failed deliveries in a short window, the breaker opens and the destination is skipped for a few minutes. This counter records the opening, not the deliveries skipped while the breaker is open. For skipped deliveries, use `gitlab_audit_event_streaming_circuit_breaker_deliveries_skipped_total`. `scope` is `group` or `instance`. `category` is `http`, `aws`, or `gcp` |
+| `gitlab_audit_event_streaming_deliveries_total`                                | Counter   |  19.6 | `feature_category`, `destination_category`, `outcome`, `error_category` | Deliveries to external streaming destinations, by outcome. Counted per audit event, per destination, and per attempt, so it does not represent unique audit events. On the NATS path an undelivered batch is redelivered to every destination, including those that already accepted it, and each redelivery counts again. HTTP and Google Cloud Logging destinations record a non-2xx response as `success` until the `audit_event_streaming_fail_on_non_2xx_response` feature flag is enabled. `destination_category` is `http`, `aws`, or `gcp`. `outcome` is `success`, `internal_error` (a GitLab-side failure), or `destination_error`. `error_category` is `none` on success, `internal_error` on an internal error, otherwise one of `timeout`, `connection`, `auth`, `not_found`, `rate_limited`, `client_error`, `server_error`, or `invalid_config` |
+| `gitlab_audit_event_streaming_delivery_duration_seconds`                       | Histogram |  19.6 | `feature_category`, `destination_category`, `outcome`                   | Wall time of one delivery call to an external streaming destination, in seconds. Observed per destination and per attempt, so a redelivered NATS batch is observed again. HTTP and Google Cloud Logging destinations record a non-2xx response under `success` until the `audit_event_streaming_fail_on_non_2xx_response` feature flag is enabled. `destination_category` is `http`, `aws`, or `gcp`. `outcome` is `success`, `internal_error` (a GitLab-side failure), or `destination_error` |
+| `gitlab_audit_event_streaming_nats_consumer_fetch_lag_seconds`                 | Histogram |  19.6 | `feature_category`, `redelivered`                                       | Age in seconds of each audit event streaming NATS message when the consumer fetches it, on every delivery. `redelivered` is `true` when the message was delivered before. Unlike `gitlab_audit_event_streaming_nats_consumer_lag_seconds`, it includes messages whose delivery keeps failing |
 | `gitlab_audit_event_streaming_nats_consumer_lag_seconds`                       | Histogram |  19.3 | `feature_category`                                                      | Audit event streaming NATS consumer lag (publish to dispatch) in seconds |
 | `gitlab_audit_event_streaming_nats_consumer_unreachable_total`                 | Counter   |  19.4 | `feature_category`                                                      | Audit event consumer drains aborted because NATS was unreachable |
-| `gitlab_audit_event_streaming_nats_dispatch_destination_error_total`           | Counter   |  19.4 | `feature_category`                                                      | Audit event batch dispatches that failed due to a destination-side error (a degradation ratio, not an error) |
+| `gitlab_audit_event_streaming_nats_dispatch_destination_error_total`           | Counter   |  19.4 | `feature_category`                                                      | Deprecated in 19.6. Not yet scheduled for removal. Use `gitlab_audit_event_streaming_deliveries_total` instead. Audit event batch dispatches that failed due to a destination-side error (a degradation ratio, not an error) |
+| `gitlab_audit_event_streaming_nats_max_deliveries_total`                       | Counter   |  19.6 | `feature_category`, `consumer`                                          | Audit event streaming NATS messages whose last allowed delivery (`max_deliver`) failed, so JetStream stops redelivering them. Such a message can still be read by its stream sequence until the stream's 24-hour `max_age`. Only recorded when the `audit_event_streaming_nats_consumer_redelivery` feature flag is enabled. `consumer` is the durable consumer name, for example `audit_streaming_consumer_0` or `audit_streaming_consumer_instance` |
+| `gitlab_audit_event_streaming_nats_permanent_failure_events_total`             | Counter   |  19.6 | `feature_category`, `destination_category`, `error_category`            | Audit events not delivered to a destination because its failure is permanent, so the NATS batch was acknowledged instead of redelivered. Counted once per event per destination. Only recorded when the `audit_event_streaming_nats_skip_permanent_failure_redelivery` feature flag is enabled. `destination_category` is `http`, `aws`, or `gcp`. `error_category` is `invalid_config`, `auth`, `not_found`, or `client_error` |
 | `gitlab_audit_event_streaming_nats_publish_duration_seconds`                   | Histogram |  19.4 | `feature_category`                                                      | Audit event streaming NATS synchronous publish duration in seconds |
 | `gitlab_audit_event_streaming_nats_publish_fallback_total`                     | Counter   |  19.3 | `feature_category`                                                      | Audit event publishes that fell back from NATS to Sidekiq (a degradation ratio, not an error) |
 | `gitlab_audit_event_streaming_nats_publish_total`                              | Counter   |  19.3 | `feature_category`                                                      | Audit event publish attempts through NATS |
@@ -77,6 +85,8 @@ The following metrics are available:
 | `gitlab_cache_operations_total`                                                | Counter   |  12.2 | `controller`, `action`, `operation`, `store`, `endpoint_id`             | Cache operations by controller or action |
 | `gitlab_cache_read_multikey_count`                                             | Histogram |  15.7 | `controller`, `action`, `store`, `endpoint_id`                          | Count of keys in multi-key cache read operations |
 | `gitlab_ci_active_jobs`                                                        | Histogram |  14.2 |                                                                         | Count of active jobs when pipeline is created |
+| `gitlab_ci_artifact_registry_pull_credentials_total`                           | Counter   |  19.6 | `result`, `reason`                                                      | Artifact Registry registry credentials issued or skipped for CI/CD job payloads. `result` is `issued` or `skipped`. `reason` is empty when issued, otherwise the condition that skipped it: `not_configured` (no Artifact Registry URL), `flag_disabled`, `kubernetes_executor`, `unknown_executor` (the runner reports no executor), `not_activated` (the organization has not activated Artifact Registry), `not_member` (the job's user is not a member of the project's organization), or `error` (a check or the token issuer raised an error that is logged in `exceptions_json.log`) |
+| `gitlab_ci_build_hook_commit_cache_reads_total`                                | Counter   |  19.6 | `result`                                                                | CI job hook commit cache reads by result (`hit` or `miss`). Misses include invalid entries and Redis read failures. Bypassed lookups are excluded. |
 | `gitlab_ci_build_trace_errors_total`                                           | Counter   |  14.4 | `error_reason`                                                          | Total amount of different error types on a build trace |
 | `gitlab_ci_current_queue_size`                                                 | Gauge     |  16.3 |                                                                         | Current size of initialized CI/CD builds queue |
 | `gitlab_ci_job_failure_reasons`                                                | Counter   | 13.11 | `reason`, `runner_type`                                                 | Counter of job failure reasons. The `runner_type` label was [added](https://gitlab.com/gitlab-org/gitlab/-/work_items/603882) in GitLab 19.3. For `reason` label values, see [CI/CD failure reason metrics](#cicd-failure-reason-metrics) |
@@ -98,6 +108,7 @@ The following metrics are available:
 | `gitlab_ci_trace_bytes_total`                                                  | Counter   |  13.4 |                                                                         | Total amount of build trace bytes transferred |
 | `gitlab_ci_trace_finalize_duration_seconds`                                    | Histogram |  13.6 |                                                                         | Duration of build trace chunks migration to object storage |
 | `gitlab_ci_trace_operations_total`                                             | Counter   |  13.4 | `operation`                                                             | Total amount of different operations on a build trace |
+| `gitlab_clickhouse_duration_seconds`                                           | Histogram |  19.7 | `controller`, `action`, `endpoint_id`, `operation`, `feature_category`                      | Duration in seconds of ClickHouse queries. `operation` is `read` for `ClickHouse::Client.select` queries and `execute` for the rest |
 | `gitlab_connection_pool_available_count`                                       | Gauge     |  16.7 |                                                                         | Number of available connections in the pool |
 | `gitlab_connection_pool_size`                                                  | Gauge     |  16.7 |                                                                         | Size of connection pool |
 | `gitlab_database_transaction_seconds`                                          | Histogram |  12.1 |                                                                         | Time spent in database transactions, in seconds |
@@ -105,6 +116,7 @@ The following metrics are available:
 | `gitlab_diffs_collection_real_duration_seconds`                                | Histogram |  15.8 | `controller`, `action`, `endpoint_id`                                   | Duration in seconds spent on querying merge request diff files on diffs batch request |
 | `gitlab_diffs_comparison_real_duration_seconds`                                | Histogram |  15.8 | `controller`, `action`, `endpoint_id`                                   | Duration in seconds spent on getting comparison data on diffs batch request |
 | `gitlab_diffs_highlight_cache_decorate_real_duration_seconds`                  | Histogram |  15.8 | `controller`, `action`, `endpoint_id`                                   | Duration in seconds spent on setting highlighted lines from cache on diffs batch request |
+| `gitlab_diffs_oversized_blobs_check_real_duration_seconds`                     | Histogram |  19.6 | `controller`, `action`, `endpoint_id`                                   | Duration in seconds spent on checking diff blob sizes for oversized files on diffs batch request |
 | `gitlab_diffs_render_real_duration_seconds`                                    | Histogram |  15.8 | `controller`, `action`, `endpoint_id`                                   | Duration in seconds spent on serializing and rendering diffs on diffs batch request |
 | `gitlab_diffs_reorder_real_duration_seconds`                                   | Histogram |  15.8 | `controller`, `action`, `endpoint_id`                                   | Duration in seconds spend on reordering of diff files on diffs batch request |
 | `gitlab_diffs_unfold_real_duration_seconds`                                    | Histogram |  15.8 | `controller`, `action`, `endpoint_id`                                   | Duration in seconds spent on unfolding positions on diffs batch request |
@@ -116,7 +128,9 @@ The following metrics are available:
 | `gitlab_find_dependency_paths_real_duration_seconds`                           | Histogram |  18.3 |                                                                         | Duration in seconds spent resolving the ancestor dependency paths for a given component. |
 | `gitlab_ghost_user_migration_lag_seconds`                                      | Gauge     |  15.6 |                                                                         | The waiting time in seconds of the oldest scheduled record for ghost user migration |
 | `gitlab_ghost_user_migration_scheduled_records_total`                          | Gauge     |  15.6 |                                                                         | The total number of scheduled ghost user migrations |
+| `gitlab_global_search_duration_seconds`                                        | Histogram |  19.6 | `search_type`, `search_level`, `search_scope`                           | Duration in seconds of successful global searches. Autocomplete requests have empty labels, and count-only requests (`SearchController#count`, EE `#aggregations`, and count-only GraphQL blob searches) are excluded. |
 | `gitlab_graphql_return_type_conflicts_total`                                   | Counter   |  19.4 | `field`, `operation`, `types`                                           | Number of GraphQL queries selecting mismatched types for the same response key |
+| `gitlab_group_activity_count_too_large_total`                                  | Counter   |  19.6 | `count_type`, `source`                                                  | Group activity counts returned as too large instead of a number. `count_type` is `issues`, `merge_requests`, or `new_members`. `source` is `timeout` or `cache` |
 | `gitlab_highlight_usage`                                                       | Counter   |  16.8 | `used_on`                                                               | The number of times `Gitlab::Highlight` is used |
 | `gitlab_http_router_rule_total`                                                | Counter   |  17.4 | `rule_action`, `rule_type`                                              | Counts occurrences of HTTP Router rule's `rule_action` and `rule_type` |
 | `gitlab_issuable_fast_count_by_state_failures_total`                           | Counter   |  13.5 |                                                                         | Number of soft-failed row count operations on the **Issue** and **Merge request** pages |
@@ -138,6 +152,7 @@ The following metrics are available:
 | `gitlab_rack_attack_throttle_period_seconds`                                   | Gauge     |  17.6 | `event_name`                                                            | Reports the duration over which requests for a client are counted before Rack Attack throttles them. |
 | `gitlab_rails_boot_time_seconds`                                               | Gauge     |  14.8 |                                                                         | Time elapsed for Rails primary process to finish startup |
 | `gitlab_rails_queue_duration_seconds`                                          | Histogram |   9.4 |                                                                         | Measures latency between GitLab Workhorse forwarding a request to Rails |
+| `gitlab_rate_limit_target_namespace_lookups_total`                            | Counter   |  19.6 | `result`                                                                | Counts lookups of the root namespace a request addresses, for rate limiting. `result` is `hit` when the per-request store or Redis answered, `resolved` when the lookup queried the database and found a namespace, and `unresolved` when it found none and cached that for 10 minutes. Each `unresolved` lookup writes one Redis cache entry, so its rate times 600 seconds is roughly how many of those entries are live |
 | `gitlab_rate_limiter_git_basic_auth_ban_events_total`                                 | Counter   |  19.4 | `event`                                                                 | Counts Git and container registry authentication IP ban events. `event` is one of `failure`, `ban`, `blocked`, `already_banned`, or `reset` |
 | `gitlab_ref_cache_operations_total`                                            | Counter   |  19.4 | `operation`, `ref_type`, `status`                                       | Counts ref cache operations by outcome. `operation` is `fetch`, `search`, `include`, `update`, or `rebuild`. `ref_type` is `branch`, `tag`, or `unknown`. For `fetch`, `search`, and `include`, `status` is `hit`, `miss_untrusted`, `miss_absent`, or `error`. `miss_untrusted` means a recoverable miss where the set is present but untrusted, or the cache rebuild produces an empty set, which has no Redis key. `miss_absent` means a cold read that produced members. For `update`, `status` is `success`, `skipped`, or `error`. For `rebuild`, `status` is `success`, `skipped_locked`, `skipped_trusted`, or `error`. `update/skipped` includes dual-writes queued during a rebuild and later applied by reconciliation. |
 | `gitlab_ref_cache_trust_events_total`                                          | Counter   |  19.4 | `ref_type`, `event`                                                     | Total ref cache trust lifecycle events. `ref_type` is `branch`, `tag`, or `unknown`. `event` is `granted`, `revoked`, or `grant_skipped`. |
@@ -151,6 +166,10 @@ The following metrics are available:
 | `gitlab_security_policies_scan_result_process_duration_seconds`                | Histogram |  16.7 |                                                                         | The amount of time to process merge request approval policies |
 | `gitlab_security_policies_sync_opened_merge_requests_duration_seconds`         | Histogram |  17.6 |                                                                         | The amount of time to sync opened merge requests after policy changes |
 | `gitlab_security_policies_update_configuration_duration_seconds`               | Histogram |  17.6 |                                                                         | The amount of time to schedule sync for a policy configuration change |
+| `gitlab_sli_aggregation_engine_query_apdex_success_total`                      | Counter   |  19.5 | `engine`, `query_type`, `feature_category`                              | Total number of analytics aggregation engine queries that met the latency target for their engine, 5 seconds by default. Divide by `gitlab_sli_aggregation_engine_query_apdex_total` to get a success ratio. Premium and Ultimate only. |
+| `gitlab_sli_aggregation_engine_query_apdex_total`                              | Counter   |  19.5 | `engine`, `query_type`, `feature_category`                              | Total number of analytics aggregation engine query Apdex measurements. Premium and Ultimate only. |
+| `gitlab_sli_aggregation_engine_query_error_total`                              | Counter   |  19.5 | `engine`, `query_type`, `feature_category`                              | Total number of analytics aggregation engine queries that failed. Premium and Ultimate only. |
+| `gitlab_sli_aggregation_engine_query_total`                                    | Counter   |  19.5 | `engine`, `query_type`, `feature_category`                              | Total number of analytics aggregation engine query error-rate measurements. Divide `gitlab_sli_aggregation_engine_query_error_total` by `gitlab_sli_aggregation_engine_query_total` to get an error ratio. Premium and Ultimate only. |
 | `gitlab_sli_openbao_client_calls_error_total`                                  | Counter   |  19.4 | `operation`                                                             | Failed HTTP calls from Rails to OpenBao, measured as an application SLI. Premium and Ultimate only. |
 | `gitlab_sli_openbao_client_calls_total`                                        | Counter   |  19.4 | `operation`                                                             | Total number of HTTP calls from Rails to OpenBao, measured as an application SLI. Premium and Ultimate only. |
 | `gitlab_sli_rails_request_apdex_success_total`                                 | Counter   |  14.4 | `endpoint_id`, `feature_category`, `request_urgency`                    | Total number of successful requests that met the target duration for their urgency. Divide by `gitlab_sli_rails_requests_apdex_total` to get a success ratio |
@@ -257,6 +276,7 @@ Common values:
   unrelated to the job script.
 - `job_execution_timeout`: The job exceeded the maximum execution time set for the job.
 - `downstream_pipeline_creation_failed`: A trigger job could not create the downstream pipeline.
+- `runtime_environment_unavailable`: A job resuming a suspended environment found it expired, released, or lost. Never retried automatically.
 - `unknown_failure`: No specific failure reason was recorded.
 
 For the full list of values, see [`retry:when`](../../../ci/yaml/_index.md#retrywhen).
@@ -281,6 +301,7 @@ The `reason` label of `gitlab_ci_pipeline_failure_reasons` records the failure r
 | `pipeline_ref_creation_failure` | GitLab could not create the pipeline ref. |
 | `filtered_by_no_pipeline`       | The commit was pushed with the `ci.no_pipeline` option, so the pipeline did not run. This value is expected behavior. |
 | `gitaly_unavailable`            | Gitaly was temporarily unavailable when the pipeline was created. |
+| `seed_timeout`                  | Pipeline creation timed out while evaluating rules. Introduced in GitLab 19.6. |
 
 The `filtered_by_rules`, `filtered_by_workflow_rules`, `filtered_by_no_pipeline`, and
 `gitaly_unavailable` reasons are counted by the metric, but GitLab does not persist a failed pipeline
@@ -320,12 +341,113 @@ node, both from web/Grape requests and from Sidekiq jobs.
 The two `sidekiq_zoekt_*` rows are also listed in the Sidekiq metrics table
 alongside the equivalent Elasticsearch and Redis metrics.
 
+### Index freshness metrics (from Sidekiq)
+
+Sidekiq emits these metrics on the `Search::Zoekt::MetricsUpdateCronWorker` cron
+path, which runs every minute. They appear on the Sidekiq exporter endpoint with
+the rest of the [Sidekiq metrics table](#sidekiq-metrics), not on the Rails
+`/-/metrics` endpoint: Sidekiq and the web application keep separate Prometheus
+multiprocess directories, and each endpoint serves only its own.
+
+| Metric | Type | Since | Labels | Description |
+|:-------|:-----|------:|:-------|:------------|
+| `search_zoekt_indexing_lag_seconds` | Gauge | 19.6 | `zoekt_node_id`, `zoekt_node_name`, `pid` | Age in seconds of the oldest Zoekt indexing task still waiting to be processed on a node. `0` means the queue is drained. |
+| `search_zoekt_last_indexed_at_timestamp_seconds` | Gauge | 19.6 | `zoekt_node_id`, `zoekt_node_name` | Unix timestamp of the most recently completed Zoekt indexing run on a node. `0` means no index on the node has ever completed a run. |
+
+#### Aggregate across Sidekiq worker processes
+
+`search_zoekt_indexing_lag_seconds` uses the default multiprocess mode
+(`:all`). Every Sidekiq worker process that runs the cron keeps its own
+series, distinguished by an extra `pid` label that the exporter adds. Queue
+depth has no monotonically advancing frontier, so no cross-process merge
+function can tell a stale observation from a current one. Consumers must
+aggregate. Use `min by (zoekt_node_id, zoekt_node_name)
+(search_zoekt_indexing_lag_seconds)` for the most optimistic reading, or
+`max by (zoekt_node_id, zoekt_node_name)
+(search_zoekt_indexing_lag_seconds)` for the most pessimistic one. A worker
+process's series only updates when the cron lands on that process, so most
+scrapes see at least one `pid` series holding a value from an earlier run -
+not only after a process exits. A frozen high value makes `max` report a
+backlog that has already drained. A frozen `0` makes `min` report a drained
+queue while a live worker sees a real backlog. Treat this metric as a signal
+for telling the causes of a stale index apart, not as an alerting source.
+Alert on `search_zoekt_last_indexed_at_timestamp_seconds` instead.
+
+`search_zoekt_last_indexed_at_timestamp_seconds` uses multiprocess mode
+`:max`, which takes the freshest knowledge any worker process has. Derive the
+age of the index with
+`time() - search_zoekt_last_indexed_at_timestamp_seconds`. The timestamp
+advances on every completed indexing run, but it is not strictly monotonic.
+Removing indices from a node lowers the true maximum, and `:max` catches up
+only after every live worker process has run the cron again. It does not catch
+up at all for a worker process that has exited. See
+[Series persist after a node or process goes away](#series-persist-after-a-node-or-process-goes-away).
+
+#### Alert on a stale index
+
+To alert on a stale index, use the timestamp metric:
+
+```plaintext
+time() - max by (zoekt_node_id, zoekt_node_name) (search_zoekt_last_indexed_at_timestamp_seconds) > 3600
+```
+
+A node that has never been indexed exports `0`, so this expression yields a
+very large age for that node. A never-indexed node trips the alert instead of
+passing as healthy.
+
+Use `search_zoekt_indexing_lag_seconds` to tell the two causes of a stale
+index apart. A high lag means a backlog. A low or zero lag while the
+timestamp metric stops advancing means indexing has stopped.
+
+#### Series persist after a node or process goes away
+
+A series is never deleted from the Prometheus multiprocess files. A node that
+goes offline is skipped by the cron and freezes at its last exported value
+until the Sidekiq cluster restarts. A Sidekiq worker process that exits leaves
+both its `search_zoekt_indexing_lag_seconds` and its
+`search_zoekt_last_indexed_at_timestamp_seconds` series behind at the values it
+last wrote. The two failure modes differ. A frozen lag reading eventually looks
+implausibly high. A frozen timestamp makes a node scrape as fresh, because
+`:max` keeps the exited process's value even after the node is torn down. Join
+alerts against `search_zoekt_nodes_status`, where `1` is online and `0` is
+offline, rather than trusting these two metrics alone.
+
+`zoekt_node_name` is reported by the node itself and can change. A change
+produces a second permanent series for the same `zoekt_node_id`. Aggregate by
+`zoekt_node_id` when identity matters. A node that reports no name is labeled
+`unnamed`.
+
+Neither metric carries a per-project, per-namespace or per-index label, which
+keeps cardinality bounded.
+
+### Expected Zoekt version metric (from Sidekiq)
+
+Sidekiq emits this metric on the same `Search::Zoekt::MetricsUpdateCronWorker`
+cron path as the [index freshness metrics](#index-freshness-metrics-from-sidekiq),
+so it appears on the Sidekiq exporter endpoint.
+
+| Metric | Type | Since | Labels | Description |
+|:-------|:-----|------:|:-------|:------------|
+| `search_zoekt_expected_version_info` | Gauge | 19.6 | `version` | Zoekt version that this GitLab release expects, read from the `GITLAB_ZOEKT_VERSION` file. The value is always `1`. |
+
+The metric uses multiprocess mode `:max`, so Sidekiq worker processes that
+report the same version share one series. A series is never deleted from the
+Prometheus multiprocess files. If `GITLAB_ZOEKT_VERSION` changes while Sidekiq
+is running, the series for the previous version remains until the Sidekiq
+cluster restarts, and the metric reports both versions.
+
 ### Database-derived Zoekt metrics (from GitLab exporter)
 
 Database-derived Zoekt metrics (node status, task queue depth, index state,
 storage bytes) are emitted by the `gitlab-exporter` process under the
 `search_zoekt_*` prefix.
 The `gitlab-exporter` endpoint emits these metrics, not the Rails `/-/metrics` endpoint.
+
+> [!note]
+> The Zoekt probe is not included in the `gitlab-exporter` configuration generated by the
+Linux package or the Helm chart, so these metrics are not available on GitLab Self-Managed
+by default. For more information, see
+[charts issue 6726](https://gitlab.com/gitlab-org/charts/gitlab/-/issues/6726).
 
 | Metric | Type | Since | Labels | Description |
 |:-------|:-----|------:|:-------|:------------|
@@ -367,7 +489,20 @@ The Apdex target for these metrics is `APDEX_THRESHOLD_S` in
 | `gitlab_sli_search_zoekt_tasks_error_total` | Counter | 18.10 | `zoekt_node`, `task_type` | Total number of Zoekt indexing task errors |
 | `gitlab_sli_search_zoekt_tasks_total` | Counter | 18.10 | `zoekt_node`, `task_type` | Total number of Zoekt indexing task error-rate measurements. Divide `gitlab_sli_search_zoekt_tasks_error_total` by `gitlab_sli_search_zoekt_tasks_total` to get an error ratio |
 | `gitlab_sli_search_zoekt_tasks_requests_total` | Counter | 18.10 | `zoekt_node`, `task_type` | Total number of Zoekt tasks added to the queue |
-| `gitlab_search_zoekt_task_duration_seconds` | Histogram | 19.5 | `zoekt_node`, `task_type` | Seconds between a Zoekt indexing task's scheduled time and its completion |
+| `gitlab_search_zoekt_task_duration_seconds` | Histogram | 19.5 | `zoekt_node`, `task_type` | Seconds between a Zoekt indexing task's scheduled time and its completion. If a retry reschedules the task and a success callback arrives before the new scheduled time, GitLab records the duration as `0`. |
+| `gitlab_search_zoekt_task_queue_duration_seconds` | Histogram | 19.6 | `zoekt_node`, `task_type` | Seconds a due Zoekt indexing task waited before a node claimed it. |
+| `gitlab_search_zoekt_task_processing_duration_seconds` | Histogram | 19.6 | `zoekt_node`, `task_type` | Seconds between a Zoekt indexing task's claim and its completion callback. |
+
+### Zoekt rollout metrics (from Sidekiq)
+
+Sidekiq emits this metric when `Search::Zoekt::RolloutWorker` cannot plan a
+replica for a namespace because the Zoekt fleet lacks capacity. Each Sidekiq
+process starts the series at `0` when it boots, so `increase()` detects a first
+failure that happens after the next scrape.
+
+| Metric | Type | Since | Labels | Description |
+|:-------|:-----|------:|:-------|:------------|
+| `search_zoekt_rollout_planning_failures_total` | Counter | 19.6 | **None** | Total number of namespaces that Zoekt rollout could not plan a replica for because the fleet lacks capacity, counted once per namespace in each rollout run. A namespace counts when it needs more indices than one replica allows, or when no node has room for a project or every node with room already holds an index for the namespace. Adding Zoekt nodes resolves both. |
 
 ### Audit event streaming SLI metrics
 
@@ -380,6 +515,109 @@ For more information, see [Application SLIs](../../../development/application_sl
 | `gitlab_sli_audit_event_streaming_nats_dispatch_apdex_total` | Counter | 19.3 | `feature_category` | Total number of audit event batch dispatch Apdex measurements |
 | `gitlab_sli_audit_event_streaming_nats_dispatch_error_total` | Counter | 19.3 | `feature_category` | Total number of audit event batch dispatches that failed |
 | `gitlab_sli_audit_event_streaming_nats_dispatch_total` | Counter | 19.3 | `feature_category` | Total number of audit event batch dispatch attempts |
+
+## Geo metrics
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+- Offering: GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+Geo replication and verification status metrics can be collected from two sources:
+
+- [GitLab exporter](gitlab_exporter.md): (Recommended for multi-node setups) Single-source metrics emitted directly from PostgreSQL by the `geo_node_status` database probe.
+- [Sidekiq exporter](#sidekiq-metrics): Metrics emitted by `Geo::MetricsUpdateWorker` across Sidekiq processes.
+
+### Database-derived Geo metrics from GitLab exporter
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/ruby/gems/gitlab-exporter/-/merge_requests/314) in GitLab Exporter 17.1.0 in GitLab 19.6.
+
+{{< /history >}}
+
+Instance-wide Geo replication and verification status metrics are emitted by the `gitlab-exporter`
+process under the `geo_*` prefix through the `geo_node_status` database probe.
+
+The `geo_node_status` probe queries the `geo_node_statuses` table directly from PostgreSQL and emits
+gauges for all numeric replication and verification metrics. Each metric is labeled with:
+
+- `name`: Name of the Geo site.
+- `url`: Name of the Geo site. Identical to `name` and provided for backwards compatibility.
+
+In multi-node Linux package installations where multiple nodes run `gitlab-exporter`, each exporter
+reads the same database rows and produces series with distinct `instance` labels. Because all exporters
+query the same data, aggregating across exporter instances scoped to your scrape job (for example,
+`max by (name) (geo_project_repositories_failed{job="gitlab_exporter_database"})`, where `gitlab_exporter_database`
+is the example scrape job name from the [external Prometheus configuration](_index.md#using-an-external-prometheus-server))
+yields an accurate result and avoids merging series with Sidekiq exporter metrics.
+
+Because secondary sites replicate the `geo_node_statuses` table from the primary site, exporters on
+secondary sites also emit metrics for all sites from a copy that reflects replication lag.
+To ensure the most up-to-date values, scrape the exporter on the primary site.
+
+The emitted metrics correspond to the `geo_*` gauges listed in the [Sidekiq metrics](#sidekiq-metrics) table,
+such as:
+
+- `geo_db_replication_lag_seconds`: Database replication lag in seconds.
+- `geo_last_event_id` and `geo_cursor_last_event_id`: Event log cursor positions.
+- `geo_last_event_timestamp` and `geo_cursor_last_event_timestamp`: Event timestamps.
+- `geo_last_successful_status_check_timestamp`: Timestamp of the latest successful status check.
+- Replication and verification gauges for all Geo replicables. For example,
+  `geo_project_repositories_synced`, `geo_project_repositories_failed`,
+  `geo_project_repositories_checksummed`, and `geo_project_repositories_verified`.
+
+#### Enable the probe
+
+The `geo_node_status` probe is disabled by default to avoid duplicate metric series with the Sidekiq exporter.
+
+To enable the probe:
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
+
+1. Edit `/etc/gitlab/gitlab.rb`:
+
+   ```ruby
+   gitlab_exporter['probe_geo'] = true
+   ```
+
+1. Save the file and reconfigure GitLab:
+
+   ```shell
+   sudo gitlab-ctl reconfigure
+   ```
+
+{{< /tab >}}
+
+{{< tab title="Helm chart (Kubernetes)" >}}
+
+1. Export the Helm values:
+
+   ```shell
+   helm get values gitlab > gitlab_values.yaml
+   ```
+
+1. Edit `gitlab_values.yaml`:
+
+   ```yaml
+   gitlab:
+     gitlab-exporter:
+       probeGeo: true
+   ```
+
+1. Save the file and apply the new values:
+
+   ```shell
+   helm upgrade -f gitlab_values.yaml gitlab gitlab/gitlab
+   ```
+
+{{< /tab >}}
+
+{{< /tabs >}}
 
 ## Metrics controlled by a feature flag
 
@@ -397,6 +635,7 @@ The following metrics can be controlled by feature flags:
 | `gitlab_ci_queue_active_runners_total`       | `gitlab_ci_builds_queuing_metrics` |
 | `gitaly_circuit_breaker_requests_total`      | `add_circuit_breaker_to_gitaly`    |
 | `gitaly_circuit_breaker_transitions_total`   | `add_circuit_breaker_to_gitaly`    |
+| `gitlab_global_search_duration_seconds`      | `global_search_duration_histogram` |
 | `ruby_gvl_wait_seconds_total`                | `enable_sidekiq_gvl_metrics`       |
 | `ruby_gvl_wait_seconds_total`                | `enable_puma_gvl_metrics`          |
 
@@ -411,6 +650,15 @@ Sidekiq jobs may also gather metrics, and these metrics can be accessed if the
 Sidekiq exporter is enabled: for example, using the `monitoring.sidekiq_exporter`
 configuration option in `gitlab.yml`. These metrics are served from the
 `/metrics` path on the configured port.
+
+> [!note]
+> The `geo_*` metrics in this table are exported by `Geo::MetricsUpdateWorker`
+> on the Sidekiq exporter's `/metrics` endpoint. In multi-node environments with
+> multiple Sidekiq processes, metrics can experience
+> [time series fragmentation across hosts](https://gitlab.com/gitlab-org/gitlab/-/work_items/590761).
+> To collect continuous, single-source Geo metrics without host fragmentation,
+> scrape the `geo_*` metrics from
+> [GitLab exporter](#database-derived-geo-metrics-from-gitlab-exporter).
 
 | Metric                                                   | Type      | Since | Labels                                                                                    | Description |
 |:---------------------------------------------------------|:----------|:------|:------------------------------------------------------------------------------------------|:------------|
@@ -502,6 +750,11 @@ configuration option in `gitlab.yml`. These metrics are served from the
 | `geo_lfs_objects_verification_total`                     | Gauge     | 14.6  | `url`                                                                                     | Number of LFS objects to attempt to verify on secondary |
 | `geo_lfs_objects_verified`                               | Gauge     | 14.6  | `url`                                                                                     | Number of LFS objects successfully verified on secondary |
 | `geo_lfs_objects`                                        | Gauge     | 10.2  | `url`                                                                                     | Number of LFS objects on primary |
+| `geo_logical_replication_slots`                          | Gauge     | 19.6  | `url`                                                                                     | Number of logical replication slots on primary |
+| `geo_logical_replication_slots_inactive`                 | Gauge     | 19.6  | `url`                                                                                     | Number of inactive logical replication slots on primary, excluding initial-copy table sync slots |
+| `geo_logical_replication_slots_lost`                     | Gauge     | 19.6  | `url`                                                                                     | Number of invalidated (lost) logical replication slots on primary |
+| `geo_logical_replication_slots_max_retained_wal_bytes`   | Gauge     | 19.6  | `url`                                                                                     | Maximum number of bytes of WAL retained by a logical replication slot on primary |
+| `geo_logical_replication_slots_unreserved`               | Gauge     | 19.6  | `url`                                                                                     | Number of logical replication slots on primary past `max_slot_wal_keep_size`, invalidated at the next checkpoint unless they catch up |
 | `geo_merge_request_diffs_checksum_failed`                | Gauge     | 13.4  | `url`                                                                                     | Number of merge request diffs failed to calculate the checksum on primary |
 | `geo_merge_request_diffs_checksum_total`                 | Gauge     | 13.12 | `url`                                                                                     | Number of merge request diffs to checksum on primary |
 | `geo_merge_request_diffs_checksummed`                    | Gauge     | 13.4  | `url`                                                                                     | Number of merge request diffs that successfully calculated the checksum on primary |
@@ -568,12 +821,12 @@ configuration option in `gitlab.yml`. These metrics are served from the
 | `geo_project_wiki_repositories_verification_total`       | Gauge     | 15.10 | `url`                                                                                     | Number of Project Wiki Repositories to attempt to verify on secondary |
 | `geo_project_wiki_repositories_verified`                 | Gauge     | 15.10 | `url`                                                                                     | Number of Project Wiki Repositories successfully verified on secondary |
 | `geo_project_wiki_repositories`                          | Gauge     | 15.10 | `url`                                                                                     | Number of Project Wiki Repositories on primary |
-| `geo_repositories_checksum_failed`                       | Gauge     | 10.7  | `url`                                                                                     | Deprecated for removal in 17.0. Missing in 16.3 and 16.4. Replaced by `geo_project_repositories_checksum_failed`. Number of repositories failed to calculate the checksum on primary |
-| `geo_repositories_checksummed`                           | Gauge     | 10.7  | `url`                                                                                     | Deprecated for removal in 17.0. Missing in 16.3 and 16.4. Replaced by `geo_project_repositories_checksummed`. Number of repositories checksummed on primary |
-| `geo_repositories_failed`                                | Gauge     | 10.2  | `url`                                                                                     | Deprecated for removal in 17.0. Missing in 16.3 and 16.4. Replaced by `geo_project_repositories_failed`. Number of repositories failed to sync on secondary |
-| `geo_repositories_synced`                                | Gauge     | 10.2  | `url`                                                                                     | Deprecated for removal in 17.0. Missing in 16.3 and 16.4. Replaced by `geo_project_repositories_synced`. Number of repositories synced on secondary |
-| `geo_repositories_verification_failed`                   | Gauge     | 10.7  | `url`                                                                                     | Deprecated for removal in 17.0. Missing in 16.3 and 16.4. Replaced by `geo_project_repositories_verification_failed`. Number of repositories that failed verification on secondary |
-| `geo_repositories_verified`                              | Gauge     | 10.7  | `url`                                                                                     | Deprecated for removal in 17.0. Missing in 16.3 and 16.4. Replaced by `geo_project_repositories_verified`. Number of repositories successfully verified on secondary |
+| `geo_repositories_checksum_failed`                       | Gauge     | 10.7  | `url`                                                                                     | Deprecated for removal in 17.0. Replaced by `geo_project_repositories_checksum_failed`. Number of repositories failed to calculate the checksum on primary |
+| `geo_repositories_checksummed`                           | Gauge     | 10.7  | `url`                                                                                     | Deprecated for removal in 17.0. Replaced by `geo_project_repositories_checksummed`. Number of repositories checksummed on primary |
+| `geo_repositories_failed`                                | Gauge     | 10.2  | `url`                                                                                     | Deprecated for removal in 17.0. Replaced by `geo_project_repositories_failed`. Number of repositories failed to sync on secondary |
+| `geo_repositories_synced`                                | Gauge     | 10.2  | `url`                                                                                     | Deprecated for removal in 17.0. Replaced by `geo_project_repositories_synced`. Number of repositories synced on secondary |
+| `geo_repositories_verification_failed`                   | Gauge     | 10.7  | `url`                                                                                     | Deprecated for removal in 17.0. Replaced by `geo_project_repositories_verification_failed`. Number of repositories that failed verification on secondary |
+| `geo_repositories_verified`                              | Gauge     | 10.7  | `url`                                                                                     | Deprecated for removal in 17.0. Replaced by `geo_project_repositories_verified`. Number of repositories successfully verified on secondary |
 | `geo_repositories`                                       | Gauge     | 10.2  | `url`                                                                                     | Deprecated in 17.9. The future GitLab release for removal is yet to be confirmed. Use `geo_project_repositories` instead. Total number of repositories available on primary |
 | `geo_snippet_repositories_checksum_failed`               | Gauge     | 13.4  | `url`                                                                                     | Number of snippets failed to calculate the checksum on primary |
 | `geo_snippet_repositories_checksummed`                   | Gauge     | 13.4  | `url`                                                                                     | Number of snippets checksummed on primary |
@@ -838,19 +1091,27 @@ configuration option in `gitlab.yml`. These metrics are served from the
 | `geo_uploads_checksum_total`                             | Gauge     | 14.6  | `url`                                                                                     | Number of uploads to checksum on primary |
 | `geo_uploads_checksummed`                                | Gauge     | 14.6  | `url`                                                                                     | Number of uploads that successfully calculated the checksum on primary |
 | `geo_uploads_failed`                                     | Gauge     | 14.1  | `url`                                                                                     | Number of syncable uploads failed to sync on secondary |
+| `geo_uploads_oldest_unsynced_time`                       | Gauge     | 19.0  | `url`                                                                                     | Timestamp of the oldest unsynced uploads on secondary |
 | `geo_uploads_registry`                                   | Gauge     | 14.1  | `url`                                                                                     | Number of uploads in the registry |
 | `geo_uploads_synced`                                     | Gauge     | 14.1  | `url`                                                                                     | Number of uploads synced on secondary |
 | `geo_uploads_verification_failed`                        | Gauge     | 14.6  | `url`                                                                                     | Number of uploads that failed verification on secondary |
 | `geo_uploads_verification_total`                         | Gauge     | 14.6  | `url`                                                                                     | Number of uploads to attempt to verify on secondary |
 | `geo_uploads_verified`                                   | Gauge     | 14.6  | `url`                                                                                     | Number of uploads successfully verified on secondary |
-| `geo_uploads`                                            | Gauge     | 14.1  | `url`                                                                                     | Number of uploads on primary |
+| `geo_uploads`                                            | Gauge     | 14.1  | `url`                                                                                     | Number of uploads on primary. In GitLab 19.6 and later, when the legacy `geo_upload_replication` and `geo_upload_force_primary_checksumming` feature flags are disabled, this metric and the other `geo_uploads_*` metrics are the sums of the per-upload-type metrics, such as `geo_project_uploads`. |
 | `gitlab_audit_event_streaming_worker_total`              | Counter   | 18.9  | `should_stream`, `should_persist`, `streamable`                                           | Audit events processed by streaming worker |
 | `gitlab_ci_job_failure_reasons`                          | Counter   | 13.11 | `reason`, `runner_type`                                                                   | Counter of job failure reasons. Also exported by the Rails process. For `reason` label values, see [CI/CD failure reason metrics](#cicd-failure-reason-metrics) |
 | `gitlab_ci_pipeline_failure_reasons`                     | Counter   | 13.11 | `reason`                                                                                  | Counter of pipeline failure reasons. Also exported by the Rails process. For `reason` label values, see [CI/CD failure reason metrics](#cicd-failure-reason-metrics) |
 | `gitlab_ci_queue_active_runners_total`                   | Histogram | 16.3  |                                                                                           | The number of active runners that can process the CI/CD queue in a project |
+| `gitlab_clickhouse_consistency_mutations_total`          | Counter   | 19.6  | `worker`                                                                                  | Number of `ALTER TABLE` mutations issued by the ClickHouse consistency workers |
 | `gitlab_maintenance_mode`                                | Gauge     | 15.11 |                                                                                           | Is GitLab Maintenance Mode enabled? |
 | `gitlab_memwd_violations_handled_total`                  | Counter   | 15.9  |                                                                                           | Total number of times Sidekiq process memory violations were handled |
 | `gitlab_memwd_violations_total`                          | Counter   | 15.9  |                                                                                           | Total number of times a Sidekiq process violated a memory threshold |
+| `gitlab_namespaces_state_propagation_batches_total`      | Counter   | 19.6  | `target_state`                                                                            | Number of descendant batches updated by namespace state propagation |
+| `gitlab_namespaces_state_propagation_boundary_rewinds_total` | Counter   | 19.6  |                                                                                           | Number of times namespace state propagation rewound its cursor past a boundary |
+| `gitlab_namespaces_state_propagation_duration_seconds`   | Histogram | 19.6  | `target_state`                                                                            | Time to propagate a namespace state to its descendants, in seconds |
+| `gitlab_namespaces_state_propagation_failures_total`     | Counter   | 19.6  | `target_state`                                                                            | Number of namespace state propagation jobs that failed |
+| `gitlab_namespaces_state_propagation_pending_records`    | Gauge     | 19.6  |                                                                                           | Number of pending namespace state propagation records |
+| `gitlab_namespaces_state_propagation_processing_records` | Gauge     | 19.6  |                                                                                           | Number of namespace state propagation records being processed |
 | `gitlab_optimistic_locking_retries`                      | Histogram | 13.10 |                                                                                           | Number of retry attempts to execute optimistic retry lock |
 | `gitlab_pg_ash_consecutive_rotate_failures`              | Gauge     | 19.5  |                                                                                           | Number of [active session history](../performance/_index.md#active-session-history) partition rotations that failed in a row; a successful rotation resets it |
 | `gitlab_pg_ash_insert_errors`                            | Gauge     | 19.4  |                                                                                           | Number of errors `pg_ash` hit while writing [active session history](../performance/_index.md#active-session-history) samples |
@@ -866,6 +1127,7 @@ configuration option in `gitlab.yml`. These metrics are served from the
 | `gitlab_transaction_event_remote_mirrors_failed_total`   | Counter   | 10.8  |                                                                                           | Counter for failed remote mirrors |
 | `gitlab_transaction_event_remote_mirrors_finished_total` | Counter   | 10.8  |                                                                                           | Counter for finished remote mirrors |
 | `gitlab_transaction_event_remote_mirrors_running_total`  | Counter   | 10.8  |                                                                                           | Counter for running remote mirrors |
+| `gitlab_usage_trends_measurement_dropped_total`          | Counter   | 19.6  | `reason`                                                                                  | Usage trends measurements the batch counter dropped before a row was written. `reason` is `bad_config` or `cancelled` |
 | `global_search_awaiting_indexing_queue_size`             | Gauge     | 13.2  |                                                                                           | Deprecated and removed in 18.7. Replaced by `search_advanced_awaiting_indexing_queue_size`. Number of database updates waiting to be synchronized to Elasticsearch while indexing is paused |
 | `global_search_bulk_cron_initial_queue_size`             | Gauge     | 13.1  |                                                                                           | Deprecated and removed in 18.7. Replaced by `search_advanced_bulk_cron_initial_queue_size`. Number of initial database updates waiting to be synchronized to Elasticsearch |
 | `global_search_bulk_cron_queue_size`                     | Gauge     | 12.10 |                                                                                           | Deprecated and removed in 18.7. Replaced by `search_advanced_bulk_cron_queue_size`. Number of incremental database updates waiting to be synchronized to Elasticsearch |
@@ -874,12 +1136,18 @@ configuration option in `gitlab.yml`. These metrics are served from the
 | `limited_capacity_worker_running_jobs`                   | Gauge     | 13.5  | `worker`                                                                                  | Number of running jobs |
 | `search_advanced_awaiting_indexing_queue_size`           | Gauge     | 17.6  |                                                                                           | Number of database updates waiting to be synchronized to Elasticsearch while indexing is paused |
 | `search_advanced_bulk_cron_embedding_queue_size`         | Gauge     | 17.6  |                                                                                           | Number of embedding updates waiting to be synchronized to Elasticsearch |
+| `search_advanced_bulk_cron_initial_queue_oldest_item_age_seconds` | Gauge | 19.6  |                                                                                           | Age of the oldest initial database update waiting to be synchronized to Elasticsearch |
 | `search_advanced_bulk_cron_initial_queue_size`           | Gauge     | 17.6  |                                                                                           | Number of initial database updates waiting to be synchronized to Elasticsearch |
+| `search_advanced_bulk_cron_queue_oldest_item_age_seconds` | Gauge    | 19.6  |                                                                                           | Age of the oldest incremental database update waiting to be synchronized to Elasticsearch |
 | `search_advanced_bulk_cron_queue_size`                   | Gauge     | 17.6  |                                                                                           | Number of incremental database updates waiting to be synchronized to Elasticsearch |
+| `search_zoekt_expected_version_info`                     | Gauge     | 19.6  | `version`                                                                                 | Zoekt version that this GitLab release expects, read from the `GITLAB_ZOEKT_VERSION` file. The value is always `1`. Premium and Ultimate only. |
+| `search_zoekt_indexing_lag_seconds`                      | Gauge     | 19.6  | `zoekt_node_id`, `zoekt_node_name`, `pid`                                                 | Age in seconds of the oldest Zoekt indexing task still waiting to be processed on a node. `0` means the queue is drained. Premium and Ultimate only. |
+| `search_zoekt_last_indexed_at_timestamp_seconds`         | Gauge     | 19.6  | `zoekt_node_id`, `zoekt_node_name`                                                        | Unix timestamp of the most recently completed Zoekt indexing run on a node. `0` means no index on the node has ever completed a run. Premium and Ultimate only. |
 | `sidekiq_concurrency_limit_current_concurrent_jobs`      | Gauge     | 17.6  | `worker`, `feature_category`                                                              | Current number of concurrent running jobs. |
 | `sidekiq_concurrency_limit_current_limit`                | Gauge     | 18.3  | `worker`, `feature_category`                                                              | Number of concurrent jobs currently allowed to run subject to throttling |
 | `sidekiq_concurrency_limit_max_concurrent_jobs`          | Gauge     | 17.3  | `worker`, `feature_category`                                                              | Max number of concurrent running Sidekiq jobs |
 | `sidekiq_concurrency_limit_queue_jobs`                   | Gauge     | 17.3  | `worker`, `feature_category`                                                              | Number of Sidekiq jobs waiting in the concurrency limit queue |
+| `sidekiq_concurrency_limit_sampler_duration_seconds`     | Histogram | 19.6  |                                                                                           | Time to report the concurrency limit metrics of every worker on a Sidekiq shard |
 | `sidekiq_concurrency`                                    | Gauge     | 12.5  |                                                                                           | Maximum number of Sidekiq jobs |
 | `sidekiq_elasticsearch_requests_duration_seconds`        | Histogram | 13.1  | `queue`, `boundary`, `external_dependencies`, `feature_category`, `job_status`, `urgency` | Duration in seconds that a Sidekiq job spent in requests to an Elasticsearch server |
 | `sidekiq_elasticsearch_requests_total`                   | Counter   | 13.1  | `queue`, `boundary`, `external_dependencies`, `feature_category`, `job_status`, `urgency` | Elasticsearch requests during a Sidekiq job execution |

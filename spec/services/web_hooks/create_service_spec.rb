@@ -37,6 +37,23 @@ RSpec.describe WebHooks::CreateService, feature_category: :webhooks do
             expect(response[:async]).to be(false)
           end.to change { SystemHook.count }.by(1)
         end
+
+        context 'when the organization is at the organization hooks limit' do
+          before do
+            create(:plan_limits, :default_plan, organization_hooks: 1)
+            create(:system_hook, organization: organization)
+          end
+
+          it 'returns an error response' do
+            expect do
+              response = webhook_created.execute(hook_params, system_hook_relation, organization)
+
+              expect(response).not_to be_success
+              expect(response[:message]).to eq('Maximum number of organization hooks (1) exceeded')
+              expect(response[:http_status]).to eq(422)
+            end.not_to change { SystemHook.count }
+          end
+        end
       end
     end
 
@@ -96,7 +113,7 @@ RSpec.describe WebHooks::CreateService, feature_category: :webhooks do
 
         expect(response).not_to be_success
         expect(response[:message]).to eq("Project can't be blank")
-        expect(response[:http_status]).to eq(422)
+        expect(response.reason).to eq(WebHooks::ValidationErrors::GENERIC_VALIDATION_FAILURE)
       end
     end
   end

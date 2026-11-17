@@ -16,10 +16,10 @@ module API
           requires :content, type: String, allow_blank: false, desc: 'Content of the snippet file.'
         end
 
-        optional :content, type: String, allow_blank: false, desc: 'The content of a snippet'
+        optional :content, type: String, allow_blank: false, desc: 'The content of a snippet. Deprecated. Use `files` instead.'
 
         given :content do
-          requires :file_name, type: String, desc: 'The name of a snippet file'
+          requires :file_name, type: String, desc: 'The name of a snippet file. Deprecated. Use `files` instead.'
         end
 
         mutually_exclusive :files, :content

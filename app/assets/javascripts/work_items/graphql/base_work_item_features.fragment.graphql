@@ -48,6 +48,9 @@ fragment BaseWorkItemFeatures on WorkItemFeatures {
     type
     discussionLocked
   }
+  notifications {
+    type
+  }
   hierarchy {
     type
     hasChildren
@@ -71,6 +74,24 @@ fragment BaseWorkItemFeatures on WorkItemFeatures {
   errorTracking {
     identifier
   }
+  awardEmoji {
+    type
+  }
+  designs {
+    type
+  }
+  development {
+    type
+  }
+  emailParticipants {
+    type
+  }
+  timeTracking {
+    type
+  }
+  linkedItems {
+    type
+  }
   crmContacts {
     contactsAvailable
   }
@@ -84,5 +105,8 @@ fragment BaseWorkItemFeatures on WorkItemFeatures {
         ...Label
       }
     }
+  }
+  requester {
+    type
   }
 }

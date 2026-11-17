@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Duo Chat
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Where to find GitLab Duo Chat and how to use it to work with issues.
 title: "Tutorial: Manage issues with GitLab Duo Chat"
 ---

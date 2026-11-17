@@ -7,7 +7,7 @@ module Gitlab
         include Gitlab::Utils::StrongMemoize
         include ::Gitlab::LoopHelpers
 
-        attr_reader :reference, :logger, :pipeline_policy_context
+        attr_reader :reference, :logger, :pipeline_policy_context, :bundle
 
         SHORTHAND_SEMVER_PATTERN = /^\d+(\.\d+)?$/
         LATEST = '~latest'
@@ -27,6 +27,9 @@ module Gitlab
         end
 
         def fetch_content!(current_user:)
+          bundled_content = fetch_bundled_content
+          return bundled_content if bundled_content
+
           return unless project
           return unless sha
 
@@ -85,6 +88,97 @@ module Gitlab
 
         private
 
+        def fetch_bundled_content
+          return unless ::Gitlab::Ci::Config::FeatureFlags.enabled?(:ci_resolve_components_from_bundle)
+          return unless project_full_path
+
+          contents = find_bundle
+          content = contents&.file(contents.entry_path)
+
+          unless content.present?
+            track_bundle_miss
+            return
+          end
+
+          track_bundle_resolution('hit')
+          @bundle = contents
+
+          ::Ci::Catalog::ComponentsProject::ComponentData.new(content: content, path: contents.entry_path)
+        end
+
+        def track_bundle_resolution(result)
+          ::Gitlab::Ci::Pipeline::Metrics.component_bundle_resolutions_counter.increment(result: result)
+        end
+
+        def track_bundle_miss
+          if project
+            track_bundle_resolution('fallback') if gitlab_maintained?
+          elsif bundled_resource?
+            track_bundle_resolution('missing_source')
+          end
+        end
+
+        def gitlab_maintained?
+          project&.catalog_resource&.gitlab_maintained?
+        end
+
+        def bundled_resource?
+          ::Ci::Catalog::BundledResource.by_natural_key(Gitlab.config.gitlab.server_fqdn, project_full_path).exists?
+        end
+
+        def find_bundle
+          instrument(:config_component_find_bundle) do
+            key = cache_key('bundle', project_full_path.downcase, component_name, reference)
+
+            Gitlab::SafeRequestStore.fetch(key) do
+              version = find_bundled_version
+              next unless version
+
+              read_bundle(version.semver.to_s)
+            end
+          end
+        end
+
+        def read_bundle(semver)
+          ::Gitlab::Ci::Catalog::Bundle::Reader.new(
+            server_fqdn: Gitlab.config.gitlab.server_fqdn,
+            full_path: project_full_path,
+            semver: semver,
+            component_name: component_name
+          ).bundle
+        rescue ::Gitlab::Ci::Catalog::Bundle::Format::UnsupportedVersionError, JSON::ParserError => e
+          Gitlab::ErrorTracking.track_exception(e, full_path: project_full_path, component_name: component_name,
+            semver: semver)
+
+          nil
+        end
+
+        def find_bundled_version
+          kind, major, minor = version_match
+
+          if kind == :latest
+            ::Ci::Catalog::BundledResource
+              .by_natural_key(Gitlab.config.gitlab.server_fqdn, project_full_path)
+              .first&.versions&.latest(major, minor)
+          else
+            ::Ci::Catalog::BundledResource.find_bundled_version(
+              server_fqdn: Gitlab.config.gitlab.server_fqdn,
+              full_path: project_full_path,
+              semver: reference
+            )
+          end
+        end
+
+        def version_match
+          if reference == LATEST
+            [:latest]
+          elsif reference.match?(SHORTHAND_SEMVER_PATTERN)
+            [:latest, *reference.split('.')]
+          else
+            [:exact]
+          end
+        end
+
         def fetch_component_content
           component_data = try_cached_template_path(simple_template_path)
 
@@ -108,7 +202,7 @@ module Gitlab
         def try_cached_template_path(template_path)
           cache_key = component_cache_key_for(sha, template_path)
           content = content_fetcher.read_cache(cache_key)
-          return unless content
+          return if content.blank?
 
           ::Ci::Catalog::ComponentsProject::ComponentData.new(
             content: content,
@@ -181,25 +275,14 @@ module Gitlab
         strong_memoize_attr :find_catalog_version
 
         def fetch_catalog_version
-          if reference == LATEST
-            catalog_resource_version_latest
-          elsif reference.match?(SHORTHAND_SEMVER_PATTERN)
-            catalog_resource_version_by_short_semver
+          kind, major, minor = version_match
+
+          if kind == :latest
+            project.catalog_resource.versions.latest(major, minor)
           else
             project.catalog_resource.versions.by_name(reference).first
           end
         end
-
-        def catalog_resource_version_latest
-          project.catalog_resource.versions.latest
-        end
-        strong_memoize_attr :catalog_resource_version_latest
-
-        def catalog_resource_version_by_short_semver
-          major, minor = reference.split(".")
-          project.catalog_resource.versions.latest(major, minor)
-        end
-        strong_memoize_attr :catalog_resource_version_by_short_semver
 
         def sha_by_released_tag
           project.releases.find_by_tag(reference)&.sha

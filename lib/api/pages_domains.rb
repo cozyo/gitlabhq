@@ -46,6 +46,7 @@ module API
         detail 'Lists all Pages domains on the instance. You must have administrator access to the ' \
           'instance.'
         success Entities::PagesDomainBasic
+        is_array true
         tags %w[gitlab_pages]
       end
       params do
@@ -132,6 +133,10 @@ module API
 
         if pages_domain.persisted?
           present pages_domain, with: Entities::PagesDomain
+        elsif pages_domain.errors.of_kind?(:base, :rate_limited)
+          header['RateLimit-Name'] = 'pages_domain_create'
+          too_many_requests!({ error: pages_domain.errors.full_messages.to_sentence },
+            retry_after: ::Gitlab::ApplicationRateLimiter.period_for(:pages_domain_create))
         else
           render_validation_error!(pages_domain)
         end
@@ -185,6 +190,8 @@ module API
         authorize! :update_pages, user_project
 
         pages_domain = find_pages_domain!
+        check_rate_limit!(:pages_domain_verify, scope: { user: current_user })
+
         result = ::VerifyPagesDomainService.new(pages_domain, current_user).execute
 
         if result[:status] == :success

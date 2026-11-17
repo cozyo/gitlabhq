@@ -1,7 +1,6 @@
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 #import "~/graphql_shared/fragments/user.fragment.graphql"
 #import "~/graphql_shared/fragments/label.fragment.graphql"
-#import "~/work_items/graphql/work_item_parent_fields.fragment.graphql"
 
 # @feature_category: portfolio_management
 query getBoardWorkItems(
@@ -45,7 +44,6 @@ query getBoardWorkItems(
   $beforeCursor: String
   $firstPageSize: Int
   $lastPageSize: Int
-  $useWorkItemFeatures: Boolean = false
 ) {
   namespace(fullPath: $fullPath) {
     id
@@ -96,11 +94,8 @@ query getBoardWorkItems(
       }
       nodes {
         id
-        author {
-          ...User
-        }
         closedAt
-        createdAt
+        confidential
         iid
         namespace {
           id
@@ -109,13 +104,11 @@ query getBoardWorkItems(
         reference(full: true)
         title
         titleHtml
-        updatedAt
         webUrl
         webPath
-        state
-        widgets(onlyTypes: [LABELS, ASSIGNEES, MILESTONE, START_AND_DUE_DATE, HIERARCHY]) {
-          type
-          ... on WorkItemWidgetLabels {
+
+        features {
+          labels {
             allowsScopedLabels
             labels {
               nodes {
@@ -123,14 +116,14 @@ query getBoardWorkItems(
               }
             }
           }
-          ... on WorkItemWidgetAssignees {
+          assignees {
             assignees {
               nodes {
                 ...User
               }
             }
           }
-          ... on WorkItemWidgetMilestone {
+          milestone {
             milestone {
               id
               dueDate
@@ -139,22 +132,20 @@ query getBoardWorkItems(
               webPath
             }
           }
-          ... on WorkItemWidgetStartAndDueDate {
+          startAndDueDate {
             dueDate
             startDate
           }
-          ... on WorkItemWidgetHierarchy {
+          hierarchy {
             parent {
-              ...WorkItemParentFields
-            }
-          }
-        }
-        features @include(if: $useWorkItemFeatures) {
-          labels {
-            allowsScopedLabels
-            labels {
-              nodes {
-                ...Label
+              id
+              iid
+              title
+              titleHtml
+              webUrl
+              namespace {
+                id
+                fullPath
               }
             }
           }

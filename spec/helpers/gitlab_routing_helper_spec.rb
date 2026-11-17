@@ -9,10 +9,6 @@ RSpec.describe GitlabRoutingHelper do
   let(:group_member) { build_stubbed(:group_member, source: group) }
 
   describe 'Project URL helpers' do
-    describe '#project_member_path' do
-      it { expect(project_member_path(project_member)).to eq project_project_member_path(project_member.source, project_member) }
-    end
-
     describe '#request_access_project_members_path' do
       it { expect(request_access_project_members_path(project)).to eq request_access_project_project_members_path(project) }
     end
@@ -23,10 +19,6 @@ RSpec.describe GitlabRoutingHelper do
 
     describe '#approve_access_request_project_member_path' do
       it { expect(approve_access_request_project_member_path(project_member)).to eq approve_access_request_project_project_member_path(project_member.source, project_member) }
-    end
-
-    describe '#resend_invite_project_member_path' do
-      it { expect(resend_invite_project_member_path(project_member)).to eq resend_invite_project_project_member_path(project_member.source, project_member) }
     end
   end
 

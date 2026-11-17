@@ -113,6 +113,6 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::ExactNotMatchFilter, :
     query_plan = request.to_query_plan(engine)
 
     expect(query_plan).not_to be_valid
-    expect(query_plan.errors.to_a).to include('Values maximum size of 1 exceeded for filter `flow_type_not`')
+    expect(query_plan.errors.to_a).to include('Filter `flow_type_not` supports at most 1 value')
   end
 end

@@ -7,6 +7,11 @@ module Types
 
       authorize :read_work_item_type
 
+      # This type skips granular token auth: every field returning it must gate on a
+      # work item read permission itself. Project, Group and Organization workItemTypes
+      # add their own read_work_item_type directive because those parents only gate the container.
+      authorize_granular_token skip_reason: :parent_authorizes
+
       def self.authorization_scopes
         super + [:ai_workflows]
       end
@@ -56,12 +61,6 @@ module Types
         null: true,
         description: 'Indicates whether the work item type can be promoted to an objective.',
         method: :can_promote_to_objective?,
-        experiment: { milestone: '18.8' }
-
-      field :show_project_selector, GraphQL::Types::Boolean,
-        null: true,
-        description: 'Indicates whether the work item type should show the project selector.',
-        method: :show_project_selector?,
         experiment: { milestone: '18.8' }
 
       field :supports_move_action, GraphQL::Types::Boolean, # rubocop:disable GraphQL/ExtractType -- no need for extraction

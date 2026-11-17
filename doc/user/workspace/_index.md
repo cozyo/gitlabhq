@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Workspaces are virtual sandbox environments for creating and managing your GitLab development environments.
 title: Workspaces
 ---
@@ -25,7 +25,7 @@ A workspace can exist for a maximum of approximately one calendar year, `8760` h
 For a click-through demo, see [GitLab workspaces](https://tech-marketing.gitlab.io/static-demos/workspaces/ws_html.html).
 
 > [!note]
-> A workspace runs on any `linux/amd64` Kubernetes cluster that supports the GitLab agent for Kubernetes (`agentk`). If you need to run `sudo` commands, or
+> A workspace runs on any `linux/amd64` or `linux/arm64` Kubernetes cluster that supports the GitLab agent for Kubernetes (`agentk`). If you need to run `sudo` commands, or
 > build and run containers in your workspace, there might be platform-specific requirements.
 >
 > For more information, see [platform compatibility](configuration.md#platform-compatibility).
@@ -45,9 +45,9 @@ A running workspace remains accessible to the user even if user permissions are 
 
 To manage workspaces from a project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the upper right, select **Code**.
-1. From the dropdown list, under **Your workspaces**, you can:
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the upper right, select {{< ui text="Code" >}}.
+1. From the dropdown list, under {{< ui text="Workspaces|Your workspaces" >}}, you can:
    - Restart, stop, or terminate an existing workspace.
    - Create a new workspace.
 
@@ -71,10 +71,10 @@ To clean up orphaned resources, an administrator must manually delete the worksp
 
 To manage all workspaces associated with `agentk`:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Kubernetes clusters**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Kubernetes clusters" >}}.
 1. Select the agent configured for remote development.
-1. Select the **Workspaces** tab.
+1. Select the {{< ui text="RemoteDevelopment|Workspaces" >}} tab.
 1. From the list, you can restart, stop, or terminate an existing workspace.
 
 > [!warning]
@@ -363,17 +363,27 @@ For other examples, see the [`examples` projects](https://gitlab.com/gitlab-org/
 
 ## Workspace container requirements
 
+{{< history >}}
+
+- Support for ARM64 [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/550128) in GitLab 19.6.
+
+{{< /history >}}
+
 By default, workspaces inject and start the [GitLab VS Code fork](https://gitlab.com/gitlab-org/gitlab-web-ide-vscode-fork)
 in the container that has a defined `gl/inject-editor` attribute in the devfile.
 The workspace container where the GitLab VS Code fork is injected
 must meet the following system requirements:
 
-- System architecture: AMD64
+- System architecture: AMD64 or ARM64
 - System libraries:
   - `glibc` 2.28 and later
   - `glibcxx` 3.4.25 and later
 
 These requirements have been tested on Debian 10.13 and Ubuntu 20.04.
+
+The container image must support the architecture of the node where the workspace runs.
+GitLab injects the GitLab VS Code fork built for the architecture of the node, so the editor
+cannot start in an image built only for another architecture, even if the node can emulate it.
 
 > [!note]
 > GitLab always pulls the workspace tools injector image from the GitLab registry (`registry.gitlab.com`).

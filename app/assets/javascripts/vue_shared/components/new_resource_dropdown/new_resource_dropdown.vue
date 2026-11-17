@@ -48,6 +48,11 @@ export default {
       required: false,
       default: (data) => data?.projects?.nodes,
     },
+    size: {
+      type: String,
+      required: false,
+      default: 'medium',
+    },
   },
   data() {
     return {
@@ -171,6 +176,7 @@ export default {
       <gl-button
         :href="dropdownHref"
         variant="confirm"
+        :size="size"
         v-on="dropdownHref ? {} : { click: onButtonClick }"
       >
         {{ dropdownText }}
@@ -180,6 +186,7 @@ export default {
         class="gl-text-left"
         placement="bottom-end"
         variant="confirm"
+        :size="size"
         searchable
         text-sr-only
         :toggle-text="$options.i18n.selectProject"

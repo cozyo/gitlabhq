@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: AI Governance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: AI 에이전트를 위한 도구 수준 승인 정책을 구성하여 실행 시 민감한 작업을 인간 승인으로 제어합니다.
 title: 에이전트 도구 거버넌스
 ---

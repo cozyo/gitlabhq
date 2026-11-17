@@ -138,7 +138,19 @@ module Types
 
     field :merge_after, ::Types::TimeType,
       null: true,
-      description: 'Date after which the merge request can be merged.'
+      description: 'Date and time after which the merge request can be merged.'
+    field :merge_before, ::Types::TimeType,
+      null: true,
+      description: 'Date and time before which the merge request can be merged.',
+      experiment: { milestone: '19.6' }
+    field :preparing, GraphQL::Types::Boolean, method: :preparing?, null: false,
+      description: 'Indicates if the merge request diff is still being created.'
+
+    field :merge_source, ::Types::MergeRequests::MergeSourceType,
+      null: true,
+      experiment: { milestone: '19.6' },
+      description: 'Merge request or pushed commit that caused the merge request to be marked as merged. ' \
+        'Null when the merge request is not merged, was merged in GitLab, or has no recorded source.'
 
     field :detailed_merge_status, ::Types::MergeRequests::DetailedMergeStatusEnum, null: true,
       calls_gitaly: true,
@@ -211,7 +223,10 @@ module Types
       description: 'Other open merge requests in the same stack as this merge request, ' \
         'ordered from the top of the stack to the bottom. ' \
         'Returns null if this merge request is not part of a stack, or if the stack contains ' \
-        "more than #{::MergeRequests::StackFinder::MAX_STACK_SIZE} merge requests.",
+        "more than #{::MergeRequests::StackFinder::MAX_STACK_SIZE} merge requests. " \
+        "Returns an error when all `stack` fields in one request return more than " \
+        "#{Resolvers::MergeRequests::StackResolver::MAX_STACK_NODES} merge requests in total, " \
+        "counting at least one for each field.",
       resolver: Resolvers::MergeRequests::StackResolver
 
     field :assignees,
@@ -302,8 +317,10 @@ module Types
       description: 'Selected auto merge strategy.'
     field :available_auto_merge_strategies, [GraphQL::Types::String], null: true, calls_gitaly: true,
       description: 'Array of available auto merge strategies.'
+    # Keep the complexity of the field from before it had a resolver: a page multiplier would raise it.
     field :commits, Types::Repositories::CommitType.connection_type, null: true,
-      calls_gitaly: true, description: 'Merge request commits.'
+      calls_gitaly: true, complexity: 2, description: 'Merge request commits.',
+      resolver: Resolvers::MergeRequests::CommitsResolver
     field :commits_without_merge_commits, Types::Repositories::CommitType.connection_type, null: true,
       calls_gitaly: true, description: 'Merge request commits excluding merge commits.'
     field :committers, Types::UserType.connection_type, null: true, complexity: 5,
@@ -330,6 +347,17 @@ module Types
                    [Project settings](https://docs.gitlab.com/user/project/merge_requests/squash_and_merge/#configure-squash-options-for-a-project)
                    may override this value. Use `squash_on_merge` instead to take project squash options into account.
       HEREDOC
+    field :squash_commit_message, GraphQL::Types::String, null: true, calls_gitaly: true,
+      experiment: { milestone: '19.6' },
+      description: 'Squash commit message GitLab uses if the merge request is merged now. ' \
+        'Returns `null` if `squashOnMerge` is `false`, or if the ' \
+        '`merge_request_squash_commit_message` feature flag is disabled. Uses the message saved ' \
+        'when auto-merge is set. Otherwise, uses the default squash commit message. ' \
+        'Before the merge request is merged, placeholders such as `%{merged_by}` render the user who ' \
+        'set auto-merge, or the user running the query. An immediate merge without a squash commit ' \
+        'message uses the default message instead of the one saved with auto-merge, unless the ' \
+        'merge request is rebased automatically before merging. For a merged merge request, this ' \
+        'message can differ from the message used for the squash commit.'
     field :squash_on_merge, GraphQL::Types::Boolean, null: false, method: :squash_on_merge?,
       description: 'Indicates if the merge request will be squashed when merged.'
     field :squash_read_only, GraphQL::Types::Boolean,
@@ -424,18 +452,18 @@ module Types
       object.default_squash_commit_message(user: current_user)
     end
 
+    def squash_commit_message
+      return unless Feature.enabled?(:merge_request_squash_commit_message, object.target_project)
+
+      object.squash_commit_message_on_merge(user: current_user)
+    end
+
     def available_auto_merge_strategies
       AutoMergeService.new(object.project, current_user).available_strategies(object)
     end
 
     def closed_at
       object.metrics&.latest_closed_at
-    end
-
-    def commits
-      object.commits(
-        load_from_gitaly: true
-      ).commits
     end
 
     def commits_without_merge_commits
@@ -454,6 +482,10 @@ module Types
 
     def merge_after
       object.merge_schedule&.merge_after
+    end
+
+    def merge_before
+      object.merge_schedule&.merge_before
     end
 
     def mergeability_checks

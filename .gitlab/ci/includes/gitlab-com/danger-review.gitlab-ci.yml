@@ -13,6 +13,12 @@ danger-review:
   extends:
     - .default-retry
     - .ruby-node-cache
+  variables:
+    # fetch_merge_request_history_to_diff_base resolves the diff base with
+    # `git merge-base --is-ancestor`, which needs history. At the default depth of 1 the
+    # head has no parent, so that check would fail on every merge request and send each
+    # one down the deepening ladder in scripts/utils.sh.
+    GIT_DEPTH: "20"
   needs:
     - job: cache:ruby-gems
       optional: true
@@ -23,6 +29,7 @@ danger-review:
     - source scripts/utils.sh
     - bundle_install_script
     - yarn_install_script
+    - fetch_merge_request_history_to_diff_base
   # extending from .review:rules:danger doesn't work
   rules: !reference [.review:rules:danger, rules]
 

@@ -24,6 +24,11 @@ module Directives
         required: false,
         description: 'Reason the field or type intentionally opts out of granular token authorization. '
 
+      argument :parent_authorizes, [GraphQL::Types::String],
+        required: false,
+        description: 'Permissions a type skipped with `parent_authorizes` needs. Every field that returns the type ' \
+          "checks them on the boundary of the field's parent object."
+
       argument :boundary, GraphQL::Types::String,
         required: false,
         description: 'Method name to call on the resolved object to extract the authorization boundary ' \

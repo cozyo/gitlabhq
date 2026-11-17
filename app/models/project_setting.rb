@@ -2,7 +2,6 @@
 
 class ProjectSetting < ApplicationRecord
   include ::Gitlab::Utils::StrongMemoize
-  include EachBatch
   include CascadingProjectSettingAttribute
   include Projects::SquashOption
   include Gitlab::EncryptedAttribute
@@ -27,6 +26,29 @@ class ProjectSetting < ApplicationRecord
   }.freeze
 
   ALLOWED_TARGET_PLATFORMS = %w[ios osx tvos watchos android].freeze
+
+  # A sanity bound on input, well inside the integer column.
+  MAX_GIT_THROTTLE_OVERRIDE_VALUE = 1_000_000
+
+  # A ceiling on what the loader will pull into each process, not a cap on how
+  # many projects may have an override: a write is never refused for hitting it.
+  # At ~270 bytes an entry this is a few MB per process, and exceeding it is
+  # reported rather than tolerated, because past it some overrides stop applying.
+  MAX_PROJECTS_WITH_GIT_THROTTLE_OVERRIDE = 10_000
+
+  # Renames accumulate redirect routes, so the paths an override has to cover are
+  # bounded separately from the projects that carry one.
+  MAX_GIT_THROTTLE_OVERRIDE_REDIRECTS = 10_000
+
+  GitThrottleOverrideCeilingError = Class.new(StandardError)
+
+  # The throttle each overridable column backs. Owned here because it names
+  # columns on this table; Gitlab::RateLimit::ProjectThrottleLimits reads it.
+  GIT_THROTTLE_COLUMNS = {
+    unauthenticated_git_http: :throttle_unauthenticated_git_http_requests_per_period,
+    authenticated_git_http: :throttle_authenticated_git_http_requests_per_period,
+    authenticated_git_lfs: :throttle_authenticated_git_lfs_requests_per_period
+  }.freeze
 
   # Minimum role allowed to create, update, toggle, and delete feature flags.
   # `developer` (the default) preserves the historical behavior where all
@@ -55,6 +77,86 @@ class ProjectSetting < ApplicationRecord
     mr_default_title_template: 'Merge request default title template'
   }.freeze
 
+  # Every project carrying at least one Git throttle override, as
+  # { path => [full_path, { throttle => limit }] }. Each path, current or a
+  # redirect, maps to the project's current full_path, which keys the counter.
+  # Read on the rate-limiting path via Gitlab::RateLimit::ProjectThrottleLimits,
+  # which caches the result.
+  #
+  # Ordered because the ceiling truncates: without it, which projects keep their
+  # override past the ceiling varies between queries, so two Rails processes
+  # would disagree about the same project.
+  def self.git_throttle_overrides_by_full_path
+    # One past the ceiling, so landing exactly on it is distinguishable from
+    # overflowing it. Only the latter drops anyone's override.
+    rows = filter_by_non_nil_throttle_fields
+      .joins(project: :route)
+      .order(:project_id)
+      .limit(MAX_PROJECTS_WITH_GIT_THROTTLE_OVERRIDE + 1)
+      .pluck(Arel.sql('routes.path'), :project_id, *GIT_THROTTLE_COLUMNS.values)
+
+    if rows.size > MAX_PROJECTS_WITH_GIT_THROTTLE_OVERRIDE
+      rows = rows.first(MAX_PROJECTS_WITH_GIT_THROTTLE_OVERRIDE)
+      track_git_throttle_override_ceiling
+    end
+
+    overrides = rows.to_h do |full_path, _project_id, *limits|
+      canonical = full_path.downcase
+      [canonical, [canonical, GIT_THROTTLE_COLUMNS.keys.zip(limits).to_h.compact]]
+    end
+
+    # Redirects first, so a live path always wins over a stale one pointing elsewhere.
+    git_throttle_override_redirects(rows).merge(overrides)
+  end
+
+  # Git HTTP keeps serving a project's pre-rename paths, because
+  # Gitlab::RepoPath.find_project follows redirects. An override keyed only by the
+  # current path could therefore be shed by cloning from an old one.
+  #
+  # Every path resolves to the project's current path, which is what the counter is
+  # keyed by. Keying each path separately would give an actor one budget per
+  # redirect route the project has collected.
+  def self.git_throttle_override_redirects(rows)
+    entries_by_project_id = rows.to_h do |full_path, project_id, *limits|
+      [project_id, [full_path.downcase, GIT_THROTTLE_COLUMNS.keys.zip(limits).to_h.compact]]
+    end
+    return {} if entries_by_project_id.empty?
+
+    # One past the ceiling, as the project ceiling above is, so landing exactly on
+    # it is distinguishable from overflowing it.
+    redirects = RedirectRoute
+      .for_source_type('Project')
+      .where(source_id: entries_by_project_id.keys)
+      .order(:id)
+      .limit(MAX_GIT_THROTTLE_OVERRIDE_REDIRECTS + 1)
+      .pluck(:path, :source_id)
+
+    if redirects.size > MAX_GIT_THROTTLE_OVERRIDE_REDIRECTS
+      redirects = redirects.first(MAX_GIT_THROTTLE_OVERRIDE_REDIRECTS)
+      track_git_throttle_override_redirect_ceiling
+    end
+
+    redirects.to_h { |path, source_id| [path.downcase, entries_by_project_id[source_id]] }
+  end
+
+  # Past the ceiling some projects' overrides silently stop applying. Nothing else
+  # would surface that, and it is not diagnosable from the project's own page.
+  def self.track_git_throttle_override_ceiling
+    ::Gitlab::ErrorTracking.track_exception(
+      GitThrottleOverrideCeilingError.new(
+        "More than #{MAX_PROJECTS_WITH_GIT_THROTTLE_OVERRIDE} projects carry a Git throttle override"
+      )
+    )
+  end
+
+  # Ordered by id, so past the ceiling the oldest redirects keep their coverage and
+  # the rest of a project's pre-rename paths fall back to the instance-wide limit.
+  def self.track_git_throttle_override_redirect_ceiling
+    message = "More than #{MAX_GIT_THROTTLE_OVERRIDE_REDIRECTS} redirect routes carry a Git throttle override"
+
+    ::Gitlab::ErrorTracking.track_exception(GitThrottleOverrideCeilingError.new(message))
+  end
+
   def self.human_attribute_name(attribute, *options)
     HUMANIZED_ATTRIBUTES[attribute.to_sym] || super
   end
@@ -65,6 +167,9 @@ class ProjectSetting < ApplicationRecord
   ignore_column :pages_default_domain_redirect, remove_with: '17.9', remove_after: '2025-02-20'
   ignore_column :code_owner_reviewer_assignment_strategy, remove_with: '19.0', remove_after: '2026-04-22'
 
+  scope :filter_by_non_nil_throttle_fields, -> do
+    where(GIT_THROTTLE_COLUMNS.values.map { |column| arel_table[column].not_eq(nil) }.reduce(:or))
+  end
   scope :for_projects, ->(projects) { where(project_id: projects) }
   scope :with_namespace, -> { joins(project: :namespace) }
   scope :with_pages_namespace_domain, -> { where(pages_unique_domain_enabled: false) }
@@ -102,6 +207,16 @@ class ProjectSetting < ApplicationRecord
   validate :mr_default_title_template_no_newlines
   validates :issue_branch_template, length: { maximum: Issue::MAX_BRANCH_TEMPLATE }
   validates :target_platforms, inclusion: { in: ALLOWED_TARGET_PLATFORMS }
+
+  # nil means "no override": the project falls back to the instance-wide
+  # threshold in ApplicationSetting.
+  validates(
+    *GIT_THROTTLE_COLUMNS.values,
+    numericality: {
+      only_integer: true, greater_than: 0, less_than_or_equal_to: MAX_GIT_THROTTLE_OVERRIDE_VALUE
+    },
+    allow_nil: true
+  )
   validates :suggested_reviewers_enabled, inclusion: { in: [true, false] }
   validates :merge_request_title_regex_description, length: { maximum:
                                                               Project::MAX_MERGE_REQUEST_TITLE_REGEX_DESCRIPTION }

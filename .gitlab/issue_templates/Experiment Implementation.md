@@ -53,6 +53,16 @@
 | -------- | -------- | ----- | ------- | ----- |
 |  |  |  |  |  |
 
+# Closing this issue
+
+Before closing, run the AI-tooling retro on this issue so we capture how AI performed on the implementation:
+
+- [ ] Run `/ai-retro <this-issue-url>` (the [ai-retro skill](https://gitlab.com/gitlab-org/growth/ai/skills/-/tree/main/skills/ai-retro)) and post the graded retro to this issue.
+
+<!-- Manual step for now. ai-retro grades AI usage (L0-L4), runs a short retro with you, and rolls each
+     issue up into the milestone's Growth Planning Issue synopsis. A refined AI Catalog workflow + rollup
+     is planned for Experiminator v2. -->
+
 /label ~"growth experiment"
 /label ~"experiment::implementation"
 /label ~"cycle-time-retro"

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Types::PermissionTypes::WorkItem, feature_category: :team_planning do
-  it do
+  it 'exposes the expected work item permission fields' do
     expected_permissions = [
       :read_work_item, :update_work_item, :delete_work_item,
       :admin_work_item, :admin_parent_link, :set_work_item_metadata,

@@ -1,4 +1,4 @@
-import { databaseInformationResults } from 'jest/admin/database_diagnostics/mock_data';
+import { searchPathInformationResults } from 'jest/admin/database_diagnostics/mock_data';
 import DbSchemasSection from './db_schemas_section.vue';
 
 export default {
@@ -17,4 +17,4 @@ const Template = (args, { argTypes }) => ({
 
 // The schema the connection resolves to first carries the Current badge.
 export const Default = Template.bind({});
-Default.args = { schemas: databaseInformationResults.databases.main.schemas };
+Default.args = { schemas: searchPathInformationResults.databases.main.schemas };

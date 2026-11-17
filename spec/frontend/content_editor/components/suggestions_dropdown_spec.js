@@ -26,9 +26,14 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
           command: jest.fn(),
           ...propsData,
         },
-        stubs: ['gl-emoji'],
       }),
     );
+  };
+
+  const visibleText = (wrapperOrElement) => {
+    const clone = (wrapperOrElement.element || wrapperOrElement).cloneNode(true);
+    clone.querySelectorAll('.gl-sr-only').forEach((srOnly) => srOnly.remove());
+    return clone.textContent.trim();
   };
 
   const exampleUser = {
@@ -65,6 +70,11 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
     id: 'gid://gitlab/WorkItems::Type/2',
     name: 'Task',
     iconName: 'issue-type-task',
+  };
+  const exampleDuoCodeReviewDepth = {
+    name: 'standard',
+    header: 'Standard',
+    description: 'Thorough review for complex changes, including more of the codebase',
   };
 
   const exampleCommand = {
@@ -174,8 +184,6 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
   describe('when query is defined', () => {
     it.each`
       nodeType       | referenceType      | reference                    | query        | expectedHTML
-      ${'reference'} | ${'user'}          | ${exampleUser}               | ${'r'}       | ${'<strong class="!gl-text-default">r</strong>oot'}
-      ${'reference'} | ${'user'}          | ${exampleUser}               | ${'r'}       | ${'Administ<strong class="!gl-text-default">r</strong>ator'}
       ${'reference'} | ${'issue'}         | ${exampleIssue}              | ${'test'}    | ${'<strong class="!gl-text-default">Test</strong> Issue'}
       ${'reference'} | ${'issue'}         | ${exampleIssue}              | ${'12'}      | ${'<strong class="!gl-text-default">12</strong>3'}
       ${'reference'} | ${'issue'}         | ${exampleIssueWithIcon}      | ${'test'}    | ${'<strong class="!gl-text-default">Test</strong>'}
@@ -220,53 +228,57 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
     );
   });
 
-  it.each`
-    query      | expectedHTML
-    ${''}      | ${'<small class="gl-text-subtle">Administrator &lt;script&gt;alert("hello")&lt;/script&gt;</small></span></span>'}
-    ${'Admin'} | ${'<small class="gl-text-subtle"><strong class="!gl-text-default">Admin</strong>istrator &lt;script&gt;alert("hello")&lt;/script&gt;</small></span></span>'}
-  `('escapes stray html before appending to DOM', ({ query, expectedHTML }) => {
-    buildWrapper({
-      propsData: {
-        char: '@',
-        nodeType: 'reference',
-        nodeProps: {
-          referenceType: 'user',
-        },
-        items: [
-          {
-            name: 'Administrator <script>alert("hello")</script>',
-            avatar_url: 'root_avatar.png',
-            type: 'User',
-            user: 'root',
+  it.each(['', 'Admin'])(
+    'escapes stray html in user names and does not highlight query "%s"',
+    (query) => {
+      buildWrapper({
+        propsData: {
+          char: '@',
+          nodeType: 'reference',
+          nodeProps: {
+            referenceType: 'user',
           },
-        ],
-        query,
-      },
-    });
+          items: [
+            {
+              name: 'Administrator <script>alert("hello")</script>',
+              avatar_url: 'root_avatar.png',
+              type: 'User',
+              user: 'root',
+            },
+          ],
+          query,
+        },
+      });
 
-    expect(wrapper.html()).toContain(expectedHTML);
-  });
+      const name = wrapper.find('.content-editor-suggestions-secondary-text');
+
+      expect(name.find('script').exists()).toBe(false);
+      expect(visibleText(name)).toBe('Administrator <script>alert("hello")</script>');
+      expect(wrapper.find('strong').exists()).toBe(false);
+    },
+  );
 
   describe('on item select', () => {
     it.each`
-      nodeType       | referenceType      | char                 | reference               | insertedText                                    | insertedProps
-      ${'reference'} | ${'user'}          | ${'@'}               | ${exampleUser}          | ${`@root`}                                      | ${{}}
-      ${'reference'} | ${'issue'}         | ${'#'}               | ${exampleIssue}         | ${`#123`}                                       | ${{}}
-      ${'reference'} | ${'merge_request'} | ${'!'}               | ${exampleMergeRequest}  | ${`!224`}                                       | ${{}}
-      ${'reference'} | ${'milestone'}     | ${'%'}               | ${exampleMilestone1}    | ${`%13`}                                        | ${{}}
-      ${'reference'} | ${'milestone'}     | ${'%'}               | ${exampleMilestone2}    | ${`%Milestone with spaces`}                     | ${{ originalText: '%"Milestone with spaces"' }}
-      ${'reference'} | ${'iteration'}     | ${'*iteration:'}     | ${exampleIteration}     | ${`Maiores atque. Nov 15, 2024 - Dec 12, 2024`} | ${{ originalText: '*iteration:2478987' }}
-      ${'reference'} | ${'status'}        | ${'"'}               | ${exampleStatus}        | ${`"In progress"`}                              | ${{ originalText: '"In progress"' }}
-      ${'reference'} | ${'type'}          | ${'"'}               | ${exampleType}          | ${`"Task"`}                                     | ${{ originalText: '"Task"' }}
-      ${'reference'} | ${'command'}       | ${'/'}               | ${exampleCommand}       | ${'/due'}                                       | ${{}}
-      ${'reference'} | ${'epic'}          | ${'&'}               | ${exampleEpic}          | ${`gitlab-org&8884`}                            | ${{}}
-      ${'reference'} | ${'label'}         | ${'~'}               | ${exampleLabel1}        | ${`Create`}                                     | ${{}}
-      ${'reference'} | ${'label'}         | ${'~'}               | ${exampleLabel2}        | ${`Weekly Team Announcement`}                   | ${{ originalText: '~"Weekly Team Announcement"' }}
-      ${'reference'} | ${'label'}         | ${'~'}               | ${exampleLabel3}        | ${`devops::create`}                             | ${{ originalText: '~"devops::create"', text: 'devops::create' }}
-      ${'reference'} | ${'vulnerability'} | ${'[vulnerability:'} | ${exampleVulnerability} | ${`[vulnerability:60850147]`}                   | ${{}}
-      ${'reference'} | ${'snippet'}       | ${'$'}               | ${exampleSnippet}       | ${`$2420859`}                                   | ${{}}
-      ${'emoji'}     | ${'emoji'}         | ${':'}               | ${exampleEmoji}         | ${`😃`}                                         | ${insertedEmojiProps}
-      ${'link'}      | ${'wiki'}          | ${'[['}              | ${exampleWiki}          | ${`Home`}                                       | ${{ canonicalSrc: 'home', href: '/path/to/project/-/wikis/home', isGollumLink: true, isWikiPage: true }}
+      nodeType       | referenceType              | char                 | reference                    | insertedText                                    | insertedProps
+      ${'reference'} | ${'user'}                  | ${'@'}               | ${exampleUser}               | ${`@root`}                                      | ${{}}
+      ${'reference'} | ${'issue'}                 | ${'#'}               | ${exampleIssue}              | ${`#123`}                                       | ${{}}
+      ${'reference'} | ${'merge_request'}         | ${'!'}               | ${exampleMergeRequest}       | ${`!224`}                                       | ${{}}
+      ${'reference'} | ${'milestone'}             | ${'%'}               | ${exampleMilestone1}         | ${`%13`}                                        | ${{}}
+      ${'reference'} | ${'milestone'}             | ${'%'}               | ${exampleMilestone2}         | ${`%Milestone with spaces`}                     | ${{ originalText: '%"Milestone with spaces"' }}
+      ${'reference'} | ${'iteration'}             | ${'*iteration:'}     | ${exampleIteration}          | ${`Maiores atque. Nov 15, 2024 - Dec 12, 2024`} | ${{ originalText: '*iteration:2478987' }}
+      ${'reference'} | ${'status'}                | ${'"'}               | ${exampleStatus}             | ${`"In progress"`}                              | ${{ originalText: '"In progress"' }}
+      ${'reference'} | ${'type'}                  | ${'"'}               | ${exampleType}               | ${`"Task"`}                                     | ${{ originalText: '"Task"' }}
+      ${'text'}      | ${'duo_code_review_depth'} | ${'-'}               | ${exampleDuoCodeReviewDepth} | ${'-standard'}                                  | ${{}}
+      ${'reference'} | ${'command'}               | ${'/'}               | ${exampleCommand}            | ${'/due'}                                       | ${{}}
+      ${'reference'} | ${'epic'}                  | ${'&'}               | ${exampleEpic}               | ${`gitlab-org&8884`}                            | ${{}}
+      ${'reference'} | ${'label'}                 | ${'~'}               | ${exampleLabel1}             | ${`Create`}                                     | ${{}}
+      ${'reference'} | ${'label'}                 | ${'~'}               | ${exampleLabel2}             | ${`Weekly Team Announcement`}                   | ${{ originalText: '~"Weekly Team Announcement"' }}
+      ${'reference'} | ${'label'}                 | ${'~'}               | ${exampleLabel3}             | ${`devops::create`}                             | ${{ originalText: '~"devops::create"', text: 'devops::create' }}
+      ${'reference'} | ${'vulnerability'}         | ${'[vulnerability:'} | ${exampleVulnerability}      | ${`[vulnerability:60850147]`}                   | ${{}}
+      ${'reference'} | ${'snippet'}               | ${'$'}               | ${exampleSnippet}            | ${`$2420859`}                                   | ${{}}
+      ${'emoji'}     | ${'emoji'}                 | ${':'}               | ${exampleEmoji}              | ${`😃`}                                         | ${insertedEmojiProps}
+      ${'link'}      | ${'wiki'}                  | ${'[['}              | ${exampleWiki}               | ${`Home`}                                       | ${{ canonicalSrc: 'home', href: '/path/to/project/-/wikis/home', isGollumLink: true, isWikiPage: true }}
     `(
       'runs a command to insert the selected $referenceType',
       async ({ char, nodeType, referenceType, reference, insertedText, insertedProps }) => {
@@ -347,6 +359,12 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
       },
       { char: '"', nodeType: 'reference', referenceType: 'status', item: exampleStatus },
       { char: '%', nodeType: 'reference', referenceType: 'milestone', item: exampleMilestone1 },
+      {
+        char: '-',
+        nodeType: 'text',
+        referenceType: 'duo_code_review_depth',
+        item: exampleDuoCodeReviewDepth,
+      },
       { char: ':', nodeType: 'emoji', referenceType: 'emoji', item: exampleEmoji },
       { char: '[[', nodeType: 'link', referenceType: 'wiki', item: exampleWiki },
       { char: '/', nodeType: 'reference', referenceType: 'command', item: exampleCommand },
@@ -417,6 +435,54 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
       expect(commandSpy).not.toHaveBeenCalled();
     });
 
+    describe('when the items are refreshed for the same query', () => {
+      const mkaplan = { ...exampleUser, username: 'mkaplan' };
+      const mkazar = { ...exampleUser, username: 'mkazar' };
+      const mkozono = { ...exampleUser, username: 'mkozono' };
+      const mkozonek = { ...exampleUser, username: 'mkozonek' };
+
+      const insertedText = () => commandSpy.mock.calls[0][0].text;
+
+      beforeEach(() => {
+        buildTriggerWrapper({ ...triggers[0], item: mkozono }, 'mk');
+      });
+
+      it('keeps the first item highlighted when it moves down', async () => {
+        await wrapper.setProps({ items: [mkaplan, mkozono] });
+        keyDown('Enter');
+
+        expect(insertedText()).toBe('@mkozono');
+      });
+
+      describe('after the user moved the highlight', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({ query: 'm', items: [mkaplan, mkozono] });
+          keyDown('ArrowDown');
+        });
+
+        it('keeps the highlighted item when it is still listed', async () => {
+          await wrapper.setProps({ items: [mkazar, mkaplan, mkozono] });
+          keyDown('Enter');
+
+          expect(insertedText()).toBe('@mkozono');
+        });
+
+        it('highlights the first item when the highlighted item is gone', async () => {
+          await wrapper.setProps({ items: [mkaplan, mkazar] });
+          keyDown('Enter');
+
+          expect(insertedText()).toBe('@mkaplan');
+        });
+
+        it('highlights the first item again when the user types', async () => {
+          await wrapper.setProps({ query: 'mko', items: [mkozonek, mkozono] });
+          keyDown('Enter');
+
+          expect(insertedText()).toBe('@mkozonek');
+        });
+      });
+    });
+
     it('does not consume any key when there are no items', () => {
       buildWrapper({
         propsData: {
@@ -450,6 +516,100 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
         entityname: exampleUser.username,
         shape: 'circle',
         src: exampleUser.avatar_url,
+        alt: '',
+      });
+    });
+
+    it('displays the username in bold followed by the name in subtle text', () => {
+      buildWrapper({
+        propsData: {
+          char: '@',
+          nodeProps: { referenceType: 'user' },
+          items: [exampleUser],
+          query: 'r',
+        },
+      });
+
+      expect(wrapper.find('.gl-font-bold').text()).toBe(exampleUser.username);
+      expect(visibleText(wrapper.find('.content-editor-suggestions-secondary-text'))).toBe(
+        exampleUser.name,
+      );
+      expect(wrapper.find('[title]').attributes('title')).toBe(
+        `${exampleUser.username}\n${exampleUser.name}`,
+      );
+      expect(wrapper.find('strong').exists()).toBe(false);
+    });
+
+    it.each`
+      mentionsDisabled | expectedLabel
+      ${false}         | ${'My Group (5)'}
+      ${true}          | ${'My Group'}
+    `(
+      'shows "$expectedLabel" for a group when mentionsDisabled is $mentionsDisabled',
+      ({ mentionsDisabled, expectedLabel }) => {
+        buildWrapper({
+          propsData: {
+            char: '@',
+            nodeProps: { referenceType: 'user' },
+            items: [
+              { username: 'my-group', name: 'My Group', type: 'Group', count: 5, mentionsDisabled },
+            ],
+          },
+        });
+
+        expect(
+          visibleText(wrapper.find('.gl-truncate.content-editor-suggestions-secondary-text')),
+        ).toBe(expectedLabel);
+      },
+    );
+
+    describe('role', () => {
+      const findRole = () => wrapper.find('small');
+
+      it.each`
+        role          | label
+        ${'author'}   | ${'Author'}
+        ${'assignee'} | ${'Assignee'}
+        ${'reviewer'} | ${'Reviewer'}
+      `('right-aligns the $role role as "$label"', ({ role, label }) => {
+        buildWrapper({
+          propsData: {
+            char: '@',
+            nodeProps: { referenceType: 'user' },
+            items: [{ ...exampleUser, role }],
+          },
+        });
+
+        expect(visibleText(findRole())).toBe(label);
+        expect(findRole().classes()).toEqual(
+          expect.arrayContaining(['gl-ml-auto', 'content-editor-suggestions-secondary-text']),
+        );
+      });
+
+      it('separates username, name, and role for screen readers', () => {
+        buildWrapper({
+          propsData: {
+            char: '@',
+            nodeProps: { referenceType: 'user' },
+            items: [{ ...exampleUser, role: 'author' }],
+          },
+        });
+
+        expect(wrapper.find('[role="option"]').text().replace(/\s+/g, ' ')).toBe(
+          'root , Administrator , Author',
+        );
+      });
+
+      it.each([undefined, null, 'unknown'])('does not render a role for %s', (role) => {
+        buildWrapper({
+          propsData: {
+            char: '@',
+            nodeProps: { referenceType: 'user' },
+            items: [{ ...exampleUser, role }],
+          },
+        });
+
+        expect(findRole().exists()).toBe(false);
       });
     });
 
@@ -465,16 +625,19 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
       };
 
       it.each`
-        availability | composite_identity_enforced | expectedCount | expectedBadges
-        ${undefined} | ${undefined}                | ${0}          | ${[]}
-        ${'busy'}    | ${undefined}                | ${1}          | ${[{ variant: 'warning', text: 'Busy' }]}
-        ${undefined} | ${true}                     | ${1}          | ${[{ variant: 'neutral', text: 'AI' }]}
-        ${'busy'}    | ${true}                     | ${2}          | ${[{ variant: 'warning', text: 'Busy' }, { variant: 'neutral', text: 'AI' }]}
-        ${'not_set'} | ${undefined}                | ${0}          | ${[]}
+        blocked      | availability | composite_identity_enforced | expectedCount | expectedBadges
+        ${undefined} | ${undefined} | ${undefined}                | ${0}          | ${[]}
+        ${undefined} | ${'busy'}    | ${undefined}                | ${1}          | ${[{ variant: 'warning', text: 'Busy' }]}
+        ${undefined} | ${undefined} | ${true}                     | ${1}          | ${[{ variant: 'neutral', text: 'AI' }]}
+        ${undefined} | ${'busy'}    | ${true}                     | ${2}          | ${[{ variant: 'warning', text: 'Busy' }, { variant: 'neutral', text: 'AI' }]}
+        ${undefined} | ${'not_set'} | ${undefined}                | ${0}          | ${[]}
+        ${true}      | ${undefined} | ${undefined}                | ${1}          | ${[{ variant: 'neutral', text: 'Blocked' }]}
+        ${true}      | ${'busy'}    | ${undefined}                | ${2}          | ${[{ variant: 'neutral', text: 'Blocked' }, { variant: 'warning', text: 'Busy' }]}
+        ${false}     | ${undefined} | ${undefined}                | ${0}          | ${[]}
       `(
-        'displays $expectedCount badge(s) when availability=$availability and composite_identity_enforced=$composite_identity_enforced',
-        ({ availability, composite_identity_enforced, expectedCount, expectedBadges }) => {
-          buildUserWrapper({ availability, composite_identity_enforced });
+        'displays $expectedCount badge(s) when blocked=$blocked, availability=$availability and composite_identity_enforced=$composite_identity_enforced',
+        ({ blocked, availability, composite_identity_enforced, expectedCount, expectedBadges }) => {
+          buildUserWrapper({ blocked, availability, composite_identity_enforced });
 
           const badges = wrapper.findAllComponents(GlBadge);
           expect(badges).toHaveLength(expectedCount);
@@ -485,6 +648,23 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
           });
         },
       );
+
+      it('separates each badge for screen readers and lists the badges in the title', () => {
+        buildUserWrapper({
+          blocked: true,
+          availability: 'busy',
+          composite_identity_enforced: true,
+        });
+
+        wrapper.findAllComponents(GlBadge).wrappers.forEach((badge) => {
+          const separator = badge.element.previousElementSibling;
+          expect(separator.classList).toContain('gl-sr-only');
+          expect(separator.textContent).toBe(', ');
+        });
+        expect(wrapper.find('[title]').attributes('title')).toBe(
+          `${exampleUser.username}\n${exampleUser.name}\nBlocked, Busy, AI`,
+        );
+      });
     });
   });
 
@@ -716,35 +896,35 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
         },
       });
 
-      expect(wrapper.findAllComponents('gl-emoji-stub').at(0).html()).toMatchInlineSnapshot(`
-        <gl-emoji-stub
+      expect(wrapper.findAll('gl-emoji').at(0).html()).toMatchInlineSnapshot(`
+        <gl-emoji
           data-name="smile"
           data-unicode-version="6.0"
           title="smiling face with open mouth and smiling eyes"
         >
           😄
-        </gl-emoji-stub>
+        </gl-emoji>
       `);
-      expect(wrapper.findAllComponents('gl-emoji-stub').at(1).html()).toMatchInlineSnapshot(`
-        <gl-emoji-stub
+      expect(wrapper.findAll('gl-emoji').at(1).html()).toMatchInlineSnapshot(`
+        <gl-emoji
           data-name="smile_cat"
           data-unicode-version="6.0"
           title="grinning cat face with smiling eyes"
         >
           😸
-        </gl-emoji-stub>
+        </gl-emoji>
       `);
-      expect(wrapper.findAllComponents('gl-emoji-stub').at(2).html()).toMatchInlineSnapshot(`
-        <gl-emoji-stub
+      expect(wrapper.findAll('gl-emoji').at(2).html()).toMatchInlineSnapshot(`
+        <gl-emoji
           data-name="smiley"
           data-unicode-version="6.0"
           title="smiling face with open mouth"
         >
           😃
-        </gl-emoji-stub>
+        </gl-emoji>
       `);
-      expect(wrapper.findAllComponents('gl-emoji-stub').at(3).html()).toMatchInlineSnapshot(`
-        <gl-emoji-stub
+      expect(wrapper.findAll('gl-emoji').at(3).html()).toMatchInlineSnapshot(`
+        <gl-emoji
           data-fallback-src="https://cultofthepartyparrot.com/parrots/hd/parrot.gif"
           data-name="party-parrot"
           data-unicode-version="custom"
@@ -808,6 +988,27 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
           </span>
         </span>
       `);
+    });
+  });
+
+  describe('rendering Duo Code Review depths', () => {
+    it('displays the depth name and its description', () => {
+      buildWrapper({
+        propsData: {
+          char: '-',
+          nodeType: 'text',
+          nodeProps: {
+            referenceType: 'duo_code_review_depth',
+          },
+          items: [exampleDuoCodeReviewDepth],
+        },
+      });
+
+      const option = wrapper.findByTestId('content-editor-suggestions-dropdown').find('li');
+
+      expect(option.text().replace(/\s+/g, ' ')).toBe(
+        'Standard Thorough review for complex changes, including more of the codebase',
+      );
     });
   });
 });

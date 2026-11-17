@@ -44,6 +44,36 @@ RSpec.describe Gitlab::Diff::PositionCollection, feature_category: :code_review_
       end
     end
 
+    context 'when a position on a changed line has a range starting on a folded line' do
+      let(:text_position) do
+        build(:text_diff_position, :added, diff_refs: diff_refs, new_line: 12, line_range: {
+          'start' => { 'type' => nil, 'old_line' => 5, 'new_line' => 5 },
+          'end' => { 'type' => 'new', 'old_line' => nil, 'new_line' => 12 }
+        })
+      end
+
+      let(:project) { build_stubbed(:project) }
+      let(:collection) do
+        described_class.new([text_position, folded_text_position, image_position], head_sha, project: project)
+      end
+
+      it 'returns it as unfoldable when the flag is enabled for the project' do
+        stub_feature_flags(unfold_diff_note_line_range_start: project)
+
+        expect(collection.unfoldable).to match_array([text_position, folded_text_position])
+      end
+
+      context 'when the unfold_diff_note_line_range_start feature flag is disabled for the project' do
+        before do
+          stub_feature_flags(unfold_diff_note_line_range_start: build_stubbed(:project))
+        end
+
+        it 'does not return it' do
+          expect(collection.unfoldable).to eq([folded_text_position])
+        end
+      end
+    end
+
     context 'when given head_sha is nil' do
       let(:head_sha) { nil }
 

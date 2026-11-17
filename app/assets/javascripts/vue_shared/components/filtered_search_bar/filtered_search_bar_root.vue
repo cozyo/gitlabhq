@@ -1,5 +1,5 @@
 <script>
-import { GlFilteredSearch, GlSorting, GlFormCheckbox, GlTooltipDirective } from '@gitlab/ui';
+import { GlFilteredSearch, GlSorting, GlFormCheckbox } from '@gitlab/ui';
 import { isEqual } from 'lodash-es';
 
 import RecentSearchesStorageKeys from 'ee_else_ce/filtered_search/recent_searches_storage_keys';
@@ -19,9 +19,6 @@ export default {
     GlFilteredSearch,
     GlSorting,
     GlFormCheckbox,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   mixins: [glSlotsMixin],
   props: {

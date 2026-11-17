@@ -7,10 +7,13 @@ import { uniqueId } from 'lodash-es';
 import { REFERENCE_TYPES } from '~/content_editor/constants/reference_types';
 import { isEmojiAutocompleteEnabled } from '~/lib/utils/emoji_autocomplete';
 import {
+  findDuoCodeReviewDepthQuery,
+  isDuoCodeReviewDepthEnabled,
+} from 'ee_else_ce/content_editor/services/duo_code_review_depths';
+import {
   prioritizeCommandsWithFrequent,
   recordFrequentCommandUsage,
 } from '~/editor/quick_action_suggestions';
-import { prioritizeMentionedMembers } from '~/lib/utils/autocomplete_mentions';
 import SuggestionsDropdown from '../components/suggestions_dropdown.vue';
 import { COMMANDS, MEMBER_COMMANDS } from '../constants';
 import CodeBlockHighlight from './code_block_highlight';
@@ -81,6 +84,21 @@ function createSuggestionPlugin({
   ...options
 }) {
   let activeReferenceType = referenceType;
+  // The props of the suggestion the popup shows, so refined items reach only that popup.
+  let shownProps = null;
+  // @tiptap/suggestion renders every response with the newest props, whose items stay
+  // empty until their own response arrives. Skip those renders so the list does not blank.
+  let awaitingItemsFor = null;
+  let showRefinedItems;
+
+  const settled = (fetchItems) => async (args) => {
+    const awaitedFor = awaitingItemsFor;
+    try {
+      return await fetchItems(args);
+    } finally {
+      if (awaitedFor === awaitingItemsFor) awaitingItemsFor = null;
+    }
+  };
 
   return Suggestion({
     editor,
@@ -100,6 +118,8 @@ function createSuggestionPlugin({
             marks: [{ type: 'link', attrs: props }],
           },
         ];
+      } else if (nodeType === 'text') {
+        content = [{ type: 'text', text: `${props.text} ` }];
       } else {
         content = [
           { type: nodeType, attrs: props },
@@ -120,7 +140,9 @@ function createSuggestionPlugin({
       tiptapEditor.chain().focus().insertContentAt(expandedRange, content).run();
     },
 
-    async items({ query, editor: tiptapEditor }) {
+    items: settled(async ({ query, editor: tiptapEditor }) => {
+      // @tiptap/suggestion calls onBeforeStart or onBeforeUpdate right before this.
+      const requestedFor = shownProps;
       if (CODE_NODE_TYPES.some((type) => tiptapEditor.isActive(type))) return [];
       const slice = tiptapEditor.state.doc.slice(0, tiptapEditor.state.selection.to);
       const markdownLine = serializer.serialize({ doc: slice.content }).split('\n').pop();
@@ -128,12 +150,33 @@ function createSuggestionPlugin({
 
       activeReferenceType = resolveReferenceType?.(prefixCommand) || referenceType;
 
-      // For member quick actions, collect users already mentioned in the
-      // document so the data source can float them to the top.
-      const prioritizeUsernames =
-        activeReferenceType === REFERENCE_TYPES.USER && MEMBER_COMMANDS.includes(prefixCommand)
+      if (
+        activeReferenceType === REFERENCE_TYPES.DUO_CODE_REVIEW_DEPTH &&
+        findDuoCodeReviewDepthQuery(markdownLine) === null
+      ) {
+        return [];
+      }
+
+      // Like the plain text editor, ask the backend to include users already
+      // mentioned in the document, and float them to the top for member quick actions.
+      const mentioned =
+        activeReferenceType === REFERENCE_TYPES.USER
           ? mentionedUsernamesInDoc(tiptapEditor.state.doc)
           : [];
+      const prioritizeUsernames = MEMBER_COMMANDS.includes(prefixCommand) ? mentioned : [];
+      const threadParticipants =
+        activeReferenceType === REFERENCE_TYPES.USER ? autocompleteHelper.threadParticipants : [];
+
+      const finalize = (data) => {
+        // Members keep the backend order (author and participants first), like the
+        // plain text editor.
+        const keepOrder =
+          query ||
+          activeReferenceType === REFERENCE_TYPES.DUO_CODE_REVIEW_DEPTH ||
+          activeReferenceType === REFERENCE_TYPES.USER;
+
+        return keepOrder ? data : prioritizeCommandsWithFrequent(data);
+      };
 
       return autocompleteHelper
         .getDataSource(activeReferenceType, {
@@ -142,24 +185,27 @@ function createSuggestionPlugin({
           limit,
           ...options,
         })
-        .search(prefixCommand, query, { prioritizeUsernames })
-        .then((data) => {
-          // Apply the usual empty-query ordering (frequent commands / alphabetical
-          // members), then float any already-mentioned users on top of it so only
-          // those users change position. The data source already floated them
-          // before applying its result limit, so they survive truncation here.
-          const ordered = query ? data : prioritizeCommandsWithFrequent(data);
-
-          return prioritizeMentionedMembers(ordered, prioritizeUsernames);
-        });
-    },
+        .search(prefixCommand, query, {
+          mentioned,
+          prioritizeUsernames,
+          threadParticipants,
+          onRefine: (refined) => {
+            if (requestedFor === shownProps) showRefinedItems?.(finalize(refined));
+          },
+        })
+        .then(finalize);
+    }),
 
     render: () => {
       let component;
       let popup;
       let isHidden = false;
 
+      showRefinedItems = (items) => component?.updateProps({ items });
+
       const onUpdate = (props) => {
+        if (props === awaitingItemsFor) return;
+
         component?.updateProps({
           ...props,
           nodeProps: { referenceType: activeReferenceType },
@@ -175,6 +221,8 @@ function createSuggestionPlugin({
 
       return {
         onBeforeStart: (props) => {
+          shownProps = props;
+          awaitingItemsFor = props;
           component = new VueRenderer(SuggestionsDropdown, {
             propsData: {
               ...props,
@@ -193,6 +241,8 @@ function createSuggestionPlugin({
           popup = tippy('body', {
             getReferenceClientRect: props.clientRect,
             appendTo: () => props.editor.view.dom.parentNode || document.body,
+            // Matches $gl-new-dropdown-max-width; tippy defaults to 350px
+            maxWidth: 456,
             onHide: () => {
               isHidden = true;
             },
@@ -225,6 +275,10 @@ function createSuggestionPlugin({
           });
         },
 
+        onBeforeUpdate: (props) => {
+          shownProps = props;
+          awaitingItemsFor = props;
+        },
         onStart: onUpdate,
         onUpdate,
 
@@ -250,6 +304,7 @@ function createSuggestionPlugin({
         },
 
         onExit() {
+          shownProps = null;
           popup?.[0].destroy();
           component?.destroy();
         },
@@ -311,6 +366,9 @@ export default Node.create({
         resolveReferenceType: (prefixCommand) => QUOTED_QUICK_ACTION_REFERENCE_TYPES[prefixCommand],
       }),
       createPlugin('%', 'reference', REFERENCE_TYPES.MILESTONE),
+      ...(isDuoCodeReviewDepthEnabled()
+        ? [createPlugin('-', 'text', REFERENCE_TYPES.DUO_CODE_REVIEW_DEPTH)]
+        : []),
       ...(isEmojiAutocompleteEnabled() ? [createPlugin(':', 'emoji', REFERENCE_TYPES.EMOJI)] : []),
       createPlugin('[[', 'link', REFERENCE_TYPES.WIKI),
       createPlugin('/', 'reference', REFERENCE_TYPES.COMMAND, {
@@ -328,6 +386,8 @@ export default Node.create({
           [COMMANDS.UNASSIGN_REVIEWER]: '@',
           [COMMANDS.REASSIGN_REVIEWER]: '@',
           [COMMANDS.REQUEST_REVIEW]: '@',
+          [COMMANDS.REVIEWER]: '@',
+          [COMMANDS.REMOVE_REVIEWER]: '@',
           [COMMANDS.MILESTONE]: '%',
           [COMMANDS.ITERATION]: '*iteration:',
           [COMMANDS.STATUS]: '"',

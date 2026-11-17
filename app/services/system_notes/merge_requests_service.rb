@@ -2,6 +2,10 @@
 
 module SystemNotes
   class MergeRequestsService < ::SystemNotes::BaseService
+    # Other code finds these notes by their text.
+    READY_NOTE = 'marked this merge request as **ready**'
+    APPROVED_NOTE = 'approved this merge request'
+
     # Called when the auto merge is executed
     def merge_when_checks_pass(sha)
       body = "enabled an automatic merge when all merge checks for #{sha} pass"
@@ -27,9 +31,7 @@ module SystemNotes
     end
 
     def handle_merge_request_draft
-      action = noteable.draft? ? "draft" : "ready"
-
-      body = "marked this merge request as **#{action}**"
+      body = noteable.draft? ? 'marked this merge request as **draft**' : READY_NOTE
 
       create_note(NoteSummary.new(noteable, project, author, body, action: 'title'))
     end
@@ -170,7 +172,7 @@ module SystemNotes
     #
     # Returns the created Note object
     def approve_mr
-      body = "approved this merge request"
+      body = APPROVED_NOTE
 
       create_note(NoteSummary.new(noteable, project, author, body, action: 'approved'))
     end

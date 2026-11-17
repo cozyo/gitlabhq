@@ -1,5 +1,5 @@
 <script>
-import { GlModalDirective, GlDisclosureDropdown, GlKeysetPagination } from '@gitlab/ui';
+import { GlDisclosureDropdown, GlKeysetPagination } from '@gitlab/ui';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { createAlert } from '~/alert';
 import { InternalEvents } from '~/tracking';
@@ -26,9 +26,6 @@ export default {
     CrudComponent,
     GlKeysetPagination,
   },
-  directives: {
-    GlModal: GlModalDirective,
-  },
   apollo: {
     branchRules: {
       query: branchRulesQuery,
@@ -52,9 +49,9 @@ export default {
   inject: {
     projectPath: { default: '' },
     branchRulesPath: { default: '' },
-    showStatusChecks: { default: false },
-    showApprovers: { default: false },
     canCreateBranchRule: { default: false },
+    canCreateApprovalRule: { default: false },
+    canCreateExternalStatusCheck: { default: false },
   },
   data() {
     return {
@@ -71,22 +68,34 @@ export default {
     canGoBack() {
       return this.currentPageIndex > 0;
     },
+    canAddBranchRule() {
+      return this.getAddRuleItems.length > 0;
+    },
     getAddRuleItems() {
-      const items = [
-        { text: this.$options.i18n.branchName, action: () => this.openCreateRuleModal() },
-      ];
+      const items = [];
 
-      if (this.showApprovers || this.showStatusChecks) {
-        [this.$options.i18n.allBranches, this.$options.i18n.allProtectedBranches].forEach(
-          (branch) => {
-            if (!this.hasPredefinedBranchRule(branch)) {
-              items.push(this.createPredefinedBrachRulesItem(branch));
-            }
-          },
-        );
+      if (this.canCreateBranchRule) {
+        items.push({
+          text: this.$options.i18n.branchName,
+          action: () => this.openCreateRuleModal(),
+        });
       }
 
-      return items;
+      // Predefined rules exist only through their approval rules and status checks.
+      // Status checks cannot target all protected branches.
+      const predefinedBranches = [];
+      if (this.canCreateApprovalRule || this.canCreateExternalStatusCheck) {
+        predefinedBranches.push(this.$options.i18n.allBranches);
+      }
+      if (this.canCreateApprovalRule) {
+        predefinedBranches.push(this.$options.i18n.allProtectedBranches);
+      }
+
+      return items.concat(
+        predefinedBranches
+          .filter((branch) => !this.hasPredefinedBranchRule(branch))
+          .map((branch) => this.createPredefinedBrachRulesItem(branch)),
+      );
     },
   },
   methods: {
@@ -150,7 +159,7 @@ export default {
     class="gl-mb-5"
     :is-loading="$apollo.queries.branchRules.loading"
   >
-    <template v-if="canCreateBranchRule" #actions>
+    <template v-if="canAddBranchRule" #actions>
       <gl-disclosure-dropdown
         :toggle-text="$options.i18n.addBranchRule"
         :items="getAddRuleItems"
@@ -167,6 +176,7 @@ export default {
         <branch-rule
           v-for="(rule, index) in branchRules"
           :key="`${rule.name}-${index}`"
+          :rule-id="rule.id"
           :name="rule.name"
           :is-default="rule.isDefault"
           :branch-protection="rule.branchProtection"

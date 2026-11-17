@@ -1,11 +1,11 @@
 <script>
 import { GlModal, GlSprintf } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions } from 'vuex';
+import { mapState, mapActions } from 'pinia';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import { __, s__ } from '~/locale';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { INITIAL_PAGE } from '../constants';
+import { useBadgeSettings } from '../store';
 import Badge from './badge.vue';
 import BadgeForm from './badge_form.vue';
 import BadgeList from './badge_list.vue';
@@ -29,7 +29,7 @@ export default {
     ),
   },
   computed: {
-    ...mapState(['pagination', 'badgeInModal', 'isEditing', 'isSaving']),
+    ...mapState(useBadgeSettings, ['pagination', 'badgeInModal', 'isEditing', 'isSaving']),
     saveProps() {
       return {
         text: __('Save changes'),
@@ -52,7 +52,7 @@ export default {
     this.loadBadges({ page: INITIAL_PAGE });
   },
   methods: {
-    ...mapActions(['loadBadges', 'deleteBadge', 'stopEditing']),
+    ...mapActions(useBadgeSettings, ['loadBadges', 'deleteBadge', 'stopEditing']),
     closeAddForm() {
       this.$refs.badgesCrud.hideForm();
     },

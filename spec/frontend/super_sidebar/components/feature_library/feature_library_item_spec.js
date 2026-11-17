@@ -1,5 +1,6 @@
 import { GlButton, GlIcon, GlLink } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import { assertProps } from 'helpers/assert_props';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import FeatureLibraryItem from '~/super_sidebar/components/feature_library/feature_library_item.vue';
 import { TIERS } from '~/super_sidebar/components/feature_library/constants';
@@ -22,9 +23,10 @@ describe('FeatureLibraryItem', () => {
     pinned = false,
     solidBackground = false,
     supportsPins = true,
+    variant,
   } = {}) => {
     wrapper = mountExtended(FeatureLibraryItem, {
-      propsData: { item, pinned, solidBackground, supportsPins },
+      propsData: { item, pinned, solidBackground, supportsPins, variant },
       directives: { GlTooltip: createMockDirective('gl-tooltip') },
       attachTo: document.body,
     });
@@ -34,9 +36,76 @@ describe('FeatureLibraryItem', () => {
   const findTitle = () => wrapper.findByTestId('feature-library-item-title');
   const findTitleLink = () => wrapper.findComponent(GlLink);
   const findDescription = () => wrapper.findByTestId('feature-library-item-description');
-  const findTierLabel = () => wrapper.findByTestId('feature-library-item-tier');
+  const findFooterLabel = () => wrapper.findByTestId('feature-library-item-footer-label');
   const findIcon = () => wrapper.findComponent(GlIcon);
   const findPinButton = () => wrapper.findComponent(GlButton);
+  const findLearnMore = () => wrapper.findByTestId('feature-library-item-learn-more');
+
+  describe('variant prop', () => {
+    it('rejects an unknown variant', () => {
+      expect(() => assertProps(FeatureLibraryItem, { item: baseItem, variant: 'unknown' })).toThrow(
+        'Invalid prop: custom validator check failed for prop "variant"',
+      );
+    });
+  });
+
+  describe('locked variant', () => {
+    const variant = 'locked';
+    const lockedItem = {
+      ...baseItem,
+      docs_url: '/help/user/project/repository',
+      label: { type: 'new', plan: 'premium', text: 'New with Premium' },
+    };
+
+    describe('with a docs URL', () => {
+      beforeEach(() => createWrapper({ item: lockedItem, variant }));
+
+      it('renders the title as plain text rather than a link to the feature', () => {
+        expect(findTitle().text()).toBe('Repository');
+        expect(findTitle().attributes('href')).toBeUndefined();
+      });
+
+      it('does not render a pin button, even when pins are supported', () => {
+        expect(findPinButton().exists()).toBe(false);
+      });
+
+      it('renders a Learn more link that opens the docs in a new tab', () => {
+        expect(findLearnMore().text()).toBe('Learn more');
+        expect(findLearnMore().attributes()).toMatchObject({
+          href: '/help/user/project/repository',
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          'aria-label': 'Learn more about Repository',
+        });
+      });
+
+      it('emits learn-more with the item id when the Learn more link is clicked', async () => {
+        await findLearnMore().trigger('click');
+
+        expect(wrapper.emitted('learn-more')).toEqual([['repository']]);
+      });
+
+      it('renders the label text from the catalog in the footer instead of the tier', () => {
+        expect(findFooterLabel().text()).toBe('New with Premium');
+      });
+    });
+
+    describe('without a docs URL or label', () => {
+      beforeEach(() => createWrapper({ item: baseItem, variant }));
+
+      it('renders no Learn more link and an empty footer label', () => {
+        expect(findLearnMore().exists()).toBe(false);
+        expect(findFooterLabel().text()).toBe('');
+      });
+    });
+
+    it('renders on the section background without a hover state', () => {
+      createWrapper({ variant, solidBackground: true });
+
+      expect(wrapper.classes()).toContain('gl-bg-section');
+      expect(wrapper.classes()).not.toContain('hover:gl-shadow-md');
+    });
+  });
 
   describe('rendering', () => {
     beforeEach(() => createWrapper());
@@ -63,7 +132,7 @@ describe('FeatureLibraryItem', () => {
       [{ tier: undefined }, 'Free'],
     ])('renders %j as "%s"', (tierProps, expected) => {
       createWrapper({ item: { ...baseItem, ...tierProps } });
-      expect(findTierLabel().text()).toBe(expected);
+      expect(findFooterLabel().text()).toBe(expected);
     });
   });
 
@@ -128,14 +197,14 @@ describe('FeatureLibraryItem', () => {
       expect(wrapper.emitted('pin-toggle')).toEqual([['repository', false, 'Repository']]);
     });
 
-    it('uses "Pin" aria-label when not pinned', () => {
-      createWrapper({ pinned: false });
+    it.each([true, false])('keeps the "Pin" aria-label when pinned is %s', (pinned) => {
+      createWrapper({ pinned });
       expect(findPinButton().attributes('aria-label')).toBe('Pin Repository');
     });
 
-    it('uses "Unpin" aria-label when pinned', () => {
-      createWrapper({ pinned: true });
-      expect(findPinButton().attributes('aria-label')).toBe('Unpin Repository');
+    it.each([true, false])('sets aria-pressed to match pinned %s', (pinned) => {
+      createWrapper({ pinned });
+      expect(findPinButton().attributes('aria-pressed')).toBe(String(pinned));
     });
 
     it('shows "Pin" tooltip when not pinned', () => {

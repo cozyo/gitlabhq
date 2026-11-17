@@ -437,6 +437,25 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
       end
     end
 
+    describe 'Observability provisioner API key' do
+      let(:application_setting) { ApplicationSetting.current }
+      let(:api_key) { SecureRandom.hex(16) }
+
+      it 'updates the key' do
+        put :update, params: { application_setting: { o11y_provisioner_api_key: api_key } }
+
+        expect(application_setting.reload.o11y_provisioner_api_key).to eq(api_key)
+      end
+
+      it 'does not clear the key when submitted blank' do
+        application_setting.update!(o11y_provisioner_api_key: api_key)
+
+        put :update, params: { application_setting: { o11y_provisioner_api_key: '' } }
+
+        expect(application_setting.reload.o11y_provisioner_api_key).to eq(api_key)
+      end
+    end
+
     describe 'Terraform settings' do
       let(:application_setting) { ApplicationSetting.current }
 
@@ -611,7 +630,7 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
     subject(:download_manifest) { get :slack_app_manifest_download }
 
     it 'downloads the GitLab for Slack app manifest' do
-      allow(Slack::Manifest).to receive(:to_h).with(duo_enabled: false).and_return({ foo: 'bar' })
+      allow(Slack::Manifest).to receive(:to_h).with(duo_enabled: false, mcp_enabled: false).and_return({ foo: 'bar' })
 
       download_manifest
 
@@ -621,8 +640,8 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
       )
     end
 
-    it 'passes duo_enabled: false' do
-      expect(Slack::Manifest).to receive(:to_json).with(duo_enabled: false).and_return('{}')
+    it 'passes duo_enabled: false and mcp_enabled: false' do
+      expect(Slack::Manifest).to receive(:to_json).with(duo_enabled: false, mcp_enabled: false).and_return('{}')
 
       download_manifest
     end
@@ -636,7 +655,7 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
     subject(:share_manifest) { get :slack_app_manifest_share }
 
     it 'redirects the user to the Slack Manifest share URL' do
-      allow(Slack::Manifest).to receive(:to_h).with(duo_enabled: false).and_return({ foo: 'bar' })
+      allow(Slack::Manifest).to receive(:to_h).with(duo_enabled: false, mcp_enabled: false).and_return({ foo: 'bar' })
 
       share_manifest
 
@@ -645,8 +664,9 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
       )
     end
 
-    it 'passes duo_enabled: false' do
-      expect(Slack::Manifest).to receive(:share_url).with(duo_enabled: false).and_return('https://api.slack.com/apps')
+    it 'passes duo_enabled: false and mcp_enabled: false' do
+      expect(Slack::Manifest).to receive(:share_url)
+        .with(duo_enabled: false, mcp_enabled: false).and_return('https://api.slack.com/apps')
 
       share_manifest
     end

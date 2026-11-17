@@ -368,6 +368,68 @@ RSpec.describe Gitlab::Ci::Config::Entry::Job, feature_category: :pipeline_compo
         end
       end
 
+      context 'when description is specified' do
+        let(:config) { { script: 'echo', description: 'Unit tests' } }
+
+        it { expect(entry).to be_valid }
+
+        it 'is part of the entry value' do
+          expect(entry.value).to include(description: 'Unit tests')
+        end
+
+        it 'does not override the entry description metadata' do
+          entry.description = 'Job entry description'
+
+          expect(entry.description).to eq('Job entry description')
+        end
+      end
+
+      context 'when description is not specified' do
+        let(:config) { { script: 'echo' } }
+
+        it 'is not part of the entry value' do
+          expect(entry.value).not_to have_key(:description)
+        end
+      end
+
+      context 'when description is blank' do
+        ['', '   '].each do |blank_description|
+          context "with #{blank_description.inspect}" do
+            let(:config) { { script: 'echo', description: blank_description } }
+
+            it { expect(entry).to be_valid }
+
+            it 'is not part of the entry value' do
+              expect(entry.value).not_to have_key(:description)
+            end
+          end
+        end
+      end
+
+      context 'when description is not a string' do
+        let(:config) { { script: 'echo', description: 123 } }
+
+        it 'returns error about wrong value type' do
+          expect(entry).not_to be_valid
+          expect(entry.errors).to include 'job job description should be a string'
+        end
+      end
+
+      context 'when description is longer than 128 characters' do
+        let(:config) { { script: 'echo', description: 'a' * 129 } }
+
+        it 'returns error about the length' do
+          expect(entry).not_to be_valid
+          expect(entry.errors).to include 'job job description is too long (maximum is 128 characters)'
+        end
+      end
+
+      context 'when description is exactly 128 characters' do
+        let(:config) { { script: 'echo', description: 'a' * 128 } }
+
+        it { expect(entry).to be_valid }
+      end
+
       context 'when parallel value is not correct' do
         context 'when it is not a numeric value' do
           let(:config) { { script: 'echo', parallel: true } }

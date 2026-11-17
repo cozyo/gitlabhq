@@ -1,6 +1,6 @@
 ---
-source_checksum: 9d2e32547b3784c0
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: 5db4d7ea8b888aa4
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -27,9 +27,10 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Place a feature's handlers in a per-feature subdirectory module
   (e.g. `work_items/handlers.js`) and register them in the top-level
   `handlers.js` via `featureHandlers`/`restEndpoints`.
-- Export new test helpers from `test_helpers.js` so they are available
-  globally in all frontend integration tests (auto-imported via
-  `Object.assign(global, testHelpers)` in `test_setup.js`).
+- Export new shared test helpers from `helpers/test_helpers.js`, and import
+  the helpers a spec uses explicitly (e.g.
+  `import { waitForElement } from 'ee_jest/integration/helpers/test_helpers';`).
+  DO NOT rely on helpers being available as globals.
 
 ### Mounting
 
@@ -85,6 +86,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Ensure every GraphQL operation that fires during a test has a corresponding handler; unhandled operations are recorded and answered with a 400 status — at the end of the suite a `console.warn` lists every missing operation; use that list to add the missing operation to the relevant feature handler file.
 - Have each feature resolver receive `{ operationName, variables }` and return an MSW response if it handles the operation, or `null` to pass to the next resolver.
 - Declare REST endpoints as plain descriptor objects (`{ method, path, response }`) and set `name` to control the key requests are captured under; a trailing `http.get('*')` handler catches any unmocked GET request and returns a 400.
+- Use the end-of-suite missing-operation list to find unmocked GET requests: the fallback handler records each one as `GET <path>` through `captureMissingOperation`, even when the application ignores its 400 response.
 
 ### Adding a New Feature Domain
 
@@ -119,6 +121,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 ### Paginated Responses
 
 - Use `createFixturePaginator({ lookupKey, variableNames, pageSize, countKey })` from `fixture_utils.js` to serve one page of a connection per request; create it once at module level in the handler and call it on every request with the served fixture and request variables.
+- Use the fixture paginator only for GraphQL connections. For REST pagination, register a `server.use` handler in the spec that slices the rows and sets the cursor headers the client reads; a REST fixture alone serves one fixed response and fixed headers.
 - Declare the total item count in a variant (e.g. `MANY_PAGES` with `setFixtureItemsCount`) and let the paginator synthesize cursors and `pageInfo`; DO NOT use cursors recorded by Rails with the paginator — it only recognizes cursors it issued itself.
 - Prefer recorded page fixtures when the test depends on what Rails returns for a specific page; use the paginator when only the shape of pagination matters.
 
@@ -142,12 +145,15 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 
 - Create a router with `assignRouter` from `test_helpers.js` instead of calling the router factory directly, so `test_setup.js` can reset it between tests; DO NOT push routes manually.
 - Mount the root component with `fullMount` from `test_helpers.js` and the real `apolloProvider`; DO NOT use `shallowMountExtended` or `mountExtended` in frontend integration tests.
-- Use `waitFor` from `@testing-library/dom` after actions that trigger API calls.
+- Use `waitFor` from `@testing-library/dom` after actions that trigger API calls; boot the app in `beforeEach` with `waitForSetup` (longer timeout than test bodies). Keep waits in test bodies under two seconds — a longer wait is logged as `[integration] slow wait` and is close to the three second ceiling.
+- Put operations (booting the app, opening a view that fetches its own data) in `beforeEach` or a nested `describe` with `waitForSetup`, and keep the UI change you assert on in the test body; mount outside the `waitForSetup` callback (it is polled, so a mount inside it re-mounts on every tick), and move the operation into `waitForSetup` when a test body wait is logged as slow. DO NOT wrap the test body in `waitForSetup` to silence the slow-wait log.
 - Reset the Apollo cache in `beforeEach` with `apolloProvider.defaultClient.cache.reset()` to prevent state leaking between tests; `test_setup.js` calls `clearMountedApolloStores()` in `beforeEach` to cancel in-flight fetches before each test, so spec files do not need to do anything extra beyond the usual `cache.reset()`.
 - Set feature flags before mounting with `setFeatureFlags({ flagName: true })` imported from `ee_jest/integration/helpers/setup_utils`; DO NOT pass `glFeatures` through `provide` — nested components do not receive it. The harness resets `window.gon` before each test, so no cleanup is needed.
-- DO NOT add `afterEach` cleanup for wrapper destruction or Apollo client teardown — the global `test_setup.js` handles router resets, wrapper destroy, and metadata cleanup.
+- Set licensed features before mounting with `setLicensedFeatures({ featureName: true })` imported from `ee_jest/integration/helpers/setup_utils`; DO NOT pass `glLicensedFeatures` through `provide` and DO NOT assign `window.gon.licensed_features` directly. The harness resets `window.gon` before each test, so no cleanup is needed. This only controls what the frontend reads from `gon`; use a recorded fixture variant for responses that drop fields for an unlicensed namespace (see Test Unlicensed Feature States).
+- DO NOT add `afterEach` cleanup for wrapper destruction or Apollo client teardown — the global `test_setup.js` handles router resets, wrapper destroy, and metadata cleanup. Exception: add your own `afterEach` for state the harness cannot reach (e.g. websocket, workflow stream, and panel storage teardown, such as `teardownDuoChatTest` in the `ai_duo_panel` specs).
 - DO NOT add `server.listen`, `server.resetHandlers`, or `server.close` calls in individual test files — server lifecycle is handled globally by `test_setup.js`.
 - DO NOT mock child components in frontend integration tests; the goal is to test how components work together.
+- DO NOT let unexpected `console.error` or `console.warn` calls occur in integration specs — the console watcher records them and fails the test in `afterEach` even when application or Apollo code catches the error. To allow an expected message, add the spec file to a category in `ee/spec/frontend/integration/console_ignores.js`; if no category fits, add a new one with a pattern and a reason.
 
 ### Register Apps Booted by Their Page Bootstrap
 

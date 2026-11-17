@@ -1,4 +1,4 @@
-import { GlBadge } from '@gitlab/ui';
+import { GlAvatar, GlBadge } from '@gitlab/ui';
 import $ from 'jquery';
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import '~/lib/utils/jquery_at_who';
@@ -13,6 +13,7 @@ import {
 import * as Emoji from '~/emoji';
 import axios from '~/lib/utils/axios_utils';
 import { isEmojiAutocompleteEnabled } from '~/lib/utils/emoji_autocomplete';
+import { withPreferredTone } from '~/emoji/skin_tone';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { loadingIconForLegacyJS } from '~/loading_icon_for_legacy_js';
 import { s__, __, sprintf } from '~/locale';
@@ -33,11 +34,12 @@ import {
 } from '~/editor/quick_action_suggestions';
 import { isCurrentViewWorkItem } from '~/work_items/utils';
 import {
+  demoteCurrentUser,
   extractMentionedUsernames,
   prioritizeMentionedMembers,
 } from '~/lib/utils/autocomplete_mentions';
-import { userIsDisabled } from '~/ai/agents_utils';
-import { FLOW_TRIGGER_EVENTS } from '~/vue_shared/constants';
+import { flowTriggerEventForCommand, isRemovalCommand, userIsDisabled } from '~/ai/agents_utils';
+import { FLOW_TRIGGER_EVENTS, NOTEABLE_ROLE_LABELS } from '~/vue_shared/constants';
 import AjaxCache from './lib/utils/ajax_cache';
 import { spriteIcon } from './lib/utils/common_utils';
 import { newDate } from './lib/utils/datetime_utility';
@@ -71,7 +73,7 @@ const busyBadge = memoize(
     renderVueComponentForLegacyJS(
       GlBadge,
       {
-        class: 'gl-ml-2',
+        class: 'gl-shrink-0',
         props: {
           variant: 'warning',
           size: 'sm',
@@ -81,12 +83,42 @@ const busyBadge = memoize(
     ).outerHTML,
 );
 
+const blockedBadge = memoize(
+  () =>
+    renderVueComponentForLegacyJS(
+      GlBadge,
+      {
+        class: 'gl-shrink-0',
+        props: {
+          variant: 'neutral',
+          size: 'sm',
+        },
+      },
+      s__('UserProfile|Blocked'),
+    ).outerHTML,
+);
+
+const memberAvatar = memoize(
+  ({ avatarUrl, username, isGroup }) =>
+    renderVueComponentForLegacyJS(GlAvatar, {
+      class: 'gl-mr-3 gl-shrink-0',
+      props: {
+        src: avatarUrl,
+        entityName: username,
+        alt: '',
+        size: 24,
+        shape: isGroup ? 'rect' : 'circle',
+      },
+    }).outerHTML,
+  ({ avatarUrl, username, isGroup }) => `${avatarUrl}|${username}|${isGroup}`,
+);
+
 const agentBadge = memoize(
   () =>
     renderVueComponentForLegacyJS(
       GlBadge,
       {
-        class: 'gl-ml-2',
+        class: 'gl-shrink-0',
         props: {
           variant: 'neutral',
           size: 'sm',
@@ -168,24 +200,23 @@ export function membersBeforeSave(members) {
       title += ` (${member.count})`;
     }
 
-    const autoCompleteAvatar = member.avatar_url || member.username.charAt(0).toUpperCase();
-
-    const rectAvatarClass = member.type === GROUP_TYPE ? 'rect-avatar' : '';
-    const imgAvatar = `<img src="${member.avatar_url}" alt="${member.username}" class="avatar ${rectAvatarClass} avatar-inline s24 gl-mr-2"/>`;
-    const txtAvatar = `<div class="avatar ${rectAvatarClass} avatar-inline s24 gl-mr-2">${autoCompleteAvatar}</div>`;
     const avatarIcon = member.mentionsDisabled
-      ? spriteIcon('notifications-off', 's16 vertical-align-middle gl-ml-2')
+      ? spriteIcon('notifications-off', 's16 gl-shrink-0 gl-self-center')
       : '';
 
     return {
       username: member.username,
-      avatarTag: autoCompleteAvatar.length === 1 ? txtAvatar : imgAvatar,
+      avatarUrl: member.avatar_url,
+      isGroup: member.type === GROUP_TYPE,
       title,
       search: createMemberSearchString(member),
       icon: avatarIcon,
       availability: member?.availability,
       compositeIdentityEnforced: member?.composite_identity_enforced,
-      disabled: userIsDisabled(member, FLOW_TRIGGER_EVENTS.MENTION),
+      disabled: member?.disabled,
+      flowTriggerEvents: member?.flow_trigger_events,
+      role: member.role,
+      blocked: member.blocked,
     };
   });
 }
@@ -310,6 +341,14 @@ class GfmAutoComplete {
     if (this.enableMap.contacts) this.setupContacts($input);
     if (this.enableMap.wikis) this.setupWikis($input);
     if (this.enableMap.types) this.setupQuotedCompletions($input);
+
+    // Commands a form opts out of, e.g. /internal_note on diff comment forms.
+    const excludedCommands = String(
+      $input.closest('[data-exclude-commands]').data('excludeCommands') || '',
+    )
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
 
     $input.filter('[data-supports-quick-actions="true"]').atwho({
       at: '/',
@@ -442,25 +481,28 @@ class GfmAutoComplete {
         },
         beforeSave(commands) {
           if (GfmAutoComplete.isLoading(commands)) return commands;
-          return $.map(commands, (c) => {
-            let search = c.name;
-            if (c.aliases.length > 0) {
-              search = `${search} ${c.aliases.join(' ')}`;
-            }
-            const searchNoUnderscores = search.replace(/_/g, '');
-            if (searchNoUnderscores !== search) {
-              search = `${search} ${searchNoUnderscores}`;
-            }
-            return {
-              name: c.name,
-              aliases: c.aliases,
-              params: c.params,
-              description: c.description,
-              warning: c.warning,
-              icon: c.icon,
-              search,
-            };
-          });
+          return $.map(
+            commands.filter((c) => !excludedCommands.includes(c.name)),
+            (c) => {
+              let search = c.name;
+              if (c.aliases.length > 0) {
+                search = `${search} ${c.aliases.join(' ')}`;
+              }
+              const searchNoUnderscores = search.replace(/_/g, '');
+              if (searchNoUnderscores !== search) {
+                search = `${search} ${searchNoUnderscores}`;
+              }
+              return {
+                name: c.name,
+                aliases: c.aliases,
+                params: c.params,
+                description: c.description,
+                warning: c.warning,
+                icon: c.icon,
+                search,
+              };
+            },
+          );
         },
         matcher(flag, subtext) {
           const regexp = /(?:^|\n)\/([A-Za-z_]*)$/gi;
@@ -586,6 +628,8 @@ class GfmAutoComplete {
       REASSIGN: '/reassign',
       REASSIGN_REVIEWER: '/reassign_reviewer',
       REQUEST_REVIEW: '/request_review',
+      REVIEWER: '/reviewer',
+      REMOVE_REVIEWER: '/remove_reviewer',
     };
     /* eslint-enable @gitlab/no-hardcoded-urls */
     let assignees = [];
@@ -600,23 +644,28 @@ class GfmAutoComplete {
       displayTpl(value) {
         let tmpl = GfmAutoComplete.Loading.template;
         const {
-          avatarTag,
+          avatarUrl,
+          isGroup,
           username,
           title,
           icon,
           availability,
           compositeIdentityEnforced,
           disabled,
+          role,
+          blocked,
         } = value;
         if (username != null) {
           tmpl = GfmAutoComplete.Members.templateFunction({
-            avatarTag,
+            avatarTag: memberAvatar({ avatarUrl, username, isGroup }),
             username,
             title,
             icon,
             availabilityStatus: availability && isUserBusy(availability) ? busyBadge() : '',
             compositeIdentityEnforced,
             disabled,
+            role,
+            blocked,
           });
         }
         return tmpl;
@@ -632,6 +681,7 @@ class GfmAutoComplete {
       callbacks: {
         ...this.getDefaultCallbacks(),
         beforeSave: membersBeforeSave,
+        highlighter: (li) => li,
         matcher(flag, subtext) {
           const subtextNodes = subtext.split(/\n+/g).pop().split(GfmAutoComplete.regexSubtext);
 
@@ -651,6 +701,11 @@ class GfmAutoComplete {
           return match && match.length ? match[1] : null;
         },
         filter(query, data) {
+          const flowTriggerEvent =
+            flowTriggerEventForCommand(command) ?? FLOW_TRIGGER_EVENTS.MENTION;
+          const isEnabled = (member) =>
+            isRemovalCommand(command) || !userIsDisabled(member, flowTriggerEvent);
+
           // For work items, read from its cache to handle both /assign and /unassign
           if (instance.isWorkItemsView) {
             const gfmWrapper = this.$inputor.get(0).closest('.js-gfm-wrapper');
@@ -668,12 +723,12 @@ class GfmAutoComplete {
                 if (GfmAutoComplete.isLoading(data) || instance.previousQuery !== query) {
                   instance.previousQuery = query;
                   fetchData(this.$inputor, this.at, query);
-                  return data.filter((member) => !member.disabled);
+                  return data.filter(isEnabled);
                 }
 
                 // For /assign, filter out already-assigned users from network results
                 return data
-                  .filter((member) => !member.disabled)
+                  .filter(isEnabled)
                   .filter((member) => !cachedAssignees.includes(member.search));
               }
             }
@@ -684,12 +739,10 @@ class GfmAutoComplete {
 
             fetchData(this.$inputor, this.at, query);
             // Even while loading, we don't want to show any disabled items
-            return data.filter((member) => !member.disabled);
+            return data.filter(isEnabled);
           }
 
-          const enabledMembers = data.filter((member) => {
-            return !member.disabled;
-          });
+          const enabledMembers = data.filter(isEnabled);
 
           if (command === MEMBER_COMMAND.ASSIGN) {
             // Only include members which are not assigned to Issuable currently
@@ -703,8 +756,11 @@ class GfmAutoComplete {
             // Only include members which are not assigned as a reviewer to Issuable currently
             return enabledMembers.filter((member) => !reviewers.includes(member.search));
           }
-          if (command === MEMBER_COMMAND.UNASSIGN_REVIEWER) {
-            // Only include members which are not assigned as a reviewer to Issuable currently
+          if (
+            command === MEMBER_COMMAND.UNASSIGN_REVIEWER ||
+            command === MEMBER_COMMAND.REMOVE_REVIEWER
+          ) {
+            // Only include members which are assigned as a reviewer to Issuable currently
             return enabledMembers.filter((member) => reviewers.includes(member.search));
           }
 
@@ -718,12 +774,20 @@ class GfmAutoComplete {
             return items;
           }
 
-          const sorted = query ? GfmAutoComplete.Members.sort(query, items) : items;
+          // In a thread reply, its participants go first within each match tier.
+          const threadParticipants = JSON.parse(
+            this.$inputor[0]?.dataset.threadParticipants || '[]',
+          );
+          const boosted = prioritizeMentionedMembers(items, threadParticipants);
+          const sorted = query ? GfmAutoComplete.Members.sort(query, boosted) : boosted;
 
           // For member quick actions, float users already mentioned in the
           // editor to the top of the (already filtered) suggestion list.
           if (!Object.values(MEMBER_COMMAND).includes(command)) {
-            return sorted;
+            const { nameOrUsernameStartsWith } = GfmAutoComplete.Members;
+            const tierOf = (member) =>
+              query && !nameOrUsernameStartsWith(member, query.toLowerCase()) ? 1 : 0;
+            return demoteCurrentUser(sorted, tierOf);
           }
 
           const mentioned = extractMentionedUsernames(this.$inputor.val());
@@ -1573,7 +1637,8 @@ class GfmAutoComplete {
       .replace(/([[\]:])/g, '\\$1')
       .replace(/([*])/g, '\\$1');
 
-    const atSymbolsWithoutBar = Object.keys(controllers).join('');
+    // Escape `-` so a `-` flag can't form a range in the character class below.
+    const atSymbolsWithoutBar = Object.keys(controllers).join('').replace(/-/g, '\\-');
     const targetSubtext = subtext.split(GfmAutoComplete.regexSubtext).pop();
     const resultantFlag = flag.replace(/[-[\]/{}()*+?.\\^$|]/g, '\\$&');
 
@@ -1666,7 +1731,7 @@ export const getEnableGFMType = (enableGFM) =>
 GfmAutoComplete.glEmojiTag = null;
 GfmAutoComplete.Emoji = {
   insertTemplateFunction(value) {
-    return `:${value.emoji.name}:`;
+    return `:${withPreferredTone(value.emoji.name)}:`;
   },
   templateFunction(item) {
     if (GfmAutoComplete.isLoading(item)) {
@@ -1682,7 +1747,7 @@ GfmAutoComplete.Emoji = {
       return `<li>${escapedFieldValue}</li>`;
     }
 
-    return `<li>${GfmAutoComplete.glEmojiTag(item.emoji.name)} ${escapedFieldValue}</li>`;
+    return `<li>${GfmAutoComplete.glEmojiTag(withPreferredTone(item.emoji.name))} ${escapedFieldValue}</li>`;
   },
   filter(query) {
     if (query.length === 0) {
@@ -1709,11 +1774,24 @@ GfmAutoComplete.Members = {
     icon,
     availabilityStatus,
     compositeIdentityEnforced,
+    role,
+    blocked,
   }) {
-    const compositeIdBadge = compositeIdentityEnforced ? agentBadge() : '';
-    return `<li>${avatarTag} ${username} <small>${escape(
-      title,
-    )}${availabilityStatus}</small>${compositeIdBadge} ${icon}</li>`;
+    const badges = [
+      blocked && { html: blockedBadge(), label: s__('UserProfile|Blocked') },
+      availabilityStatus && { html: availabilityStatus, label: s__('UserProfile|Busy') },
+      compositeIdentityEnforced && { html: agentBadge(), label: s__('UserProfile|AI') },
+    ].filter(Boolean);
+    const badgesHtml = badges
+      .map(({ html }) => `<span class="gl-sr-only">, </span>${html}`)
+      .join('');
+    const badgeLabels = badges.map(({ label }) => label).join(', ');
+    const roleLabel = NOTEABLE_ROLE_LABELS[role]
+      ? `<small class="gl-ml-auto gl-shrink-0 gl-pl-3"><span class="gl-sr-only">, </span>${NOTEABLE_ROLE_LABELS[role]}</small>`
+      : '';
+    const escapedUsername = escape(username);
+    const escapedTitle = escape(title);
+    return `<li class="!gl-flex gl-items-center" title="${escapedUsername}&#10;${escapedTitle}${badgeLabels ? `&#10;${badgeLabels}` : ''}">${avatarTag}<span class="gl-flex gl-min-w-0 gl-grow gl-items-baseline gl-gap-2"><span class="atwho-member-names gl-grid gl-min-w-0 gl-items-baseline gl-gap-2"><span class="gl-truncate gl-font-bold">${escapedUsername}</span><span class="atwho-secondary-text gl-truncate"><span class="gl-sr-only">, </span>${escapedTitle}</span></span>${badgesHtml}${icon}${roleLabel}</span></li>`;
   },
   nameOrUsernameStartsWith(member, query) {
     // `member.search` is a name:username string like `MargeSimpson msimpson`

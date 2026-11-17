@@ -20,7 +20,9 @@ module Profile
       expose(:rm_ref?, as: :is_removed)
     end
 
-    expose :commit, if: ->(event) { event.visible_to_user?(current_user) && event.push_action? } do
+    expose :commit, if: ->(event) {
+      event.visible_to_user?(current_user) && event.push_action? && event.commit_id
+    } do
       expose(:truncated_sha) { |event| Commit.truncate_sha(event.commit_id) }
       expose(:path) { |event| project_commit_path(event.project, event.commit_id) }
       expose(:title) { |event| event_commit_title(event.commit_title) }
@@ -110,6 +112,8 @@ module Profile
     end
 
     def ref_path(event)
+      return unless event.ref_name
+
       project = event.project
       commits_link = project_commits_path(project, event.ref_name)
       should_link = if event.tag?

@@ -20,7 +20,7 @@ They should be maintained, updated, and refined as the code evolves or as our un
 Key principles to follow:
 
 - Comments should stay as close as possible to the code they're referencing
-- Comments should be thorough but avoid redundancy
+- Comments should be short and avoid redundancy
 - Assume the next person reading this code has no context and limited time to understand it
 
 ## Code comments should focus more on the "why" and not the "what" or "how"
@@ -60,15 +60,27 @@ end
 ### Higher level code comments and class/module level documentation
 
 The GitLab codebase has many libraries which are re-used in many places.
-Some of these libraries (for example, [`ExclusiveLeaseHelpers`](https://gitlab.com/gitlab-org/gitlab/-/blob/d1d70895986065115414f6463fb82aa931c26858/lib/gitlab/exclusive_lease_helpers.rb#L31))
+Some of these libraries (for example, [`ExclusiveLeaseHelpers`](https://gitlab.com/gitlab-org/gitlab/-/blob/d1d70895986065115414f6463fb82aa931c26858/lib/gitlab/exclusive_lease_helpers.rb#L5))
 have complicated internal implementations which are time-consuming to read through and understand the implications of using the library.
 Similarly, some of these libraries have multiple options which have important outcomes
 that are difficult to understand by simply reading the name of the parameter.
 
 We don't have hard guidelines for whether or not these libraries should be documented in separate developer-facing Markdown files
-or as comments above classes/modules/methods, and we see a mix of these approaches throughout the GitLab codebase.
+or as comments above classes and modules, and we see a mix of these approaches throughout the GitLab codebase.
 In either case, we believe the value of the documentation increases with how widely the library is used and decreases
 with the frequency of change to the implementation and interface of the library.
+
+## Keep comments short
+
+Limit a comment to three lines of prose.
+Put longer rationale in the merge request description or the issue, which readers can find through `git blame`.
+
+The `Gitlab/CommentLength` RuboCop cop enforces this limit. It doesn't count:
+
+- The YARD `@param`, `@option`, `@return`, `@raise`, `@see`, `@yield`, `@yieldparam`, and `@yieldreturn` tag lines
+- YARD `@example` tags and the indented code below them
+- Blank lines, magic comments, and RuboCop directives
+- The comment directly above a class or module
 
 ## Comments for follow-up actions
 
@@ -87,18 +99,17 @@ scope :code_owner, -> { where(code_owner: true).or(where(rule_type: :code_owner)
 
 ## Class and method documentation
 
-Document every new or updated method with a short description of what it does, using [YARD](https://yardoc.org/) syntax for its parameters and return value:
+Document the parameters and return value of every new or updated method with [YARD](https://yardoc.org/) tags:
 
 - Document `@param` for each argument, and `@return` for methods with an explicit return value.
-- Separate the description from the YARD tags with a blank line.
+- A one-line description is optional. Add one only when the method name and signature don't say what the method does.
+- If you add a description, separate it from the YARD tags with a blank line.
 - When referring to other methods or classes, use a linkable reference (for example, `{Order#order_ids_by_email}`) and consider the `@see` tag.
 
 Example:
 
 ```ruby
 class Order
-  # Finds order IDs associated with a user by email address.
-  #
   # @param email [String, Array<String>] User's email address
   # @return [Array<Integer>]
   def order_ids_by_email(email)

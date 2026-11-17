@@ -124,8 +124,13 @@ class InstanceConfiguration
       project_export: application_setting_limit_per_minute(:project_export_limit),
       project_export_download: application_setting_limit_per_minute(:project_download_export_limit),
       project_import: application_setting_limit_per_minute(:project_import_limit),
+      github_gists_import: application_setting_limit_per_minute(:github_gists_import_limit),
       group_export: application_setting_limit_per_minute(:group_export_limit),
       group_export_download: application_setting_limit_per_minute(:group_download_export_limit),
+      project_relations_export: application_setting_limit_per_minute(:project_relations_export_limit),
+      project_relations_export_download: application_setting_limit_per_minute(:project_relations_export_download_limit),
+      group_relations_export: application_setting_limit_per_minute(:group_relations_export_limit),
+      group_relations_export_download: application_setting_limit_per_minute(:group_relations_export_download_limit),
       group_import: application_setting_limit_per_minute(:group_import_limit),
       raw_blob: application_setting_limit_per_minute(:raw_blob_request_limit),
       search_rate_limit: application_setting_limit_per_minute(:search_rate_limit),
@@ -185,10 +190,14 @@ class InstanceConfiguration
   def plan_ci_cd_limits(plan)
     plan.actual_limits.slice(
       :ci_pipeline_size,
+      :ci_pipeline_variables_count,
+      :ci_variable_value_size,
+      :ci_variable_file_value_size,
       :ci_active_jobs,
       :ci_project_subscriptions,
       :ci_pipeline_schedules,
       :ci_needs_size_limit,
+      :ci_job_variables_count,
       :ci_registered_group_runners,
       :ci_registered_project_runners
     )

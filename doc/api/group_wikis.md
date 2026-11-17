@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Group wikis API
 ---
 
@@ -16,6 +16,21 @@ Use this API to manage [group wikis](../user/project/wiki/group.md).
 An API for [project wikis](wikis.md) is also available.
 
 Comments on a wiki page are called `notes`. To interact with them, use the [notes API](notes.md#group-wikis).
+
+## Rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266523) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `wiki_read_unauthenticated_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+A rate limit applies to unauthenticated requests that list or retrieve pages in a group wiki.
+For more information, see [rate limits](../rate_limits/_index.md#api-and-rails-console).
 
 ## List wiki pages
 
@@ -145,6 +160,7 @@ PUT /groups/:id/wikis/:slug
 | `title`   | string         | Yes, if `content` is not provided | The title of the wiki page. |
 | `format`  | string         | No                                 | The format of the wiki page. Available formats are `markdown` (default), `rdoc`, `asciidoc`, and `org`. |
 | `slug`    | string         | Yes                                | URL encoded slug (a unique string) of the wiki page. For example: `dir%2Fpage_name`. |
+{.sortable}
 
 ```shell
 curl --request PUT \

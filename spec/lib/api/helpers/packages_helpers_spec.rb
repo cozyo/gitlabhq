@@ -146,10 +146,38 @@ RSpec.describe API::Helpers::PackagesHelpers, feature_category: :package_registr
 
     before do
       allow(helper).to receive(:headers).and_return(headers)
+      # Rendering needs a Grape endpoint; the request specs cover it per format.
+      allow(helper).to receive(:file_too_large_response) { |message| file_too_large_response(message) }
+    end
+
+    def file_too_large_response(message = 'File is too large')
+      { status_code: 400, content_type: 'application/json', body: "400 Bad request - #{message}" }
     end
 
     it_behaves_like 'workhorse authorize' do
-      let(:workhorse_authorize_params) { { has_length: true, use_final_store_path: false } }
+      let(:workhorse_authorize_params) do
+        {
+          has_length: true,
+          maximum_size: ::API::Helpers::PackagesHelpers::MAX_PACKAGE_FILE_SIZE,
+          maximum_size_response: file_too_large_response,
+          use_final_store_path: false
+        }
+      end
+    end
+
+    context 'with a maximum size and a message' do
+      let(:params) { super().merge(maximum_size: 1.gigabyte, file_too_large_message: 'Artifact file is too large') }
+
+      it_behaves_like 'workhorse authorize' do
+        let(:workhorse_authorize_params) do
+          {
+            has_length: true,
+            maximum_size: 1.gigabyte,
+            maximum_size_response: file_too_large_response('Artifact file is too large'),
+            use_final_store_path: false
+          }
+        end
+      end
     end
 
     context 'without length' do
@@ -162,11 +190,54 @@ RSpec.describe API::Helpers::PackagesHelpers, feature_category: :package_registr
       end
     end
 
+    context 'when packages_workhorse_maximum_size_for_all_uploads is disabled' do
+      before do
+        stub_feature_flags(packages_workhorse_maximum_size_for_all_uploads: false)
+      end
+
+      it_behaves_like 'workhorse authorize' do
+        let(:workhorse_authorize_params) { { has_length: true, use_final_store_path: false } }
+      end
+    end
+
+    shared_examples 'final store path rate limit check' do |checked:|
+      it "#{checked ? 'checks' : 'does not check'} the final store path rate limit" do
+        allow(helper).to receive_messages(request: request, env: env, authorize_create_package!: nil, status: nil,
+          content_type: nil)
+        allow(::Packages::PackageFileUploader).to receive(:workhorse_authorize)
+        allow(Gitlab::Workhorse).to receive(:verify_api_request!)
+
+        if checked
+          expect(helper).to receive(:check_final_store_path_authorize_rate_limit!)
+        else
+          expect(helper).not_to receive(:check_final_store_path_authorize_rate_limit!)
+        end
+
+        subject
+      end
+    end
+
+    it_behaves_like 'final store path rate limit check', checked: false
+
     context 'when use_final_store_path is true' do
       let(:params) { super().merge(use_final_store_path: true) }
 
+      before do
+        allow(helper).to receive(:current_user).and_return(build_stubbed(:user))
+      end
+
+      it_behaves_like 'final store path rate limit check', checked: true
+
       it_behaves_like 'workhorse authorize' do
-        let(:workhorse_authorize_params) { { has_length: true, use_final_store_path: true, final_store_path_config: { root_hash: project.id } } }
+        let(:workhorse_authorize_params) do
+          {
+            has_length: true,
+            maximum_size: ::API::Helpers::PackagesHelpers::MAX_PACKAGE_FILE_SIZE,
+            maximum_size_response: file_too_large_response,
+            use_final_store_path: true,
+            final_store_path_config: { root_hash: project.id }
+          }
+        end
       end
     end
   end

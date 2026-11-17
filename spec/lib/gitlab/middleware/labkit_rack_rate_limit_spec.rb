@@ -40,7 +40,7 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
   let(:entry) do
     registry::Entry.new(
       name: 'throttle_unauthenticated_web', limiter: registry::GENERAL, rule_name: 'unauthenticated_web',
-      characteristics: [:ip], match: { web_or_frontend: true }, cohort: 2, definition: nil
+      characteristics: [:ip], match: { web_or_frontend: true }, cohort: 2, options: nil
     )
   end
 
@@ -53,12 +53,36 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
     allow(limiters).to receive(:all).and_return({ registry::GENERAL => limiter })
 
     stub_feature_flags(rate_limiter_use_labkit_rack_cohort_2: true)
+
+    # Memoized per process, so every blocking example would add to the same counts.
+    described_class.instance_variable_set(:@block_summary, nil)
+  end
+
+  after do
+    described_class.instance_variable_set(:@block_summary, nil)
+  end
+
+  describe '.block_summary' do
+    it 'builds one summary per process, with a built AuthLogger, a 15-minute interval and a cap of 5' do
+      expect(Labkit::RateLimit::BlockSummary).to receive(:new)
+        .with(logger: an_instance_of(Gitlab::AuthLogger), interval: 900, max_pairs: 5).once.and_call_original
+
+      summary = described_class.block_summary
+
+      expect(described_class.block_summary).to be(summary)
+    end
   end
 
   context 'when a cohort shadow flag is on' do
     it 'passes the request facts to the limiter and the response through' do
+      # rule_context repeats the facts: a rule resolving a per-request limit (the
+      # per-project Git override) reads them there, because the SDK hands the
+      # context, not the identifier, to a limit callable.
       expect(limiter).to receive(:check)
-        .with(hash_including(:ip, :requester_id, :requester_type, :runner_id, :aid, :path, :method))
+        .with(
+          hash_including(:ip, :requester_id, :requester_type, :runner_id, :aid, :path, :method),
+          rule_context: hash_including(:ip, :path, :authenticated_git_http_project)
+        )
         .and_return(result)
 
       status, _headers, body = middleware.call(env)
@@ -260,6 +284,14 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
           )
         end
 
+        it 'logs the exact IPv6 address and the network it was counted by', :request_store do
+          expect(Gitlab::AuthLogger).to receive(:error) do |payload|
+            expect(payload).to include(remote_ip: '2001:db8:1:2:3:4:5:6', counted_by: { ip: '2001:db8:1:2::' })
+          end
+
+          middleware.call(Rack::MockRequest.env_for('/some/path', 'REMOTE_ADDR' => '2001:db8:1:2:3:4:5:6'))
+        end
+
         # counted_by holds the IP only for a rule keyed on it, so a rule keyed on
         # the requester would otherwise leave the line with no address.
         context 'when the rule counts by requester rather than by IP' do
@@ -362,6 +394,57 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
           expect(status).to eq(429)
         end
       end
+
+      describe 'the block summary' do
+        let(:summary) { described_class.block_summary }
+
+        before do
+          allow(summary).to receive(:add)
+        end
+
+        it 'counts the block against the endpoint and the rule' do
+          expect(summary).to receive(:add).with(endpoint_id: 'GET /api/:version/projects', rule: 'unauthenticated_web')
+
+          middleware.call(Rack::MockRequest.env_for('/api/v4/projects'))
+        end
+
+        it 'counts an unresolved endpoint as unknown' do
+          allow(Gitlab::RackAttack::LabkitRateLimit::EndpointResolver.instance)
+            .to receive(:endpoint_id).and_return(nil)
+
+          expect(summary).to receive(:add).with(endpoint_id: 'unknown', rule: 'unauthenticated_web')
+
+          middleware.call(env)
+        end
+
+        it 'counts nothing when the flag is off' do
+          stub_feature_flags(rate_limiter_endpoint_block_summary: false)
+
+          expect(summary).not_to receive(:add)
+
+          middleware.call(env)
+        end
+
+        it 'counts a raising lookup as unknown and reports it once', :aggregate_failures do
+          allow(Gitlab::RackAttack::LabkitRateLimit::EndpointResolver.instance)
+            .to receive(:endpoint_id).and_raise(StandardError, 'boom')
+          expect(::Gitlab::ErrorTracking).to receive(:track_exception).with(an_instance_of(StandardError)).once
+          expect(summary).to receive(:add).with(endpoint_id: 'unknown', rule: 'unauthenticated_web').twice
+
+          statuses = Array.new(2) { middleware.call(env).first }
+
+          expect(statuses).to eq([429, 429])
+        end
+
+        it 'still renders the 429 when the summary raises', :aggregate_failures do
+          allow(summary).to receive(:add).and_raise(StandardError, 'boom')
+          expect(::Gitlab::ErrorTracking).to receive(:track_exception).with(an_instance_of(StandardError))
+
+          status, = middleware.call(env)
+
+          expect(status).to eq(429)
+        end
+      end
     end
 
     context 'when labkit blocks on a rule with no registry entry' do
@@ -383,6 +466,46 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
         expect(status).to eq(429)
         expect(headers).to include('Retry-After', 'RateLimit-Name' => 'free_traffic_per_user')
         expect(body).to eq([Gitlab::Throttle.rate_limiting_response_text])
+      end
+
+      context 'when the rule is concealed' do
+        before do
+          allow(plan_rules).to receive(:concealed_rules).and_return('free_traffic_per_user' => 'shared_name')
+        end
+
+        it 'renders the 429 under the shared name with only the reset headers', :aggregate_failures do
+          status, headers, = middleware.call(env)
+
+          expect(status).to eq(429)
+          expect(headers).to include('RateLimit-Name' => 'shared_name')
+          expect(headers).to include('Retry-After', 'RateLimit-Reset', 'RateLimit-ResetTime')
+          expect(headers).not_to include('RateLimit-Limit', 'RateLimit-Observed', 'RateLimit-Remaining')
+        end
+      end
+
+      context 'when the result carries no info' do
+        let(:info) { nil }
+
+        it 'renders the 429 without rate limit headers', :aggregate_failures do
+          status, headers, body = middleware.call(env)
+
+          expect(status).to eq(429)
+          expect(headers).to eq('Content-Type' => 'text/plain')
+          expect(body).to eq([Gitlab::Throttle.rate_limiting_response_text])
+        end
+
+        context 'when the rule is concealed' do
+          before do
+            allow(plan_rules).to receive(:concealed_rules).and_return('free_traffic_per_user' => 'shared_name')
+          end
+
+          it 'renders the 429 without rate limit headers', :aggregate_failures do
+            status, headers, = middleware.call(env)
+
+            expect(status).to eq(429)
+            expect(headers).to eq('Content-Type' => 'text/plain')
+          end
+        end
       end
     end
 
@@ -545,7 +668,7 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
         registry::Entry.new(
           name: 'throttle_unauthenticated_protected_paths', limiter: registry::PROTECTED,
           rule_name: 'unauthenticated_protected_paths', characteristics: [:ip],
-          match: { protected_path: true }, cohort: 2, definition: nil
+          match: { protected_path: true }, cohort: 2, options: nil
         )
       end
 
@@ -661,6 +784,38 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
       end
     end
 
+    context 'when the most constraining rule is concealed' do
+      let(:concealed_rule) { instance_double(Labkit::RateLimit::Rule, name: 'free_traffic_per_user', action: :limit) }
+
+      let(:concealed_info) do
+        Labkit::RateLimit::Result::Info.new(
+          resolved_limit: 10, resolved_period: 60, count: 8.0, remaining: 2.0, reset_at: Time.current
+        )
+      end
+
+      let(:concealed_evaluation) do
+        Labkit::RateLimit::Result::Evaluation.new(rule: concealed_rule, exceeded: false, info: concealed_info)
+      end
+
+      let(:result) do
+        instance_double(
+          Labkit::RateLimit::Result, action: :allow, error?: false, rule: rule,
+          evaluations: [concealed_evaluation, evaluation]
+        )
+      end
+
+      before do
+        allow(plan_rules).to receive(:concealed_rules).and_return('free_traffic_per_user' => 'shared_name')
+      end
+
+      it 'reports the next one instead', :aggregate_failures do
+        _status, headers, = middleware.call(env)
+
+        expect(headers['RateLimit-Name']).to eq('throttle_unauthenticated_web')
+        expect(headers['RateLimit-Remaining']).to eq('95')
+      end
+    end
+
     context 'when a cohort does not yet enforce' do
       before do
         stub_feature_flags(rate_limiter_use_labkit_rack_cohort_2_enforce: false)
@@ -708,8 +863,14 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
     end
 
     it 'still runs the rules over the request facts' do
+      # rule_context repeats the facts: a rule resolving a per-request limit (the
+      # per-project Git override) reads them there, because the SDK hands the
+      # context, not the identifier, to a limit callable.
       expect(limiter).to receive(:check)
-        .with(hash_including(:ip, :requester_id, :requester_type, :runner_id, :aid, :path, :method))
+        .with(
+          hash_including(:ip, :requester_id, :requester_type, :runner_id, :aid, :path, :method),
+          rule_context: hash_including(:ip, :path, :authenticated_git_http_project)
+        )
         .and_return(result)
 
       status, = middleware.call(env)
@@ -755,15 +916,14 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
     end
   end
 
-  describe 'fail-open and isolation' do
-    it 'never lets a shadow error affect the response, and tracks it', :aggregate_failures do
+  describe 'error handling and isolation' do
+    # A raise here means our classification is wrong, not that a defect went hidden.
+    # It should surface rather than be tracked and dropped.
+    it 'lets an inbound error surface rather than swallowing it', :aggregate_failures do
       allow(limiter).to receive(:check).and_raise(StandardError, 'boom')
-      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(instance_of(StandardError))
+      expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
 
-      status, _headers, body = middleware.call(env)
-
-      expect(status).to eq(200)
-      expect(body).to eq(['ok'])
+      expect { middleware.call(env) }.to raise_error(StandardError, 'boom')
     end
 
     it 'propagates the downstream application error rather than swallowing it' do

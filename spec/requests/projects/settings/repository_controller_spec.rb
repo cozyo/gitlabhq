@@ -22,6 +22,12 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
       expect(response).to render_template(:show)
     end
 
+    it 'returns 404 for a non-HTML format' do
+      get project_settings_repository_path(project, format: :json)
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
     it 'memoizes tag_names call' do
       expect(project.repository).to receive(:tag_names).once.and_call_original
 

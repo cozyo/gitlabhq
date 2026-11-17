@@ -11,7 +11,8 @@ module HomepageData
 
     {
       activity_path: activity_dashboard_path,
-      last_push_event: prepare_last_push_event_data(last_push_event)&.to_json
+      last_push_event: prepare_last_push_event_data(last_push_event)&.to_json,
+      show_use_gitlab_locally_widget: helpers.show_use_gitlab_locally_homepage_widget?.to_s
     }
   end
 

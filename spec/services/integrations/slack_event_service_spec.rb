@@ -55,29 +55,36 @@ RSpec.describe Integrations::SlackEventService, feature_category: :integrations 
       end
     end
 
-    context 'when event is a DM message' do
-      where(:channel_type) { %w[im mpim] }
+    context 'when event is a 1:1 DM message' do
+      let(:params) { super().merge(event: { type: 'message', channel_type: 'im', foo: 'bar' }) }
 
-      with_them do
-        let(:params) { super().merge(event: { type: 'message', channel_type: channel_type, foo: 'bar' }) }
-
-        it 'queues a worker and returns success response' do
-          expect(Integrations::SlackEventWorker).to receive(:perform_async)
-            .with(
-              {
-                slack_event: 'message',
-                params: {
-                  event: {
-                    channel_type: channel_type,
-                    foo: 'bar'
-                  }
+      it 'queues a worker and returns success response' do
+        expect(Integrations::SlackEventWorker).to receive(:perform_async)
+          .with(
+            {
+              slack_event: 'message',
+              params: {
+                event: {
+                  channel_type: 'im',
+                  foo: 'bar'
                 }
               }
-            )
+            }
+          )
 
-          expect(execute.payload).to eq({})
-          is_expected.to be_success
-        end
+        expect(execute.payload).to eq({})
+        is_expected.to be_success
+      end
+    end
+
+    context 'when event is a group DM message' do
+      let(:params) { super().merge(event: { type: 'message', channel_type: 'mpim', foo: 'bar' }) }
+
+      it 'drops it without queueing a worker or raising an error' do
+        expect(Integrations::SlackEventWorker).not_to receive(:perform_async)
+
+        expect(execute.payload).to eq({})
+        is_expected.to be_success
       end
     end
 

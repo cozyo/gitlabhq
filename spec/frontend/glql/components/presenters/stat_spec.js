@@ -28,6 +28,13 @@ const DURATION_QUANTILE = {
   type: 'metric',
 };
 const DIMENSION = { key: 'language', label: 'Language', name: 'language', type: 'dimension' };
+const BUCKET = {
+  key: 'created',
+  label: 'Created',
+  name: 'created',
+  type: 'dimension',
+  parameters: { granularity: '30d' },
+};
 
 const DATA = {
   nodes: [
@@ -400,6 +407,143 @@ describe('StatPresenter', () => {
     });
   });
 
+  describe('window metric', () => {
+    const WINDOW_DATA = {
+      nodes: [
+        { created: '2026-09-01', totalCount: 1000 },
+        { created: '2026-10-01', totalCount: 1234 },
+      ],
+    };
+
+    it('renders the latest bucket as the value and the earlier one as the trend', () => {
+      createComponent({
+        fields: [BUCKET, TOTAL_COUNT],
+        data: WINDOW_DATA,
+        source: 'CodeSuggestions',
+      });
+
+      expect(wrapper.emitted('error')).toBeUndefined();
+      expect(findSingleStat().props()).toMatchObject({
+        value: '1,234',
+        metaText: '23.4% vs prior',
+        metaTooltip: 'Up 23.4% from 1,000 in the previous period',
+      });
+    });
+
+    it('takes the previous value from the comparison when the query returns one bucket', () => {
+      createComponent({
+        fields: [BUCKET, TOTAL_COUNT],
+        data: { nodes: [{ created: '2026-10-01', totalCount: 1234 }] },
+        comparisonData: { nodes: [{ created: '2026-09-01', totalCount: 1000 }] },
+        source: 'CodeSuggestions',
+      });
+
+      expect(findSingleStat().props()).toMatchObject({
+        value: '1,234',
+        metaText: '23.4% vs prior',
+      });
+    });
+
+    it('renders no badge when there is only one bucket and no comparison', () => {
+      createComponent({
+        fields: [BUCKET, TOTAL_COUNT],
+        data: { nodes: [{ created: '2026-10-01', totalCount: 1234 }] },
+        source: 'CodeSuggestions',
+      });
+
+      expect(findSingleStat().props()).toMatchObject({ value: '1,234', metaText: null });
+    });
+
+    it('interpolates the description from the latest bucket', () => {
+      createComponent({
+        fields: [BUCKET, TOTAL_COUNT],
+        data: WINDOW_DATA,
+        displayConfig: { description: '%{totalCount} suggestions' },
+      });
+
+      expect(findSingleStat().props('description')).toBe('1,234 suggestions');
+    });
+
+    // The engine computes a window metric against the bucket before, so the earliest bucket of
+    // a result is a baseline rather than a period: the DAP Impact Abandonment tile queries the
+    // previous and selected periods and always gets that 0 back first.
+    describe('for a metric computed against the previous bucket', () => {
+      const CHURNED = {
+        key: 'Did not return',
+        field: 'churnedUsersCount',
+        label: 'Did not return',
+        name: 'churnedUsersCount',
+        type: 'metric',
+      };
+      const createChurnStat = (nodes, props = {}) =>
+        createComponent({
+          fields: [BUCKET, CHURNED],
+          data: { nodes },
+          source: 'DuoWorkflows',
+          ...props,
+        });
+
+      it.each`
+        latest | baseline
+        ${7}   | ${0}
+        ${0}   | ${0}
+      `(
+        'renders $latest with no badge when the only earlier bucket is the baseline $baseline',
+        ({ latest, baseline }) => {
+          createChurnStat([
+            { created: '2026-09-02', 'Did not return': baseline },
+            { created: '2026-10-02', 'Did not return': latest },
+          ]);
+
+          expect(wrapper.emitted('error')).toBeUndefined();
+          expect(findSingleStat().props()).toMatchObject({
+            value: String(latest),
+            metaText: null,
+            metaIcon: null,
+            variant: 'neutral',
+          });
+        },
+      );
+
+      it('compares the latest two buckets and ignores the baseline when there are three', () => {
+        createChurnStat([
+          { created: '2026-08-03', 'Did not return': 0 },
+          { created: '2026-09-02', 'Did not return': 40 },
+          { created: '2026-10-02', 'Did not return': 31 },
+        ]);
+
+        expect(findSingleStat().props()).toMatchObject({
+          value: '31',
+          metaText: '22.5% vs prior',
+          metaIcon: 'arrow-down',
+          metaTooltip: 'Down 22.5% from 40 in the previous period',
+          variant: 'success',
+        });
+      });
+
+      it('renders the only bucket with no badge', () => {
+        createChurnStat([{ created: '2026-10-02', 'Did not return': 7 }]);
+
+        expect(findSingleStat().props()).toMatchObject({ value: '7', metaText: null });
+      });
+
+      it('keeps the trend of a metric that is not computed against the previous bucket', () => {
+        createComponent({
+          fields: [BUCKET, USERS_COUNT],
+          data: {
+            nodes: [
+              { created: '2026-09-02', usersCount: 0 },
+              { created: '2026-10-02', usersCount: 7 },
+            ],
+          },
+          source: 'DuoWorkflows',
+        });
+
+        expect(findSingleStat().props()).toMatchObject({ value: '7', metaText: 'New' });
+      });
+    });
+  });
+
   describe('displayConfig', () => {
     it('leaves every option at its GlSingleStat default when the block sets none', () => {
       createComponent();
@@ -524,10 +668,16 @@ describe('StatPresenter', () => {
       expect(findSingleStat().props('value')).toBe('1,234');
     });
 
-    it('emits an error when dimensions are present', () => {
-      createComponent({ fields: [DIMENSION, TOTAL_COUNT] });
+    it.each`
+      case                                  | fields
+      ${'a dimension that is not a bucket'} | ${[DIMENSION, TOTAL_COUNT]}
+      ${'a bucket and a second dimension'}  | ${[BUCKET, DIMENSION, TOTAL_COUNT]}
+    `('emits an error for $case', ({ fields }) => {
+      createComponent({ fields });
 
-      expect(findEmittedErrorMessage()).toBe('stat display type cannot have dimensions');
+      expect(findEmittedErrorMessage()).toBe(
+        'stat display type accepts only one dimension, and it must be a time bucket',
+      );
       expect(findSingleStat().exists()).toBe(false);
     });
 

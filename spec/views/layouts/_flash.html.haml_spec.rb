@@ -105,6 +105,14 @@ RSpec.describe 'layouts/_flash', feature_category: :shared do
     end
   end
 
+  describe 'with extra_flash_class in locals' do
+    let(:locals) { { extra_flash_class: 'container-fluid container-limited' } }
+
+    it 'adds the classes to flash-container' do
+      expect(rendered).to have_selector('.flash-container.container-fluid.container-limited')
+    end
+  end
+
   describe 'with Warden timedout flash message' do
     let(:flash) { { 'timedout' => true } }
 

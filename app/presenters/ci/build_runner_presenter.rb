@@ -14,6 +14,13 @@ module Ci
       @queue_depth = [0, depth.to_i].max
     end
 
+    # The Job Router endpoint serializes the job a second time, after the job request's time
+    # budget; building the credentials once keeps the tokens they issue to one per job.
+    def credentials
+      __getobj__.credentials
+    end
+    strong_memoize_attr :credentials
+
     def artifacts
       return unless options[:artifacts]
 

@@ -7,11 +7,10 @@ module Ci
     include StripAttribute
     include CronSchedulable
     include Limitable
-    include EachBatch
     include BatchNullifyDependentAssociations
     include Gitlab::Utils::StrongMemoize
 
-    VALID_REF_FORMAT_REGEX = %r{\A(#{Gitlab::Git::TAG_REF_PREFIX}|#{Gitlab::Git::BRANCH_REF_PREFIX})[\S]+}
+    VALID_REF_FORMAT_REGEX = %r{\A(#{Gitlab::Git::TAG_REF_PREFIX}|#{Gitlab::Git::BRANCH_REF_PREFIX})\S+}
 
     SORT_ORDERS = {
       id_asc: { order_by: 'id', sort: 'asc' },
@@ -77,10 +76,6 @@ module Ci
 
     def owned_by?(current_user)
       owner == current_user
-    end
-
-    def own!(user)
-      update(owner: user)
     end
 
     def inactive?

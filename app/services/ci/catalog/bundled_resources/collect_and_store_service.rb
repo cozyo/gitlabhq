@@ -97,7 +97,8 @@ module Ci
               name: component.name,
               spec: component.spec,
               file: component[:file],
-              file_store: component.file.object_store
+              file_store: component.file.object_store,
+              file_sha256: Base64.strict_encode64(Digest::SHA256.digest(collected[:content]))
             }
           end
         end
@@ -115,7 +116,7 @@ module Ci
           ::Ci::Catalog::BundledResources::Component.upsert_all(
             rows,
             unique_by: %i[catalog_bundled_version_id name],
-            update_only: %i[spec file file_store]
+            update_only: %i[spec file file_store file_sha256]
           )
         end
 
@@ -184,7 +185,8 @@ module Ci
 
           ::Gitlab::AppLogger.info(
             message: 'Bundled catalog component has no published spec',
-            catalog_resource_version_id: version.id,
+            catalog_resource_id: version.catalog_resource_id,
+            semver: version.semver.to_s,
             component_name: name
           )
 

@@ -43,7 +43,9 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
     context 'gpg signature did have an associated gpg key which was removed later' do
       let_it_be(:user) { create :user, email: GpgHelpers::User1.emails.first }
 
-      let_it_be_with_reload(:valid_gpg_signature) do
+      # refind, not reload: CommitSignature#commit memoizes the commit, and the
+      # memo survives reload, leaking the per-example raw_commit double.
+      let_it_be_with_refind(:valid_gpg_signature) do
         create :gpg_signature,
           project: project,
           commit_sha: commit_sha,
@@ -86,7 +88,7 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
     context 'gpg signature did not have an associated gpg key' do
       let_it_be(:user) { create :user, email: GpgHelpers::User1.emails.first }
 
-      let_it_be_with_reload(:invalid_gpg_signature) do
+      let_it_be_with_refind(:invalid_gpg_signature) do
         create :gpg_signature,
           project: project,
           commit_sha: commit_sha,
@@ -128,12 +130,10 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
 
     context 'gpg signature did have an associated unverified gpg key' do
       let!(:user) do
-        create(:user, email: 'unrelated@example.com').tap do |user|
-          user.skip_reconfirmation!
-        end
+        create(:user, email: 'unrelated@example.com').tap(&:skip_reconfirmation!)
       end
 
-      let_it_be_with_reload(:invalid_gpg_signature) do
+      let_it_be_with_refind(:invalid_gpg_signature) do
         create :gpg_signature,
           project: project,
           commit_sha: commit_sha,

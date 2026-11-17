@@ -91,6 +91,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
 
   before do
     stub_licensed_features(multiple_issue_assignees: false, issue_weights: false)
+    stub_feature_flags(restrict_global_issues_scope_all: false)
   end
 
   shared_examples 'project issues statistics' do
@@ -127,6 +128,15 @@ RSpec.describe API::Issues, feature_category: :team_planning do
     context 'when unauthenticated' do
       it 'returns public project issues' do
         get api("/projects/#{project.id}/issues")
+
+        expect_paginated_array_response([issue.id, closed_issue.id])
+      end
+
+      it 'returns public project issues with scope=all even when restrict_global_issues_scope_all is enabled' do
+        allow(Gitlab).to receive(:com?).and_return(true)
+        stub_feature_flags(restrict_global_issues_scope_all: true)
+
+        get api("/projects/#{project.id}/issues"), params: { scope: 'all' }
 
         expect_paginated_array_response([issue.id, closed_issue.id])
       end
@@ -367,6 +377,8 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       let(:label_c) { create(:label, title: 'bar', project: project) }
 
       it 'avoids N+1 queries' do
+        get api("/projects/#{project.id}/issues?with_labels_details=true", user)
+
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
           get api("/projects/#{project.id}/issues?with_labels_details=true", user)
         end
@@ -376,9 +388,10 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         create(:label_link, label: label_b, target: new_issue)
         create(:label_link, label: label_c, target: new_issue)
 
+        # Issue to fix N+1 - https://gitlab.com/gitlab-org/gitlab/-/issues/638099
         expect do
           get api("/projects/#{project.id}/issues?with_labels_details=true", user)
-        end.not_to exceed_all_query_limit(control)
+        end.not_to exceed_all_query_limit(control).with_threshold(4)
       end
     end
 
@@ -692,6 +705,31 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       expect(json_response['subscribed']).to be_truthy
     end
 
+    context 'with skin tone thumbs awards' do
+      before do
+        create(:award_emoji, name: 'thumbsup', awardable: issue)
+        create(:award_emoji, name: 'thumbsup_tone3', awardable: issue)
+      end
+
+      it 'counts every skin tone as an upvote' do
+        get api("/projects/#{project.id}/issues/#{issue.iid}", user)
+
+        expect(json_response['upvotes']).to eq(2)
+      end
+
+      context 'when the emoji_skin_tone_preference feature flag is disabled' do
+        before do
+          stub_feature_flags(emoji_skin_tone_preference: false)
+        end
+
+        it 'counts the plain thumbs only' do
+          get api("/projects/#{project.id}/issues/#{issue.iid}", user)
+
+          expect(json_response['upvotes']).to eq(1)
+        end
+      end
+    end
+
     context "moved_to_id" do
       let(:moved_issue) do
         create(:closed_issue, project: project, moved_to: issue)
@@ -934,18 +972,6 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         get_related_merge_requests(project.id, issue.iid, user)
 
         expect_paginated_array_response([related_mr.id, explicitly_related_mr.id])
-      end
-
-      context 'when the explicit_mr_work_item_relations feature flag is disabled' do
-        before do
-          stub_feature_flags(explicit_mr_work_item_relations: false)
-        end
-
-        it 'excludes explicitly related merge requests' do
-          get_related_merge_requests(project.id, issue.iid, user)
-
-          expect_paginated_array_response(related_mr.id)
-        end
       end
     end
 

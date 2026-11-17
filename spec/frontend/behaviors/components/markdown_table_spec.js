@@ -3,15 +3,16 @@ import { nextTick } from 'vue';
 import { computeAccessibleName } from 'dom-accessibility-api';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import { useFakeRequestAnimationFrame } from 'helpers/fake_request_animation_frame';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
+import { useLocalStorageSpy } from 'helpers/local_storage_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import MarkdownTable from '~/behaviors/components/markdown_table.vue';
+import AccessorUtilities from '~/lib/utils/accessor';
 
 describe('MarkdownTable', () => {
   let wrapper;
 
-  // Build the `fields`/`items` props the component expects, as
-  // ~/behaviors/markdown/render_markdown_tables would: cells are elements, which
-  // the component adopts, and `text` is the sorting comparison key.
   const createCell = (tagName, content) => {
     const cell = document.createElement(tagName);
 
@@ -24,19 +25,30 @@ describe('MarkdownTable', () => {
     return cell;
   };
 
+  const createRow = (tagName, contents, rowIndex = 0) => ({
+    rowIndex,
+    attributes: {},
+    cells: contents.map((content) => createCell(tagName, content)),
+  });
+
+  const createRows = (tagName, rows) =>
+    rows.map((contents, rowIndex) => createRow(tagName, contents, rowIndex));
+
+  const createSection = (tagName, rows, attributes = {}) => ({ tagName, attributes, rows });
+
   const buildFields = (headers) =>
     headers.map((content, index) => ({
       key: `col_${index}`,
       cell: createCell('th', content),
+      attributes: {},
     }));
 
   const buildItems = (fields, rows) =>
     rows.map((contents, rowIndex) => {
-      const cells = contents.map((content) => createCell('td', content));
-      const item = { cells, rowIndex };
+      const item = createRow('td', contents, rowIndex);
 
       fields.forEach((field, index) => {
-        item[field.key] = { text: cells[index] ? cells[index].textContent.trim() : '' };
+        item[field.key] = { text: item.cells[index] ? item.cells[index].textContent.trim() : '' };
       });
 
       return item;
@@ -49,14 +61,14 @@ describe('MarkdownTable', () => {
   };
 
   const expectCaption = (text) => {
-    const renderedCaption = wrapper.find('table caption');
-    expect(renderedCaption.exists()).toBe(true);
+    const renderedCaption = wrapper.find('figcaption');
+    expect(wrapper.element.tagName).toBe('FIGURE');
+    expect(wrapper.element.firstElementChild).toBe(renderedCaption.element);
     expect(renderedCaption.text()).toBe(text);
-    expect(wrapper.find('table').element.firstElementChild).toBe(renderedCaption.element);
+    expect(computeAccessibleName(wrapper.find('table').element)).toBe(text);
   };
 
-  const createFooterRows = (rows) =>
-    rows.map((contents) => contents.map((content) => createCell('td', content)));
+  const createFoot = (rows) => createSection('tfoot', createRows('td', rows));
 
   const expectFooter = (text) => {
     const renderedFoot = wrapper.find('table tfoot');
@@ -67,13 +79,26 @@ describe('MarkdownTable', () => {
 
   const createWrapper = (
     rows,
-    { headers = ['Name', 'Age'], stubTooltip = true, ...props } = {},
+    {
+      headers = ['Name', 'Age'],
+      stubTooltip = true,
+      attachTo = document.body,
+      head,
+      foot,
+      ...props
+    } = {},
   ) => {
     const fields = buildFields(headers);
-    const items = buildItems(fields, rows);
+    const defaultHead = fields.length ? [createSection('thead', [])] : [];
+    const sections = [
+      ...(head ? [head] : defaultHead),
+      createSection('tbody', buildItems(fields, rows)),
+      ...(foot ? [foot] : []),
+    ];
 
     wrapper = mountExtended(MarkdownTable, {
-      attachTo: document.body,
+      attachTo,
+      directives: { GlResizeObserver: createMockDirective('gl-resize-observer') },
       stubs: {
         GlTooltip: stubTooltip
           ? {
@@ -83,7 +108,7 @@ describe('MarkdownTable', () => {
             }
           : jest.requireActual('@gitlab/ui/src/components/base/tooltip/tooltip.vue').default,
       },
-      propsData: { fields, items, ...props },
+      propsData: { fields, sections, ...props },
     });
   };
 
@@ -96,6 +121,14 @@ describe('MarkdownTable', () => {
   const findSortIcon = (columnIndex) => findSortButton(columnIndex).findComponent(GlIcon);
   const clickHeader = (columnIndex) => findSortButton(columnIndex).trigger('click');
   const findSortStatus = () => wrapper.findByRole('status');
+  const findHeightToggle = () => wrapper.findComponentByTestId('markdown-table-height-toggle');
+
+  const resizeTable = async (height) => {
+    const table = wrapper.find('table').element;
+    Object.defineProperty(table, 'offsetHeight', { configurable: true, value: height });
+    getBinding(table, 'gl-resize-observer').value();
+    await nextTick();
+  };
 
   describe('rendering', () => {
     it('renders a plain table (not GlTable) with the provided headers', () => {
@@ -119,47 +152,107 @@ describe('MarkdownTable', () => {
       expect(wrapper.find('tbody tr a').element).toBe(link);
     });
 
-    it('adopts header cell content and keeps its alignment', () => {
+    it('adopts header cell content and attributes', () => {
       const label = document.createElement('code');
       label.textContent = 'Name';
 
       const fields = buildFields([label, 'Age', 'Height']);
-      fields[1].cell.setAttribute('align', 'right');
-      fields[2].cell.setAttribute('style', 'text-align: center');
+      fields[1].attributes = { align: 'right' };
+      fields[2].attributes = { style: 'text-align: center', class: 'task-table-item' };
 
       wrapper = mountExtended(MarkdownTable, {
         propsData: {
           fields,
-          items: buildItems(fields, [['Alice', '25', '160cm']]),
+          sections: [
+            createSection('thead', []),
+            createSection('tbody', buildItems(fields, [['Alice', '25', '160cm']])),
+          ],
         },
       });
 
       expect(findHeaders().at(0).find('code').element).toBe(label);
       expect(findHeaders().at(1).attributes('align')).toBe('right');
       expect(findHeaders().at(2).attributes('style')).toBe('text-align: center;');
+      expect(findHeaders().at(2).classes()).toEqual(
+        expect.arrayContaining(['task-table-item', 'gl-group/markdown-table-header']),
+      );
     });
 
-    it('renders the caption and footer, caption first and footer last', () => {
-      createWrapper([['Alice', '25']], {
-        caption: createCaption('Team members'),
-        footerRows: createFooterRows([['Average', '25']]),
+    it('keeps its own header cell attributes over adopted ones', () => {
+      const fields = buildFields(['Name', 'Age']);
+      fields[0].attributes = { 'aria-sort': 'descending', scope: 'row' };
+
+      wrapper = mountExtended(MarkdownTable, {
+        propsData: {
+          fields,
+          sections: [
+            createSection('thead', []),
+            createSection('tbody', buildItems(fields, [['Alice', '25']])),
+          ],
+        },
       });
 
-      expectCaption('Team members');
-      expectFooter('Average');
-      expect(Array.from(wrapper.find('table').element.children, (el) => el.tagName)).toEqual([
-        'CAPTION',
-        'THEAD',
-        'TBODY',
-        'TFOOT',
-      ]);
+      expect(findHeaders().at(0).attributes('aria-sort')).toBe('none');
+      expect(findHeaders().at(0).attributes('scope')).toBe('col');
     });
 
-    it('renders neither a caption nor a footer when not provided', () => {
-      createWrapper([['Alice', '25']]);
+    describe('with a caption and footer', () => {
+      beforeEach(() => {
+        createWrapper([['Alice', '25']], {
+          caption: createCaption('Team members'),
+          foot: createFoot([['Average', '25']]),
+        });
+      });
 
-      expect(wrapper.find('table caption').exists()).toBe(false);
-      expect(wrapper.find('table tfoot').exists()).toBe(false);
+      it('renders the caption as the figure caption', () => {
+        expectCaption('Team members');
+      });
+
+      it('renders the caption outside the shadow overlay', () => {
+        expect(findShadowOverlayWrapper().find('figcaption').exists()).toBe(false);
+      });
+
+      it('renders the footer last in the table', () => {
+        expectFooter('Average');
+        expect(Array.from(wrapper.find('table').element.children, (el) => el.tagName)).toEqual([
+          'THEAD',
+          'TBODY',
+          'TFOOT',
+        ]);
+      });
+    });
+
+    describe('with a caption and a direction and language', () => {
+      beforeEach(() => {
+        createWrapper([['Alice', '25']], {
+          caption: createCaption('Team members'),
+          dir: 'rtl',
+          tableAttributes: { lang: 'ar' },
+        });
+      });
+
+      it('gives the caption the direction and language of the table', () => {
+        expect(wrapper.find('figcaption').attributes()).toMatchObject({ dir: 'rtl', lang: 'ar' });
+      });
+    });
+
+    describe('without a caption or footer', () => {
+      beforeEach(() => {
+        createWrapper([['Alice', '25']]);
+      });
+
+      it('renders no figure', () => {
+        expect(wrapper.element.tagName).toBe('DIV');
+        expect(wrapper.find('figcaption').exists()).toBe(false);
+      });
+
+      it('leaves the table unlabelled', () => {
+        expect(wrapper.find('table').attributes('aria-labelledby')).toBeUndefined();
+      });
+
+      it('renders no footer', () => {
+        expect(wrapper.find('table tfoot').exists()).toBe(false);
+      });
     });
   });
 
@@ -215,8 +308,11 @@ describe('MarkdownTable', () => {
     });
 
     describe('when canSort is false', () => {
-      it('does not fire sort_markdown_table_column when there is only one row', async () => {
-        createWrapper([['Alice', '25']]);
+      it('does not fire sort_markdown_table_column when a header is clicked', async () => {
+        createWrapper([['Alice', '25']], {
+          headers: [],
+          head: createSection('thead', createRows('th', [['Name', 'Age']])),
+        });
 
         const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
@@ -248,7 +344,7 @@ describe('MarkdownTable', () => {
         ],
         {
           caption: createCaption('Team members'),
-          footerRows: createFooterRows([['Average', '30']]),
+          foot: createFoot([['Average', '30']]),
         },
       );
 
@@ -305,6 +401,7 @@ describe('MarkdownTable', () => {
     });
 
     it.each(['button', 'svg'])('advances only once per click on the sort %s', async (selector) => {
+      // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
       const target = findHeaders().at(0).find(selector);
 
       await target.trigger('click');
@@ -509,24 +606,185 @@ describe('MarkdownTable', () => {
     });
   });
 
-  describe('when sortable but only one row', () => {
+  describe('when not sortable', () => {
+    let head;
+
     beforeEach(() => {
-      createWrapper([['Alice', '25']]);
+      head = createSection(
+        'thead',
+        createRows('th', [
+          ['Name', 'Age'],
+          ['First', 'Years'],
+        ]),
+      );
+      createWrapper(
+        [
+          ['Bob', '35'],
+          ['Alice', '25'],
+        ],
+        { headers: [], head },
+      );
     });
 
-    it('does not render sort affordances', () => {
-      const header = findHeaders().at(0);
-      expect(header.attributes('tabindex')).toBeUndefined();
-      expect(header.attributes('aria-sort')).toBeUndefined();
-      expect(header.classes()).not.toContain('gl-cursor-pointer');
+    it('adopts the header rows without sort affordances', () => {
+      const headers = findHeaders().wrappers.map((th) => th.element);
+      const headCells = head.rows.flatMap((row) => row.cells);
+      expect(headers).toHaveLength(4);
+      headers.forEach((header, index) => expect(header).toBe(headCells[index]));
+      expect(findHeaders().at(0).attributes('aria-sort')).toBeUndefined();
+      expect(wrapper.find('thead button').exists()).toBe(false);
       expect(wrapper.find('[data-sort-icon]').exists()).toBe(false);
-      expect(wrapper.find('.gl-sr-only').exists()).toBe(false);
+      expect(findSortStatus().exists()).toBe(false);
     });
 
     it('does not sort when a header is clicked', async () => {
       await findHeaders().at(0).trigger('click');
 
+      expect(getRowTexts(0)).toEqual(['Bob', 'Alice']);
+    });
+  });
+
+  describe('without a header', () => {
+    beforeEach(() => {
+      createWrapper([['Alice', '25']], { headers: [] });
+    });
+
+    it('renders no table head', () => {
+      expect(wrapper.find('thead').exists()).toBe(false);
       expect(getRowTexts(0)).toEqual(['Alice']);
+    });
+  });
+
+  describe('with multiple bodies', () => {
+    beforeEach(() => {
+      createWrapper([], {
+        headers: [],
+        sections: [
+          createSection('tbody', buildItems([], [['Bob']])),
+          createSection('tbody', buildItems([], [['Alice']])),
+        ],
+      });
+    });
+
+    it('renders each body in order', () => {
+      const bodies = wrapper.findAll('tbody');
+      expect(bodies).toHaveLength(2);
+      expect(bodies.at(0).text()).toBe('Bob');
+      expect(bodies.at(1).text()).toBe('Alice');
+    });
+  });
+
+  describe('with the footer before the body', () => {
+    beforeEach(() => {
+      const fields = buildFields(['Name', 'Age']);
+      createWrapper([], {
+        sections: [
+          createSection('thead', []),
+          createFoot([['Average', '30']]),
+          createSection(
+            'tbody',
+            buildItems(fields, [
+              ['Bob', '35'],
+              ['Alice', '25'],
+            ]),
+          ),
+        ],
+      });
+    });
+
+    it('keeps the sections in that order', () => {
+      expect(Array.from(wrapper.find('table').element.children, (el) => el.tagName)).toEqual([
+        'THEAD',
+        'TFOOT',
+        'TBODY',
+      ]);
+    });
+
+    it('still sorts the body', async () => {
+      await clickHeader(0);
+
+      expect(getRowTexts(0)).toEqual(['Alice', 'Bob']);
+      expect(wrapper.find('tfoot').text()).toContain('Average');
+    });
+  });
+
+  describe('with section attributes', () => {
+    beforeEach(() => {
+      createWrapper([['Alice', '25']], {
+        sections: [
+          createSection('thead', [], { 'data-sourcepos': '1:1-1:9' }),
+          createSection('tbody', buildItems(buildFields(['Name', 'Age']), [['Alice', '25']]), {
+            dir: 'rtl',
+            lang: 'ar',
+          }),
+        ],
+      });
+    });
+
+    it('sets them on the rendered sections', () => {
+      expect(wrapper.find('thead').attributes('data-sourcepos')).toBe('1:1-1:9');
+      expect(wrapper.find('tbody').attributes()).toMatchObject({ dir: 'rtl', lang: 'ar' });
+    });
+  });
+
+  describe('with row attributes', () => {
+    beforeEach(() => {
+      const items = buildItems(buildFields(['Name', 'Age']), [
+        ['Bob', '35'],
+        ['Alice', '25'],
+      ]);
+      items[0].attributes = { align: 'right', lang: 'ar', 'data-sourcepos': '3:1-3:9' };
+      createWrapper([], {
+        headerRowAttributes: { align: 'center' },
+        sections: [createSection('thead', []), createSection('tbody', items)],
+      });
+    });
+
+    it('sets them on the rendered rows', () => {
+      expect(wrapper.find('thead tr').attributes('align')).toBe('center');
+      expect(wrapper.findAll('tbody tr').at(0).attributes()).toMatchObject({
+        align: 'right',
+        lang: 'ar',
+        'data-sourcepos': '3:1-3:9',
+      });
+      expect(wrapper.findAll('tbody tr').at(1).attributes('lang')).toBeUndefined();
+    });
+
+    it('keeps them with their row across a sort', async () => {
+      await clickHeader(0);
+
+      expect(getRowTexts(0)).toEqual(['Alice', 'Bob']);
+      expect(wrapper.findAll('tbody tr').at(0).attributes('lang')).toBeUndefined();
+      expect(wrapper.findAll('tbody tr').at(1).attributes('lang')).toBe('ar');
+    });
+  });
+
+  describe('with table attributes', () => {
+    beforeEach(() => {
+      createWrapper([['Alice', '25']], {
+        tableAttributes: { class: 'tableblock stripes-even', 'data-sourcepos': '1:1-4:9' },
+      });
+    });
+
+    it('sets them on the table', () => {
+      expect(wrapper.find('table').attributes('data-sourcepos')).toBe('1:1-4:9');
+    });
+
+    it('merges classes with its own', () => {
+      expect(wrapper.find('table').classes()).toEqual(
+        expect.arrayContaining(['tableblock', 'stripes-even', 'gl-min-w-full']),
+      );
+    });
+  });
+
+  describe('with a direction', () => {
+    beforeEach(() => {
+      createWrapper([['Alice', '25']], { dir: 'auto' });
+    });
+
+    it('sets it on the wrapper so scrolling and shadows follow the table', () => {
+      expect(findShadowOverlayWrapper().attributes('dir')).toBe('auto');
+      expect(wrapper.find('table').attributes('dir')).toBeUndefined();
     });
   });
 
@@ -754,33 +1012,6 @@ describe('MarkdownTable', () => {
     });
   });
 
-  describe.each([0, 1, 1001])('with %i rows', (rowCount) => {
-    beforeEach(() => {
-      createWrapper(Array.from({ length: rowCount }, (_, index) => [`Row ${index}`, '']));
-    });
-
-    it('does not render sort buttons', () => {
-      expect(wrapper.find('button').exists()).toBe(false);
-      expect(findSortStatus().exists()).toBe(false);
-    });
-  });
-
-  describe('with 1000 rows', () => {
-    beforeEach(() => {
-      createWrapper(Array.from({ length: 1000 }, (_, index) => [`Row ${index}`, '']));
-    });
-
-    it('supports sorting and restoring the original order', async () => {
-      const originalOrder = getRowTexts(0);
-      await clickHeader(0);
-      expect(getRowTexts(0)).not.toEqual(originalOrder);
-      await clickHeader(0);
-      await clickHeader(0);
-
-      expect(getRowTexts(0)).toEqual(originalOrder);
-    });
-  });
-
   describe('sticky header', () => {
     beforeEach(() => {
       createWrapper([['Alice', '25']]);
@@ -805,6 +1036,304 @@ describe('MarkdownTable', () => {
       );
       expect(wrapper.find('table').attributes('data-print-scale-target')).toBe('');
       expect(wrapper.find('table').attributes('data-print-scale-container')).toBeUndefined();
+    });
+  });
+
+  describe('height toggle', () => {
+    useLocalStorageSpy();
+    useFakeRequestAnimationFrame();
+    const { bindInternalEventDocument } = useMockInternalEventsTracking();
+
+    const MAX_HEIGHT_CLASS = 'gl-max-h-[70vh]';
+    const SHORT_TABLE_HEIGHT = 100;
+    const TALL_TABLE_HEIGHT = 1000;
+
+    let panel;
+    let panelContent;
+
+    beforeEach(() => {
+      jest.spyOn(AccessorUtilities, 'canUseLocalStorage').mockReturnValue(true);
+
+      panel = document.createElement('div');
+      panel.classList.add('js-static-panel-inner');
+      panel.scrollBy = jest.fn();
+      panelContent = document.createElement('div');
+      panel.appendChild(panelContent);
+      document.body.appendChild(panel);
+    });
+
+    afterEach(() => {
+      panel.remove();
+    });
+
+    describe('with no stored preference', () => {
+      beforeEach(() => {
+        createWrapper([['Alice', '25']], { attachTo: panelContent });
+      });
+
+      it('caps the table height', () => {
+        expect(findStickyHeaderWrapper().classes()).toContain(MAX_HEIGHT_CLASS);
+      });
+
+      it('keeps the other sticky-header classes', () => {
+        expect(findStickyHeaderWrapper().classes()).toEqual(
+          expect.arrayContaining([
+            'gl-w-fit',
+            'gl-max-w-full',
+            'gl-overflow-x-auto',
+            'gl-overflow-y-auto',
+            'print:gl-max-h-none',
+          ]),
+        );
+      });
+
+      it('does not render the toggle before the table is measured', () => {
+        expect(findHeightToggle().exists()).toBe(false);
+      });
+
+      describe('when the table resizes', () => {
+        let runFrame;
+
+        beforeEach(async () => {
+          jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            runFrame = callback;
+            return 42;
+          });
+          await resizeTable(TALL_TABLE_HEIGHT);
+        });
+
+        it('does not render the toggle before the next animation frame', () => {
+          expect(findHeightToggle().exists()).toBe(false);
+        });
+
+        describe('on the next animation frame', () => {
+          beforeEach(async () => {
+            runFrame();
+            await nextTick();
+          });
+
+          it('renders the toggle', () => {
+            expect(findHeightToggle().exists()).toBe(true);
+          });
+        });
+
+        describe('when destroyed before the next animation frame', () => {
+          beforeEach(() => {
+            jest.spyOn(window, 'cancelAnimationFrame');
+            wrapper.destroy();
+          });
+
+          it('cancels the pending measurement', () => {
+            expect(window.cancelAnimationFrame).toHaveBeenCalledWith(42);
+          });
+        });
+      });
+
+      describe('when the table fits within the height cap', () => {
+        beforeEach(async () => {
+          await resizeTable(SHORT_TABLE_HEIGHT);
+        });
+
+        it('does not render the toggle', () => {
+          expect(findHeightToggle().exists()).toBe(false);
+        });
+      });
+
+      describe('when the table is taller than the height cap', () => {
+        beforeEach(async () => {
+          await resizeTable(TALL_TABLE_HEIGHT);
+        });
+
+        it('renders the toggle outside the shadow overlay', () => {
+          expect(findHeightToggle().exists()).toBe(true);
+          expect(findShadowOverlayWrapper().element.contains(findHeightToggle().element)).toBe(
+            false,
+          );
+        });
+
+        it('shows the expand action', () => {
+          expect(findHeightToggle().text()).toBe('Show full table');
+          expect(findHeightToggle().props('icon')).toBe('expand');
+          expect(findHeightToggle().attributes('aria-expanded')).toBe('false');
+        });
+
+        it('points the toggle at the scroll container', () => {
+          expect(findHeightToggle().attributes('aria-controls')).toBe(
+            findStickyHeaderWrapper().attributes('id'),
+          );
+        });
+
+        describe('when the toggle is clicked', () => {
+          let trackEventSpy;
+
+          beforeEach(async () => {
+            ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+            await findHeightToggle().vm.$emit('click');
+          });
+
+          it('removes the height cap', () => {
+            expect(findStickyHeaderWrapper().classes()).not.toContain(MAX_HEIGHT_CLASS);
+            expect(findStickyHeaderWrapper().classes()).toContain('print:gl-max-h-none');
+          });
+
+          it('shows the collapse action', () => {
+            expect(findHeightToggle().text()).toBe('Collapse table');
+            expect(findHeightToggle().props('icon')).toBe('collapse');
+            expect(findHeightToggle().attributes('aria-expanded')).toBe('true');
+          });
+
+          it('stores the preference', () => {
+            expect(localStorage.setItem).toHaveBeenCalledWith('markdown_table_expanded', 'true');
+          });
+
+          it('tracks the expansion', () => {
+            expect(trackEventSpy).toHaveBeenCalledWith(
+              'toggle_markdown_table_full_height',
+              { property: 'expanded' },
+              undefined,
+            );
+          });
+
+          describe('when the toggle is clicked again', () => {
+            beforeEach(async () => {
+              jest
+                .spyOn(findHeightToggle().element, 'getBoundingClientRect')
+                .mockReturnValueOnce({ top: 900 })
+                .mockReturnValueOnce({ top: 100 });
+
+              findHeightToggle().vm.$emit('click');
+              await waitForPromises();
+            });
+
+            it('restores the height cap', () => {
+              expect(findStickyHeaderWrapper().classes()).toContain(MAX_HEIGHT_CLASS);
+              expect(findHeightToggle().attributes('aria-expanded')).toBe('false');
+            });
+
+            it('stores the preference', () => {
+              expect(localStorage.setItem).toHaveBeenLastCalledWith(
+                'markdown_table_expanded',
+                'false',
+              );
+            });
+
+            it('tracks the collapse', () => {
+              expect(trackEventSpy).toHaveBeenLastCalledWith(
+                'toggle_markdown_table_full_height',
+                { property: 'collapsed' },
+                undefined,
+              );
+            });
+
+            it('scrolls the panel to keep the toggle where it was', () => {
+              expect(panel.scrollBy).toHaveBeenCalledWith({ top: -800 });
+            });
+          });
+        });
+
+        describe('when the viewport grows to fit the table', () => {
+          const { innerHeight } = window;
+
+          beforeEach(async () => {
+            window.innerHeight = TALL_TABLE_HEIGHT * 2;
+            window.dispatchEvent(new Event('resize'));
+            await nextTick();
+          });
+
+          afterEach(() => {
+            window.innerHeight = innerHeight;
+          });
+
+          it('hides the toggle', () => {
+            expect(findHeightToggle().exists()).toBe(false);
+          });
+        });
+      });
+    });
+
+    describe('with an expanded preference stored', () => {
+      beforeEach(async () => {
+        localStorage.setItem('markdown_table_expanded', 'true');
+        createWrapper([['Alice', '25']]);
+        await resizeTable(TALL_TABLE_HEIGHT);
+      });
+
+      it('renders at full height', () => {
+        expect(findStickyHeaderWrapper().classes()).not.toContain(MAX_HEIGHT_CLASS);
+        expect(findHeightToggle().attributes('aria-expanded')).toBe('true');
+      });
+    });
+
+    describe('with another table on the page', () => {
+      let otherWrapper;
+
+      beforeEach(async () => {
+        createWrapper([['Bob', '35']]);
+        otherWrapper = wrapper;
+        createWrapper([['Alice', '25']]);
+        await resizeTable(TALL_TABLE_HEIGHT);
+      });
+
+      describe('when the toggle is clicked', () => {
+        beforeEach(async () => {
+          jest
+            .spyOn(wrapper.element, 'getBoundingClientRect')
+            .mockReturnValueOnce({ top: 300 })
+            .mockReturnValueOnce({ top: 1100 });
+
+          findHeightToggle().vm.$emit('click');
+          await waitForPromises();
+        });
+
+        it('removes the height cap from the other table', () => {
+          expect(otherWrapper.find('[data-sticky-header]').classes()).not.toContain(
+            MAX_HEIGHT_CLASS,
+          );
+        });
+
+        it('scrolls the panel to keep the clicked table where it was', () => {
+          expect(panel.scrollBy).toHaveBeenCalledWith({ top: 800 });
+        });
+      });
+
+      describe('when the other table is destroyed', () => {
+        beforeEach(() => {
+          jest.spyOn(window, 'removeEventListener');
+          otherWrapper.destroy();
+        });
+
+        it('stops listening for preference and viewport changes', () => {
+          expect(window.removeEventListener).toHaveBeenCalledWith(
+            'gl-markdown-table-expanded',
+            expect.any(Function),
+          );
+          expect(window.removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function));
+        });
+      });
+    });
+
+    describe('when local storage is unavailable', () => {
+      beforeEach(async () => {
+        AccessorUtilities.canUseLocalStorage.mockReturnValue(false);
+        createWrapper([['Alice', '25']]);
+        await resizeTable(TALL_TABLE_HEIGHT);
+      });
+
+      it('defaults to the capped height without reading local storage', () => {
+        expect(localStorage.getItem).not.toHaveBeenCalled();
+        expect(findStickyHeaderWrapper().classes()).toContain(MAX_HEIGHT_CLASS);
+      });
+
+      describe('when the toggle is clicked', () => {
+        beforeEach(async () => {
+          await findHeightToggle().vm.$emit('click');
+        });
+
+        it('toggles without writing to local storage', () => {
+          expect(findStickyHeaderWrapper().classes()).not.toContain(MAX_HEIGHT_CLASS);
+          expect(localStorage.setItem).not.toHaveBeenCalled();
+        });
+      });
     });
   });
 });

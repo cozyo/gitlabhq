@@ -41,6 +41,14 @@ module Types
     field :pypi_package_requests_forwarding, GraphQL::Types::Boolean,
       null: true,
       description: 'Indicates whether PyPI package forwarding is allowed for the namespace.'
+    field :rubygems_duplicate_exception_regex, Types::UntrustedRegexp,
+      null: true,
+      description: 'When rubygems_duplicates_allowed is false, you can publish duplicate ' \
+        'packages with names or versions that match this regex. When rubygems_duplicates_allowed ' \
+        'is true, duplicate packages with names or versions that match this regex are rejected.'
+    field :rubygems_duplicates_allowed, GraphQL::Types::Boolean,
+      null: false,
+      description: 'Indicates whether duplicate RubyGems packages are allowed for the namespace.'
     field :rubygems_package_requests_forwarding, GraphQL::Types::Boolean,
       null: true,
       description: 'Indicates whether RubyGems package forwarding is allowed for the namespace.'

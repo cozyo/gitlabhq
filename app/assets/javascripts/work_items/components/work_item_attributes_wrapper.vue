@@ -1,7 +1,6 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import Participants from '~/sidebar/components/participants/participants.vue';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { ListType } from '~/boards/constants';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
@@ -21,6 +20,7 @@ import {
   findMilestoneWidget,
   findParticipantsWidget,
   findProgressWidget,
+  findRequesterWidget,
   findStartAndDueDateWidget,
   findStatusWidget,
   findTimeTrackingWidget,
@@ -32,6 +32,7 @@ import WorkItemAssignees from './work_item_assignees.vue';
 import WorkItemLabels from './work_item_labels.vue';
 import WorkItemMilestone from './work_item_milestone.vue';
 import WorkItemParent from './work_item_parent.vue';
+import WorkItemRequester from './work_item_requester.vue';
 import WorkItemTimeTracking from './work_item_time_tracking.vue';
 import WorkItemCrmContacts from './work_item_crm_contacts.vue';
 
@@ -44,6 +45,7 @@ export default {
     WorkItemMilestone,
     WorkItemAssignees,
     WorkItemParent,
+    WorkItemRequester,
     WorkItemTimeTracking,
     WorkItemCrmContacts,
     WorkItemDates,
@@ -69,7 +71,6 @@ export default {
       () => import('ee_component/work_items/components/work_item_status.vue'),
     ),
   },
-  mixins: [glFeatureFlagMixin()],
   inject: {
     hasSubepicsFeature: {
       default: false,
@@ -108,7 +109,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItem.iid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -162,6 +163,9 @@ export default {
     },
     workItemLabels() {
       return findLabelsWidget(this.workItem);
+    },
+    workItemRequester() {
+      return findRequesterWidget(this.workItem);
     },
     workItemStatus() {
       return findStatusWidget(this.workItem);
@@ -253,6 +257,12 @@ export default {
       @assignees-updated="
         $emit('attributes-updated', { type: $options.ListType.assignee, ids: $event })
       "
+    />
+    <work-item-requester
+      v-if="workItemRequester"
+      class="work-item-attributes-item"
+      :full-path="fullPath"
+      :work-item-iid="workItem.iid"
     />
     <work-item-labels
       v-if="workItemLabels"

@@ -16,7 +16,10 @@ module AutoMerge
     def process(merge_request)
       logger.info("Processing Automerge - MWCP")
 
-      return unless merge_request.mergeable?(use_cache: false)
+      # Neither state can merge on this run: the conflict check fails at the end of the suite,
+      # and a queued MergeWorker means a second one would only overwrite its merge_jid.
+      return if merge_request.cannot_be_merged? || merge_request.merge_ongoing?
+      return unless merge_request.mergeable?(use_cache: false, check_order: :likely_to_fail_first)
 
       logger.info("Merge request mergeable - MWCP")
 
@@ -62,13 +65,6 @@ module AutoMerge
         current_user,
         merge_request.merge_params.symbolize_keys[:sha]
       )
-    end
-
-    def notify(merge_request)
-      return unless merge_request.saved_change_to_auto_merge_enabled?
-
-      notification_service.async.merge_when_pipeline_succeeds(merge_request,
-        current_user)
     end
   end
 end

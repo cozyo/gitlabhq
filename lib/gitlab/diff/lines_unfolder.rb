@@ -9,10 +9,14 @@ module Gitlab
 
       UNFOLD_CONTEXT_SIZE = 3
 
-      def initialize(diff_file, position)
+      # extend_to - an old line number the unfolded block should reach, within
+      # the folded gap around `position` (for example the other end of a line range).
+      def initialize(diff_file, position, extend_to: nil)
         @diff_file = diff_file
         @blob = diff_file.old_blob
         @position = position
+        # A stored line range is not checked against the diff, so skip values that cannot be a line.
+        @extend_to = extend_to if extend_to.is_a?(Integer) && extend_to.between?(1, Gitlab::Database::MAX_INT_VALUE)
         @generate_top_match_line = true
         @generate_bottom_match_line = true
 
@@ -224,7 +228,7 @@ module Gitlab
       def calculate_from_blob_line!
         return unless unfold_required?
 
-        from = comment_position - UNFOLD_CONTEXT_SIZE
+        from = [comment_position, @extend_to].compact.min - UNFOLD_CONTEXT_SIZE
 
         prev_line_number =
           if bottom?
@@ -248,7 +252,7 @@ module Gitlab
       def calculate_to_blob_line!
         return unless unfold_required?
 
-        to = comment_position + UNFOLD_CONTEXT_SIZE
+        to = [comment_position, @extend_to].compact.max + UNFOLD_CONTEXT_SIZE
 
         return to if bottom?
 

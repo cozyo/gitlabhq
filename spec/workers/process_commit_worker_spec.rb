@@ -102,6 +102,10 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
     end
 
     context 'when commit message has no time tracking syntax' do
+      let(:project) { build_stubbed(:project) }
+      let(:commit) { build(:commit, project: project) }
+      let(:issue) { build_stubbed(:issue, project: project) }
+
       before do
         allow(commit).to receive(:safe_message).and_return("Fix bug in #{issue.to_reference}")
       end
@@ -458,7 +462,8 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
     end
 
     describe '#validate_and_limit_time_tracking_references' do
-      let(:commit) { project.repository.commit('master') }
+      let(:project) { build_stubbed(:project) }
+      let(:commit) { build(:commit, project: project) }
       let(:validate_method) do
         ->(message) {
           worker.send(:validate_and_limit_time_tracking_references, message, commit, project, user)
@@ -611,7 +616,8 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
   end
 
   describe '#validate_and_limit_time_tracking_references' do
-    let(:commit) { project.repository.commit('master') }
+    let(:project) { build_stubbed(:project) }
+    let(:commit) { build(:commit, project: project) }
     let(:validate_method) do
       ->(message) {
         worker.send(:validate_and_limit_time_tracking_references, message, commit, project, user)
@@ -822,7 +828,7 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
           end
 
           it 'creates cross references' do
-            expect(commit).to receive(:create_cross_references!).with(user, [issue])
+            expect(commit).to receive(:create_cross_references!).with(user, [issue], apply_budget: false)
 
             perform
           end
@@ -933,7 +939,7 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
         end
 
         it 'still creates cross references' do
-          expect(commit).to receive(:create_cross_references!).with(user, [])
+          expect(commit).to receive(:create_cross_references!).with(user, [], apply_budget: false)
 
           perform
         end
@@ -971,7 +977,7 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
         end
 
         it 'creates cross references' do
-          expect(commit).to receive(:create_cross_references!).with(user, [issue])
+          expect(commit).to receive(:create_cross_references!).with(user, [issue], apply_budget: false)
 
           perform
         end
@@ -992,7 +998,7 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
       end
 
       it 'still creates cross references' do
-        expect(commit).to receive(:create_cross_references!).with(user, [])
+        expect(commit).to receive(:create_cross_references!).with(user, [], apply_budget: false)
 
         perform
       end

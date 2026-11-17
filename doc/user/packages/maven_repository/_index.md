@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Maven packages in the package registry
 ---
 
@@ -905,7 +905,7 @@ To delete older package versions, consider using the Packages API or the UI.
 
 {{< /history >}}
 
-To prevent users from publishing duplicate Maven packages, you can use the [GraphQL API](../../../api/graphql/reference/_index.md#packagesettings) or the UI.
+To prevent users from publishing duplicate Maven packages, you can use the [GraphQL API](../../../api/graphql/reference/objects.md#packagesettings) or the UI.
 
 In the UI:
 

@@ -6,6 +6,7 @@ export const TREE_PAGE_SIZE = 100; // the amount of items to be fetched per (bat
 
 export const FTB_MAX_DEPTH = 20; // Max directory depth to expand recursively (e.g., dir_1/dir_2/.../dir_20)
 export const FTB_MAX_PAGES = 5; // Max number of paginated pages to fetch while expanding a directory
+export const FTB_FETCH_CONCURRENCY = 4; // Max directory fetches in flight when expanding all siblings
 
 export const COMMIT_BATCH_SIZE = 25; // we request commit data in batches of 25
 
@@ -16,6 +17,9 @@ export const I18N_COMMIT_DATA_FETCH_ERROR = __('An error occurred while fetching
 
 export const PDF_MAX_FILE_SIZE = 10000000; // 10 MB
 export const PDF_MAX_PAGE_LIMIT = 50;
+
+// GraphQL cuts rawTextBlob off above this size, so larger collapsed files can't be loaded anyway
+export const RAW_TEXT_MAX_SIZE = 10 * 1024 * 1024;
 
 export const ROW_APPEAR_DELAY = 150;
 
@@ -82,14 +86,7 @@ export const LFS_STORAGE = 'lfs';
  * do not yet support.
  * These are file types that we want the legacy (backend) syntax highlighter to highlight.
  */
-export const LEGACY_FILE_TYPES = [
-  'podfile',
-  'podspec',
-  'cartfile',
-  'requirements_txt',
-  'cargo_toml',
-  'go_mod',
-];
+export const LEGACY_FILE_TYPES = ['cargo_toml'];
 
 export const i18n = {
   generalError: __('An error occurred while fetching folder content.'),

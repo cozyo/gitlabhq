@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Auto DevOps
 description: Automated DevOps, language detection, deployment, and customization.
 ---
@@ -41,7 +41,7 @@ Auto DevOps supports development during each of the [DevOps stages](stages.md).
 | Build  | [Auto dependency scanning](stages.md#auto-dependency-scanning) |
 | Test   | [Auto test](stages.md#auto-test) |
 | Test   | [Auto browser performance testing](stages.md#auto-browser-performance-testing) |
-| Test   | [Auto code intelligence](stages.md#auto-code-intelligence) |
+| Test   | [Auto code intelligence](stages.md#auto-code-intelligence-deprecated) |
 | Test   | [Auto code quality](stages.md#auto-code-quality) |
 | Test   | [Auto container scanning](stages.md#auto-container-scanning) |
 | Deploy | [Auto review apps](stages.md#auto-review-apps) |

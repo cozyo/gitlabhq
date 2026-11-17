@@ -103,7 +103,7 @@ class BulkImports::Entity < ApplicationRecord
     end
 
     event :cancel do
-      transition any => :canceled
+      transition [:created, :started] => :canceled
     end
 
     after_transition any => [:finished, :failed, :timeout] do |entity, _|
@@ -332,16 +332,21 @@ class BulkImports::Entity < ApplicationRecord
   # so no project?/group? guard and identifiers are attached only when present.
   def track_entity_import_event(action)
     run_after_commit do
-      track_internal_event(action, entity_import_event_attributes)
+      track_internal_event(action, entity_import_event_attributes(action))
+
+      track_relation_failure_events unless action == 'start_gitlab_migration_entity'
     end
   end
 
-  def entity_import_event_attributes
+  def entity_import_event_attributes(action)
     base = import_event_attributes
     base.merge(
       namespace: project&.namespace || group,
       project: project,
-      additional_properties: base[:additional_properties].merge(parent_entity_id: parent_id).compact
+      additional_properties: base[:additional_properties].merge(
+        parent_entity_id: parent_id,
+        fidelity_rate: (fidelity_rate if action == 'finish_gitlab_migration_entity')
+      ).compact
     )
   end
 
@@ -372,6 +377,42 @@ class BulkImports::Entity < ApplicationRecord
         request_channel: ::Import::BulkImports::EphemeralData.new(bulk_import_id).request_channel
       ).compact
     )
+  end
+
+  def fidelity_rate
+    # Only count trackers with a source count. Not all trackers record source count,
+    # leading to inaccurate or greater than 1 fidelity rates.
+    source_total, imported_total = trackers
+      .where(source_objects_count: 1..)
+      .pick(Arel.sql('SUM(source_objects_count)'), Arel.sql('SUM(imported_objects_count)'))
+      .map(&:to_i)
+
+    return if source_total == 0
+
+    imported_total.fdiv(source_total)
+  end
+
+  def track_relation_failure_events
+    failure_groups = failures.group(:pipeline_class, :exception_class).count
+
+    failure_groups.each do |(pipeline_class, exception_class), count|
+      # Instantiate a failure object to use BulkImports::Pipeline.default_relation
+      # in case pipeline_class is no longer an actual class
+      track_internal_event(
+        'fail_import_relation',
+        user: bulk_import.user,
+        project: project,
+        namespace: project&.namespace || group,
+        additional_properties: {
+          label: bulk_import.import_source.to_s,
+          property: exception_class,
+          value: count,
+          relation_key: BulkImports::Failure.new(pipeline_class: pipeline_class).relation,
+          import_source: hashed_import_source,
+          parent_entity_id: parent_id
+        }.compact
+      )
+    end
   end
 
   def validate_parent_is_a_group

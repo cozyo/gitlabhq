@@ -1,4 +1,6 @@
 import {
+  flowTriggerEventForCommand,
+  isRemovalCommand,
   parseAgentPresence,
   userIsAgent,
   userHasFlowTriggerEvent,
@@ -271,6 +273,41 @@ describe('Agents utils', () => {
       ],
     ])('with %s returns %s', (user, trigger, expected) => {
       expect(userDisabledAttributes(user, trigger)).toEqual(expected);
+    });
+  });
+
+  describe('flowTriggerEventForCommand', () => {
+    it.each`
+      command                 | expected
+      ${'/assign'}            | ${FLOW_TRIGGER_EVENTS.ASSIGN}
+      ${'/reassign'}          | ${FLOW_TRIGGER_EVENTS.ASSIGN}
+      ${'/assign_reviewer'}   | ${FLOW_TRIGGER_EVENTS.ASSIGN_REVIEWER}
+      ${'/reviewer'}          | ${FLOW_TRIGGER_EVENTS.ASSIGN_REVIEWER}
+      ${'/request_review'}    | ${FLOW_TRIGGER_EVENTS.ASSIGN_REVIEWER}
+      ${'/reassign_reviewer'} | ${FLOW_TRIGGER_EVENTS.ASSIGN_REVIEWER}
+      ${'/unassign'}          | ${undefined}
+      ${'/unassign_reviewer'} | ${undefined}
+      ${'/remove_reviewer'}   | ${undefined}
+      ${'/label'}             | ${undefined}
+      ${undefined}            | ${undefined}
+    `('returns $expected for $command', ({ command, expected }) => {
+      expect(flowTriggerEventForCommand(command)).toBe(expected);
+    });
+  });
+
+  describe('isRemovalCommand', () => {
+    it.each`
+      command                 | expected
+      ${'/unassign'}          | ${true}
+      ${'/unassign_reviewer'} | ${true}
+      ${'/remove_reviewer'}   | ${true}
+      ${'/assign'}            | ${false}
+      ${'/reassign'}          | ${false}
+      ${'/assign_reviewer'}   | ${false}
+      ${'/reassign_reviewer'} | ${false}
+      ${undefined}            | ${false}
+    `('returns $expected for $command', ({ command, expected }) => {
+      expect(isRemovalCommand(command)).toBe(expected);
     });
   });
 

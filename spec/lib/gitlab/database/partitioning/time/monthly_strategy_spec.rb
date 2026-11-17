@@ -318,6 +318,35 @@ RSpec.describe Gitlab::Database::Partitioning::Time::MonthlyStrategy, feature_ca
         end
       end
 
+      context 'with a retention policy read from a callable' do
+        it 'prunes by the value the callable returns at the time of the call', :aggregate_failures do
+          retention = :ever
+          strategy = described_class.new(model, partitioning_key, retain_for: -> { retention })
+
+          expect(strategy.extra_partitions).to be_empty
+
+          retention = 2.months
+
+          expect(strategy.extra_partitions).to contain_exactly(
+            time_partition(table_name, nil, '2020-05-01', "#{model.table_name}_000000"),
+            time_partition(table_name, '2020-05-01', '2020-06-01', "#{model.table_name}_202005")
+          )
+        end
+      end
+
+      context 'with a retention callable' do
+        let(:retention_period) { -> { 2.months } }
+
+        it 'reads the callable once per extra_partitions call' do
+          expect(retention_period).to receive(:call).once.and_call_original
+
+          expect(extra_partitions).to contain_exactly(
+            time_partition(table_name, nil, '2020-05-01', "#{model.table_name}_000000"),
+            time_partition(table_name, '2020-05-01', '2020-06-01', "#{model.table_name}_202005")
+          )
+        end
+      end
+
       context 'with a time retention policy of 1 month' do
         let(:retention_period) { 1.month }
 

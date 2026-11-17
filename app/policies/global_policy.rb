@@ -164,9 +164,15 @@ class GlobalPolicy < BasePolicy
     enable :reject_user
     enable :read_usage_trends_measurement
     enable :create_instance_runners
-    enable :admin_runners
-    enable :read_web_hook
-    enable :admin_web_hook
+    enable :read_webhook
+    enable :create_webhook
+    enable :update_webhook
+    enable :delete_webhook
+    enable :test_webhook
+    enable :update_webhook_url_variable
+    enable :delete_webhook_url_variable
+    enable :update_webhook_custom_header
+    enable :delete_webhook_custom_header
 
     # Admin pages
     enable :read_admin_audit_log

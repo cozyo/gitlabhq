@@ -1,6 +1,6 @@
 # Agent-as-consumer review — does the tool call make sense to the LLM?
 
-Run this **before writing specs** (recipe step 6), so the contract is right first.
+Run this **before writing specs** (recipe step 7), so the contract is right first.
 The agent never sees your Ruby — it sees only what `tools/list` exposes: the **name**,
 **description**, **input_schema**, and **annotations**, plus whatever the call
 **returns**. Pull that real contract (`tools/list` via curl / MCP Inspector — see the

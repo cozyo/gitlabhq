@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Global Search
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Set up and configure Elasticsearch to use advanced search in GitLab.
 title: Elasticsearch
 ---
@@ -229,7 +229,7 @@ Here's an example of an identity-based access policy attached to an IAM principa
   "Statement": [
     {
       "Action": [
-        "es:ESHttp*",
+        "es:ESHttp*"
       ],
       "Effect": "Allow",
       "Resource": "*"
@@ -550,7 +550,7 @@ The following Elasticsearch settings are available:
 
 | Parameter                                                   | Description |
 |-------------------------------------------------------------|-------------|
-| **Turn on indexing for advanced search**                    | Turns on or turns off indexing and creates an empty index if one does not already exist. You may want to turn on indexing but turn off search to give the index time to be fully completed, for example. Also, keep in mind that this option doesn't have any impact on existing data. This only enables/disables the background indexer which tracks data changes and ensures new data is indexed. |
+| **Turn on indexing for advanced search**                    | Turns indexing on and off and creates an empty index if one does not already exist. For example, you might want to turn on indexing but turn off search until indexing is complete. This setting does not affect existing data. Changes made while indexing is turned off are not tracked, and turning indexing back on does not index them. To index those changes, [index the instance](#index-the-instance). To stop indexing temporarily without losing changes, [pause indexing](#pause-indexing) instead. |
 | **Pause indexing for advanced search**                      | Pauses advanced search indexing. This is useful for cluster migration/reindexing. All changes are still tracked, but they are not committed to the index until resumed. |
 | **Search with advanced search**                             | Turns on or turns off the advanced search capabilities in search and [advanced vulnerability management](../../user/application_security/vulnerability_report/_index.md#advanced-vulnerability-management). |
 | **Code search with advanced search**                        | Turns on or turns off code search with advanced search. When this setting is turned off, all code is deleted from your Elasticsearch instance. To turn this setting back on, fully reindex your code. If exact code search is enabled, you should turn off this setting to save resources. |
@@ -634,8 +634,8 @@ To enable global search for limited indexing:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **Search**.
-1. Expand **Advanced search**
-1. Select **Enable global search for limited indexing**.
+1. Expand **Advanced search**.
+1. Select **Use advanced search for global search when limited indexing is enabled**.
 1. Select **Save changes**.
 1. If you've already indexed your instance, you must [reindex the instance](#index-the-instance).
    This deletes existing search data, to enable filtering to work correctly.
@@ -1193,7 +1193,6 @@ due to large volumes of data being indexed:
 1. Indexing large Git repositories can take a while. To speed up the process, you can [tune for indexing speed](https://www.elastic.co/guide/en/elasticsearch/reference/current/tune-for-indexing-speed.html#tune-for-indexing-speed):
 
    - You can temporarily increase [`refresh_interval`](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-indices-refresh).
-
    - You can set the number of replicas to 0. This setting controls the number of copies each primary shard of an index has. Thus, having 0 replicas effectively disables the replication of shards across nodes, which should increase the indexing performance. This is an important trade-off in terms of reliability and query performance. It is important to remember to set the replicas to a considered value after the initial indexing is complete.
 
    You can expect a 20% decrease in indexing time. After the indexing is complete, you can set `refresh_interval` and `number_of_replicas` back to their desired values.

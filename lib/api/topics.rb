@@ -19,6 +19,7 @@ module API
     desc 'List all topics' do
       detail 'Lists all project topics sorted by the number of associated projects.'
       success Entities::Projects::Topic
+      is_array true
       tags ['project_topics']
     end
     params do
@@ -69,7 +70,8 @@ module API
       optional :avatar, type: ::API::Validations::Types::WorkhorseFile, desc: 'Avatar image for topic',
         documentation: { type: 'file' }
       optional :organization_id, type: Integer, default: -> { ::Current.organization.id },
-        desc: 'The organization id for the topic'
+        desc: 'The organization id for the topic. ' \
+          'This parameter is experimental and might be changed or removed without notice.'
     end
     route_setting :authorization, permissions: :create_topic, boundary_type: :instance, assignable_when: [:admin]
     post 'topics' do
@@ -114,7 +116,8 @@ module API
     end
 
     desc 'Delete a project topic' do
-      detail 'Deletes a specified project topic. Administrators only.'
+      detail 'Deletes a specified project topic. Administrators only. Deleting a topic also deletes its ' \
+        'assignment to projects.'
       success code: 204, message: 'Resource deleted'
       tags ['project_topics']
     end
@@ -132,7 +135,8 @@ module API
 
     desc 'Merge topics' do
       detail 'Merges a source topic into a target topic. This action deletes the source topic and moves all ' \
-        'assigned projects to the target topic. Administrators only.'
+        'assigned projects to the target topic. Administrators only. The source and target topics must belong ' \
+        'to the same organization.'
       success Entities::Projects::Topic
       tags ['project_topics']
     end

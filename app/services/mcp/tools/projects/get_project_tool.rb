@@ -8,6 +8,7 @@ module Mcp
         include Mcp::Tools::Concerns::UrlParser
 
         PARENT_PARAMS = %i[url project_id].freeze
+        FACETS = { includeWorkItemTypes: 'work_item_types' }.freeze
 
         register_version VERSIONS[:v0_1_0], {
           graphql_operation: load_graphql('projects/get_project.query.graphql'),
@@ -15,13 +16,9 @@ module Mcp
         }
 
         def build_variables
-          { fullPath: resolve_project.full_path }
-        end
+          facets = Array(params[:include]).map(&:to_s)
 
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
+          FACETS.transform_values { |facet| facets.include?(facet) }.merge(fullPath: resolve_project.full_path)
         end
 
         private
@@ -46,13 +43,30 @@ module Mcp
         end
 
         def project_data(project)
-          {
+          data = {
             id: ::GlobalID.parse(project['id']).model_id.to_i,
             path_with_namespace: project['fullPath'],
             # rootRef is null while the project has no repository yet.
             default_branch: project.dig('repository', 'rootRef'),
             visibility: project['visibility'],
             web_url: project['webUrl']
+          }
+
+          if project['workItemTypes']
+            data[:work_item_types] = project['workItemTypes']['nodes'].map { |type| work_item_type_data(type) }
+          end
+
+          data
+        end
+
+        def work_item_type_data(type)
+          {
+            id: type['id'],
+            name: type['name'],
+            icon_name: type['iconName'],
+            # rubocop:disable Rails/Pluck -- widgetDefinitions is a plain Array of Hashes, not an ActiveRecord relation
+            widget_types: type['widgetDefinitions'].map { |widget| widget['type'] }
+            # rubocop:enable Rails/Pluck
           }
         end
 

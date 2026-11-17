@@ -9,7 +9,6 @@ import { keysFor, ISSUE_CLOSE_DESIGN } from '~/behaviors/shortcuts/keybindings';
 import { updateGlobalTodoCount } from '~/sidebar/utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { TYPENAME_ISSUE, TYPENAME_WORK_ITEM } from '~/graphql_shared/constants';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { projectPreviewMarkdownPath } from '~/lib/utils/path_helpers/project';
 import todosMarkAllDoneMutation from '~/sidebar/queries/todos_mark_all_done.mutation.graphql';
 import { ROUTES } from '../../../constants';
@@ -59,7 +58,6 @@ export default {
     GlAlert,
     MountingPortal,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: ['fullPath'],
   beforeRouteUpdate(to, from, next) {
     // reset scale when the active design changes
@@ -215,7 +213,7 @@ export default {
         variables: {
           id: this.workItemId,
           atVersion: null,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         },
       };
     },

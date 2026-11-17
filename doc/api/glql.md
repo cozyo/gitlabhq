@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GLQL API
 ---
 
@@ -15,6 +15,8 @@ title: GLQL API
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209517) in GitLab 18.7.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266611) to return `503 Service Unavailable` for query timeouts and `500 Internal Server Error` for unexpected errors instead of `400 Bad Request` in GitLab 19.6.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270019) to return `503 Service Unavailable` instead of `500 Internal Server Error` when a ClickHouse or Elasticsearch query times out in GitLab 19.6.
 
 {{< /history >}}
 
@@ -33,13 +35,13 @@ Prerequisites:
 
 Executes a GLQL query to search and filter GitLab resources.
 
-```plaintext
-POST /glql
-```
-
 > [!note]
 > This endpoint rate-limits queries based on the query SHA. Identical queries that time out are
 > tracked and might be temporarily blocked if executed too frequently.
+
+```plaintext
+POST /glql
+```
 
 Supported attributes:
 
@@ -71,6 +73,7 @@ The following configuration options can be included in the YAML:
 | `limit`   | integer | No       | Maximum number of results to return. Must be between 1 and 100. Default: `100`. |
 | `project` | string  | No       | Scope the query to a specific project. Format: `group/project`. If `project` is also specified in the query, the query value takes precedence. |
 | `sort`    | string  | No       | Sort order for results. Format: `field direction` (for example, `created asc` or `created desc`). |
+{.sortable}
 
 ### Available fields
 
@@ -104,6 +107,7 @@ response attributes:
 | `fields[].parameters`           | object  | Resolved parameter metadata for parameterized fields. Absent when the field has no parameters. Values are strings, or arrays of strings for list parameters. For example, `{"granularity": "weekly"}`, `{"quantile": "0.5"}`, or `{"thresholds": ["4", "25", "100"]}`. |
 | `fields[].type`                 | string  | Field classification: `dimension` or `metric` for analytics mode fields. Absent for standard fields. |
 | `success`                       | boolean | Indicates if the query was successful. |
+{.sortable}
 
 ### Example: Basic query
 
@@ -651,7 +655,7 @@ Example response, truncated:
   "functions": [
     { "name": "today", "kind": "value", "description": "Today's date at 00:00 UTC.", "args": [], "returns": "Date" }
   ],
-  "version": "0.41.0"
+  "version": "0.42.0"
 }
 ```
 
@@ -694,6 +698,39 @@ When rate limited, the API returns a `429 Too Many Requests` status code with an
 }
 ```
 
+### Database time limits
+
+{{< details >}}
+
+- Status: Experiment
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267232) as an [experiment](../policy/development_stages_support.md#experiment) in GitLab 19.6. Requests over these limits are rejected only [with a feature flag](../administration/feature_flags/_index.md) named `enforce_glql_db_time_budgets`. Disabled by default.
+
+{{< /history >}}
+
+Administrators can also limit the database time, across all databases, that GLQL queries use every 15 minutes,
+for each query, each user, and each unauthenticated IP address. For the settings, see
+the `glql_db_seconds_*` attributes in the [application settings API](settings.md#available-settings).
+GitLab Duo Agent Platform flows have their own limit for each user, set by `glql_duo_db_seconds_per_user_limit`.
+Requests over these limits are rejected only when the `enforce_glql_db_time_budgets`
+[feature flag](../administration/feature_flags/_index.md) is enabled.
+These limits are an experiment and might be replaced by a central cost-based rate limit.
+
+A rejected request returns a `429 Too Many Requests` status code, a `Retry-After` header,
+and an error message:
+
+```json
+{
+  "error": "This endpoint has been requested too many times. Try again later."
+}
+```
+
+The `Retry-After` header is the full 15-minute window, so a limit can reset before then.
+
 ## Error handling
 
 The API returns the following HTTP status codes:
@@ -701,11 +738,12 @@ The API returns the following HTTP status codes:
 | Status code                 | Description |
 |-----------------------------|-------------|
 | `200 Success`               | Query executed successfully. |
-| `400 Bad Request`           | Invalid query syntax, missing required parameters, or input exceeds size limit. |
+| `400 Bad Request`           | Invalid query syntax, configuration that is not YAML key-value pairs, a `query` value that is not a string, missing required parameters, or input exceeds size limit. |
 | `401 Unauthorized`          | Authentication required or invalid credentials. |
 | `403 Forbidden`             | Insufficient permissions or missing required OAuth scope. |
 | `429 Too Many Requests`     | Query rate limit exceeded. |
-| `500 Internal Server Error` | Server error during query execution. |
+| `500 Internal Server Error` | Unexpected server error during query execution. |
+| `503 Service Unavailable`   | Query timed out in PostgreSQL, ClickHouse, or Elasticsearch. Narrow the query scope, for example with more filters or a shorter time range, and try again. |
 
 ### Error response examples
 
@@ -754,6 +792,22 @@ The API returns the following HTTP status codes:
   ```json
   {
     "error": "Query temporarily blocked due to repeated timeouts. Please try again later or narrow your search scope."
+  }
+  ```
+
+- Query timed out:
+
+  ```json
+  {
+    "error": "Query timed out"
+  }
+  ```
+
+- Unexpected server error. This response uses the `message` key instead of `error`:
+
+  ```json
+  {
+    "message": "500 Internal Server Error"
   }
   ```
 

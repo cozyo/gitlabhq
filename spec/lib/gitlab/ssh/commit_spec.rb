@@ -17,7 +17,7 @@ RSpec.describe Gitlab::Ssh::Commit, feature_category: :source_code_management do
     { signature: signature_text, signed_text: signed_text, signer: signer, committer_email: committer_email }
   end
 
-  let(:verifier) { instance_double('Gitlab::Ssh::Signature') }
+  let(:verifier) { instance_double(Gitlab::Ssh::Signature) }
   let(:verification_status) { :verified }
 
   subject(:signature) { described_class.new(commit).signature }

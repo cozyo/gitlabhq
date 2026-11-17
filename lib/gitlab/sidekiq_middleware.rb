@@ -91,7 +91,11 @@ module Gitlab
           ::Gitlab::Database::LoadBalancing::SidekiqServerMiddleware,
           ::Gitlab::SidekiqMiddleware::ResourceUsageLimit::Server,
           ::Gitlab::SidekiqMiddleware::Identity::Restore,
-          ::Gitlab::SidekiqMiddleware::CurrentOrganization::Server
+          ::Gitlab::SidekiqMiddleware::CurrentOrganization::Server,
+          # Handle expected blocks before metrics record a failure, while allowing
+          # the outer deduplication and concurrency middleware to complete cleanup.
+          ::Gitlab::SidekiqMiddleware::SilentMode,
+          ::Gitlab::SidekiqMiddleware::MarkdownCacheRefreshBatch
         ].compact
       end
 

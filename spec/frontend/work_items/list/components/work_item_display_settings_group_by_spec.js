@@ -10,17 +10,9 @@ import { createAlert } from '~/alert';
 import DraggableCompat from '~/lib/utils/vue3compat/draggable_compat.vue';
 import WorkItemDisplaySettingsGroupBy from '~/work_items/list/components/work_item_display_settings_group_by.vue';
 import { groupingStrategyFor } from '~/work_items/board/grouping';
-import {
-  persistMetadataPreference,
-  alertPreferenceError,
-} from '~/work_items/list/display_settings_preferences';
 import { buildStatus } from '../../board/mock_data';
 
 jest.mock('~/alert');
-jest.mock('~/work_items/list/display_settings_preferences', () => ({
-  persistMetadataPreference: jest.fn(),
-  alertPreferenceError: jest.fn(),
-}));
 // The drawer's behaviour is the same on CE and EE, so a mock strategy stands in
 // for whichever real one `ee_else_ce` resolves to (a no-op placeholder in CE).
 jest.mock('~/work_items/board/grouping', () => ({
@@ -65,6 +57,7 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
   const findHiddenToggles = () => findHiddenSection().findAllComponents(GlToggle);
   const findNoGroupsFound = () => wrapper.findByTestId('no-groups-found');
   const findGroupLimitHint = () => wrapper.findByTestId('group-limit-hint');
+  const emittedSettings = () => wrapper.emitted('update-settings')?.at(-1)?.[0];
 
   beforeEach(() => {
     toast = { show: jest.fn() };
@@ -86,8 +79,6 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
       mocks: { $toast: toast },
       propsData: {
         fullPath: 'group/full/path',
-        workItemTypeId: 'gid://gitlab/WorkItems::Type/1',
-        sortKey: 'CREATED_DESC',
         namespacePreferences: { visibleGroups },
         ...props,
       },
@@ -256,7 +247,7 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
       findSortListbox().vm.$emit('select', 'manual');
       await waitForPromises();
 
-      expect(persistMetadataPreference).not.toHaveBeenCalled();
+      expect(wrapper.emitted('update-settings')).toBeUndefined();
     });
 
     describe('selecting a sort direction', () => {
@@ -268,13 +259,12 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         await waitForPromises();
       });
 
-      it('persists the sort direction, merged with existing display settings, and resets groupOrder', () => {
-        expect(persistMetadataPreference).toHaveBeenCalledWith(
-          expect.objectContaining({
-            namespace: 'group/full/path',
-            displaySettings: { hiddenMetadataKeys: ['labels'], groupSort: 'desc', groupOrder: [] },
-          }),
-        );
+      it('emits the sort direction, merged with existing display settings, and resets groupOrder', () => {
+        expect(emittedSettings()).toEqual({
+          hiddenMetadataKeys: ['labels'],
+          groupSort: 'desc',
+          groupOrder: [],
+        });
       });
     });
 
@@ -284,7 +274,7 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         ${'asc'}  | ${[groupId(statuses[0]), groupId(statuses[1])]}
         ${'desc'} | ${[groupId(statuses[1]), groupId(statuses[0])]}
       `(
-        'saves the order shown under $current so the list does not jump',
+        'emits the order shown under $current so the list does not jump',
         async ({ current, expectedOrder }) => {
           createComponent({ props: { namespacePreferences: { groupSort: current } } });
           await waitForPromises();
@@ -292,12 +282,10 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
           findSortListbox().vm.$emit('select', 'manual');
           await waitForPromises();
 
-          expect(persistMetadataPreference).toHaveBeenCalledWith(
+          expect(emittedSettings()).toEqual(
             expect.objectContaining({
-              displaySettings: expect.objectContaining({
-                groupSort: 'manual',
-                groupOrder: expectedOrder,
-              }),
+              groupSort: 'manual',
+              groupOrder: expectedOrder,
             }),
           );
         },
@@ -348,26 +336,6 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         expect(trackEventSpy).not.toHaveBeenCalled();
       });
     });
-
-    describe('on a saved view', () => {
-      it('emits update-settings with the sort direction, resetting groupOrder', async () => {
-        createComponent({
-          props: {
-            isSavedView: true,
-            namespacePreferences: { hiddenMetadataKeys: ['labels'] },
-          },
-        });
-        await waitForPromises();
-
-        findSortListbox().vm.$emit('select', 'desc');
-        await waitForPromises();
-
-        expect(wrapper.emitted('update-settings')).toEqual([
-          [{ hiddenMetadataKeys: ['labels'], groupSort: 'desc', groupOrder: [] }],
-        ]);
-        expect(persistMetadataPreference).not.toHaveBeenCalled();
-      });
-    });
   });
 
   describe('reordering groups', () => {
@@ -397,37 +365,22 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         expect(findGrips()).toHaveLength(3);
       });
 
-      it('saves the new order and keeps the sort on Manual', async () => {
+      it('emits the new order and keeps the sort on Manual', async () => {
         drag(0, 2);
         await waitForPromises();
 
-        expect(persistMetadataPreference).toHaveBeenCalledWith(
+        expect(emittedSettings()).toEqual(
           expect.objectContaining({
-            displaySettings: expect.objectContaining({
-              groupSort: 'manual',
-              groupOrder: [second, third, first],
-            }),
+            groupSort: 'manual',
+            groupOrder: [second, third, first],
           }),
         );
       });
 
-      it('shows a toast naming the moved group once the order is saved', async () => {
+      it('shows a toast naming the moved group', () => {
         drag(0, 1);
-        expect(toast.show).not.toHaveBeenCalled();
-
-        await waitForPromises();
 
         expect(toast.show).toHaveBeenCalledWith('Moved Triage');
-      });
-
-      it('does not show the toast when saving fails', async () => {
-        persistMetadataPreference.mockRejectedValueOnce(new Error('boom'));
-
-        drag(0, 1);
-        await waitForPromises();
-
-        expect(alertPreferenceError).toHaveBeenCalled();
-        expect(toast.show).not.toHaveBeenCalled();
       });
 
       it('tracks the drag', () => {
@@ -448,7 +401,7 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         drag(1, 1);
         await waitForPromises();
 
-        expect(persistMetadataPreference).not.toHaveBeenCalled();
+        expect(wrapper.emitted('update-settings')).toBeUndefined();
         expect(trackEventSpy).not.toHaveBeenCalled();
         expect(toast.show).not.toHaveBeenCalled();
       });
@@ -476,10 +429,8 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         drag(0, 1);
         await waitForPromises();
 
-        expect(persistMetadataPreference).toHaveBeenCalledWith(
-          expect.objectContaining({
-            displaySettings: expect.objectContaining({ groupOrder: [third, second, first] }),
-          }),
+        expect(emittedSettings()).toEqual(
+          expect.objectContaining({ groupOrder: [third, second, first] }),
         );
       });
     });
@@ -495,10 +446,8 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         drag(0, 1);
         await waitForPromises();
 
-        expect(persistMetadataPreference).toHaveBeenCalledWith(
-          expect.objectContaining({
-            displaySettings: expect.objectContaining({ groupOrder: [first, third, second] }),
-          }),
+        expect(emittedSettings()).toEqual(
+          expect.objectContaining({ groupOrder: [first, third, second] }),
         );
       });
     });
@@ -517,24 +466,6 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         expect(findGrips()).toHaveLength(0);
       });
     });
-
-    describe('on a saved view', () => {
-      it('emits update-settings instead of saving', async () => {
-        createComponent({
-          props: { isSavedView: true, namespacePreferences: { groupSort: 'manual' } },
-        });
-        await waitForPromises();
-
-        drag(0, 1);
-        await waitForPromises();
-
-        expect(wrapper.emitted('update-settings')).toEqual([
-          [expect.objectContaining({ groupSort: 'manual', groupOrder: [second, first, third] })],
-        ]);
-        expect(persistMetadataPreference).not.toHaveBeenCalled();
-        expect(toast.show).toHaveBeenCalledWith('Moved Triage');
-      });
-    });
   });
 
   describe('toggling group visibility', () => {
@@ -547,31 +478,8 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         await waitForPromises();
       });
 
-      it('persists the visible groups as a user preference', () => {
-        expect(persistMetadataPreference).toHaveBeenCalledWith(
-          expect.objectContaining({
-            namespace: 'group/full/path',
-            sort: 'CREATED_DESC',
-            displaySettings: { visibleGroups: [groupId(statuses[0])] },
-          }),
-        );
-      });
-    });
-
-    describe('when persistence fails', () => {
-      const error = new Error('nope');
-
-      beforeEach(async () => {
-        persistMetadataPreference.mockRejectedValueOnce(error);
-        createComponent();
-        await waitForPromises();
-
-        findShownToggles().at(0).vm.$emit('change');
-        await waitForPromises();
-      });
-
-      it('surfaces an alert', () => {
-        expect(alertPreferenceError).toHaveBeenCalledWith(error);
+      it('emits the visible groups as a user preference', () => {
+        expect(emittedSettings()).toEqual({ visibleGroups: [groupId(statuses[0])] });
       });
     });
 
@@ -587,47 +495,25 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
       });
 
       it('normalizes the persisted selection back to null', () => {
-        expect(persistMetadataPreference).toHaveBeenCalledWith(
-          expect.objectContaining({ displaySettings: { visibleGroups: null } }),
-        );
+        expect(emittedSettings()).toEqual({ visibleGroups: null });
       });
     });
 
-    describe('when the view is a saved view', () => {
+    describe('when other display settings are already saved', () => {
       beforeEach(async () => {
-        createComponent({ props: { isSavedView: true } });
+        createComponent({
+          props: { namespacePreferences: { hiddenMetadataKeys: ['labels'] } },
+        });
         await waitForPromises();
 
-        findShownToggles().at(1).vm.$emit('change');
+        findShownToggles().at(0).vm.$emit('change');
         await waitForPromises();
       });
 
-      it('emits update-settings with the visible groups', () => {
+      it('preserves them alongside the visible groups in the emitted settings', () => {
         expect(wrapper.emitted('update-settings')).toEqual([
-          [{ visibleGroups: [groupId(statuses[0])] }],
+          [{ hiddenMetadataKeys: ['labels'], visibleGroups: [groupId(statuses[1])] }],
         ]);
-      });
-
-      it('does not persist visible groups as a user preference', () => {
-        expect(persistMetadataPreference).not.toHaveBeenCalled();
-      });
-
-      describe('when other display settings are already saved', () => {
-        beforeEach(async () => {
-          createComponent({
-            props: { isSavedView: true, namespacePreferences: { hiddenMetadataKeys: ['labels'] } },
-          });
-          await waitForPromises();
-
-          findShownToggles().at(0).vm.$emit('change');
-          await waitForPromises();
-        });
-
-        it('preserves them alongside the visible groups in the emitted settings', () => {
-          expect(wrapper.emitted('update-settings')).toEqual([
-            [{ hiddenMetadataKeys: ['labels'], visibleGroups: [groupId(statuses[1])] }],
-          ]);
-        });
       });
     });
   });
@@ -668,9 +554,7 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         it('computes the persisted selection against the full status set, not the filtered view', () => {
           // Only "Triage" is rendered while filtered, but toggling it off must
           // still leave "To do" (filtered out of view) recorded as visible.
-          expect(persistMetadataPreference).toHaveBeenCalledWith(
-            expect.objectContaining({ displaySettings: { visibleGroups: [groupId(statuses[1])] } }),
-          );
+          expect(emittedSettings()).toEqual({ visibleGroups: [groupId(statuses[1])] });
         });
       });
 
@@ -681,9 +565,7 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         });
 
         it('still hides every group, not just the filtered ones', () => {
-          expect(persistMetadataPreference).toHaveBeenCalledWith(
-            expect.objectContaining({ displaySettings: { visibleGroups: [] } }),
-          );
+          expect(emittedSettings()).toEqual({ visibleGroups: [] });
         });
       });
     });
@@ -708,19 +590,14 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
   });
 
   describe('Hide all', () => {
-    it('persists the visible groups as a user preference', async () => {
+    it('emits the visible groups as a user preference', async () => {
       createComponent();
       await waitForPromises();
 
       findHideAll().trigger('click');
       await waitForPromises();
 
-      expect(persistMetadataPreference).toHaveBeenCalledWith(
-        expect.objectContaining({
-          namespace: 'group/full/path',
-          displaySettings: { visibleGroups: [] },
-        }),
-      );
+      expect(emittedSettings()).toEqual({ visibleGroups: [] });
     });
   });
 
@@ -739,25 +616,45 @@ describe('WorkItemDisplaySettingsGroupBy', () => {
         await waitForPromises();
       });
 
-      it('hides every group, so the user has to choose', () => {
-        expect(findShownSection().exists()).toBe(false);
-        expect(findHiddenToggles()).toHaveLength(manyValues.length);
+      it('shows the first 25 groups and hides the rest', () => {
+        expect(findShownToggles()).toHaveLength(25);
+        expect(findHiddenToggles()).toHaveLength(1);
+        expect(findHiddenToggles().at(0).props('label')).toBe(manyValues[25].name);
+      });
+
+      it('disables the toggle for the hidden group', () => {
+        expect(findHiddenToggles().at(0).props('disabled')).toBe(true);
       });
 
       it('says how many groups can be selected', () => {
         expect(findGroupLimitHint().text()).toBe('Select up to 25 groups.');
       });
 
-      it('persists only the group toggled on', async () => {
-        findHiddenToggles().at(3).vm.$emit('change');
+      it('emits the other shown groups when one is toggled off', async () => {
+        findShownToggles().at(3).vm.$emit('change');
         await waitForPromises();
 
-        expect(persistMetadataPreference).toHaveBeenCalledWith(
-          expect.objectContaining({
-            namespace: 'group/full/path',
-            displaySettings: { visibleGroups: [groupId(manyValues[3])] },
-          }),
-        );
+        expect(emittedSettings()).toEqual({
+          visibleGroups: manyValues
+            .slice(0, 25)
+            .filter((_, index) => index !== 3)
+            .map(groupId),
+        });
+      });
+    });
+
+    describe('when there are more groups than a board can show, sorted descending', () => {
+      const manyValues = buildGroupByValues(26);
+
+      beforeEach(async () => {
+        groupByValuesHandler.mockResolvedValue({ data: { statuses: manyValues } });
+        createComponent({ props: { namespacePreferences: { groupSort: 'desc' } } });
+        await waitForPromises();
+      });
+
+      it('hides the group that sorts last', () => {
+        expect(findHiddenToggles()).toHaveLength(1);
+        expect(findHiddenToggles().at(0).props('label')).toBe(manyValues[0].name);
       });
     });
 

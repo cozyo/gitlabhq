@@ -89,6 +89,7 @@ module Ci
     end
 
     def prefiltered_pipelines
+      return pipelines if params[:ids].present?
       return pipelines if params[:iids].present?
       return pipelines if params[:source] == 'parent_pipeline'
 

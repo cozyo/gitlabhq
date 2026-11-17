@@ -1,7 +1,7 @@
 ---
-stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Factory
+group: Agentic Security Flows
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Detect false positives automatically
 description: Automatic detection and filtering of false positives in SAST findings.
 ---
@@ -19,6 +19,7 @@ description: Automatic detection and filtering of false positives in SAST findin
 - [Generally available](https://gitlab.com/groups/gitlab-org/-/work_items/19789) in GitLab 18.10.
 - Feature flags [`ai_experiment_sast_fp_detection`](https://gitlab.com/gitlab-org/gitlab/-/work_items/584344) and [`enable_vulnerability_fp_detection`](https://gitlab.com/gitlab-org/gitlab/-/work_items/584343) removed in GitLab 19.1.
 - Support in the triage and remediation profile [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254011) in GitLab 19.4 [with a feature flag](../../../administration/feature_flags/_index.md) named `triage_and_remediation_profile`. Enabled by default.
+- Support for non-default tracked branches [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/23297) in GitLab 19.5.
 
 {{< /history >}}
 
@@ -90,12 +91,38 @@ The false positive detection flow runs automatically when:
 
 The analysis happens in the background and results appear in the vulnerability report after processing is complete.
 
+### Tracked branches and tags
+
+{{< history >}}
+
+- Support for tracked branches [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258183) in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `fp_detection_non_default_branches`. Enabled by default.
+- Support for tracked tags [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262141) in GitLab 19.6.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+The flow also runs automatically for SAST vulnerabilities that are new on another
+[tracked branch or tag](../vulnerability_report/_index.md#tracking-vulnerabilities-across-contexts).
+The same severity rules apply as on the default branch.
+This automatic run works when you turn on false positive detection in the project settings.
+It also works with the
+[automated triage and remediation profile](../configuration/security_configuration_profiles.md#automated-triage-and-remediation-profile),
+when the profile is set to run automatically.
+
+The SAST CI/CD template doesn't run jobs in tag pipelines.
+To detect false positives on a tracked tag, [override the SAST jobs](../sast/_index.md#override-sast-jobs)
+to run in tag pipelines.
+
 ## Run the SAST False Positive Detection Flow
 
 You can manually trigger analysis for existing vulnerabilities:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Secure** > **Vulnerability report**.
+1. Optional. To find a vulnerability in another tracked branch or tag, [filter by tracked ref](../vulnerability_report/_index.md#tracked-ref-filter).
 1. Select the vulnerability you want to analyze.
 1. In the upper-right corner, select **AI actions**, then select **Check for false positive**.
 
@@ -103,23 +130,13 @@ The GitLab Duo analysis runs and results are displayed on the vulnerability deta
 
 ## Analyze multiple vulnerabilities
 
-{{< details >}}
-
-- Offering: GitLab.com, GitLab Self-Managed
-- Status: Beta
-
-{{< /details >}}
-
 {{< history >}}
 
 - [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/21890) in GitLab 19.3 as a [beta](../../../policy/development_stages_support.md#beta) feature [with a feature flag](../../../administration/feature_flags/_index.md) named `bulk_vulnerabilities_duo_workflow_api`. Disabled by default.
 - [Enabled by default for GitLab.com and GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253325) in GitLab 19.4.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265025) in GitLab 19.6. Feature flag `bulk_vulnerabilities_duo_workflow_api` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
 
 You can trigger the flow to analyze multiple vulnerabilities for
 false positives.

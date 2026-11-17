@@ -46,9 +46,9 @@ func newTestStreamManager(t *testing.T, wf workflowStream) *streamManager {
 	require.NoError(t, err)
 
 	return &streamManager{
-		wf:          wf,
-		client:      client,
-		originalReq: httptest.NewRequest(http.MethodGet, "/", nil),
+		wf:      wf,
+		client:  client,
+		session: newSession(httptest.NewRequest(http.MethodGet, "/", nil)),
 	}
 }
 
@@ -123,6 +123,8 @@ func TestConnectionsOpen(t *testing.T) {
 	}
 
 	before := openWebSocketConns()
+	sessionLabels := map[string]string{"transport": transportWebSocket}
+	sessionsBefore := histogramSampleCount(t, "gitlab_workhorse_duo_workflow_session_duration_seconds", sessionLabels)
 
 	conn := dialTestHandler(t, handler)
 
@@ -156,6 +158,55 @@ func TestConnectionsOpen(t *testing.T) {
 		return openWebSocketConns() == before
 	}, 15*time.Second, time.Millisecond,
 		"connectionsOpen should return to its previous value once the connection closes")
+	require.Equal(t, sessionsBefore+1, histogramSampleCount(t, "gitlab_workhorse_duo_workflow_session_duration_seconds", sessionLabels),
+		"the session duration should be observed once the runner is closed")
+}
+
+// histogramSampleCount returns the number of observations across every series
+// of the histogram that carries the given labels.
+func histogramSampleCount(t *testing.T, name string, labels map[string]string) uint64 {
+	t.Helper()
+
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+
+	var total uint64
+	for _, f := range families {
+		if f.GetName() != name {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			matched := 0
+			for _, l := range m.GetLabel() {
+				if v, ok := labels[l.GetName()]; ok && v == l.GetValue() {
+					matched++
+				}
+			}
+			if matched == len(labels) {
+				total += m.GetHistogram().GetSampleCount()
+			}
+		}
+	}
+
+	return total
+}
+
+func TestMcpServerLabel(t *testing.T) {
+	for _, name := range []string{gitlabServerName, orbitServerName, slackServerName} {
+		require.Equal(t, name, mcpServerLabel(name))
+	}
+
+	require.Equal(t, mcpServerCatalog, mcpServerLabel("my_company_jira"))
+}
+
+func TestHTTPMethodLabel(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions} {
+		require.Equal(t, method, httpMethodLabel(method))
+	}
+
+	for _, method := range []string{"get", "PROPFIND", "X-ANYTHING", ""} {
+		require.Equal(t, httpMethodOther, httpMethodLabel(method))
+	}
 }
 
 // TestSessionsTotal verifies that sessionsTotal increments exactly once for each
@@ -166,7 +217,7 @@ func TestSessionsTotal(t *testing.T) {
 	before := counterValue(t, sessionsTotal)
 
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	sm, err := newStreamManager(r, testDuoWorkflowConfig(server))
+	sm, err := newStreamManager(newSession(r), testDuoWorkflowConfig(server))
 	require.NoError(t, err)
 	defer sm.Close() //nolint:errcheck
 
@@ -262,6 +313,7 @@ func TestSessionErrorsTotal_teardownReason(t *testing.T) {
 		teardownClientKeepaliveFailed,
 		teardownClientReadFailed,
 		teardownWorkhorseShutdown,
+		teardownRunLimit,
 	} {
 		t.Run(reason.String(), func(t *testing.T) {
 			code := codes.Unavailable.String()
@@ -326,6 +378,12 @@ func TestClientDisconnectReason(t *testing.T) {
 		reason, ok := w.ReadError(&websocket.CloseError{Code: websocket.CloseAbnormalClosure})
 		require.False(t, ok, "an abnormal closure sends no stop request")
 		require.Equal(t, teardownClientReadFailed, clientDisconnectReason(reason))
+	})
+
+	t.Run("detached run limit", func(t *testing.T) {
+		reason, ok := newDetachedTransport(nil, time.Minute).ReadError(errRunLimitReached)
+		require.True(t, ok)
+		require.Equal(t, teardownRunLimit, clientDisconnectReason(reason))
 	})
 }
 
@@ -448,4 +506,235 @@ func closeWebSocket(t *testing.T, conn *websocket.Conn, code int) {
 		time.Now().Add(5*time.Second),
 	))
 	require.NoError(t, conn.Close())
+}
+
+// histogramStats returns the observation count and the sum across every series
+// of the histogram that carries the given labels.
+func histogramStats(t *testing.T, name string, labels map[string]string) (count uint64, sum float64) {
+	t.Helper()
+
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+
+	for _, f := range families {
+		if f.GetName() != name {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			if matchesLabels(m.GetLabel(), labels) {
+				count += m.GetHistogram().GetSampleCount()
+				sum += m.GetHistogram().GetSampleSum()
+			}
+		}
+	}
+
+	return count, sum
+}
+
+// matchesLabels reports whether pairs carry every one of labels.
+func matchesLabels[L interface {
+	GetName() string
+	GetValue() string
+}](pairs []L, labels map[string]string) bool {
+	matched := 0
+	for _, l := range pairs {
+		if v, ok := labels[l.GetName()]; ok && v == l.GetValue() {
+			matched++
+		}
+	}
+
+	return matched == len(labels)
+}
+
+// histogramBucketBounds returns the bucket upper bounds of the first series of
+// the named histogram that carries labels.
+func histogramBucketBounds(t *testing.T, name string, labels map[string]string) []float64 {
+	t.Helper()
+
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+
+	for _, f := range families {
+		if f.GetName() != name {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			if !matchesLabels(m.GetLabel(), labels) {
+				continue
+			}
+
+			var bounds []float64
+			for _, b := range m.GetHistogram().GetBucket() {
+				bounds = append(bounds, b.GetUpperBound())
+			}
+			return bounds
+		}
+	}
+
+	t.Fatalf("no series for %s %v", name, labels)
+	return nil
+}
+
+// requireClientMessageSize checks that size was observed on the size histogram
+// under the given transport and event type, relative to the before snapshot.
+func requireClientMessageSize(t *testing.T, labels map[string]string, beforeCount uint64, beforeSum float64, wantMessages int, wantBytes int) {
+	t.Helper()
+
+	count, sum := histogramStats(t, "gitlab_workhorse_duo_workflow_client_message_size_bytes", labels)
+	require.Equal(t, beforeCount+uint64(wantMessages), count, "messages observed for %v", labels)
+	require.InDelta(t, beforeSum+float64(wantBytes), sum, 0.5, "bytes observed for %v", labels)
+}
+
+// peakSnapshot records the peak histograms of one transport, so a test can
+// assert on what a single connection added.
+type peakSnapshot struct {
+	messagesCount map[string]uint64
+	messagesSum   map[string]float64
+	bytesCount    map[string]uint64
+	bytesSum      map[string]float64
+}
+
+func snapshotPeaks(t *testing.T, transport string) peakSnapshot {
+	t.Helper()
+
+	s := peakSnapshot{
+		messagesCount: map[string]uint64{},
+		messagesSum:   map[string]float64{},
+		bytesCount:    map[string]uint64{},
+		bytesSum:      map[string]float64{},
+	}
+
+	for _, w := range trafficWindows {
+		labels := map[string]string{"transport": transport, "window": w.label}
+		s.messagesCount[w.label], s.messagesSum[w.label] = histogramStats(t, "gitlab_workhorse_duo_workflow_client_peak_messages", labels)
+		s.bytesCount[w.label], s.bytesSum[w.label] = histogramStats(t, "gitlab_workhorse_duo_workflow_client_peak_bytes", labels)
+	}
+
+	return s
+}
+
+// requirePeaksObserved checks that every window got exactly one new observation
+// since the before snapshot, holding the wanted peaks.
+func requirePeaksObserved(t *testing.T, transport string, before peakSnapshot, wantMessages, wantBytes map[string]int) {
+	t.Helper()
+
+	after := snapshotPeaks(t, transport)
+
+	for _, w := range trafficWindows {
+		require.Equal(t, before.messagesCount[w.label]+1, after.messagesCount[w.label], "peak messages observed once for window %s", w.label)
+		require.Equal(t, before.bytesCount[w.label]+1, after.bytesCount[w.label], "peak bytes observed once for window %s", w.label)
+		require.InDelta(t, float64(wantMessages[w.label]), after.messagesSum[w.label]-before.messagesSum[w.label], 0.5, "peak messages for window %s", w.label)
+		require.InDelta(t, float64(wantBytes[w.label]), after.bytesSum[w.label]-before.bytesSum[w.label], 0.5, "peak bytes for window %s", w.label)
+	}
+}
+
+// requirePeaksUnchanged checks that no peak was observed since the snapshot.
+func requirePeaksUnchanged(t *testing.T, transport string, before peakSnapshot) {
+	t.Helper()
+
+	after := snapshotPeaks(t, transport)
+	require.Equal(t, before, after, "peaks are only observed when the connection closes")
+}
+
+func TestClientTraffic_peaks(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	clock := func() time.Time { return now }
+
+	traffic := newClientTrafficWithClock("test_peaks", clock)
+	start := now
+
+	// Offsets from the start of the connection, and raw sizes.
+	script := []struct {
+		at   time.Duration
+		size int
+	}{
+		{0, 100},
+		{500 * time.Millisecond, 200},
+		{900 * time.Millisecond, 300},
+		{1200 * time.Millisecond, 50},
+		{9500 * time.Millisecond, 10},
+		{10500 * time.Millisecond, 20},
+		{10600 * time.Millisecond, 30},
+		{59900 * time.Millisecond, 1},
+		{60 * time.Second, 5},
+	}
+
+	before := snapshotPeaks(t, "test_peaks")
+
+	for _, m := range script {
+		now = start.Add(m.at)
+		traffic.record(m.size, "heartbeat")
+	}
+
+	requirePeaksUnchanged(t, "test_peaks", before)
+
+	traffic.finish()
+
+	requirePeaksObserved(t, "test_peaks", before,
+		// 1s: the first window holds three messages. 10s: the first holds
+		// five. 60s: the first holds eight, the second only the last.
+		map[string]int{"1s": 3, "10s": 5, "60s": 8},
+		map[string]int{"1s": 600, "10s": 660, "60s": 711},
+	)
+
+	traffic.finish()
+
+	requirePeaksObserved(t, "test_peaks", before,
+		map[string]int{"1s": 3, "10s": 5, "60s": 8},
+		map[string]int{"1s": 600, "10s": 660, "60s": 711},
+	)
+}
+
+func TestClientTraffic_idleConnectionObservesZeroPeaks(t *testing.T) {
+	traffic := newClientTrafficWithClock("test_idle", time.Now)
+	before := snapshotPeaks(t, "test_idle")
+
+	traffic.finish()
+
+	requirePeaksObserved(t, "test_idle", before,
+		map[string]int{"1s": 0, "10s": 0, "60s": 0},
+		map[string]int{"1s": 0, "10s": 0, "60s": 0},
+	)
+}
+
+func TestClientTraffic_recordsSizeByEventType(t *testing.T) {
+	traffic := newClientTraffic("test_sizes")
+
+	heartbeat := map[string]string{"transport": "test_sizes", "event_type": "heartbeat"}
+	invalid := map[string]string{"transport": "test_sizes", "event_type": eventTypeInvalid}
+
+	traffic.record(300, "heartbeat")
+	traffic.record(1_000_000, eventTypeInvalid)
+	traffic.record(20, "heartbeat")
+
+	count, sum := histogramStats(t, "gitlab_workhorse_duo_workflow_client_message_size_bytes", heartbeat)
+	require.Equal(t, uint64(2), count)
+	require.InDelta(t, 320, sum, 0.5)
+
+	count, sum = histogramStats(t, "gitlab_workhorse_duo_workflow_client_message_size_bytes", invalid)
+	require.Equal(t, uint64(1), count)
+	require.InDelta(t, 1_000_000, sum, 0.5)
+}
+
+func TestClientTrafficBuckets(t *testing.T) {
+	traffic := newClientTraffic("test_buckets")
+	traffic.record(1, "heartbeat")
+	traffic.finish()
+
+	require.Equal(t, prometheus.ExponentialBuckets(256, 4, 8),
+		histogramBucketBounds(t, "gitlab_workhorse_duo_workflow_client_message_size_bytes", map[string]string{"transport": "test_buckets"}))
+	require.Equal(t, []float64{1, 2, 5, 10, 20, 50, 100, 200, 500, 1000},
+		histogramBucketBounds(t, "gitlab_workhorse_duo_workflow_client_peak_messages", map[string]string{"transport": "test_buckets", "window": "1s"}))
+	require.Equal(t, prometheus.ExponentialBuckets(1024, 4, 10),
+		histogramBucketBounds(t, "gitlab_workhorse_duo_workflow_client_peak_bytes", map[string]string{"transport": "test_buckets", "window": "1s"}))
+}
+
+// testTrafficTransport keeps the transport tests' observations apart from those
+// of connections other tests leave closing in the background.
+const testTrafficTransport = "test_transport"
+
+func TestTransportsLabelTheirTraffic(t *testing.T) {
+	require.Equal(t, transportWebSocket, newWsManager(&mockWebSocketConn{}).traffic.transport)
+	require.Equal(t, transportHTTP, newNdjsonTransport(nil, httptest.NewRequest(http.MethodPost, "/", nil), nil).traffic.transport)
+	require.Equal(t, transportDetached, newDetachedTransport(nil, time.Minute).traffic.transport)
 }

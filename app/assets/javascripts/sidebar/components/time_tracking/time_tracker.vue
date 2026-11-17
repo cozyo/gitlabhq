@@ -9,6 +9,7 @@ import {
 } from '@gitlab/ui';
 import { TYPE_ISSUE, TYPE_MERGE_REQUEST } from '~/issues/constants';
 import { BV_SHOW_MODAL } from '~/lib/utils/constants';
+import { localizeTimeTrackingDuration } from '~/lib/utils/datetime_utility';
 import { s__, __ } from '~/locale';
 
 import { timeTrackingQueries } from '../../queries/constants';
@@ -111,6 +112,9 @@ export default {
   apollo: {
     // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     issuableTimeTracking: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return timeTrackingQueries[this.issuableType].query;
       },
@@ -154,10 +158,10 @@ export default {
       return this.timeTracking?.totalTimeSpent || 0;
     },
     humanTimeEstimate() {
-      return this.timeTracking?.humanTimeEstimate || '';
+      return localizeTimeTrackingDuration(this.timeTracking?.humanTimeEstimate || '');
     },
     humanTotalTimeSpent() {
-      return this.timeTracking?.humanTotalTimeSpent || '';
+      return localizeTimeTrackingDuration(this.timeTracking?.humanTotalTimeSpent || '');
     },
     hasTotalTimeSpent() {
       return Boolean(this.totalTimeSpent);

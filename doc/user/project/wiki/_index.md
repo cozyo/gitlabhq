@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Wiki
 description: Documentation, external wikis, wiki events, and history.
 ---
@@ -36,10 +36,10 @@ Wiki pages display a [sidebar](#sidebar), which you can customize.
 
 To access a project wiki:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
 
-If **Plan** > **Wiki** is not listed in the left sidebar of your project, a project administrator
+If {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}} is not listed in the left sidebar of your project, a project administrator
 has [disabled it](#enable-or-disable-a-project-wiki).
 
 ## Configure a default branch for your wiki
@@ -64,22 +64,22 @@ When a wiki is created, it is empty. On your first visit, you can create the
 home page users see when viewing the wiki. This page requires a specific path
 to be used as your wiki's home page. To create it:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
-1. Select **Create your first page**.
-1. Optional. Change the **Title** of the home page.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
+1. Select {{< ui text="WikiEmpty|Create your first page" >}}.
+1. Optional. Change the {{< ui text="WikiPage|Title" >}} of the home page.
 1. GitLab requires this first page to have the path `home`. The page on this
    path serves as the front page for your wiki.
-1. Optional. Select **Edit page options** ({{< icon name="chevron-down" >}}) to:
-   - Change the **Path** of the page. By default, the path is generated from the title.
+1. Optional. Select {{< ui text="Wiki|Edit page options" >}} ({{< icon name="chevron-down" >}}) to:
+   - Change the {{< ui text="WikiPage|Path" >}} of the page. By default, the path is generated from the title.
      Page paths use [special characters](#special-characters-in-page-paths) for subdirectories and formatting,
      and have [length restrictions](#length-restrictions-for-file-and-directory-names).
-   - Change the content **Format**.
-   - Select a **Template**. For more information, see [from a template](#from-a-template).
+   - Change the content {{< ui text="WikiPage|Format" >}}.
+   - Select a {{< ui text="Template" >}}. For more information, see [from a template](#from-a-template).
 1. Add a welcome message for your home page in the content area. You can
    always edit it later.
-1. Select **Create page**. To add a commit message before saving, select the arrow next to
-   **Create page** and select **Save changes with message**.
+1. Select {{< ui text="WikiPage|Create page" >}}. To add a commit message before saving, select the arrow next to
+   {{< ui text="WikiPage|Create page" >}} and select {{< ui text="WikiPage|Save changes with message" >}}.
 
 ## Create a new wiki page
 
@@ -99,28 +99,28 @@ Prerequisites:
 
 To create a new wiki page from a project or group:
 
-1. On the top bar, select **Search or go to** and find your group or project.
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}), then **New wiki page**.
+1. On the top bar, select {{< ui text="Search or go to" >}} and find your group or project.
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}), then {{< ui text="New wiki page" >}}.
 
 Alternatively:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
-1. Select **Wiki actions** ({{< icon name="ellipsis_v" >}}), then **New page** on this page, or any other wiki page.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
+1. Select {{< ui text="Wiki|Wiki actions" >}} ({{< icon name="ellipsis_v" >}}), then {{< ui text="Wiki|New page" >}} on this page, or any other wiki page.
 
 After opening the new page form, complete the following steps:
 
-1. Add a **Title** for your new page in the editor header.
-1. Optional. Select **Edit page options** ({{< icon name="chevron-down" >}}) to:
-   - Change the **Path** of the page. By default, the path is generated from the title.
+1. Add a {{< ui text="WikiPage|Title" >}} for your new page in the editor header.
+1. Optional. Select {{< ui text="Wiki|Edit page options" >}} ({{< icon name="chevron-down" >}}) to:
+   - Change the {{< ui text="WikiPage|Path" >}} of the page. By default, the path is generated from the title.
      Page paths use [special characters](#special-characters-in-page-paths) for subdirectories and formatting,
      and have [length restrictions](#length-restrictions-for-file-and-directory-names).
-   - Change the content **Format**.
-   - Select a **Template**. For more information, see [from a template](#from-a-template).
+   - Change the content {{< ui text="WikiPage|Format" >}}.
+   - Select a {{< ui text="Template" >}}. For more information, see [from a template](#from-a-template).
 1. Optional. Add content to your wiki page.
 1. Optional. Attach a file, and GitLab stores it in the wiki's Git repository.
-1. Select **Create page**. To add a commit message before saving, select the arrow next to
-   **Create page** and select **Save changes with message**.
+1. Select {{< ui text="WikiPage|Create page" >}}. To add a commit message before saving, select the arrow next to
+   {{< ui text="WikiPage|Create page" >}} and select {{< ui text="WikiPage|Save changes with message" >}}.
 
 ### From a template
 
@@ -141,43 +141,43 @@ Prerequisites:
 
 {{< tab title="From template list" >}}
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
-1. Select **Templates** to view all available templates.
-1. Next to the template you want to use, select **Create from template**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
+1. Select {{< ui text="Templates" >}} to view all available templates.
+1. Next to the template you want to use, select {{< ui text="Create from template" >}}.
 1. The new page form opens with:
    - The template content pre-filled in the content area.
    - The template selected in the template dropdown list.
 1. Enter a title for your new page.
 1. Modify the content as needed.
-1. Select **Create page**.
+1. Select {{< ui text="WikiPage|Create page" >}}.
 
 {{< /tab >}}
 
 {{< tab title="From template page" >}}
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
-1. Select **Templates** to view all available templates.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
+1. Select {{< ui text="Templates" >}} to view all available templates.
 1. Choose and select the template you want to use.
-1. In the page header, select **Create from template**.
+1. In the page header, select {{< ui text="Create from template" >}}.
 1. The new page form opens with the current template pre-selected and its content loaded.
 1. Enter a title for your new page.
 1. Modify the content as needed.
-1. Select **Create page**.
+1. Select {{< ui text="WikiPage|Create page" >}}.
 
 {{< /tab >}}
 
 {{< tab title="From new page form" >}}
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
-1. Select **New page**.
-1. In the **Choose a template** dropdown list, select your desired template.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
+1. Select {{< ui text="Wiki|New page" >}}.
+1. In the {{< ui text="Choose a template" >}} dropdown list, select your desired template.
 1. The template content is automatically loaded into the content area.
 1. Enter a title for your page.
 1. Modify the content as needed.
-1. Select **Create page**.
+1. Select {{< ui text="WikiPage|Create page" >}}.
 
 {{< /tab >}}
 
@@ -189,9 +189,9 @@ Wikis are based on Git repositories, so you can clone them locally and edit
 them as you would do with every other Git repository. To clone a wiki repository
 locally:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
-1. Select **Wiki actions** ({{< icon name="ellipsis_v" >}}), then **Clone repository**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
+1. Select {{< ui text="Wiki|Wiki actions" >}} ({{< icon name="ellipsis_v" >}}), then {{< ui text="Clone repository" >}}.
 1. Follow the on-screen instructions.
 
 Files you add to your wiki locally must use one of the following
@@ -265,21 +265,21 @@ Prerequisites:
 The wiki editor opens with a sticky header that contains:
 
 - The page title. You can edit this inline.
-- **Edit page options** ({{< icon name="chevron-down" >}}) to change the page path, format, or select a template.
+- {{< ui text="Wiki|Edit page options" >}} ({{< icon name="chevron-down" >}}) to change the page path, format, or select a template.
 - A sidebar toggle ({{< icon name="sidebar" >}}) to show or hide the wiki sidebar.
-- **Save changes** and **Cancel** to save or discard your changes.
+- {{< ui text="WikiPage|Save changes" >}} and {{< ui text="WikiPage|Cancel" >}} to save or discard your changes.
 
 To edit a wiki page:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
-1. Go to the page you want to edit, and select **Edit**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
+1. Go to the page you want to edit, and select {{< ui text="Edit" >}}.
 1. Edit the content.
-1. Select **Save changes**. To add a commit message before saving, select the arrow next to
-   **Save changes** and select **Save changes with message**.
+1. Select {{< ui text="WikiPage|Save changes" >}}. To add a commit message before saving, select the arrow next to
+   {{< ui text="WikiPage|Save changes" >}} and select {{< ui text="WikiPage|Save changes with message" >}}.
 
 When you preview a page and scroll, a sticky bar at the top of the page keeps
-**Edit** and other actions accessible.
+{{< ui text="Edit" >}} and other actions accessible.
 
 Unsaved changes to a wiki page are preserved in local browser storage to prevent accidental data loss.
 
@@ -311,11 +311,11 @@ above the comments section.
 
 To react to a wiki page:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
 1. Go to the page you want to react to.
 1. Below the page content, select an existing emoji to add your reaction, or select
-   **Add reaction** ({{< icon name="slight-smile" >}}) to choose a different emoji.
+   {{< ui text="Add reaction" >}} ({{< icon name="slight-smile" >}}) to choose a different emoji.
 
 To remove a reaction, select the emoji again. Each user can add only one reaction of each type per page.
 
@@ -327,10 +327,10 @@ Prerequisites:
 
 - You must have the Developer, Maintainer, or Owner role.
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
 1. Go to the page you want to delete.
-1. Select **Wiki actions** ({{< icon name="ellipsis_v" >}}), then **Delete page**.
+1. Select {{< ui text="Wiki|Wiki actions" >}} ({{< icon name="ellipsis_v" >}}), then {{< ui text="WikiPageConfirmDelete|Delete page" >}}.
 1. Confirm the deletion.
 
 ## Move or rename a wiki page
@@ -347,29 +347,32 @@ In GitLab 17.1 and later, when you move or rename a page, a redirect is
 automatically set up from the old page to the new page. A list of redirects
 is stored in the `.gitlab/redirects.yml` file in the wiki repository.
 
+For more information about the page history after a move, see
+[history of moved or renamed pages](#history-of-moved-or-renamed-pages).
+
 Prerequisites:
 
 - You must have the Developer, Maintainer, or Owner role.
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
 1. Go to the page you want to move or rename.
-1. Select **Edit**.
-1. In the editor header, select **Edit page options** ({{< icon name="chevron-down" >}}).
-1. To move the page, change the **Path** field. For example,
+1. Select {{< ui text="Edit" >}}.
+1. In the editor header, select {{< ui text="Wiki|Edit page options" >}} ({{< icon name="chevron-down" >}}).
+1. To move the page, change the {{< ui text="WikiPage|Path" >}} field. For example,
    if you have a wiki page called `About` under `Company` and you want to
-   move it to the wiki's root, change the **Path** from `About` to `/About`.
-1. To rename the page, change the **Path**.
-1. Select **Save changes**.
+   move it to the wiki's root, change the {{< ui text="WikiPage|Path" >}} from `About` to `/About`.
+1. To rename the page, change the {{< ui text="WikiPage|Path" >}}.
+1. Select {{< ui text="WikiPage|Save changes" >}}.
 
 ## Export a wiki page
 
 You can export a wiki page as a PDF file:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
 1. Go to the page you want to export.
-1. In the upper right, select **Wiki actions** ({{< icon name="ellipsis_v" >}}), then select **Print as PDF**.
+1. In the upper right, select {{< ui text="Wiki|Wiki actions" >}} ({{< icon name="ellipsis_v" >}}), then select {{< ui text="Print as PDF" >}}.
 
 A PDF of the wiki page is created.
 
@@ -400,10 +403,10 @@ Prerequisites:
 
 - You must have the Developer, Maintainer, or Owner role.
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
-1. Select **Wiki actions** ({{< icon name="ellipsis_v" >}}), then **Templates**.
-1. Select **New Template**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
+1. Select {{< ui text="Wiki|Wiki actions" >}} ({{< icon name="ellipsis_v" >}}), then {{< ui text="Templates" >}}.
+1. Select {{< ui text="Wiki|New template" >}}.
 1. Enter the template title, format, and content.
 
 The template path is generated from the title and cannot be edited. To rename a template,
@@ -423,10 +426,10 @@ Prerequisites:
 
 - You must have [created](#create-a-template) at least one template already.
 
-1. In the **Content** section, select the **Choose a template** dropdown list.
-1. Select a template from the list. If the page already has some content, a warning displays
-   indicating that the existing content will be overwritten.
-1. Select **Apply template**.
+1. In the {{< ui text="WikiPage|Content" >}} section, select the {{< ui text="Choose a template" >}} dropdown list.
+1. Select a template from the list.
+   If the page already has some content, a warning displays indicating that the existing content will be overwritten.
+1. To replace the content with the template, select {{< ui text="Apply template" >}}.
 
 ### Restore a page template to a previous version
 
@@ -445,15 +448,15 @@ Prerequisites:
 
 To restore a wiki page template to a previous version:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
-1. Select **Wiki actions** ({{< icon name="ellipsis_v" >}}), then **Templates**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
+1. Select {{< ui text="Wiki|Wiki actions" >}} ({{< icon name="ellipsis_v" >}}), then {{< ui text="Templates" >}}.
 1. Select a template.
-1. Select **Wiki actions** ({{< icon name="ellipsis_v" >}}), then **Template history**.
+1. Select {{< ui text="Wiki|Wiki actions" >}} ({{< icon name="ellipsis_v" >}}), then {{< ui text="Wiki|Template history" >}}.
 1. Select the version you want to restore.
-1. In the upper right, select **Restore this version**.
-1. In the commit dialog, add a **Commit message** to describe why you're restoring this version.
-1. Select **Restore**.
+1. In the upper right, select {{< ui text="Restore this version" >}}.
+1. In the commit dialog, add a {{< ui text="Wiki|Commit message" >}} to describe why you're restoring this version.
+1. Select {{< ui text="Restore" >}}.
 
 The page template is restored to the selected version. All previous versions remain in the page history.
 
@@ -472,7 +475,7 @@ You can subscribe to specific wiki pages to receive notifications when someone:
 ### Subscribe to a wiki page
 
 1. Open the wiki page you want to follow.
-1. In the upper-right corner, next to **Edit**, select the bell icon ({{< icon name="notifications" >}}).
+1. In the upper-right corner, next to {{< ui text="Edit" >}}, select the bell icon ({{< icon name="notifications" >}}).
 1. Select the bell icon ({{< icon name="notifications-off" >}}) again to unsubscribe.
 
 When you change your subscription status, GitLab shows a confirmation message:
@@ -497,24 +500,56 @@ The history page shows:
 - The page author.
 - The commit message.
 - The last update.
-- Previous revisions, by selecting a revision number in the **Page version** column.
+- Previous revisions, by selecting a revision number in the {{< ui text="Version" >}} column.
 
 To view the changes for a wiki page:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
 1. Go to the page you want to view history for.
-1. Select **Wiki actions** ({{< icon name="ellipsis_v" >}}), then **Page history**.
+1. Select {{< ui text="Wiki|Wiki actions" >}} ({{< icon name="ellipsis_v" >}}), then {{< ui text="Wiki|Page history" >}}.
+
+### History of moved or renamed pages
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/25083) in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named `wiki_page_history_follow_renames`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/632767) in GitLab 19.6. Feature flag `wiki_page_history_follow_renames` removed.
+
+{{< /history >}}
+
+When you move or rename a wiki page, the page history includes the versions
+from before the move. You can view, compare, and restore these versions
+like any other version. When you restore a version from before the move, GitLab saves the
+restored content at the current path of the page.
+
+The history follows a move or rename when either:
+
+- You move or rename the page in GitLab.
+- You move or rename the page locally with Git, and Git detects the change as a rename.
+  Git might not detect a rename if the same commit also changes most of the page content.
+
+If a page has more than 1,000 versions, the history shows only the versions of the page
+at its current path.
 
 ### View changes between page versions
 
+{{< history >}}
+
+- Moves and renames shown in diffs [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260204) in GitLab 19.6.
+
+{{< /history >}}
+
 You can see the changes made in a version of a wiki page, similar to versioned diff file views:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
 1. Go to the wiki page you're interested in.
-1. Select **Wiki actions** ({{< icon name="ellipsis_v" >}}), then **Page history** to see all page versions.
-1. Select the commit message in the **Diff** column for the version you're interested in.
+1. Select {{< ui text="Wiki|Wiki actions" >}} ({{< icon name="ellipsis_v" >}}), then {{< ui text="Wiki|Page history" >}} to see all page versions.
+1. Select the commit message in the {{< ui text="Diff" >}} column for the version you're interested in.
+
+If a version includes a move or rename, the diff shows the change from the previous path
+to the new path.
 
 ### Restore a wiki page to a previous version
 
@@ -533,14 +568,14 @@ Prerequisites:
 
 To restore a wiki page to a previous version:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
 1. Go to the page you want to restore.
-1. Select **Wiki actions** ({{< icon name="ellipsis_v" >}}), then **Page history**.
+1. Select {{< ui text="Wiki|Wiki actions" >}} ({{< icon name="ellipsis_v" >}}), then {{< ui text="Wiki|Page history" >}}.
 1. Select the version you want to restore.
-1. In the upper right, select **Restore this version**.
-1. In the commit dialog, add a **Commit message** to describe why you're restoring this version.
-1. Select **Restore**.
+1. In the upper right, select {{< ui text="Restore this version" >}}.
+1. In the commit dialog, add a {{< ui text="Wiki|Commit message" >}} to describe why you're restoring this version.
+1. Select {{< ui text="Restore" >}}.
 
 The page is restored to the selected version. All previous versions remain in the page history.
 
@@ -566,7 +601,7 @@ the sidebar. You can toggle the sidebar open or closed using
 the sidebar toggle ({{< icon name="sidebar" >}}) located in the upper-left corner of the page.
 
 For performance reasons, the sidebar is limited to displaying 5000 entries. To
-view a list of all pages, select **View All Pages** in the sidebar.
+view a list of all pages, select {{< ui text="Wiki|View all pages" >}} in the sidebar.
 
 ### Customize sidebar
 
@@ -579,10 +614,10 @@ Prerequisites:
 This process creates a wiki page named `_sidebar` that fully
 replaces the default sidebar navigation:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Plan** > **Wiki**.
-1. In the upper-left corner of the page, select **Add custom sidebar** ({{< icon name="settings" >}}).
-1. When complete, select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
+1. In the upper-left corner of the page, select {{< ui text="Wiki|Add custom sidebar" >}} ({{< icon name="settings" >}}).
+1. When complete, select {{< ui text="WikiPage|Create sidebar" >}}.
 
 A `_sidebar` example, formatted with Markdown:
 
@@ -613,14 +648,14 @@ You can disable group wikis from the [group settings](group.md#configure-group-w
 
 To add a link to an external wiki from a project's left sidebar:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **Integrations**.
-1. Select **External wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Integrations" >}}.
+1. Select {{< ui text="ExternalWikiService|External wiki" >}}.
 1. Add the URL to your external wiki.
-1. Optional. Select **Test settings**.
-1. Select **Save changes**.
+1. Optional. Select {{< ui text="Test settings" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
-You can now see the **External wiki** option from your project's
+You can now see the {{< ui text="ExternalWikiService|External wiki" >}} option from your project's
 left sidebar.
 
 When you enable this integration, the link to the external
@@ -629,21 +664,21 @@ To hide the internal wiki from the sidebar, [disable the project's wiki](#disabl
 
 To hide the link to an external wiki:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **Integrations**.
-1. Select **External wiki**.
-1. Under **Enable integration**, clear the **Active** checkbox.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Integrations" >}}.
+1. Select {{< ui text="ExternalWikiService|External wiki" >}}.
+1. Under {{< ui text="Enable integration" >}}, clear the {{< ui text="Active" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Disable the project's wiki
 
 To disable a project's internal wiki:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **Visibility, project features, permissions**.
-1. Scroll down to find and turn off the **Wiki** toggle (in gray).
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Visibility, project features, permissions" >}}.
+1. Scroll down to find and turn off the {{< ui text="ProjectSettings|Wiki" >}} toggle (in gray).
+1. Select {{< ui text="Save changes" >}}.
 
 The internal wiki is now disabled, and users and project members:
 
@@ -678,13 +713,13 @@ Support includes:
 {{< /history >}}
 
 1. [Create](#create-a-new-wiki-page) a new wiki page, or [edit](#edit-a-wiki-page) an existing one.
-1. Select **Markdown** as your format. Select **Edit page options**
+1. Select **Markdown** as your format. Select {{< ui text="Wiki|Edit page options" >}}
    ({{< icon name="chevron-down" >}}) in the editor header to change the format.
-1. In the editor's header, select **Switch to rich text editing**.
+1. In the editor's header, select {{< ui text="Switch to rich text editing" >}}.
 1. Customize your page's content using the various formatting options available in the rich text editor.
-1. Select **Create page** for a new page, or **Save changes** for an existing page.
+1. Select {{< ui text="WikiPage|Create page" >}} for a new page, or {{< ui text="WikiPage|Save changes" >}} for an existing page.
 
-To switch back to plain text, select **Switch to plain text editing**.
+To switch back to plain text, select {{< ui text="Switch to plain text editing" >}}.
 
 See also:
 

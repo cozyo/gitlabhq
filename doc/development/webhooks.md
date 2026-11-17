@@ -153,6 +153,38 @@ SystemHooksService.new.execute_hooks_for(user, :create)
 
 You need to update `SystemHooksService` to have it build data for the resource.
 
+System hooks run only for events in their own organization. `execute_hooks_for` resolves the organization from the model.
+If you call `SystemHooksService#execute_hooks` directly, pass the `organization:` of the event:
+
+```ruby
+SystemHooksService.new.execute_hooks(payload, :member_approval_hooks, organization: project.organization)
+```
+
+Data isolation does not scope the `web_hooks` table, because the table has more than one sharding key.
+Any code that finds, lists, checks for, or delivers system hooks must filter by organization.
+To test the filter, use the shared examples in
+`spec/support/shared_examples/web_hooks/system_hook_organization_isolation_shared_examples.rb`.
+Each example needs an `organization` and one method that runs the code path:
+
+| Shared example | Method to define |
+| -------------- | ---------------- |
+| `system hook delivery scoped to the organization` | `execute_system_hooks` |
+| `system hook presence check scoped to the organization` | `system_hooks_active?` |
+| `system hook listing scoped to the organization` | `listed_system_hook_ids` |
+| `system hook lookup scoped to the organization` | `request_system_hook(hook)` |
+
+For example, in a request spec with the `:with_current_organization` metadata:
+
+```ruby
+it_behaves_like 'system hook lookup scoped to the organization' do
+  let(:organization) { current_organization }
+
+  def request_system_hook(hook)
+    get api("/hooks/#{hook.id}", admin, admin_mode: true)
+  end
+end
+```
+
 ### Trigger with accurate payloads
 
 Webhook payloads must accurately represent the state of data at the time of the event.
@@ -418,7 +450,9 @@ Auto-disabling is enabled for `ProjectHook`, and for `GroupHook` in EE, behind t
 
 Webhook calls are throttled per root namespace through `Gitlab::ApplicationRateLimiter` (limit key
 `:web_hook_calls`). `SystemHook` and `ServiceHook` (integration webhooks) are excluded from rate
-limiting.
+limiting. Enqueueing of `Integrations::ExecuteWorker` jobs is limited separately, through
+`Integrations::ExecutionBudget` and the `:integration_executions` and
+`:integration_executions_datadog` limit keys.
 
 ### Recursion detection
 

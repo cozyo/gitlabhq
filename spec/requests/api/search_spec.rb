@@ -36,6 +36,22 @@ RSpec.describe API::Search, :clean_gitlab_redis_rate_limiting, feature_category:
     end
   end
 
+  shared_examples 'perform_search event recorded' do |scope:, level:, search: ''|
+    it 'records scope, search type and search level on the event' do
+      expect { get api(endpoint, user), params: { scope: scope, search: search } }
+        .to trigger_internal_events('perform_search').with(
+          user: user,
+          category: described_class.to_s,
+          additional_properties: { label: scope.to_s, search_type: 'basic', search_level: level }
+        )
+        .and increment_usage_metrics(
+          'counts.count_total_perform_search_basic',
+          'counts.count_total_perform_search_basic_weekly',
+          'counts.count_total_perform_search_basic_monthly'
+        )
+    end
+  end
+
   shared_examples 'orderable by created_at' do |scope:|
     it 'allows ordering results by created_at asc' do
       get api(endpoint, user), params: { scope: scope, search: 'sortable', order_by: 'created_at', sort: 'asc' }
@@ -209,18 +225,23 @@ RSpec.describe API::Search, :clean_gitlab_redis_rate_limiting, feature_category:
     end
 
     context 'when scope is not supported' do
-      it 'returns 400 error' do
+      it 'returns 400 error with the accepted scopes', :aggregate_failures do
         get api(endpoint, user), params: { scope: 'unsupported', search: 'awesome' }
 
         expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq(
+          "scope does not have a valid value. Accepted values are: " \
+            "#{API::Helpers::SearchHelpers.global_search_scopes.join(', ')}"
+        )
       end
     end
 
     context 'when scope is missing' do
-      it 'returns 400 error' do
+      it 'returns 400 error for the missing scope', :aggregate_failures do
         get api(endpoint, user), params: { search: 'awesome' }
 
         expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to start_with('scope is missing')
       end
     end
 
@@ -300,16 +321,7 @@ RSpec.describe API::Search, :clean_gitlab_redis_rate_limiting, feature_category:
     context 'with correct params' do
       [:projects, :issues, :work_items, :merge_requests, :milestones, :users, :snippet_titles].each do |scope|
         context "with correct params for scope #{scope}" do
-          it_behaves_like 'internal event tracking' do
-            let(:event) { 'perform_search' }
-            let(:category) { described_class.to_s }
-            let(:project) { nil }
-            let(:namespace) { nil }
-
-            subject(:tracked_event) do
-              get api(endpoint, user), params: { scope: scope, search: 'foobar' }
-            end
-          end
+          it_behaves_like 'perform_search event recorded', scope: scope, level: 'global', search: 'foobar'
         end
       end
 
@@ -336,6 +348,8 @@ RSpec.describe API::Search, :clean_gitlab_redis_rate_limiting, feature_category:
           it_behaves_like 'response is correct', schema: 'public_api/v4/issues'
 
           it_behaves_like 'apdex recorded', scope: 'issues', level: 'global'
+
+          it_behaves_like 'perform_search event recorded', scope: 'issues', level: 'global'
 
           it_behaves_like 'issues orderable by created_at'
 
@@ -388,9 +402,6 @@ RSpec.describe API::Search, :clean_gitlab_redis_rate_limiting, feature_category:
       end
 
       context 'for work_items scope' do
-        let_it_be(:task_type) { WorkItems::TypesFramework::Provider.new.find_by_base_type(:task) }
-        let_it_be(:issue_type) { WorkItems::TypesFramework::Provider.new.find_by_base_type(:issue) }
-
         context 'without filtering by type' do
           before do
             create(:work_item, :issue, project: project, title: 'awesome work item')
@@ -822,18 +833,23 @@ RSpec.describe API::Search, :clean_gitlab_redis_rate_limiting, feature_category:
     end
 
     context 'when scope is not supported' do
-      it 'returns 400 error' do
+      it 'returns 400 error with the accepted scopes', :aggregate_failures do
         get api(endpoint, user), params: { scope: 'unsupported', search: 'awesome' }
 
         expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq(
+          "scope does not have a valid value. Accepted values are: " \
+            "#{API::Helpers::SearchHelpers.group_search_scopes.join(', ')}"
+        )
       end
     end
 
     context 'when scope is missing' do
-      it 'returns 400 error' do
+      it 'returns 400 error for the missing scope', :aggregate_failures do
         get api(endpoint, user), params: { search: 'awesome' }
 
         expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to start_with('scope is missing')
       end
     end
 
@@ -893,6 +909,8 @@ RSpec.describe API::Search, :clean_gitlab_redis_rate_limiting, feature_category:
         it_behaves_like 'response is correct', schema: 'public_api/v4/issues'
 
         it_behaves_like 'apdex recorded', scope: 'issues', level: 'group'
+
+        it_behaves_like 'perform_search event recorded', scope: 'issues', level: 'group'
 
         it_behaves_like 'issues orderable by created_at'
 
@@ -1046,18 +1064,23 @@ RSpec.describe API::Search, :clean_gitlab_redis_rate_limiting, feature_category:
     end
 
     context 'when scope is not supported' do
-      it 'returns 400 error' do
+      it 'returns 400 error with the accepted scopes', :aggregate_failures do
         get api(endpoint, user), params: { scope: 'unsupported', search: 'awesome' }
 
         expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq(
+          "scope does not have a valid value. Accepted values are: " \
+            "#{API::Helpers::SearchHelpers.project_search_scopes.join(', ')}"
+        )
       end
     end
 
     context 'when scope is missing' do
-      it 'returns 400 error' do
+      it 'returns 400 error for the missing scope', :aggregate_failures do
         get api(endpoint, user), params: { search: 'awesome' }
 
         expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to start_with('scope is missing')
       end
     end
 
@@ -1102,6 +1125,8 @@ RSpec.describe API::Search, :clean_gitlab_redis_rate_limiting, feature_category:
         it_behaves_like 'issues orderable by created_at'
 
         it_behaves_like 'apdex recorded', scope: 'issues', level: 'project'
+
+        it_behaves_like 'perform_search event recorded', scope: 'issues', level: 'project'
 
         describe 'pagination' do
           before do

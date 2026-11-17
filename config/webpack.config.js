@@ -4,9 +4,7 @@ const crypto = require('./helpers/patched_crypto');
 // eslint-disable-next-line import-x/order
 const vueVersion = require('./vue3migration/version');
 
-const { VUE_VERSION, USE_VUE3, USE_VUE3_COMPILER, VUE_LOADER_MODULE, logVueVersion } = vueVersion;
-
-logVueVersion('[V]');
+const { VUE_VERSION, USE_VUE3, USE_VUE3_COMPILER, VUE_LOADER_MODULE } = vueVersion;
 
 const fs = require('fs');
 const path = require('path');
@@ -15,6 +13,7 @@ const BABEL_VERSION = require('@babel/core/package.json').version;
 
 const BABEL_LOADER_VERSION = require('babel-loader/package.json').version;
 const CompressionPlugin = require('compression-webpack-plugin');
+const TerserPlugin = require('terser-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 // eslint-disable-next-line import-x/no-dynamic-require
 const { VueLoaderPlugin } = require(VUE_LOADER_MODULE);
@@ -25,7 +24,6 @@ const EXACT_VUE_VERSION = require('vue/package.json').version;
 const webpack = require('webpack');
 const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
 const { StatsWriterPlugin } = require('webpack-stats-plugin');
-const WEBPACK_VERSION = require('webpack/package.json').version;
 const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin');
 const { isCustomElement } = require('./vue3migration/compilers/vue3_template');
 
@@ -36,6 +34,7 @@ const {
   WEBPACK_OUTPUT_PATH,
   SOURCEGRAPH_PUBLIC_PATH,
   GITLAB_WEB_IDE_PUBLIC_PATH,
+  MFE_DUO_CHAT_PUBLIC_PATH,
   copyFilesPatterns,
   IS_PRODUCTION,
   IS_DEV_SERVER,
@@ -69,8 +68,6 @@ const INCREMENTAL_COMPILER_ENABLED =
 const INCREMENTAL_COMPILER_TTL = Number(process.env.DEV_SERVER_INCREMENTAL_TTL) || Infinity;
 const INCREMENTAL_COMPILER_RECORD_HISTORY = IS_DEV_SERVER && !process.env.CI;
 const WEBPACK_REPORT = process.env.WEBPACK_REPORT && process.env.WEBPACK_REPORT !== 'false';
-const WEBPACK_MEMORY_TEST =
-  process.env.WEBPACK_MEMORY_TEST && process.env.WEBPACK_MEMORY_TEST !== 'false';
 const NO_MINIFY = process.env.NO_MINIFY && process.env.NO_MINIFY !== 'false';
 let NO_COMPRESSION = process.env.NO_COMPRESSION && process.env.NO_COMPRESSION !== 'false';
 let NO_SOURCEMAPS = process.env.NO_SOURCEMAPS && process.env.NO_SOURCEMAPS !== 'false';
@@ -99,16 +96,7 @@ const incrementalCompiler = createIncrementalWebpackCompiler(
 
 const alias = { ...aliases };
 
-// Mermaid v11's transitive deps use package.json "exports" without "main"
-// fallbacks. Webpack 4 doesn't support the exports field, so we alias them
-// to their actual entry files. (Rspack supports "exports", so it omits these.)
 Object.assign(alias, {
-  '@mermaid-js/layout-elk': path.join(
-    ROOT_PATH,
-    'node_modules/@mermaid-js/layout-elk/dist/mermaid-layout-elk.core.mjs',
-  ),
-  // ELK's lazily loaded chunk imports the bare `mermaid` package; map it to the aliased install.
-  mermaid$: 'mermaid-v11',
   // @json-render/vue imports `@json-render/core/store-utils`, an "exports"-only
   // subpath of @json-render/core.
   '@json-render/core/store-utils': path.join(
@@ -125,6 +113,16 @@ Object.assign(alias, {
   'vscode-languageserver-textdocument': path.join(
     ROOT_PATH,
     'node_modules/vscode-languageserver-textdocument/lib/esm/main.js',
+  ),
+
+  // @gitlab-mfe/context has no "main" field — only a package.json "exports"
+  // entry that Webpack 4 cannot resolve. Alias to the concrete dist file.
+  '@gitlab-mfe/context': path.join(ROOT_PATH, 'node_modules/@gitlab-mfe/context/dist/index.js'),
+
+  // runtime-core's logger imports the "./browser" sub-path of error-codes.
+  '@module-federation/error-codes/browser': path.join(
+    ROOT_PATH,
+    'node_modules/@module-federation/error-codes/dist/browser.mjs',
   ),
 });
 
@@ -195,6 +193,13 @@ const shouldExcludeFromCompiling = (modulePath) => {
     return false;
   }
 
+  // @module-federation/* dist files ship modern syntax (optional chaining,
+  // nullish coalescing) that Webpack 4's parser cannot handle on its own, so
+  // the MFE loader's import chain fails to build. Run them through babel-loader.
+  if (new RegExp(path.join(ROOT_PATH, 'node_modules/@module-federation')).test(modulePath)) {
+    return false;
+  }
+
   // Exclude other ./node_modules and ./vendor/assets modules
   return (
     new RegExp(path.join(ROOT_PATH, 'node_modules')).test(modulePath) ||
@@ -257,7 +262,7 @@ module.exports = {
     https://gitlab.com/gitlab-org/gitlab/-/issues/321656
      */
     const migrations = loadVue3Migrations();
-    const generated = generateEntries(baseEntryPoints.default, { migrations });
+    const generated = generateEntries({ migrations });
     entriesState = generated.entriesState;
     return {
       ...applyVue3Migrations(baseEntryPoints, { migrations }),
@@ -328,9 +333,9 @@ module.exports = {
         ],
       },
       {
-        // mermaid v11 and its transitive deps (@mermaid-js/parser, @iconify/utils,
+        // mermaid v12 and its transitive deps (@mermaid-js/parser, @iconify/utils,
         // es-toolkit) use modern syntax (optional chaining, static blocks) that
-        // webpack 4 can't parse. Transpile them along with both mermaid versions.
+        // webpack 4 can't parse. Transpile them.
         // vscode-uri (pulled by monaco-yaml) ships the same kind of syntax in its UMD build.
         test: /(mermaid(-v\d+)?|@mermaid-js|@iconify\/utils|es-toolkit|vscode-\w+)\/.*\.m?js$/,
         include: /node_modules/,
@@ -413,6 +418,14 @@ module.exports = {
         // parser can't read. y-prosemirror publishes its `src/` directly.
         test: /\.[mc]?js$/,
         include: /node_modules\/(yjs|y-prosemirror|y-protocols|lib0)\//,
+        loader: 'babel-loader',
+        options: defaultJsOptions,
+      },
+      {
+        // @github/arianotify-polyfill (class fields, private methods) and web-vitals
+        // (class fields, `?.`, `??`) ship syntax that webpack 4's parser can't read.
+        test: /\.js$/,
+        include: /node_modules\/(@github\/arianotify-polyfill|web-vitals)\//,
         loader: 'babel-loader',
         options: defaultJsOptions,
       },
@@ -537,6 +550,14 @@ module.exports = {
     // Terser forks (CPU count - 1) workers that run outside the main Node heap,
     // so scripts/lib/assets_heap_sizing.rb must leave memory for them.
     minimize: IS_PRODUCTION && !NO_MINIFY,
+    // Same as the webpack 4 default, but cached in CACHE_PATH so CI keeps it in the partial assets cache
+    minimizer: [
+      new TerserPlugin({
+        cache: path.join(CACHE_PATH, 'terser-webpack-plugin'),
+        parallel: true,
+        sourceMap: !NO_SOURCEMAPS,
+      }),
+    ],
     // Replace 'hashed' with 'deterministic' in webpack 5
     moduleIds: 'hashed',
     chunkIds: 'named', // at least makes named chunks stable,
@@ -547,12 +568,28 @@ module.exports = {
       automaticNameDelimiter: '-',
       cacheGroups: {
         default: false,
-        common: () => ({
-          priority: 20,
-          name: 'main',
-          chunks: 'initial',
-          minChunks: entriesState.autoEntriesCount * 0.9,
-        }),
+        // One copy of the Vue 3 runtime for `main.vue3`, Vue 3 pages and the lazy chunks
+        // that the super sidebar loads on every page.
+        vue3_runtime: {
+          priority: 30,
+          name: 'vue3_runtime',
+          chunks: 'all',
+          enforce: true,
+          test: /[\\/]node_modules[\\/]@vue[\\/]compat[\\/]/,
+        },
+        // Every page loads `main`, so its modules and the modules that almost every
+        // page uses go into one chunk. `chunks: 'all'` also keeps lazy chunks from
+        // copying them, and `enforce` stops the limits below from splitting it.
+        // Webpack 4 calls `test(module, chunks)`; see config/rspack/cache_groups.js.
+        main: {
+          priority: 21,
+          name: 'main_shared',
+          chunks: 'all',
+          enforce: true,
+          test: (module, chunks) =>
+            chunks.some((chunk) => chunk.name === 'main') ||
+            chunks.length >= entriesState.autoEntriesCount * 0.9,
+        },
         prosemirror: {
           priority: 17,
           name: 'prosemirror',
@@ -871,47 +908,6 @@ module.exports = {
       },
     },
 
-    // output the in-memory heap size upon compilation and exit
-    WEBPACK_MEMORY_TEST && {
-      apply(compiler) {
-        compiler.hooks.emit.tapAsync('ReportMemoryConsumptionPlugin', () => {
-          console.log('Assets compiled...');
-          if (global.gc) {
-            console.log('Running garbage collection...');
-            global.gc();
-          } else {
-            console.error(
-              "WARNING: you must use the --expose-gc node option to accurately measure webpack's heap size",
-            );
-          }
-          const memoryUsage = process.memoryUsage().heapUsed;
-          const toMB = (bytes) => Math.floor(bytes / 1024 / 1024);
-
-          console.log(`Webpack heap size: ${toMB(memoryUsage)} MB`);
-
-          const webpackStatistics = {
-            memoryUsage,
-            date: Date.now(), // milliseconds
-            commitSHA: process.env.CI_COMMIT_SHA,
-            nodeVersion: process.versions.node,
-            webpackVersion: WEBPACK_VERSION,
-          };
-
-          console.log(webpackStatistics);
-
-          fs.writeFileSync(
-            path.join(ROOT_PATH, 'webpack-dev-server.json'),
-            JSON.stringify(webpackStatistics),
-          );
-
-          // exit in case we're running webpack-dev-server
-          if (IS_DEV_SERVER) {
-            process.exit();
-          }
-        });
-      },
-    },
-
     // optionally generate webpack bundle analysis
     WEBPACK_REPORT &&
       new BundleAnalyzerPlugin({
@@ -937,6 +933,7 @@ module.exports = {
       // This is used by Sourcegraph because these assets are loaded dnamically
       'process.env.SOURCEGRAPH_PUBLIC_PATH': JSON.stringify(SOURCEGRAPH_PUBLIC_PATH),
       'process.env.GITLAB_WEB_IDE_PUBLIC_PATH': JSON.stringify(GITLAB_WEB_IDE_PUBLIC_PATH),
+      'process.env.MFE_DUO_CHAT_PUBLIC_PATH': JSON.stringify(MFE_DUO_CHAT_PUBLIC_PATH),
       'window.IS_VITE': JSON.stringify(false),
       ...(IS_PRODUCTION ? {} : { LIVE_RELOAD: DEV_SERVER_LIVERELOAD }),
       'process.env.PDF_JS_WORKER_PUBLIC_PATH': JSON.stringify(PDF_JS_WORKER_PUBLIC_PATH),
@@ -1015,7 +1012,6 @@ module.exports = {
   devtool: NO_SOURCEMAPS ? false : devtool,
 
   node: {
-    fs: 'empty', // editorconfig requires 'fs'
     setImmediate: false,
   },
 };

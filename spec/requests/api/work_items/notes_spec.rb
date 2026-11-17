@@ -6,7 +6,7 @@ RSpec.describe API::WorkItems::Notes, feature_category: :portfolio_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:non_member) { create(:user) }
   let_it_be(:project) { create(:project, :private, reporters: user) }
-  let_it_be(:work_item) { create(:work_item, :issue, project: project) }
+  let_it_be_with_reload(:work_item) { create(:work_item, :issue, project: project) }
 
   let_it_be(:comment) { create(:note, project: project, noteable: work_item, author: user, note: 'A user comment') }
   let_it_be(:system_note) do
@@ -16,6 +16,8 @@ RSpec.describe API::WorkItems::Notes, feature_category: :portfolio_management do
   before do
     stub_feature_flags(work_item_rest_api: true)
   end
+
+  it_behaves_like 'work item list routes declaring cursor pagination', 'notes'
 
   shared_examples 'notes endpoint' do
     it 'returns all notes on the work item', :aggregate_failures do
@@ -106,12 +108,29 @@ RSpec.describe API::WorkItems::Notes, feature_category: :portfolio_management do
         create_list(:note, 3, project: project, noteable: work_item, author: user)
       end
 
-      it 'paginates the response and returns a cursor for the next page', :aggregate_failures do
-        get api(api_request_path, user), params: { per_page: 2 }
+      it_behaves_like 'a work item endpoint paginated by cursor'
 
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.size).to eq(2)
-        expect(response.headers['X-Next-Cursor']).to be_present
+      context 'with a non-default order' do
+        # Newest id but oldest updated_at, so the updated_at order differs from the id tie-breaker order
+        let_it_be(:stale_note) do
+          create(:note, project: project, noteable: work_item, author: user, updated_at: 1.hour.ago)
+        end
+
+        let(:order_params) { { order_by: 'updated_at', sort: 'desc' } }
+
+        it 'keeps the order across cursor pages', :aggregate_failures do
+          get api(api_request_path, user), params: order_params.merge(per_page: 100)
+          all_ids = json_response.pluck('id')
+
+          expect(all_ids.last).to eq(stale_note.id)
+
+          get api(api_request_path, user), params: order_params.merge(per_page: 2)
+          get api(api_request_path, user),
+            params: order_params.merge(per_page: 2, cursor: response.headers['X-Next-Cursor'])
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('id')).to eq(all_ids[2, 2])
+        end
       end
     end
 
@@ -306,6 +325,119 @@ RSpec.describe API::WorkItems::Notes, feature_category: :portfolio_management do
       let(:boundary_object) { project }
       let(:request) do
         get api(api_request_path, personal_access_token: pat)
+      end
+    end
+  end
+
+  describe 'PUT /projects/:id/-/work_items/:work_item_iid/notes/:note_id' do
+    include_context 'for updating a note on a project work item'
+
+    let(:note_path) do
+      ->(note_id, work_item_iid: work_item.iid) do
+        "/projects/#{project.id}/-/work_items/#{work_item_iid}/notes/#{note_id}"
+      end
+    end
+
+    it_behaves_like 'a work item endpoint updating a note'
+
+    it_behaves_like 'authorizing granular token permissions', :update_note do
+      let(:boundary_object) { project }
+      let(:request) do
+        put api(note_path.call(comment.id), personal_access_token: pat), params: { body: 'Updated body' }
+      end
+    end
+
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+      it 'updates the note and returns 200' do
+        put api(note_path.call(comment.id), oauth_access_token: oauth_token), params: { body: 'Updated body' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+  end
+
+  describe 'PUT /namespaces/:id/-/work_items/:work_item_iid/notes/:note_id' do
+    include_context 'for updating a note on a project work item'
+
+    let(:note_path) do
+      ->(note_id, work_item_iid: work_item.iid) do
+        "/namespaces/#{CGI.escape(project.project_namespace.full_path)}/-/work_items/#{work_item_iid}/" \
+          "notes/#{note_id}"
+      end
+    end
+
+    it_behaves_like 'a work item endpoint updating a note'
+
+    it_behaves_like 'authorizing granular token permissions', :update_note do
+      let(:boundary_object) { project }
+      let(:request) do
+        put api(note_path.call(comment.id), personal_access_token: pat), params: { body: 'Updated body' }
+      end
+    end
+
+    it_behaves_like 'a namespace work item route resolving the token boundary by path', :update_note do
+      let(:request) do
+        put api("/namespaces/#{numeric_group.path}/-/work_items/#{work_item.iid}/notes/#{comment.id}",
+          personal_access_token: pat), params: { body: 'Updated body' }
+      end
+    end
+  end
+
+  describe 'DELETE /projects/:id/-/work_items/:work_item_iid/notes/:note_id' do
+    include_context 'for deleting a note on a project work item'
+
+    let(:note_path) do
+      ->(note_id, work_item_iid: work_item.iid) do
+        "/projects/#{project.id}/-/work_items/#{work_item_iid}/notes/#{note_id}"
+      end
+    end
+
+    it_behaves_like 'a work item endpoint deleting a note'
+
+    it_behaves_like 'authorizing granular token permissions', :delete_note, expected_success_status: :no_content do
+      let(:boundary_object) { project }
+      let(:request) do
+        delete api(note_path.call(comment.id), personal_access_token: pat)
+      end
+    end
+
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+      it 'returns forbidden' do
+        expect { delete api(note_path.call(comment.id), oauth_access_token: oauth_token) }
+          .not_to change { Note.exists?(comment.id) }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+  end
+
+  describe 'DELETE /namespaces/:id/-/work_items/:work_item_iid/notes/:note_id' do
+    include_context 'for deleting a note on a project work item'
+
+    let(:note_path) do
+      ->(note_id, work_item_iid: work_item.iid) do
+        "/namespaces/#{CGI.escape(project.project_namespace.full_path)}/-/work_items/#{work_item_iid}/" \
+          "notes/#{note_id}"
+      end
+    end
+
+    it_behaves_like 'a work item endpoint deleting a note'
+
+    it_behaves_like 'authorizing granular token permissions', :delete_note, expected_success_status: :no_content do
+      let(:boundary_object) { project }
+      let(:request) do
+        delete api(note_path.call(comment.id), personal_access_token: pat)
+      end
+    end
+
+    it_behaves_like 'a namespace work item route resolving the token boundary by path', :delete_note do
+      let(:request) do
+        delete api("/namespaces/#{numeric_group.path}/-/work_items/#{work_item.iid}/notes/#{comment.id}",
+          personal_access_token: pat)
       end
     end
   end

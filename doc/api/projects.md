@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to create, retrieve, update, delete, and manage projects and project features.
 title: Projects API
 ---
@@ -82,13 +82,15 @@ For more information, see [Change the visibility of individual features in a pro
 | `model_experiments_access_level`       | string | No       | Set visibility of [machine learning model experiments](../user/project/ml/experiment_tracking/_index.md). |
 | `model_registry_access_level`          | string | No       | Set visibility of [machine learning model registry](../user/project/ml/model_registry/_index.md#access-the-model-registry). |
 | `monitor_access_level`                 | string | No       | Set visibility of [application performance monitoring](../operations/_index.md). |
-| `pages_access_level`                   | string | No       | Set visibility of [GitLab Pages](../user/project/pages/pages_access_control.md). |
+| `pages_access_level`                   | string | No       | Set visibility of [GitLab Pages](../user/project/pages/pages_access_control.md) [^pages-access-level]. |
 | `releases_access_level`                | string | No       | Set visibility of [releases](../user/project/releases/_index.md). |
 | `repository_access_level`              | string | No       | Set visibility of [repository](../user/project/repository/_index.md). |
 | `requirements_access_level`            | string | No       | Set visibility of [requirements management](../user/project/requirements/_index.md). |
 | `security_and_compliance_access_level` | string | No       | Set visibility of [security and compliance](../user/application_security/_index.md). |
 | `snippets_access_level`                | string | No       | Set visibility of [snippets](../user/snippets.md#change-default-visibility-of-snippets). |
 | `wiki_access_level`                    | string | No       | Set visibility of [wiki](../user/project/wiki/_index.md#enable-or-disable-a-project-wiki). |
+
+[^pages-access-level]: If [Pages access control](../administration/pages/_index.md#access-control) is turned on, private projects accept `disabled`, `private`, and `public`, internal projects accept all four values, and public projects accept `disabled`, `private`, and `enabled`. `public` is also rejected when public access to Pages is turned off for the [instance](../administration/pages/_index.md#disable-public-access-to-all-pages-sites) or [group](../user/project/pages/pages_access_control.md#remove-public-access-for-group-pages).
 
 ## Deprecated attributes
 
@@ -106,7 +108,7 @@ Use the alternative attributes instead.
 | `emails_disabled` | Use `emails_enabled` instead. |
 | `issues_enabled` | Use `issues_access_level` instead. |
 | `jobs_enabled` | Use `builds_access_level` instead. |
-| `merge_requests_enabled` | Use `merge_request_access_level` instead. |
+| `merge_requests_enabled` | Use `merge_requests_access_level` instead. |
 | `snippets_enabled` | Use `snippets_access_level` instead. |
 | `wiki_enabled` | Use `wiki_access_level` instead. |
 | `restrict_user_defined_variables` | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/154510) in GitLab 17.7. Use `ci_pipeline_variables_minimum_override_role` instead. |
@@ -122,6 +124,7 @@ Use the alternative attributes instead.
 - `merge_train_enforcement` [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245861) in GitLab 19.3. Feature flag `merge_train_enforcement` removed.
 - `automatic_rebase_enabled` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/623568) in GitLab 19.4.
 - `dap_powered` value for `reviewer_assignment_strategy` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/607677) in GitLab 19.4.
+- `duo_scheduled_automations_enabled` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/634139) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -143,8 +146,6 @@ Supported attributes:
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the
 following response attributes:
-
-<!-- markdownlint-disable MD055 MD056 -->
 
 | Attribute                | Type              | Description |
 |:-------------------------|:------------------|:------------|
@@ -208,8 +209,7 @@ following response attributes:
 | `container_expiration_policy.enabled` | boolean | Whether the container expiration policy is enabled. |
 | `container_expiration_policy.keep_n` | integer | Number of container images to keep. |
 | `container_expiration_policy.older_than` | string | Remove container images older than this value. |
-| `container_expiration_policy.name_regex` | string | Deprecated. Use `name_regex_delete` instead. Regular expression to match container image names. |
-| `container_expiration_policy.name_regex_delete` | string | Regular expression to match container image names to delete. |
+| `container_expiration_policy.name_regex` | string | Regular expression to match container image names. |
 | `container_expiration_policy.name_regex_keep` | string | Regular expression to match container image names to keep. |
 | `container_expiration_policy.next_run_at` | datetime | Timestamp for the next scheduled policy run. |
 | `repository_object_format` | string | Object format used by the repository. Possible values: `sha1` or `sha256`. |
@@ -327,6 +327,7 @@ following response attributes:
 | `reviewer_assignment_strategy` | string | Strategy used to automatically assign reviewers to merge requests. One of `disabled` or `code_owners`. This attribute can also return `dap_powered` for projects configured before GitLab 19.4. Premium and Ultimate only. |
 | `duo_remote_flows_enabled` | boolean | Indicates if GitLab Duo remote flows are enabled. |
 | `duo_foundational_flows_enabled` | boolean | Indicates if GitLab Duo foundational flows are enabled. |
+| `duo_scheduled_automations_enabled` | boolean | Indicates if GitLab Duo scheduled automations are turned on. |
 | `duo_sast_fp_detection_enabled` | boolean | Indicates if GitLab Duo SAST false positive detection is enabled. |
 | `duo_sast_vr_workflow_enabled` | boolean | Indicates if GitLab Duo SAST vulnerability resolution workflow is enabled. |
 | `web_based_commit_signing_enabled` | boolean | Indicates if web-based commit signing is enabled. |
@@ -363,8 +364,6 @@ following response attributes:
 | `forked_from_project` | object | The upstream project this project was forked from. If the upstream project is private, an authentication token is required to view this field. |
 | `mr_default_target_self` | boolean | Whether merge requests target this project by default. If `false`, merge requests target the upstream project. Appears only if the project is a fork. |
 {.condensed}
-
-<!-- markdownlint-enable MD055 MD056 -->
 
 Example request:
 
@@ -420,8 +419,7 @@ Example response:
     "enabled": false,
     "keep_n": null,
     "older_than": null,
-    "name_regex": null, // to be deprecated in GitLab 13.0 in favor of `name_regex_delete`
-    "name_regex_delete": null,
+    "name_regex": null,
     "name_regex_keep": null,
     "next_run_at": "2020-01-07T21:42:58.658Z"
   },
@@ -467,7 +465,7 @@ Example response:
   "forks_count": 0,
   "star_count": 0,
   "runners_token": "b8bc4a7a29eb76ea83cf79e4908c2b",
-  "ci_default_git_depth": 50,
+  "ci_default_git_depth": 1,
   "ci_forward_deployment_enabled": true,
   "ci_forward_deployment_rollback_allowed": true,
   "ci_allow_fork_pipelines_to_run_in_parent_project": true,
@@ -576,6 +574,7 @@ List projects and project attributes.
 - `merge_train_enforcement` [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245861) in GitLab 19.3. Feature flag `merge_train_enforcement` removed.
 - `automatic_rebase_enabled` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/623568) in GitLab 19.4.
 - `dap_powered` value for `reviewer_assignment_strategy` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/607677) in GitLab 19.4.
+- `duo_scheduled_automations_enabled` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/634139) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -594,8 +593,6 @@ GET /projects
 
 Supported attributes:
 
-<!-- markdownlint-disable MD055 MD056 -->
-
 | Attribute                     | Type     | Required | Description |
 |:------------------------------|:---------|:---------|:------------|
 | `archived`                    | boolean  | No       | Limit by archived status. |
@@ -608,7 +605,7 @@ Supported attributes:
 | `last_activity_after`         | datetime | No       | Limit results to projects with last activity after specified time. Format: ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ`) |
 | `last_activity_before`        | datetime | No       | Limit results to projects with last activity before specified time. Format: ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ`) |
 | `membership`                  | boolean  | No       | Limit by projects that the current user is a member of. |
-| `min_access_level`            | integer  | No       | Limit to projects where the current user has at least the specified access level. Possible values: `5` (Minimal access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
+| `min_access_level`            | integer  | No       | Limit to projects where the current user has at least the specified access level. Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
 | `order_by`                    | string   | No       | Return projects ordered by `id`, `name`, `path`, `created_at`, `updated_at`, `star_count`, `last_activity_at`, or `similarity` fields. `repository_size`, `storage_size`, `packages_size`, or `wiki_size` fields are only allowed for administrators. `similarity` is only available when searching and is limited to projects that the current user is a member of. Default is `created_at`. |
 | `owned`                       | boolean  | No       | Limit by projects explicitly owned by the current user. |
 | `repository_checksum_failed`  | boolean  | No       | Limit projects where the repository checksum calculation has failed. Premium and Ultimate only. |
@@ -633,8 +630,6 @@ Supported attributes:
 | `active`                      | boolean  | No       | Limit by projects that are not archived and not marked for deletion. |
 {.condensed}
 
-<!-- markdownlint-enable MD055 MD056 -->
-
 To filter by custom attributes, specify the key and value of each attribute:
 
 ```plaintext
@@ -643,8 +638,6 @@ GET /projects?custom_attributes[<key>]=<value>&custom_attributes[<other_key>]=<o
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the
 following response attributes:
-
-<!-- markdownlint-disable MD055 MD056 -->
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
@@ -697,7 +690,7 @@ following response attributes:
 | `container_expiration_policy.enabled` | boolean | Whether the container expiration policy is enabled. |
 | `container_expiration_policy.keep_n` | integer | Number of container images to keep. |
 | `container_expiration_policy.older_than` | string | Remove container images older than this value. |
-| `container_expiration_policy.name_regex` | string | Deprecated. Use `name_regex_delete` instead. Regular expression to match container image names. |
+| `container_expiration_policy.name_regex` | string | Regular expression to match container image names. |
 | `container_expiration_policy.name_regex_keep` | string | Regular expression to match container image names to keep. |
 | `container_expiration_policy.next_run_at` | datetime | Timestamp for the next scheduled policy run. |
 | `repository_object_format` | string | Object format used by the repository (sha1 or sha256). |
@@ -781,6 +774,7 @@ following response attributes:
 | `reviewer_assignment_strategy` | string | Strategy used to automatically assign reviewers to merge requests. One of `disabled` or `code_owners`. This attribute can also return `dap_powered` for projects configured before GitLab 19.4. Premium and Ultimate only. |
 | `duo_remote_flows_enabled` | boolean | Indicates if GitLab Duo remote flows are enabled. |
 | `duo_foundational_flows_enabled` | boolean | Indicates if GitLab Duo foundational flows are enabled. |
+| `duo_scheduled_automations_enabled` | boolean | Indicates if GitLab Duo scheduled automations are turned on. |
 | `duo_sast_fp_detection_enabled` | boolean | Indicates if GitLab Duo SAST false positive detection is enabled. |
 | `duo_sast_vr_workflow_enabled` | boolean | Indicates if GitLab Duo SAST vulnerability resolution workflow is enabled. |
 | `spp_repository_pipeline_access` | boolean | Repository pipeline access for security policies. Only visible if the security orchestration policies feature is available. |
@@ -788,8 +782,6 @@ following response attributes:
 | `permissions.project_access` | object | Project access permissions for the user. |
 | `permissions.group_access` | object | Group access permissions for the user. |
 {.condensed}
-
-<!-- markdownlint-enable MD055 MD056 -->
 
 Example request:
 
@@ -896,7 +888,7 @@ Example response:
     "import_status": "none",
     "import_error": null,
     "open_issues_count": 0,
-    "ci_default_git_depth": 20,
+    "ci_default_git_depth": 1,
     "ci_forward_deployment_enabled": true,
     "ci_forward_deployment_rollback_allowed": true,
     "ci_allow_fork_pipelines_to_run_in_parent_project": true,
@@ -971,6 +963,7 @@ Example response:
 - `merge_train_enforcement` [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245861) in GitLab 19.3. Feature flag `merge_train_enforcement` removed.
 - `automatic_rebase_enabled` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/623568) in GitLab 19.4.
 - `dap_powered` value for `reviewer_assignment_strategy` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/607677) in GitLab 19.4.
+- `duo_scheduled_automations_enabled` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/634139) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -1000,7 +993,7 @@ Supported attributes:
 | `id_after`                    | integer  | No       | Limit results to projects with IDs greater than the specified ID. |
 | `id_before`                   | integer  | No       | Limit results to projects with IDs less than the specified ID. |
 | `membership`                  | boolean  | No       | Limit by projects that the current user is a member of. |
-| `min_access_level`            | integer  | No       | Limit to projects where the current user has at least the specified access level. Possible values: `5` (Minimal access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
+| `min_access_level`            | integer  | No       | Limit to projects where the current user has at least the specified access level. Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
 | `order_by`                    | string   | No       | Return projects ordered by `id`, `name`, `path`, `created_at`, `updated_at`, `star_count`, or `last_activity_at` fields. Default is `created_at`. |
 | `owned`                       | boolean  | No       | Limit by projects explicitly owned by the current user. |
 | `search`                      | string   | No       | Return list of projects matching the search criteria. |
@@ -1018,8 +1011,6 @@ Supported attributes:
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the
 following response attributes:
-
-<!-- markdownlint-disable MD055 MD056 -->
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
@@ -1072,7 +1063,7 @@ following response attributes:
 | `container_expiration_policy.enabled` | boolean | Whether the container expiration policy is enabled. |
 | `container_expiration_policy.keep_n` | integer | Number of container images to keep. |
 | `container_expiration_policy.older_than` | string | Remove container images older than this value. |
-| `container_expiration_policy.name_regex` | string | Deprecated. Use `name_regex_delete` instead. Regular expression to match container image names. |
+| `container_expiration_policy.name_regex` | string | Regular expression to match container image names. |
 | `container_expiration_policy.name_regex_keep` | string | Regular expression to match container image names to keep. |
 | `container_expiration_policy.next_run_at` | datetime | Timestamp for the next scheduled policy run. |
 | `repository_object_format` | string | Object format used by the repository (sha1 or sha256). |
@@ -1171,6 +1162,7 @@ following response attributes:
 | `reviewer_assignment_strategy` | string | Strategy used to automatically assign reviewers to merge requests. One of `disabled` or `code_owners`. This attribute can also return `dap_powered` for projects configured before GitLab 19.4. Premium and Ultimate only. |
 | `duo_remote_flows_enabled` | boolean | Indicates if GitLab Duo remote flows are enabled. |
 | `duo_foundational_flows_enabled` | boolean | Indicates if GitLab Duo foundational flows are enabled. |
+| `duo_scheduled_automations_enabled` | boolean | Indicates if GitLab Duo scheduled automations are turned on. |
 | `duo_sast_fp_detection_enabled` | boolean | Indicates if GitLab Duo SAST false positive detection is enabled. |
 | `duo_sast_vr_workflow_enabled` | boolean | Indicates if GitLab Duo SAST vulnerability resolution workflow is enabled. |
 | `spp_repository_pipeline_access` | boolean | Repository pipeline access for security policies. Only visible if the security orchestration policies feature is available. |
@@ -1179,14 +1171,12 @@ following response attributes:
 | `permissions.group_access` | object | Group access permissions for the user. |
 {.condensed}
 
-<!-- markdownlint-enable MD055 MD056 -->
-
 Example request:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Accept: application/json" \
-     --url "https://gitlab.example.com/api/v4/users/:user_id/projects
+     --url "https://gitlab.example.com/api/v4/users/:user_id/projects"
 ```
 
 Example response:
@@ -1254,7 +1244,7 @@ Example response:
     "forks_count": 0,
     "star_count": 0,
     "runners_token": "b8547b1dc37721d05889db52fa2f02",
-    "ci_default_git_depth": 50,
+    "ci_default_git_depth": 1,
     "ci_forward_deployment_enabled": true,
     "ci_forward_deployment_rollback_allowed": true,
     "ci_allow_fork_pipelines_to_run_in_parent_project": true,
@@ -1384,7 +1374,7 @@ Example response:
     "forks_count": 0,
     "star_count": 0,
     "runners_token": "b8547b1dc37721d05889db52fa2f02",
-    "ci_default_git_depth": 0,
+    "ci_default_git_depth": 1,
     "ci_forward_deployment_enabled": true,
     "ci_forward_deployment_rollback_allowed": true,
     "ci_allow_fork_pipelines_to_run_in_parent_project": true,
@@ -1469,6 +1459,7 @@ Example response:
 - `merge_train_enforcement` [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245861) in GitLab 19.3. Feature flag `merge_train_enforcement` removed.
 - `automatic_rebase_enabled` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/623568) in GitLab 19.4.
 - `dap_powered` value for `reviewer_assignment_strategy` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/607677) in GitLab 19.4.
+- `duo_scheduled_automations_enabled` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/634139) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -1491,8 +1482,6 @@ Supported attributes:
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the
 following response attributes:
-
-<!-- markdownlint-disable MD055 MD056 -->
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
@@ -1545,7 +1534,7 @@ following response attributes:
 | `container_expiration_policy.enabled` | boolean | Whether the container expiration policy is enabled. |
 | `container_expiration_policy.keep_n` | integer | Number of container images to keep. |
 | `container_expiration_policy.older_than` | string | Remove container images older than this value. |
-| `container_expiration_policy.name_regex` | string | Deprecated. Use `name_regex_delete` instead. Regular expression to match container image names. |
+| `container_expiration_policy.name_regex` | string | Regular expression to match container image names. |
 | `container_expiration_policy.name_regex_keep` | string | Regular expression to match container image names to keep. |
 | `container_expiration_policy.next_run_at` | datetime | Timestamp for the next scheduled policy run. |
 | `repository_object_format` | string | Object format used by the repository (sha1 or sha256). |
@@ -1644,6 +1633,7 @@ following response attributes:
 | `reviewer_assignment_strategy` | string | Strategy used to automatically assign reviewers to merge requests. One of `disabled` or `code_owners`. This attribute can also return `dap_powered` for projects configured before GitLab 19.4. Premium and Ultimate only. |
 | `duo_remote_flows_enabled` | boolean | Indicates if GitLab Duo remote flows are enabled. |
 | `duo_foundational_flows_enabled` | boolean | Indicates if GitLab Duo foundational flows are enabled. |
+| `duo_scheduled_automations_enabled` | boolean | Indicates if GitLab Duo scheduled automations are turned on. |
 | `duo_sast_fp_detection_enabled` | boolean | Indicates if GitLab Duo SAST false positive detection is enabled. |
 | `duo_sast_vr_workflow_enabled` | boolean | Indicates if GitLab Duo SAST vulnerability resolution workflow is enabled. |
 | `spp_repository_pipeline_access` | boolean | Repository pipeline access for security policies. Only visible if the security orchestration policies feature is available. |
@@ -1651,8 +1641,6 @@ following response attributes:
 | `permissions.project_access` | object | Project access permissions for the user. |
 | `permissions.group_access` | object | Group access permissions for the user. |
 {.condensed}
-
-<!-- markdownlint-enable MD055 MD056 -->
 
 Example request:
 
@@ -1930,7 +1918,7 @@ Example request:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
-     --url "https://gitlab.com/api/v4/projects/<project_id>/users" \
+     --url "https://gitlab.example.com/api/v4/projects/<project_id>/users"
 ```
 
 Example response:
@@ -1970,7 +1958,7 @@ Supported attributes:
 |:--------------------------|:------------------|:---------|:------------|
 | `id`                      | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `search`                  | string            | No       | Search for specific groups by group ID. |
-| `shared_min_access_level` | integer           | No       | Limit to shared groups with at least the specified access level. Possible values: `5` (Minimal access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
+| `shared_min_access_level` | integer           | No       | Limit to shared groups with at least the specified access level. Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
 | `shared_visible_only`     | boolean           | No       | If `true`, returns only shared groups the authenticated user can access. |
 | `skip_groups`             | array of integers | No       | Skip the group IDs passed. |
 | `with_shared`             | boolean           | No       | Include projects shared with this group. Default is `false`. |
@@ -2099,7 +2087,7 @@ Supported attributes:
 |:-------------------------|:-----------------|:---------|:------------|
 | `id`                     | integer or string   | yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group. |
 | `search`                 | string           | no       | Return the list of authorized groups matching the search criteria. |
-| `min_access_level`       | integer          | no       | Limit to groups where the current user has at least the specified access level. Possible values: `5` (Minimal access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
+| `min_access_level`       | integer          | no       | Limit to groups where the current user has at least the specified access level. Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
 | `relation`               | array of strings | no       | Filter the groups by relation. Possible values: `direct` or `inherited`. |
 | `with_custom_attributes` | boolean          | no       | If `true`, returns [custom attributes](custom_attributes.md) in response. Requires administrator access. |
 
@@ -2195,14 +2183,14 @@ If your HTTP repository isn't publicly accessible, add authentication informatio
 `https://username:password@gitlab.company.com/group/project.git`, where `password` is a public access key with the `api`
 scope enabled.
 
-```plaintext
-POST /projects
-```
-
 > [!note]
 > When you create a project with `package_registry_access_level` set to `disabled`, the package registry might remain enabled.
 > As a workaround, also set `packages_enabled` to `false` in the same request.
 > For more information, see [issue 572010](https://gitlab.com/gitlab-org/gitlab/-/work_items/572010).
+
+```plaintext
+POST /projects
+```
 
 Supported general project attributes:
 
@@ -2221,7 +2209,7 @@ Supported general project attributes:
 | `build_timeout`                                    | integer | No                             | The maximum amount of time, in seconds, that a job can run. |
 | `ci_config_path`                                   | string  | No                             | The path to CI configuration file. |
 | `cicd_catalog_enabled`                             | boolean | No                             | Set whether the project is published to the [CI/CD Catalog](../ci/components/_index.md#cicd-catalog). Requires the Owner role for the project. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/463043) in GitLab 19.3. |
-| `container_expiration_policy_attributes`           | hash    | No                             | Update the image cleanup policy for this project. Accepts: `cadence` (string), `keep_n` (integer), `older_than` (string), `name_regex` (string), `name_regex_delete` (string), `name_regex_keep` (string), `enabled` (boolean). See the [container registry](../user/packages/container_registry/reduce_container_registry_storage.md#use-the-cleanup-policy-api) documentation for more information on `cadence`, `keep_n`, and `older_than` values. |
+| `container_expiration_policy_attributes`           | hash    | No                             | Update the image cleanup policy for this project. Accepts: `cadence` (string), `keep_n` (integer), `older_than` (string), `name_regex` (string), `name_regex_keep` (string), `enabled` (boolean). For details about `cadence`, `keep_n`, and `older_than` values, see [use the cleanup policy API](../user/packages/container_registry/reduce_container_registry_storage.md#use-the-cleanup-policy-api). |
 | `container_registry_enabled`                       | boolean | No                             | _(Deprecated)_ Enable container registry for this project. Use `container_registry_access_level` instead. |
 | `default_branch`                                   | string  | No                             | The [default branch](../user/project/repository/branches/default.md) name. Accepts a branch name (for example, `main`) or a fully qualified reference (for example, `refs/heads/main`). If a fully qualified reference is provided, the API strips the `refs/heads/` prefix. Requires `initialize_with_readme` to be `true`. |
 | `description`                                      | string  | No                             | Short project description. |
@@ -2332,7 +2320,7 @@ Supported general project attributes:
 | `description`                                      | string  | No       | Short project description. |
 | `emails_disabled`                                  | boolean | No       | _(Deprecated)_ Disable email notifications. Use `emails_enabled` instead |
 | `emails_enabled`                                   | boolean | No       | Enable email notifications. |
-| `enforce_auth_checks_on_uploads`                   | boolean | No       | Enforce [auth checks](../security/user_file_uploads.md#enable-authorization-checks-for-all-media-files) on uploads. |
+| `enforce_auth_checks_on_uploads`                   | boolean | No       | Enforce [auth checks](../security/user_file_uploads.md#turn-off-authorization-checks-for-media-files) on uploads. |
 | `external_authorization_classification_label`      | string  | No       | The classification label for the project. Premium and Ultimate only. |
 | `group_runners_enabled`                            | boolean | No       | Enable group runners for this project. |
 | `group_with_project_templates_id`                  | integer | No       | For group-level custom templates, specifies ID of group from which all the custom project templates are sourced. Leave empty for instance-level templates. Requires `use_custom_template` to be true. Premium and Ultimate only. |
@@ -2397,6 +2385,9 @@ see [Project feature visibility level](#project-feature-visibility-level).
 - `feature_flags_minimum_role` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/8239) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `feature_flag_management_permissions`. Disabled by default.
 - `ci_skip_branch_pipelines_for_mrs` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/607869) in GitLab 19.4.
 - `duo_code_review_decisions_enabled` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254980) in GitLab 19.5 [with a feature flag](../administration/feature_flags/_index.md) named `duo_code_review_decisions`. Disabled by default.
+- `duo_code_review_decisions_enabled` [enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270328) in GitLab 19.6.
+- `duo_code_review_depth_allowed` and `duo_code_review_default_depth` [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/23598) as a [beta](../policy/development_stages_support.md#beta) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `duo_code_review_deep_flow`. Disabled by default.
+- Feature flag [renamed](https://gitlab.com/groups/gitlab-org/-/work_items/23598) to `duo_code_review_standard_flow`, and `duo_code_review_default_depth` values `standard` and `deep` renamed to `lite` and `standard` in GitLab 19.7.
 
 {{< /history >}}
 
@@ -2429,7 +2420,7 @@ Supported general project attributes:
 | `build_git_strategy`                               | string            | No       | The Git strategy. Defaults to `fetch`. |
 | `build_timeout`                                    | integer           | No       | The maximum amount of time, in seconds, that a job can run. |
 | `ci_config_path`                                   | string            | No       | The path to CI configuration file. |
-| `ci_default_git_depth`                             | integer           | No       | Default number of revisions for [shallow cloning](../ci/pipelines/settings.md#limit-the-number-of-changes-fetched-during-clone). |
+| `ci_default_git_depth`                             | integer           | No       | Default Git depth for [shallow cloning](../ci/pipelines/settings.md#limit-the-number-of-changes-fetched-during-clone). |
 | `ci_delete_pipelines_in_seconds`                   | integer           | No       | Pipelines older than the configured time are deleted. |
 | `ci_display_pipeline_variables`                    | boolean           | No       | Display all manually-defined variables in the pipeline details page after running a pipeline manually. |
 | `ci_forward_deployment_enabled`                    | boolean           | No       | Enable or disable [prevent outdated deployment jobs](../ci/pipelines/settings.md#prevent-outdated-deployment-jobs). |
@@ -2442,18 +2433,20 @@ Supported general project attributes:
 | `ci_pipeline_variables_minimum_override_role`      | string            | No       | You can specify which role can override variables. One of `owner`, `maintainer`, `developer`, or `no_one_allowed`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/440338) in GitLab 17.1. In GitLab 17.1 to 17.7, `restrict_user_defined_variables` must be enabled. |
 | `ci_push_repository_for_job_token_allowed`         | boolean           | No       | Enable or disable the ability to push to the project repository using job token. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/389060) in GitLab 17.2. |
 | `cicd_catalog_enabled`                             | boolean           | No       | Set whether the project is published to the [CI/CD Catalog](../ci/components/_index.md#cicd-catalog). Requires the Owner role for the project. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/463043) in GitLab 19.3. |
-| `container_expiration_policy_attributes`           | hash              | No       | Update the image cleanup policy for this project. Accepts: `cadence` (string), `keep_n` (integer), `older_than` (string), `name_regex` (string), `name_regex_delete` (string), `name_regex_keep` (string), `enabled` (boolean). |
+| `container_expiration_policy_attributes`           | hash              | No       | Update the image cleanup policy for this project. Accepts: `cadence` (string), `keep_n` (integer), `older_than` (string), `name_regex` (string), `name_regex_keep` (string), `enabled` (boolean). |
 | `container_registry_enabled`                       | boolean           | No       | _(Deprecated)_ Enable container registry for this project. Use `container_registry_access_level` instead. |
 | `default_branch`                                   | string            | No       | The [default branch](../user/project/repository/branches/default.md) name. |
 | `description`                                      | string            | No       | Short project description. |
 | `duo_code_review_decisions_enabled`                | boolean           | No       | Enable approval and change requests by GitLab Duo on merge requests. See [GitLab Duo in merge requests](../user/project/merge_requests/duo_in_merge_requests.md#use-gitlab-duo-to-review-your-code). Ultimate only. |
+| `duo_code_review_default_depth`                    | string            | No       | Default review depth for Code Review Flow. One of `lite` or `standard`. If `duo_code_review_depth_allowed` is `false`, `standard` is saved as `lite`. Beta. |
+| `duo_code_review_depth_allowed`                     | boolean           | No       | If `true`, Code Review Flow can run reviews at different depths in this project. Beta. |
 | `duo_remote_flows_enabled`                         | boolean           | No       | Determine whether or not [flows](../user/duo_agent_platform/flows/_index.md) can run in your project. |
 | `duo_sast_fp_detection_enabled` | boolean | No | If `true`, turns on SAST false positive detection. Requires the Security Manager, Maintainer, or Owner role. See [turn on SAST false positive detection](../user/application_security/vulnerabilities/false_positive_detection.md#turn-on-for-a-project). |
 | `duo_secret_detection_fp_enabled` | boolean | No | If `true`, turns on secret detection false positive detection. Requires the Security Manager, Maintainer, or Owner role. See [turn on secret detection false positive detection](../user/application_security/vulnerabilities/secret_false_positive_detection.md#turn-on-for-a-project). |
 | `duo_sast_vr_workflow_enabled` | boolean | No | If `true`, turns on SAST vulnerability resolution workflow. Requires the Security Manager, Maintainer, or Owner role. See [turn on SAST vulnerability resolution workflow](../user/duo_agent_platform/flows/foundational_flows/_index.md#turn-foundational-flows-on-or-off). |
 | `emails_disabled`                                  | boolean           | No       | _(Deprecated)_ Disable email notifications. Use `emails_enabled` instead |
 | `emails_enabled`                                   | boolean           | No       | Enable email notifications. |
-| `enforce_auth_checks_on_uploads`                   | boolean           | No       | Enforce [auth checks](../security/user_file_uploads.md#enable-authorization-checks-for-all-media-files) on uploads. |
+| `enforce_auth_checks_on_uploads`                   | boolean           | No       | Enforce [auth checks](../security/user_file_uploads.md#turn-off-authorization-checks-for-media-files) on uploads. |
 | `external_authorization_classification_label`      | string            | No       | The classification label for the project. Premium and Ultimate only. |
 | `feature_flags_minimum_role`                       | string            | No       | Minimum role required to create, update, toggle, and delete [feature flags](../operations/feature_flags.md#restrict-who-can-manage-feature-flags). One of `no_one_allowed`, `developer`, `maintainer`, or `owner`. Defaults to `developer`. Requires the Owner role to change this setting away from `owner` or `no_one_allowed`. |
 | `group_runners_enabled`                            | boolean           | No       | Enable group runners for this project. |
@@ -2730,7 +2723,7 @@ Example response:
   "forks_count": 0,
   "star_count": 0,
   "runners_token": "b8bc4a7a29eb76ea83cf79e4908c2b",
-  "ci_default_git_depth": 50,
+  "ci_default_git_depth": 1,
   "ci_forward_deployment_enabled": true,
   "ci_forward_deployment_rollback_allowed": true,
   "ci_allow_fork_pipelines_to_run_in_parent_project": true,
@@ -2889,7 +2882,7 @@ Example response:
   "forks_count": 0,
   "star_count": 0,
   "runners_token": "b8bc4a7a29eb76ea83cf79e4908c2b",
-  "ci_default_git_depth": 50,
+  "ci_default_git_depth": 1,
   "ci_forward_deployment_enabled": true,
   "ci_forward_deployment_rollback_allowed": true,
   "ci_allow_fork_pipelines_to_run_in_parent_project": true,
@@ -3108,7 +3101,7 @@ Example response:
   "creator_id": 2,
   "import_status": "none",
   "open_issues_count": 0,
-  "ci_default_git_depth": 50,
+  "ci_default_git_depth": 1,
   "public_jobs": true,
   "build_timeout": 3600,
   "auto_cancel_pending_pipelines": "enabled",
@@ -3204,8 +3197,10 @@ Prerequisites:
   - `.gif`
   - `.ico`
   - `.jpeg`
+  - `.jpg`
   - `.png`
   - `.tiff`
+  - `.webp`
 
 Supported attributes:
 
@@ -3288,7 +3283,7 @@ Supported attributes:
 
 | Attribute      | Type              | Required | Description |
 |:---------------|:------------------|:---------|:------------|
-| `group_access` | integer           | Yes      | The access level to grant to the group. Possible values: `5` (Minimal access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
+| `group_access` | integer           | Yes      | The access level to grant to the group. Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
 | `group_id`     | integer           | Yes      | The ID of the group to share with. |
 | `id`           | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `expires_at`   | string            | No       | Share expiration date in ISO 8601 format. For example, `2016-09-26`. |

@@ -16,13 +16,22 @@ pre-push:
     eslint:
       tags: frontend style
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
-      glob: '*.{js,vue}'
+      glob: '*.{js,mjs,cjs,vue}'
       run: REVEAL_ESLINT_TODO=0 yarn run lint:eslint --no-warn-ignored {files}
     dependency-rules:
       tags: frontend
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
       glob: '*.{js,mjs,cjs,vue}'
       run: yarn run deps:check {files}
+    unused-spec-code:
+      tags: frontend
+      # Filters in `run`, not `files`/`glob`: lefthook drops deleted files, and deleting a spec can
+      # leave its helpers unused.
+      run: |
+        if git diff --name-only $(git merge-base origin/master HEAD)..HEAD |
+          grep -qE '^(ee/)?spec/frontend/.*\.(js|vue)$|\.stories\.js$|^jest\.config.*\.js$'; then
+          yarn run lint:unused-spec-code
+        fi
     jsonlint:
       tags: style
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
@@ -36,9 +45,17 @@ pre-push:
     markdownlint:
       tags: documentation style
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
-      exclude: 'doc/api/graphql/reference/_index.md'
+      exclude:
+        - 'doc/api/graphql/reference/*.md'
       glob: 'doc/*.md'
       run: markdownlint-cli2 {files}
+    rumdl:
+      tags: documentation style
+      files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
+      exclude:
+        - 'doc/api/graphql/reference/*.md'
+      glob: 'doc/*.md'
+      run: 'if command -v rumdl > /dev/null 2>&1; then rumdl check --config doc/.rumdl/rumdl.toml {files}; else echo "ERROR: rumdl not found. To install it, run: mise install rumdl"; exit 1; fi'
     yamllint:
       tags: backend style
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
@@ -62,23 +79,23 @@ pre-push:
     sidekiq-queues:
       tags: backend
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
-      glob: '{,ee/}app/workers/*.rb'
+      glob: '{,ee/,domains/*/,domains/*/ee/}app/workers/*.rb'
       run: bundle exec rake gitlab:sidekiq:queues:check
     graphql_docs:
       tags: documentation
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
-      glob: '{,ee/}app/graphql/*.rb'
-      run: bundle exec rake gitlab:graphql:check_docs
+      glob: '{,ee/,domains/*/,domains/*/ee/}app/graphql/*.rb'
+      run: bundle exec rake gitlab:graphql:docs:check
     graphql_introspection_check:
       tags: graphql schema backend
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
-      glob: '{,ee/}app/graphql/**/*.rb'
+      glob: '{,ee/,domains/*/,domains/*/ee/}app/graphql/**/*.rb'
       run: bundle exec rake gitlab:graphql:check_introspection_sync
     openapi_docs:
       tags: documentation
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
       glob: '{doc/api/openapi/openapi_v3.yaml,tooling/docs/api/tags/*.md,*.rb}'
-      run: GITLAB_SIMULATE_SAAS=false bundle exec rake gitlab:openapi:v3:check_docs
+      run: bundle exec rake gitlab:openapi:v3:check_docs
     openapi_tag_docs:
       tags: documentation
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
@@ -87,7 +104,8 @@ pre-push:
     vale: # Requires Vale: https://docs.gitlab.com/development/documentation/testing/vale/
       tags: documentation style
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
-      exclude: 'doc/api/graphql/reference/_index.md'
+      exclude:
+        - 'doc/api/graphql/reference/*.md'
       glob: '{doc/*.md,.ai/*.md,*AGENTS.md}'
       run: 'if [ $VALE_WARNINGS ]; then minWarnings=warning; else minWarnings=error; fi; if command -v vale > /dev/null 2>&1; then if ! vale --config .vale.ini --minAlertLevel $minWarnings {files}; then echo "ERROR: Fix any linting errors and make sure you are using the latest version of Vale."; exit 1; fi; else echo "ERROR: Vale not found. For more information, see https://vale.sh/docs/vale-cli/installation/."; exit 1; fi'
     gettext:
@@ -105,7 +123,7 @@ pre-push:
     cells-routes:
       tags: backend
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD)..HEAD
-      glob: '{config/routes.rb,ee/config/routes.rb,config/routes/**,ee/config/routes/**,lib/api/**,ee/lib/api/**,gems/gitlab-cells-http_router/**}'
+      glob: '{config/routes.rb,ee/config/routes.rb,config/routes/**,ee/config/routes/**,lib/api/**,ee/lib/api/**,domains/*/lib/api/**,domains/*/ee/lib/api/**,gems/gitlab-cells-http_router/**}'
       run: echo {files} >/dev/null && RAILS_ENV=test CI=true GITLAB_CONFIG=config/gitlab.yml.example bundle exec rake gitlab:cells:routes:updated_check
       fail_text: HTTP Router routing snapshot is out of sync. Run `bin/rake gitlab:cells:routes:generate` and commit the changes.
     docs-deprecations:
@@ -191,14 +209,14 @@ pre-push:
     permissions-verify:
       tags: documentation
       files: git diff --name-only $(git merge-base origin/master HEAD)..HEAD
-      glob: '{config/authz/{,**/}*,lib/tasks/gitlab/permissions/{,**/}*.rb,{,ee/}app/policies/{,**/}*.rb,{,ee/}app/graphql/{,**/}*.rb,{,ee/}lib/{,**/}api/{,**/}*.rb,doc/api/graphql/reference/_index.md,doc/auth/tokens/fine_grained_access_tokens_{rest,graphql}.md,tooling/authz/permissions/docs/templates/*}'
+      glob: '{config/authz/{,**/}*,lib/tasks/gitlab/permissions/{,**/}*.rb,{,ee/}app/policies/{,**/}*.rb,{,ee/}app/graphql/{,**/}*.rb,{,ee/}lib/{,**/}api/{,**/}*.rb,doc/api/graphql/reference/*.md,doc/auth/tokens/fine_grained_access_tokens_{rest,graphql}.md,tooling/authz/permissions/docs/templates/*}'
       run: bundle exec rake gitlab:permissions:validate
     unused-code-linter:
       tags: backend
       files: git diff --name-only $(git merge-base origin/master HEAD)..HEAD
       glob: '*.{haml,rb,erb,builder}'
-      # Detects unused methods, scopes, constants, delegations, and attributes
-      run: bundle exec keela
+      # Detects unused methods, scopes, constants, delegations, attributes, and partials
+      run: bundle exec keela --type all,partials
     validate-fast-spec-helper:
       tags: backend test
       files: git diff --name-only --diff-filter=A $(git merge-base origin/master HEAD)..HEAD
@@ -280,9 +298,17 @@ pre-commit:
     markdownlint:
       tags: documentation style
       files: git diff --name-only --diff-filter=d --staged
-      exclude: 'doc/api/graphql/reference/_index.md'
+      exclude:
+        - 'doc/api/graphql/reference/*.md'
       glob: 'doc/*.md'
       run: markdownlint-cli2 {files}
+    rumdl:
+      tags: documentation style
+      files: git diff --name-only --diff-filter=d --staged
+      exclude:
+        - 'doc/api/graphql/reference/*.md'
+      glob: 'doc/*.md'
+      run: 'if command -v rumdl > /dev/null 2>&1; then rumdl check --config doc/.rumdl/rumdl.toml {files}; else echo "ERROR: rumdl not found. To install it, run: mise install rumdl"; exit 1; fi'
     mermaidlint:
       tags: documentation style,backend style,frontend style
       files: git diff --name-only --diff-filter=d --staged
@@ -315,20 +341,10 @@ pre-commit:
     vale: # Requires Vale: https://docs.gitlab.com/development/documentation/testing/vale/
       tags: documentation style
       files: git diff --name-only --diff-filter=d --staged
-      exclude: 'doc/api/graphql/reference/_index.md'
+      exclude:
+        - 'doc/api/graphql/reference/*.md'
       glob: '{doc/*.md,.ai/*.md,*AGENTS.md}'
       run: 'if [ $VALE_WARNINGS ]; then minWarnings=warning; else minWarnings=error; fi; if command -v vale > /dev/null 2>&1; then if ! vale --config .vale.ini --minAlertLevel $minWarnings {files}; then echo "ERROR: Fix any linting errors and make sure you are using the latest version of Vale."; exit 1; fi; else echo "ERROR: Vale not found. For more information, see https://vale.sh/docs/vale-cli/installation/."; exit 1; fi'
-    validate-fe-islands-ci:
-      tags: frontend
-      files: git diff --name-only --diff-filter=d --staged
-      glob: '{ee/frontend_islands/apps/**,.gitlab/ci/static-analysis.gitlab-ci.yml,.gitlab/ci/frontend.gitlab-ci.yml}'
-      run: ruby scripts/validate_fe_islands_ci.rb
-      fail_text: Frontend Islands CI configuration is out of sync. Run 'ruby scripts/update_fe_islands_ci.rb' to update it.
-    type-check-fe-islands:
-      tags: frontend
-      root: ee/frontend_islands
-      glob: 'ee/frontend_islands/apps/**/*.{ts,vue}'
-      run: 'yarn run lint:types'
     role-permissions-ordering:
       tags: backend style
       files: git diff --name-only --diff-filter=d --staged
@@ -384,13 +400,13 @@ auto-fix:
     cells-routes:
       tags: backend
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD) --cached
-      glob: '{config/routes.rb,ee/config/routes.rb,config/routes/**,ee/config/routes/**,lib/api/**,ee/lib/api/**,gems/gitlab-cells-http_router/**}'
+      glob: '{config/routes.rb,ee/config/routes.rb,config/routes/**,ee/config/routes/**,lib/api/**,ee/lib/api/**,domains/*/lib/api/**,domains/*/ee/lib/api/**,gems/gitlab-cells-http_router/**}'
       run: echo {files} >/dev/null && RAILS_ENV=test CI=true GITLAB_CONFIG=config/gitlab.yml.example bundle exec rake gitlab:cells:routes:generate
     graphql_docs_compile:
       tags: documentation
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD) --cached
-      glob: '{,ee/}app/graphql/*.rb'
-      run: bundle exec rake gitlab:graphql:compile_docs
+      glob: '{,ee/,domains/*/,domains/*/ee/}app/graphql/*.rb'
+      run: bundle exec rake gitlab:graphql:docs:compile
     role-permissions-ordering:
       tags: backend style
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD) --cached
@@ -399,11 +415,12 @@ auto-fix:
     markdownlint:
       tags: documentation style
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD) --cached
-      exclude: 'doc/api/graphql/reference/_index.md'
+      exclude:
+        - 'doc/api/graphql/reference/*.md'
       glob: 'doc/*.md'
       run: markdownlint-cli2 --fix {files}
     openapi_generate:
       tags: documentation backend
       files: git diff --name-only --diff-filter=d $(git merge-base origin/master HEAD) --cached
       glob: '{{,ee/}lib/api/**/*.rb,tooling/docs/api/tags/*.md}'
-      run: GITLAB_SIMULATE_SAAS=false bundle exec rake gitlab:openapi:v3:generate
+      run: bundle exec rake gitlab:openapi:v3:generate

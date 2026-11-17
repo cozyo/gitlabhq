@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use OpenID Connect as an authentication provider
 ---
 
@@ -1268,6 +1268,12 @@ response to assign users as administrators based on group membership, configure 
 - Where to look for the groups in the OIDC response, using the `groups_attribute` setting.
 - Which group memberships grant the user administrator access, using the
   `admin_groups` setting.
+
+When a user signs in with OIDC, or uses OIDC to re-authenticate for
+[Admin Mode](../settings/sign_in_restrictions.md#admin-mode),
+GitLab checks whether the user is in a group defined in `admin_groups`.
+If the user is no longer in an administrator group, they lose administrator access and cannot enter Admin Mode.
+Users who are not in the [required groups](#required-groups) also cannot enter Admin Mode.
 
 {{< tabs >}}
 

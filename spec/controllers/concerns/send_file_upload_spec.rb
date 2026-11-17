@@ -379,9 +379,9 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
 
     context 'when CDN-enabled remote file is used' do
       let(:uploader) { cdn_uploader_class.new(object, :file) }
-      let(:request) { instance_double('ActionDispatch::Request', remote_ip: '18.245.0.42') }
+      let(:request) { instance_double(ActionDispatch::Request, remote_ip: '18.245.0.42') }
       let(:signed_url) { 'https://cdn.example.org.test' }
-      let(:cdn_provider) { instance_double('ObjectStorage::CDN::GoogleCDN', signed_url: signed_url) }
+      let(:cdn_provider) { instance_double(ObjectStorage::CDN::GoogleCDN, signed_url: signed_url) }
 
       before do
         stub_uploads_object_storage(uploader: cdn_uploader_class)

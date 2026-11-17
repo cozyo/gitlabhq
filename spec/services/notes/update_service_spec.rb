@@ -47,6 +47,46 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
       end
     end
 
+    context 'when an AI workflow updates the note to only quick actions' do
+      let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, ai_workflow_request?: true) }
+
+      it 'raises before interpreting any quick action and keeps the note', :aggregate_failures do
+        expect(QuickActions::InterpretService).not_to receive(:new)
+
+        expect { described_class.new(project, user, { note: '/todo', scope_validator: scope_validator }).execute(note) }
+          .to raise_error(QuickActions::InterpretService::QuickActionsNotAllowedError, /only quick actions/)
+
+        expect(note.reload.note).to eq("Old note #{user2.to_reference}")
+      end
+    end
+
+    context 'when an AI workflow resends a commands-only body unchanged' do
+      let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, ai_workflow_request?: true) }
+
+      before do
+        note.update_column(:note, '/todo')
+      end
+
+      it 'does not reject the update' do
+        expect { update_note({ note: '/todo', scope_validator: scope_validator }) }.not_to raise_error
+      end
+    end
+
+    context 'when an AI service account updates the note to only quick actions without a scope validator' do
+      before do
+        allow(user).to receive(:composite_ai_service_account?).and_return(true)
+      end
+
+      it 'raises before interpreting any quick action and keeps the note', :aggregate_failures do
+        expect(QuickActions::InterpretService).not_to receive(:new)
+
+        expect { update_note({ note: '/todo' }) }
+          .to raise_error(QuickActions::InterpretService::QuickActionsNotAllowedError, /only quick actions/)
+
+        expect(note.reload.note).to eq("Old note #{user2.to_reference}")
+      end
+    end
+
     context 'when the note is an invalid command' do
       let(:edit_note_text) { { note: '/spend asdf' } }
 
@@ -159,6 +199,15 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
 
           it 'sanitizes/removes any quick actions and does not execute them' do
             expect(note.note).to eq "foo\nbar\nbaz"
+            expect(note.noteable.open?).to be_truthy
+          end
+        end
+
+        context 'when the note is saved with the same text' do
+          let(:edit_note_text) { { note: "foo\n/close\nbar" } }
+
+          it 'removes the quick actions and does not execute them' do
+            expect(note.note).to eq "foo\nbar"
             expect(note.noteable.open?).to be_truthy
           end
         end

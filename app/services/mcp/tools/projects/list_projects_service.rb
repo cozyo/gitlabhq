@@ -8,7 +8,7 @@ module Mcp
 
         register_version '0.1.0', {
           toolset: :core,
-          description: 'List GitLab projects. Without group_id, defaults to projects you have at least ' \
+          description: 'List GitLab projects. Without group_id, lists projects you have at least ' \
             'guest access to; pass min_access_level to raise the threshold. With group_id, lists every ' \
             'project in that group and its subgroups regardless of access level; adding min_access_level ' \
             'or visibility narrows the listing to that group only, not its subgroups. When group_id is ' \
@@ -38,14 +38,17 @@ module Mcp
               archived: {
                 type: 'string',
                 description: 'Filter by archived state: only returns archived projects, include ' \
-                  'returns both, exclude returns only non-archived projects (default).',
+                  'returns both, exclude returns only non-archived projects.',
                 enum: %w[only include exclude]
               },
               **Mcp::Tools::Concerns::CursorPagination.input_schema_params(items: 'projects')
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'List projects',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

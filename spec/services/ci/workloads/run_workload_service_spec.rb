@@ -227,6 +227,25 @@ RSpec.describe Ci::Workloads::RunWorkloadService, feature_category: :continuous_
       end
     end
 
+    context 'with allow_failure_exit_codes' do
+      let(:workload_definition) do
+        ::Ci::Workloads::WorkloadDefinition.new.tap do |definition|
+          definition.image = image
+          definition.commands = commands
+          definition.allow_failure_exit_codes = [75]
+        end
+      end
+
+      it 'creates a build that allows only those exit codes to fail', :aggregate_failures do
+        result = execute
+        expect(result).to be_success
+
+        build = result.payload.pipeline.builds.first
+        expect(build.allow_failure).to be(false)
+        expect(build.options[:allow_failure_criteria]).to eq({ exit_codes: [75] })
+      end
+    end
+
     context 'with suspend_on_success' do
       let(:workload_definition) do
         ::Ci::Workloads::WorkloadDefinition.new.tap do |definition|

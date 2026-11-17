@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure GitLab as an OAuth 2.0 authentication identity provider
 ---
 
@@ -48,6 +48,8 @@ To create a new application for your user:
    - The OAuth 2 Client Secret, accessible by selecting **Copy** in the **Secret** field.
    - The **Renew secret** function. Use this function to generate and copy a new secret for this application. Renewing a secret prevents the existing application from functioning until the credentials are updated.
 
+1. [Configure your client application](#configure-your-client-application).
+
 ## Create a group-owned application
 
 To create a new application for a group:
@@ -62,6 +64,8 @@ To create a new application for a group:
    - The OAuth 2 Client ID in the **Application ID** field.
    - The OAuth 2 Client Secret, accessible by selecting **Copy** in the **Secret** field.
    - The **Renew secret** function. Use this function to generate and copy a new secret for this application. Renewing a secret prevents the existing application from functioning until the credentials are updated.
+
+1. [Configure your client application](#configure-your-client-application).
 
 ## Create an instance-wide application
 
@@ -81,9 +85,61 @@ To create an application for your GitLab instance:
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Applications**.
 1. Select **New application**.
+1. [Configure your client application](#configure-your-client-application).
 
 When creating an application in the **Admin** area, mark it as **trusted**.
 The user authorization step is automatically skipped for this application.
+
+## GitLab-provided applications
+
+{{< details >}}
+
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267195) in GitLab 19.6.
+
+{{< /history >}}
+
+When you upgrade, GitLab creates instance-wide applications for the GitLab CLI (`glab`),
+the GitLab Workflow extension for VS Code, and the GitLab Duo plugin for JetBrains IDEs.
+The applications use the same client IDs as GitLab.com, so these tools can sign in to your instance
+without any user configuration.
+
+The VS Code and JetBrains applications request the `api` scope. The GitLab CLI application requests
+the `openid`, `profile`, `read_user`, `write_repository`, and `api` scopes. None of the applications
+are trusted, so users see the authorization screen.
+GitLab creates only the applications that don't exist yet.
+
+You can edit or delete these applications like any other instance-wide application.
+GitLab doesn't restore them after you delete them.
+
+You cannot recreate a deleted application with the original client ID.
+GitLab generates a new client ID for every application that you create.
+If you create a replacement application, users must configure the new client ID in their tools.
+For example, GitLab CLI users must
+[configure the client ID manually](https://docs.gitlab.com/cli/configuration/#gitlab-access-variables).
+
+## Configure your client application
+
+After you create an application, configure your client with the application ID,
+the secret, and the following endpoints. Replace `gitlab.example.com` with
+`gitlab.com` or the URL of your GitLab instance.
+
+| Endpoint         | URL                                                           | Use |
+|------------------|---------------------------------------------------------------|-----|
+| Authorization    | `https://gitlab.example.com/oauth/authorize`                  | All applications. |
+| Token            | `https://gitlab.example.com/oauth/token`                      | All applications. |
+| User information | `https://gitlab.example.com/oauth/userinfo`                   | Requires the `openid` scope. |
+| Discovery        | `https://gitlab.example.com/.well-known/openid-configuration` | Clients that support OpenID Connect (OIDC) discovery can read the other endpoints from this URL. |
+
+For more information about OIDC, see [GitLab as OpenID Connect identity provider](openid_connect_provider.md#settings-discovery).
+
+For details about each authorization flow, see [OAuth 2.0 identity provider API](../api/oauth2.md).
 
 ## View all authorized applications
 

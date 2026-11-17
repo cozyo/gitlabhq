@@ -15,8 +15,8 @@ include:
     - source ./scripts/rspec_helpers.sh
     # Only install knapsack after bundle install! Otherwise oddly some native
     # gems could not be found under some circumstance. No idea why, hours wasted.
-    - gem install knapsack --no-document
-    - section_start "gitaly-test-spawn" "Spawning Gitaly"; scripts/gitaly-test-spawn; section_end "gitaly-test-spawn"  # Do not use 'bundle exec' here
+    - otel_span --kind dependency_install install-knapsack -- gem install knapsack --no-document
+    - section_start "gitaly-test-spawn" "Spawning Gitaly"; otel_span --kind readiness -- scripts/gitaly-test-spawn; section_end "gitaly-test-spawn"  # Do not use 'bundle exec' here
     - export RSPEC_SKIPPED_TESTS_REPORT_PATH="rspec/skipped_tests-${CI_JOB_ID}.txt"
     - export RSPEC_RETRIED_TESTS_REPORT_PATH="rspec/retried_tests-${CI_JOB_ID}.txt"
 
@@ -242,8 +242,8 @@ include:
     - .use-pg17-es9-ee
     - .rails:rules:run-search-tests
   variables:
-    RSPEC_TAGS: "${RSPEC_DEFAULT_TAGS} --tag elastic --tag elastic_delete_by_query --tag elastic_clean --tag elasticsearch_settings_enabled --tag elastic_helpers --tag elasticsearch_adapter"
-    RSPEC_DRY_RUN_TAGS: "elastic elastic_delete_by_query elastic_clean elasticsearch_settings_enabled elastic_helpers elasticsearch_adapter"
+    RSPEC_TAGS: "${RSPEC_DEFAULT_TAGS} --tag es_service"
+    RSPEC_DRY_RUN_TAGS: "es_service"
 
 .rspec-ee-base-pg17-opensearch-latest:
   extends:
@@ -323,7 +323,7 @@ include:
 #
 #     => To reach 30min target duration, we would need 18 parallel jobs instead of 10.
 #
-# At the moment, we set the target to 35 minutes
+# At the moment, we set the target to 30 minutes
 #
 # https://app.snowflake.com/ys68254/gitlab/w2woEkSvsfYa/chart
 .rspec-migration-parallel:
@@ -341,21 +341,32 @@ include:
 .rspec-ee-background-migration-parallel:
   parallel: 6
 
+# The unit level is split into two job groups (unit-a and unit-b, see
+# Quality::TestLevel) so each stays under the `parallel:` max of 50 and we can
+# target a lower per-lane duration. unit-b holds services + models (the two
+# heaviest folders); unit-a holds the rest. The two counts do not need to match.
+#
 # https://app.snowflake.com/ys68254/gitlab/w1tkkoZAXSsZ/chart
-.rspec-unit-parallel:
-  parallel: 35
+.rspec-unit-a-parallel:
+  parallel: 22
+
+.rspec-unit-b-parallel:
+  parallel: 20
 
 # https://app.snowflake.com/ys68254/gitlab/w2GlD4YqHSbO/chart
-.rspec-ee-unit-parallel:
-  parallel: 47
+.rspec-ee-unit-a-parallel:
+  parallel: 22
+
+.rspec-ee-unit-b-parallel:
+  parallel: 36
 
 # https://app.snowflake.com/ys68254/gitlab/w56UXaCA4xkG/chart
 .rspec-integration-parallel:
-  parallel: 20
+  parallel: 24
 
 # https://app.snowflake.com/ys68254/gitlab/w4tXhUkSsFj/chart
 .rspec-ee-integration-parallel:
-  parallel: 12
+  parallel: 16
 
 # https://app.snowflake.com/ys68254/gitlab/w3Y3rkdbS25v/chart
 .rspec-system-parallel:

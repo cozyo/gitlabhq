@@ -9,7 +9,6 @@ import updateParentMutation from '~/work_items/graphql/update_parent.mutation.gr
 import { isValidURL } from '~/lib/utils/url_utility';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { titleInLinkSafeHtmlConfig } from '~/lib/dompurify';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 import {
   findMilestoneWidget,
@@ -22,11 +21,7 @@ import groupWorkItemsQuery from '../graphql/group_work_items.query.graphql';
 import projectWorkItemsQuery from '../graphql/project_work_items.query.graphql';
 import workItemsByReferencesQuery from '../graphql/work_items_by_references.query.graphql';
 import workItemAllowedParentTypesQuery from '../graphql/work_item_allowed_parent_types.query.graphql';
-import {
-  I18N_WORK_ITEM_ERROR_UPDATING,
-  NO_WORK_ITEM_IID,
-  WIDGET_TYPE_HIERARCHY,
-} from '../constants';
+import { I18N_WORK_ITEM_ERROR_UPDATING, WIDGET_TYPE_HIERARCHY } from '../constants';
 
 export default {
   linkId: uniqueId('work-item-parent-link-'),
@@ -44,7 +39,6 @@ export default {
     SafeHtml,
   },
   titleInLinkSafeHtmlConfig,
-  mixins: [glFeatureFlagsMixin()],
   inject: ['getWorkItemTypeConfiguration', 'workItemTypesConfiguration'],
   props: {
     workItemId: {
@@ -214,7 +208,7 @@ export default {
 
         // We don't consume any widgets in the project query
         const conditionalVariables = this.areAnyAllowedParentTypesGroupWorkItems
-          ? { useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField) }
+          ? { useWorkItemFeatures: true }
           : {};
 
         return { ...baseVariables, ...conditionalVariables };
@@ -303,11 +297,10 @@ export default {
             input: {
               id: this.workItemId,
               hierarchyWidget: {
-                parentId:
-                  this.localSelectedItem === NO_WORK_ITEM_IID ? null : this.localSelectedItem,
+                parentId: this.localSelectedItem,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
           update: (cache) =>
             updateParent({
@@ -320,7 +313,7 @@ export default {
 
         if (errors.length) {
           this.$emit('error', errors.join('\n'));
-          this.localSelectedItem = this.parent?.id || NO_WORK_ITEM_IID;
+          this.localSelectedItem = this.parent?.id;
         }
       } catch (error) {
         this.$emit(

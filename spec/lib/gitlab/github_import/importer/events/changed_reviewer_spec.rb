@@ -18,7 +18,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::ChangedReviewer, :clean_g
   let_it_be(:review_requester) { create(:user) }
   let_it_be(:issuable) { create(:merge_request, source_project: project, target_project: project) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:github_review_requester) { { 'id' => 1000, 'login' => 'github_author' } }
   let(:github_requested_reviewer) { { 'id' => 1001, 'login' => 'another_github_user' } }
 

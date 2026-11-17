@@ -11,7 +11,6 @@ module Ci
     include Lockable
     include FileStoreMounter
     include ObjectStorable
-    include EachBatch
     include Gitlab::Utils::StrongMemoize
 
     STORE_COLUMN = :file_store
@@ -172,6 +171,41 @@ module Ci
 
     def self.archived_trace_exists_for?(job_id)
       where(job_id: job_id).trace.take&.stored?
+    end
+
+    # The same subjects as Authz::JobArtifactAccess.for, built from plucked columns so no artifact
+    # or job records are loaded. Returns the subjects of each job's artifacts, by job id.
+    def self.access_subjects_by_job_id(jobs)
+      jobs = jobs.pluck(:id, :partition_id, :project_id, :commit_id)
+      return {} if jobs.empty?
+
+      jobs_by_id = jobs.index_by(&:first)
+      projects = ::Project.id_in(jobs.map(&:third).uniq).index_by(&:id)
+      partition_ids = jobs.map(&:second).uniq
+
+      # Jobs share their pipeline's partition
+      duo_workflow_pipeline_ids = ::Ci::Pipeline.duo_workflow
+        .where(id: jobs.map(&:fourth).uniq, partition_id: partition_ids)
+        .pluck(:id).to_set
+
+      # Job artifacts are co-partitioned with their job, so scoping by the jobs'
+      # partitions keeps the query correct across pipelines while still pruning.
+      where(job_id: jobs_by_id.keys, partition_id: partition_ids)
+        .pluck(:job_id, :accessibility, :file_type)
+        .group_by(&:first)
+        .to_h do |job_id, rows|
+          _id, _partition_id, project_id, pipeline_id = jobs_by_id[job_id]
+          subjects = rows.map do |(_job_id, accessibility, file_type)|
+            ::Authz::JobArtifactAccess.new(
+              project: projects[project_id],
+              accessibility: accessibility,
+              file_type: file_type,
+              duo_workflow: duo_workflow_pipeline_ids.include?(pipeline_id)
+            )
+          end
+
+          [job_id, subjects]
+        end
     end
 
     def self.max_artifact_size(type:, project:)

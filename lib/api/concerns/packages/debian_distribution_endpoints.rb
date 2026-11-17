@@ -98,8 +98,9 @@ module API
 
             # GET {projects|groups}/:id/debian_distributions
             desc "List all Debian #{boundary_type} distributions" do
-              detail "Lists all Debian distributions for a specified #{boundary_type}."
+              detail "Lists all Debian distributions for a specified #{boundary_type}. `suite` filters the results by suite."
               success code: 200, model: ::API::Entities::Packages::Debian::Distribution
+              is_array true
               failure [
                 { code: 401, message: 'Unauthorized' },
                 { code: 403, message: 'Forbidden' },
@@ -110,7 +111,7 @@ module API
 
             params do
               use :pagination
-              optional :codename, type: String, regexp: Gitlab::Regex.debian_distribution_regex, desc: 'Codename of the Debian distribution.', documentation: { example: 'sid' }
+              optional :codename, type: String, regexp: Gitlab::Regex.debian_distribution_regex, desc: 'Codename of the Debian distribution. Filters the results by codename.', documentation: { example: 'sid' }
               use :optional_distribution_params
             end
             route_setting :authorization, permissions: :read_debian_distribution, boundary_type: resource_type

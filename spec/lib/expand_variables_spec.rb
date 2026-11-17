@@ -519,4 +519,49 @@ RSpec.describe ExpandVariables, feature_category: :pipeline_composition do
       end
     end
   end
+
+  describe 'expanded size limit' do
+    let(:variables) { [{ key: 'big', value: 'abcde' }] }
+    let(:limit_enabled) { true }
+
+    before do
+      stub_const('Gitlab::Ci::Variables::Collection::MAX_EXPANDED_SIZE', 10)
+      allow(Gitlab::Ci::Variables::Collection).to receive(:expanded_size_limit_enabled?).and_return(limit_enabled)
+      allow(Gitlab::Ci::Variables::Collection).to receive(:log_expanded_size_limit_exceeded)
+    end
+
+    where(:expander) { [:expand, :expand_existing] }
+
+    with_them do
+      subject(:result) { described_class.public_send(expander, value, variables) }
+
+      context 'when the expanded size exceeds the limit' do
+        let(:value) { 'x-$big$big$big' }
+
+        it 'returns the value unexpanded and logs it', :aggregate_failures do
+          is_expected.to eq('x-$big$big$big')
+          expect(Gitlab::Ci::Variables::Collection)
+            .to have_received(:log_expanded_size_limit_exceeded).with(expanded_size: 15)
+        end
+
+        context 'when the limit is disabled' do
+          let(:limit_enabled) { false }
+
+          it 'expands the value' do
+            is_expected.to eq('x-abcdeabcdeabcde')
+          end
+        end
+      end
+
+      context 'when the expanded size is within the limit' do
+        let(:value) { 'x-$big$big' }
+
+        it 'expands the value without reading the flag or logging', :aggregate_failures do
+          is_expected.to eq('x-abcdeabcde')
+          expect(Gitlab::Ci::Variables::Collection).not_to have_received(:expanded_size_limit_enabled?)
+          expect(Gitlab::Ci::Variables::Collection).not_to have_received(:log_expanded_size_limit_exceeded)
+        end
+      end
+    end
+  end
 end

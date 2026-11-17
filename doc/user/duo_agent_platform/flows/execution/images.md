@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Default image contents, and how to replace it with a custom, hardened, or offline image to run GitLab Duo Agent Platform flows in CI/CD.
 title: Configure images for flow execution
 ---
@@ -47,8 +47,8 @@ The following table lists the current pinned versions:
 | `git-lfs`                             | UBI 9 stock                                             |
 | Node.js                               | 20 (UBI 9 module stream `nodejs:20`)                    |
 | `npm`                                 | Bundled with Node.js 20                                 |
-| `@gitlab/duo-cli`                     | 9.27.0                                                  |
-| `glab` (GitLab CLI)                   | 1.120.0                                                 |
+| `@gitlab/duo-cli`                     | 10.3.0                                                  |
+| `glab` (GitLab CLI)                   | 1.128.0                                                 |
 | `@anthropic-ai/sandbox-runtime` (SRT) | 0.0.77 (via npm)                                        |
 | `bwrap` (bubblewrap)                  | AlmaLinux 9 EPEL (plain binary, root-based sandboxing)  |
 | `socat`                               | AlmaLinux 9 EPEL                                        |
@@ -124,12 +124,17 @@ For more information about SRT and how to install it on a custom image, see [rem
 
 If you use a custom Docker image, ensure that the following commands are available for the agent to function correctly:
 
-- `git`
+- `git` 2.31 or later. Flows authenticate Git operations with a credential helper
+  that is set through environment variables, which earlier versions of Git ignore. With an
+  earlier version, Git operations that need the flow's token, such as pushes, fail.
 - `curl`, which downloads the GitLab Duo CLI binary at flow startup.
 
 Most base images include these commands by default. However, minimal images (like `alpine` variants)
 might require you to install them explicitly. If needed, you can install missing commands in the
 [setup script configuration](_index.md#configure-setup-scripts).
+
+Flows with [`coding_environment: none`](../custom_flows_schema.md#coding_environment) skip setup
+scripts. For these flows, the image itself must include `curl` or the GitLab Duo CLI.
 
 > [!note]
 > In GitLab 18.9 and earlier, there is [a known issue (587996)](https://gitlab.com/gitlab-org/gitlab/-/work_items/587996) where flows might fail with newer versions of `git` in custom images. This issue is resolved in `@gitlab/duo-cli` version 8.71.0.
@@ -187,14 +192,14 @@ To configure flows for an offline environment:
    [GitLab package registry](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/packages):
 
    ```shell
-   curl --location "https://gitlab.com/api/v4/projects/46519181/packages/generic/duo-cli/9.27.0/duo-linux-x64" \
+   curl --location "https://gitlab.com/api/v4/projects/46519181/packages/generic/duo-cli/10.3.0/duo-linux-x64" \
      --output duo-linux-x64
    ```
 
 1. Build a custom image that includes the binary:
 
    ```dockerfile
-   FROM registry.gitlab.com/gitlab-org/duo-workflow/default-docker-image/workflow-generic-image:v0.0.21
+   FROM registry.gitlab.com/gitlab-org/duo-workflow/default-docker-image/workflow-generic-image:v0.1.1
    COPY duo-linux-x64 /usr/local/bin/duo
    RUN chmod +x /usr/local/bin/duo
    ```
@@ -346,14 +351,14 @@ The following table lists the current pinned versions:
 | `git-lfs`                             | UBI 9 stock                                              |
 | Node.js                               | 20 (UBI 9 module stream `nodejs:20`)                     |
 | `npm`                                 | Bundled with Node.js 20                                  |
-| `@gitlab/duo-cli`                     | 9.27.0                                                   |
-| `glab` (GitLab CLI)                   | 1.120.0                                                  |
+| `@gitlab/duo-cli`                     | 10.3.0                                                   |
+| `glab` (GitLab CLI)                   | 1.128.0                                                  |
 | `@anthropic-ai/sandbox-runtime` (SRT) | 0.0.77 (via npm)                                         |
 | `bwrap` (bubblewrap)                  | AlmaLinux 9 EPEL (plain binary, userns-based sandboxing) |
 | `socat`                               | AlmaLinux 9 EPEL                                         |
 | `rg` (ripgrep)                        | AlmaLinux 9 EPEL                                         |
 | `unshare`                             | UBI 9 (`util-linux-core`)                                |
-| Runtime user                          | Non-root, UID 1001 (`duo-runner`)                        |
+| Runtime user                          | Non-root, UID 1001 (`duo-runner`), `HOME=/home/duo-runner` |
 
 The image includes the GitLab Duo CLI and `glab`. Outbound access to `registry.npmjs.org` or `registry.gitlab.com`
 is not needed at flow execution time.

@@ -441,7 +441,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     it { is_expected.to have_graphql_type(Types::MergeRequestType.connection_type) }
     it { is_expected.to have_graphql_resolver(Resolvers::ProjectMergeRequestsResolver) }
 
-    it do
+    it 'accepts the merge request filter, sort and pagination arguments' do
       is_expected.to include_graphql_arguments(
         :iids,
         :source_branches,
@@ -488,6 +488,15 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
     it { is_expected.to have_graphql_type(Types::Ci::PipelineCountsType) }
     it { is_expected.to have_graphql_resolver(Resolvers::Ci::ProjectPipelineCountsResolver) }
+  end
+
+  describe 'newMergeRequestPipelines field' do
+    subject { described_class.fields['newMergeRequestPipelines'] }
+
+    it { is_expected.to have_graphql_resolver(Resolvers::Ci::NewMergeRequestPipelinesResolver) }
+
+    # The page's "100+" badge needs `count(limit: 100)` to see 101 rows.
+    it { is_expected.to have_attributes(max_page_size: 101) }
   end
 
   describe 'snippets field' do
@@ -685,7 +694,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
     it { is_expected.to have_graphql_type(Types::Ci::JobType.connection_type) }
 
-    it do
+    it 'accepts exactly the job filter and pagination arguments' do
       is_expected.to have_graphql_arguments(:statuses, :with_artifacts, :name, :sources,
         :after, :before, :first, :last, :kind, :pipeline_iid)
     end
@@ -1437,23 +1446,37 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         end
       end
 
-      context 'without read_code permissions' do
+      context 'as a guest' do
         before do
           project.add_guest(current_user)
         end
 
-        it 'returns an empty array' do
+        it 'returns nil' do
           expect(protectable_branches).to be_nil
         end
       end
 
-      context 'with read_code permissions' do
+      context 'as a developer, who can read code but not protect branches' do
         before do
-          project.add_member(current_user, Gitlab::Access::REPORTER)
+          project.add_developer(current_user)
         end
 
-        it 'returns all the branch names' do
-          expect(protectable_branches).to match_array(branch_names)
+        it 'returns nil' do
+          expect(protectable_branches).to be_nil
+        end
+      end
+
+      context 'when the repository is disabled' do
+        before do
+          project.project_feature.update!(
+            repository_access_level: ProjectFeature::DISABLED,
+            merge_requests_access_level: ProjectFeature::DISABLED,
+            builds_access_level: ProjectFeature::DISABLED
+          )
+        end
+
+        it 'returns nil even for a maintainer' do
+          expect(protectable_branches).to be_nil
         end
       end
     end
@@ -1974,7 +1997,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       project.add_maintainer(user)
     end
 
-    it do
+    it 'returns the protection tag rule with its pattern and access levels' do
       is_expected.to have_attributes(size: 1).and contain_exactly(
         a_hash_including(
           'tagNamePattern' => 'mutable',

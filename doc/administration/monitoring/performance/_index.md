@@ -1,7 +1,7 @@
 ---
 stage: Shared responsibility based on functional area
 group: Shared responsibility based on functional area
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: GitLab Performance Monitoring
 ---
@@ -81,6 +81,7 @@ The following environment variables are recognized:
 {{< history >}}
 
 - Introduced in GitLab 19.5 as an [experiment](../../../policy/development_stages_support.md).
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264876) in GitLab 19.6 to delete collected history when the sample interval changes.
 
 {{< /history >}}
 
@@ -92,6 +93,25 @@ This feature is an experiment and is not ready for production use.
 Test it outside of production first.
 
 `pg_ash` is not installed by default, and sampling is off by default.
+
+Prerequisites:
+
+- For the database user that GitLab connects as:
+  - The `CREATE` privilege on the main database
+  - The `SELECT` privilege on `pg_stat_activity` and the `EXECUTE` privilege on
+    `pg_stat_get_activity(integer)`
+
+PostgreSQL grants the `pg_stat_activity` privileges to all users by default.
+If a privilege is missing, the install Rake task stops and prints the `GRANT` statements
+to run as a database superuser.
+If the `pg_stat_activity` privileges are missing after the install, the status Rake task
+prints the same statements.
+
+Without the privileges of the `pg_read_all_stats` role, `pg_ash` samples only the sessions of
+the database user that GitLab connects as.
+PostgreSQL hides what the sessions of other users are doing, such as a console session that holds a lock.
+In this case, the install Rake task prints a warning with the `GRANT` statement.
+The `pg_read_all_stats` role also allows reading the queries and statistics of all database users.
 
 {{< tabs >}}
 
@@ -185,6 +205,11 @@ sudo -u git -H bundle exec rake gitlab:db:pg_ash:uninstall RAILS_ENV=production
 
 {{< /tabs >}}
 
+Each GitLab version supports one `pg_ash` version.
+If the {{< ui text="DatabaseDiagnostics|Active session history" >}} tab says
+that this version of GitLab needs another `pg_ash` version, for example after you upgrade GitLab,
+uninstall `pg_ash` and install it again. Uninstalling deletes every sample.
+
 To turn on sampling:
 
 1. Sign in as a user with administrator access.
@@ -199,13 +224,102 @@ A background thread in the Sidekiq process takes the samples.
 Only one process samples at a time, so the interval you set is the interval for the whole instance.
 Sampling needs the GitLab Prometheus metrics endpoint, which is on by default.
 Sampling stops when Sidekiq stops, so a restart or a deployment can lose samples.
+If three samples in a row fail, no process tries to sample again for about 90 seconds.
 
 A change to either setting applies without a restart, but not at once.
 Each Sidekiq process reads the new value in up to 90 seconds.
 
+> [!warning]
+> When a new sample interval applies, GitLab deletes all samples and summaries collected so far.
+> Samples taken at different intervals can't be compared.
+> If sampling is already off when you change the interval, GitLab deletes them when you turn sampling back on.
+
 `PG_ASH_SAMPLER_INTERVAL_SECONDS` sets how often a Sidekiq process checks whether it should take
 over as the sampling process.
 It does not set the sample interval.
+
+### View active session history
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/608101) as an [experiment](../../../policy/development_stages_support.md#experiment) in GitLab 19.6.
+
+{{< /history >}}
+
+View the load on the main database in a time range, by wait event type, and the queries that caused it.
+
+Prerequisites:
+
+- Administrator access.
+- `pg_ash` installed. Session sampling must be turned on to record new activity.
+
+To view active session history:
+
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Monitoring" >}} > {{< ui text="Database diagnostics" >}}.
+1. Select the {{< ui text="DatabaseDiagnostics|Active session history" >}} tab.
+1. Optional. From the {{< ui text="DatabaseDiagnostics|Time range" >}} dropdown list, select a time range.
+   The default is the last hour.
+   To choose a start and end, select {{< ui text="DatabaseDiagnostics|Custom" >}},
+   then select the {{< ui text="From" >}} and {{< ui text="To" >}} dates and times.
+
+A time range can be up to 24 hours long, and start up to 30 days ago.
+A time range shorter than 61 minutes starts earlier, so that it is 61 minutes long.
+The data ends at the last minute that the `pg_ash_rollup_minute_worker` job summarized,
+so the newest data is usually one or two minutes old.
+The tab shows:
+
+- {{< ui text="DatabaseDiagnostics|Database load" >}}: A chart of the average number of active sessions in each minute, stacked by wait event type. An average of 1 means one session ran or waited for the whole minute, or two sessions for half a minute.
+- {{< ui text="DatabaseDiagnostics|Wait event types" >}}: The share of the load for each wait event type,
+  and the average and peak number of active sessions.
+  `CPU*` counts sessions that were active without a wait event.
+  These sessions were running on the CPU, or in a part of PostgreSQL that does not report wait events.
+- {{< ui text="DatabaseDiagnostics|Top queries" >}}: The queries that caused the most load, across all wait event types.
+
+When a time range starts before the oldest minute summary in `pg_ash`,
+for example on the first day after you install it, `pg_ash` reads hourly summaries instead:
+
+- The time range widens to whole hours.
+  The current hour has no hourly summary yet, so its load is missing.
+- The {{< ui text="DatabaseDiagnostics|Database load" >}} chart shows the average load in each hour. An hour without an hourly summary, such as the current hour, shows as a gap.
+- {{< ui text="DatabaseDiagnostics|Peak active sessions" >}} shows {{< ui text="DatabaseDiagnostics|Not available" >}}.
+- Time without summarized samples, such as before the install or the current hour, counts as no load,
+  so averages are lower than the load while sampling ran.
+
+The tab shows only sessions on the primary database, so load on read replicas does not appear.
+Sessions of other database users appear only if the GitLab database user has the `pg_read_all_stats` role.
+
+#### Query IDs and text
+
+`pg_ash` records the query ID that PostgreSQL reports for each active session.
+PostgreSQL computes query IDs when `compute_query_id` is `on`,
+or when it is `auto` and the `pg_stat_statements` library is loaded.
+Load without a query ID shows as {{< ui text="DatabaseDiagnostics|Not attributed to a query" >}}.
+This load includes queries that are waiting for a table lock,
+because PostgreSQL usually assigns a query ID only after a query gets its table locks.
+In {{< ui text="DatabaseDiagnostics|Top queries" >}}, this row also includes the load
+from queries outside the top queries of each minute,
+or with fewer than three samples in that minute.
+On hourly summaries, it also includes queries outside the top 100 of each hour.
+
+The query text comes from the `pg_stat_statements` extension in the main database.
+Queries, transaction commands, and schema changes or maintenance that can hold heavy locks,
+such as `ALTER TABLE`, `CREATE INDEX`, or `VACUUM`, show their text.
+Values, such as strings and numbers, show as placeholders, for example `$1`.
+Comments are removed, and names, such as table and column names, show as written.
+A query shows {{< ui text="DatabaseDiagnostics|Query text not available" >}} when:
+
+- The extension is not installed or no longer has the query.
+- The statement is another type, such as `ALTER ROLE` or `COPY` to a file,
+  because these can contain passwords.
+- The text contains a backslash. With `standard_conforming_strings` turned off,
+  a backslash can change where a value ends.
+- The statement has not finished. `pg_stat_statements` stores text only for finished statements,
+  so a schema change that is still waiting for a lock shows only its query ID.
+  The text appears after the same statement finishes, also for the minutes it spent waiting.
+
+To read a query that does not fit, select {{< ui text="DatabaseDiagnostics|Show full query" >}}.
+Query text is limited to 1,000 characters.
 
 ### Rollup and retention
 
@@ -230,4 +344,4 @@ Raw samples are removed only after they are summarized.
 If a rotation cannot confirm this, it fails and the `gitlab_pg_ash_consecutive_rotate_failures`
 metric increases. The `gitlab:db:pg_ash:status` Rake task shows the same counter.
 
-The jobs stop when you turn off sampling. Data collected until then stays until you uninstall `pg_ash`.
+The jobs stop when you turn off sampling. Data collected until then stays until you uninstall `pg_ash` or a new sample interval applies.

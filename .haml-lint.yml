@@ -34,6 +34,8 @@ linters:
     include:
       - 'app/views/**/*.haml'
       - 'ee/app/views/**/*.haml'
+      - 'domains/*/app/views/**/*.haml'
+      - 'domains/*/ee/app/views/**/*.haml'
 
   EmptyObjectReference:
     enabled: true
@@ -200,6 +202,8 @@ linters:
     include:
       - 'app/views/**/*.haml'
       - 'ee/app/views/**/*.haml'
+      - 'domains/*/app/views/**/*.haml'
+      - 'domains/*/ee/app/views/**/*.haml'
       - 'app/components/**/*.haml'
       - 'ee/app/components/**/*.haml'
     exclude:
@@ -232,7 +236,6 @@ linters:
       - 'ee/app/views/notify/compliance_project_frameworks_csv_email.haml'
       - 'ee/app/views/notify/compliance_standards_adherence_csv_email.haml'
       - 'ee/app/views/notify/compliance_violations_csv_email.haml'
-      - 'ee/app/views/projects/_importing_alert.haml'
       - 'ee/app/views/projects/protected_environments/_deployment_approval_options.haml'
       - 'ee/app/views/projects/protected_tags/_protected_tag_extra_create_access_levels.haml'
       - 'ee/app/views/shared/issuable/_approver_suggestion.haml'

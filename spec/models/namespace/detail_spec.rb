@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Namespace::Detail, type: :model, feature_category: :groups_and_projects do
+RSpec.describe Namespace::Detail, feature_category: :groups_and_projects do
   describe 'associations' do
     it { is_expected.to belong_to :namespace }
     it { is_expected.to belong_to(:creator).class_name('User') }
@@ -101,6 +101,37 @@ RSpec.describe Namespace::Detail, type: :model, feature_category: :groups_and_pr
         expect(namespace_detail.transfer_attempt_count).to eq(3)
         expect(namespace_detail.transfer_last_error).to eq('some error')
       end
+    end
+  end
+
+  describe 'jsonb_accessor for ID fields' do
+    let(:namespace_detail) { create(:namespace).namespace_details }
+    # IDs on a cell start far above the 4-byte integer range
+    let(:cell_id) { 9_000_000_000_001 }
+
+    where(:field) do
+      [
+        :last_changed_by_user_id,
+        :deletion_scheduled_by_user_id,
+        :transfer_initiated_by_user_id,
+        :transfer_target_parent_id,
+        :organization_transfer_source_id,
+        :organization_transfer_completed_organization_id
+      ]
+    end
+
+    with_them do
+      it 'stores and loads an ID above the 4-byte integer range' do
+        namespace_detail.update!(field => cell_id)
+
+        expect(namespace_detail.reload.public_send(field)).to eq(cell_id)
+      end
+    end
+
+    it 'loads an ID above the 4-byte integer range that is already stored' do
+      namespace_detail.update_column(:state_metadata, { 'deletion_scheduled_by_user_id' => cell_id })
+
+      expect(namespace_detail.reload.deletion_scheduled_by_user_id).to eq(cell_id)
     end
   end
 

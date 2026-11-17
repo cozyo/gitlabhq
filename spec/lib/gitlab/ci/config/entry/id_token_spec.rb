@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::IdToken do
+RSpec.describe Gitlab::Ci::Config::Entry::IdToken, feature_category: :pipeline_composition do
   context 'when given `aud` as a string' do
     it 'is valid' do
       config = { aud: 'https://gitlab.com' }

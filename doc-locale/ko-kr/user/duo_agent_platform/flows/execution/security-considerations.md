@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "CI/CD의 플로우를 위한 보안 모델, 에이전트 구성 파일의 위험성, 그리고 권장되는 보호 조치를 이해합니다."
 title: 플로우 실행을 위한 보안 고려 사항
 ---

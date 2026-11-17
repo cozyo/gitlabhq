@@ -9,7 +9,7 @@ RSpec.describe Board, feature_category: :planning_views do
   describe 'relationships' do
     it { is_expected.to belong_to(:project) }
 
-    it do
+    it 'has many lists ordered by type and position, deleted with the board' do
       is_expected.to have_many(:lists).order(list_type: :asc, position: :asc).dependent(:delete_all)
         .inverse_of(:board)
     end
@@ -38,7 +38,7 @@ RSpec.describe Board, feature_category: :planning_views do
       context 'when project is present' do
         subject { described_class.new(project: project) }
 
-        it do
+        it 'validates that group is absent' do
           is_expected.to validate_absence_of(:group)
             .with_message(_("can't be specified if a project was already provided"))
         end

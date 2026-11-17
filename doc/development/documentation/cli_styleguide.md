@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: For assistance with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Structure, style, and language conventions for glab CLI reference documentation.
 title: GitLab CLI (glab) documentation
 ---
@@ -91,7 +91,7 @@ The short description is generated from the `Short` field of the Go command defi
 - Do not duplicate the title.
 - End with a period.
 - For experimental commands, append `(EXPERIMENTAL)` after the sentence.
-  For example: `Create a new stacked diff. (EXPERIMENTAL)`
+  For example: `Create a new stack. (EXPERIMENTAL)`
 
 > [!note]
 > Short descriptions should use verbs consistent with the command grammar

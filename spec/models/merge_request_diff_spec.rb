@@ -123,6 +123,7 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
       it { expect(merge_head.head_commit_sha).to eq(merge_request.merge_ref_head.diff_refs.head_sha) }
       it { expect(merge_head.base_commit_sha).to eq(merge_request.merge_ref_head.diff_refs.base_sha) }
       it { expect(merge_head.start_commit_sha).to eq(merge_request.target_branch_sha) }
+      it { expect(merge_head.reload.patch_id_sha).to be_nil }
 
       it 'does not enqueue KeepAroundRefsWorker for merge_head diffs' do
         mr = create(:merge_request)
@@ -165,6 +166,51 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
         collection.to_a
 
         expect(Gitlab::GitalyClient.get_request_count).to eq(initial_count)
+      end
+
+      def track_row_build_depths(mr_diff)
+        baseline = described_class.connection.open_transactions
+
+        [].tap do |depths|
+          allow(mr_diff).to receive(:build_merge_request_diff_files).and_wrap_original do |original, *args|
+            depths << (described_class.connection.open_transactions - baseline)
+            original.call(*args)
+          end
+        end
+      end
+
+      it 'builds the diff file rows outside of the save transaction', :aggregate_failures do
+        mr_diff = merge_request.merge_request_diffs.build
+        build_depths = track_row_build_depths(mr_diff)
+
+        mr_diff.preload_gitaly_data
+
+        expect(build_depths).to eq([0])
+
+        mr_diff.save!
+
+        expect(build_depths).to eq([0])
+        expect(mr_diff.merge_request_diff_files.count).to eq(20)
+      end
+
+      it 'does not build the diff file rows for a persisted diff' do
+        mr_diff = described_class.find(merge_request.merge_request_diff.id)
+        build_depths = track_row_build_depths(mr_diff)
+
+        mr_diff.preload_gitaly_data
+
+        expect(build_depths).to be_empty
+      end
+
+      it 'detects generated files from the known merge base' do
+        mr_diff = merge_request.merge_request_diffs.build
+        mr_diff.send(:ensure_commit_shas)
+
+        expect(mr_diff.compare).to receive(:generated_files)
+          .with(merge_base: mr_diff.base_commit_sha)
+          .and_call_original
+
+        mr_diff.preload_gitaly_data
       end
 
       context 'when compare_diffs_preloaded returns nil' do
@@ -488,6 +534,19 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
       it 'returns records for outdated merge request versions' do
         is_expected.to contain_exactly(outdated.id, closed.id, merged.id)
       end
+
+      it 'returns records across multiple batches' do
+        stub_const("#{described_class}::BATCH_SIZE", 1)
+
+        is_expected.to contain_exactly(outdated.id, closed.id, merged.id)
+      end
+
+      it 'returns old merged diffs first, then old closed diffs, up to the limit' do
+        aggregate_failures do
+          expect(described_class.ids_for_external_storage_migration(limit: 1)).to contain_exactly(merged.id)
+          expect(described_class.ids_for_external_storage_migration(limit: 2)).to contain_exactly(merged.id, closed.id)
+        end
+      end
     end
 
     context 'with limit' do
@@ -509,7 +568,7 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
     context 'when project_id is null' do
       let(:project_id) { nil }
 
-      it do
+      it 'sets project_id to the merge request target project id' do
         expect { subject }.to change { diff.project_id }.from(nil).to(merge_request.target_project_id)
       end
     end
@@ -517,7 +576,7 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
     context 'when project_id is already set' do
       let(:project_id) { create(:project, :stubbed_repository).id }
 
-      it do
+      it 'does not change project_id' do
         expect { subject }.not_to change { diff.project_id }
       end
     end
@@ -612,7 +671,7 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
     end
 
     with_them do
-      it do
+      it 'updates external_diff_store only when stored_externally or external_diff changes' do
         diff.stored_externally = true if change_stored_externally
         diff.external_diff = "new-filename" if change_external_diff
 
@@ -1001,6 +1060,23 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
         end
       end
 
+      context 'when diff_options include ignore_whitespace_change' do
+        let(:diff_options) { { ignore_whitespace_change: true } }
+
+        it 'detects generated files from the stored diffs without decorating them' do
+          expect(Gitlab::Diff::File).not_to receive(:new)
+          expect_next_instance_of(Compare) do |comparison|
+            expect(comparison).to receive(:generated_files)
+              .with(diffs: all(be_a(Gitlab::Git::Diff)))
+              .and_call_original
+          end
+
+          diffs = diff_with_commits.paginated_diffs(1, 10, diff_options)
+
+          expect(diffs).to be_a(Gitlab::Diff::FileCollection::Compare)
+        end
+      end
+
       context 'when persisted files available' do
         it_behaves_like 'diffs with generated files check'
 
@@ -1237,21 +1313,11 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
           expect(diff_with_commits.raw_diffs).not_to be_empty
         end
 
-        it 'skips charset detection when the flag is enabled for the project' do
-          stub_feature_flags(diff_skip_redundant_charset_detection: diff_with_commits.project)
+        it 'skips charset detection' do
+          merge_request_diff = diff_with_commits
 
           expect(Gitlab::Git::DiffCollection).to receive(:new)
             .with(anything, hash_including(skip_charset_detection: true)).and_call_original
-
-          diff_with_commits.raw_diffs
-        end
-
-        it 'does not skip charset detection when the flag is enabled for another project' do
-          merge_request_diff = diff_with_commits
-          stub_feature_flags(diff_skip_redundant_charset_detection: build_stubbed(:project))
-
-          expect(Gitlab::Git::DiffCollection).to receive(:new)
-            .with(anything, hash_including(skip_charset_detection: false)).and_call_original
 
           merge_request_diff.raw_diffs
         end
@@ -1667,40 +1733,6 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
           expect(diff.merge_request_diff_files.size).to eq(20)
           expect(diff.merge_request_diff_files.pluck(:external_diff_size).sum).to be > 0
         end
-
-        context 'when the external_diff_upload_before_save flag is disabled' do
-          before do
-            stub_feature_flags(external_diff_upload_before_save: false)
-          end
-
-          it 'uploads the external diff inside the save transaction, named after the id' do
-            merge_request
-            upload_transaction_depths = []
-            baseline = described_class.connection.open_transactions
-
-            allow_next_instance_of(CarrierWave::Storage::Fog) do |storage|
-              allow(storage).to receive(:store!).and_wrap_original do |original, *args|
-                upload_transaction_depths << (described_class.connection.open_transactions - baseline)
-                original.call(*args)
-              end
-            end
-
-            diff.preload_gitaly_data
-
-            expect(upload_transaction_depths).to be_empty
-            expect(diff).not_to be_stored_externally
-
-            diff.save!
-
-            expect(upload_transaction_depths.size).to eq(1)
-            expect(upload_transaction_depths.first).to be >= 1
-            expect(diff.reload).to be_stored_externally
-            expect(diff.state).to eq('collected')
-            expect(diff.external_diff_store).to eq(remote_store)
-            expect(diff.external_diff.path).to end_with("/mr-#{merge_request.id}/diff-#{diff.id}")
-            expect(diff.merge_request_diff_files.size).to eq(20)
-          end
-        end
       end
 
       context 'when the gitaly data is not preloaded' do
@@ -1824,71 +1856,6 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
       mr = create(:merge_request, :merged_last_month)
 
       expect(mr.merge_request_diff).to be_stored_externally
-    end
-  end
-
-  describe 'scheduling a restore of missing commit rows' do
-    let_it_be(:project) { create(:project, :repository) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
-
-    let(:diff) { described_class.find(merge_request.merge_request_diff.id) }
-    let(:worker) { MergeRequests::RestoreDiffCommitsWorker }
-
-    before do
-      stub_read_new_commits_table
-    end
-
-    context 'when the rows are missing' do
-      before do
-        MergeRequestDiffCommit.where(merge_request_diff_id: diff.id).delete_all
-      end
-
-      it 'schedules from #commits' do
-        expect(worker).to receive(:perform_async).with(diff.id)
-
-        diff.commits
-      end
-
-      it 'schedules from #commits when loading from gitaly' do
-        expect(worker).to receive(:perform_async).with(diff.id)
-
-        diff.commits(load_from_gitaly: true)
-      end
-
-      it 'does not schedule for a later page' do
-        expect(worker).not_to receive(:perform_async)
-
-        diff.commits(limit: 1, page: 2)
-      end
-
-      context 'when the flag is disabled' do
-        before do
-          stub_feature_flags(restore_missing_mr_diff_commits: false)
-        end
-
-        it 'only checks the flag', :aggregate_failures do
-          expect(worker).not_to receive(:perform_async)
-          expect(described_class).not_to receive(:inside_transaction?)
-
-          diff.commits
-        end
-      end
-    end
-
-    context 'when the rows are present' do
-      it 'does not schedule' do
-        expect(worker).not_to receive(:perform_async)
-
-        diff.commits
-      end
-
-      it 'does not schedule when gitaly returns nothing for the stored shas' do
-        allow(Gitlab::Git::Commit).to receive(:batch_by_oid).and_return([])
-
-        expect(worker).not_to receive(:perform_async)
-
-        expect(diff.commits(load_from_gitaly: true)).to be_empty
-      end
     end
   end
 
@@ -2373,6 +2340,29 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
     end
   end
 
+  describe '#commits_window' do
+    let_it_be(:merge_request) { create(:merge_request) }
+
+    let(:diff) { merge_request.merge_request_diff }
+    let(:all_shas) { diff.commits(load_from_gitaly: true).map(&:sha) }
+
+    shared_examples 'a window of commits' do
+      it 'returns the commits at the offset in stored order' do
+        expect(diff.commits_window(offset: 2, limit: 3).map(&:sha)).to eq(all_shas[2, 3])
+      end
+    end
+
+    it_behaves_like 'a window of commits'
+
+    context 'when reading the old commits table' do
+      before do
+        stub_read_new_commits_table(false)
+      end
+
+      it_behaves_like 'a window of commits'
+    end
+  end
+
   describe '#commits' do
     include ProjectForksHelper
 
@@ -2491,7 +2481,7 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
     let(:test_dir) { 'tmp/tests/external-diffs' }
     let(:cache_dir) { File.join(Dir.tmpdir, "project-#{diff.project.id}-external-mr-#{diff.merge_request_id}-diff-#{diff.id}-cache") }
     let(:cache_filepath) { File.join(cache_dir, "diff-#{diff.id}") }
-    let(:external_diff_content) { diff.opening_external_diff { |diff| diff.read } }
+    let(:external_diff_content) { diff.opening_external_diff(&:read) }
 
     around do |example|
       FileUtils.mkdir_p(test_dir)
@@ -2854,6 +2844,5 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
 
   it_behaves_like 'it has loose foreign keys' do
     let(:factory_name) { :merge_request_diff }
-    let(:worker_class) { LooseForeignKeys::MergeRequestDiffCommitCleanupWorker }
   end
 end

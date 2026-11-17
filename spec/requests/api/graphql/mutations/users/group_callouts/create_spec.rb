@@ -43,6 +43,15 @@ RSpec.describe 'Create a user group callout', feature_category: :shared do
       end
     end
 
+    it 'returns the group callout to a granular token' do
+      pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(group),
+        permissions: %w[dismiss_ui_notification])
+
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(mutation_response['userGroupCallout']['groupId']).to eq(group.to_global_id.to_s)
+    end
+
     it 'returns no errors' do
       post_graphql_mutation(mutation, current_user: current_user)
 

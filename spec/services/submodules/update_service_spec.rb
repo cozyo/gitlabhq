@@ -23,7 +23,7 @@ RSpec.describe Submodules::UpdateService, feature_category: :source_code_managem
 
   describe "#execute" do
     shared_examples 'returns error result' do
-      it do
+      it 'returns an error status with the expected error message' do
         result = subject.execute
 
         expect(result[:status]).to eq :error

@@ -36,7 +36,14 @@ module Mutations
 
       argument :merge_after, ::Types::TimeType,
         required: false,
-        description: copy_field_description(Types::MergeRequestType, :merge_after)
+        description: "#{copy_field_description(Types::MergeRequestType, :merge_after)} " \
+          'To remove the merge schedule, set `mergeAfter` and `mergeBefore` to `null`.'
+
+      argument :merge_before, ::Types::TimeType,
+        required: false,
+        description: "#{copy_field_description(Types::MergeRequestType, :merge_before)} " \
+          'Set to `null` to remove the end time.',
+        experiment: { milestone: '19.6' }
 
       argument :remove_source_branch, GraphQL::Types::Boolean,
         required: false,
@@ -74,7 +81,7 @@ module Mutations
 
         args[:force_remove_source_branch] = args.delete(:remove_source_branch) if args.key?(:remove_source_branch)
 
-        args.compact
+        args.compact.merge(args.slice(:merge_after, :merge_before))
       end
     end
   end

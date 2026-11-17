@@ -491,7 +491,13 @@ RSpec.describe Gitlab::Metrics::RequestsRackMiddleware, :aggregate_failures, fea
 
         described_class.initialize_slis!
 
-        expect(described_class.http_requests_total.values.keys).to contain_exactly(*expected_labels)
+        expect(described_class.http_requests_total.values.keys).to match_array(expected_labels)
+      end
+
+      it 'builds the rate limiter endpoint resolver' do
+        expect(Gitlab::RackAttack::LabkitRateLimit::EndpointResolver).to receive(:instance)
+
+        described_class.initialize_slis!
       end
 
       it 'sets labels for http_request_duration_seconds' do

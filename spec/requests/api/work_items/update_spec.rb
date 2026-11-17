@@ -7,12 +7,38 @@ RSpec.describe API::WorkItems::Update, feature_category: :portfolio_management d
   let_it_be(:group) { create(:group, :private, reporters: user) }
   let_it_be(:project) { create(:project, :private, group: group, reporters: user) }
   let_it_be(:work_item) { create(:work_item, :task, project: project) }
+  let_it_be(:label) { create(:label, project: project) }
+  let_it_be(:milestone) { create(:milestone, project: project) }
+  let_it_be_with_reload(:parent_work_item) { create(:work_item, :issue, project: project) }
 
   before do
     stub_feature_flags(work_item_rest_api: user)
   end
 
   shared_examples 'work item update endpoint' do
+    context 'with an unknown fields value' do
+      it 'returns 400 without updating the work item', :aggregate_failures do
+        patch api(api_request_path, user), params: { title: 'Updated title', fields: 'bogus' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('fields does not have a valid value: bogus')
+        expect(work_item.reload.title).not_to eq('Updated title')
+      end
+    end
+
+    context 'with an unknown features value' do
+      it 'returns 400 without updating the work item', :aggregate_failures do
+        patch api(api_request_path, user), params: {
+          title: 'Updated title',
+          features: { bogus_feature: { anything: 1 } }
+        }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('features does not have a valid value: bogus_feature')
+        expect(work_item.reload.title).not_to eq('Updated title')
+      end
+    end
+
     context 'with title update' do
       it 'updates the title and returns 200' do
         patch api(api_request_path, user), params: { title: 'Updated title' }
@@ -20,6 +46,32 @@ RSpec.describe API::WorkItems::Update, feature_category: :portfolio_management d
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['title']).to eq('Updated title')
         expect(work_item.reload.title).to eq('Updated title')
+      end
+    end
+
+    context 'when the user reaches the work item update limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(work_item_update_limit: 1)
+      end
+
+      it 'returns 429 and keeps the work item unchanged', :aggregate_failures do
+        patch api(api_request_path, user), params: { title: 'first title' }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        patch api(api_request_path, user), params: { title: 'second title' }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(work_item.reload.title).to eq('first title')
+      end
+
+      it 'does not throttle another user' do
+        other_user = create(:user, reporter_of: group)
+        stub_feature_flags(work_item_rest_api: [user, other_user])
+
+        patch api(api_request_path, user), params: { title: 'first title' }
+        patch api(api_request_path, other_user), params: { title: 'second title' }
+
+        expect(response).to have_gitlab_http_status(:ok)
       end
     end
 
@@ -63,6 +115,29 @@ RSpec.describe API::WorkItems::Update, feature_category: :portfolio_management d
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response.dig('features', 'description', 'description')).to eq('Updated description')
         expect(work_item.reload.description).to eq('Updated description')
+      end
+
+      it 'ignores undeclared attributes nested in the feature #security', :aggregate_failures do
+        incident_type = build(:work_item_system_defined_type, :incident)
+
+        patch api(api_request_path, user), as: :json, params: {
+          features: {
+            description: {
+              description: 'Updated description',
+              work_item_type_id: incident_type.id,
+              description_html: '<img src=x onerror="alert(1)">',
+              cached_markdown_version: 999_999_999,
+              skip_markdown_cache_validation: true
+            }
+          }
+        }
+
+        expect(response).to have_gitlab_http_status(:ok)
+
+        work_item.reload
+        expect(work_item.work_item_type.base_type).to eq('task')
+        expect(work_item.description_html).not_to include('onerror')
+        expect(work_item.cached_markdown_version).not_to eq(999_999_999)
       end
     end
 
@@ -142,15 +217,26 @@ RSpec.describe API::WorkItems::Update, feature_category: :portfolio_management d
     end
 
     context 'with hierarchy feature' do
-      let(:parent_work_item) { create(:work_item, :issue, project: project) }
-
       it 'sets the parent work item' do
+        # Default 100 -> 104: resolve_project_access_from_memberships looks up memberships and shares (!263762).
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(104)
+
         patch api(api_request_path, user), params: {
           features: { hierarchy: { parent_id: parent_work_item.id } }
         }
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(work_item.reload.work_item_parent).to eq(parent_work_item)
+      end
+
+      it 'returns has_children on the updated work item when the field is requested' do
+        create(:parent_link, work_item: work_item, work_item_parent: parent_work_item)
+
+        patch api("#{base_path}/#{parent_work_item.iid}", user),
+          params: { title: 'Updated parent', fields: 'has_children' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include('title' => 'Updated parent', 'has_children' => true)
       end
 
       it 'removes the parent work item when parent_id is null' do
@@ -327,6 +413,8 @@ RSpec.describe API::WorkItems::Update, feature_category: :portfolio_management d
         patch api(api_request_path, user), params: { features: { description: { description: 'Some text' } } }
 
         expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('Following features are not supported by Task type: description')
+        expect(json_response['unsupported_features']).to match_array(['description'])
       end
     end
 
@@ -342,8 +430,6 @@ RSpec.describe API::WorkItems::Update, feature_category: :portfolio_management d
   describe 'PATCH /namespaces/:id/-/work_items/:work_item_iid' do
     let(:base_path) { "/namespaces/#{CGI.escape(project.project_namespace.full_path)}/-/work_items" }
     let(:api_request_path) { "#{base_path}/#{work_item.iid}" }
-    let(:label) { create(:label, project: project) }
-    let(:milestone) { create(:milestone, project: project) }
 
     it_behaves_like 'work item update endpoint'
 
@@ -371,8 +457,6 @@ RSpec.describe API::WorkItems::Update, feature_category: :portfolio_management d
   describe 'PATCH /projects/:id/-/work_items/:work_item_iid' do
     let(:base_path) { "/projects/#{project.id}/-/work_items" }
     let(:api_request_path) { "#{base_path}/#{work_item.iid}" }
-    let(:label) { create(:label, project: project) }
-    let(:milestone) { create(:milestone, project: project) }
 
     it_behaves_like 'work item update endpoint'
 

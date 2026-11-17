@@ -11,7 +11,7 @@ RSpec.describe Ci::PipelineMetadata, feature_category: :pipeline_composition do
     it { is_expected.to validate_presence_of(:project) }
     it { is_expected.to validate_presence_of(:pipeline) }
 
-    it do
+    it 'defines a prefixed auto_cancel_on_new_commit enum of conservative, interruptible and none' do
       is_expected.to define_enum_for(
         :auto_cancel_on_new_commit
       ).with_values(
@@ -19,7 +19,7 @@ RSpec.describe Ci::PipelineMetadata, feature_category: :pipeline_composition do
       ).with_prefix
     end
 
-    it do
+    it 'defines a prefixed auto_cancel_on_job_failure enum of none and all' do
       is_expected.to define_enum_for(
         :auto_cancel_on_job_failure
       ).with_values(

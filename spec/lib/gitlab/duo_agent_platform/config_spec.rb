@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_platform do
+  include FakeBlobHelpers
+
   let_it_be(:project) { create(:project, :repository) }
 
   let(:config) { described_class.new(project) }
@@ -11,15 +13,18 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
   let(:default_branch) { 'main' }
   let(:commit_sha) { 'abc123' }
 
+  def stub_config_file(content, path: config_path, repository: project.repository, size: nil)
+    blob = content && fake_blob(path: path, data: content, size: size || content.bytesize)
+    allow(repository).to receive(:blob_at).with(default_branch, path, limit: anything).and_return(blob)
+  end
+
   before do
     allow(project).to receive(:default_branch).and_return(default_branch)
     commit = Struct.new(:sha).new(commit_sha)
     allow(project.repository).to receive(:commit).with(default_branch).and_return(commit)
     # dap_agent_config_candidate is on by default in specs and no candidate file exists, so
     # every example below also exercises the fallback to CONFIG_FILE_NAME.
-    allow(project.repository).to receive(:blob_data_at)
-                                   .with(default_branch, candidate_path)
-                                   .and_return(nil)
+    stub_config_file(nil, path: candidate_path)
   end
 
   context 'when the repository is empty' do
@@ -34,7 +39,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
     end
 
     it 'does not ask Gitaly for either config file' do
-      expect(project.repository).not_to receive(:blob_data_at)
+      expect(project.repository).not_to receive(:blob_at)
 
       expect(config.config_present?).to be(false)
     end
@@ -42,9 +47,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
   describe 'candidate config file' do
     before do
-      allow(project.repository).to receive(:blob_data_at)
-                                     .with(default_branch, config_path)
-                                     .and_return("image: primary:1.0")
+      stub_config_file("image: primary:1.0")
     end
 
     context 'when the flag is disabled' do
@@ -53,7 +56,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       it 'reads the primary file and never looks for the candidate' do
-        expect(project.repository).not_to receive(:blob_data_at).with(default_branch, candidate_path)
+        expect(project.repository).not_to receive(:blob_at).with(default_branch, candidate_path, limit: anything)
 
         expect(config.default_image).to eq('primary:1.0')
       end
@@ -65,17 +68,13 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       it 'reads the candidate file' do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, candidate_path)
-                                       .and_return("image: candidate:2.0")
+        stub_config_file("image: candidate:2.0", path: candidate_path)
 
         expect(config.default_image).to eq('candidate:2.0')
       end
 
       it 'falls back to the primary file when the candidate is absent' do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, candidate_path)
-                                       .and_return(nil)
+        stub_config_file(nil, path: candidate_path)
 
         expect(config.default_image).to eq('primary:1.0')
       end
@@ -83,11 +82,9 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       it 'is not read for a different project' do
         other_project = create(:project, :repository)
         allow(other_project).to receive(:default_branch).and_return(default_branch)
-        allow(other_project.repository).to receive(:blob_data_at)
-                                             .with(default_branch, config_path)
-                                             .and_return("image: other:1.0")
+        stub_config_file("image: other:1.0", repository: other_project.repository)
 
-        expect(other_project.repository).not_to receive(:blob_data_at).with(default_branch, candidate_path)
+        expect(other_project.repository).not_to receive(:blob_at).with(default_branch, candidate_path, limit: anything)
 
         expect(described_class.new(other_project).default_image).to eq('other:1.0')
       end
@@ -97,9 +94,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
     # would keep serving the other file until CACHE_EXPIRY.
     describe 'cache isolation', :use_clean_rails_memory_store_caching do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, candidate_path)
-                                       .and_return("image: candidate:2.0")
+        stub_config_file("image: candidate:2.0", path: candidate_path)
       end
 
       it 'does not serve a cached candidate config after the flag is disabled' do
@@ -123,9 +118,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
   describe '#default_image' do
     context 'when config contains an image' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return("image: ruby:3.0\nother: value")
+        stub_config_file("image: ruby:3.0\nother: value")
       end
 
       it 'returns the image value' do
@@ -135,9 +128,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config file does not exist' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(nil)
+        stub_config_file(nil)
       end
 
       it 'returns nil' do
@@ -147,9 +138,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config does not contain an image key' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return("other_key: value")
+        stub_config_file("other_key: value")
       end
 
       it 'returns nil' do
@@ -172,9 +161,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns the id_tokens hash' do
@@ -187,9 +174,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config does not contain id_tokens' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return("image: ruby:3.0")
+        stub_config_file("image: ruby:3.0")
       end
 
       it 'returns nil' do
@@ -199,9 +184,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config file does not exist' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(nil)
+        stub_config_file(nil)
       end
 
       it 'returns nil' do
@@ -211,9 +194,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when id_tokens is not a hash' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return("id_tokens: invalid")
+        stub_config_file("id_tokens: invalid")
       end
 
       it 'returns nil' do
@@ -234,9 +215,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns the unique list of variable names as strings' do
@@ -246,9 +225,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config does not contain variables' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return("image: ruby:3.0")
+        stub_config_file("image: ruby:3.0")
       end
 
       it 'returns an empty array' do
@@ -258,13 +235,67 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config file does not exist' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(nil)
+        stub_config_file(nil)
       end
 
       it 'returns an empty array' do
         expect(config.variables).to eq([])
+      end
+    end
+  end
+
+  describe '#reference_repository_path' do
+    before do
+      stub_config_file(config_content)
+    end
+
+    context 'when git_strategy sets reference_repository_path' do
+      let(:config_content) do
+        <<~YAML
+          git_strategy:
+            reference_repository_path: /opt/duo/ref.git
+        YAML
+      end
+
+      it 'returns the path' do
+        expect(config.reference_repository_path).to eq('/opt/duo/ref.git')
+      end
+    end
+
+    context 'when git_strategy is not a hash' do
+      let(:config_content) { "git_strategy: /opt/duo/ref.git" }
+
+      it 'returns nil' do
+        expect(config.reference_repository_path).to be_nil
+      end
+    end
+
+    context 'when the path is not a string' do
+      let(:config_content) do
+        <<~YAML
+          git_strategy:
+            reference_repository_path: true
+        YAML
+      end
+
+      it 'returns nil' do
+        expect(config.reference_repository_path).to be_nil
+      end
+    end
+
+    context 'when config does not contain git_strategy' do
+      let(:config_content) { "image: ruby:3.0" }
+
+      it 'returns nil' do
+        expect(config.reference_repository_path).to be_nil
+      end
+    end
+
+    context 'when config file does not exist' do
+      let(:config_content) { nil }
+
+      it 'returns nil' do
+        expect(config.reference_repository_path).to be_nil
       end
     end
   end
@@ -281,9 +312,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns array of commands' do
@@ -299,9 +328,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns array with single command' do
@@ -318,9 +345,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns nil' do
@@ -330,9 +355,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config file does not exist' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(nil)
+        stub_config_file(nil)
       end
 
       it 'returns nil' do
@@ -357,9 +380,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns normalized cache configuration' do
@@ -387,9 +408,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns cache configuration with prefix' do
@@ -411,9 +430,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       context 'with exactly the CI limit of files' do
@@ -464,9 +481,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns cache configuration with string key' do
@@ -489,9 +504,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns cache configuration without key' do
@@ -511,9 +524,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns nil since paths are required' do
@@ -529,9 +540,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns nil' do
@@ -549,9 +558,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns nil' do
@@ -561,9 +568,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config file does not exist' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(nil)
+        stub_config_file(nil)
       end
 
       it 'returns nil' do
@@ -583,9 +588,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns cache configuration without key since files are missing' do
@@ -605,9 +608,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'converts single path to array' do
@@ -628,9 +629,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns nil since paths are empty' do
@@ -642,9 +641,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
   describe '#valid_format?' do
     context 'with valid YAML hash' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return("image: ruby:3.0")
+        stub_config_file("image: ruby:3.0")
       end
 
       it 'returns true' do
@@ -654,9 +651,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'with empty file' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(nil)
+        stub_config_file(nil)
       end
 
       it 'returns false' do
@@ -667,9 +662,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
     context 'when YAML parsing fails' do
       before do
         # Unmatched bracket will cause syntax error
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return("[")
+        stub_config_file("[")
 
         # Ensure cache yields to the block to trigger the parsing
         allow(Rails.cache).to receive(:fetch).and_yield
@@ -677,9 +670,34 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
       it 'returns false and tracks the error' do
         expect(Gitlab::ErrorTracking).to receive(:track_exception)
-                                           .with(instance_of(Psych::SyntaxError), project_id: project.id)
+          .with(instance_of(Gitlab::Config::Loader::FormatError), project_id: project.id)
 
         expect(config.valid_format?).to be false
+      end
+    end
+
+    context 'with git_strategy configuration' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:git_strategy, :valid) do
+        { 'reference_repository_path' => '/opt/duo/ref.git' } | true
+        { 'reference_repository_path' => '/buildsx/ref.git' } | true
+        { 'reference_repository_path' => 'opt/duo/ref.git' } | false
+        { 'reference_repository_path' => '/builds/group/project/.git' } | false
+        { 'reference_repository_path' => '/builds' } | false
+        { 'reference_repository_path' => '/' } | false
+        { 'unknown' => '/opt/duo/ref.git' } | false
+        '/opt/duo/ref.git' | false
+      end
+
+      with_them do
+        before do
+          stub_config_file({ 'git_strategy' => git_strategy }.to_yaml)
+        end
+
+        it 'validates the git_strategy section' do
+          expect(config.valid_format?).to be valid
+        end
       end
     end
 
@@ -696,9 +714,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns true' do
@@ -716,9 +732,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -736,9 +750,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -757,9 +769,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -777,9 +787,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -794,9 +802,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -814,9 +820,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns true' do
@@ -833,9 +837,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -853,9 +855,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -870,9 +870,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -900,9 +898,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns true' do
@@ -943,9 +939,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'removes duplicates from allowed_domains and denied_domains' do
@@ -969,9 +963,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'removes single quotes and downcases domains' do
@@ -997,9 +989,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'is invalid' do
@@ -1015,9 +1005,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns nil' do
@@ -1036,9 +1024,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'is not valid' do
@@ -1056,9 +1042,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns nil' do
@@ -1068,9 +1052,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config file does not exist' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(nil)
+        stub_config_file(nil)
       end
 
       it 'returns nil' do
@@ -1088,9 +1070,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns empty arrays for both domains' do
@@ -1113,9 +1093,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns normalized policy with only allowed_domains' do
@@ -1138,9 +1116,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns normalized policy with only denied_domains' do
@@ -1162,9 +1138,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'is invalid' do
@@ -1174,9 +1148,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when @config is nil' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(nil)
+        stub_config_file(nil)
         allow(Rails.cache).to receive(:fetch).and_return(nil)
       end
 
@@ -1202,9 +1174,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
       before do
         stub_const("#{described_class}::MAX_USER_SPECIFIED_DOMAINS", max_domains)
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'limits allowed_domains and denied_domains to MAX_USER_SPECIFIED_DOMAINS' do
@@ -1231,9 +1201,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns normalized policy with all fields' do
@@ -1254,9 +1222,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -1272,9 +1238,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -1290,9 +1254,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -1310,9 +1272,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -1328,9 +1288,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -1346,9 +1304,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -1367,9 +1323,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -1386,9 +1340,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'passes schema validation but cache_config returns nil' do
@@ -1406,9 +1358,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'passes schema validation but cache_config returns nil' do
@@ -1429,9 +1379,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'passes schema validation but cache_config normalizes without key' do
@@ -1447,9 +1395,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'passes schema validation but cache_config truncates to 10 files' do
@@ -1472,9 +1418,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns true' do
@@ -1493,9 +1437,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns false' do
@@ -1515,9 +1457,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns empty array' do
@@ -1533,9 +1473,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'returns array of error messages' do
@@ -1547,9 +1485,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config is nil' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(nil)
+        stub_config_file(nil)
       end
 
       it 'returns empty array' do
@@ -1559,14 +1495,70 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
 
     context 'when config is not a hash' do
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return("not a hash")
+        stub_config_file("not a hash")
         allow(Rails.cache).to receive(:fetch).and_yield
       end
 
       it 'returns empty array' do
         expect(config.validation_errors).to eq([])
+      end
+    end
+  end
+
+  describe 'size limits' do
+    let(:limit) { 1.kilobyte }
+
+    before do
+      stub_application_setting(max_yaml_size_bytes: limit)
+    end
+
+    it 'asks Gitaly for at most the YAML size limit' do
+      stub_config_file("image: ruby:3.0")
+
+      expect(config.default_image).to eq('ruby:3.0')
+      expect(project.repository).to have_received(:blob_at).with(default_branch, config_path, limit: limit)
+    end
+
+    context 'when the file is larger than the limit' do
+      before do
+        stub_config_file('a' * limit, size: limit + 1)
+      end
+
+      it 'ignores the file and logs it instead of parsing or reporting it', :aggregate_failures do
+        expect(Gitlab::AppLogger).to receive(:warn).with(
+          Labkit::Fields::LOG_MESSAGE => 'Duo agent config ignored',
+          Labkit::Fields::ERROR_MESSAGE => "#{config_path} exceeds #{limit} bytes",
+          Labkit::Fields::GL_PROJECT_ID => project.id
+        )
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        expect(config.config_present?).to be(false)
+      end
+    end
+
+    context 'when the candidate file is larger than the limit' do
+      before do
+        stub_feature_flags(dap_agent_config_candidate: project)
+        stub_config_file("image: primary:1.0")
+        stub_config_file('a' * limit, path: candidate_path, size: limit + 1)
+      end
+
+      it 'ignores the config without falling back to the primary file' do
+        expect(config.config_present?).to be(false)
+      end
+    end
+
+    context 'when the document nests deeper than the YAML depth limit' do
+      before do
+        stub_application_setting(max_yaml_depth: 2)
+        stub_config_file("a:\n  b:\n    c: 1\n")
+      end
+
+      it 'ignores the file and logs it' do
+        expect(Gitlab::AppLogger).to receive(:warn)
+          .with(hash_including(Labkit::Fields::LOG_MESSAGE => 'Duo agent config ignored'))
+
+        expect(config.config_present?).to be(false)
       end
     end
   end
@@ -1577,9 +1569,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
     before do
       # The candidate variant appends ':candidate'; 'cache isolation' above covers it.
       stub_feature_flags(dap_agent_config_candidate: false)
-      allow(project.repository).to receive(:blob_data_at)
-                                     .with(default_branch, config_path)
-                                     .and_return("image: cached-image")
+      stub_config_file("image: cached-image")
     end
 
     it 'uses Rails cache with correct key and expiry' do
@@ -1617,9 +1607,7 @@ RSpec.describe Gitlab::DuoAgentPlatform::Config, feature_category: :duo_agent_pl
       end
 
       before do
-        allow(project.repository).to receive(:blob_data_at)
-                                       .with(default_branch, config_path)
-                                       .and_return(config_content)
+        stub_config_file(config_content)
       end
 
       it 'uses the same cached configuration for all methods' do

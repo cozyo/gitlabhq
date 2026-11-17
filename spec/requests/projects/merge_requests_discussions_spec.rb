@@ -68,7 +68,7 @@ RSpec.describe 'merge requests discussions', feature_category: :source_code_mana
         it 'does not hit a warm cache' do
           expect_next_instance_of(DiscussionSerializer) do |serializer|
             expect(serializer).to receive(:represent).and_wrap_original do |method, arg|
-              expect(arg.first.notes).to contain_exactly(*changed_notes)
+              expect(arg.first.notes).to match_array(changed_notes)
               method.call(arg)
             end
           end
@@ -254,6 +254,42 @@ RSpec.describe 'merge requests discussions', feature_category: :source_code_mana
           let(:changed_notes) { [first_note, second_note] }
         end
       end
+    end
+  end
+
+  describe 'POST /:namespace/:project/-/merge_requests/:iid/discussions/:id/resolve' do
+    let_it_be(:project) { create(:project, :repository) }
+    let_it_be(:user) { create(:user, developer_of: project) }
+    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:warmup_note) { create(:diff_note_on_merge_request, noteable: merge_request, project: project) }
+    let_it_be(:control_note) { create(:diff_note_on_merge_request, noteable: merge_request, project: project) }
+    let_it_be(:note) { create(:diff_note_on_merge_request, noteable: merge_request, project: project) }
+
+    before_all do
+      create(:diff_note_on_merge_request, noteable: merge_request, project: project)
+      create_list(:diff_note_on_merge_request, 2, noteable: merge_request, project: project, in_reply_to: note)
+    end
+
+    before do
+      login_as(user)
+    end
+
+    def resolve(discussion_id)
+      post resolve_namespace_project_discussion_path(
+        namespace_id: project.namespace, project_id: project,
+        noteable_type: 'merge_requests', noteable_id: merge_request, id: discussion_id
+      )
+    end
+
+    it 'avoids N+1 DB queries for the notes of the discussion', :request_store do
+      resolve(warmup_note.discussion_id)
+      RequestStore.clear!
+
+      control = ActiveRecord::QueryRecorder.new { resolve(control_note.discussion_id) }
+      RequestStore.clear!
+
+      expect { resolve(note.discussion_id) }.not_to exceed_query_limit(control)
+      expect(response).to have_gitlab_http_status(:ok)
     end
   end
 end

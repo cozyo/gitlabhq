@@ -52,25 +52,6 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
     end
   end
 
-  describe '#diffs_tab_pane_data' do
-    subject { diffs_tab_pane_data(project, merge_request, {}) }
-
-    context 'for endpoint_diff_for_path' do
-      context 'when sub-group project namespace' do
-        let(:group) { build_stubbed(:group, :public) }
-        let(:subgroup) { build_stubbed(:group, :private, parent: group) }
-        let(:project) { build_stubbed(:project, :private, group: subgroup) }
-        let(:merge_request) { build_stubbed(:merge_request, source_project: project, target_project: project) }
-
-        it 'returns expected values' do
-          expect(
-            subject[:endpoint_diff_for_path]
-          ).to include("#{project.full_path}/-/merge_requests/#{merge_request.iid}/diff_for_path.json")
-        end
-      end
-    end
-  end
-
   describe '#merge_path_description' do
     let(:project) { build_stubbed(:project) }
     let(:forked_project) { build_stubbed(:project) }
@@ -359,6 +340,10 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
 
       it { is_expected.to eq(_('Merge request author cannot push to target project')) }
     end
+
+    context 'when the merge request author can push to the source project' do
+      it { is_expected.to be_nil }
+    end
   end
 
   describe '#project_merge_requests_list_data' do
@@ -375,8 +360,7 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
         project: project,
         current_user: current_user,
         issuables_count_for_state: 5,
-        url_for: "/rss-url",
-        export_csv_project_merge_requests_path: '/csv-url'
+        url_for: "/rss-url"
       )
     end
 
@@ -394,7 +378,6 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
         show_export_button: 'true',
         issuable_type: :merge_request,
         email: current_user.notification_email_or_default,
-        export_csv_path: '/csv-url',
         rss_url: '/rss-url',
         releases_endpoint: project_releases_path(project, format: :json),
         can_bulk_update: 'true',
@@ -541,18 +524,9 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
       expect(data).to include(
         has_scoped_labels_feature: 'false',
         is_public_visibility_restricted: 'false',
-        is_signed_in: 'true',
-        vue_search_enabled: 'true'
+        is_signed_in: 'true'
       )
       expect(data[:autocomplete_users_path]).to be_present
-    end
-
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(mr_dashboard_vue_search: false)
-      end
-
-      it { expect(data[:vue_search_enabled]).to eq('false') }
     end
 
     context 'when there is no current user' do

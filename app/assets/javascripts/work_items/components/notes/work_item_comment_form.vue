@@ -9,7 +9,6 @@ import { getDraft, clearDraft, updateDraft } from '~/lib/utils/autosave';
 import gfmEventHub from '~/vue_shared/components/markdown/eventhub';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { trackSavedUsingEditor } from '~/vue_shared/components/markdown/tracking';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import WorkItemStateToggle from '~/work_items/components/work_item_state_toggle.vue';
@@ -50,7 +49,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     workItemId: {
       type: String,
@@ -105,6 +103,11 @@ export default {
       required: false,
       default: () => ({}),
     },
+    threadParticipants: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
     isNewDiscussion: {
       type: Boolean,
       required: false,
@@ -151,6 +154,11 @@ export default {
       default: false,
     },
     hasReplies: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    isReplyForm: {
       type: Boolean,
       required: false,
       default: false,
@@ -222,7 +230,12 @@ export default {
       return this.workItem?.workItemType?.id;
     },
     showResolveDiscussionToggle() {
-      return !this.isNewDiscussion && this.isDiscussionResolvable && this.hasReplies;
+      // The edit form only offers the toggle on the first note of a thread with replies.
+      return (
+        !this.isNewDiscussion &&
+        this.isDiscussionResolvable &&
+        (this.isReplyForm || this.hasReplies)
+      );
     },
     resolveCheckboxLabel() {
       return this.isDiscussionResolved ? __('Reopen thread') : __('Resolve thread');
@@ -266,6 +279,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -287,7 +301,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       update(data) {
@@ -306,7 +320,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -331,6 +345,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -456,6 +471,7 @@ export default {
             :markdown-docs-path="$options.constantOptions.markdownDocsPath"
             :new-comment-template-paths="newCommentTemplatePaths"
             :autocomplete-data-sources="autocompleteDataSources"
+            :thread-participants="threadParticipants"
             :form-field-props="formFieldProps"
             :uploads-path="uploadsPath"
             :data-work-item-full-path="fullPath"

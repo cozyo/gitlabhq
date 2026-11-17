@@ -17,6 +17,7 @@ import initUnarchiveSettings from '~/groups_projects/unarchive';
 import { initGroupDeleteButton } from '~/groups/group_delete_button';
 import { initGroupNameValidation } from '~/groups/group_name_validation';
 import { initGroupSettingsCreateOrganizations } from '~/groups/settings/create_organization';
+import mountGroupGeneralSettings from '~/groups/settings/mount_group_general_settings';
 
 initFilePickers();
 initConfirmDanger();
@@ -48,3 +49,4 @@ initUnarchiveSettings();
 initGroupDeleteButton();
 initGroupNameValidation();
 initGroupSettingsCreateOrganizations();
+mountGroupGeneralSettings();

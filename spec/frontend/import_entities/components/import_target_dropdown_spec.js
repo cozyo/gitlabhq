@@ -38,8 +38,11 @@ describe('ImportTargetDropdown', () => {
   };
 
   const findListbox = () => wrapper.findComponent(GlCollapsibleListbox);
-  const findListboxFirstGroupItems = () => findListbox().props('items')[0].options;
-  const findListboxGroupsItems = () => findListbox().props('items')[1].options;
+  const findListboxGroupOptions = (title) =>
+    findListbox()
+      .props('items')
+      .find((item) => item.text === title).options;
+  const findListboxGroupsItems = () => findListboxGroupOptions('Groups');
 
   const waitForQuery = async () => {
     jest.advanceTimersByTime(DEBOUNCE_DELAY);
@@ -68,7 +71,7 @@ describe('ImportTargetDropdown', () => {
     });
 
     it('adds "No parent" in "Parent" group', () => {
-      expect(findListboxFirstGroupItems()).toEqual([{ text: 'No parent', value: '' }]);
+      expect(findListboxGroupOptions('Parent')).toEqual([{ text: 'No parent', value: '' }]);
     });
 
     it('emits "select" event with { fullPath: "", id: null } when "No parent" is selected', () => {
@@ -97,8 +100,16 @@ describe('ImportTargetDropdown', () => {
       });
     });
 
+    it('lists "Groups" above "Users"', () => {
+      expect(
+        findListbox()
+          .props('items')
+          .map(({ text }) => text),
+      ).toEqual(['Groups', 'Users']);
+    });
+
     it('passes userNamespace as "Users" group item', () => {
-      expect(findListboxFirstGroupItems()).toEqual([
+      expect(findListboxGroupOptions('Users')).toEqual([
         { text: mockUserNamespace, value: mockUserNamespace },
       ]);
     });

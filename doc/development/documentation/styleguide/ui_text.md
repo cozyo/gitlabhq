@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: How to use shortcodes to tag UI elements in GitLab Documentation.
 title: UI elements and navigation paths
 ---
@@ -77,6 +77,9 @@ The namespace does not display when the page renders. For example:
 - `gitlab.pot` file: `msgid "Job|Cancel"`
 - Shortcode: `{{</* ui text="Job|Cancel" */>}}`
 - Rendered: {{< ui text="Job|Cancel" >}}
+
+In tables, escape the pipe with a backslash (`\|`), so the pipe doesn't split the table cell.
+For example: `{{</* ui text="Job\|Cancel" */>}}`.
 
 ## Navigation
 

@@ -124,7 +124,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::RestrictAllowedSchemas,
         end
       end
 
-      it do
+      it 'matches the expected result' do
         case expectation
         when :success
           expect { subject }.not_to raise_error

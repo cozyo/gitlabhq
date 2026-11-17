@@ -137,6 +137,18 @@ tests = [
     ]
   },
 
+  {
+    explanation: 'Schema validation gem code maps to the monolith specs that run it',
+    changed_file: 'gems/gitlab-schema-validation/lib/gitlab/schema/validation.rb',
+    expected: %w[
+      spec/lib/gitlab/usage_data_metrics_spec.rb
+      spec/lib/gitlab/database/schema_checker_spec.rb
+      spec/lib/gitlab/usage/metrics/instrumentations/index_inconsistencies_metric_spec.rb
+      spec/lib/gitlab/usage/metrics/instrumentations/schema_inconsistencies_metric_spec.rb
+      spec/lib/gitlab/schema/validation/sources/database_spec.rb
+    ]
+  },
+
   plain_spec_migration && {
     explanation: 'Migration should map to its non-timestamped spec + the ClickHouse siphon tables spec (db/ change)',
     changed_file: plain_spec_migration,
@@ -239,6 +251,12 @@ tests = [
     explanation: 'Spec for EE sidekiq worker',
     changed_file: 'ee/app/workers/concerns/geo/base_registry_sync_worker.rb',
     expected: ['spec/workers/every_sidekiq_worker_spec.rb']
+  },
+
+  {
+    explanation: 'EE API routes map to the route tier guardrail',
+    changed_file: 'ee/lib/ee/api/geo.rb',
+    expected: ['ee/spec/lib/api/every_ee_api_endpoint_tier_spec.rb']
   },
 
   {
@@ -656,25 +674,6 @@ tests = [
   },
 
   {
-    explanation: 'Spec for in-app duo pro trials',
-    changed_file: 'ee/app/controllers/gitlab_subscriptions/trials/duo_pro_controller.rb',
-    expected: %w[
-      ee/spec/features/gitlab_subscriptions/trials/duo_pro/access_denied_spec.rb
-      ee/spec/features/gitlab_subscriptions/trials/duo_pro/*_spec.rb
-      ee/spec/requests/gitlab_subscriptions/trials/duo_pro_controller_spec.rb
-    ]
-  },
-
-  {
-    explanation: 'Spec for in-app duo enterprise trials',
-    changed_file: 'ee/app/controllers/gitlab_subscriptions/trials/duo_enterprise_controller.rb',
-    expected: %w[
-      ee/spec/features/gitlab_subscriptions/trials/duo_enterprise/*_spec.rb
-      ee/spec/requests/gitlab_subscriptions/trials/duo_enterprise_controller_spec.rb
-    ]
-  },
-
-  {
     explanation: 'https://gitlab.com/gitlab-org/gitlab/-/issues/466068#note_2138440847',
     changed_file: 'app/services/merge_requests/mergeability/check_open_status_service.rb',
     expected: %w[
@@ -689,6 +688,7 @@ tests = [
     expected: %w[
       spec/features/**/{navbar,sidebar}_spec.rb
       spec/lib/sidebars/projects/menus/issues_menu_spec.rb
+      ee/spec/lib/onboarding/feature_library/catalog_drift_spec.rb
     ]
   },
 
@@ -698,6 +698,58 @@ tests = [
     expected: %w[
       ee/spec/features/**/{navbar,sidebar}_spec.rb
       ee/spec/lib/sidebars/groups/menus/epics_menu_spec.rb
+      ee/spec/lib/onboarding/feature_library/catalog_drift_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'The Feature catalog drift spec compares the CE catalog with the sidebars, ' \
+      'and the Explore pages endpoint serializes it',
+    changed_file: 'lib/onboarding/feature_library/catalog.rb',
+    expected: %w[
+      spec/lib/onboarding/feature_library/catalog_spec.rb
+      ee/spec/lib/onboarding/feature_library/catalog_drift_spec.rb
+      spec/requests/onboarding/feature_library_controller_spec.rb
+      ee/spec/requests/onboarding/feature_library_controller_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'The Explore pages endpoint serializes the plan context and upgrade CTA from EE',
+    changed_file: 'ee/lib/ee/onboarding/feature_library/upgrade_cta.rb',
+    expected: %w[
+      ee/spec/lib/ee/onboarding/feature_library/upgrade_cta_spec.rb
+      spec/requests/onboarding/feature_library_controller_spec.rb
+      ee/spec/requests/onboarding/feature_library_controller_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'The Feature catalog drift spec also covers EE extensions of the group and project sidebars',
+    changed_file: 'ee/lib/ee/sidebars/projects/menus/security_compliance_menu.rb',
+    expected: %w[
+      ee/spec/lib/ee/sidebars/projects/menus/security_compliance_menu_spec.rb
+      ee/spec/lib/onboarding/feature_library/catalog_drift_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'Moving a licensed feature to another plan changes Feature catalog tiers',
+    changed_file: 'ee/app/models/gitlab_subscriptions/features.rb',
+    expected: %w[
+      ee/spec/models/gitlab_subscriptions/features_spec.rb
+      ee/spec/lib/onboarding/feature_library/catalog_drift_spec.rb
+      spec/lib/gitlab/import_export/model_configuration_spec.rb
+      spec/models/every_model_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'The Feature catalog drift spec reads the tier and metadata menu items serialize',
+    changed_file: 'ee/lib/ee/sidebars/menu.rb',
+    expected: %w[
+      ee/spec/lib/ee/sidebars/menu_spec.rb
+      ee/spec/lib/onboarding/feature_library/catalog_drift_spec.rb
     ]
   },
 
@@ -716,6 +768,7 @@ tests = [
     expected: %w[
       spec/requests/api/**/*hook*_spec.rb
       ee/spec/requests/api/**/*hook*_spec.rb
+      ee/spec/lib/api/every_ee_api_endpoint_tier_spec.rb
     ]
   },
 

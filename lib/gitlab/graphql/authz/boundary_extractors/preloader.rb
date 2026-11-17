@@ -12,7 +12,7 @@ module Gitlab
             def preload_boundaries(type, nodes, context)
               token = context[:access_token]
               return unless token && token.respond_to?(:granular?)
-              return unless token.granular? || token.subject_to_granular_enforcement?
+              return unless token.subject_to_granular_authorization?
 
               nodes = nodes.compact
               return if nodes.empty?
@@ -99,11 +99,20 @@ module Gitlab
             if boundary_method == BoundaryExtractor::ITSELF
               namespace_association if namespace_association && klass.reflect_on_association(namespace_association)
             else
-              reflection = klass.reflect_on_association(boundary_method)
+              association = association_name(klass, boundary_method)
+              reflection = klass.reflect_on_association(association)
               return unless reflection && !reflection.polymorphic? && reflection.klass <= strategy.record_class
 
-              namespace_association ? { boundary_method => namespace_association } : boundary_method
+              namespace_association ? { association => namespace_association } : association
             end
+          end
+
+          # A boundary method can be an alias of the association it reads, such as
+          # `MergeRequest#project` of `target_project`, so preload the association by its own name.
+          def association_name(klass, boundary_method)
+            return boundary_method unless klass.method_defined?(boundary_method)
+
+            klass.instance_method(boundary_method).original_name
           end
 
           # Stores boundary records (projects, namespaces) loaded during this request

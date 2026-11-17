@@ -178,7 +178,7 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
     end
   end
 
-  context 'for cross_pipeline dependencies' do
+  shared_examples 'for cross_pipeline dependencies' do |partition_pruning:|
     let(:job) do
       create(:ci_build,
         pipeline: pipeline,
@@ -232,6 +232,20 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
 
             it { expect(cross_pipeline_deps).to contain_exactly(upstream_job) }
             it { is_expected.to be_valid }
+          end
+
+          context 'when an additional optional need targets a pipeline outside the hierarchy' do
+            let_it_be(:another_pipeline) { create(:ci_pipeline, project: project) }
+
+            let(:dependencies) do
+              [
+                { pipeline: parent_pipeline.id.to_s, job: upstream_job.name, artifacts: true },
+                { pipeline: another_pipeline.id.to_s, job: 'non-existent', artifacts: true, optional: true }
+              ]
+            end
+
+            it { expect(cross_pipeline_deps).to contain_exactly(upstream_job) }
+            it { is_expected.not_to be_valid }
           end
         end
 
@@ -317,6 +331,96 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
               is_expected.not_to be_valid
             end
           end
+        end
+      end
+
+      context 'when a pipeline in the hierarchy is in a different partition' do
+        let_it_be(:parent_pipeline) do
+          create(:ci_pipeline, project: project, partition_id: Ci::Partition::INITIAL_PARTITION_VALUE)
+        end
+
+        let_it_be(:pipeline) do
+          create(:ci_pipeline, child_of: parent_pipeline,
+            partition_id: Ci::Partition::INITIAL_PARTITION_VALUE + 1)
+        end
+
+        let_it_be(:upstream_job) { create(:ci_build, :success, pipeline: parent_pipeline) }
+
+        let(:dependencies) do
+          [{ pipeline: parent_pipeline.id.to_s, job: upstream_job.name, artifacts: true }]
+        end
+
+        it 'looks the dependency up in the expected build partitions', :aggregate_failures do
+          recorder = ActiveRecord::QueryRecorder.new { expect(cross_pipeline_deps).to contain_exactly(upstream_job) }
+          lookup = recorder.log.grep(/FROM "p_ci_builds".*"name" = '#{upstream_job.name}'/m)
+
+          expect(lookup.size).to eq(1)
+
+          if partition_pruning
+            expect(lookup.first).to include(%("p_ci_builds"."commit_id" = #{parent_pipeline.id}))
+            expect(lookup.first).to include(%("p_ci_builds"."partition_id" = #{parent_pipeline.partition_id}))
+          else
+            expect(lookup.first).to include('WITH RECURSIVE')
+            expect(lookup.first).not_to include(%("p_ci_builds"."partition_id" =))
+          end
+        end
+
+        context 'when dependencies span pipelines in different partitions' do
+          let_it_be(:sibling_pipeline) do
+            create(:ci_pipeline, child_of: parent_pipeline,
+              partition_id: Ci::Partition::INITIAL_PARTITION_VALUE + 2)
+          end
+
+          let_it_be(:sibling_job) { create(:ci_build, :success, name: 'sibling_job', pipeline: sibling_pipeline) }
+
+          let(:dependencies) do
+            [
+              { pipeline: parent_pipeline.id.to_s, job: upstream_job.name, artifacts: true },
+              { pipeline: sibling_pipeline.id.to_s, job: sibling_job.name, artifacts: true }
+            ]
+          end
+
+          it 'resolves each dependency in its own partition', :aggregate_failures do
+            expect(cross_pipeline_deps).to contain_exactly(upstream_job, sibling_job)
+            is_expected.to be_valid
+          end
+        end
+      end
+
+      context 'when the dependency is in another branch of a multi-level hierarchy' do
+        let_it_be(:ancestor) { create(:ci_pipeline, project: project) }
+        let_it_be(:parent) { create(:ci_pipeline, child_of: ancestor) }
+        let_it_be(:pipeline) { create(:ci_pipeline, child_of: parent) }
+        let_it_be(:other_branch) { create(:ci_pipeline, child_of: ancestor) }
+        let_it_be(:other_branch_job) { create(:ci_build, :success, name: 'other_branch_job', pipeline: other_branch) }
+
+        let(:dependencies) do
+          [{ pipeline: other_branch.id.to_s, job: other_branch_job.name, artifacts: true }]
+        end
+
+        it 'resolves the dependency', :aggregate_failures do
+          expect(cross_pipeline_deps).to contain_exactly(other_branch_job)
+          is_expected.to be_valid
+        end
+      end
+
+      # Fails if family_objects is used for every pipeline.
+      context 'when the pipeline is triggered by a job in the same project but is not a child pipeline' do
+        let_it_be(:upstream_pipeline) { create(:ci_pipeline, project: project) }
+        let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+        let_it_be(:upstream_job) { create(:ci_build, :success, name: 'upstream_job', pipeline: upstream_pipeline) }
+
+        let(:dependencies) do
+          [{ pipeline: upstream_pipeline.id.to_s, job: upstream_job.name, artifacts: true }]
+        end
+
+        before_all do
+          create(:ci_sources_pipeline, source_job: upstream_job, pipeline: pipeline)
+        end
+
+        it 'does not resolve the dependency', :aggregate_failures do
+          expect(cross_pipeline_deps).to be_empty
+          is_expected.not_to be_valid
         end
       end
 
@@ -433,6 +537,22 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
       it { expect(cross_pipeline_deps).to be_empty }
       it { is_expected.to be_valid } # we simply ignore it
     end
+  end
+
+  context 'with cross-pipeline partition pruning enabled' do
+    before do
+      stub_feature_flags(ci_cross_pipeline_deps_partition_pruning: true)
+    end
+
+    it_behaves_like 'for cross_pipeline dependencies', partition_pruning: true
+  end
+
+  context 'with cross-pipeline partition pruning disabled' do
+    before do
+      stub_feature_flags(ci_cross_pipeline_deps_partition_pruning: false)
+    end
+
+    it_behaves_like 'for cross_pipeline dependencies', partition_pruning: false
   end
 
   describe '#all' do

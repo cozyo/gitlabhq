@@ -189,8 +189,7 @@ module Banzai
       PLACEHOLDERS_FULL_ANCHORED_REGEX = /\A%\{#{PLACEHOLDERS_REGEX}}\z/
 
       def call
-        return doc unless project&.markdown_placeholders_feature_flag_enabled? ||
-          group&.markdown_placeholders_feature_flag_enabled?
+        return doc unless Banzai::FeatureFlags.markdown_placeholders_enabled?(project, group)
 
         return doc if context[:disable_placeholders] || context[:broadcast_message_placeholders]
 

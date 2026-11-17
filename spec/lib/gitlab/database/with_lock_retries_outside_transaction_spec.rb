@@ -3,9 +3,17 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_category: :database do
+  subject do
+    described_class.new(
+      connection: connection,
+      env: env,
+      logger: logger,
+      timing_configuration: timing_configuration
+    )
+  end
+
   let(:env) { {} }
   let(:logger) { Gitlab::Database::WithLockRetries::NULL_LOGGER }
-  let(:subject) { described_class.new(connection: connection, env: env, logger: logger, timing_configuration: timing_configuration) }
   let(:connection) { ActiveRecord::Base.retrieve_connection }
 
   let(:timing_configuration) do
@@ -200,6 +208,7 @@ RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_cate
       context 'when statement timeout is reached' do
         it 'raises StatementInvalid error' do
           lock_acquired = false
+          previous_timeout = connection.select_value('SHOW statement_timeout')
           connection.execute("SET statement_timeout='100ms'")
 
           expect do
@@ -211,18 +220,18 @@ RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_cate
 
           expect(lock_acquired).to be(false)
         ensure
-          connection.execute("RESET statement_timeout")
+          connection.execute("SET statement_timeout = #{connection.quote(previous_timeout)}") if previous_timeout
         end
       end
     end
   end
 
   context 'restore local database variables' do
-    it do
+    it 'restores lock_timeout' do
       expect { subject.run {} }.not_to change { connection.execute("SHOW lock_timeout").to_a }
     end
 
-    it do
+    it 'restores idle_in_transaction_session_timeout' do
       expect { subject.run {} }.not_to change { connection.execute("SHOW idle_in_transaction_session_timeout").to_a }
     end
   end

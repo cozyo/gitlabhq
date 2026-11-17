@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure the CI/CD environment, setup scripts, caching, ID tokens, and runners that execute GitLab Duo Agent Platform flows.
 title: Configure flow execution
 ---
@@ -60,12 +60,9 @@ For a list of supported keys and their types, see the [`agent-config.yml` refere
 {{< history >}}
 
 - Generating the agent configuration file with GitLab Duo [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/22591) in GitLab 19.5 [with a feature flag](../../../../administration/feature_flags/_index.md) named `duo_agent_readiness_settings`. Enabled by default.
+- Generating the agent configuration file with GitLab Duo [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/607567) in GitLab 19.6. Feature flag `duo_agent_readiness_settings` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
 
 You can generate the agent configuration file with GitLab Duo, or create it manually.
 
@@ -222,6 +219,127 @@ In this example, if the job name is `test` and the SHA checksum is `abc123`, the
 - The cache `paths` field is required. A cache configuration without paths has no effect.
 - Cache keys support CI/CD variables in the `prefix` field.
 
+### Start sessions from a reference repository
+
+{{< details >}}
+
+- Status: Beta
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262094) as a [beta](../../../../policy/development_stages_support.md#beta) in GitLab 19.6 [with a feature flag](../../../../administration/feature_flags/_index.md) named `dap_reference_repository`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+The runner clones your whole repository at the start of every flow.
+For a large repository, this clone can take most of the time before the flow starts.
+
+To make sessions start faster, build an image that contains a bare copy of your repository,
+and point the agent configuration file at it. Each session then fetches only the commits made
+after the image was built, and reads older objects from the copy in the image.
+For example, on the `gitlab-org/gitlab` project, the clone dropped from about 4 minutes to 14 seconds.
+
+The image is larger than one without the repository, so it takes longer to pull.
+Use a reference repository when the clone takes longer than the extra pull time.
+The longer the image goes without a rebuild, the more commits each session fetches.
+
+Some foundational flows always use the GitLab image.
+These flows ignore `git_strategy`.
+
+Prerequisites:
+
+- The runner that executes flows must be GitLab Runner 17.3 or later.
+- The Maintainer or Owner role for the project.
+- An image for your flows that includes Git 2.31 or later.
+- The bare repository in the image must be at an absolute path outside `/builds`.
+  The runner mounts the build directory over `/builds`.
+- The bare repository must have at least one branch. A session sends the branches of the
+  reference repository to GitLab to determine which commits it already has. Without a branch,
+  every session downloads the whole history.
+
+To start sessions from a reference repository:
+
+1. In your repository, create a `.gitlab/duo/session-image.Dockerfile` file.
+   Use the image your flows use now as the base image:
+
+   ```dockerfile
+   FROM <your-current-image>
+
+   COPY ref.git /opt/duo/ref.git
+   ```
+
+1. In your `.gitlab-ci.yml` file, add a job that copies the default branch into a
+   bare repository, then builds and pushes the image:
+
+   ```yaml
+   build-duo-session-image:
+     image: docker:27-cli
+     services:
+       - docker:27-dind
+     variables:
+       DOCKER_TLS_CERTDIR: "/certs"
+       GIT_STRATEGY: clone
+       GIT_DEPTH: 0
+       GIT_FETCH_EXTRA_FLAGS: "--prune --quiet"
+     rules:
+       - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TYPE == "duo-session-image"
+     script:
+       - apk add --no-cache git
+       - git init --quiet --bare duo-image/ref.git
+       - git -C duo-image/ref.git fetch --quiet --no-tags "$CI_PROJECT_DIR" "$CI_COMMIT_SHA:refs/heads/$CI_DEFAULT_BRANCH"
+       - echo "$CI_REGISTRY_PASSWORD" | docker login --username "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+       - docker build --file .gitlab/duo/session-image.Dockerfile --tag "$CI_REGISTRY_IMAGE/duo-session:latest" duo-image
+       - docker push "$CI_REGISTRY_IMAGE/duo-session:latest"
+   ```
+
+   The `GIT_*` variables make the runner clone the full, unfiltered history, so the bare
+   repository is complete. The job copies the repository it already cloned, so the image
+   build needs no credentials. The job uses Docker-in-Docker, which needs a runner with
+   privileged mode. For more information, see
+   [use Docker to build Docker images](../../../../ci/docker/using_docker_build.md).
+   If other jobs in your pipeline run in scheduled pipelines, add rules so they don't run in this one.
+
+1. [Create a pipeline schedule](../../../../ci/pipelines/schedules.md#create-a-pipeline-schedule)
+   for the default branch, for example weekly, with the variable `SCHEDULE_TYPE` set to `duo-session-image`.
+1. Run the schedule once to build the first image.
+1. In the `agent-config.yml` file, set the image and the path to the bare repository:
+
+   ```yaml
+   image: registry.gitlab.com/my-group/my-project/duo-session:latest
+   git_strategy:
+     reference_repository_path: /opt/duo/ref.git
+   ```
+
+   If the flow cannot pull the image from the container registry, see
+   [configure flows to pull the image from the GitLab container registry](images.md#configure-flows-to-pull-the-image-from-the-gitlab-container-registry).
+
+Sessions now start from the reference repository.
+
+#### Verify that sessions use the reference repository
+
+To check that a flow uses the reference repository, start a flow and open the job log.
+The log includes the following line:
+
+```plaintext
+Skipping Git repository setup and creating an empty build directory
+```
+
+If the path does not exist in the image the flow runs in, or is not a bare repository,
+the job clones the repository without the reference repository, and the log also includes:
+
+```plaintext
+Reference repository not found at /opt/duo/ref.git, cloning without it
+```
+
+The flow still runs, but without the faster start. Check the path, and that the flow uses
+the image from the agent configuration file.
+
 ### Configure ID tokens
 
 {{< history >}}
@@ -295,6 +413,10 @@ You also have the option to configure your own runner for flows.
 > from cloud provider pools that cannot be added to your group's IP allowlist. Instead,
 > configure your own group runner at the top-level group.
 
+Prerequisites:
+
+- Your runner must meet the [resource requirements](#runner-resource-requirements).
+
 To configure your own runner for flows:
 
 1. Create an [instance runner](../../../../ci/runners/runners_scope.md) or a group runner assigned to the top-level group. If you want flows to use project runners or group runners assigned to a subgroup, turn off the `duo_runner_restrictions` feature flag (GitLab Self-Managed only).
@@ -322,17 +444,46 @@ To configure your own runner for flows:
    - For instances with self-signed certificates in the certificate chain, complete the
      [additional GitLab Duo CLI configuration](../../../gitlab_duo_cli/use.md#certificate-errors).
 
+### Runner resource requirements
+
+The GitLab Duo CLI runs in headless mode in each CI/CD job that executes a flow.
+Each job needs the following resources for the CLI:
+
+| Resource | Minimum      | Recommended  |
+|----------|--------------|--------------|
+| CPU      | 1 vCPU       | 2 vCPU       |
+| Memory   | 512 MiB      | 1 GiB        |
+| Disk     | 500 MiB free | 500 MiB free |
+
+GitLab-hosted runners meet these requirements.
+
+These values cover only the GitLab Duo CLI.
+Each job also needs resources for the following:
+
+- Your project's repository
+- Commands the flow runs, like setup scripts, builds, and tests
+- Large images that the flow reads
+
+A PNG or JPEG file larger than 2 MiB, or wider or taller than 2000 pixels, can use up to 1 GiB of additional memory.
+
+Large repositories and long-running flows use more memory.
+For these flows, use at least the recommended values.
+If a job runs out of memory, it fails with exit code `137`.
+On Kubernetes, the container status is `OOMKilled`.
+
+Flow duration depends mostly on AI model response time, so additional CPU has little effect.
+
+For more information about how these values are measured, see
+[GitLab Duo CLI system requirements](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/cli/app/docs/system-requirements.md).
+
 ### Verify the runner configuration
 
 {{< history >}}
 
 - **CI/CD runner** check under project settings [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/22591) in GitLab 19.5 [with a feature flag](../../../../administration/feature_flags/_index.md) named `duo_agent_readiness_settings`. Enabled by default.
+- **CI/CD runner** check under project settings [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/607567) in GitLab 19.6. Feature flag `duo_agent_readiness_settings` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
 
 To verify that the runner is configured correctly for flows:
 
@@ -395,5 +546,5 @@ If no namespace mode is available, the flow runs without the sandbox and the job
 the following warning:
 
 ```plaintext
-Warning: SRT found but can't create sandbox (insufficient privileges), running command directly
+Warning: SRT found but can't create sandbox (insufficient privileges), running command directly without sandbox
 ```

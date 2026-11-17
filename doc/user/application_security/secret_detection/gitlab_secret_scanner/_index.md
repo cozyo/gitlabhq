@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Secret Scanning for Source Code
 ---
 
@@ -62,12 +62,11 @@ secret_detection:
 ```
 
 > [!note]
-> The analyzer reports only high-confidence findings. Medium- and low-confidence findings
-> are intentionally filtered out to minimize noise in the vulnerability report. If an
+> By default, the analyzer reports only high-confidence findings. Medium- and low-confidence findings
+> are filtered out to minimize noise in the vulnerability report. If an
 > expected secret doesn't appear in the results, it was likely flagged at medium or low confidence.
-> This behavior remains until the analyzer supports configuring the confidence level for scans
-> and the vulnerability report UI supports filtering findings by confidence level. To review the
-> suppressed findings in the meantime, see [view findings suppressed by confidence threshold](#view-findings-suppressed-by-confidence-threshold).
+> To report these findings, see [confidence level](#confidence-level). To review the
+> suppressed findings, see [view findings suppressed by confidence threshold](#view-findings-suppressed-by-confidence-threshold).
 
 ### Run the analyzer for the first time
 
@@ -97,6 +96,7 @@ When you turn on the analyzer, it runs with the following configuration:
 |---------|---------|---------------|
 | Generic secret detection | On | Set `SECRET_DETECTION_GSS_ENABLE_GENERIC_SECRETS` to `false`. See [generic secrets](#generic-secrets). |
 | False positive reduction | On | Not configurable. |
+| Minimum confidence | High | Set `SECRET_DETECTION_GSS_MIN_CONFIDENCE`. See [confidence level](#confidence-level). |
 | Rules | The default GitLab Secret Detection ruleset | See [customize rules](#customize-rules). |
 
 ## Generic secrets
@@ -115,6 +115,26 @@ secret_detection:
     SECRET_DETECTION_ENABLE_GSS: "true"
     SECRET_DETECTION_GSS_ENABLE_GENERIC_SECRETS: "false"
 ```
+
+## Confidence level
+
+The analyzer assigns each finding a confidence level of `low`, `medium`, or `high`. It reports
+only findings at or above the minimum confidence level. The default is `high`.
+
+To report more findings, set the `SECRET_DETECTION_GSS_MIN_CONFIDENCE` CI/CD variable to `medium`
+or `low`:
+
+```yaml
+include:
+  - template: Jobs/Secret-Detection.latest.gitlab-ci.yml
+
+secret_detection:
+  variables:
+    SECRET_DETECTION_ENABLE_GSS: "true"
+    SECRET_DETECTION_GSS_MIN_CONFIDENCE: "medium"
+```
+
+Lower confidence levels report more secrets, but also more false positives.
 
 ## Customize rules
 
@@ -165,6 +185,21 @@ path = "/gitleaks.toml"
 The `regexes` and `paths` in an allowlist are combined with a logical OR. A finding is ignored if its
 secret matches any of the `regexes`, or its file path matches any of the `paths`.
 
+## Ignore secrets inline
+
+To ignore a secret, add `gss:allow` as a comment to the line that contains the secret.
+The analyzer ignores every secret on that line.
+
+For example:
+
+```ruby
+db_password = "example-password-1234"  # gss:allow
+```
+
+The analyzer also accepts the `gitleaks:allow` comment that the default analyzer uses.
+Secrets you ignored inline before you [migrate from the default analyzer](#migrate-from-the-default-analyzer)
+stay ignored.
+
 ## Migrate from the default analyzer
 
 GitLab Secret Scanning for Source Code replaces the default analyzer in the `secret_detection` job.
@@ -200,21 +235,29 @@ To scan with a FIPS-enabled image, use the default analyzer for
 ## Troubleshooting
 
 For common issues in pipeline secret detection, see the [troubleshooting](../pipeline/_index.md#troubleshooting) documentation.
+The analyzer fetches commits [the same way as the Gitleaks-based analyzer](../pipeline/_index.md#how-the-analyzer-fetches-commits).
+The Gitleaks-based analyzer uses version `v7.41.0`. Replace it with `v0.34.0`, the
+matching version of this analyzer.
 
 ### View findings suppressed by confidence threshold
 
-The analyzer suppresses findings that fall below a configurable confidence threshold.
-The threshold is fixed at high, so the analyzer suppresses medium- and low-confidence findings.
+The analyzer suppresses findings that fall below the [minimum confidence level](#confidence-level).
+With the default of `high`, the analyzer suppresses medium- and low-confidence findings.
 
 To review the suppressed findings, set the `SECRET_DETECTION_GSS_DEBUG_REPORT`
 CI/CD variable to `true` in the `secret_detection` job. This variable produces
 a second job artifact named `gl-secret-detection-report.debug.json`, which you
 can download from the job artifacts.
 The debug report contains only the findings suppressed because of confidence.
-It does not include findings suppressed by exclusions (allowlists).
-The vulnerability report is unchanged and still shows only high-confidence findings.
+It does not include findings suppressed by exclusions (allowlists and [inline comments](#ignore-secrets-inline)).
+The vulnerability report is unchanged and still shows only findings at or above
+the minimum confidence level.
 If the variable is not set or is `false`, no debug report is produced. The scanner logs a warning
 that does not affect the job status.
+
+## Give feedback
+
+Share your feedback in [issue 609578](https://gitlab.com/gitlab-org/gitlab/-/work_items/609578).
 
 ## Related topics
 

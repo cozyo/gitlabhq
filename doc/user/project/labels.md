@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Labels
 description: Project labels, group labels, nested scopes, and filtering.
 ---
@@ -36,6 +36,7 @@ Use three types of labels in GitLab:
 ## Assign and unassign labels
 
 You can assign labels to any issue, merge request, or epic.
+Each work item, such as an issue, epic, or task, can have a maximum of 100 labels.
 
 Changed labels are immediately visible to other users, without refreshing the page, on the following:
 
@@ -439,14 +440,15 @@ The following labels are created:
 
 {{< /details >}}
 
-Teams can use scoped labels to annotate issues, merge requests, and epics with mutually exclusive
-labels. By preventing certain labels from being used together, you can create more complex workflows.
+Teams can use scoped labels to annotate merge requests and work items, such as issues, tasks,
+and epics, with mutually exclusive labels.
+By preventing certain labels from being used together, you can create more complex workflows.
 
 ![A list of scoped labels.](img/labels_key_value_v13_5.png)
 
 A scoped label uses a double-colon (`::`) syntax in its title, for example: `workflow::in-review`.
 
-An issue, merge request, or epic cannot have two scoped labels, of the form `key::value`,
+A merge request or work item cannot have two scoped labels, of the form `key::value`,
 with the same `key`. If you add a new label with the same `key` but a different `value`,
 the previous `key` label is replaced with the new label.
 

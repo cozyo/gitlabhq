@@ -21,6 +21,9 @@ export const BLAME_TITLE = __('Display blame info');
 export const BLOB_RENDER_EVENT_LOAD = 'force-content-fetch';
 export const BLOB_RENDER_EVENT_SHOW_SOURCE = 'force-switch-viewer';
 
+// Match the repository blob viewer's HLJS_MAX_SIZE to limit browser rendering cost.
+export const SNIPPET_EXPAND_MAX_SIZE = 2000000;
+
 export const BLOB_RENDER_ERRORS = {
   REASONS: {
     COLLAPSED: {

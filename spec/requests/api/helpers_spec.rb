@@ -376,17 +376,6 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
         allow(self).to receive(:route_setting)
       end
 
-      context 'when the `granular_personal_access_tokens` feature flag is disabled' do
-        before do
-          stub_feature_flags(granular_personal_access_tokens: false)
-        end
-
-        it 'raises an error stating that the feature is not yet supported' do
-          expect { current_user }.to raise_error Gitlab::Auth::GranularPermissionsError,
-            'Access denied: Fine-grained personal access tokens are not yet supported.'
-        end
-      end
-
       context 'when authorization permissions and boundary type are not defined for an endpoint' do
         it 'raises an error stating that the permissions cannot be determined' do
           expect { current_user }.to raise_error Gitlab::Auth::GranularPermissionsError,
@@ -423,7 +412,7 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
         with_them do
           context 'when the granular token scopes are insufficient' do
             let(:granular_pat) { create(:granular_pat, user: user) }
-            let(:assignable) { Authz::PermissionGroups::Assignable.for_permission(permissions).first }
+            let(:assignable) { Authz::PermissionGroups::Assignable.preferred_for_permission(permissions) }
             let(:perm_label) { "#{assignable.resource_name}: #{assignable.action.titleize}" }
             let(:message) do
               "Access denied: This operation requires a fine-grained personal access token " \
@@ -837,8 +826,6 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
 
     context 'using a fine-grained (granular) personal access token' do
       before do
-        stub_feature_flags(granular_personal_access_tokens: true)
-
         set_param(Gitlab::Auth::AuthFinders::PRIVATE_TOKEN_PARAM, token.token)
         set_param(API::Helpers::SUDO_PARAM, user.id.to_s)
       end

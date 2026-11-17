@@ -27,6 +27,7 @@ module Groups
 
       handle_changes
       handle_namespace_settings
+      handle_avatar_removal
       group.assign_attributes(params.except(*non_assignable_group_params))
 
       return false if group.errors.present?
@@ -112,12 +113,24 @@ module Groups
       params.delete(:parent_id)
     end
 
+    # Both nil and an empty string mean "remove the avatar". Map to
+    # CarrierWave's `remove_avatar` virtual attribute so the file is only
+    # removed inside the save lifecycle, after validations pass.
+    def handle_avatar_removal
+      return unless params.key?(:avatar) && params[:avatar].blank?
+
+      params.delete(:avatar)
+      params[:remove_avatar] = true
+    end
+
     # overridden in EE
     def remove_unallowed_params
       if Feature.disabled?(:omniauth_step_up_auth_for_namespace, group)
         params.delete(:step_up_auth_required_oauth_provider)
       end
 
+      # A blank lock would normalize to true and lock every subgroup. false.blank? is true, so check nil and ''.
+      params.delete(:share_with_group_lock) if [nil, ''].include?(params[:share_with_group_lock])
       params.delete(:emails_enabled) unless can?(current_user, :set_emails_disabled, group)
       params.delete(:max_artifacts_size) unless can?(current_user, :update_max_artifacts_size, group)
 

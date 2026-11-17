@@ -66,7 +66,7 @@ describe('Issuable output', () => {
   const findForm = () => wrapper.findComponent(FormComponent);
   const findPinnedLinks = () => wrapper.findComponent(PinnedLinks);
 
-  const createComponent = ({ props = {}, options = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(IssuableApp, {
       apolloProvider: createMockApollo([[getAlert, getAlertHandler]], mockResolvers),
       propsData: { ...appProps, ...props },
@@ -78,7 +78,6 @@ describe('Issuable output', () => {
         HighlightBar: true,
         PinnedLinks,
       },
-      ...options,
     });
 
     jest.advanceTimersToNextTimer(2);

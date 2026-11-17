@@ -101,7 +101,6 @@ describe('GroupRunnersApp', () => {
 
   const createComponent = ({
     props = {},
-    provide = {},
     mountFn = shallowMountExtended,
     stubs,
     ...options
@@ -125,7 +124,6 @@ describe('GroupRunnersApp', () => {
       },
       provide: {
         localMutations,
-        ...provide,
       },
       stubs: {
         RunnerFilteredSearchBar: true,
@@ -458,6 +456,80 @@ describe('GroupRunnersApp', () => {
     });
   });
 
+  describe('when the user navigates back or forward in the browser history', () => {
+    beforeEach(async () => {
+      setWindowLocation(`/groups/${mockGroupFullPath}/-/runners`);
+      await createComponent({ mountFn: mountExtended });
+
+      setWindowLocation(
+        `?status[]=${STATUS_ONLINE}&runner_type[]=${INSTANCE_TYPE}&membership[]=${MEMBERSHIP_ALL_AVAILABLE}`,
+      );
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitForPromises();
+    });
+
+    it('sets the filters from the url in the search bar', () => {
+      expect(findRunnerFilteredSearchBar().props('value')).toEqual({
+        runnerType: INSTANCE_TYPE,
+        membership: MEMBERSHIP_ALL_AVAILABLE,
+        filters: [{ type: PARAM_KEY_STATUS, value: { data: STATUS_ONLINE, operator: '=' } }],
+        sort: DEFAULT_SORT,
+        pagination: {},
+      });
+    });
+
+    it('sets the membership toggle from the url', () => {
+      expect(findRunnerMembershipToggle().props('value')).toBe(MEMBERSHIP_ALL_AVAILABLE);
+    });
+
+    it('requests the runners with the filters from the url', () => {
+      expect(mockGroupRunnersHandler).toHaveBeenLastCalledWith({
+        groupFullPath: mockGroupFullPath,
+        status: STATUS_ONLINE,
+        type: INSTANCE_TYPE,
+        membership: MEMBERSHIP_ALL_AVAILABLE,
+        sort: DEFAULT_SORT,
+        first: RUNNER_PAGE_SIZE,
+      });
+    });
+
+    it('does not add a browser history entry', () => {
+      expect(updateHistory).not.toHaveBeenCalled();
+    });
+
+    it('does not add a browser history entry when the url spells out a default value', async () => {
+      setWindowLocation(`?runner_type[]=${INSTANCE_TYPE}&membership[]=${MEMBERSHIP_DESCENDANTS}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitForPromises();
+
+      expect(updateHistory).not.toHaveBeenCalled();
+    });
+
+    it('adds a browser history entry for the next change by the user', async () => {
+      findRunnerMembershipToggle().vm.$emit('input', MEMBERSHIP_DESCENDANTS);
+      await nextTick();
+
+      expect(updateHistory).toHaveBeenCalledTimes(1);
+      expect(updateHistory).toHaveBeenLastCalledWith({
+        title: expect.any(String),
+        url: expect.not.stringContaining('membership'),
+      });
+    });
+  });
+
+  it('removes the popstate listener when destroyed', async () => {
+    const addEventListenerSpy = jest.spyOn(window, 'addEventListener');
+    const removeEventListenerSpy = jest.spyOn(window, 'removeEventListener');
+
+    await createComponent();
+
+    const [, onPopState] = addEventListenerSpy.mock.calls.find(([type]) => type === 'popstate');
+
+    wrapper.destroy();
+
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('popstate', onPopState);
+  });
+
   it('when runners have not loaded, shows a loading state', () => {
     createComponent();
     expect(findRunnerList().props('loading')).toBe(true);
@@ -490,10 +562,9 @@ describe('GroupRunnersApp', () => {
     });
 
     it('shows an empty state', () => {
-      expect(findRunnerListEmptyState().props()).toMatchObject({
+      expect(findRunnerListEmptyState().props()).toEqual({
         isSearchFiltered: false,
         newRunnerPath,
-        registrationToken: mockRegistrationToken,
       });
     });
   });

@@ -17,12 +17,20 @@ module Mcp
           required: []
         },
         annotations: {
-          readOnlyHint: true
+          title: 'Get MCP server version',
+          readOnlyHint: true,
+          idempotentHint: true,
+          openWorldHint: false
         }
       }
 
       override :authorize!
       def authorize!(_params)
+        true
+      end
+
+      override :skip_granular_token_authorization?
+      def skip_granular_token_authorization?
         true
       end
 

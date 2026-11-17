@@ -155,6 +155,41 @@ RSpec.describe Gitlab::Utils, feature_category: :shared do
       expect(to_boolean('', default: 'any value')).to eq('any value')
       expect(to_boolean(nil, default: 42)).to eq(42)
     end
+
+    context 'when the value has a line break and a line that is a token' do
+      where(:value, :default) do
+        "false\ntrue"   | nil
+        "true\nfalse"   | nil
+        "garbage\ntrue" | nil
+        "garbage\noff"  | nil
+        "\nyes"         | nil
+        "true\n"        | nil
+        "off\n"         | nil
+        "no\nyes"       | 42
+        "1\n"           | false
+      end
+
+      with_them do
+        it 'returns the default' do
+          expect(to_boolean(value, default: default)).to eq(default)
+        end
+      end
+    end
+
+    context 'when the value has a line break and no line that is a token' do
+      where(:value, :default) do
+        "fals\nyeah" | nil
+        "\n"         | nil
+        "true\r\n"   | nil
+        "yeah\nnope" | 42
+      end
+
+      with_them do
+        it 'returns the default' do
+          expect(to_boolean(value, default: default)).to eq(default)
+        end
+      end
+    end
   end
 
   describe '.boolean_to_yes_no' do

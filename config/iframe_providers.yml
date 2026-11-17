@@ -1,5 +1,5 @@
 # Providers of external content that can be embedded in GitLab Flavored Markdown.
-# See lib/gitlab/markdown/iframe_providers.rb.
+# See lib/banzai/iframe_providers.rb.
 #
 # Each provider is keyed by its ID, which administrators use to enable it.
 #
@@ -16,9 +16,13 @@
 #                         (optional).
 #   src:                  HTTPS URL the content is embedded from; `{name}` placeholders are
 #                         replaced with the percent-encoded capture.  Every placeholder must be
-#                         captured by every match (required).
+#                         captured by every match.  Each pair of placeholders must be separated by
+#                         a character a percent-encoded capture cannot contain, such as `/`, so the
+#                         frontend can recover the captures from `src` (required).
+#   view:                 HTTPS URL of the content on the provider's site, for the "Open in new tab"
+#                         and fallback links.  It may only use placeholders from `src` (required).
 #   sandbox:              iframe sandbox flags; only flags listed in
-#                         Gitlab::Markdown::IframeProviders::PERMITTED_SANDBOX_FLAGS are
+#                         Banzai::IframeProviders::PERMITTED_SANDBOX_FLAGS are
 #                         accepted (required, may be empty).
 #   additional_csp_hosts: List of hostnames to also be added to the frame CSP when this provider
 #                         is used (optional).
@@ -41,6 +45,7 @@ youtube:
     - host: youtu.be
       path: /{v}
   src: https://www.youtube.com/embed/{v}
+  view: https://www.youtube.com/watch?v={v}
   sandbox: [allow-scripts, allow-same-origin, allow-popups, allow-popups-to-escape-sandbox]
   require_activation: false
 
@@ -54,6 +59,7 @@ figma:
   requires:
     type: [proto, design, board, file, slides]
   src: https://embed.figma.com/{type}/{id}?embed-host=gitlab
+  view: https://www.figma.com/{type}/{id}
   additional_csp_hosts:
     - www.figma.com
   sandbox: [allow-scripts, allow-same-origin, allow-popups]

@@ -39,6 +39,9 @@ export default {
   },
   apollo: {
     subscribed: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return subscribedQueries[this.issuableType].query;
       },
@@ -97,6 +100,9 @@ export default {
     },
     isMergeRequest() {
       return this.issuableType === 'merge_request';
+    },
+    tooltipPlacement() {
+      return this.isMergeRequest ? 'bottom' : 'top';
     },
     subscribedStateText() {
       return this.subscribed ? 'true' : 'false';
@@ -157,6 +163,7 @@ export default {
   i18n: {
     labelOn: __('Notifications are on'),
     labelOff: __('Notifications are off'),
+    label: __('Notifications'),
   },
 };
 </script>
@@ -165,12 +172,13 @@ export default {
   <div :class="{ 'inline-block': !isMergeRequest }">
     <gl-button
       ref="tooltip"
-      v-gl-tooltip.hover.top
+      v-gl-tooltip.hover="{ placement: tooltipPlacement }"
       category="tertiary"
       size="small"
       data-testid="subscribe-button"
       class="hide-collapsed btn-icon !gl-align-top"
       :title="notificationTooltip"
+      :aria-label="$options.i18n.label"
       :aria-pressed="subscribedStateText"
       :selected="subscribed"
       :disabled="isLoading"
@@ -186,6 +194,7 @@ export default {
       category="tertiary"
       data-testid="subscribe-button"
       :title="notificationTooltip"
+      :aria-label="$options.i18n.label"
       :aria-pressed="subscribedStateText"
       class="sidebar-collapsed-icon sidebar-collapsed-container !gl-rounded-none !gl-border-0"
       @click="toggleSubscribed"

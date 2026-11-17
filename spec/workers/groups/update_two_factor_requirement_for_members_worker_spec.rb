@@ -23,7 +23,7 @@ RSpec.describe Groups::UpdateTwoFactorRequirementForMembersWorker, feature_categ
     end
 
     include_examples 'an idempotent worker' do
-      let(:subject) { described_class.new.perform(group.id) }
+      subject { described_class.new.perform(group.id) }
 
       it 'requires 2fa for group members correctly' do
         group.update!(require_two_factor_authentication: true)

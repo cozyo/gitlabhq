@@ -91,7 +91,7 @@ RSpec.describe Packages::CreateDependencyService, feature_category: :package_reg
         end
 
         shared_examples 'reuses dependencies' do
-          it do
+          it 'links the existing dependency without creating a new one' do
             expect { subject }
               .to not_change { Packages::Dependency.count }
               .and change { Packages::DependencyLink.count }.by(1)

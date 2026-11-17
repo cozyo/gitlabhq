@@ -1,5 +1,5 @@
 <script>
-import { GlKeysetPagination, GlIcon } from '@gitlab/ui';
+import { GlButton, GlEmptyState, GlKeysetPagination, GlIcon } from '@gitlab/ui';
 import { InternalEvents } from '~/tracking';
 import { isValidDate, localeDateFormat, newDate } from '~/lib/utils/datetime_utility';
 import IndexLayout from '~/vue_shared/components/index_layout.vue';
@@ -48,6 +48,8 @@ export default {
   name: 'CommitListApp',
   components: {
     IndexLayout,
+    GlButton,
+    GlEmptyState,
     GlIcon,
     GlKeysetPagination,
     PageSizeSelector,
@@ -56,12 +58,15 @@ export default {
     CommitsMergeRequestButton,
     CommitListItem,
     CommitFilteredSearch,
+    CommitListMirrorStatus: () =>
+      import('ee_component/projects/commits/components/commit_list_mirror_status.vue'),
   },
   mixins: [InternalEvents.mixin()],
   inject: {
     projectFullPath: { default: '' },
     escapedRef: { default: '' },
     injectedRefType: { from: 'refType', default: '' },
+    pullMirror: { default: null },
   },
   data() {
     return {
@@ -79,6 +84,8 @@ export default {
       currentRefType: this.injectedRefType || '',
       currentPath: null,
       initialFilterTokens: [],
+      filteredSearchKey: 0,
+      hasError: false,
     };
   },
   computed: {
@@ -106,6 +113,14 @@ export default {
     },
     hasPreviousPage() {
       return this.cursors.length > 0;
+    },
+    hasActiveFilters() {
+      return Boolean(
+        this.authorFilter ||
+        this.messageFilter ||
+        this.committedAfterFilter ||
+        this.committedBeforeFilter,
+      );
     },
   },
   watch: {
@@ -146,7 +161,8 @@ export default {
       update(data) {
         return data.project?.repository?.commits?.nodes || [];
       },
-      result({ data }) {
+      result({ data, error }) {
+        this.hasError = Boolean(error);
         this.pageInfo = data?.project?.repository?.commits?.pageInfo || {};
 
         if (performance.getEntriesByName(COMMIT_LIST_MARK_RENDERING_DATA).length) return;
@@ -324,6 +340,14 @@ export default {
       this.resetPagination();
       this.updateUrl();
     },
+    async clearFilters() {
+      // Remount the search bar: it ignores an unchanged empty token list.
+      this.initialFilterTokens = [];
+      this.filteredSearchKey += 1;
+      this.handleFilter([]);
+      await this.$nextTick();
+      this.$refs.filteredSearch?.$el.querySelector('.gl-filtered-search-term-input')?.focus();
+    },
     resetPagination() {
       this.cursors = [];
       this.currentCursor = null;
@@ -350,6 +374,7 @@ export default {
       if (this.committedBeforeFilter)
         filterObj.committed_before = { value: this.committedBeforeFilter, operator: OPERATOR_IS };
       const query = {
+        ...(this.currentRefType ? { ref_type: this.currentRefType } : {}),
         ...filterToQueryObject(filterObj, { shouldExcludeEmpty: true }),
         ...(this.pageSize !== DEFAULT_PAGE_SIZE ? { page_size: String(this.pageSize) } : {}),
       };
@@ -386,7 +411,15 @@ export default {
       <commit-list-actions :file-path="currentPath" :merge-request-action="mergeRequestAction" />
     </template>
     <template #description>
-      <commit-filtered-search :initial-filter-tokens="initialFilterTokens" @filter="handleFilter" />
+      <commit-filtered-search
+        ref="filteredSearch"
+        :key="filteredSearchKey"
+        :initial-filter-tokens="initialFilterTokens"
+        @filter="handleFilter"
+      />
+    </template>
+    <template v-if="pullMirror" #alerts>
+      <commit-list-mirror-status :current-ref="currentRef" :current-ref-type="currentRefType" />
     </template>
 
     <template v-if="groupedCommits.length">
@@ -439,6 +472,20 @@ export default {
         />
       </div>
     </template>
+
+    <gl-empty-state
+      v-else-if="hasActiveFilters && !hasError"
+      :title="__('No results found')"
+      :description="__('To widen your search, change or remove filters above.')"
+      illustration-name="empty-search-md"
+      data-testid="commits-filtered-empty-state"
+    >
+      <template #actions>
+        <gl-button data-testid="clear-filters-button" @click="clearFilters">
+          {{ __('Clear filters') }}
+        </gl-button>
+      </template>
+    </gl-empty-state>
 
     <p v-else class="gl-mt-5 gl-text-center gl-text-subtle">
       {{ s__('Commits|No commits found') }}

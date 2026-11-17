@@ -64,7 +64,7 @@ module Integrations
         end
 
         # rubocop:disable Gitlab/NoCodeCoverageComment -- existing code moved as is
-        # :nocov: Tested on subclasses.
+        # simplecov:disable Tested on subclasses.
         def field(name, storage: field_storage, **attrs)
           fields << ::Integrations::Field.new(name: name, integration_class: self, **attrs)
 
@@ -81,7 +81,7 @@ module Integrations
 
           boolean_accessor(name) if attrs[:type] == :checkbox && storage != :attribute
         end
-        # :nocov:
+        # simplecov:enable
         # rubocop:enable Gitlab/NoCodeCoverageComment
 
         def fields
@@ -838,7 +838,27 @@ module Integrations
           return
         end
 
+        return if skip_enqueue?(data)
+        return if over_execution_budget?(data)
+
         Integrations::ExecuteWorker.perform_async(id, data.deep_stringify_keys)
+      end
+
+      # Override in integrations that can cheaply tell, from the event payload
+      # alone, that `#execute` would do nothing. Returning false avoids
+      # enqueueing an `Integrations::ExecuteWorker` job that would exit
+      # without effect.
+      #
+      # Implementations must only rely on the payload and the integration's
+      # own properties. Do not make Gitaly, database or network calls here.
+      def should_enqueue?(_data)
+        true
+      end
+
+      # The plan limit bucket that enqueues of this integration count against.
+      # Return nil to exempt an integration class from the execution budget.
+      def execution_budget_key
+        :integration_executions
       end
 
       # override if needed
@@ -882,6 +902,83 @@ module Integrations
       end
 
       private
+
+      # Returns true, and counts the skip, when the integration can tell from
+      # the payload alone that `#execute` would do nothing.
+      def skip_enqueue?(data)
+        return false if should_enqueue?(data)
+        return false unless Feature.enabled?(:skip_noop_integration_jobs, project || group)
+
+        Gitlab::Metrics.counter(
+          :gitlab_integrations_enqueue_skipped_total,
+          'Number of integration jobs not enqueued because they would do nothing'
+        ).increment(integration_class: self.class.name, event: data[:object_kind].to_s)
+
+        true
+      end
+
+      # Returns true when the job must not be enqueued because the top-level
+      # namespace is over its per-minute execution budget. In dry-run mode
+      # (enforce flag off) the would-be throttle is counted but the job is
+      # still enqueued. Fails open on any error.
+      #
+      # The feature flags use the root namespace as the actor, like the budget
+      # counter does. Otherwise a percentage-of-actors rollout would only count
+      # some of the projects of a namespace, and its peaks would be undercounted.
+      def over_execution_budget?(data)
+        actor = (project || group)&.root_ancestor
+        return false if actor.nil?
+        return false unless Feature.enabled?(:integration_execution_budget, actor)
+
+        budget = Integrations::ExecutionBudget.new(self)
+        return false unless budget.throttled?
+
+        enforced = enforce_execution_budget?(actor)
+
+        Gitlab::Metrics.counter(
+          :gitlab_integrations_execution_budget_exceeded_total,
+          'Number of integration enqueues over the per-namespace execution budget'
+        ).increment(
+          integration_class: self.class.name,
+          event: data[:object_kind].to_s,
+          bucket: budget.budget_key.to_s,
+          mode: enforced ? 'enforced' : 'dry_run'
+        )
+
+        log_execution_budget_exceeded(budget, data, enforced)
+
+        enforced
+      rescue StandardError => e
+        Gitlab::ErrorTracking.track_exception(e, integration_id: id)
+        false
+      end
+
+      # Each bucket has its own enforce flag, so the shared budget can be
+      # enforced while another bucket is still in dry-run.
+      def enforce_execution_budget?(actor)
+        case execution_budget_key
+        when :integration_executions_datadog
+          Feature.enabled?(:enforce_integration_execution_budget_datadog, actor)
+        else
+          Feature.enabled?(:enforce_integration_execution_budget, actor)
+        end
+      end
+
+      # Logged at most once per root namespace and bucket per minute, because
+      # per-event logs would be too noisy at this volume.
+      def log_execution_budget_exceeded(budget, data, enforced)
+        cache_key = "integration_execution_budget_exceeded:#{budget.root_namespace.id}:#{budget.budget_key}"
+        return unless Rails.cache.write(cache_key, true, unless_exist: true, expires_in: 1.minute)
+
+        log_info(
+          'Integration execution budget exceeded',
+          root_namespace_id: budget.root_namespace.id,
+          bucket: budget.budget_key,
+          limit: budget.limit,
+          event: data[:object_kind],
+          enforced: enforced
+        )
+      end
 
       def normalize_filter_value(value)
         return value unless value.is_a?(String)

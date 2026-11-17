@@ -20,6 +20,18 @@ RSpec.describe RemoveUndeclaredKeysFromApplicationSettingsZoektSettings,
 
         expect(app_setting.reload.zoekt_settings).to eq({ 'zoekt_indexing_enabled' => true })
       end
+
+      it 'makes zoekt_settings valid against the model schema', if: Gitlab.ee? do
+        schema = JsonSchemaValidator
+          .new(attributes: [:zoekt_settings], filename: 'application_setting_zoekt_settings')
+          .schema
+
+        expect(schema.valid?(app_setting.reload.zoekt_settings)).to be(false)
+
+        migrate!
+
+        expect(schema.valid?(app_setting.reload.zoekt_settings)).to be(true)
+      end
     end
 
     context 'when zoekt_settings carries only declared keys' do
@@ -41,27 +53,6 @@ RSpec.describe RemoveUndeclaredKeysFromApplicationSettingsZoektSettings,
         migrate!
 
         expect(app_setting.reload.zoekt_settings).to eq({})
-      end
-    end
-
-    context 'when a settings row the model can load carries an undeclared key' do
-      let!(:setting) { ApplicationSetting.create_from_defaults }
-
-      before do
-        application_settings.where(id: setting.id).update_all(
-          %q(zoekt_settings = zoekt_settings || '{"zoekt_orphaned_key": 2}'::jsonb)
-        )
-      end
-
-      # zoekt_settings validation is EE-only, so the pre-migration save only fails under EE.
-      # The bug this migration exists for: additionalProperties is false, so a single undeclared key
-      # makes every settings save fail, including saves of attributes unrelated to search.
-      it 'unblocks saving an unrelated attribute', if: Gitlab.ee? do
-        expect(ApplicationSetting.find(setting.id).update(gravatar_enabled: true)).to be(false)
-
-        migrate!
-
-        expect(ApplicationSetting.find(setting.id).update(gravatar_enabled: true)).to be(true)
       end
     end
 

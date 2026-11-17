@@ -7,7 +7,7 @@ module WorkItems
     def execute(work_item)
       check_rate_limit!
 
-      unless current_user.can?(:delete_work_item, work_item)
+      unless Ability.allowed?(current_user, :delete_work_item, work_item)
         return ::ServiceResponse.error(message: 'User not authorized to delete work item')
       end
 

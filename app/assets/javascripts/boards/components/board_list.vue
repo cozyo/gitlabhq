@@ -110,6 +110,7 @@ export default {
   ],
   data() {
     return {
+      boardList: undefined,
       showCount: false,
       currentList: null,
       isLoadingMore: false,
@@ -124,7 +125,6 @@ export default {
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     boardList: {
       query: listQuery,
       variables() {
@@ -538,18 +538,18 @@ export default {
         this.toastMessage = null;
       }
     },
-    isItemInTheList(itemIid) {
+    isItemInTheList(itemId) {
       const items = this.toList?.[`${this.issuableType}s`]?.nodes || [];
-      return items.some((item) => item.iid === itemIid);
+      return items.some((item) => item.id === itemId);
     },
     async moveBoardItem(variables, newIndex) {
-      const { fromListId, toListId, iid, itemId } = variables;
+      const { fromListId, toListId, itemId } = variables;
       this.toListId = toListId;
       await this.$nextTick(); // we need this next tick to retrieve `toList` from Apollo cache
 
       const itemToMove = this.boardListItems.find((item) => item.id === itemId);
 
-      if (this.shouldCloneCard && this.isItemInTheList(iid)) {
+      if (this.shouldCloneCard && this.isItemInTheList(itemId)) {
         return;
       }
 
@@ -964,7 +964,7 @@ export default {
         v-for="(item, index) in afterCutLine"
         ref="issue"
         :key="item.id"
-        :index="index + list.maxIssueCount"
+        :index="beforeCutLine.length + index"
         :list="list"
         :item="item"
         :column-index="columnIndex"
@@ -982,7 +982,7 @@ export default {
           @move-to-position="moveToPosition($event, index, item)"
         />
         <gl-intersection-observer
-          v-if="isObservableItem(index)"
+          v-if="isObservableItem(beforeCutLine.length + index)"
           data-testid="board-card-gl-io"
           @appear="onReachingListBottom"
         />

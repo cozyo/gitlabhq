@@ -1,8 +1,6 @@
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { s__ } from '~/locale';
 
-export const CATALOG_FEEDBACK_DISMISSED_KEY = 'catalog_feedback_dismissed';
-
 export const SCOPE = {
   all: 'ALL',
   namespaces: 'NAMESPACES',

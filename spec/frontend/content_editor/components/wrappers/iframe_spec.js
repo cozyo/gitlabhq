@@ -76,19 +76,69 @@ describe('content/components/wrappers/iframe', () => {
 
     expect(findExternalContent().props()).toMatchObject({
       provider: iframeProviders().youtube,
-      href: 'https://youtu.be/abc123',
+      href: 'https://www.youtube.com/watch?v=abc123',
       width: '560',
       height: '315',
     });
   });
 
-  it('links to the content in a new tab', () => {
+  it("links to the provider's view URL in a new tab, not the canonical source #security", () => {
     createWrapper({
       src: 'https://www.youtube.com/embed/abc123',
-      canonicalSrc: 'https://youtu.be/abc123',
+      canonicalSrc: 'https://example.com\\@www.youtube.com/embed/abc123',
     });
 
-    expect(findOpenInNewTab().attributes('href')).toBe('https://youtu.be/abc123');
+    expect(findOpenInNewTab().attributes('href')).toBe('https://www.youtube.com/watch?v=abc123');
+  });
+
+  describe('when the node is not a recognised embed, as when it arrives from a collaborator', () => {
+    const figmaAttrs = {
+      src: 'https://embed.figma.com/design/abc?embed-host=gitlab',
+      canonicalSrc: 'https://www.figma.com/design/abc',
+      providerId: 'figma',
+    };
+    const findFallback = () => wrapper.findByTestId('iframe-fallback');
+
+    beforeEach(() => {
+      window.gon.iframe_rendering_providers = { youtube: iframeProviders().youtube };
+    });
+
+    describe('without alt text', () => {
+      beforeEach(() => {
+        createWrapper(figmaAttrs, { selected: true });
+      });
+
+      it('shows a placeholder rather than the canonical source #security', () => {
+        expect(findFallback().text()).toBe('GitLab cannot verify this external content.');
+        expect(wrapper.find('a').exists()).toBe(false);
+      });
+
+      it('does not render the external content chrome or an iframe', () => {
+        expect(findExternalContent().exists()).toBe(false);
+        expect(findIframe().exists()).toBe(false);
+      });
+
+      it('can still be dragged', () => {
+        expect(findEmbed().attributes()).toMatchObject({
+          draggable: 'true',
+          'data-drag-handle': '',
+        });
+      });
+
+      it('does not show the resize handles', () => {
+        expect(findResizeHandles().wrappers.every((handle) => !handle.isVisible())).toBe(true);
+      });
+    });
+
+    describe('with alt text', () => {
+      beforeEach(() => {
+        createWrapper({ ...figmaAttrs, alt: 'Design' });
+      });
+
+      it('shows the alt text', () => {
+        expect(findFallback().text()).toBe('Design');
+      });
+    });
   });
 
   describe('when the provider requires activation', () => {

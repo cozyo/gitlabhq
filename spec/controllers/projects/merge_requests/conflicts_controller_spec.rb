@@ -7,9 +7,7 @@ RSpec.describe Projects::MergeRequests::ConflictsController, feature_category: :
   let(:user)    { project.first_owner }
   let(:merge_request) { create(:merge_request_with_diffs, target_project: project, source_project: project) }
   let(:merge_request_with_conflicts) do
-    create(:merge_request, source_branch: 'conflict-resolvable', target_branch: 'conflict-start', source_project: project, merge_status: :unchecked) do |mr|
-      mr.mark_as_unmergeable
-    end
+    create(:merge_request, source_branch: 'conflict-resolvable', target_branch: 'conflict-start', source_project: project, merge_status: :unchecked, &:mark_as_unmergeable)
   end
 
   before do
@@ -312,6 +310,38 @@ RSpec.describe Projects::MergeRequests::ConflictsController, feature_category: :
 
       it 'returns a 404 without tracking the resolution', :aggregate_failures do
         expect(response).to have_gitlab_http_status(:not_found)
+        expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
+          .not_to have_received(:track_resolve_conflict_action)
+      end
+    end
+
+    context 'when the conflicts have already been resolved' do
+      before do
+        merge_request_with_conflicts.update_column(:merge_status, :can_be_merged)
+
+        resolve_conflicts([])
+      end
+
+      it 'returns a 400 with the already resolved message', :aggregate_failures do
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message'])
+          .to eq('The merge conflicts for this merge request have already been resolved.')
+        expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
+          .not_to have_received(:track_resolve_conflict_action)
+      end
+    end
+
+    context 'when the mergeability is still being checked' do
+      before do
+        merge_request_with_conflicts.update_column(:merge_status, :cannot_be_merged_recheck)
+
+        resolve_conflicts([])
+      end
+
+      it 'returns a 400 with the still being checked message', :aggregate_failures do
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message'])
+          .to eq('The mergeability of this merge request is still being checked. Please try again in a moment.')
         expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
           .not_to have_received(:track_resolve_conflict_action)
       end

@@ -33,7 +33,7 @@ module Mcp
 
         attr_reader :unsupported_filters
 
-        def initialize(current_user:, params:, version: nil)
+        def initialize(current_user:, params:, access_token:, request: nil, version: nil)
           super
           @unsupported_filters = []
         end
@@ -52,12 +52,6 @@ module Mcp
           )
 
           variables
-        end
-
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
         end
 
         private

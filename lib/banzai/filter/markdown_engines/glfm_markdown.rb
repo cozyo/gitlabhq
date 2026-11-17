@@ -108,8 +108,7 @@ module Banzai
         end
 
         def placeholders_disabled?
-          return true unless resolve_project&.markdown_placeholders_feature_flag_enabled? ||
-            group&.markdown_placeholders_feature_flag_enabled?
+          return true unless Banzai::FeatureFlags.markdown_placeholders_enabled?(project, group)
 
           context[:disable_placeholders] || context[:broadcast_message_placeholders]
         end

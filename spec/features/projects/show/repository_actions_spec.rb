@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe 'Projects > Show > Repository actions', feature_category: :groups_and_projects do
+  include Spec::Support::Helpers::ModalHelpers
+
   describe 'Code button' do
     let_it_be(:admin) { create(:admin) }
     let_it_be(:guest) { create(:user) }
@@ -62,6 +64,7 @@ RSpec.describe 'Projects > Show > Repository actions', feature_category: :groups
         expect(page).to have_content(_('You do not have permission to create or import a repository.'))
         expect(page).to have_no_link(_('Create empty repository'))
         expect(page).to have_no_link(_('Import repository'))
+        expect(page).to have_no_css('#js-project-delete-button')
       end
     end
 
@@ -75,6 +78,30 @@ RSpec.describe 'Projects > Show > Repository actions', feature_category: :groups
         expect(page).to have_link(_('Create empty repository'), href: project_repository_path(project))
         expect(page).to have_link(_('Import repository'), href: new_project_import_path(project))
         expect(page).to have_no_content(_('You do not have permission to create or import a repository.'))
+      end
+    end
+
+    context 'when signed in as an owner', :js do
+      let_it_be(:owner) { create(:user) }
+      let_it_be_with_reload(:project_to_delete) { create(:project, :private, owners: owner) }
+
+      before do
+        sign_in(owner)
+        visit project_path(project_to_delete)
+      end
+
+      it 'deletes the project with the delete project modal' do
+        click_button _('Delete project')
+
+        within_modal do
+          expect(page).to have_content(_('You are about to delete this project containing:'))
+
+          fill_in 'confirm_name_input', with: project_to_delete.full_path
+          click_button _('Yes, delete project')
+        end
+
+        expect(page).to have_current_path(dashboard_projects_path)
+        expect(project_to_delete.reload.self_deletion_scheduled?).to be(true)
       end
     end
   end
@@ -99,7 +126,7 @@ RSpec.describe 'Projects > Show > Repository actions', feature_category: :groups
       it 'shows Git command line instructions' do
         click_link 'Create empty repository'
 
-        page.within '.project-page-layout-content' do
+        within_testid('detail-layout-content') do
           expect(page).to have_content('Command line instructions')
         end
 

@@ -4,8 +4,11 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Metrics::Samplers::ActionCableSampler do
   let(:action_cable) { instance_double(ActionCable::Server::Base) }
+  let(:subscriptions) do
+    instance_double(Gitlab::Graphql::Subscriptions::ActionCableWithLoadBalancing, coalescer_size: 7)
+  end
 
-  subject { described_class.new(action_cable: action_cable, logger: double) }
+  subject { described_class.new(action_cable: action_cable, subscriptions: -> { subscriptions }, logger: double) }
 
   it_behaves_like 'metrics sampler', 'ACTION_CABLE_SAMPLER'
 
@@ -63,6 +66,12 @@ RSpec.describe Gitlab::Metrics::Samplers::ActionCableSampler do
 
     it 'includes worker pool pending task count' do
       expect(subject.metrics[:pool_pending_tasks]).to receive(:set).with({}, 6)
+
+      subject.sample
+    end
+
+    it 'includes the GraphQL subscription coalescer key count' do
+      expect(subject.metrics[:graphql_coalescer_keys]).to receive(:set).with({}, 7)
 
       subject.sample
     end

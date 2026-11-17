@@ -15,9 +15,9 @@ module Gitlab
         return if skip_rate_limit?
 
         if labkit_ban?
-          GitBasicAuthBan.clear!(ip)
+          GitBasicAuthBan.clear!(ip_bucket)
         else
-          Rack::Attack::Allow2Ban.reset(ip, config)
+          Rack::Attack::Allow2Ban.reset(ip_bucket, config)
         end
 
         increment_ban_metric(:reset)
@@ -28,7 +28,7 @@ module Gitlab
         return register_labkit_fail! if labkit_ban?
 
         # Allow2Ban.filter will return false if this IP has not failed too often yet
-        already_banned = Rack::Attack::Allow2Ban.filter(ip, config) do
+        already_banned = Rack::Attack::Allow2Ban.filter(ip_bucket, config) do
           # We return true to increment the count for this IP
           true
         end
@@ -41,7 +41,7 @@ module Gitlab
           increment_ban_metric(:already_banned)
         else
           increment_ban_metric(:failure)
-          increment_ban_metric(:ban) if Rack::Attack::Allow2Ban.banned?(ip)
+          increment_ban_metric(:ban) if Rack::Attack::Allow2Ban.banned?(ip_bucket)
         end
 
         already_banned
@@ -50,7 +50,7 @@ module Gitlab
       def banned?
         return false if skip_rate_limit?
 
-        banned = labkit_ban? ? GitBasicAuthBan.banned?(ip) : Rack::Attack::Allow2Ban.banned?(ip)
+        banned = labkit_ban? ? GitBasicAuthBan.banned?(ip_bucket) : Rack::Attack::Allow2Ban.banned?(ip_bucket)
 
         increment_ban_metric(:blocked) if banned
 
@@ -74,13 +74,20 @@ module Gitlab
       # is deliberate: on the Allow2Ban path it only fires when a concurrent
       # request banned the IP first, which is why production sees almost none.
       def register_labkit_fail!
-        banned = GitBasicAuthBan.register_fail!(ip)
+        banned = GitBasicAuthBan.register_fail!(ip_bucket)
 
         increment_ban_metric(:failure)
         increment_ban_metric(:ban) if banned
 
         banned
       end
+
+      # The ban counts by network, but trusted_ip? matches the exact address: an
+      # allowlist entry must not exempt its neighbours in the same network.
+      def ip_bucket
+        ::Gitlab::RateLimit::IpBucket.for(ip)
+      end
+      strong_memoize_attr :ip_bucket
 
       def labkit_ban?
         ::Feature.enabled?(:use_labkit_git_basic_auth_ban, ::Feature.current_request,

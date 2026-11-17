@@ -201,6 +201,9 @@ export default {
   },
   apollo: {
     issuable: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return issuableLabelsQueries[this.issuableType].issuableQuery;
       },
@@ -239,6 +242,8 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (issuableLabelsUpdated) {
             const {
               id,
@@ -250,6 +255,9 @@ export default {
       },
     },
     searchLabels: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return this.workspaceType === NAMESPACE_GROUP ? groupLabelsQuery : projectLabelsQuery;
       },

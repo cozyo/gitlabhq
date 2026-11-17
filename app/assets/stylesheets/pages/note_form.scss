@@ -2,14 +2,6 @@
 /**
  * Note Form
  */
-.diff-file .diff-content {
-  .diff-tr.line_holder:hover > .diff-td .line_note_link,
-  tr.line_holder:hover > td .line_note_link {
-    opacity: 1;
-    filter: alpha(opacity = 100);
-  }
-}
-
 .diff-file,
 .discussion {
   .new-note {
@@ -190,10 +182,6 @@
 
   .sidebar-collapsed-icon & {
     margin: 0;
-  }
-
-  .sidebar-item-value & {
-    @apply gl-fill-icon-subtle;
   }
 }
 

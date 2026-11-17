@@ -106,9 +106,9 @@ class Groups::ApplicationController < ApplicationController
   def set_group_markdown_flags
     push_namespace_setting(:math_rendering_limits_enabled, @group)
     push_force_frontend_feature_flag(:allow_iframes_in_markdown,
-      @group&.allow_iframes_in_markdown_feature_flag_enabled? == true)
-    push_force_frontend_feature_flag(:use_mermaid_v12,
-      @group&.use_mermaid_v12_feature_flag_enabled? == true)
+      Banzai::FeatureFlags.allow_iframes_in_markdown_enabled?(@group))
+    push_force_frontend_feature_flag(:markdown_placeholders,
+      Banzai::FeatureFlags.markdown_placeholders_enabled?(@group))
   end
 
   def group_finder_params

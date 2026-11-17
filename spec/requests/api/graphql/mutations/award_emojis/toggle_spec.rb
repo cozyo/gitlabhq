@@ -185,6 +185,40 @@ RSpec.describe 'Toggling an AwardEmoji', feature_category: :shared do
           expect(mutation_response['toggledOn']).to be(false)
         end
       end
+
+      context 'when another skin tone of the emoji has been awarded by the current_user' do
+        let(:emoji_name) { 'thumbsup_tone1' }
+
+        let!(:award_emoji) { create(:award_emoji, name: 'thumbsup_tone3', awardable: awardable, user: current_user) }
+
+        it 'replaces the award with the new tone' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.not_to change { AwardEmoji.count }
+
+          expect(awardable.award_emoji.awarded_by(current_user).pluck(:name)).to contain_exactly(emoji_name)
+        end
+
+        it 'returns the new tone as toggled on' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(mutation_response['awardEmoji']['name']).to eq(emoji_name)
+          expect(mutation_response['toggledOn']).to be(true)
+          expect(mutation_response['errors']).to be_empty
+        end
+
+        context 'when the emoji_skin_tone_preference feature flag is disabled' do
+          before do
+            stub_feature_flags(emoji_skin_tone_preference: false)
+          end
+
+          it 'adds the new tone next to the existing one' do
+            expect do
+              post_graphql_mutation(mutation, current_user: current_user)
+            end.to change { AwardEmoji.count }.by(1)
+          end
+        end
+      end
     end
   end
 

@@ -10,6 +10,8 @@ import {
   buildBarSeriesData,
   buildStackedByDimension,
   buildStackedByMetric,
+  dimensionValueCount,
+  pageOfStacked,
   tooltipContentFromParams,
 } from '~/glql/utils/chart_data';
 import { DISPLAY_TYPES } from '~/glql/constants';
@@ -746,6 +748,59 @@ describe('buildStackedByDimension', () => {
       });
     },
   );
+});
+
+describe('dimensionValueCount', () => {
+  it('counts distinct values, not rows', () => {
+    const nodes = [
+      { user: 'u0', language: 'ruby' },
+      { user: 'u1', language: 'ruby' },
+      { user: 'u0', language: 'go' },
+    ];
+
+    expect(dimensionValueCount(nodes, USER)).toBe(2);
+    expect(dimensionValueCount(nodes, LANGUAGE)).toBe(2);
+    expect(dimensionValueCount([], USER)).toBe(0);
+  });
+});
+
+describe('pageOfStacked', () => {
+  const stacked = {
+    groups: ['g0', 'g1', 'g2'],
+    bars: [
+      { name: 'ruby', data: [1, 2, 3] },
+      { name: 'go', data: [4, null, null] },
+    ],
+  };
+
+  it.each([
+    [
+      0,
+      {
+        groups: ['g0', 'g1'],
+        bars: [
+          { name: 'ruby', data: [1, 2] },
+          { name: 'go', data: [4, null] },
+        ],
+      },
+    ],
+    [
+      1,
+      {
+        groups: ['g2'],
+        bars: [
+          { name: 'ruby', data: [3] },
+          { name: 'go', data: [null] },
+        ],
+      },
+    ],
+  ])('returns page %i, keeping every series', (page, expected) => {
+    expect(pageOfStacked(stacked, page, 2)).toEqual(expected);
+  });
+
+  it('returns everything without a page size', () => {
+    expect(pageOfStacked(stacked, 0, null)).toBe(stacked);
+  });
 });
 
 describe('buildStackedByMetric', () => {

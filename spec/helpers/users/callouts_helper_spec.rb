@@ -367,4 +367,46 @@ RSpec.describe Users::CalloutsHelper, feature_category: :navigation do
       it { is_expected.to be false }
     end
   end
+
+  describe '#show_use_gitlab_locally_homepage_widget?' do
+    subject { helper.show_use_gitlab_locally_homepage_widget? }
+
+    it { is_expected.to be true }
+
+    context 'with sign-in count and account age' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:sign_in_count, :account_age, :expected_result) do
+        4 | 1.day   | true
+        5 | 1.day   | false
+        0 | 29.days | true
+        0 | 30.days | false
+      end
+
+      with_them do
+        before do
+          user.sign_in_count = sign_in_count
+          user.created_at = account_age.ago
+        end
+
+        it { is_expected.to be expected_result }
+      end
+    end
+
+    context 'when the user has dismissed the widget' do
+      before do
+        create(:callout, user: user, feature_name: described_class::USE_GITLAB_LOCALLY_HOMEPAGE_WIDGET)
+      end
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the user is not signed in' do
+      before do
+        allow(helper).to receive(:current_user).and_return(nil)
+      end
+
+      it { is_expected.to be false }
+    end
+  end
 end

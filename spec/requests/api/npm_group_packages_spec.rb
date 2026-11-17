@@ -16,6 +16,7 @@ RSpec.describe API::NpmGroupPackages, feature_category: :package_registry do
     end
 
     it_behaves_like 'handling get metadata requests for packages in multiple projects'
+    it_behaves_like 'handling get metadata requests from the project metadata cache'
 
     context 'with mixed group and project visibilities' do
       subject { get(url, headers: headers) }

@@ -44,12 +44,20 @@ RSpec.describe BulkImports::FileTransfer::ProjectConfig, feature_category: :impo
       expect(subject.portable_relations).not_to include('group_members')
     end
 
+    it 'excludes snippet repositories for direct transfer' do
+      expect(subject.portable_relations).not_to include('snippet_repositories')
+    end
+
     context 'when exporting for offline transfer' do
       let(:offline) { true }
 
       it 'includes project members and excludes group members' do
         expect(subject.portable_relations).to include('project_members')
         expect(subject.portable_relations).not_to include('group_members')
+      end
+
+      it 'includes snippet repositories' do
+        expect(subject.portable_relations).to include('snippet_repositories')
       end
     end
   end
@@ -158,7 +166,9 @@ RSpec.describe BulkImports::FileTransfer::ProjectConfig, feature_category: :impo
 
   describe '#file_relations' do
     it 'returns project file relations' do
-      expect(subject.file_relations).to contain_exactly('uploads', 'lfs_objects', 'repository', 'design')
+      expect(subject.file_relations).to contain_exactly(
+        'uploads', 'lfs_objects', 'repository', 'design', 'snippet_repositories'
+      )
     end
   end
 
@@ -207,6 +217,12 @@ RSpec.describe BulkImports::FileTransfer::ProjectConfig, feature_category: :impo
       it 'returns false' do
         expect(subject.batchable_relation?('project_feature')).to be(false)
       end
+    end
+
+    context 'when relation is snippet_repositories' do
+      subject(:batchable) { described_class.new(exportable).batchable_relation?('snippet_repositories') }
+
+      it { is_expected.to be(false) }
     end
 
     context 'when relation is not listed as portable' do

@@ -35,11 +35,13 @@ module Gitlab
           def desired_partitions
             ensure_connection_set
 
-            [].tap do |parts|
-              min_date, max_date = relevant_range
+            retention = retain_for
 
-              if pruning_old_partitions? && min_date <= oldest_active_date
-                min_date = oldest_active_date.beginning_of_day.to_date
+            [].tap do |parts|
+              min_date, max_date = relevant_range(retention)
+
+              if pruning_old_partitions?(retention) && min_date <= oldest_active_date(retention)
+                min_date = oldest_active_date(retention).beginning_of_day.to_date
               else
                 parts << partition_for(upper_bound: min_date)
               end
@@ -54,7 +56,7 @@ module Gitlab
             end
           end
 
-          def relevant_range
+          def relevant_range(retention = retain_for)
             ensure_connection_set
 
             first_partition = current_partitions.min
@@ -66,7 +68,7 @@ module Gitlab
               min_date = first_partition.from || first_partition.to
             end
 
-            min_date ||= oldest_active_date if pruning_old_partitions?
+            min_date ||= oldest_active_date(retention) if pruning_old_partitions?(retention)
 
             # In case we don't have a partition yet
             min_date ||= Date.current
@@ -78,8 +80,8 @@ module Gitlab
           end
 
           # no explicit connection needed since no queries are executed (pure date math on static value)
-          def oldest_active_date
-            retain_for.ago.beginning_of_day.to_date
+          def oldest_active_date(retention = retain_for)
+            retention.ago.beginning_of_day.to_date
           end
 
           # no explicit connection needed since no queries are executed (pure string formatting on static value)

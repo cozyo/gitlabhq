@@ -32,7 +32,9 @@ module WebHooks
     end
 
     def update
-      if hook.update(hook_params)
+      result = WebHooks::UpdateService.new(current_user).execute(hook, hook_params)
+
+      if result.success?
         flash[:notice] = _('Webhook updated')
         redirect_to action: :edit
       else
@@ -44,6 +46,8 @@ module WebHooks
         elsif hook.errors.any?
           flash.now[:alert] =
             format(_("Please fix the following errors: %{errors}"), errors: hook.errors.full_messages.join(', '))
+        else
+          flash.now[:alert] = result.message
         end
 
         render 'edit'

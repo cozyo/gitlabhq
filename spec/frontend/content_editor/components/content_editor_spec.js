@@ -4,6 +4,7 @@ import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
 import axios from '~/lib/utils/axios_utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { iframeProviders } from 'helpers/iframe_providers';
 import { CONTENT_EDITOR_PASTE } from '~/vue_shared/constants';
 import markdownEditorEventHub from '~/vue_shared/components/markdown/eventhub';
 import ContentEditor from '~/content_editor/components/content_editor.vue';
@@ -12,6 +13,7 @@ import ContentEditorAlert from '~/content_editor/components/content_editor_alert
 import ContentEditorProvider from '~/content_editor/components/content_editor_provider.vue';
 import EditorStateObserver from '~/content_editor/components/editor_state_observer.vue';
 import CodeBlockBubbleMenu from '~/content_editor/components/bubble_menus/code_block_bubble_menu.vue';
+import IframeInsertBubbleMenu from '~/content_editor/components/bubble_menus/iframe_insert_bubble_menu.vue';
 import AlertBubbleMenu from '~/content_editor/components/bubble_menus/alert_bubble_menu.vue';
 import LinkBubbleMenu from '~/content_editor/components/bubble_menus/link_bubble_menu.vue';
 import MediaBubbleMenu from '~/content_editor/components/bubble_menus/media_bubble_menu.vue';
@@ -68,10 +70,26 @@ describe('ContentEditor', () => {
     mock.restore();
   });
 
-  it('triggers initialized event', () => {
-    createWrapper();
+  describe('initialized event', () => {
+    beforeEach(() => {
+      createWrapper();
+    });
 
-    expect(wrapper.emitted('initialized')).toHaveLength(1);
+    describe('before the tiptap editor is created', () => {
+      it('does not emit initialized', () => {
+        expect(wrapper.emitted('initialized')).toBeUndefined();
+      });
+    });
+
+    describe('when the tiptap editor is created', () => {
+      beforeEach(() => {
+        jest.runOnlyPendingTimers();
+      });
+
+      it('emits initialized', () => {
+        expect(wrapper.emitted('initialized')).toHaveLength(1);
+      });
+    });
   });
 
   it('renders EditorContent component and provides tiptapEditor instance', async () => {
@@ -355,6 +373,31 @@ describe('ContentEditor', () => {
     expect(wrapper.findComponent(component).exists()).toBe(true);
   });
 
+  describe('when iframe rendering is enabled', () => {
+    beforeEach(() => {
+      window.gon = {
+        iframe_rendering_providers: iframeProviders(),
+        features: { allowIframesInMarkdown: true },
+      };
+
+      createWrapper();
+    });
+
+    it('renders the iframe insert bubble menu', () => {
+      expect(wrapper.findComponent(IframeInsertBubbleMenu).exists()).toBe(true);
+    });
+  });
+
+  describe('when iframe rendering is disabled', () => {
+    beforeEach(() => {
+      createWrapper();
+    });
+
+    it('does not render the iframe insert bubble menu', () => {
+      expect(wrapper.findComponent(IframeInsertBubbleMenu).exists()).toBe(false);
+    });
+  });
+
   it('renders an editor mode dropdown', () => {
     createWrapper();
 
@@ -452,6 +495,15 @@ describe('ContentEditor', () => {
       expect(findEditorDom().getAttribute('aria-labelledby')).toBe('work-item-description-label');
       expect(findEditorDom().hasAttribute('aria-label')).toBe(false);
     });
+  });
+
+  it('updates the thread participants when they change', async () => {
+    const update = jest.spyOn(ContentEditorService.prototype, 'updateThreadParticipants');
+    createWrapper({ threadParticipants: ['arlie'] });
+
+    await wrapper.setProps({ threadParticipants: ['deloras', 'arlie'] });
+
+    expect(update).toHaveBeenCalledWith(['deloras', 'arlie']);
   });
 
   describe('immersive mode', () => {

@@ -138,9 +138,21 @@ describe QA::Support::Formatters::CoverbandFormatter do
   end
 
   context 'when example finished' do
+    before do
+      allow(formatter).to receive(:sleep)
+    end
+
     context 'with success response and non empty coverage' do
       let(:status) { :passed }
       let(:body) { '{"app/models/user.rb":{"1":5,"2":10},"app/controllers/application_controller.rb":{"1":3}}' }
+
+      it 'waits for the last coverage flush before reading it', :aggregate_failures do
+        formatter.example_finished(rspec_example_notification)
+
+        expect(formatter).to have_received(:sleep).with(described_class::WAIT_FOR_EXAMPLE_COVERAGE_SECONDS)
+          .ordered
+        expect(::RestClient::Request).to have_received(:execute).ordered
+      end
 
       it 'logs success message and does not log any errors' do
         formatter.example_finished(rspec_example_notification)

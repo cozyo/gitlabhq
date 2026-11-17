@@ -8,7 +8,9 @@ module Mcp
           toolset: :core,
           description: 'Get metadata for a single GitLab project: numeric ID, full path, default ' \
             'branch, visibility, and web URL. Identify the project with exactly one of url or ' \
-            'project_id. Use search with scope projects to find a project you cannot name yet.',
+            'project_id. Use search with scope projects to find a project you cannot name yet. ' \
+            'Pass include: ["work_item_types"] to also return the project work item types and ' \
+            'their enabled widgets, for use before save_work_item.',
           input_schema: {
             type: 'object',
             required: [],
@@ -20,11 +22,23 @@ module Mcp
               project_id: {
                 type: 'string',
                 description: 'Project ID or full path. Provide exactly one of url or project_id.'
+              },
+              include: {
+                type: 'array',
+                description: 'Facet to include alongside the project, one per call: work_item_types.',
+                items: {
+                  type: 'string',
+                  enum: GetProjectTool::FACETS.values
+                },
+                maxItems: 1
               }
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get project',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

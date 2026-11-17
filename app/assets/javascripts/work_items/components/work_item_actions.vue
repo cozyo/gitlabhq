@@ -19,9 +19,9 @@ import { __, s__, sprintf } from '~/locale';
 import { getModifierKey } from '~/constants';
 import Tracking from '~/tracking';
 import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import toast from '~/vue_shared/plugins/global_toast';
 import { isLoggedIn } from '~/lib/utils/common_utils';
+import { copyToClipboard as copyTextToClipboard } from '~/lib/utils/copy_to_clipboard';
 import { markAsSpamProjectIssuePath } from '~/lib/utils/path_helpers/issues';
 
 import WorkItemChangeTypeModal from 'ee_else_ce/work_items/components/work_item_change_type_modal.vue';
@@ -81,7 +81,7 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagMixin(), Tracking.mixin({ label: 'actions_menu' }), GlToastMixin],
+  mixins: [Tracking.mixin({ label: 'actions_menu' }), GlToastMixin],
   inject: {
     getWorkItemTypeConfiguration: {
       default: () => {},
@@ -139,6 +139,11 @@ export default {
       default: false,
     },
     canReportSpam: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    hasNotes: {
       type: Boolean,
       required: false,
       default: false,
@@ -291,7 +296,7 @@ export default {
       variables() {
         return {
           id: this.workItemId,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -408,6 +413,9 @@ export default {
     isAuthor() {
       return this.workItemAuthorId === window.gon.current_user_id;
     },
+    showReportAndDeleteGroup() {
+      return !this.isAuthor || this.canReportSpam || this.canDelete;
+    },
     relatedItemData() {
       return {
         id: this.workItemId,
@@ -449,8 +457,7 @@ export default {
   methods: {
     copyToClipboard(text, message) {
       if (this.isDetailPanel) {
-        // eslint-disable-next-line no-restricted-properties
-        navigator.clipboard.writeText(text);
+        copyTextToClipboard(text);
       }
       toast(message);
       this.closeDropdown();
@@ -497,7 +504,7 @@ export default {
               id: this.workItemId,
               subscribed,
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
           optimisticResponse: {
             workItemSubscribe: {
@@ -505,14 +512,10 @@ export default {
               workItem: {
                 __typename: 'WorkItem',
                 id: this.workItemId,
-                ...(this.glFeatures?.workItemFeaturesField
-                  ? {
-                      features: {
-                        __typename: 'WorkItemFeatures',
-                        notifications: notificationWidget,
-                      },
-                    }
-                  : { widgets: [notificationWidget] }),
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  notifications: notificationWidget,
+                },
               },
             },
           },
@@ -551,7 +554,7 @@ export default {
                 discussionLocked: !this.isDiscussionLocked,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
         })
         .then(({ data }) => {
@@ -584,7 +587,7 @@ export default {
               id: this.workItemId,
               workItemTypeId: this.objectiveWorkItemTypeId,
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
         });
         if (errors.length > 0) {
@@ -712,7 +715,7 @@ export default {
       />
 
       <gl-disclosure-dropdown-item
-        v-if="canUpdateMetadata"
+        v-if="canUpdateMetadata && hasNotes"
         data-testid="lock-action"
         @action="toggleDiscussionLock"
       >
@@ -747,7 +750,7 @@ export default {
       />
 
       <gl-disclosure-dropdown-item
-        v-if="isLoggedIn && workItemCreateNoteEmail"
+        v-if="isLoggedIn && workItemCreateNoteEmail && hasNotes"
         :item="copyCreateNoteEmailItem"
         icon="copy-to-clipboard"
         data-testid="copy-create-note-email-action"
@@ -755,7 +758,7 @@ export default {
         @action="copyToClipboard(workItemCreateNoteEmail, $options.i18n.emailAddressCopied)"
       />
 
-      <gl-disclosure-dropdown-group bordered>
+      <gl-disclosure-dropdown-group v-if="showReportAndDeleteGroup" bordered>
         <gl-disclosure-dropdown-item
           v-if="!isAuthor"
           :item="$options.reportAbuseItem"

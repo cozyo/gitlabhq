@@ -8,6 +8,7 @@ import {
   redirectToCreateMergeRequest,
   redirectToForkMergeRequest,
   redirectToBlobWithAlert,
+  saveCommitSuccessAlert,
 } from '~/repository/utils/blob_edit_redirect_utils';
 
 jest.mock('~/lib/utils/url_utility', () => ({
@@ -175,6 +176,18 @@ describe('blobEditRedirectUtils', () => {
       const calledUrl = urlUtility.visitUrl.mock.calls[0][0];
 
       expect(calledUrl).toContain('/gitlab/user/forked-project/-/merge_requests/new');
+    });
+  });
+
+  describe('saveCommitSuccessAlert', () => {
+    it('saves an info alert with the changes link', () => {
+      saveCommitSuccessAlert({ message: 'Committed', changesLink: '/blob/feature/test.js' });
+
+      expect(localStorageAlert.saveAlertToLocalStorage).toHaveBeenCalledWith({
+        message: 'Committed',
+        messageLinks: { changesLink: '/blob/feature/test.js' },
+        variant: VARIANT_INFO,
+      });
     });
   });
 

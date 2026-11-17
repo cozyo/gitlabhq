@@ -35,6 +35,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
       allow(Gitlab::SidekiqMiddleware::Throttling::Decider).to receive(:new).and_return(decider)
       allow(tracker).to receive(:currently_throttled?).and_return(false)
       allow(tracker).to receive(:record)
+      allow(concurrency_limit_service).to receive(:override_active?).and_return(false)
       stub_exclusive_lease(lease_key, timeout: timeout)
       stub_feature_flags(disable_sidekiq_throttling_middleware_TestWorker: false)
     end
@@ -137,11 +138,21 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
       end
     end
 
+    context 'when an operator override is active' do
+      before do
+        allow(concurrency_limit_service).to receive(:override_active?).with('TestWorker').and_return(true)
+      end
+
+      include_examples 'yields control'
+      include_examples 'skips throttling checks'
+      include_examples 'skips throttling actions'
+    end
+
     context 'when not already throttled' do
       let(:current_limit) { 10 }
 
       before do
-        allow(concurrency_limit_service).to receive(:current_limit).and_return(current_limit)
+        allow(concurrency_limit_service).to receive(:adaptive_limit).and_return(current_limit)
       end
 
       context 'when throttling is not needed' do
@@ -175,6 +186,21 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
           let(:strategy) { Gitlab::SidekiqMiddleware::Throttling::Strategy::HardThrottle }
 
           include_examples 'performs throttling', 0.5
+        end
+
+        context 'when an override races with the adaptive write' do
+          let(:strategy) { Gitlab::SidekiqMiddleware::Throttling::Strategy::SoftThrottle }
+
+          before do
+            allow(concurrency_limit_service).to receive(:set_current_limit!).and_return(0)
+          end
+
+          it 'does not record or log the throttle', :aggregate_failures do
+            expect(tracker).not_to receive(:record)
+            expect(Sidekiq.logger).not_to receive(:info)
+
+            perform
+          end
         end
 
         context 'when current limit is 0' do

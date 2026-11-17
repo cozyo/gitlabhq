@@ -14,7 +14,6 @@ import WorkItemSidebarDropdownWidget from '~/work_items/components/shared/work_i
 import { s__, sprintf, __ } from '~/locale';
 import Tracking from '~/tracking';
 import { ISSUE_MR_CHANGE_ASSIGNEE } from '~/behaviors/shortcuts/keybindings';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import updateWorkItemMutation from '../graphql/update_work_item.mutation.graphql';
 import { i18n, TRACKING_CATEGORY_SHOW, VIEW_CONTEXT } from '../constants';
 
@@ -27,7 +26,7 @@ export default {
     GlButton,
     UncollapsedAssigneeList,
   },
-  mixins: [glFeatureFlagsMixin(), Tracking.mixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -312,7 +311,7 @@ export default {
                 assigneeIds: localAssigneeIds,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
         });
         if (errors.length > 0) {

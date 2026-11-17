@@ -1086,6 +1086,27 @@ module Ci
           end
         end
 
+        context 'when the pipeline variables file is missing from storage' do
+          let!(:pending_job) do
+            create(:ci_build, :pending, :queued, pipeline: pipeline)
+          end
+
+          subject { build_on(project_runner) }
+
+          before do
+            artifact = create(:ci_pipeline_artifact, :with_pipeline_variables, pipeline: pipeline)
+            artifact.file.remove!
+          end
+
+          it 'drops the build with pipeline_variables_file_missing' do
+            expect(subject).to be_nil
+
+            pending_job.reload
+            expect(pending_job).to be_failed
+            expect(pending_job).to be_pipeline_variables_file_missing
+          end
+        end
+
         context 'with a request timeout for job assignment phases' do
           let!(:pending_job) do
             create(:ci_build, :pending, :queued, pipeline: pipeline)
@@ -1907,7 +1928,7 @@ module Ci
       # Use a dedicated project/pipeline so the outer pending_build (different project) does not
       # compete with our pending_job for the same project_runner.
       let_it_be(:resume_project) { create(:project, shared_runners_enabled: false) }
-      let_it_be(:resume_pipeline) { create(:ci_empty_pipeline, project: resume_project) }
+      let_it_be(:resume_pipeline) { create(:ci_pipeline, project: resume_project) }
       let_it_be(:project_runner) { create(:ci_runner, :project, projects: [resume_project]) }
       let_it_be(:runner_manager) { create(:ci_runner_machine, runner: project_runner) }
       let_it_be(:other_runner_manager) { create(:ci_runner_machine, runner: project_runner) }

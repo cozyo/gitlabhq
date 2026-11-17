@@ -253,9 +253,9 @@ describe('~/environments/components/form.vue', () => {
     it('renders an agent selector listbox', () => {
       expect(findAgentSelector().props()).toMatchObject({
         searchable: true,
-        toggleText: EnvironmentForm.i18n.agentHelpText,
-        headerText: EnvironmentForm.i18n.agentHelpText,
-        resetButtonLabel: EnvironmentForm.i18n.reset,
+        toggleText: 'Select agent',
+        headerText: 'Select agent',
+        resetButtonLabel: 'Reset',
         loading: false,
         items: [],
       });

@@ -98,6 +98,21 @@ RSpec.describe API::Admin::BatchedBackgroundMigrations, feature_category: :datab
         expect(response.body).to include('database does not have a valid value')
       end
     end
+
+    context 'when the database is not configured' do
+      let(:database) { :sec }
+
+      before do
+        allow(Gitlab::Database).to receive(:database_base_models).and_return({ 'main' => ApplicationRecord })
+      end
+
+      it 'returns not found', :aggregate_failures do
+        show_migration
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(response.body).to include("Database 'sec' is not configured")
+      end
+    end
   end
 
   describe 'GET /admin/batched_background_migrations' do
@@ -206,6 +221,21 @@ RSpec.describe API::Admin::BatchedBackgroundMigrations, feature_category: :datab
           expect(json_response.first['id']).to eq(my_job.id)
         end
       end
+
+      context 'when the database is not configured' do
+        let(:params) { { database: :sec } }
+
+        before do
+          allow(Gitlab::Database).to receive(:database_base_models).and_return({ 'main' => ApplicationRecord })
+        end
+
+        it 'returns not found', :aggregate_failures do
+          get api(path, admin, admin_mode: true), params: params
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(response.body).to include("Database 'sec' is not configured")
+        end
+      end
     end
   end
 
@@ -282,6 +312,21 @@ RSpec.describe API::Admin::BatchedBackgroundMigrations, feature_category: :datab
         end
       end
     end
+
+    context 'when the database is not configured' do
+      let(:database) { :sec }
+
+      before do
+        allow(Gitlab::Database).to receive(:database_base_models).and_return({ 'main' => ApplicationRecord })
+      end
+
+      it 'returns not found', :aggregate_failures do
+        resume
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(response.body).to include("Database 'sec' is not configured")
+      end
+    end
   end
 
   describe 'PUT /admin/batched_background_migrations/:id/pause' do
@@ -351,6 +396,21 @@ RSpec.describe API::Admin::BatchedBackgroundMigrations, feature_category: :datab
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(response.body).to include('database does not have a valid value')
         end
+      end
+    end
+
+    context 'when the database is not configured' do
+      let(:database) { :sec }
+
+      before do
+        allow(Gitlab::Database).to receive(:database_base_models).and_return({ 'main' => ApplicationRecord })
+      end
+
+      it 'returns not found', :aggregate_failures do
+        put api(path, admin, admin_mode: true), params: params
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(response.body).to include("Database 'sec' is not configured")
       end
     end
   end

@@ -136,6 +136,90 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           it 'creates a runner_manager' do
             expect { verify }.to change { Ci::RunnerManager.count }.by(1)
           end
+
+          context 'when the runner reached ci_runner_manager_creation_ceiling', :clean_gitlab_redis_shared_state do
+            before do
+              Ci::Runners::RunnerManagerCreationCeiling.record(reached_runner_ids: [runner.id], cleared_runner_ids: [])
+            end
+
+            it 'responds with 429 for a new system_id without creating a runner_manager' do
+              expect { verify }.not_to change { Ci::RunnerManager.count }
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+              expect(response.headers['Retry-After']).to eq(10.minutes.to_i)
+              expect(json_response.dig('message', 'error')).to eq(
+                ::API::Ci::Helpers::Runner::RUNNER_MANAGER_CREATION_CEILING_MESSAGE
+              )
+            end
+
+            it 'still verifies an existing system_id' do
+              create(:ci_runner_machine, runner: runner, system_xid: 's_existing_system_id')
+
+              post api('/runners/verify'), params: { token: runner.token, system_id: 's_existing_system_id' }
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+          end
+
+          context 'when the runner already created runner_manager_creation_limit managers',
+            :clean_gitlab_redis_rate_limiting do
+            def verify_with(system_id)
+              post api('/runners/verify'), params: { token: runner.token, system_id: system_id }
+            end
+
+            before do
+              stub_application_setting(runner_manager_creation_limit: 1)
+
+              verify_with('s_first_system_id')
+            end
+
+            it 'responds with 429 for a new system_id without creating a runner_manager' do
+              expect { verify }.not_to change { Ci::RunnerManager.count }
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+              expect(response.headers['Retry-After']).to eq(10.minutes.to_i)
+            end
+
+            it 'still verifies an existing system_id' do
+              verify_with('s_first_system_id')
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            it 'still creates a runner_manager for another runner' do
+              other_runner = create(:ci_runner)
+
+              expect do
+                post api('/runners/verify'), params: { token: other_runner.token, system_id: 's_some_system_id' }
+              end.to change { other_runner.runner_managers.count }.by(1)
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            context 'when runner_manager_creation_limit is set to 0' do
+              before do
+                stub_application_setting(runner_manager_creation_limit: 0)
+              end
+
+              it 'creates the runner_manager' do
+                expect { verify }.to change { Ci::RunnerManager.count }.by(1)
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+
+            context 'when enforce_runner_manager_creation_limit is disabled' do
+              before do
+                stub_feature_flags(enforce_runner_manager_creation_limit: false)
+              end
+
+              it 'creates the runner_manager' do
+                expect { verify }.to change { Ci::RunnerManager.count }.by(1)
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+          end
         end
       end
 

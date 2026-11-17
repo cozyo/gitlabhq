@@ -53,6 +53,9 @@ function parseDatasetToProps(data) {
     jwtClaims,
     redirectTo,
     upgradeSlackUrl,
+    slackAppUpdateHelpPath,
+    slackDuo,
+    slackDuoAdmin,
     ...booleanAttributes
   } = data;
   const {
@@ -74,6 +77,7 @@ function parseDatasetToProps(data) {
     jiraAssigneeCheckEnabled,
     jiraStatusCheckEnabled,
     shouldUpgradeSlack,
+    shouldUpgradeSlackForDuo,
     customizeJiraIssueEnabled,
     amazonQReady,
     amazonQAutoReviewEnabled,
@@ -148,7 +152,13 @@ function parseDatasetToProps(data) {
     jwtClaims,
     redirectTo,
     shouldUpgradeSlack,
+    shouldUpgradeSlackForDuo,
     upgradeSlackUrl,
+    slackAppUpdateHelpPath,
+    slackDuo: slackDuo ? convertObjectPropsToCamelCase(JSON.parse(slackDuo), { deep: true }) : null,
+    slackDuoAdmin: slackDuoAdmin
+      ? convertObjectPropsToCamelCase(JSON.parse(slackDuoAdmin), { deep: true })
+      : null,
   };
 }
 

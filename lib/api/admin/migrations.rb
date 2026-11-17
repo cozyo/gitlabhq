@@ -6,6 +6,8 @@ module API
       feature_category :database
       urgency :low
 
+      helpers ::API::Helpers::DatabaseHelpers
+
       before do
         authenticated_as_admin!
       end
@@ -93,17 +95,6 @@ module API
               render_api_error!('You can mark only pending migrations', 422)
             end
           end
-        end
-      end
-
-      helpers do
-        def base_model
-          database = params[:database] || Gitlab::Database::MAIN_DATABASE_NAME
-          @base_model ||= Gitlab::Database.database_base_models[database]
-
-          not_found!("Database '#{database}' is not configured") unless @base_model
-
-          @base_model
         end
       end
     end

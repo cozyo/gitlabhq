@@ -30,24 +30,9 @@ export default {
     toggleHelpText: s__(
       `CICD|Prevent CI/CD job tokens from this project from being used to access other projects unless the other project is added to the allowlist. It is a security risk to disable this feature, because unauthorized projects might attempt to retrieve an active token and access the API. %{linkStart}Learn more%{linkEnd}.`,
     ),
-    cardHeaderTitle: s__('CICD|Add an existing project to the scope'),
-    settingDisabledMessage: s__(
-      'CICD|Enable feature to limit job token access to the following projects.',
-    ),
-    addProject: __('Add project'),
-    cancel: __('Cancel'),
-    addProjectPlaceholder: __('Paste project path (i.e. gitlab-org/gitlab)'),
-    projectsFetchError: __('There was a problem fetching the projects'),
-    scopeFetchError: __('There was a problem fetching the job token scope value'),
     outboundTokenAlertDeprecationMessage: s__(
       `CICD|The %{boldStart}Limit access %{boldEnd}%{italicAndBoldStart}from%{italicAndBoldEnd}%{boldStart} this project%{boldEnd} setting is removed. Use the %{boldStart}Authorized groups and projects%{boldEnd} setting and allowlist instead. %{linkStart}How do I do this?%{linkEnd}`,
     ),
-    disableToggleWarning: s__('CICD|Disabling this feature is a permanent change.'),
-    removeNamespaceModalTitle: __('Remove %{namespace}'),
-    removeNamespaceModalText: s__(
-      'CICD|Are you sure you want to remove %{namespace} from the job token allowlist? This action cannot be undone.',
-    ),
-    removeNamespaceModalActionText: s__('CICD|Remove group or project'),
   },
   deprecationDocumentationLink: helpPagePath('ci/jobs/ci_job_token', {
     anchor: 'add-a-group-or-project-to-the-job-token-allowlist',
@@ -84,7 +69,7 @@ export default {
         return data.project.ciCdSettings.jobTokenScopeEnabled;
       },
       error() {
-        createAlert({ message: this.$options.i18n.scopeFetchError });
+        createAlert({ message: __('There was a problem fetching the job token scope value') });
       },
     },
     projects: {
@@ -98,7 +83,7 @@ export default {
         return data.project?.ciJobTokenScope?.projects?.nodes ?? [];
       },
       error() {
-        createAlert({ message: this.$options.i18n.projectsFetchError });
+        createAlert({ message: __('There was a problem fetching the projects') });
       },
     },
   },
@@ -125,7 +110,7 @@ export default {
       );
     },
     removeNamespaceModalTitle() {
-      return sprintf(this.$options.i18n.removeNamespaceModalTitle, {
+      return sprintf(__('Remove %{namespace}'), {
         namespace: this.projectToRemove?.fullPath,
       });
     },
@@ -229,12 +214,12 @@ export default {
               }}</gl-link>
             </template>
           </gl-sprintf>
-          <strong>{{ $options.i18n.disableToggleWarning }} </strong>
+          <strong>{{ s__('CICD|Disabling this feature is a permanent change.') }} </strong>
         </template>
       </gl-toggle>
 
       <div>
-        <crud-component :title="$options.i18n.cardHeaderTitle" class="gl-mt-5">
+        <crud-component :title="s__('CICD|Add an existing project to the scope')" class="gl-mt-5">
           <template #count>
             <span v-gl-tooltip :title="projectCountTooltip">
               <gl-icon name="project" class="gl-mr-2" />
@@ -243,7 +228,7 @@ export default {
           </template>
 
           <template #actions>
-            <gl-button size="small" disabled>{{ $options.i18n.addProject }}</gl-button>
+            <gl-button size="small" disabled>{{ __('Add project') }}</gl-button>
           </template>
 
           <token-access-table
@@ -256,11 +241,17 @@ export default {
             modal-id="outbound-token-access-remove-confirm-modal"
             :title="removeNamespaceModalTitle"
             :action-fn="removeProject"
-            :action-text="$options.i18n.removeNamespaceModalActionText"
+            :action-text="s__('CICD|Remove group or project')"
             variant="danger"
             @close="projectToRemove = null"
           >
-            <gl-sprintf :message="$options.i18n.removeNamespaceModalText">
+            <gl-sprintf
+              :message="
+                s__(
+                  'CICD|Are you sure you want to remove %{namespace} from the job token allowlist? This action cannot be undone.',
+                )
+              "
+            >
               <template #namespace>
                 <code>{{ projectToRemove.fullPath }}</code>
               </template>

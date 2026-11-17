@@ -204,11 +204,12 @@ class RegistrationsController < Devise::RegistrationsController
   strong_memoize_attr :onboarding_status_presenter
 
   # rubocop:disable Gitlab/NoCodeCoverageComment -- Fully tested in EE and tested in Foss through feature specs in spec/features/invites_spec.rb
-  # :nocov:
+  # simplecov:disable
   def onboarding_status_params
     # Onboarding::StatusPresenter does not use any params in CE, we'll override in EE
     {}
   end
+  # simplecov:enable
   # rubocop:enable Gitlab/NoCodeCoverageComment
 
   def allow_flash_content?(user)

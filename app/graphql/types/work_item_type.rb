@@ -8,7 +8,7 @@ module Types
     include Types::WorkItems::WidgetVisibility
 
     implements Types::TodoableInterface
-    connection_type_class Types::CountableConnectionType
+    connection_type_class Types::WorkItems::ConnectionType
 
     # A work item belongs to a project or directly to a group (an epic, for example).
     # The boundaries name the associations rather than `resource_parent` so that the
@@ -39,6 +39,9 @@ module Types
     field :closed_at, Types::TimeType, null: true,
       scopes: [:api, :read_api, :ai_workflows],
       description: 'Timestamp of when the work item was closed.'
+    field :closed_by, Types::UserType, null: true, # rubocop:disable GraphQL/ExtractType -- matches public closedAt and REST closed_by
+      scopes: [:api, :read_api, :ai_workflows],
+      description: 'User that closed the work item.'
     field :confidential, GraphQL::Types::Boolean, null: false,
       scopes: [:api, :read_api, :ai_workflows],
       description: 'Indicates the work item is confidential.'
@@ -140,7 +143,13 @@ module Types
       description: 'Paths of the comment templates.'
     field :duplicated_to_work_item_url, GraphQL::Types::String, null: true,
       description: 'URL of the work item that the work item is marked as a duplicate of.'
-    field :moved_to_work_item_url, GraphQL::Types::String, null: true,
+    # Reads the presenter's checked value, not the delegated `moved_to_id` column, which
+    # would skip the check that the current user can read the target.
+    field :moved_to_id, Types::GlobalIDType[::WorkItem], null: true,
+      method: :moved_to_work_item_id,
+      description: 'ID of the work item that the work item was moved to. ' \
+        'Null if the work item was not moved, or the current user cannot read the work item it was moved to.'
+    field :moved_to_work_item_url, GraphQL::Types::String, null: true, # rubocop:disable GraphQL/ExtractType -- matches REST moved_to_id and moved_to_work_item_url
       description: 'URL of the work item that the work item was moved to.'
     field :show_plan_upgrade_promotion, GraphQL::Types::Boolean, null: false,
       description: 'Whether to show the promotional message for the work item.',

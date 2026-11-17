@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
-group: Utilization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Usage Visibility
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Storage
 ---
 
@@ -197,7 +197,7 @@ Prerequisites:
 
 > [!note]
 > Storage subscriptions renew automatically each year.
-> You can [disable automatic subscription renewal](../subscriptions/manage_subscription.md#turn-on-or-turn-off-automatic-subscription-renewal).
+> You can [turn off automatic subscription renewal](../subscriptions/manage_subscription.md#turn-off-automatic-subscription-renewal).
 
 ### For your personal namespace
 
@@ -246,7 +246,7 @@ To purchase additional storage for your group on GitLab.com:
 {{< tab title="Billing account manager" >}}
 
 1. Go to [Customers Portal](https://customers.gitlab.com/customers/sign_in).
-1. On the subscription card, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and then **Buy more storage**.
+1. By the relevant subscription, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and then **Buy more storage**.
 1. In the **Subscription details** section, in the **Quantity** field enter, the desired quantity of storage packs.
 1. In the **Customer information** section, verify your address.
 1. In the **Billing information** section, select a payment method from the dropdown list.

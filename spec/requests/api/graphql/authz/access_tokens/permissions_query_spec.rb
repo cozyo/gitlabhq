@@ -227,16 +227,4 @@ RSpec.describe 'Query.accessTokenPermissions', feature_category: :permissions do
       expect(permissions_data.pluck('resourceName')).to eq(['Catalog Resource', 'CD Application'])
     end
   end
-
-  context 'when feature-flag `granular_personal_access_tokens` is disabled' do
-    before do
-      stub_feature_flags(granular_personal_access_tokens: false)
-    end
-
-    it 'returns an error' do
-      post_graphql(query, current_user: current_user)
-
-      expect_graphql_errors_to_include("The resource that you are attempting to access does not exist")
-    end
-  end
 end

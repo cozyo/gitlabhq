@@ -44,7 +44,7 @@ class Import::BulkImportsController < ApplicationController
         if namespace_id
           @namespace = Namespace.find_by_id(namespace_id)
 
-          render_404 unless current_user.can?(:create_subgroup, @namespace)
+          render_404 unless Ability.allowed?(current_user, :create_subgroup, @namespace)
         end
 
         @source_url = session[url_key]

@@ -23,23 +23,23 @@ RSpec.describe Ci::Catalog::Resource, feature_category: :pipeline_composition do
 
   it { is_expected.to belong_to(:project) }
 
-  it do
+  it 'has many components' do
     is_expected.to(
       have_many(:components).class_name('Ci::Catalog::Resources::Component').with_foreign_key(:catalog_resource_id))
   end
 
-  it do
+  it 'has many component last usages' do
     is_expected.to(
       have_many(:component_last_usages).class_name('Ci::Catalog::Resources::Components::LastUsage')
         .with_foreign_key(:catalog_resource_id))
   end
 
-  it do
+  it 'has many versions' do
     is_expected.to(
       have_many(:versions).class_name('Ci::Catalog::Resources::Version').with_foreign_key(:catalog_resource_id))
   end
 
-  it do
+  it 'has many sync events' do
     is_expected.to(
       have_many(:sync_events).class_name('Ci::Catalog::Resources::SyncEvent').with_foreign_key(:catalog_resource_id))
   end

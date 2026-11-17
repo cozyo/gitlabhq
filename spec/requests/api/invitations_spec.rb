@@ -449,7 +449,7 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
 
       users = create_list(:user, 5)
 
-      unresolved_n_plus_ones = 138 # 54 for 1 vs 190 for 5 - currently there are 34 queries added per user, preloading approval_policy_rules adds 2 queries
+      unresolved_n_plus_ones = 142 # 54 for 1 vs 190 for 5 - currently there are 34 queries added per user, preloading approval_policy_rules adds 2 queries, and the shared write path takes one advisory lock per user
 
       expect do
         post invitations_url(project, maintainer), params: { user_id: users.map(&:id).join(','), access_level: Member::DEVELOPER }
@@ -475,7 +475,7 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
       emails = 'email3@example.com,email4@example.com,email5@example.com,email6@example.com,email7@example.com,' \
         'EMAIL8@EXamPle.com'
 
-      unresolved_n_plus_ones = 88 # currently there are 10 queries added per email, checking if we should dispatch AuthorizationsAddedEvent makes 1 query per event (3 events dispatched), preloading approval_policy_rules adds 2 queries
+      unresolved_n_plus_ones = 91 # currently there are 10 queries added per email, checking if we should dispatch AuthorizationsAddedEvent makes 1 query per event (3 events dispatched), preloading approval_policy_rules adds 2 queries, and the shared write path takes one advisory lock per matched user
 
       expect do
         post invitations_url(project, maintainer), params: { email: emails, access_level: Member::DEVELOPER }
@@ -497,7 +497,9 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
 
       emails = 'email3@example.com,email4@example.com,email5@example.com,email6@example.com,email7@example.com'
 
-      unresolved_n_plus_ones = 36 # currently there are 9 queries added per email
+      # currently there are 10 queries added per email, 1 of them the member-creation lock (lock_member_creation),
+      # until the unique index replaces it: https://gitlab.com/gitlab-org/gitlab/-/work_items/565352
+      unresolved_n_plus_ones = 40
 
       expect do
         post invitations_url(group, maintainer), params: { email: emails, access_level: Member::DEVELOPER }

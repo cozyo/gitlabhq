@@ -118,45 +118,39 @@ RSpec.describe ProjectPresenter do
     end
 
     context 'user signed in' do
-      let(:user) { build_stubbed(:user, :readme) }
+      using RSpec::Parameterized::TableSyntax
+
+      let(:user) { build_stubbed(:user, project_view: project_view) }
       let(:project) { build_stubbed(:project, :public) }
 
-      context 'when the user is allowed to see the code' do
-        it 'returns the project view' do
-          allow(presenter).to receive(:can?).with(user, :read_code, project).and_return(true)
-
-          expect(presenter.default_view).to eq('readme')
-        end
+      where(:project_view, :read_code, :read_wiki, :create_wiki, :homepage, :wiki_repo, :expected) do
+        'readme'   | true  | false | false | false | true  | 'readme'
+        'wiki'     | true  | true  | false | true  | true  | 'wiki'
+        'wiki'     | true  | true  | true  | false | true  | 'wiki'
+        'wiki'     | true  | true  | false | false | true  | 'files'
+        'wiki'     | true  | false | false | false | true  | 'files'
+        'wiki'     | true  | true  | false | true  | false | 'files'
+        'files'    | false | true  | false | true  | true  | 'wiki'
+        'files'    | false | true  | true  | false | true  | 'wiki'
+        'files'    | false | true  | false | false | true  | 'activity'
+        'wiki'     | false | true  | false | false | true  | 'activity'
+        'files'    | false | false | false | false | true  | 'activity'
+        'files'    | false | true  | false | true  | false | 'activity'
+        'activity' | false | true  | false | true  | true  | 'activity'
       end
 
-      context 'with wikis enabled and the right policy for the user' do
+      with_them do
         before do
-          allow(presenter).to receive(:can?).with(user, :read_code, project).and_return(false)
+          abilities = { read_code: read_code, read_wiki: read_wiki, create_wiki: create_wiki }
+          allow(presenter).to receive(:can?) { |_user, ability, _subject| abilities.fetch(ability, false) }
+          allow(project).to receive(:wiki_repository_exists?).and_return(wiki_repo)
+          allow(project.wiki).to receive(:find_page).with('home', load_content: false)
+            .and_return(homepage ? instance_double(WikiPage) : nil)
         end
 
-        it 'returns wiki if the user has the right policy and the wiki exists' do
-          allow(project).to receive(:wiki_repository_exists?).and_return(true)
-          allow(presenter).to receive(:can?).with(user, :read_wiki, project).and_return(true)
-
-          expect(presenter.default_view).to eq('wiki')
-        end
-
-        it 'returns activity if the user does not have the right policy' do
-          allow(presenter).to receive(:can?).with(user, :read_wiki, project).and_return(false)
-          allow(presenter).to receive(:can?).with(user, :read_issue, project).and_return(false)
-
-          expect(presenter.default_view).to eq('activity')
-        end
-      end
-
-      context 'with no activity, no wikies and no issues' do
-        it 'returns activity as default' do
-          allow(project).to receive(:wiki_repository_exists?).and_return(false)
-          allow(presenter).to receive(:can?).with(user, :read_code, project).and_return(false)
-          allow(presenter).to receive(:can?).with(user, :read_wiki, project).and_return(false)
-          allow(presenter).to receive(:can?).with(user, :read_issue, project).and_return(false)
-
-          expect(presenter.default_view).to eq('activity')
+        it 'returns the expected view without creating a missing wiki repository' do
+          expect(presenter.default_view).to eq(expected)
+          expect(project.wiki).not_to have_received(:find_page) unless wiki_repo
         end
       end
     end
@@ -601,6 +595,84 @@ RSpec.describe ProjectPresenter do
       end
     end
 
+    describe '#citation_anchor_data' do
+      context 'when user can push and CITATION.cff does not exist' do
+        it 'returns anchor data' do
+          project.add_developer(user)
+
+          allow(project.repository).to receive(:citation_blob).and_return(nil)
+
+          expect(presenter.citation_anchor_data).to have_attributes(
+            is_link: false,
+            label: a_string_including('Add CITATION.cff'),
+            link: presenter.add_citation_path
+          )
+        end
+      end
+
+      context 'when CITATION.cff exists' do
+        it 'returns anchor data' do
+          allow(project.repository).to receive(:citation_blob).and_return(double(name: 'CITATION.cff'))
+
+          # The lookbehind distinguishes the "view" label from the "Add CITATION.cff" label.
+          expect(presenter.citation_anchor_data).to have_attributes(
+            is_link: false,
+            label: a_string_matching(/(?<!Add )CITATION\.cff\z/),
+            link: presenter.citation_path
+          )
+        end
+      end
+
+      context 'when the user cannot push and CITATION.cff does not exist' do
+        it 'returns nil' do
+          allow(project.repository).to receive(:citation_blob).and_return(nil)
+
+          expect(presenter.citation_anchor_data).to be_nil
+        end
+      end
+
+      context 'when user can push, CITATION.cff does not exist, and the repo is empty' do
+        it 'returns an IDE path' do
+          project.add_developer(user)
+
+          allow(project.repository).to receive(:citation_blob).and_return(nil)
+          allow(presenter).to receive_messages(empty_repo?: true, ide_edit_path: 'ide/path')
+
+          expect(presenter.citation_anchor_data).to have_attributes(
+            is_link: false,
+            link: 'ide/path'
+          )
+        end
+      end
+    end
+
+    describe '#add_citation_ide_path' do
+      it 'returns the IDE edit path' do
+        allow(presenter).to receive(:ide_edit_path).and_return('ide/path')
+
+        expect(presenter.add_citation_ide_path).to eq('ide/path')
+      end
+    end
+
+    describe '#citation_path' do
+      context 'when a citation file exists' do
+        it 'returns the blob path' do
+          allow(project.repository).to receive(:citation_blob).and_return(double(name: 'CITATION.cff'))
+          allow(presenter).to receive(:filename_path).and_return('fake/path')
+
+          expect(presenter.citation_path).to eq('fake/path')
+        end
+      end
+
+      context 'when no citation file exists' do
+        it 'returns nil' do
+          allow(project.repository).to receive(:citation_blob).and_return(nil)
+
+          expect(presenter.citation_path).to be_nil
+        end
+      end
+    end
+
     describe '#autodevops_anchor_data' do
       it 'returns nil if builds feature is not available' do
         allow(project).to receive(:feature_available?).with(:builds, user).and_return(false)
@@ -965,7 +1037,8 @@ RSpec.describe ProjectPresenter do
         readme_path: 'readme',
         license_blob: nil,
         changelog: nil,
-        contribution_guide: double(name: 'foo')
+        contribution_guide: double(name: 'foo'),
+        citation_blob: nil
       )
       allow(presenter).to receive_messages(filename_path: 'fake/path', contribution_guide_path: 'fake_path')
 
@@ -1019,6 +1092,7 @@ RSpec.describe ProjectPresenter do
             a_string_including('LICENSE'),
             a_string_including('CHANGELOG'),
             a_string_including('CONTRIBUTING'),
+            a_string_including('CITATION.cff'),
             a_string_including('CI/CD')
           )
         end

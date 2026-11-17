@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::ErrorTracking::ProjectsController do
+RSpec.describe Projects::ErrorTracking::ProjectsController, feature_category: :observability do
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user, maintainer_of: project) }
 
@@ -11,6 +11,17 @@ RSpec.describe Projects::ErrorTracking::ProjectsController do
   end
 
   describe 'GET #index' do
+    context 'without update_error_tracking_setting' do
+      it 'returns 404' do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_error_tracking_setting, project).and_return(false)
+
+        get :index, params: list_projects_params
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
     context 'with insufficient permissions' do
       let(:user) { create(:user) }
 
@@ -36,7 +47,7 @@ RSpec.describe Projects::ErrorTracking::ProjectsController do
     end
 
     context 'with authorized user' do
-      let(:list_projects_service) { instance_double('ErrorTracking::ListProjectsService') }
+      let(:list_projects_service) { instance_double(ErrorTracking::ListProjectsService) }
       let(:sentry_project) { build_stubbed(:error_tracking_project) }
 
       let(:query_params) do

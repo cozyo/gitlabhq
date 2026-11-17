@@ -10,6 +10,7 @@ module Groups
 
       participants =
         noteable_owner +
+        assignees_and_reviewers +
         participants_in_noteable +
         group_hierarchy_users +
         mentioned_users(group_members_relation)

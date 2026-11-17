@@ -1,6 +1,6 @@
 ---
-source_checksum: 1d782a139cad6e96
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: a85f17a0f37c0f2e
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -19,7 +19,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Ensure new JavaScript libraries with unapproved licenses are approved by the legal department.
 - Ensure new dependencies or filesystem changes are approved by a Distribution team member; for RubyGems, also request an AppSec review.
 - Ensure `~documentation` or `~UI text` changes are approved by the Technical Writer assigned to the relevant DevOps stage group.
-- Ensure changes to development guidelines are reviewed and approved by an experienced GitLab team member from the group that owns the affected area; typo-scale fixes can be merged by any user with at least the Maintainer role.
+- Ensure changes to development guidelines follow the development guidelines review process and get the approvals that process requires.
 - Ensure end-to-end changes (all files in `qa/`) combined with non-QA changes are approved by a Software Engineer in Test.
 - Ensure end-to-end-only changes are approved by a Quality maintainer.
 - Ensure new or updated application limits are approved by a Product Manager.
@@ -31,6 +31,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Ensure security-sensitive changes (credentials, tokens, authorization, authentication) have the `~security` label and `@gitlab-com/gl-security/appsec` mentioned.
 - Ensure the correct MR type label is applied.
 - Ensure the milestone is set before merging.
+- Involve a domain expert for each domain the MR touches; if unsure whether an MR needs domain expert review, it does.
 
 ### Haml Template Reviews
 
@@ -45,6 +46,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Ensure UI with mocked data is behind a feature flag.
 - Use stacked diffs for sequential MRs.
 - Split MRs by CODEOWNERS section when an MR touches multiple sections, to minimize required approvals and parallelize reviews.
+- Minimize the number of required reviewers (a database reviewer can also review backend; a fullstack engineer can cover frontend and backend).
 
 ### Pre-Merge Checks
 
@@ -70,6 +72,17 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 
 - Ensure query changes are tested for performance at GitLab.com scale; request query plans from GitLab.com for validation.
 - Encourage database maintainer consultation for potentially expensive queries; comment on the relevant line with the SQL query.
+- Add information for database reviewers to the MR description, or decide it is unnecessary.
+- Ensure the MR does not harm performance, or ask a reviewer to help assess the impact; consider large customers with much more data, customers on the minimum system requirements, and future scalability and availability risks.
+
+### Quality
+
+- Ensure automated tests exist following the testing pyramid; add missing tests or create an issue documenting testing gaps.
+- Follow the software design guidelines.
+- Fix flaky tests related to the MR (flagged by `Flaky test '<path/to/test>' was found in the list of files changed by this MR.`, possibly in jobs that pass with warnings), or explain why they can be ignored.
+- Consider that existing data may be surprisingly varied (for example, make a new model validation optional on existing data).
+- Apply the `~ux`, `~frontend`, `~backend`, and `~database` labels according to the parts of the system the change affects.
+- Test the change in all supported browsers, or determine that this is not needed.
 
 ### Backwards Compatibility
 
@@ -79,6 +92,11 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 ### Observability and Instrumentation
 
 - Ensure sufficient instrumentation (feature flags, logging, metrics) is included to facilitate debugging and proactive performance improvements.
+
+### Deployment
+
+- Consider using a feature flag for high-risk changes; when using one, plan to test in staging before production and consider rolling out to a subset of production customers first.
+- Inform the Infrastructure department of a default setting or new setting change, or decide this is unnecessary.
 
 ### Changelog and Documentation
 
@@ -101,10 +119,10 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 
 ### Review Process
 
-- Use Conventional Comment format to convey intent; decorate non-mandatory suggestions with `(non-blocking)`.
+- Use Conventional Comment format to convey intent; decorate non-mandatory suggestions with `**non-blocking:**`.
 - When only non-blocking suggestions remain, move the MR to the next stage rather than waiting.
 - DO NOT pick reviewers or maintainers who have OOO/PTO status or have reached their review limit.
-- Prefer domain-specific approvals before generic approvals for efficiency.
+- Prefer domain-specific approvals before generic approvals for efficiency. Exception: request database review after the backend reviewer approves.
 - Ensure the MR author (or DRI) remains as the Assignee throughout the review lifecycle.
 - Address all GitLab Duo automated review comments before requesting human review.
 - Re-request review once all feedback has been addressed and the MR is ready for another round.
@@ -123,8 +141,9 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 
 - Focus comments on the "why" (rationale, constraints, edge cases, business logic) rather than the "what" or "how"; the code itself should express what it does.
 - Keep comments as close as possible to the code they reference; maintain and update them as the code evolves.
+- Limit a comment to three lines of prose and put longer rationale in the MR description or issue (enforced by the `Gitlab/CommentLength` RuboCop cop, which does not count YARD tag lines, `@example` blocks, blank lines, magic comments, RuboCop directives, or the comment directly above a class or module).
 - When adding a comment for a follow-up action, create a technical debt issue and include a link to it in the comment.
-- Document every new or updated method with a YARD comment: include `@param` for each argument and `@return` for methods with an explicit return value; separate the description from YARD tags with a blank line; use linkable references (e.g. `{ClassName#method}`) when referring to other methods or classes, and consider adding `@see`.
+- Document every new or updated method with a YARD comment: include `@param` for each argument and `@return` for methods with an explicit return value; add a one-line description only when the name and signature do not explain the method, and separate it from YARD tags with a blank line; use linkable references (e.g. `{ClassName#method}`) when referring to other methods or classes, and consider adding `@see`.
 - Annotate void methods with `@return [void]` and explicitly return `nil` to prevent accidental use of the return value in chains or assignments.
 
 ### Troubleshooting Failing Pipelines
@@ -138,3 +157,4 @@ For the full picture, see:
 
 - doc/development/code_review.md
 - doc/development/code_comments.md
+

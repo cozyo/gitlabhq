@@ -8,7 +8,10 @@ module RapidDiffs
       return render_404 if rapid_diffs_presenter.nil?
 
       render json: {
-        diff_files: DiffFileMetadataEntity.represent(rapid_diffs_presenter.diffs_resource.raw_diff_files)
+        diff_files: DiffFileMetadataEntity.represent(
+          rapid_diffs_presenter.diffs_resource.raw_diff_files,
+          diff_files_metadata_options
+        )
       }
     end
 
@@ -75,6 +78,11 @@ module RapidDiffs
         options[:paths] = [old_path, new_path].compact
         rapid_diffs_presenter.diff_files(**options.merge(extra_options)).first
       end
+    end
+
+    # When overridden this method should return extra options for DiffFileMetadataEntity.
+    def diff_files_metadata_options
+      {}
     end
 
     # When overridden this method should return a path to view diffs in an email-friendly format.

@@ -88,7 +88,7 @@ RSpec.describe DeployTokens::TokensFinder do
       end
 
       context 'but user is not a member' do
-        subject { described_class.new(other_user, :all, params).execute }
+        subject { described_class.new(other_user, project, params).execute }
 
         it 'raises Gitlab::Access::AccessDeniedError' do
           expect { subject }.to raise_error(Gitlab::Access::AccessDeniedError)
@@ -117,7 +117,7 @@ RSpec.describe DeployTokens::TokensFinder do
       end
 
       context 'but user is not a member' do
-        subject { described_class.new(other_user, :all, params).execute }
+        subject { described_class.new(other_user, group, params).execute }
 
         it 'raises Gitlab::Access::AccessDeniedError' do
           expect { subject }.to raise_error(Gitlab::Access::AccessDeniedError)

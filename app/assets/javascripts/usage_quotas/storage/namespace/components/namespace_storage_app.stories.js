@@ -9,7 +9,7 @@ import getProjectListStorageQuery from 'ee_else_ce/usage_quotas/storage/namespac
 import NamespaceStorageApp from './namespace_storage_app.vue';
 
 const meta = {
-  title: 'usage_quotas/storage/namespace/namespace_storage_app',
+  title: 'usage_quotas/storage/namespace/components/namespace_storage_app',
   component: NamespaceStorageApp,
 };
 

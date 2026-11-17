@@ -1,6 +1,6 @@
 <script>
 import { defineAsyncComponent } from 'vue';
-import { GlBadge, GlButton, GlAlert, GlTabs, GlTab, GlLink } from '@gitlab/ui';
+import { GlBadge, GlButton, GlAlert, GlTabs, GlTab } from '@gitlab/ui';
 import Visibility from 'visibilityjs';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
@@ -35,6 +35,8 @@ export default {
           };
         },
         result({ data: { userMergeRequestUpdated: mergeRequest } }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (!mergeRequest) return;
 
           const isAssignee = mergeRequest.assignees.nodes.some((u) => u.id === this.currentUserId);
@@ -58,17 +60,12 @@ export default {
     GlAlert,
     GlTabs,
     GlTab,
-    GlLink,
     TabTitle,
     MergeRequestsQuery,
     CollapsibleSection,
     MergeRequest,
     DraftsCount,
     SearchList: defineAsyncComponent(() => import('./search_list.vue')),
-  },
-  inject: {
-    mergeRequestsSearchDashboardPath: { default: '' },
-    vueSearchEnabled: { default: false },
   },
   props: {
     tabs: {
@@ -259,12 +256,14 @@ export default {
                     :class="{ 'gl-py-6 gl-text-center': !error }"
                     role="row"
                   >
-                    <template v-if="loading">
-                      {{ __('Loading…') }}
-                    </template>
-                    <gl-alert v-else-if="error" variant="danger" :dismissible="false">
-                      {{ __('There was an error fetching merge requests. Please try again.') }}
-                    </gl-alert>
+                    <div role="cell">
+                      <template v-if="loading">
+                        {{ __('Loading…') }}
+                      </template>
+                      <gl-alert v-else-if="error" variant="danger" :dismissible="false">
+                        {{ __('There was an error fetching merge requests. Please try again.') }}
+                      </gl-alert>
+                    </div>
                   </div>
                 </div>
                 <template #drafts>
@@ -287,7 +286,6 @@ export default {
         </div>
       </gl-tab>
       <gl-tab
-        v-if="vueSearchEnabled"
         :active="isSearchTab"
         lazy
         :title-link-attributes="searchTabAttributes"
@@ -305,17 +303,6 @@ export default {
         </template>
         <search-list @count-change="searchCount = $event" />
       </gl-tab>
-      <template #tabs-end>
-        <li v-if="!vueSearchEnabled" role="presentation" class="nav-item">
-          <gl-link
-            role="tab"
-            :href="mergeRequestsSearchDashboardPath"
-            class="nav-link gl-tab-nav-item !gl-no-underline"
-          >
-            {{ __('Search') }}
-          </gl-link>
-        </li>
-      </template>
     </gl-tabs>
   </index-layout>
 </template>

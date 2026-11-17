@@ -1,13 +1,19 @@
 import MockAdapter from 'axios-mock-adapter';
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
+import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
+import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
+import { setCurrentUser } from 'helpers/current_user_helper';
 import AutocompleteHelper, {
   defaultSorter,
   commandSorter,
   customSorter,
+  userMatcher,
+  userSorter,
   createDataSource,
 } from '~/content_editor/services/autocomplete_helper';
 import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
+import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { EMOJI_THUMBS_UP } from '~/emoji/constants';
 import {
   MOCK_MEMBERS,
@@ -29,6 +35,7 @@ import {
 jest.mock('~/emoji', () => ({
   initEmojiMap: () => jest.fn(),
   getAllEmoji: () => [{ name: 'thumbsup' }],
+  getEmojiInfo: (name) => ({ name }),
 }));
 
 jest.mock('~/graphql_shared/issuable_client_state', () => ({
@@ -225,6 +232,52 @@ describe('customSorter', () => {
   });
 });
 
+describe('userMatcher', () => {
+  const user = { username: 'msimpson', name: 'Marge Simpson' };
+  const group = { username: 'gitlab-org/plan', name: 'GitLab.org / Plan' };
+
+  it.each(['msim', 'SIMP', 'marge', 'margesim', 'gesimpson', 'marge s'])(
+    'matches user "%s"',
+    (query) => {
+      expect(userMatcher(user, query)).toBe(true);
+    },
+  );
+
+  it.each(['homer', 'msimpsonx'])('does not match user "%s"', (query) => {
+    expect(userMatcher(user, query)).toBe(false);
+  });
+
+  it.each(['gitlab-org/p', 'gitlab.org / pl', 'org/plan'])('matches group "%s"', (query) => {
+    expect(userMatcher(group, query)).toBe(true);
+  });
+});
+
+describe('userSorter', () => {
+  const author = { username: 'milissa', name: 'Maddie Witting' };
+  const participant = { username: 'root', name: 'Administrator' };
+  const member = { username: 'iluminada.wiegand', name: 'Estefana Harvey' };
+
+  it('returns items in source order if query is empty', () => {
+    const items = [author, participant, member];
+    expect(userSorter(items, '')).toBe(items);
+  });
+
+  it('moves name or username prefix matches to the top, keeping source order otherwise', () => {
+    const items = [author, participant, member];
+    expect(userSorter(items, 'e')).toEqual([member, author, participant]);
+  });
+
+  it('treats the name without spaces as a prefix match', () => {
+    const items = [participant, author];
+    expect(userSorter(items, 'MaddieW')).toEqual([author, participant]);
+  });
+
+  it('treats a query with spaces as a prefix match on the name', () => {
+    const items = [participant, author];
+    expect(userSorter(items, 'maddie w')).toEqual([author, participant]);
+  });
+});
+
 describe('createDataSource', () => {
   let mock;
 
@@ -306,6 +359,50 @@ describe('createDataSource', () => {
     expect(results).toEqual([{ username: 'ccc' }, { username: 'aaa' }]);
   });
 
+  describe('with thread participants', () => {
+    const users = [
+      { username: 'root', name: 'Administrator' },
+      { username: 'milford', name: 'Carla Weissnat' },
+      { username: 'nancee_simonis', name: 'Carol Hagenes' },
+    ];
+    const search = (prefixCommand, query, options) =>
+      createDataSource({
+        source: '/source',
+        searchFields: ['username', 'name'],
+        sorter: userSorter,
+        matcher: userMatcher,
+      }).search(prefixCommand, query, options);
+
+    beforeEach(() => {
+      mock.onGet('/source').reply(HTTP_STATUS_OK, users);
+    });
+
+    it('lists them first, in the given order', async () => {
+      const results = await search(undefined, '', {
+        threadParticipants: ['nancee_simonis', 'milford'],
+      });
+
+      expect(results.map((u) => u.username)).toEqual(['nancee_simonis', 'milford', 'root']);
+    });
+
+    it('keeps starts-with matches above them', async () => {
+      const results = await search(undefined, 'r', {
+        threadParticipants: ['nancee_simonis', 'milford'],
+      });
+
+      expect(results.map((u) => u.username)).toEqual(['root', 'nancee_simonis', 'milford']);
+    });
+
+    it('keeps already-mentioned users above them for member quick actions', async () => {
+      const results = await search('/assign', '', {
+        prioritizeUsernames: ['root'],
+        threadParticipants: ['nancee_simonis'],
+      });
+
+      expect(results.map((u) => u.username)).toEqual(['root', 'nancee_simonis', 'milford']);
+    });
+  });
+
   it('sends mentioned usernames to the backend when provided', async () => {
     mock.onGet('/source').reply(HTTP_STATUS_OK, []);
 
@@ -315,9 +412,26 @@ describe('createDataSource', () => {
       filterOnBackend: true,
     });
 
-    await dataSource.search('/assign', 'foo', { prioritizeUsernames: ['deloras', 'arlie'] });
+    await dataSource.search('/assign', 'foo', { mentioned: ['deloras', 'arlie'] });
 
     expect(mock.history.get[0].params).toEqual({ search: 'foo', mentioned: ['deloras', 'arlie'] });
+  });
+
+  it('keeps the backend order for mentioned usernames that are not prioritized', async () => {
+    mock
+      .onGet('/source')
+      .reply(HTTP_STATUS_OK, [{ username: 'aaa' }, { username: 'bbb' }, { username: 'ccc' }]);
+
+    const dataSource = createDataSource({
+      source: '/source',
+      searchFields: ['username'],
+      filterOnBackend: true,
+    });
+
+    const results = await dataSource.search('', '', { mentioned: ['ccc'] });
+
+    expect(mock.history.get[0].params).toEqual({ search: '', mentioned: ['ccc'] });
+    expect(results.map(({ username }) => username)).toEqual(['aaa', 'bbb', 'ccc']);
   });
 
   it('omits the mentioned param when no users are mentioned', async () => {
@@ -332,6 +446,224 @@ describe('createDataSource', () => {
     await dataSource.search('/assign', 'foo');
 
     expect(mock.history.get[0].params).toEqual({ search: 'foo' });
+  });
+
+  describe('when filtering on the backend', () => {
+    const MEMBERS = [{ username: 'mkaplan' }, { username: 'mkozono' }, { username: 'root' }];
+    const MKO_MEMBERS = [{ username: 'mkozono' }, { username: 'mkozonek' }];
+    const pending = () => new Promise(() => {});
+    const searchParams = () => mock.history.get.map(({ params }) => params.search);
+
+    let dataSource;
+    let onRefine;
+
+    const search = (query) => dataSource.search('', query, { onRefine });
+
+    beforeEach(() => {
+      // Make the lodash-es debounce mock wait, so bursts of keystrokes collapse.
+      global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = DEFAULT_DEBOUNCE_AND_THROTTLE_MS;
+      onRefine = jest.fn();
+      dataSource = createDataSource({
+        source: '/source',
+        searchFields: ['username'],
+        filterOnBackend: true,
+      });
+      mock.onGet('/source', { params: { search: '' } }).reply(HTTP_STATUS_OK, MEMBERS);
+    });
+
+    afterEach(() => {
+      global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = undefined;
+    });
+
+    it('waits for the backend when nothing has loaded yet', async () => {
+      mock.onGet('/source', { params: { search: 'mko' } }).reply(HTTP_STATUS_OK, MKO_MEMBERS);
+
+      expect(await search('mko')).toEqual(MKO_MEMBERS);
+      expect(searchParams()).toEqual(['mko']);
+    });
+
+    it('narrows the results of a shorter search without waiting for the backend', async () => {
+      mock.onGet('/source', { params: { search: 'mko' } }).reply(pending);
+      await search('');
+
+      expect(await search('mko')).toEqual([{ username: 'mkozono' }]);
+    });
+
+    it('passes the backend results to onRefine once they arrive', async () => {
+      mock.onGet('/source', { params: { search: 'mko' } }).reply(HTTP_STATUS_OK, MKO_MEMBERS);
+      await search('');
+
+      await search('mko');
+      expect(onRefine).not.toHaveBeenCalled();
+
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+
+      expect(onRefine).toHaveBeenCalledTimes(1);
+      expect(onRefine).toHaveBeenCalledWith(MKO_MEMBERS);
+    });
+
+    it('keeps the backend order for mentioned users in refined results', async () => {
+      const mentioned = ['mkroot'];
+      const REFINED = [...MKO_MEMBERS, { username: 'mkroot' }];
+      mock.onGet('/source', { params: { search: '', mentioned } }).reply(HTTP_STATUS_OK, MEMBERS);
+      mock.onGet('/source', { params: { search: 'k', mentioned } }).reply(HTTP_STATUS_OK, REFINED);
+      await dataSource.search('', '', { mentioned, onRefine });
+
+      await dataSource.search('', 'k', { mentioned, onRefine });
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+
+      expect(onRefine).toHaveBeenCalledWith(REFINED);
+    });
+
+    it('waits for typing to pause before searching the backend', async () => {
+      await search('');
+
+      await search('mko');
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS - 1);
+      await waitForPromises();
+
+      expect(searchParams()).toEqual(['']);
+    });
+
+    it('does not search for a query the user has since deleted', async () => {
+      await search('');
+
+      await search('mko');
+      await search('');
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+
+      expect(searchParams()).toEqual(['']);
+    });
+
+    it('does not search the backend again without an onRefine callback', async () => {
+      await dataSource.search('', '');
+
+      await dataSource.search('', 'mko');
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+
+      expect(searchParams()).toEqual(['']);
+    });
+
+    it('does not call onRefine when the backend search fails', async () => {
+      mock.onGet('/source', { params: { search: 'mko' } }).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+      await search('');
+
+      await search('mko');
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+
+      expect(searchParams()).toEqual(['', 'mko']);
+      expect(onRefine).not.toHaveBeenCalled();
+    });
+
+    it('does not call onRefine when the backend results match the narrowed results', async () => {
+      mock
+        .onGet('/source', { params: { search: 'mkoz' } })
+        .reply(HTTP_STATUS_OK, [{ username: 'mkozono' }]);
+      await search('');
+
+      await search('mkoz');
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+
+      expect(searchParams()).toEqual(['', 'mkoz']);
+      expect(onRefine).not.toHaveBeenCalled();
+    });
+
+    it('sends one backend search for a burst of keystrokes', async () => {
+      mock.onGet('/source').reply(HTTP_STATUS_OK, MKO_MEMBERS);
+      await search('');
+
+      await search('m');
+      await search('mk');
+      await search('mko');
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+
+      expect(searchParams()).toEqual(['', 'mko']);
+      expect(onRefine).toHaveBeenCalledTimes(1);
+    });
+
+    it('reuses the backend results for a query it already searched', async () => {
+      await search('');
+      await search('');
+
+      expect(searchParams()).toEqual(['']);
+    });
+
+    it('narrows a shorter search that is still in flight instead of sending another', async () => {
+      mock.onGet('/source', { params: { search: 'mko' } }).reply(pending);
+
+      const results = Promise.all([search(''), search('mko')]);
+
+      expect(await results).toEqual([MEMBERS, [{ username: 'mkozono' }]]);
+      expect(searchParams()).toEqual(['']);
+    });
+
+    it('narrows loaded results instead of waiting for a longer query in flight', async () => {
+      mock.onGet('/source', { params: { search: 'mko' } }).reply(pending);
+      await search('');
+      await search('mko');
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+
+      expect(await search('mkoz')).toEqual([{ username: 'mkozono' }]);
+      expect(searchParams()).toEqual(['', 'mko']);
+    });
+
+    it('keeps backend searches that found nothing', async () => {
+      mock.onGet('/source', { params: { search: 'zzz' } }).reply(HTTP_STATUS_OK, []);
+      await search('');
+      await search('zzz');
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+
+      await search('zzz');
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+
+      expect(searchParams()).toEqual(['', 'zzz']);
+    });
+
+    describe('when 50 searches are already kept', () => {
+      const first50 = Array.from({ length: 50 }, (_, i) => `q${String(i).padStart(2, '0')}`);
+      const searchInOrder = (queries) =>
+        queries.reduce(
+          (previous, query) => previous.then(() => dataSource.search('', query)),
+          Promise.resolve(),
+        );
+      const requestsFor = (query) => searchParams().filter((param) => param === query).length;
+
+      beforeEach(() => {
+        mock.onGet('/source').reply(HTTP_STATUS_OK, []);
+      });
+
+      it('forgets the least recently used search', async () => {
+        await searchInOrder([...first50, 'q50', 'q00']);
+
+        expect(requestsFor('q00')).toBe(2);
+      });
+
+      it('keeps a search that was used again recently', async () => {
+        await searchInOrder([...first50, 'q00', 'q50', 'q00', 'q01']);
+
+        expect(requestsFor('q00')).toBe(1);
+        expect(requestsFor('q01')).toBe(2);
+      });
+    });
+
+    it('searches again after a failed request', async () => {
+      mock.resetHandlers();
+      mock.onGet('/source').replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+      mock.onGet('/source').replyOnce(HTTP_STATUS_OK, MEMBERS);
+
+      expect(await search('')).toEqual([]);
+      expect(await search('')).toEqual(MEMBERS);
+    });
   });
 });
 
@@ -421,6 +753,13 @@ describe('AutocompleteHelper', () => {
     },
   );
 
+  it('matches users by their name without spaces', async () => {
+    const dataSource = autocompleteHelper.getDataSource('user');
+    const results = await dataSource.search('', 'dimpled');
+
+    expect(results.map(({ username }) => username)).toEqual(['evelynn_olson']);
+  });
+
   it.each`
     referenceType | command
     ${'label'}    | ${'/label'}
@@ -443,6 +782,117 @@ describe('AutocompleteHelper', () => {
       ).toMatchSnapshot();
     },
   );
+
+  describe('when the form excludes commands', () => {
+    beforeEach(() => {
+      setHTMLFixture('<div data-exclude-commands="shrug, confidential"><div></div></div>');
+      autocompleteHelper.tiptapEditor = { view: { dom: document.querySelector('div > div') } };
+    });
+
+    afterEach(() => {
+      resetHTMLFixture();
+    });
+
+    it.each(['shrug', 'confidential'])('leaves /%s out of the results', async (name) => {
+      const results = await autocompleteHelper.getDataSource('command').search('', name);
+
+      expect(results).toEqual([]);
+    });
+
+    it('keeps the other commands', async () => {
+      const results = await autocompleteHelper.getDataSource('command').search('', 'tableflip');
+
+      expect(results.map(({ name }) => name)).toEqual(['tableflip']);
+    });
+  });
+
+  describe('agents by flow trigger event', () => {
+    const agent = (username, flowTriggerEvents) => ({
+      username,
+      name: username,
+      composite_identity_enforced: true,
+      flow_trigger_events: flowTriggerEvents,
+    });
+    const user = { username: 'regular_user', name: 'regular_user' };
+    const mentionAgent = agent('mention_agent', ['MENTION']);
+    const assignAgent = agent('assign_agent', ['ASSIGN']);
+    const reviewerAgent = agent('reviewer_agent', ['ASSIGN_REVIEWER']);
+    const members = [
+      user,
+      mentionAgent,
+      assignAgent,
+      reviewerAgent,
+      agent('untriggered_agent', []),
+      {
+        ...agent('out_of_credits_agent', ['MENTION', 'ASSIGN', 'ASSIGN_REVIEWER']),
+        disabled: true,
+      },
+    ];
+
+    it.each`
+      command                 | assignees | reviewers | shownAgent
+      ${undefined}            | ${[]}     | ${[]}     | ${mentionAgent}
+      ${'/assign'}            | ${[]}     | ${[]}     | ${assignAgent}
+      ${'/reassign'}          | ${[]}     | ${[]}     | ${assignAgent}
+      ${'/assign_reviewer'}   | ${[]}     | ${[]}     | ${reviewerAgent}
+      ${'/reviewer'}          | ${[]}     | ${[]}     | ${reviewerAgent}
+      ${'/request_review'}    | ${[]}     | ${[]}     | ${reviewerAgent}
+      ${'/reassign_reviewer'} | ${[]}     | ${[]}     | ${reviewerAgent}
+    `(
+      'for "$command", shows users and only agents with the matching trigger',
+      async ({ command, assignees, reviewers, shownAgent }) => {
+        mock.onGet('/agent-members').reply(HTTP_STATUS_OK, members);
+        autocompleteHelper = new AutocompleteHelper({
+          dataSourceUrls: { ...dataSourceUrls, members: '/agent-members' },
+          sidebarMediator: { store: { assignees, reviewers } },
+        });
+
+        const results = await autocompleteHelper.getDataSource('user', { command }).search();
+
+        expect(results.map(({ username }) => username)).toEqual([
+          user.username,
+          shownAgent.username,
+        ]);
+      },
+    );
+
+    it.each`
+      command                 | assignees  | reviewers
+      ${'/unassign'}          | ${members} | ${[]}
+      ${'/unassign_reviewer'} | ${[]}      | ${members}
+      ${'/remove_reviewer'}   | ${[]}      | ${members}
+    `(
+      'for "$command", shows every candidate whatever their agent status',
+      async ({ command, assignees, reviewers }) => {
+        mock.onGet('/agent-members').reply(HTTP_STATUS_OK, members);
+        autocompleteHelper = new AutocompleteHelper({
+          dataSourceUrls: { ...dataSourceUrls, members: '/agent-members' },
+          sidebarMediator: { store: { assignees, reviewers } },
+        });
+
+        const results = await autocompleteHelper.getDataSource('user', { command }).search();
+
+        expect(results.map(({ username }) => username)).toEqual(
+          members.map(({ username }) => username),
+        );
+      },
+    );
+
+    it.each(['/unassign_reviewer', '/remove_reviewer'])(
+      'for "%s", shows only current reviewers',
+      async (command) => {
+        mock.onGet('/agent-members').reply(HTTP_STATUS_OK, members);
+        autocompleteHelper = new AutocompleteHelper({
+          dataSourceUrls: { ...dataSourceUrls, members: '/agent-members' },
+          sidebarMediator: { store: { assignees: [], reviewers: [reviewerAgent] } },
+        });
+
+        const results = await autocompleteHelper.getDataSource('user', { command }).search();
+
+        expect(results.map(({ username }) => username)).toEqual([reviewerAgent.username]);
+      },
+    );
+  });
 
   describe('for work items', () => {
     beforeEach(() => {
@@ -602,6 +1052,25 @@ describe('AutocompleteHelper', () => {
     expect(results).toEqual([{ emoji: { name: EMOJI_THUMBS_UP }, fieldValue: EMOJI_THUMBS_UP }]);
   });
 
+  describe('with a default emoji skin tone', () => {
+    beforeEach(() => {
+      window.gon.emoji_skin_tone = 'medium';
+    });
+
+    afterEach(() => {
+      delete window.gon.emoji_skin_tone;
+    });
+
+    it('suggests a plain emoji in that tone', async () => {
+      autocompleteHelper = new AutocompleteHelper({});
+
+      const dataSource = autocompleteHelper.getDataSource('emoji');
+      const results = await dataSource.search('', '');
+
+      expect(results).toEqual([{ emoji: { name: 'thumbsup_tone3' }, fieldValue: EMOJI_THUMBS_UP }]);
+    });
+  });
+
   it('updates dataSourcesUrl correctly', () => {
     const newDataSources = {
       members: '/new/members',
@@ -619,6 +1088,55 @@ describe('AutocompleteHelper', () => {
 
     autocompleteHelper.updateDataSources(newDataSources);
     expect(autocompleteHelper.dataSourceUrls).toEqual(newDataSources);
+  });
+
+  describe('listing the signed-in user', () => {
+    // Backend order: author, assignee, reviewer, then other members.
+    const members = [
+      { username: 'zoe', name: 'Zoe Zimmerman' },
+      { username: 'will', name: 'Will Walker' },
+      { username: 'vic', name: 'Vic Vance' },
+      { username: 'bob', name: 'Bob Brown' },
+    ];
+    const search = async (command, query) => {
+      const dataSource = autocompleteHelper.getDataSource('user', { command });
+      return (await dataSource.search(command, query)).map(({ username }) => username);
+    };
+
+    beforeEach(() => {
+      mock.onGet('/members').reply(HTTP_STATUS_OK, members);
+    });
+
+    it.each`
+      role          | username
+      ${'author'}   | ${'zoe'}
+      ${'assignee'} | ${'will'}
+      ${'reviewer'} | ${'vic'}
+    `('lists you last in a plain mention when you are the $role', async ({ username }) => {
+      setCurrentUser({ username });
+
+      expect(await search(undefined, '')).toEqual([
+        ...members.map((m) => m.username).filter((name) => name !== username),
+        username,
+      ]);
+    });
+
+    it.each(['/request_review', '/reviewer', '/remove_reviewer'])(
+      'keeps your slot for %s',
+      async (command) => {
+        setCurrentUser({ username: 'zoe' });
+        // /remove_reviewer lists only current reviewers.
+        autocompleteHelper.sidebarMediator = { store: { assignees: [], reviewers: members } };
+
+        expect(await search(command, '')).toEqual(['zoe', 'will', 'vic', 'bob']);
+      },
+    );
+
+    it('keeps you ahead of weaker matches when you match the query', async () => {
+      setCurrentUser({ username: 'will' });
+
+      expect(await search(undefined, 'w')).toEqual(['will', 'bob']);
+    });
   });
 
   it('returns expected results before and after updating data sources', async () => {

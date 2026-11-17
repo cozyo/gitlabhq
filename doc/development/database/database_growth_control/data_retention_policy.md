@@ -59,13 +59,16 @@ To exclude a table, set `exclude.reason` to one of the below allowed reasons.
 - `technical_complexity`: the table is larger than the 50 GB soft limit and cannot be partitioned, so
   `drop_partition` is not achievable. You must justify the specific technical constraints that make partitioning impossible in the
   `work_item`. These will be reviewed async to find common patterns and build tools/framework to solve the complexity.
+- `transient_data`: the data is tied to a user or feature lifecycle that already deletes it as part of that lifecycle.
+  Capture the lifecycle details in the `work_item`. `retention_window` can be set to the number of days the data is
+  expected to live.
 
 > [!note]
 > Team capacity constraints or questions regarding implementing the `enforcement_strategy` should not be treated as `technical_complexity`.
 
 When `exclude.reason` is set, two coupled attributes are fixed:
 
-1. `retention_window` must be `-1`.
+1. `retention_window` must be `-1`. With `transient_data`, it can also be a positive number of days.
 1. `enforcement_strategy` must be `none`.
 
 ```yaml
@@ -90,6 +93,7 @@ In every other case, set both attributes to concrete values by following the
 How long the data remains in the database after its initial creation, as a number of days.
 
 The value `-1` is valid only when `exclude.reason` is set.
+
 In all other cases, set this attribute to a positive number of days.
 
 ### Enforcement strategy
@@ -101,8 +105,6 @@ The available values are:
 - `drop_partition`: the table is partitioned and partitions are dropped after they age past
   `retention_window`.
 - `delete_rows`: rows are deleted in batches (using [Background operations](../background_operations.md)) and the data cannot be retrieved afterwards.
-- `transient_data`: the data is tied to a user or feature lifecycle that already deletes it as part of that lifecycle.
-  Capture the lifecycle details in the `work_item`.
 - `none`: the table is excluded from retention. Valid only when `exclude.reason` is set.
 
 #### Decision tree
@@ -111,7 +113,7 @@ The available values are:
 flowchart TD
     accTitle: Data retention policy decision tree
     A{"Is the data naturally deleted<br>by the feature lifecycle?"}
-    A -->|Yes| B(["transient_data<br>(no-op, handled by the feature lifecycle)"])
+    A -->|Yes| B(["none<br>(set exclude.reason: transient_data)"])
     A -->|No| G{"Can the data be deleted<br>without archival?"}
     G -->|No| M(["none<br>(set exclude.reason: needs_archival)"])
     G -->|Yes| C{"Is the table larger than 50 GB?"}
@@ -132,9 +134,8 @@ The point at which data becomes unrecoverable differs by strategy:
   recoverable from the detached partition until it is dropped.
 - `delete_rows`: a hard cutoff, because rows are lost immediately on deletion and no soft-delete
   system is in place today.
-- `transient_data`: data loss is governed by the lifecycle of the owning feature rather than by this
-  framework.
-- `none`: no data loss, because the table is retained indefinitely.
+- `none`: no data loss, because the table is retained indefinitely. For `transient_data`, the owning
+  feature lifecycle deletes the data.
 
 ##### Why deleting rows is a last resort
 

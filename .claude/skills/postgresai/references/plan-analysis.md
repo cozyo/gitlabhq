@@ -6,8 +6,10 @@ Run `joe explain` (ANALYZE, BUFFERS) for the real picture; `joe plan` only gives
 
 - **Buffers** (`shared hit` / `read`): the most stable metric. Timing on a clone varies
   with cache state; buffer counts don't. Aim for few buffers, mostly hits.
-- **Timing**: the first explain on a fresh clone is cold (tens of seconds with heavy reads).
-  Measure the "before" plan twice and compare warm to warm.
+- **Timing**: report the first (cold) run and label any rerun as warm. The 100 ms guideline in
+  [Query performance](https://docs.gitlab.com/development/database/query_performance/) applies
+  to both cold and warm cache, so don't rerun a query just to get under it. To compare plans,
+  compare buffers (`shared hit` / `read`), not timing.
 - **Estimates vs actual rows**: a large mismatch points to stale statistics or
   correlated columns.
 - **Seq Scan on large tables**, or `Rows Removed by Filter` much larger than rows

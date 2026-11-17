@@ -17,9 +17,14 @@ query getCiCatalogResourceComponents($fullPath: ID!, $version: String) {
             inputs {
               name
               default
+              options
               description
               required
               type
+              regex
+              rules {
+                options
+              }
             }
           }
         }

@@ -143,6 +143,7 @@ export const i18n = {
        successfully executed and it has generated valid artifacts.`,
   ),
   securityConfiguration: __('Security configuration'),
+  triageAndRemediation: s__('SecurityConfiguration|Automated Triage and Remediation'),
   vulnerabilityManagement: s__('SecurityConfiguration|Vulnerability management'),
   securityTraining: s__('SecurityConfiguration|Security training'),
   securityTrainingDescription: s__(
@@ -159,15 +160,16 @@ export const SCAN_PROFILE_TYPE_SECRET_DETECTION = 'SECRET_DETECTION';
 export const SCAN_PROFILE_TYPE_SAST = 'SAST';
 export const SCAN_PROFILE_TYPE_DEPENDENCY_SCANNING = 'DEPENDENCY_SCANNING';
 export const SCAN_PROFILE_TYPE_BUSINESS_LOGIC = 'BUSINESS_LOGIC';
+export const SCAN_PROFILE_TYPE_TRIAGE_AND_REMEDIATION = 'TRIAGE_AND_REMEDIATION';
+export const SCAN_PROFILE_TYPE_SKILLGUARD = 'SKILLGUARD';
 
 export const SCAN_TRIGGER_DEFINITIONS = {
   GIT_PUSH_EVENT: {
     anchor: 'secret-push-protection',
     icon: 'push-rules',
     title: s__('ScanProfiles|Secret push protection'),
-    subtitle: s__('ScanProfiles|Scan all Git push events and block pushes with detected secrets.'),
-    description: s__(
-      'ScanProfiles|Block secrets such as keys and API tokens from being pushed to your repositories. Secret detection is triggered when commits are pushed to a repository. If any secrets are detected, the push is blocked.',
+    infoDescription: s__(
+      'ScanProfiles|GitLab checks each push for secrets and blocks the push if it finds any.',
     ),
     helpLink: helpPagePath(
       '/user/application_security/secret_detection/secret_push_protection/_index.md',
@@ -177,24 +179,20 @@ export const SCAN_TRIGGER_DEFINITIONS = {
     anchor: 'merge-request-pipeline',
     icon: 'merge-request',
     title: s__('ScanProfiles|Merge Request Pipelines'),
-    subtitle: s__('ScanProfiles|Scans new commits to merge requests · All branches'),
-    description: s__(
-      'ScanProfiles|A scan is automatically run each time new commits are pushed to a branch associated with an open merge request. The full repository is scanned, but only vulnerabilities introduced by the merge request are highlighted. This helps identify security issues early, before code is merged.',
+    infoDescription: s__(
+      'ScanProfiles|GitLab scans each new commit pushed to a branch with an open merge request.',
     ),
     targetBranch: s__('ScanProfiles|All'),
-    scope: s__('ScanProfiles|Full repository'),
     results: s__('ScanProfiles|New vulnerabilities only'),
   },
   DEFAULT_BRANCH_PIPELINE: {
     anchor: 'default-branch-pipeline',
     icon: 'branch',
     title: s__('ScanProfiles|Branch pipelines (default only)'),
-    subtitle: s__('ScanProfiles|Scans commits to the default branch'),
-    description: s__(
-      "ScanProfiles|A scan is automatically run when changes are merged or pushed to the default branch. All vulnerabilities found are reported, providing a complete picture of your default branch's security posture.",
+    infoDescription: s__(
+      'ScanProfiles|GitLab scans the default branch when changes are merged or pushed to it.',
     ),
     targetBranch: s__('ScanProfiles|Default'),
-    scope: s__('ScanProfiles|Full repository'),
     results: s__('ScanProfiles|All vulnerabilities'),
   },
 };
@@ -203,11 +201,16 @@ export const SCAN_TRIGGER_DEFINITIONS = {
 export const SCAN_TRIGGER_DEFINITION_OVERRIDES = {
   [SCAN_PROFILE_TYPE_BUSINESS_LOGIC]: {
     MERGE_REQUEST_PIPELINE: {
-      subtitle: s__('ScanProfiles|Scans merge request changes after the pipeline succeeds'),
-      description: s__(
-        "ScanProfiles|A scan runs after a merge request's head pipeline succeeds. Stale and merge train pipelines are skipped. Only the files the merge request adds or modifies are scanned, not the full repository.",
+      infoDescription: s__(
+        "ScanProfiles|GitLab scans the files a merge request changes after the merge request's head pipeline succeeds.",
       ),
-      scope: s__('ScanProfiles|Changed files in the merge request'),
+    },
+  },
+  [SCAN_PROFILE_TYPE_SKILLGUARD]: {
+    DEFAULT_BRANCH_PIPELINE: {
+      infoDescription: s__(
+        'ScanProfiles|GitLab scans the AI agent skill files on the default branch after a default branch pipeline succeeds.',
+      ),
     },
   },
 };
@@ -255,6 +258,29 @@ export const SCAN_PROFILE_CATEGORIES = {
       'SecurityProfiles|Uses an AI agent to find business logic vulnerabilities in your source code, like missing authorization, broken object-level access, and mass assignment. %{linkStart}Learn more%{linkEnd}.',
     ),
     helpLink: helpPagePath('/user/application_security/business_logic_scanning/_index'),
+  },
+  [SCAN_PROFILE_TYPE_TRIAGE_AND_REMEDIATION]: {
+    name: s__('SecurityProfiles|Automated Triage and Remediation'),
+    displayName: s__('SecurityProfiles|Automated Triage and Remediation'),
+    label: 'ATR',
+    helpTitle: s__('SecurityProfiles|What is Automated Triage and Remediation?'),
+    helpDescription: s__(
+      'SecurityProfiles|Opens fix merge requests, flags likely false positives, and adds risk context across code, dependencies, and secrets.',
+    ),
+  },
+  // ScanProfilesResolver already filters SkillGuard out while skillguard_analyzer is off, so this
+  // entry needs no frontend gate.
+  [SCAN_PROFILE_TYPE_SKILLGUARD]: {
+    name: s__('SecurityProfiles|SkillGuard'),
+    displayName: s__('SecurityProfiles|SkillGuard'),
+    label: 'SG',
+    helpTitle: s__('SecurityProfiles|What is SkillGuard?'),
+    helpDescription: s__(
+      'SecurityProfiles|Uses an AI agent to find security risks in the AI agent skill files in your repository, like prompt injection, credential exfiltration, and unsafe command execution. %{linkStart}Learn more%{linkEnd}.',
+    ),
+    helpLink: helpPagePath(
+      '/user/application_security/configuration/security_configuration_profiles',
+    ),
   },
 };
 
@@ -354,3 +380,8 @@ export const BOOLEAN_OPTIONS = [
   { value: true, text: __('Enabled') },
   { value: false, text: __('Disabled') },
 ];
+
+export const TRIAGE_AND_REMEDIATION_TAB_NEW_LABEL = 'triage_and_remediation_tab_new_label';
+
+// Value of the `tab` query parameter that selects the Automated Triage and Remediation tab.
+export const TRIAGE_AND_REMEDIATION_TAB_QUERY_VALUE = 'automated-triage-and-remediation';

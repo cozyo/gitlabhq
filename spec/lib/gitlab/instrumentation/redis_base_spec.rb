@@ -249,7 +249,7 @@ RSpec.describe Gitlab::Instrumentation::RedisBase, :request_store, feature_categ
       end
 
       with_them do
-        it do
+        it 'raises CrossSlotError only for disallowed cross-slot commands outside production and staging' do
           stub_rails_env(env)
 
           validation = -> { instrumentation_class_a.redis_cluster_validate!(args) }

@@ -1,9 +1,9 @@
 ---
 stage: AI Clients
 group: Developer Clients
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: インタラクティブモードとヘッドレスモードでGitLab Duo CLIを使用します。
-title: GitLab Duo CLIの使用
+title: GitLab Duo CLIを使用する
 ---
 
 {{< details >}}
@@ -13,15 +13,15 @@ title: GitLab Duo CLIの使用
 
 {{< /details >}}
 
-GitLab Duo CLIは2つのモードで使用できます:
+GitLab Duo CLIは次の2つのモードで使用できます:
 
-- インタラクティブモード: GitLab UIまたはエディタ拡張機能内のGitLab Duo Chatと同様のチャットエクスペリエンスを提供します。ビルドモードとプランモードをサポートします。
+- インタラクティブモード: GitLab UIまたはエディタ拡張機能内のGitLab Duo Chatと同様のチャットエクスペリエンスを提供します。ビルドモード、プランモード、自動モードをサポートします。
 - ヘッドレスモード: Runner、スクリプト、その他の自動化されたワークフローで非インタラクティブに使用できます。
 
 ## 前提条件 {#prerequisites}
 
-- GitLab Duo CLIがインストールされ、[セットアップ](set_up.md)されていること。
-- [デフォルトのGitLab Duoネームスペース](../profile/preferences.md#namespace-resolution-in-your-local-environment)が設定されているか、GitLab Duoにアクセスできるオープンなプロジェクト。
+- GitLab Duo CLIがインストールされ、[セットアップ](set_up.md)されている。
+- [デフォルトのGitLab Duoネームスペース](../profile/preferences.md#namespace-resolution-in-your-local-environment)が設定されているか、GitLab Duoにアクセス権があるプロジェクトを開いている。
 
 ## インタラクティブモード {#interactive-mode}
 
@@ -67,14 +67,84 @@ GitLab Duo CLIの処理中にレスポンスをキャンセルするには、<kb
 
 プロンプトの履歴を表示するには<kbd>↑</kbd>キーを使用します。履歴を検索するには<kbd>Control</kbd>+<kbd>R</kbd>を使用します。
 
-### ビルドモードとプランモードを切り替える {#switch-between-build-and-plan-modes}
+新しいセッションを開始すると、プロンプトのプレースホルダーにGitLab Duo CLIの機能に関するヒントが表示されることがあります。
 
-インタラクティブモードでは、作業中にGitLab Duo CLIを次の2つのモードに切り替えることができます:
+### 起動カード {#startup-cards}
+
+{{< history >}}
+
+- ウェルカムカードは、GitLab 19.4リリース中のGitLab Duo CLI 9.11.0で[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.11.0)されました。
+- `--startup-cards`オプションと`STARTUP_CARDS`環境変数は、GitLab 19.4リリース中のGitLab Duo CLI 9.17.0で[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.17.0)されました。
+- オンボーディングカードは、GitLab 19.5リリース中のGitLab Duo CLI 9.28.0で[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.28.0)されました。
+
+{{< /history >}}
+
+インタラクティブモードで新しいセッションを開始すると、ターミナルに起動カードが表示されます。初回の実行時にはオンボーディングカードが、それ以降の実行時にはウェルカムカードが表示されます。既存のセッションを再開する場合、カードは表示されません。
+
+起動カードはデフォルトで有効になっていますが、オフにすることもできます。
+
+#### オンボーディングカード {#onboarding-card}
+
+マシン上でGitLab Duo CLIを初めて実行すると、オンボーディングカードがGitLabマーケットプレイスからの[MCPサーバーの接続](#model-context-protocol-mcp-connections)と[プラグイン](customize.md#plugins)のインストールをサポートします。
+
+このカードには、手順を選択して実行するためのナビゲーションヒントが表示されます。完了した手順には、接続済みのMCPサーバー数またはインストール済みのプラグイン数とともにチェックマークが表示されます。
+
+このカードは、両方の手順を完了した後でも、最初のプロンプトを送信するまで表示され続けます。それ以降の実行では再度表示されません。
+
+#### ウェルカムカード {#welcome-card}
+
+新しいセッションを開始するたびに、デフォルトでウェルカムカードが表示されます。[**セッション開始時に作業アイテムを表示する**](#settings)設定でこのカードをオフにできます。
+
+このカードは一般的なタスクを開始するためのプロンプトを提案し、プロンプトの参照や実行に関するナビゲーションヒントを表示します。たとえば、GitLabプロジェクトで作業している場合、提案されるプロンプトは、オープン中のマージリクエストやイシューから生成されます。それ以外の場合、このカードには一般的な例が表示されます。
+
+マージリクエストの1つに対するプロンプトを選択し、そのソースブランチが存在する場合、プロンプトはGitLab Duoにまずそのブランチをチェックアウトするよう指示します。
+
+[**提案されたプロンプトを/goalセッションとして実行する**](#settings)設定が有効になっていて、インスタンスがGitLab 19.3以降の場合、レビューフィードバックに対応するプロンプトは`/goal`セッションとして実行されます。
+
+#### 起動カードを非表示にする {#hide-the-startup-cards}
+
+起動カードはデフォルトで有効になっています。これらをオフにするには、`--startup-cards`を`false`に設定します:
+
+{{< tabs >}}
+
+{{< tab title="glab" >}}
+
+```shell
+glab duo cli --startup-cards false
+```
+
+{{< /tab >}}
+
+{{< tab title="duo" >}}
+
+```shell
+duo --startup-cards false
+```
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+または、`STARTUP_CARDS`環境変数を`false`に設定します。両方を設定した場合、`--startup-cards`オプションが環境変数よりも優先されます。
+
+### ステータスバー {#status-bar}
+
+画面下部には、次の内容を示すステータスバーが表示されます:
+
+- 現在の作業ディレクトリとGitブランチ。
+- 検出されたGitLabプロジェクト、および存在する場合は現在のブランチのオープン中のマージリクエストとそのパイプラインのステータス。
+- 実行中の`/goal`セッションの進捗状況。
+- 設定済みのMCPサーバーのステータス。
+
+### モードの切り替え {#switch-modes}
+
+インタラクティブモードでは、作業中にGitLab Duo CLIのモードを切り替えることができます:
 
 | モード                 | 権限 | 仕組み                                                                  |
 |----------------------|-------------|-------------------------------------------------------------------------------|
 | ビルドモード（デフォルト） | 読み取り/書き込み  | GitLab Duoはタスクを実行し、プロジェクトに変更を加えることができます。               |
 | プランモード            | 読み取り専用   | GitLab Duoは、変更を加えることなくプロジェクトを分析し、プランを作成できます。 |
+| 自動モード            | 読み取り/書き込み  | GitLab Duoは最初に承認を求めることなくツールを使用できます。詳細については、[自動モード](#auto-mode)を参照してください。 |
 
 たとえば、最初にプランモードでGitLab Duoと問題について検討します。準備ができたらビルドモードに切り替え、プランを実装するようにGitLab Duoに指示します。
 
@@ -88,7 +158,12 @@ GitLab Duo CLIでは、現在のモードが`>`プロンプトの下に表示し
 - GitLab 19.0リリース時に、GitLab Duo CLI 8.94.0で`/doctor`スラッシュコマンドが[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v8.94.0)されました。
 - GitLab 19.0リリース時に、GitLab Duo CLI 8.81.0で`/skills`スラッシュコマンドが[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v8.81.0)されました。
 - GitLab 19.0リリース時に、GitLab Duo CLI 8.95.0で`/mcp`スラッシュコマンドが[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v8.95.0)されました。
-- GitLab 19.4リリース中に、GitLab Duo CLI 9.17.0で`/goal`スラッシュコマンドが[導入されました](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.17.0)。
+- `/goal`スラッシュコマンドは、GitLab 19.4リリース中のGitLab Duo CLI 9.17.0で[ベータ](../../policy/development_stages_support.md#beta)として[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.17.0)されました。
+- `/goal`スラッシュコマンドは、GitLab 19.5リリース中のGitLab Duo CLI 9.27.0で[一般提供](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.27.0)になりました。
+- `/compact`スラッシュコマンドは、GitLab 19.2リリース中のGitLab Duo CLI 8.109.0で[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v8.109.0)されました。
+- `/export`スラッシュコマンドは、GitLab 19.4リリース中のGitLab Duo CLI 9.11.0で[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.11.0)されました。
+- `/review`スラッシュコマンドは、GitLab 19.4リリース中のGitLab Duo CLI 9.14.0で[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.14.0)されました。
+- `/whatsnew`スラッシュコマンドは、GitLab 19.4リリース中のGitLab Duo CLI 9.20.0で[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.20.0)されました。
 
 {{< /history >}}
 
@@ -98,51 +173,30 @@ GitLab Duo CLIでは、現在のモードが`>`プロンプトの下に表示し
 
 | コマンド     | 説明                                          |
 |-------------|------------------------------------------------------|
+| `/compact`  | コンテキストスペースを節約するために、会話履歴を圧縮します。 |
 | `/copy`     | GitLab Duoの最後のレスポンスをクリップボードにコピーします。  |
 | `/doctor`   | GitLab Duo CLI環境の診断情報を表示します。 |
 | `/exit`     | GitLab Duo CLIを終了します。                             |
+| `/export`   | セッションを移植可能なJSONバンドルとしてエクスポートします。        |
 | `/feedback` | バグレポートまたは機能リクエストを送信します。              |
-| `/goal`     | 目標達成に向けたセッションを開始します。            |
-| `/help`     | 利用可能なスラッシュコマンドのリストを表示します。          |
+| `/goal`     | 目標の達成に向けて作業するセッションを開始します。GitLab 19.3以降が必要です。 |
+| `/help`     | 利用可能なショートカット、モード、スラッシュコマンドを表示します。 |
 | `/mcp`      | 設定済みのMCPサーバーとそのステータスを表示します。        |
 | `/model`    | 現在のセッションで使用するAIモデルを切り替えます。         |
 | `/new`      | 新しいチャットセッションを開始します。                            |
+| `/review`   | コードレビューサブエージェントで変更をレビューします。   |
 | `/sessions` | セッションを参照、検索、切り替えます。                 |
 | `/settings` | 設定パネルを開きます。                             |
 | `/skills`   | 現在のプロジェクトで利用可能なAgent Skillsを一覧表示します。  |
+| `/whatsnew` | GitLab Duo CLIの最近の変更点を表示します。           |
+
+スラッシュコマンドが開くパネルまたはダイアログを閉じるには、<kbd>Escape</kbd>を押します。
 
 独自のスラッシュコマンドを作成することもできます。詳細については、[カスタムスラッシュコマンド](customize.md#custom-slash-commands)を参照してください。
 
 ### 設定 {#settings}
 
-{{< history >}}
-
-- GitLab 19.0リリース時に、GitLab Duo CLI 8.90.0で設定パネルが[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v8.90.0)されました。
-- 新しいセッションで作業アイテムを表示する設定は、GitLab Duo CLI 9.11.0で、GitLab 19.4リリース時に[導入されました](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.11.0)。
-- テーマを調整する設定は、GitLab Duo CLI 9.11.0で、GitLab 19.4リリース時に[導入されました](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.11.0)。
-- 提案されたプロンプトを`/goal`セッションとして実行する設定は、GitLab Duo CLI 9.24.0で、GitLab 19.5リリース時に[導入されました](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.24.0)。
-
-{{< /history >}}
-
-設定を変更するには:
-
-1. インタラクティブモードで`/settings`と入力し、<kbd>Enter</kbd>を押します。
-1. 矢印キーを使用して、設定のリスト内を移動します。
-1. 選択した設定を変更するには、<kbd>Enter</kbd>または<kbd>Space</kbd>を押します。
-1. パネルを閉じるには、<kbd>Escape</kbd>を押します。
-
-変更内容はセッション間で保持されます。
-
-次の設定を使用できます:
-
-| 設定                  | 説明                                                                                       |
-|--------------------------|---------------------------------------------------------------------------------------------------|
-| **Telemetry**            | GitLab Duoの改善に役立てるため、匿名の使用状況データを送信します。                                                  |
-| **Enable global skills** | （実験的機能）`~/.agents/skills/`と`~/.gitlab/duo/skills/`から[ユーザーレベルのAgent Skills](../duo_agent_platform/customize/agent_skills.md#create-user-level-skills)を検出します。変更を有効にするには再起動が必要です。 |
-| **Notifications**        | [システム通知](#system-notifications)（`auto`または`disabled`）を制御します。                     |
-| **セッション開始時に作業アイテムを表示** | 新しいセッションを開始すると、開いている作業アイテムが表示されます。 |
-| **提案されたプロンプトを/goalセッションとして実行** | 提案されたプロンプトを、通常のチャットメッセージではなく`/goal`セッションとして実行します。変更を有効にするには再起動が必要です。 |
-| **テーマ**        | テーマ設定を変更します。オプションには、`auto`、`dark`、`light`、`dark high contrast`、および`light high contrast`があります。 |
+設定を表示および変更するには、インタラクティブモードで`/settings`と入力します。詳細については、[GitLab Duo CLIの設定](settings.md)を参照してください。
 
 ### システム通知 {#system-notifications}
 
@@ -154,7 +208,7 @@ GitLab Duo CLIでは、現在のモードが`>`プロンプトの下に表示し
 
 ターミナルウィンドウがフォーカスされていないときにセッションでユーザーの確認や対応が必要になると（たとえば、タスクが完了した場合や、ツールの承認が必要な場合）、GitLab Duo CLIはシステム通知を送信できます。
 
-通知は、[設定パネル](#settings)にある**通知**設定によって制御されます:
+通知は、[設定パネル](settings.md#settings-panel)にある**通知**設定によって制御されます:
 
 - `auto`（デフォルト）: ターミナルがフォーカスされていない場合に、システム通知を送信します。
 - `disabled`: システム通知を送信しません。
@@ -182,6 +236,133 @@ GitLab Duoがツールを使用する必要がある場合、使用を開始す�
 
 > [!note]
 > **セッションで承認**オプションを使用するには、管理者がグループまたはインスタンスでこのオプションを有効にする必要があります。詳細については、[ツールの承認](../gitlab_duo_chat/agentic_chat.md#tool-approvals)を参照してください。
+
+### 自動モード {#auto-mode}
+
+{{< details >}}
+
+- プラン: Premium、Ultimate
+- 提供形態: GitLab.com、GitLab Self-Managed、GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- `duo_auto_mode`という名前の[機能フラグ](../../administration/feature_flags/_index.md)を使用して、GitLab 19.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/work_items/618088)されました。デフォルトで有効になっています。
+  - [GitLab Duo CLI](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.22.0) 9.22.0で導入されました。
+
+{{< /history >}}
+
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
+
+自動モードでは、GitLab Duoは承認を求めることなくツールを使用します。設定で許可されている場合、GitLab Duoは次のアクションを実行できます:
+
+- ファイルを削除したりシステムを変更したりするコマンドを含む、任意のシェルコマンドを実行します。
+- コミットやプッシュを含む、`git`コマンドを実行します。
+- イシュー、マージリクエスト、その他のGitLabリソースを作成または更新します。
+- MCPツールを実行し、フローを開始します。
+
+自動モードは[エージェントツールガバナンス](../ai-governance/tool-governance.md)を上書きしません。**常に拒否**に設定されたツールはブロックされたままになります。
+
+> [!warning]
+> GitLab Duoは間違いを犯すことがあります。GitLab Duoが読み取るファイル、イシュー、マージリクエスト、Webページなどのコンテンツには、プロンプトインジェクションに使用される悪意のある指示が含まれている可能性があります。リスクを抑えるには:
+>
+> - 信頼できるリポジトリと、破棄できるブランチでのみ自動モードを使用してください。
+> - 機密性の高い認証情報を含むデバイスやシェルでは自動モードを使用しないでください。
+> - セッションにとどまり、マージする前にすべての変更をレビューしてください。
+> - 自動モードが不要な場合は、ビルドモードに戻してください。
+>
+> 詳細については、[エディタ拡張機能のセキュリティに関する考慮事項](../../editor_extensions/security_considerations.md)を参照してください。
+
+#### 自動モードをオンにする {#turn-on-auto-mode}
+
+**自動モード**設定は、デフォルトでオフになっています。自動モードを使用する前に、インスタンス、グループ、またはプロジェクトでオンにする必要があります。グループはインスタンスから設定を継承し、サブグループとプロジェクトは親グループから設定を継承します。
+
+{{< tabs >}}
+
+{{< tab title="インスタンス" >}}
+
+前提条件: 
+
+- 管理者アクセス権。
+
+インスタンスで自動モードをオンにするには:
+
+1. 右上隅で、**管理者**を選択します。
+1. 左側のサイドバーで、**GitLab Duo**を選択します。
+1. **設定の変更**を選択します。
+1. **自動モード**ドロップダウンリストから、次のいずれかのオプションを選択します:
+   - **デフォルトでオン**: 自動モードが使用可能になります。グループとサブグループはこれをオフにできます。
+   - **デフォルトでオフ**: 自動モードは使用できません。グループとサブグループはこれをオンにできます。
+   - **常にオフ**: 自動モードは使用できません。グループとサブグループはこれをオンにできません。
+1. **変更を保存**を選択します。
+
+{{< /tab >}}
+
+{{< tab title="グループ" >}}
+
+前提条件: 
+
+- グループのオーナーロール。
+
+グループで自動モードをオンにするには:
+
+1. 上部のバーで、**検索または移動先**を選択して、グループを見つけます。
+1. **設定** > **GitLab Duo**を選択します。
+1. **設定の変更**を選択します。
+1. **自動モード**ドロップダウンリストから、次のいずれかのオプションを選択します:
+   - **デフォルトでオン**: 自動モードが使用可能になります。サブグループとプロジェクトはこれをオフにできます。
+   - **デフォルトでオフ**: 自動モードは使用できません。サブグループとプロジェクトはこれをオンにできます。
+   - **常にオフ**: 自動モードは使用できません。サブグループとプロジェクトはこれをオンにできません。
+1. **変更を保存**を選択します。
+
+{{< /tab >}}
+
+{{< tab title="プロジェクト" >}}
+
+親グループで自動モードが**常にオフ**に設定されている場合、プロジェクトの設定はロックされており、オンにすることはできません。
+
+前提条件: 
+
+- プロジェクトのメンテナーまたはオーナーロールが必要です。
+
+プロジェクトで自動モードをオンにするには:
+
+1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
+1. **設定** > **一般**を選択します。
+1. **GitLab Duo**を展開します。
+1. **自動モード**の切替をオンにします。
+1. **変更を保存**を選択します。
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+#### 自動モードを使用する {#use-auto-mode}
+
+前提条件: 
+
+- GitLab Duo CLI 9.22.0以降。
+- プロジェクトで自動モードがオンになっていること。
+
+自動モードを使用するには:
+
+1. プロジェクトでGitLab Duo CLIを起動または再起動して、設定を反映させます。
+1. `>`プロンプトの下のモードが`auto`と表示されるまで、<kbd>Tab</kbd>を押します。
+1. プロンプトを入力します。自動モードは、そのプロンプト以降に適用されます。
+
+自動モードの使用を停止するには、<kbd>Tab</kbd>を押して別のモードに切り替えます。この変更は次のプロンプトに適用されます。
+
+自動モードはセッション間で保持されません。`/new`で開始したセッションを含め、新規または再開した各セッションは、ビルドモードで開始します。
+
+#### 自動モードのトラブルシューティング {#troubleshooting-auto-mode}
+
+<kbd>Tab</kbd>を押しても`auto`が表示されない場合:
+
+1. プロジェクトで**自動モード**設定がオンになっていることを確認します。
+1. 親グループが**常にオフ**に設定されていないことを確認します。
+1. GitLab Duo CLIを再起動します。
 
 ## ヘッドレスモード {#headless-mode}
 
@@ -228,8 +409,63 @@ duo run --goal "Fix these errors: $eslint_output"
 
 ヘッドレスモードを使用すると、GitLab Duo CLIは次のように動作します:
 
+- GitLab 19.4以降では、[デベロッパーフロー](../project/merge_requests/developer.md#use-the-flow-in-the-gitlab-duo-cli)を実行します。
 - 手動によるツール承認をバイパスし、すべてのツールの使用を自動的に承認します。
 - 以前の会話からのコンテキストを保持しません。`run`コマンドを実行するたびに、新しいワークフローが開始されます。
+
+## 画像をコンテキストとして提供する {#provide-images-as-context}
+
+{{< history >}}
+
+- `dap_tool_image_input`という名前の[機能フラグを使用して](../../administration/feature_flags/_index.md)、GitLab 19.5リリース中のGitLab Duo CLI 9.27.0で[導入](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.27.0)されました。デフォルトでは有効になっています。
+
+{{< /history >}}
+
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
+
+前提条件: 
+
+- GitLab Duo CLI 9.27.0以降。
+- GitLab管理のモデルを使用してください。自分でホストするモデルはサポートされていません。
+
+インタラクティブモードまたはヘッドレスモードでGitLab Duo CLIをローカルで実行すると、GitLab Duoは画像を読み取り、コンテキストとして使用できます。CLIは次のものを読み取れます:
+
+- リポジトリ内の画像ファイル。
+- 同じプロジェクト内のイシュー、マージリクエスト、またはコメントに添付された画像。
+
+プロンプト内で直接画像をアップロードすることはできません。代わりに、既存の画像の名前を指定してください:
+
+- リポジトリ内のファイルの場合は、ファイルパスを指定してください。例: `docs/architecture.png`。
+- 添付ファイルの場合は、Markdownに表示されるアップロード参照を指定してください。例: `/uploads/<secret>/screenshot.png`。
+
+### イメージの要件 {#image-requirements}
+
+画像をコンテキストとして使用するには、画像が次の要件を満たしている必要があります:
+
+- 形式は、PNG、JPEG、またはWebPファイル
+- サイズ: 10 MB以下
+- 寸法: 幅または高さが8,000ピクセルを超えないこと
+
+### プロンプトの例 {#example-prompts}
+
+イシューに添付されたスクリーンショットに表示されているUIのバグを修正するよう、GitLab Duo CLIに依頼できます:
+
+```plaintext
+Look at the screenshot attached to issue 1234 and fix the alignment bug it shows.
+```
+
+アーキテクチャ図を説明するよう、GitLab Duo CLIに依頼できます:
+
+```plaintext
+Read docs/architecture.png, explain the data flow, and identify any single points of failure.
+```
+
+ホワイトボードの写真を設計ドキュメントに変換するよう、GitLab Duo CLIに依頼できます:
+
+```plaintext
+Read whiteboard.jpg and turn it into a design document in docs/design.md.
+```
 
 ## モデルを選択する {#select-a-model}
 
@@ -345,7 +581,7 @@ GitLab Duo CLIをローカルまたはリモートのMCPサーバーに接続す
 
 ## 関連トピック {#related-topics}
 
-- [GitLab Duo CLI完全参照](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/cli/app/docs/cli-reference.md)
+- [GitLab Duo CLIの詳細なリファレンス](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/cli/app/docs/cli-reference.md)
 - [エディタ拡張機能のセキュリティに関する考慮事項](../../editor_extensions/security_considerations.md)
 - [GitLab CLI](https://docs.gitlab.com/cli/)
 - [GitLab Duo Agent Platformをカスタマイズする](../duo_agent_platform/customize/_index.md)
@@ -353,7 +589,7 @@ GitLab Duo CLIをローカルまたはリモートのMCPサーバーに接続す
 
 ## トラブルシューティング {#troubleshooting}
 
-GitLab Duo CLIを使用する際、次の問題に遭遇する可能性があります。
+GitLab Duo CLIの使用中に、次の問題が発生することがあります。
 
 ### 証明書エラー {#certificate-errors}
 
@@ -364,7 +600,7 @@ Error: unable to verify the first certificate
 Error: self-signed certificate in certificate chain
 ```
 
-これらのエラーは、組織がHTTPS傍受プロキシなどでカスタム認証局（CA）を使用している場合に発生します。
+組織でHTTPSインターセプトプロキシなどのためにカスタム認証局（CA）を使用している場合、証明書エラーが発生することがあります。
 
 証明書エラーを解決するには、次のいずれかの方法を使用します:
 
@@ -391,7 +627,7 @@ Error: self-signed certificate in certificate chain
 > [!warning]
 > 証明書の検証を無効にすることはセキュリティ上のリスクとなります。本番環境で検証を無効にしないでください。
 
-証明書エラーは潜在的なセキュリティ漏洩を警告するため、検証の無効化が安全であると確信できる場合にのみ、証明書の検証を無効にしてください。
+証明書エラーは潜在的なセキュリティ漏洩を警告するものです。そのため、証明書の検証を無効にしても安全であると確信できる場合にのみ、検証を無効にしてください。
 
 前提条件: 
 

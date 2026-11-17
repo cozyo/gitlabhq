@@ -17,11 +17,51 @@ RSpec.describe ClickHouse::MigrationSupport::Migrator, feature_category: :databa
     double('migration', name: 'TestMigration', version: 1) # rubocop:disable RSpec/VerifiedDoubles -- delegate-defined methods are not discoverable by instance_double
   end
 
+  let(:heartbeat) { instance_double(ClickHouse::MigrationSupport::LeaseHeartbeat, ensure_held!: nil) }
+
   subject(:migrator) { described_class.new(:up, [migration], schema_migration, nil, nil, logger) }
 
   before do
-    allow(ClickHouse::MigrationSupport::ExclusiveLock).to receive(:execute_migration).and_yield
+    allow(ClickHouse::MigrationSupport::ExclusiveLock).to receive(:execute_migration).and_yield(heartbeat)
     allow(migrator).to receive(:sleep)
+  end
+
+  context 'when the migration lock is lost' do
+    before do
+      allow(heartbeat).to receive(:ensure_held!).and_raise(ClickHouse::MigrationSupport::Errors::LockError)
+      allow(migration).to receive(:migrate)
+    end
+
+    it 'does not run the migration' do
+      expect { migrator.migrate }.to raise_error(ClickHouse::MigrationSupport::Errors::LockError)
+      expect(migration).not_to have_received(:migrate)
+    end
+  end
+
+  context 'when the migration lock is lost before a retry' do
+    before do
+      allow(heartbeat).to receive(:ensure_held!)
+        .and_invoke(->(*) {}, ->(*) { raise ClickHouse::MigrationSupport::Errors::LockError, 'lock lost' })
+      allow(migration).to receive(:migrate).and_raise(Net::ReadTimeout)
+    end
+
+    it 'does not retry the migration' do
+      expect { migrator.migrate }.to raise_error(ClickHouse::MigrationSupport::Errors::LockError, /lock lost/)
+      expect(migration).to have_received(:migrate).once
+    end
+  end
+
+  context 'when the migration lock is lost while the last migration runs' do
+    before do
+      allow(heartbeat).to receive(:ensure_held!)
+        .and_invoke(->(*) {}, ->(*) { raise ClickHouse::MigrationSupport::Errors::LockError, 'lock lost' })
+      allow(migration).to receive(:migrate)
+    end
+
+    it 'records the migration and raises' do
+      expect { migrator.migrate }.to raise_error(ClickHouse::MigrationSupport::Errors::LockError, /lock lost/)
+      expect(schema_migration).to have_received(:create!).with(version: '1')
+    end
   end
 
   describe 'retry mechanism' do

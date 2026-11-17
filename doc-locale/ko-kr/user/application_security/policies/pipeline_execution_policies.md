@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 파이프라인 실행 정책은 CI/CD 파이프라인의 실행을 관리하고 적용하여 보안 및 규정 준수를 지원합니다.
 title: 파이프라인 실행 정책
 ---

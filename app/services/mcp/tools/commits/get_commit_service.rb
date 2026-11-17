@@ -27,20 +27,20 @@ module Mcp
               },
               include: {
                 type: 'array',
-                description: 'Associated facet to fetch inline, one per call. "diff" returns the commit diff ' \
+                description: 'Associated facets to fetch inline. You can request both in one call. ' \
+                  '"diff" returns the commit diff ' \
                   '(bounded by diff_detail); "notes" returns the commit notes (paginated with ' \
                   'notes_after/notes_first).',
                 items: {
                   type: 'string',
                   enum: %w[diff notes]
                 },
-                maxItems: 1
+                maxItems: 2
               },
               diff_detail: {
                 type: 'string',
                 description: 'Level of diff detail to return. Applies only when "diff" is in include. ' \
-                  '"stats" returns per-file and summary line counts; "full_patch" returns the patch text. ' \
-                  'Defaults to "stats".',
+                  '"stats" returns per-file and summary line counts; "full_patch" returns the patch text.',
                 enum: %w[stats full_patch]
               },
               **Mcp::Tools::Concerns::CursorPagination.input_schema_params(
@@ -51,7 +51,10 @@ module Mcp
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get commit',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

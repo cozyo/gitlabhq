@@ -89,6 +89,50 @@ RSpec.describe Authn::DataRetention::OauthAccessTokenArchiveWorker, feature_cate
           worker.perform
         end
 
+        context 'when the iam_data_replication feature flag is enabled' do
+          let(:delete_rows) { Authn::IamOutbox.where(entity_type: 'oauth_access_token', event_type: :delete) }
+
+          let!(:old_token_without_refresh_token) do
+            create(:oauth_access_token, created_at: 3.months.ago, revoked_at: 2.months.ago, refresh_token: nil)
+          end
+
+          def delete_payload(token_id)
+            { 'owning_cell_id' => Gitlab.config.cell.id.to_i, 'source_id' => token_id }
+          end
+
+          it 'records a delete row only for deleted tokens with a refresh token', :aggregate_failures do
+            deleted_ids = [very_old_revoked_token.id, old_revoked_token.id]
+
+            worker.perform
+
+            expect(delete_rows.map { |row| [row.entity_id, row.payload] })
+              .to match_array(deleted_ids.map { |id| [id, delete_payload(id)] })
+            expect(OauthAccessToken.exists?(old_token_without_refresh_token.id)).to be(false)
+          end
+
+          it 'schedules a delete drain per recorded token after commit' do
+            drain_args = [very_old_revoked_token, old_revoked_token].map { |t| ['oauth_access_token', t.id, 'delete'] }
+
+            expect(Authn::IamReplication::DrainWorker).to receive(:bulk_perform_in)
+              .with(Authn::IamReplication::DrainWorker::SCHEDULE_DELAY, match_array(drain_args))
+
+            worker.perform
+          end
+        end
+
+        context 'when the iam_data_replication feature flag is disabled' do
+          before do
+            stub_feature_flags(iam_data_replication: false)
+          end
+
+          it 'still deletes the old revoked tokens and records no row', :aggregate_failures do
+            expect { worker.perform }.not_to change { Authn::IamOutbox.count }
+
+            expect(OauthAccessToken.pluck(:id))
+              .to contain_exactly(old_revoked_token_after_cutoff.id, recent_revoked_token.id, active_token.id)
+          end
+        end
+
         context 'with large batch processing' do
           before do
             stub_const("#{described_class}::BATCH_SIZE", 10)
@@ -99,7 +143,9 @@ RSpec.describe Authn::DataRetention::OauthAccessTokenArchiveWorker, feature_cate
               created_at: 3.months.ago)
           end
 
-          it 'processes tokens in batches' do
+          it 'processes tokens in batches', :aggregate_failures do
+            deleted_ids = OauthAccessToken.where(revoked_at: ..cutoff_date).ids
+
             expect(worker).to receive(:log_sub_batch_deleted)
                                 .at_least(3).times
                                 .and_call_original
@@ -107,6 +153,8 @@ RSpec.describe Authn::DataRetention::OauthAccessTokenArchiveWorker, feature_cate
             worker.perform
 
             expect(OauthAccessToken.where(created_at: ..cutoff_date).count).to eq(0)
+            expect(Authn::IamOutbox.where(entity_type: 'oauth_access_token', event_type: :delete).pluck(:entity_id))
+              .to match_array(deleted_ids)
           end
         end
 
@@ -165,6 +213,15 @@ RSpec.describe Authn::DataRetention::OauthAccessTokenArchiveWorker, feature_cate
             expect { worker.perform }.to raise_error(ActiveRecord::StatementInvalid)
 
             expect(OauthAccessToken.count).to eq(5)
+          end
+
+          it 'rolls back the delete rows written before the failed delete', :aggregate_failures do
+            allow(Authn::IamOutbox).to receive(:insert_all!).and_call_original
+
+            expect { worker.perform }
+              .to raise_error(ActiveRecord::StatementInvalid)
+              .and not_change { Authn::IamOutbox.count }
+            expect(Authn::IamOutbox).to have_received(:insert_all!).once
           end
         end
       end

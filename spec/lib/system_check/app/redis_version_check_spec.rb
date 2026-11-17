@@ -21,7 +21,7 @@ RSpec.describe SystemCheck::App::RedisVersionCheck, :silence_stdout, feature_cat
     end
 
     with_them do
-      it do
+      it 'returns the expected result and sets the error message for the Redis version' do
         Gitlab::Redis::Queues.with do |redis|
           allow(redis).to receive(:info).and_return(info)
         end

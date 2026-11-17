@@ -18,17 +18,19 @@ module API
 
     helpers do
       params :statistics_params do
-        optional :statistics, type: Boolean, default: false, desc: 'If `true`, includes group statistics. Administrators only.'
+        optional :statistics, type: Boolean, default: false, desc: 'If `true`, includes group statistics. Administrators only. ' \
+          'For top-level groups, the response also includes `root_storage_statistics`. ' \
+          '`root_storage_statistics` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/469254) in GitLab 17.4.'
       end
 
       params :group_list_params do
         use :statistics_params
-        optional :archived, type: Boolean, desc: 'If `true`, returns only archived groups or projects.'
+        optional :archived, type: Boolean, desc: 'If `true`, returns only archived groups or projects. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/519587) in GitLab 18.2.'
         optional :skip_groups, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Skip the specified group IDs.'
         optional :all_available, type: Boolean, desc: 'If `true`, returns all accessible groups. If `false`, returns only groups where the user is a member. When omitted, administrators receive all groups and other authenticated users receive only their own. Unauthenticated requests always return all public groups. The `owned` and `min_access_level` attributes take precedence.'
         optional :visibility, type: String, values: Gitlab::VisibilityLevel.string_values,
           desc: 'Return groups with the specified visibility.'
-        optional :search, type: String, desc: 'Return the list of authorized groups matching the search criteria.'
+        optional :search, type: String, desc: 'Return the list of authorized groups matching the search criteria. Matches group names and paths. When listing subgroups or descendant groups, only short paths are searched, not full paths.'
         optional :owned, type: Boolean, default: false, desc: 'If `true`, returns only groups explicitly owned by the current user.'
         optional :order_by, type: String, values: %w[name path id similarity], default: 'name', desc: 'Sort results by the specified field.'
         optional :sort, type: String, values: %w[asc desc], default: 'asc', desc: 'Sort results in ascending or descending order.'
@@ -88,7 +90,7 @@ module API
       def authorized_params?(group, params)
         return true if can?(current_user, :admin_group, group)
 
-        can?(current_user, :admin_runners, group) &&
+        can?(current_user, :update_runners_setting, group) &&
           params.keys == [:shared_runners_setting]
       end
 
@@ -148,8 +150,11 @@ module API
 
         groups = groups.with_statistics if options[:statistics]
         groups, options = with_custom_attributes(groups, options)
+        groups = paginate(groups).to_a
+        # EE's group entity checks admin_group on every group, so load what those checks read once for the page.
+        Preloaders::GroupPolicyPreloader.new(groups, current_user).execute if current_user && serializer <= Entities::Group
 
-        present paginate(groups), **options
+        present groups, **options
       end
 
       def present_group_details(params, group, with_projects: true)
@@ -188,6 +193,16 @@ module API
           'Group must be marked for deletion first.'
         elsif group.full_path != params[:full_path]
           '`full_path` is incorrect. You must enter the complete path for the subgroup.'
+        end
+      end
+
+      # Marking for deletion still writes to the primary DB, so it gets a loose limit.
+      # Permanent removal fans out destroy jobs straight away, so it gets a strict one.
+      def group_delete_rate_limit_key
+        if ::Gitlab::Utils.to_boolean(params[:permanently_remove])
+          :group_permanent_delete_api
+        else
+          :group_delete_api
         end
       end
 
@@ -290,7 +305,9 @@ module API
 
       desc 'List all groups' do
         detail 'Lists all visible groups for the authenticated user. Unauthenticated requests return only public ' \
-          'groups.'
+          'groups. Unauthenticated requests also support keyset pagination. For unauthenticated requests, offset ' \
+          'pagination is unavailable beyond the maximum allowed offset. Use keyset pagination to request ' \
+          'consecutive pages.'
         success Entities::Group
         is_array true
         tags %w[groups]
@@ -308,7 +325,8 @@ module API
       end
 
       desc 'Create a group' do
-        detail 'Creates a project group. Available only for users who can create groups.'
+        detail 'Creates a project group. Available only for users who can create groups. On GitLab.com, top-level ' \
+          'groups cannot be created with the API.'
         success Entities::Group
         tags %w[groups]
       end
@@ -316,8 +334,9 @@ module API
         requires :name, type: String, desc: 'The name of the group'
         requires :path, type: String, desc: 'The path of the group'
         optional :parent_id, type: Integer, desc: 'The parent group id for creating nested group'
-        optional :organization_id, type: Integer, default: -> { Current.organization.id },
-          desc: 'The organization id for the group'
+        optional :organization_id, type: Integer,
+          desc: 'The organization id for the group. Defaults to the organization of the parent group if ' \
+            '`parent_id` is provided, otherwise the current organization.'
 
         use :optional_params
       end
@@ -326,6 +345,8 @@ module API
         if Feature.enabled?(:namespace_create_rate_limit, current_user)
           check_rate_limit!(:groups_create, scope: { user: current_user })
         end
+
+        params[:organization_id] ||= Current.organization.id if params[:parent_id].blank?
 
         organization = find_organization!(params[:organization_id]) if params[:organization_id].present?
         authorize! :create_group, organization if organization
@@ -355,14 +376,15 @@ module API
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Update group attributes' do
         detail 'Updates the attributes for a specified group. You must be an administrator or have ' \
-          'the Owner role for the group.'
-        success Entities::Group
+          'the Owner role for the group. The `projects` and `shared_projects` attributes in the response are ' \
+          'deprecated and scheduled for removal in API v5. Each returns at most 100 projects.'
+        success Entities::GroupDetail
         tags %w[groups]
       end
       params do
         optional :name, type: String, desc: 'The name of the group'
         optional :path, type: String, desc: 'The path of the group'
-        optional :shared_runners_setting, type: String, values: ::Namespace::SHARED_RUNNERS_SETTINGS, desc: 'Enable/disable shared runners for the group and its subgroups and projects'
+        optional :shared_runners_setting, type: String, values: ::Namespace::SHARED_RUNNERS_SETTINGS, desc: 'Enable/disable shared runners for the group and its subgroups and projects. `enabled` enables instance runners for all projects and subgroups in the group. `disabled_and_overridable` disables them, but subgroups can override the setting. `disabled_and_unoverridable` disables them, and subgroups cannot override the setting.'
         use :optional_params
         use :optional_update_params
         use :optional_update_params_ee
@@ -374,7 +396,7 @@ module API
         group.preload_shared_group_links
 
         mark_throttle! :update_namespace_name, scope: { namespace: group } if params.key?(:name) && params[:name].present?
-        authorize_any! [:admin_group, :admin_runners], group
+        authorize_any! [:admin_group, :update_runners_setting], group
 
         group.remove_avatar! if params.key?(:avatar) && params[:avatar].nil?
 
@@ -386,7 +408,8 @@ module API
       end
 
       desc 'Archive a group' do
-        detail 'Archives a specified group. You must be an administrator or have the Owner role for the group.'
+        detail 'Archives a specified group. You must be an administrator or have the Owner role for the group. ' \
+          'This feature was introduced in GitLab 18.0.'
         success code: 200, model: Entities::Group
         failure [
           { code: 403, message: 'Unauthenticated' }
@@ -412,7 +435,7 @@ module API
 
       desc 'Unarchive a group' do
         detail 'Unarchives a specified group. You must be an administrator or have the Owner role ' \
-          'for the group.'
+          'for the group. This feature was introduced in GitLab 18.0.'
         success code: 200, model: Entities::Group
         failure [
           { code: 403, message: 'Unauthenticated' }
@@ -437,7 +460,11 @@ module API
       end
 
       desc 'Retrieve a group' do
-        detail 'Retrieves a specified group by ID or path.'
+        detail 'Retrieves a specified group by ID or path. Public groups can be retrieved without authentication. ' \
+          'The `runners_token` attribute is returned only to administrators and users with the Owner role for ' \
+          'the group. The `enabled_git_access_protocol` attribute is returned only to those users, and only for ' \
+          'top-level groups. The `projects` and `shared_projects` attributes are deprecated and scheduled for ' \
+          'removal in API v5. Each returns at most 100 projects.'
         success Entities::GroupDetail
         tags %w[groups]
       end
@@ -458,12 +485,19 @@ module API
 
       desc 'Schedule a group for deletion' do
         detail 'Schedules a group for deletion. Groups are deleted at the end of the retention period (30 days ' \
-          'by default). Use the `permanently_remove` param to override the retention period.'
+          'by default). Use the `permanently_remove` param to override the retention period. On GitLab.com, ' \
+          'groups are retained for 30 days. On GitLab Self-Managed, the retention period is set in the instance ' \
+          'settings. A group that is linked to a subscription cannot be deleted. You must be an administrator ' \
+          'or have the Owner role for the group.'
         success code: 202, message: 'Accepted'
         tags %w[groups]
       end
       route_setting :authorization, permissions: :delete_group, boundary_type: :group
       delete ":id", feature_category: :groups_and_projects, urgency: :low do
+        if Feature.enabled?(:group_and_project_delete_rate_limit, current_user)
+          check_rate_limit!(group_delete_rate_limit_key, scope: { user: current_user })
+        end
+
         group = find_group!(params[:id])
         authorize! :remove_group, group
         check_subscription! group
@@ -491,7 +525,8 @@ module API
       end
 
       desc 'List all shared groups' do
-        detail 'Lists all groups shared with a specified group.'
+        detail 'Lists all groups shared with a specified group. Unauthenticated requests return only public ' \
+          'shared groups.'
         success Entities::Group
         is_array true
         tags %w[groups]
@@ -518,7 +553,9 @@ module API
       end
 
       desc 'List all invited groups' do
-        detail 'Lists all groups invited to a specified group.'
+        detail 'Lists all groups invited to a specified group. Unauthenticated requests return only public ' \
+          'invited groups. By default, this endpoint is rate-limited to 60 requests per minute for each user, or ' \
+          'for each IP address for unauthenticated requests.'
         success Entities::Group
         is_array true
         tags %w[groups]
@@ -551,15 +588,15 @@ module API
         optional :active, type: Boolean, desc: 'If `true`, returns active projects. If `false`, returns projects that are archived or marked for deletion. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218053) in GitLab 18.8.'
         optional :archived, type: Boolean, desc: 'If `true`, returns only archived groups or projects.'
         optional :visibility, type: String, values: Gitlab::VisibilityLevel.string_values,
-          desc: 'Return groups with the specified visibility.'
+          desc: 'Return projects with the specified visibility.'
         optional :search, type: String, desc: 'Return the list of authorized projects matching the search criteria.'
         optional :order_by, type: String, values: %w[id name path created_at updated_at last_activity_at similarity star_count],
-          default: 'created_at', desc: 'Sort results by the specified field.'
+          default: 'created_at', desc: 'Sort results by the specified field. With `similarity`, results are ordered by similarity to `search` and `sort` is ignored. Without `search`, `similarity` orders results by `name`.'
         optional :sort, type: String, values: %w[asc desc], default: 'desc',
           desc: 'Sort results in ascending or descending order.'
         optional :simple, type: Boolean, default: false,
           desc: 'If `true`, returns only limited fields for each project. Without authentication, only limited fields are returned regardless of this setting.'
-        optional :owned, type: Boolean, default: false, desc: 'If `true`, returns only groups explicitly owned by the current user.'
+        optional :owned, type: Boolean, default: false, desc: 'If `true`, returns only projects owned by the current user.'
         optional :starred, type: Boolean, default: false, desc: 'If `true`, returns only projects starred by the current user.'
         optional :with_issues_enabled, type: Boolean, default: false, desc: 'If `true`, returns only projects that have the issues feature enabled.'
         optional :with_merge_requests_enabled, type: Boolean, default: false, desc: 'If `true`, returns only projects that have the merge requests feature enabled.'
@@ -589,7 +626,8 @@ module API
       end
 
       desc 'List all shared projects' do
-        detail 'Lists all projects shared with a specified group.'
+        detail 'Lists all projects shared with a specified group. Unauthenticated requests return only public ' \
+          'shared projects.'
         success Entities::Project
         is_array true
         tags %w[groups]
@@ -597,7 +635,7 @@ module API
       params do
         optional :archived, type: Boolean, desc: 'If `true`, returns only archived groups or projects.'
         optional :visibility, type: String, values: Gitlab::VisibilityLevel.string_values,
-          desc: 'Return groups with the specified visibility.'
+          desc: 'Return projects with the specified visibility.'
         optional :search, type: String, desc: 'Return the list of authorized projects matching the search criteria.'
         optional :order_by, type: String, values: %w[id name path created_at updated_at last_activity_at star_count],
           default: 'created_at', desc: 'Sort results by the specified field.'
@@ -621,7 +659,7 @@ module API
       end
 
       desc 'List all subgroups' do
-        detail 'Lists all subgroups for a specified group.'
+        detail 'Lists the visible direct subgroups of a specified group.'
         success Entities::Group
         is_array true
         tags %w[groups]
@@ -637,7 +675,7 @@ module API
       end
 
       desc 'List all descendant groups' do
-        detail 'Lists all descendant groups for a specified group.'
+        detail 'Lists all descendant groups for a specified group. Unauthenticated requests return only public groups.'
         success Entities::Group
         is_array true
         tags %w[groups]
@@ -654,7 +692,9 @@ module API
       end
 
       desc 'Transfer a project to a group' do
-        detail 'Transfers a specified project to another group. Administrators only.'
+        detail 'Transfers a specified project to another group. Administrators only. To transfer a project to any ' \
+          'namespace, use `PUT /projects/:id/transfer` instead. The transfer can fail if image tags are present ' \
+          "in the project's container registry."
         success Entities::GroupDetail
         tags %w[groups]
       end
@@ -699,7 +739,12 @@ module API
 
       desc 'Transfer a group' do
         detail 'Transfers a group to another parent group or transforms a subgroup into a top-level group. ' \
-          'You must be an administrator or have the Owner role for the group.'
+          'You must be an administrator or have the Owner role for the group. To transfer the group to a new ' \
+          'parent group, you must be able to create subgroups in it. To make a subgroup a top-level group, you ' \
+          'must be able to create top-level groups. The transfer runs asynchronously. To confirm it, retrieve ' \
+          'the group until its `parent_id` matches the ID of the new parent group, or is `null` for a top-level ' \
+          'group. If the transfer fails, the user who requested it gets a to-do item with the `transfer_failed` ' \
+          'action.'
         tags %w[groups]
       end
       params do
@@ -718,6 +763,7 @@ module API
       end
 
       desc 'Transfer a group to an organization' do
+        detail 'Transfers a group to another organization asynchronously. Requires the Owner role.'
         success Entities::GroupDetail
         failure [
           { code: 400, message: 'Bad request' },
@@ -765,7 +811,7 @@ module API
       end
       params do
         requires :group_id, type: Integer, desc: 'ID of the group to invite.'
-        requires :group_access, type: Integer, values: Gitlab::Access.values_with_minimal_access, desc: 'Access level to grant to the invited group. For a list of values, see [roles](https://docs.gitlab.com/user/permissions/#default-roles).'
+        requires :group_access, type: Integer, values: Gitlab::Access.values_with_minimal_access, desc: 'Access level to grant to the invited group. For a list of values, see [roles](https://docs.gitlab.com/user/permissions/#default-roles). Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). On Premium and Ultimate, `5` (Minimal access) is also valid when `id` is a top-level group.'
         optional :expires_at, type: Date, desc: 'Date when the share expires.'
         optional :member_role_id, type: Integer, desc: 'ID of a [custom role](https://docs.gitlab.com/user/custom_roles/#assign-a-custom-role-to-an-invited-group) to assign to the invited group. If set, `group_access` must match the base role used to create the custom role.'
       end
@@ -817,7 +863,8 @@ module API
 
       desc 'Remove a shared project from a group' do
         detail 'Removes a shared project targeting this group. The ' \
-          'group Owner can remove a shared project without access to the source project.'
+          'group Owner can remove a shared project without access to the source project. You must be an ' \
+          'administrator or have the Owner role for the group.'
         success code: 204
         failure [
           { code: 400, message: 'Bad request' },

@@ -26,6 +26,17 @@ module API
     urgency :low
 
     helpers do
+      # Without a project or group, scope=all scans every visible project's issues and times out.
+      def reject_global_scope_all!
+        return unless params[:scope] == 'all'
+        return unless Gitlab.com? && Feature.enabled?(:restrict_global_issues_scope_all, current_user) # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- temporary .com-only guard, removed with the flag
+
+        bad_request!(
+          '`scope=all` is not supported on this endpoint. ' \
+            'Use `created_by_me` or `assigned_to_me`, or query a specific group or project.'
+        )
+      end
+
       params :negatable_issue_filter_params do
         optional :labels, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Comma-separated list of label names.'
         optional :milestone, type: String, desc: 'Milestone title.'
@@ -139,6 +150,7 @@ module API
     end
     route_setting :authorization, permissions: :read_issue_statistic, boundary_type: :user
     get '/issues_statistics' do
+      reject_global_scope_all!
       authenticate! unless params[:scope] == 'all'
       validate_search_rate_limit! if declared_params[:search].present?
 
@@ -150,6 +162,7 @@ module API
         detail 'Lists all issues accessible by the currently authenticated user. By default, returns only issues ' \
           'created by the current user. To list all issues, use parameter `scope=all`.'
         success Entities::Issue
+        is_array true
         tags ['issues']
       end
       params do
@@ -161,6 +174,7 @@ module API
       end
       route_setting :authorization, permissions: :read_issue, boundary_type: :user
       get do
+        reject_global_scope_all!
         authenticate! unless params[:scope] == 'all'
         validate_search_rate_limit! if declared_params[:search].present?
         issues = paginate(find_issues)
@@ -207,6 +221,7 @@ module API
           'authorize. In most cases, you should authenticate with a personal access token.'
         tags ['groups']
         success Entities::Issue
+        is_array true
       end
       params do
         use :issues_params
@@ -254,6 +269,7 @@ module API
         detail 'Lists all issues for a specified project. If the project is private, you need to provide credentials ' \
           'to authorize. In most cases, you should authenticate with a personal access token.'
         success Entities::Issue
+        is_array true
         tags ['projects']
       end
       params do
@@ -314,6 +330,7 @@ module API
       end
       # Unlisted pending removal: superseded by get_work_item (https://gitlab.com/gitlab-org/gitlab/-/work_items/628333).
       route_setting :mcp, tool_name: :get_issue, toolset: :work_items, params: [:id, :issue_iid],
+        annotations: { title: 'Get issue', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
         resource_name: "issue", unlisted: true
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :read_issue, boundary_type: :project, job_token_policies: :read_work_items, allow_public_access_for_enabled_project_features: :issues
@@ -344,7 +361,9 @@ module API
       route_setting :mcp, tool_name: :create_issue, toolset: :work_items,
         params: Helpers::IssuesHelpers.create_issue_mcp_params,
         container_arguments: Helpers::IssuesHelpers.create_issue_mcp_container_arguments,
-        annotations: { readOnlyHint: false, destructiveHint: false }, resource_name: "project", unlisted: true
+        annotations: { title: 'Create issue', readOnlyHint: false, destructiveHint: false, idempotentHint: false,
+                       openWorldHint: false },
+        resource_name: "project", unlisted: true
       route_setting :authorization, permissions: :create_issue, boundary_type: :project
       post ':id/issues' do
         Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/21140')
@@ -560,6 +579,7 @@ module API
           'issue is confidential, you need to provide credentials to authorize. In most cases, you should ' \
           'authenticate with a personal access token.'
         success Entities::MergeRequestBasic
+        is_array true
         tags ['issues']
       end
       params do
@@ -585,6 +605,7 @@ module API
           'issue is confidential, you need to provide credentials to authorize. In most cases, you should ' \
           'authenticate with a personal access token.'
         success Entities::MergeRequestBasic
+        is_array true
         tags ['projects']
       end
       params do
@@ -607,6 +628,7 @@ module API
           'is confidential, you need to provide credentials to authorize. In most cases, you should authenticate ' \
           'with a personal access token.'
         success Entities::UserBasic
+        is_array true
         tags ['issues']
       end
       params do

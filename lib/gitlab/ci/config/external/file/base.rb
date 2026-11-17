@@ -73,6 +73,8 @@ module Gitlab
             end
 
             def hash
+              return [params, context.bundle.identity].hash if context.bundle
+
               [params, context.project&.full_path, context.sha].hash
             end
 
@@ -255,8 +257,7 @@ module Gitlab
             def log_and_raise_timeout_error
               log_gitaly_timeout
 
-              raise Context::TimeoutError, 'CI configuration fetch from Gitaly timed out. ' \
-                'This may indicate Gitaly service slowness or an outage.'
+              raise Context::TimeoutError, Gitlab::Ci::Config::GITALY_TIMEOUT_MESSAGE
             end
 
             def log_gitaly_timeout

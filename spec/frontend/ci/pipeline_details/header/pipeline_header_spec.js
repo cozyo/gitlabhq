@@ -1,6 +1,7 @@
 import { GlAlert, GlLoadingIcon, GlSprintf } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { createMockSubscription } from 'mock-apollo-client';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -14,6 +15,7 @@ import deletePipelineMutation from '~/ci/pipeline_details/graphql/mutations/dele
 import retryPipelineMutation from '~/ci/pipeline_details/graphql/mutations/retry_pipeline.mutation.graphql';
 import HeaderActions from '~/ci/pipeline_details/header/components/header_actions.vue';
 import HeaderBadges from '~/ci/pipeline_details/header/components/header_badges.vue';
+import PageHeading from '~/vue_shared/components/page_heading.vue';
 import getPipelineDetailsQuery from '~/ci/pipeline_details/header/graphql/queries/get_pipeline_header_data.query.graphql';
 import pipelineHeaderStatusUpdatedSubscription from '~/ci/pipeline_details/header/graphql/subscriptions/pipeline_header_status_updated.subscription.graphql';
 
@@ -29,7 +31,6 @@ import {
   pipelineCancelMutationResponseFailed,
   pipelineDeleteMutationResponseFailed,
   mockPipelineStatusUpdatedResponse,
-  mockPipelineStatusNullResponse,
 } from '../mock_data';
 
 jest.mock('~/lib/utils/favicon');
@@ -47,7 +48,8 @@ describe('Pipeline header', () => {
   const runningHandlerWithDuration = jest.fn().mockResolvedValue(pipelineHeaderRunningWithDuration);
   const failedHandler = jest.fn().mockResolvedValue(pipelineHeaderFailed);
   const subscriptionHandler = jest.fn().mockResolvedValue(mockPipelineStatusUpdatedResponse);
-  const subscriptionNullHandler = jest.fn().mockResolvedValue(mockPipelineStatusNullResponse);
+  // The server sends nothing until the status changes.
+  const subscriptionPendingHandler = jest.fn(() => new Promise(() => {}));
 
   const retryMutationHandlerSuccess = jest
     .fn()
@@ -94,10 +96,10 @@ describe('Pipeline header', () => {
   const defaultHandlers = [
     [getPipelineDetailsQuery, successHandler],
     [deletePipelineMutation, deleteMutationHandlerSuccess],
-    [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+    [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
   ];
 
-  const createComponent = ({ handlers = defaultHandlers, provide = {} } = {}) => {
+  const createComponent = ({ handlers = defaultHandlers, provide = {}, stubs = {} } = {}) => {
     apolloProvider = createMockApollo(handlers);
 
     wrapper = shallowMountExtended(PipelineHeader, {
@@ -119,6 +121,7 @@ describe('Pipeline header', () => {
           props: ['time'],
           template: '<span>{{time}}</span>',
         },
+        ...stubs,
       },
       apolloProvider,
     });
@@ -142,7 +145,7 @@ describe('Pipeline header', () => {
       return createComponent({
         handlers: [
           [getPipelineDetailsQuery, jest.fn().mockResolvedValue(pipelineWithoutCommit)],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
     });
@@ -253,7 +256,7 @@ describe('Pipeline header', () => {
       await createComponent({
         handlers: [
           [getPipelineDetailsQuery, notFoundAfterLoadHandler],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
 
@@ -268,12 +271,52 @@ describe('Pipeline header', () => {
     });
   });
 
+  describe('when a status update arrives after the pipeline is no longer found', () => {
+    let mockSubscription;
+
+    beforeEach(async () => {
+      await createComponent({
+        handlers: [
+          [
+            getPipelineDetailsQuery,
+            jest
+              .fn()
+              .mockResolvedValueOnce(pipelineHeaderSuccess)
+              .mockResolvedValue({
+                data: { project: { ...pipelineHeaderSuccess.data.project, pipeline: null } },
+              }),
+          ],
+          [
+            pipelineHeaderStatusUpdatedSubscription,
+            () => {
+              mockSubscription = createMockSubscription();
+              return mockSubscription;
+            },
+          ],
+        ],
+      });
+
+      await wrapper.vm.$apollo.queries.pipeline.refetch();
+      await waitForPromises();
+
+      // The console watcher throws inside Apollo's write, which Apollo swallows, so spy instead.
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      mockSubscription.next(mockPipelineStatusUpdatedResponse);
+      await waitForPromises();
+    });
+
+    it('does not write a partial pipeline to the cache', () => {
+      expect(console.error).not.toHaveBeenCalled(); // eslint-disable-line no-console
+    });
+  });
+
   describe('without pipeline name (from workflow:name)', () => {
     it('shows a pipeline id', async () => {
       await createComponent({
         handlers: [
           [getPipelineDetailsQuery, runningHandler],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
 
@@ -340,7 +383,7 @@ describe('Pipeline header', () => {
       return createComponent({
         handlers: [
           [getPipelineDetailsQuery, runningHandler],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
     });
@@ -359,7 +402,7 @@ describe('Pipeline header', () => {
       return createComponent({
         handlers: [
           [getPipelineDetailsQuery, runningHandlerWithDuration],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
     });
@@ -369,13 +412,23 @@ describe('Pipeline header', () => {
     });
   });
 
+  it('renders an empty GitLab Apps mount point for the pipeline', async () => {
+    await createComponent();
+
+    const mountPoint = wrapper.findByTestId('gitlab-app-mountpoint');
+
+    expect(mountPoint.classes()).toContain('js-gitlab-app-mountpoint');
+    expect(mountPoint.attributes('data-mount-point')).toBe('pipeline');
+    expect(mountPoint.element.children).toHaveLength(0);
+  });
+
   describe('actions', () => {
     it('passes correct props to the header actions component', async () => {
       await createComponent({
         handlers: [
           [getPipelineDetailsQuery, failedHandler],
           [retryPipelineMutation, retryMutationHandlerSuccess],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
 
@@ -393,7 +446,7 @@ describe('Pipeline header', () => {
           handlers: [
             [getPipelineDetailsQuery, failedHandler],
             [retryPipelineMutation, retryMutationHandlerSuccess],
-            [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
           ],
         });
       });
@@ -433,7 +486,7 @@ describe('Pipeline header', () => {
           handlers: [
             [getPipelineDetailsQuery, failedHandler],
             [retryPipelineMutation, retryMutationHandlerFailed],
-            [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
           ],
         });
       });
@@ -466,7 +519,7 @@ describe('Pipeline header', () => {
             handlers: [
               [getPipelineDetailsQuery, runningHandler],
               [cancelPipelineMutation, cancelMutationHandlerSuccess],
-              [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+              [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
             ],
           });
 
@@ -490,7 +543,7 @@ describe('Pipeline header', () => {
             handlers: [
               [getPipelineDetailsQuery, runningHandler],
               [cancelPipelineMutation, cancelMutationHandlerFailed],
-              [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+              [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
             ],
           });
 
@@ -539,7 +592,7 @@ describe('Pipeline header', () => {
           handlers: [
             [getPipelineDetailsQuery, successHandler],
             [deletePipelineMutation, deleteMutationHandlerFailed],
-            [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
           ],
         });
 
@@ -555,7 +608,7 @@ describe('Pipeline header', () => {
           handlers: [
             [getPipelineDetailsQuery, successHandler],
             [deletePipelineMutation, deleteMutationHandlerFailed],
-            [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
           ],
         });
 
@@ -639,11 +692,11 @@ describe('Pipeline header', () => {
       expect(resetFavicon).toHaveBeenCalled();
     });
 
-    it('updates favicon when pipeline status changes', async () => {
+    it('sets the favicon from the pipeline status', async () => {
       await createComponent({
         handlers: [
           [getPipelineDetailsQuery, runningHandler],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
 
@@ -660,8 +713,7 @@ describe('Pipeline header', () => {
   });
 
   describe('missing pipelineIid', () => {
-    it('skips the query when pipelineIid is missing', async () => {
-      // Simulate missing pipelineIid
+    beforeEach(async () => {
       await createComponent({
         handlers: [
           [getPipelineDetailsQuery, successHandler],
@@ -670,11 +722,20 @@ describe('Pipeline header', () => {
         provide: {
           pipelineIid: '',
         },
+        // Render the heading slots, which read the pipeline.
+        stubs: { PageHeading },
       });
+    });
 
-      await waitForPromises();
-
+    it('skips the query', () => {
       expect(successHandler).not.toHaveBeenCalled();
+    });
+
+    it('renders the heading without a pipeline', () => {
+      expect(wrapper.findComponent(PageHeading).exists()).toBe(true);
+      expect(wrapper.findComponent(HeaderBadges).exists()).toBe(false);
+      expect(wrapper.findComponent(HeaderActions).exists()).toBe(false);
+      expect(findStatus().exists()).toBe(false);
     });
   });
 });

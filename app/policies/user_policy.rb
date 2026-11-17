@@ -23,14 +23,14 @@ class UserPolicy < BasePolicy
     enable :destroy_user
     enable :update_user
     enable :update_user_status
-    enable :create_saved_replies
-    enable :update_saved_replies
-    enable :destroy_saved_replies
+    enable :create_saved_reply
+    enable :update_saved_reply
+    enable :delete_saved_reply
     enable :read_personal_access_token
     enable :read_user_membership_counts
     enable :read_user_groups
     enable :read_user_organizations
-    enable :read_saved_replies
+    enable :read_saved_reply
     enable :read_user_email_address
     enable :admin_user_email_address
     enable :make_profile_private

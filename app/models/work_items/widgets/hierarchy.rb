@@ -44,9 +44,10 @@ module WorkItems
         parent.present?
       end
 
-      def rolled_up_counts_by_type
+      def rolled_up_counts_by_type(counts = nil)
         work_item.work_item_type.descendant_types(resource_parent: work_item.resource_parent).map do |descendant_type|
-          { work_item_type: descendant_type, counts_by_state: counts_by_state(descendant_type) }
+          counts ||= counts_by_type_and_state
+          { work_item_type: descendant_type, counts_by_state: counts_by_state(counts, descendant_type) }
         end
       end
 
@@ -56,15 +57,21 @@ module WorkItems
         end
       end
 
+      def batch_rolled_up_counts?
+        root_namespace = ::Group.actor_from_id(work_item.namespace_traversal_ids&.first)
+
+        Feature.enabled?(:batch_work_item_rolled_up_counts, root_namespace)
+      end
+
       private
 
-      def counts_by_state(work_item_type)
+      def counts_by_state(counts, work_item_type)
         open_state = WorkItem.available_states[:opened]
         closed_state = WorkItem.available_states[:closed]
         id = work_item_type.persistable_id
 
-        open_count = counts_by_type_and_state.fetch([id, open_state], 0)
-        closed_count = counts_by_type_and_state.fetch([id, closed_state], 0)
+        open_count = counts.fetch([id, open_state], 0)
+        closed_count = counts.fetch([id, closed_state], 0)
 
         {
           all: open_count + closed_count,
@@ -74,7 +81,9 @@ module WorkItems
       end
 
       def counts_by_type_and_state
-        work_item.descendants.group(:work_item_type_id, :state_id).count
+        return work_item.descendants.group(:work_item_type_id, :state_id).count unless batch_rolled_up_counts?
+
+        ::WorkItems::ParentLink.descendant_counts_by_type_and_state([work_item.id]).fetch(work_item.id, {})
       end
       strong_memoize_attr :counts_by_type_and_state
     end

@@ -67,6 +67,7 @@ RSpec.shared_context 'GroupPolicy context' do
         delete_label
         destroy_issue
         promote_label
+        promote_milestone
         read_confidential_issues
         read_crm_contact
         read_crm_organization
@@ -89,6 +90,7 @@ RSpec.shared_context 'GroupPolicy context' do
         create_label
         delete_label
         promote_label
+        promote_milestone
         read_ci_cd_analytics
         read_confidential_issues
         read_container_image
@@ -126,17 +128,20 @@ RSpec.shared_context 'GroupPolicy context' do
     (
       developer_permissions + %i[
         add_cluster
-        admin_achievement
         admin_cluster
         admin_push_rules
         admin_upload
         award_achievement
+        create_achievement
         create_cluster
         create_projects
+        delete_achievement
         destroy_package
         destroy_upload
         read_group_all_available_runners
         read_runners
+        revoke_achievement
+        update_achievement
         update_cluster
       ]
     ).uniq
@@ -153,12 +158,12 @@ RSpec.shared_context 'GroupPolicy context' do
         admin_member_access_request
         admin_namespace
         admin_package
-        admin_runners
         archive_group
+        _archive_subgroup
         change_visibility_level
         create_subgroup
         destroy_issue
-        delete_subgroup
+        _delete_subgroup
         edit_billing
         manage_merge_request_settings
         read_billing
@@ -170,6 +175,7 @@ RSpec.shared_context 'GroupPolicy context' do
         set_note_created_at
         update_default_branch_protection
         update_git_access_protocol
+        update_group
         view_edit_page
       ]
     ).uniq

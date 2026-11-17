@@ -21,7 +21,7 @@ RSpec.describe Ci::BuildTraceChunk, :clean_gitlab_redis_shared_state, :clean_git
   end
 
   describe 'associations' do
-    it do
+    it 'belongs to build, keyed by build_id, with trace_chunks as the inverse' do
       is_expected.to belong_to(:build).class_name('Ci::Build').with_foreign_key(:build_id).inverse_of(:trace_chunks)
     end
   end
@@ -65,7 +65,7 @@ RSpec.describe Ci::BuildTraceChunk, :clean_gitlab_redis_shared_state, :clean_git
     let(:subjects) { build.trace_chunks }
 
     describe 'Forbid #destroy and #destroy_all' do
-      it 'does not delete database rows and associted external data' do
+      it 'does not delete database rows and associated external data' do
         expect(external_data_counter).to be > 0
         expect(subjects.count).to be > 0
 
@@ -78,7 +78,7 @@ RSpec.describe Ci::BuildTraceChunk, :clean_gitlab_redis_shared_state, :clean_git
     end
 
     describe '.fast_destroy_all' do
-      it 'deletes database rows and associted external data' do
+      it 'deletes database rows and associated external data' do
         expect(external_data_counter).to be > 0
         expect(subjects.count).to be > 0
 
@@ -119,6 +119,48 @@ RSpec.describe Ci::BuildTraceChunk, :clean_gitlab_redis_shared_state, :clean_git
 
     it 'returns a correctly ordered array' do
       is_expected.to eq(%i[redis database fog redis_trace_chunks])
+    end
+  end
+
+  describe '.build_keys_after' do
+    let_it_be(:other_build) { create(:ci_build, :running) }
+
+    before do
+      create(:ci_build_trace_chunk, build: build, chunk_index: 0)
+      create(:ci_build_trace_chunk, build: build, chunk_index: 1)
+      create(:ci_build_trace_chunk, build: other_build, chunk_index: 0)
+    end
+
+    it 'returns each build once, in build_id order' do
+      expect(described_class.build_keys_after(0, up_to: other_build.id, limit: 10))
+        .to eq([[build.id, build.partition_id], [other_build.id, other_build.partition_id]])
+    end
+
+    it 'only returns builds after the given id' do
+      expect(described_class.build_keys_after(build.id, up_to: other_build.id, limit: 10))
+        .to eq([[other_build.id, other_build.partition_id]])
+    end
+
+    it 'returns at most limit builds' do
+      expect(described_class.build_keys_after(0, up_to: other_build.id, limit: 1)).to eq([[build.id, build.partition_id]])
+    end
+
+    it 'only returns builds up to up_to' do
+      expect(described_class.build_keys_after(0, up_to: build.id, limit: 10)).to eq([[build.id, build.partition_id]])
+    end
+  end
+
+  describe '.last_build_id' do
+    it 'returns the highest build_id with chunks' do
+      other_build = create(:ci_build, :running)
+      create(:ci_build_trace_chunk, build: other_build, chunk_index: 0)
+      create(:ci_build_trace_chunk, build: build, chunk_index: 0)
+
+      expect(described_class.last_build_id).to eq([build.id, other_build.id].max)
+    end
+
+    it 'returns nil without chunks' do
+      expect(described_class.last_build_id).to be_nil
     end
   end
 
@@ -605,7 +647,7 @@ RSpec.describe Ci::BuildTraceChunk, :clean_gitlab_redis_shared_state, :clean_git
         context 'when data size has not reached CHUNK_SIZE' do
           let(:data) { +'Sample data in redis' }
 
-          it 'does not persist the data and the orignal data is intact' do
+          it 'does not persist the data and the original data is intact' do
             expect { subject }.to raise_error(described_class::FailedToPersistDataError)
 
             expect(build_trace_chunk.data_store).to eq(data_store.to_s)
@@ -626,7 +668,7 @@ RSpec.describe Ci::BuildTraceChunk, :clean_gitlab_redis_shared_state, :clean_git
             end
           end
 
-          context 'when the chunk has been modifed by a different worker' do
+          context 'when the chunk has been modified by a different worker' do
             it 'reloads the chunk before migration' do
               described_class
                 .find(build_trace_chunk.id)
@@ -715,7 +757,7 @@ RSpec.describe Ci::BuildTraceChunk, :clean_gitlab_redis_shared_state, :clean_git
         context 'when data size has not reached CHUNK_SIZE' do
           let(:data) { +'Sample data in database' }
 
-          it 'does not persist the data and the orignal data is intact' do
+          it 'does not persist the data and the original data is intact' do
             expect { subject }.to raise_error(described_class::FailedToPersistDataError)
 
             expect(build_trace_chunk.database?).to be_truthy
@@ -982,7 +1024,7 @@ RSpec.describe Ci::BuildTraceChunk, :clean_gitlab_redis_shared_state, :clean_git
         let(:first) { create(:ci_build_trace_chunk, build: build, chunk_index: 1) }
         let(:second) { create(:ci_build_trace_chunk, build: build, chunk_index: 0) }
 
-        it 'indicates the the first one is greater than then second' do
+        it 'indicates the first one is greater than then second' do
           expect(first <=> second).to eq 1
         end
       end
@@ -1001,7 +1043,7 @@ RSpec.describe Ci::BuildTraceChunk, :clean_gitlab_redis_shared_state, :clean_git
         let(:chunk) { create(:ci_build_trace_chunk) }
 
         it 'indicates that the chunks are equal' do
-          expect(chunk).to eq chunk
+          expect(chunk).to eq described_class.find(chunk.id)
         end
       end
 

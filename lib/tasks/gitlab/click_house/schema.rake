@@ -131,6 +131,7 @@ namespace :gitlab do
       # between CI (`gitlab`) and local development (`default`). CURRENT_USER is accepted on
       # load and resolves to whoever runs the migration.
       result = result.gsub(/DEFINER = \S+/, 'DEFINER = CURRENT_USER')
+      result = ClickHouse::SchemaDumpNormalizer.normalize(result)
 
       path_to_sql = Rails.root.join('db', 'click_house', "#{database}.sql")
       if File.writable?(path_to_sql)

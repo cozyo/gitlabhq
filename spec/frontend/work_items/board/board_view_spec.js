@@ -6,6 +6,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { isLoggedIn } from '~/lib/utils/common_utils';
 import BoardView from '~/work_items/board/board_view.vue';
 import BoardColumn from '~/work_items/board/components/board_column.vue';
 import CreateWorkItemModal from '~/work_items/components/create_work_item_modal.vue';
@@ -21,7 +22,7 @@ import {
 import getBoardWorkItemsQuery from 'ee_else_ce/work_items/board/graphql/get_board_work_items.query.graphql';
 import getWorkItemsRestQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_rest.query.graphql';
 import {
-  buildNamespaceStatusesResponse,
+  buildAllowedStatusesResponse,
   buildWorkItemTypesResponse,
   buildBoardRestWorkItemsResponse,
   buildBoardWorkItemsResponse,
@@ -31,6 +32,10 @@ import {
 } from './mock_data';
 
 jest.mock('~/sentry/sentry_browser_wrapper');
+jest.mock('~/lib/utils/common_utils', () => ({
+  ...jest.requireActual('~/lib/utils/common_utils'),
+  isLoggedIn: jest.fn(),
+}));
 jest.mock('~/work_items/board/graphql/cache_updates');
 
 const { groupingStrategyFor } = grouping;
@@ -50,7 +55,7 @@ describe('BoardView', () => {
 
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findBoardColumns = () => wrapper.findAllComponents(BoardColumn);
-  const findGroupSelectionPrompt = () => wrapper.findComponentByTestId('group-selection-prompt');
+  const findAllGroupsHiddenPrompt = () => wrapper.findComponentByTestId('all-groups-hidden-prompt');
 
   let apolloProvider;
 
@@ -59,11 +64,13 @@ describe('BoardView', () => {
     visibleGroups = null,
     visibleGroupsLoaded = true,
     glFeatures = {},
+    duoRemoteFlowsAvailability = false,
     handlers = [],
   } = {}) => {
     apolloProvider = createMockApollo([
       [groupValuesQuery, groupValuesHandler],
-      ...(gateQuery ? [[gateQuery, gateDataHandler]] : []),
+      // In EE both are the same query, so one handler answers for both.
+      ...(gateQuery && gateQuery !== groupValuesQuery ? [[gateQuery, gateDataHandler]] : []),
       ...handlers,
     ]);
 
@@ -71,6 +78,7 @@ describe('BoardView', () => {
       apolloProvider,
       provide: {
         glFeatures,
+        duoRemoteFlowsAvailability,
       },
       propsData: {
         rootPageFullPath: 'full/path',
@@ -85,7 +93,7 @@ describe('BoardView', () => {
   };
 
   beforeEach(() => {
-    groupValuesHandler.mockResolvedValue(buildNamespaceStatusesResponse([]));
+    groupValuesHandler.mockResolvedValue(buildAllowedStatusesResponse([]));
     gateDataHandler.mockResolvedValue(buildWorkItemTypesResponse());
   });
 
@@ -165,7 +173,7 @@ describe('BoardView', () => {
         patchCard: () => {},
         itemValueId: () => mockStatus.id,
       });
-      groupValuesHandler.mockResolvedValue(buildNamespaceStatusesResponse([mockStatus]));
+      groupValuesHandler.mockResolvedValue(buildAllowedStatusesResponse([mockStatus]));
     });
 
     it.each`
@@ -183,6 +191,26 @@ describe('BoardView', () => {
         expect(wrapper.findComponent(CreateWorkItemModal).props('hideNamespaceSelector')).toBe(
           hideNamespaceSelector,
         );
+      },
+    );
+
+    it.each`
+      flag     | duoAvailable | loggedIn | expected
+      ${true}  | ${true}      | ${true}  | ${true}
+      ${true}  | ${false}     | ${true}  | ${false}
+      ${false} | ${true}      | ${true}  | ${false}
+      ${true}  | ${true}      | ${false} | ${false}
+    `(
+      'passes includeAiSessions=$expected to the columns when the flag is $flag, Duo remote flows are $duoAvailable and logged in is $loggedIn',
+      async ({ flag, duoAvailable, loggedIn, expected }) => {
+        isLoggedIn.mockReturnValue(loggedIn);
+        createComponent({
+          glFeatures: { planningViewBoardAiSessions: flag },
+          duoRemoteFlowsAvailability: duoAvailable,
+        });
+        await waitForPromises();
+
+        expect(wrapper.findComponent(BoardColumn).props('includeAiSessions')).toBe(expected);
       },
     );
 
@@ -241,9 +269,7 @@ describe('BoardView', () => {
     });
 
     beforeEach(() => {
-      groupValuesHandler.mockResolvedValue(
-        buildNamespaceStatusesResponse([mockStatus, otherStatus]),
-      );
+      groupValuesHandler.mockResolvedValue(buildAllowedStatusesResponse([mockStatus, otherStatus]));
     });
 
     it('inserts a matched created item into the column its grouped value points to', async () => {
@@ -379,28 +405,15 @@ describe('BoardView', () => {
     });
   });
 
-  describe('fetch scoping', () => {
-    describe('before the persisted selection is known', () => {
-      beforeEach(() => {
-        createComponent({ visibleGroupsLoaded: false });
-      });
-
-      it('does not fetch the group values', () => {
-        expect(groupValuesHandler).not.toHaveBeenCalled();
-      });
-    });
-
+  describe('fetching group values', () => {
     describe('when visibleGroups is null', () => {
       beforeEach(async () => {
         createComponent({ visibleGroups: null });
         await waitForPromises();
       });
 
-      it('omits ids, fetching everything', () => {
-        expect(groupValuesHandler).toHaveBeenCalledWith({
-          fullPath: 'full/path',
-          ids: undefined,
-        });
+      it('fetches the group values for the namespace', () => {
+        expect(groupValuesHandler).toHaveBeenCalledWith({ fullPath: 'full/path' });
       });
     });
 
@@ -410,11 +423,8 @@ describe('BoardView', () => {
         await waitForPromises();
       });
 
-      it('fetches only the visible ids', () => {
-        expect(groupValuesHandler).toHaveBeenCalledWith({
-          fullPath: 'full/path',
-          ids: ['1', '2'],
-        });
+      it('fetches the group values unscoped', () => {
+        expect(groupValuesHandler).toHaveBeenCalledWith({ fullPath: 'full/path' });
       });
     });
 
@@ -424,17 +434,12 @@ describe('BoardView', () => {
         await waitForPromises();
       });
 
-      it('still fetches the group values, unscoped, to learn the true total', () => {
-        expect(groupValuesHandler).toHaveBeenCalledWith({
-          fullPath: 'full/path',
-          ids: undefined,
-        });
+      it('still fetches the group values', () => {
+        expect(groupValuesHandler).toHaveBeenCalledWith({ fullPath: 'full/path' });
       });
 
-      it('asks the user to choose groups', () => {
-        expect(findGroupSelectionPrompt().props('description')).toBe(
-          'Boards show up to 25 groups at a time, choose groups to build your board.',
-        );
+      it('tells the user all groups are hidden', () => {
+        expect(findAllGroupsHiddenPrompt().exists()).toBe(true);
       });
     });
   });

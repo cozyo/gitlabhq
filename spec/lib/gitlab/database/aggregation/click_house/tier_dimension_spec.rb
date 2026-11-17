@@ -81,31 +81,44 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::TierDimension, :click_
 
   it 'fails validation when thresholds are missing' do
     expect(engine).to execute_aggregation(request_for({}, order: false)).with_errors([
-      a_string_matching(/parameter `thresholds` is required/)
+      a_string_matching(/Parameter `thresholds` of `credits_tier` is required/)
+    ])
+  end
+
+  it 'reports a required error when thresholds are empty' do
+    expect(engine).to execute_aggregation(request_for({ thresholds: [] }, order: false)).with_errors([
+      a_string_matching(/Parameter `thresholds` of `credits_tier` is required/)
+    ])
+  end
+
+  it 'reads repeated thresholds once' do
+    expect(engine).to execute_aggregation(request_for({ thresholds: [5, 5] })).and_return([
+      { credits_tier_5: 'tier_0', total_count: 2 },
+      { credits_tier_5: 'tier_1', total_count: 3 }
     ])
   end
 
   it 'fails validation when thresholds are not ascending' do
     expect(engine).to execute_aggregation(request_for({ thresholds: [25, 5] }, order: false)).with_errors([
-      a_string_matching(/parameter `thresholds` must be strictly ascending positive integers/)
+      a_string_matching(/Parameter `thresholds` of `credits_tier` must be strictly ascending positive integers/)
     ])
   end
 
   it 'fails validation when a threshold is not a positive integer' do
     expect(engine).to execute_aggregation(request_for({ thresholds: [0, 5] }, order: false)).with_errors([
-      a_string_matching(/parameter `thresholds` must be strictly ascending positive integers/)
+      a_string_matching(/Parameter `thresholds` of `credits_tier` must be strictly ascending positive integers/)
     ])
   end
 
   it 'fails validation when a threshold is not an integer' do
     expect(engine).to execute_aggregation(request_for({ thresholds: [1, 2.5] }, order: false)).with_errors([
-      a_string_matching(/parameter `thresholds` must be strictly ascending positive integers/)
+      a_string_matching(/Parameter `thresholds` of `credits_tier` must be strictly ascending positive integers/)
     ])
   end
 
   it 'fails validation when more than 9 thresholds are given' do
     expect(engine).to execute_aggregation(request_for({ thresholds: (1..10).to_a }, order: false)).with_errors([
-      a_string_matching(/parameter `thresholds` supports at most 9 values/)
+      a_string_matching(/Parameter `thresholds` of `credits_tier` can't be longer than 9/)
     ])
   end
 end

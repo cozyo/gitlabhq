@@ -16,7 +16,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::ChangedLabel, :clean_gitl
 
   let_it_be(:user) { create(:user) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issuable) { create(:issue, project: project) }
   let(:label) { create(:label, project: project) }
   let(:label_title) { label.title }

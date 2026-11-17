@@ -37,7 +37,7 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Item, feature_category: :pipel
     end
 
     shared_examples 'raises error for invalid type' do
-      it do
+      it 'raises an ArgumentError requiring a String or nil value' do
         expect { described_class.new(key: variable_key, value: variable_value) }
           .to raise_error ArgumentError, /`#{variable_key}` must be of type String or nil value, while it was:/
       end

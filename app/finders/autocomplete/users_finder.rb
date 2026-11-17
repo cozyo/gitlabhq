@@ -102,7 +102,7 @@ module Autocomplete
     def filter_users_by_push_ability(items)
       return items unless project && push_code.present?
 
-      items.select { |user| user.can?(:push_code, project) }
+      items.select { |user| Ability.allowed?(user, :push_code, project) }
     end
 
     def preload_associations(items)

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Fine-grained personal access tokens
 ---
 
@@ -16,6 +16,7 @@ title: Fine-grained personal access tokens
 
 - [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/18555) as a [beta](../../policy/development_stages_support.md#beta) in GitLab 18.10.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/596613) in GitLab 19.2.
+- Feature flag `granular_personal_access_tokens` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/584414) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -98,6 +99,8 @@ calls:
 
 - [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/20180) in GitLab 18.11 [with flags](../../administration/feature_flags/_index.md) named `granular_personal_access_tokens_enforcement` and `granular_personal_access_tokens_enforcement_saas`. Disabled by default.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/596613) on GitLab Self-Managed in GitLab 19.2.
+- Feature flag `granular_personal_access_tokens_enforcement` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/594831) in GitLab 19.6.
+- Top-level group enforcement [made available](https://gitlab.com/gitlab-org/gitlab/-/work_items/605192) on GitLab Self-Managed and GitLab Dedicated in GitLab 19.6. Feature flag `granular_personal_access_tokens_enforcement_saas` removed.
 
 {{< /history >}}
 
@@ -105,10 +108,10 @@ You can require your users to adopt fine-grained personal access tokens after a 
 date. After this date, any existing legacy personal access tokens remain listed in user profiles, but
 cannot be used to access resources.
 
-Enforcement works differently on GitLab.com and GitLab Self-Managed:
+You can enforce fine-grained tokens:
 
-- On GitLab.com, enforcement is applied to a top-level group and inherited by all subgroups and projects.
-- On GitLab Self-Managed, enforcement is applied to the entire instance.
+- For a top-level group. The group's subgroups and projects inherit the enforcement.
+- For the entire instance, on GitLab Self-Managed.
 
 Enforcement does not apply to tokens for [service accounts](../../user/profile/service_accounts.md),
 [group access tokens](../../user/group/settings/group_access_tokens.md), or
@@ -121,11 +124,9 @@ Prerequisites:
 
 - You must have the Owner role for the top-level group.
 
-On GitLab.com, enforcement applies to the group and its subgroups and projects, and blocks legacy
+Enforcement applies to the group and its subgroups and projects, and blocks legacy
 personal access tokens from accessing those resources after the enforcement date. Users can still
 create legacy tokens, but those tokens cannot access the enforced resources for the group.
-
-This setting is not available on GitLab Self-Managed.
 
 You can enforce fine-grained tokens only on a top-level group.
 

@@ -59,6 +59,15 @@ export default {
           icon: 'kind',
           action: () => this.execute('insertGLQLView', 'glqlView'),
         },
+        ...(this.contentEditor.iframeEnabled
+          ? [
+              {
+                text: __('Embedded content'),
+                icon: 'live-preview',
+                action: () => this.execute('insertIframe', 'iframe'),
+              },
+            ]
+          : []),
         {
           text: __('Mermaid diagram'),
           icon: 'diagram',

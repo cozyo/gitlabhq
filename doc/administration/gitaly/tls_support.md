@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Gitaly TLS support
 ---
 
@@ -13,6 +13,14 @@ Gitaly provides the same server certificates as client certificates in TLS
 connections to GitLab. This can be used as part of a mutual TLS authentication strategy
 when combined with reverse proxies (for example, NGINX) that validate client certificates
 to grant access to GitLab.
+
+> [!note]
+> When a client connects to Gitaly over TLS, only the server is authenticated. Gitaly does not
+> request or verify a client certificate, so a client certificate has no effect on access. The
+> [Gitaly token](configure_gitaly.md#about-the-gitaly-token) is the only client authentication.
+> If no Gitaly token is configured, or
+> [auth transitioning mode](configure_gitaly.md#enable-auth-transitioning-mode) is enabled,
+> Gitaly accepts requests without a valid token.
 
 You must supply your own certificates as these aren't provided automatically. The certificate
 corresponding to each Gitaly server must be installed on that Gitaly server.

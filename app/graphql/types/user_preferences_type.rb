@@ -38,6 +38,12 @@ module Types
       description: 'Show draft merge requests on merge request dashboard.',
       null: true
 
+    field :sidebar_navigation_mode, Types::Users::SidebarNavigationModeEnum,
+      description: 'Navigation mode of the left sidebar. Applies only when the `hide_unpinned_sidebar_items` ' \
+        'feature flag is enabled; otherwise the sidebar shows all navigation categories.',
+      null: false,
+      experiment: { milestone: '19.6' }
+
     field :projects_sort,
       Types::Projects::ProjectSortEnum,
       description: 'Sort order for projects.',
@@ -61,6 +67,18 @@ module Types
       null: true,
       description: 'Timezone of the user.',
       experiment: { milestone: '17.7' }
+
+    field :first_day_of_week,
+      Types::Users::FirstDayOfWeekEnum,
+      null: true,
+      description: 'First day of the week in calendars and date pickers. ' \
+        'Null when the user has not chosen one and the instance default applies.'
+
+    field :emoji_skin_tone,
+      Types::Users::EmojiSkinToneEnum,
+      null: false,
+      description: 'Default skin tone for emoji that have skin tone variants.',
+      experiment: { milestone: '19.6' }
 
     field :work_items_display_settings,
       type: GraphQL::Types::JSON,
@@ -86,6 +104,13 @@ module Types
 
     def projects_sort
       user_preference.projects_sort&.to_sym
+    end
+
+    def first_day_of_week
+      day = user_preference.first_day_of_week
+
+      # Rows written before the inclusion validation can hold any integer.
+      day if ::UserPreference::FIRST_DAYS_OF_WEEK.value?(day)
     end
 
     def organization_groups_projects_sort

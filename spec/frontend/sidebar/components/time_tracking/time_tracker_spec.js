@@ -161,6 +161,45 @@ describe('Issuable Time Tracker', () => {
       });
     });
 
+    describe('when the language is not English', () => {
+      const unit = (value, name) =>
+        new Intl.NumberFormat('de', { style: 'unit', unit: name, unitDisplay: 'short' }).format(
+          value,
+        );
+      const list = (parts) =>
+        new Intl.ListFormat('de', { type: 'unit', style: 'short' }).format(parts);
+
+      beforeEach(() => {
+        document.querySelector('html').setAttribute('lang', 'de');
+        wrapper = mountComponent({
+          props: {
+            initialTimeTracking: {
+              timeEstimate: 100_000, // 1d 3h
+              totalTimeSpent: 5_000, // 1h 23m
+              humanTimeEstimate: '1d 3h',
+              humanTotalTimeSpent: '1h 23m',
+            },
+          },
+        });
+      });
+
+      afterEach(() => {
+        document.querySelector('html').removeAttribute('lang');
+      });
+
+      it('shows the times with localized units when the sidebar is collapsed', () => {
+        expect(findCollapsedState().text()).toBe(
+          `${list([unit(1, 'hour'), unit(23, 'minute')])} / ${list([unit(1, 'day'), unit(3, 'hour')])}`,
+        );
+      });
+
+      it('shows the remaining time with localized units', () => {
+        expect(findComparisonMeter()).toContain(
+          list([unit(3, 'day'), unit(2, 'hour'), unit(23, 'minute')]),
+        );
+      });
+    });
+
     describe('Estimate only pane', () => {
       beforeEach(async () => {
         wrapper = mountComponent({

@@ -34,15 +34,24 @@ module AuthorizedProjectUpdate
     def perform(start_user_id, end_user_id)
       return if Feature.enabled?(:do_not_run_safety_net_auth_refresh_jobs, :instance)
 
-      User.where(id: start_user_id..end_user_id).find_each do |user| # rubocop: disable CodeReuse/ActiveRecord
-        enqueue_project_authorizations_refresh(user) if project_authorizations_needs_refresh?(user)
+      User.id_in(start_user_id..end_user_id).find_in_batches do |users|
+        skipped_user_ids = Authz::ProjectAuthorizations::BlockedUserRefreshSkip
+          .skipped_user_ids_among(users, skipped_in: :safety_net_check)
+
+        users.each do |user|
+          next if skipped_user_ids.include?(user.id)
+
+          enqueue_project_authorizations_refresh(user) if project_authorizations_needs_refresh?(user)
+        end
       end
     end
 
     private
 
     def project_authorizations_needs_refresh?(user)
-      AuthorizedProjectUpdate::FindRecordsDueForRefreshService.new(user).needs_refresh?
+      AuthorizedProjectUpdate::FindRecordsDueForRefreshService
+        .new(user, skip_projects_pending_refresh: true, skip_deleted_projects: true)
+        .needs_refresh?
     end
 
     def enqueue_project_authorizations_refresh(user)

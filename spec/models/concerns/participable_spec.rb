@@ -260,6 +260,64 @@ RSpec.describe Participable, feature_category: :team_planning do
       instance.participant?(user1)
     end
 
+    context 'when the user is a direct participant of an issuable' do
+      let_it_be_with_refind(:issuable_project) { create(:project, :public) }
+      let_it_be_with_refind(:author) { create(:user) }
+      let_it_be_with_refind(:assignee) { create(:user) }
+      let_it_be_with_refind(:reviewer) { create(:user) }
+
+      let_it_be_with_refind(:merge_request) do
+        create(:merge_request, source_project: issuable_project, author: author, assignees: [assignee],
+          reviewers: [reviewer])
+      end
+
+      let_it_be_with_refind(:issue) { create(:issue, project: issuable_project, author: author, assignees: [assignee]) }
+
+      it 'skips the full participants check for the author and loaded assignees and reviewers' do
+        loaded_merge_request = MergeRequest.preload(:assignees, :reviewers).find(merge_request.id)
+        loaded_issue = Issue.preload(:assignees).find(issue.id)
+
+        [loaded_merge_request, loaded_issue].each do |issuable|
+          expect(issuable).not_to receive(:raw_participants)
+        end
+
+        expect(loaded_merge_request.participant?(author)).to be true
+        expect(loaded_merge_request.participant?(assignee)).to be true
+        expect(loaded_merge_request.participant?(reviewer)).to be true
+        expect(loaded_issue.participant?(author)).to be true
+        expect(loaded_issue.participant?(assignee)).to be true
+      end
+
+      it 'runs no queries for the author once read access is cached', :request_store do
+        loaded_merge_request = MergeRequest.preload(:author, :target_project).find(merge_request.id)
+        Ability.allowed?(author, :read_project, loaded_merge_request.project)
+
+        expect { loaded_merge_request.participant?(author) }.not_to exceed_all_query_limit(0)
+      end
+
+      it 'falls through to the full participants check for other users when associations are loaded' do
+        loaded_merge_request = MergeRequest.preload(:assignees, :reviewers).find(merge_request.id)
+
+        expect(loaded_merge_request).to receive(:raw_participants).once.and_call_original
+
+        expect(loaded_merge_request.participant?(create(:user))).to be false
+      end
+
+      it 'falls through to the full participants check when reviewers are not loaded' do
+        unloaded_merge_request = MergeRequest.find(merge_request.id)
+
+        expect(unloaded_merge_request).to receive(:raw_participants).once.and_call_original
+
+        expect(unloaded_merge_request.participant?(reviewer)).to be true
+      end
+
+      it 'returns false for the author when the author cannot read the issuable' do
+        private_issue = create(:issue, project: create(:project, :private), author: author)
+
+        expect(private_issue.participant?(author)).to be false
+      end
+    end
+
     context 'when participable is a personal snippet' do
       let(:model) { PersonalSnippet }
       let(:instance) { model.new(author: user1) }

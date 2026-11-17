@@ -76,7 +76,7 @@ RSpec.describe NotifyHelper, feature_category: :shared do
     end
 
     with_them do
-      it do
+      it 'returns the display name of the work item type' do
         skip if !Gitlab.ee? && for_ee?
 
         expect(helper.work_item_type_for(work_item)).to eq(expected_type)

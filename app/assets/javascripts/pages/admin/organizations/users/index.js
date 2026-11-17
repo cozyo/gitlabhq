@@ -11,7 +11,7 @@ import { initAdminAddOrganizationUsers } from '~/organizations/admin';
 
 initAdminUsersFilterApp();
 initAdminUserActions();
-initAdminUsersApp();
+initAdminUsersApp(gon.current_organization.id);
 initRemoveFromOrganizationModal();
 initDeleteUserModals();
 initConfirmModal();

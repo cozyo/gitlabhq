@@ -1,8 +1,6 @@
 - page_title _('Service Desk')
 - add_work_items_stylesheet
 
-%h1.gl-sr-only= page_title
-
 #js-work-items{ data: work_item_views_only_data(@project).merge(
   router_path: project_issues_path(@project),
   is_service_desk_enabled: ::ServiceDesk.enabled?(@project).to_s,

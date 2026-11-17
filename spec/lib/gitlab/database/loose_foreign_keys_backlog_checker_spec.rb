@@ -118,6 +118,48 @@ RSpec.describe Gitlab::Database::LooseForeignKeysBacklogChecker, feature_categor
       end
     end
 
+    context 'when a deferred backlog exceeds PENDING_RECORDS_LIMIT' do
+      before do
+        stub_const("#{described_class}::PENDING_RECORDS_LIMIT", 2)
+
+        (1..3).each do |primary_key_value|
+          create_deleted_record(
+            LooseForeignKeys::DeletedRecord, 'public.projects', primary_key_value,
+            created_at: 1.hour.ago, consume_after: 1.hour.from_now
+          )
+        end
+      end
+
+      it 'clamps the deferred count to the limit as well' do
+        projects = checker.run.first
+
+        expect(projects).to include('pending_records' => 2, 'capped' => true, 'deferred_records' => 2)
+      end
+    end
+
+    context 'when the capped scan stops before the deferred records' do
+      before do
+        stub_const("#{described_class}::PENDING_RECORDS_LIMIT", 2)
+
+        (1..3).each do |primary_key_value|
+          create_deleted_record(
+            LooseForeignKeys::DeletedRecord, 'public.projects', primary_key_value,
+            created_at: 2.hours.ago, consume_after: 2.hours.ago
+          )
+        end
+        create_deleted_record(
+          LooseForeignKeys::DeletedRecord, 'public.projects', 4,
+          created_at: 1.hour.ago, consume_after: 1.hour.from_now
+        )
+      end
+
+      it 'reports only the deferred records the scan read, as a lower bound' do
+        projects = checker.run.first
+
+        expect(projects).to include('pending_records' => 2, 'capped' => true, 'deferred_records' => 0)
+      end
+    end
+
     context 'when a parent table has fewer than MIN_PENDING_RECORDS pending rows' do
       before do
         stub_const("#{described_class}::MIN_PENDING_RECORDS", 2)

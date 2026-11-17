@@ -7,7 +7,7 @@ RSpec.describe IncidentManagement::TimelineEventTag, feature_category: :incident
     it { is_expected.to belong_to(:project) }
     it { is_expected.to have_many(:timeline_event_tag_links).class_name('IncidentManagement::TimelineEventTagLink') }
 
-    it do
+    it 'has many timeline events through timeline event tag links' do
       is_expected.to have_many(:timeline_events)
       .class_name('IncidentManagement::TimelineEvent').through(:timeline_event_tag_links)
     end

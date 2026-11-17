@@ -1,6 +1,7 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import {
+  GlBadge,
   GlTooltipDirective,
   GlButton,
   GlDisclosureDropdown,
@@ -19,6 +20,7 @@ import { splitCamelCase, stripHtml, truncateByWords } from '~/lib/utils/text_uti
 import AbuseCategorySelector from '~/abuse_reports/components/abuse_category_selector.vue';
 import { useNotes } from '~/notes/store/legacy_notes';
 import Tracking from '~/tracking';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import ReplyButton from './note_actions/reply_button.vue';
 import TimelineEventButton from './note_actions/timeline_event_button.vue';
 
@@ -35,11 +37,15 @@ export default {
     addReactionAriaLabel: __('Add reaction to @%{username}'),
     moreActionsAriaLabel: __('More actions for @%{username}'),
     resolveAriaLabel: __('Resolve, @%{username}'),
+    addCommentTodo: s__('Todos|Add a to-do'),
+    newBadgeText: __('New'),
+    markCommentTodoDone: s__('Todos|Mark as done'),
   },
   name: 'NoteActions',
   components: {
     AbuseCategorySelector,
     EmojiPicker: defineAsyncComponent(() => import('~/emoji/components/picker.vue')),
+    GlBadge,
     GlButton,
     GlDisclosureDropdown,
     GlDisclosureDropdownItem,
@@ -50,11 +56,14 @@ export default {
     ViewSessionButton: defineAsyncComponent(
       () => import('ee_component/ai/shared/widgets/view_session_button.vue'),
     ),
+    DuoCodeReviewDepthBadge: defineAsyncComponent(
+      () => import('ee_component/notes/components/duo_code_review_depth_badge.vue'),
+    ),
   },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [resolvedStatusMixin, Tracking.mixin(), GlToastMixin],
+  mixins: [resolvedStatusMixin, Tracking.mixin(), GlToastMixin, glFeatureFlagsMixin()],
   props: {
     author: {
       type: Object,
@@ -169,12 +178,37 @@ export default {
       required: false,
       default: null,
     },
+    duoCodeReviewDepth: {
+      type: String,
+      required: false,
+      default: null,
+    },
+    hasCommentTodo: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    isCommentTodoLoading: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
-  emits: ['handle-delete', 'handle-edit', 'handle-resolve', 'start-replying', 'update-assignees'],
+  emits: [
+    'create-comment-todo',
+    'handle-delete',
+    'handle-edit',
+    'handle-resolve',
+    'mark-comment-todo-done',
+    'more-actions-shown',
+    'start-replying',
+    'update-assignees',
+  ],
   data() {
     return {
       isReportAbuseDrawerOpen: false,
       feedbackReceived: false,
+      moreActionsShown: false,
     };
   },
   computed: {
@@ -193,6 +227,9 @@ export default {
     },
     showDeleteAction() {
       return this.canDelete && !this.canReportAsAbuse && !this.noteUrl;
+    },
+    showCommentTodoMenuItem() {
+      return this.glFeatures.todoForComment && this.moreActionsShown && !this.isCommentTodoLoading;
     },
     isUserAssigned() {
       return this.assignees && this.assignees.some(({ id }) => id === this.author.id);
@@ -353,10 +390,18 @@ export default {
         endpoint: this.awardPath,
         noteId: this.noteId,
         awardName,
-      });
+      }).catch((error) =>
+        createAlert({
+          message: error.response?.data?.message || __('Something went wrong on our end.'),
+        }),
+      );
     },
     toggleReportAbuseDrawer(isOpen) {
       this.isReportAbuseDrawerOpen = isOpen;
+    },
+    onMoreActionsShown() {
+      this.moreActionsShown = true;
+      this.$emit('more-actions-shown');
     },
   },
 };
@@ -389,6 +434,11 @@ export default {
       {{ __('Contributor') }}
     </user-access-role-badge>
     <span class="note-actions__mobile-spacer"></span>
+    <duo-code-review-depth-badge
+      v-if="duoCodeReviewDepth"
+      :depth="duoCodeReviewDepth"
+      class="gl-mr-3"
+    />
     <view-session-button
       v-if="duoSessionId"
       :session-id="duoSessionId"
@@ -436,6 +486,7 @@ export default {
       icon="pencil"
       category="tertiary"
       class="note-action-button js-note-edit gl-hidden @sm/panel:gl-inline-flex"
+      data-testid="note-edit-button"
       @click="onEdit"
     />
     <gl-button
@@ -460,6 +511,7 @@ export default {
         class="note-action-button more-actions-toggle"
         no-caret
         :toggle-aria-label="moreActionsAriaLabel"
+        @shown="onMoreActionsShown"
       >
         <gl-disclosure-dropdown-group
           v-if="duoSessionId || canEdit"
@@ -494,6 +546,27 @@ export default {
           @action="assignUser"
         >
           <template #list-item> {{ displayAssignUserText }} </template>
+        </gl-disclosure-dropdown-item>
+        <gl-disclosure-dropdown-item
+          v-if="showCommentTodoMenuItem && !hasCommentTodo"
+          data-testid="comment-todo-action"
+          @action="$emit('create-comment-todo')"
+        >
+          <template #list-item>
+            <span class="gl-flex gl-items-center gl-gap-3">
+              {{ $options.i18n.addCommentTodo }}
+              <gl-badge variant="info" data-testid="comment-todo-new-badge">
+                {{ $options.i18n.newBadgeText }}
+              </gl-badge>
+            </span>
+          </template>
+        </gl-disclosure-dropdown-item>
+        <gl-disclosure-dropdown-item
+          v-if="showCommentTodoMenuItem && hasCommentTodo"
+          data-testid="comment-todo-done-action"
+          @action="$emit('mark-comment-todo-done')"
+        >
+          <template #list-item> {{ $options.i18n.markCommentTodoDone }} </template>
         </gl-disclosure-dropdown-item>
         <gl-disclosure-dropdown-group v-if="canReportAsAbuse || canEdit" bordered>
           <gl-disclosure-dropdown-item

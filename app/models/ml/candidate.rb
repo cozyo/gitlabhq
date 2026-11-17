@@ -34,22 +34,37 @@ module Ml
     before_destroy :check_model_version
 
     scope :including_relationships, -> { includes(:latest_metrics, :params, :user, :package, :project, :ci_build) }
+    scope :including_metadata, -> { preload(:metadata) }
+    scope :including_ci_build_user_and_project, -> { preload(ci_build: [:user, :project]) }
     scope :by_name, ->(name) { where("ml_candidates.name LIKE ?", "%#{sanitize_sql_like(name)}%") } # rubocop:disable GitlabSecurity/SqlInjection
     scope :without_model_version, -> { where(model_version: nil) }
+    scope :for_model_version_ids, ->(ids) { where(model_version_id: ids) }
 
-    scope :order_by_metric, ->(metric, direction) do
-      subquery = Ml::CandidateMetric.latest.where(name: metric)
+    scope :order_by_metric, ->(metric, direction, lateral: false) do
+      latest_metric_join =
+        if lateral
+          # The ON clause names `latest` so that `includes` keeps preloading associations instead of eager loading them.
+          subquery = Ml::CandidateMetric.select(:candidate_id, :value).where(name: metric)
+            .where(Ml::CandidateMetric.arel_table[:candidate_id].eq(arel_table[:id]))
+            .order(id: :desc).limit(1)
+          "INNER JOIN LATERAL (#{subquery.to_sql}) latest ON latest.candidate_id = ml_candidates.id"
+        else
+          subquery = Ml::CandidateMetric.latest.where(name: metric)
+          "INNER JOIN (#{subquery.to_sql}) latest ON latest.candidate_id = ml_candidates.id"
+        end
+
       column_expression = Arel::Table.new('latest')[:value]
       metric_order_expression = direction.to_sym == :desc ? column_expression.desc : column_expression.asc
 
-      joins("INNER JOIN (#{subquery.to_sql}) latest ON latest.candidate_id = ml_candidates.id")
+      joins(latest_metric_join)
         .select("ml_candidates.*", "latest.value as metric_value")
         .order(
           Gitlab::Pagination::Keyset::Order.build(
             [
               Gitlab::Pagination::Keyset::ColumnOrderDefinition.new(
                 attribute_name: 'metric_value',
-                order_expression: metric_order_expression,
+                column_expression: column_expression,
+                order_expression: metric_order_expression.nulls_last,
                 nullable: :nulls_last
               ),
               Gitlab::Pagination::Keyset::ColumnOrderDefinition.new(
@@ -59,6 +74,8 @@ module Ml
             ])
         )
     end
+
+    scope :without_preloads, -> { unscope(:includes, :preload) }
 
     alias_method :artifact, :package
     alias_method :artifact=, :package=
@@ -88,19 +105,32 @@ module Ml
       def with_project_id_and_eid(project_id, eid)
         return unless project_id.present? && eid.present?
 
-        find_by(project_id: project_id, eid: eid)
+        unless_experiment_deleted(find_by(project_id: project_id, eid: eid))
       end
 
       def with_project_id_and_iid(project_id, iid)
         return unless project_id.present? && iid.present?
 
-        find_by(project_id: project_id, internal_id: iid)
+        unless_experiment_deleted(find_by(project_id: project_id, internal_id: iid))
       end
 
       def with_project_id_and_id(project_id, id)
         return unless project_id.present? && id.present?
 
-        find_by(project_id: project_id, id: id)
+        unless_experiment_deleted(find_by(project_id: project_id, id: id))
+      end
+
+      private
+
+      # Runs of an experiment marked for deletion stay until Ml::DestroyExperimentWorker removes them.
+      def unless_experiment_deleted(candidate)
+        return candidate unless candidate && delete_experiments_in_batches?(candidate.project_id)
+
+        candidate unless candidate.experiment.deleted_on?
+      end
+
+      def delete_experiments_in_batches?(project_id)
+        Feature.enabled?(:ml_delete_experiments_in_batches, Project.actor_from_id(project_id))
       end
     end
 

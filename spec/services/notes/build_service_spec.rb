@@ -44,6 +44,121 @@ RSpec.describe Notes::BuildService, feature_category: :team_planning do
           end
         end
 
+        context 'when the discussion has several notes' do
+          let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
+          let_it_be_with_reload(:first_note) do
+            create(:discussion_note_on_merge_request, noteable: merge_request, project: project, author: author)
+          end
+
+          let_it_be_with_reload(:resolved_reply) do
+            create(:discussion_note_on_merge_request, :resolved, noteable: merge_request, project: project,
+              author: author, in_reply_to: first_note)
+          end
+
+          let(:params) { { in_reply_to_discussion_id: first_note.discussion_id } }
+
+          shared_examples 'a reply that follows the resolved state of the whole thread' do
+            context 'when every note is resolved' do
+              before do
+                first_note.update!(resolved_at: Time.current, resolved_by: author)
+              end
+
+              it 'resolves the reply' do
+                expect(new_note).to be_valid
+                expect(new_note.resolved?).to be(true)
+              end
+            end
+
+            context 'when only some notes are resolved' do
+              it 'does not resolve the reply' do
+                expect(new_note).to be_valid
+                expect(new_note.resolved?).to be(false)
+              end
+            end
+
+            context 'when the first note is resolved but a later one is not' do
+              before do
+                first_note.update!(resolved_at: Time.current, resolved_by: author)
+                resolved_reply.update!(resolved_at: nil, resolved_by: nil)
+              end
+
+              it 'does not resolve the reply' do
+                expect(new_note.resolved?).to be(false)
+              end
+            end
+
+            context 'when the only other notes are system notes' do
+              before do
+                first_note.update!(resolved_at: Time.current, resolved_by: author)
+                resolved_reply.update!(system: true, resolved_at: nil, resolved_by: nil)
+              end
+
+              it 'resolves the reply' do
+                expect(new_note.resolved?).to be(true)
+              end
+            end
+          end
+
+          it_behaves_like 'a reply that follows the resolved state of the whole thread'
+
+          it 'loads only the first note of the discussion' do
+            loaded = 0
+            count_notes = ->(*, payload) { loaded += payload[:record_count] if payload[:class_name] == 'Note' }
+
+            ActiveSupport::Notifications.subscribed(count_notes, 'instantiation.active_record') do
+              expect(new_note.discussion_id).to eq(first_note.discussion_id)
+            end
+
+            expect(loaded).to eq(1)
+          end
+
+          it 'does not query the rest of the thread when the first note is unresolved' do
+            recorder = ActiveRecord::QueryRecorder.new { new_note }
+
+            expect(recorder.log.grep(/SELECT 1 AS one FROM "notes"/)).to be_empty
+          end
+
+          context 'when reply_build_service_loads_first_note is disabled' do
+            before do
+              stub_feature_flags(reply_build_service_loads_first_note: false)
+            end
+
+            it_behaves_like 'a reply that follows the resolved state of the whole thread'
+
+            it 'loads the whole discussion' do
+              expect(Note).to receive(:find_discussion).and_call_original
+
+              expect(new_note.discussion_id).to eq(first_note.discussion_id)
+            end
+          end
+        end
+
+        context 'when replying to an individual note on a merge request' do
+          let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
+          let_it_be(:individual_mr_note) do
+            create(:note_on_merge_request, noteable: merge_request, project: project, author: author)
+          end
+
+          let(:params) { { in_reply_to_discussion_id: individual_mr_note.discussion_id } }
+
+          # The note is converted to a DiscussionNote in memory only, so its row still has no resolvable type.
+          it 'builds an unresolved DiscussionNote' do
+            expect(new_note).to be_a(DiscussionNote)
+            expect(new_note.resolved?).to be(false)
+          end
+
+          context 'when reply_build_service_loads_first_note is disabled' do
+            before do
+              stub_feature_flags(reply_build_service_loads_first_note: false)
+            end
+
+            it 'builds an unresolved DiscussionNote' do
+              expect(new_note).to be_a(DiscussionNote)
+              expect(new_note.resolved?).to be(false)
+            end
+          end
+        end
+
         context 'when noteable does not support replies' do
           let_it_be_with_reload(:note) { create(:note_on_commit, project: project) }
 
@@ -209,7 +324,7 @@ RSpec.describe Notes::BuildService, feature_category: :team_planning do
         let(:params) { { in_reply_to_discussion_id: note.discussion_id, confidential: false } }
 
         shared_examples 'returns `Discussion to reply to cannot be found` error' do
-          it do
+          it 'adds the error to the base errors of the note' do
             expect(new_note.errors.added?(:base, "Discussion to reply to cannot be found")).to be true
           end
         end

@@ -133,7 +133,7 @@ describe('Snippet header component', () => {
       visibilityLevel: 'private',
       webUrl: 'http://personal.dev.null/42',
       userPermissions: {
-        adminSnippet: true,
+        deleteSnippet: true,
         updateSnippet: true,
         reportSnippet: false,
       },
@@ -252,10 +252,10 @@ describe('Snippet header component', () => {
   });
 
   it.each`
-    permissions                                      | buttons
-    ${{ adminSnippet: false, updateSnippet: false }} | ${['Submit as spam']}
-    ${{ adminSnippet: true, updateSnippet: false }}  | ${['Submit as spam', 'Delete']}
-    ${{ adminSnippet: false, updateSnippet: true }}  | ${['Edit', 'Submit as spam']}
+    permissions                                       | buttons
+    ${{ deleteSnippet: false, updateSnippet: false }} | ${['Submit as spam']}
+    ${{ deleteSnippet: true, updateSnippet: false }}  | ${['Submit as spam', 'Delete']}
+    ${{ deleteSnippet: false, updateSnippet: true }}  | ${['Edit', 'Submit as spam']}
   `('with permissions ($permissions), renders buttons ($buttons)', ({ permissions, buttons }) => {
     createComponent({
       permissions: {
@@ -315,7 +315,7 @@ describe('Snippet header component', () => {
           httpUrlToRepo: 'http://127.0.0.1:3000/gitlab-org/gitlab-test/snippets/22.git',
         },
         permissions: {
-          adminSnippet: false,
+          deleteSnippet: false,
           updateSnippet: false,
         },
         provide: {

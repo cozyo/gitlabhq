@@ -17,7 +17,7 @@ module Gitlab
           DEFAULT_GRANULARITY = :monthly
 
           def to_arel(context)
-            granularity = instance_parameter(:granularity, context[name]) || DEFAULT_GRANULARITY
+            granularity = context[name][:granularity] || DEFAULT_GRANULARITY
 
             quoted_string = context[:scope].model.connection.quote(GRANULARITIES_MAP[granularity])
 

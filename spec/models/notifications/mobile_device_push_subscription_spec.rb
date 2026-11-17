@@ -85,18 +85,132 @@ RSpec.describe Notifications::MobileDevicePushSubscription, feature_category: :n
   end
 
   describe 'device token encryption' do
+    let(:token) { SecureRandom.hex(32) }
+
+    # Aliased so the raw jsonb text comes back as is: `pick` runs a column
+    # named like an attribute back through that attribute's type, which here
+    # would decrypt it.
+    def stored_ciphertext(subscription)
+      described_class.where(id: subscription.id).pick(Arel.sql('device_token::text AS raw_ciphertext'))
+    end
+
     it 'stores the token encrypted and decrypts it transparently' do
-      token = SecureRandom.hex(32)
       subscription = create(:mobile_device_push_subscription, device_token: token)
 
       expect(subscription.reload.device_token).to eq(token)
-      expect(subscription.ciphertext_for(:device_token)).not_to include(token)
+      expect(stored_ciphertext(subscription)).not_to include(token)
     end
 
-    it 'finds rows by plaintext token through the encrypted column' do
-      subscription = create(:mobile_device_push_subscription)
+    it 'does not produce deterministic ciphertext' do
+      first = create(:mobile_device_push_subscription, device_token: token)
+      second = create(:mobile_device_push_subscription, :sandbox, device_token: token)
 
-      expect(described_class.with_device_token(subscription.device_token)).to contain_exactly(subscription)
+      expect(stored_ciphertext(first)).not_to eq(stored_ciphertext(second))
+    end
+
+    it 'still decrypts ciphertext written with the deterministic scheme of earlier releases' do
+      subscription = create(:mobile_device_push_subscription, device_token: token)
+      deterministic_type = ActiveRecord::Encryption::EncryptedAttributeType.new(
+        scheme: ActiveRecord::Encryption::Scheme.new(deterministic: true),
+        cast_type: ActiveRecord::Type::Json.new
+      )
+      ciphertext = deterministic_type.serialize(token)
+
+      expect(deterministic_type.serialize(token)).to eq(ciphertext)
+
+      described_class.where(id: subscription.id)
+        .update_all("device_token = #{described_class.connection.quote(ciphertext)}")
+
+      expect(subscription.reload.device_token).to eq(token)
+    end
+  end
+
+  describe 'device token digest' do
+    let(:token) { SecureRandom.hex(32) }
+    let(:digest) { Digest::SHA256.hexdigest(token) }
+
+    it 'derives the digest from the normalized token on assignment' do
+      subscription = build(:mobile_device_push_subscription, device_token: token.upcase)
+
+      expect(subscription.device_token_digest).to eq(digest)
+    end
+
+    it 'clears the digest together with the token' do
+      subscription = build(:mobile_device_push_subscription, device_token: token)
+
+      subscription.device_token = nil
+
+      expect(subscription.device_token_digest).to be_nil
+    end
+
+    it 'restores the digest on create when a caller cleared it' do
+      subscription = build(:mobile_device_push_subscription, device_token: token)
+      subscription.device_token_digest = nil
+
+      subscription.save!
+
+      expect(subscription.reload.device_token_digest).to eq(digest)
+    end
+
+    it 'finds rows by plaintext token regardless of casing' do
+      subscription = create(:mobile_device_push_subscription, device_token: token)
+
+      expect(described_class.with_device_token(token.upcase)).to contain_exactly(subscription)
+    end
+
+    it 'keeps one row per token and environment' do
+      create(:mobile_device_push_subscription, device_token: token)
+
+      expect { create(:mobile_device_push_subscription, device_token: token) }
+        .to raise_error(ActiveRecord::RecordNotUnique)
+      expect { create(:mobile_device_push_subscription, :sandbox, device_token: token) }
+        .not_to raise_error
+    end
+
+    describe '.find_or_initialize_for_device' do
+      it 'returns the registered row for the token and environment' do
+        subscription = create(:mobile_device_push_subscription, device_token: token)
+        create(:mobile_device_push_subscription, :sandbox, device_token: token)
+
+        found = described_class.find_or_initialize_for_device(token.upcase, :production)
+
+        expect(found).to eq(subscription)
+        expect(found).not_to be_changed
+      end
+
+      it 'initializes an unregistered token with its digest' do
+        subscription = described_class.find_or_initialize_for_device(token, :sandbox)
+
+        expect(subscription).to be_new_record
+        expect(subscription).to be_apns_sandbox
+        expect(subscription.device_token).to eq(token)
+        expect(subscription.device_token_digest).to eq(digest)
+      end
+    end
+  end
+
+  describe '.excluding_user' do
+    it 'returns the subscriptions registered by other users' do
+      user = create(:user)
+      create(:mobile_device_push_subscription, user: user)
+      other = create(:mobile_device_push_subscription)
+
+      expect(described_class.excluding_user(user)).to contain_exactly(other)
+    end
+  end
+
+  describe '.other_user_ids_for_device_token' do
+    it 'returns the ids of the other users holding the token, not the caller nor other tokens' do
+      user = create(:user)
+      other_user = create(:user)
+      device_token = 'ab' * 32
+      # One row per APNs environment can exist for a token.
+      create(:mobile_device_push_subscription, user: user, device_token: device_token)
+      create(:mobile_device_push_subscription, :sandbox, user: other_user, device_token: device_token)
+      create(:mobile_device_push_subscription, user: other_user)
+
+      expect(described_class.other_user_ids_for_device_token(device_token, user))
+        .to contain_exactly(other_user.id)
     end
   end
 

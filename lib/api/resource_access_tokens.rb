@@ -29,7 +29,7 @@ module API
         get ":id/access_tokens" do
           resource = find_source(source_type, params[:id])
 
-          next unauthorized! unless current_user.can?(:read_resource_access_tokens, resource)
+          next unauthorized! unless Ability.allowed?(current_user, :read_resource_access_tokens, resource)
 
           tokens = PersonalAccessTokensFinder
             .new(declared(params, include_missing: false).merge({ user: resource.bots, impersonation: false }))
@@ -60,7 +60,7 @@ module API
         get ":id/access_tokens/:token_id" do
           resource = find_source(source_type, params[:id])
 
-          next unauthorized! unless current_user.can?(:read_resource_access_tokens, resource)
+          next unauthorized! unless Ability.allowed?(current_user, :read_resource_access_tokens, resource)
 
           token = find_token(resource, params[:token_id])
 
@@ -140,8 +140,10 @@ module API
           token_response = ::ResourceAccessTokens::CreateService.new(
             current_user,
             resource,
-            declared(params, include_missing: false)
-            .merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
+            declared(params, include_missing: false).merge(
+              creation_source: PersonalAccessToken::CREATION_SOURCE_API,
+              audit_user_agent: Gitlab::Audit::Sanitizer.sanitize_user_agent(headers['User-Agent'])
+            )
           ).execute
 
           if token_response.success?

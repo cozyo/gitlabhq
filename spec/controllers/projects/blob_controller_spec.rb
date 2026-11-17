@@ -149,7 +149,7 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
           get :show, params: params, format: :json
         end
 
-        it do
+        it 'returns the rendered html and the raw path' do
           expect(response).to be_ok
           expect(json_response).to have_key 'html'
           expect(json_response).to have_key 'raw_path'
@@ -188,7 +188,7 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
           get :show, params: { namespace_id: project.namespace, project_id: project, id: id, ref_type: 'heads', viewer: 'none' }, format: :json
         end
 
-        it do
+        it 'returns the raw path without the rendered html' do
           expect(response).to be_ok
           expect(json_response).not_to have_key 'html'
           expect(json_response).to have_key 'raw_path'

@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab에서 작업하는 동안 AI 기반 기능의 모음에서 도움을 받습니다.
 title: GitLab Duo
 ---

@@ -17,15 +17,9 @@ module Projects
       expire_repository_caches
       expire_wiki_caches
       project.statistics.refresh!(only: statistics)
-
-      after_execute_hook
     end
 
     private
-
-    def after_execute_hook
-      # overridden in ee
-    end
 
     def expire_repository_caches
       if statistics.empty?

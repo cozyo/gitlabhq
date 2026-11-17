@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 require 'gitlab/safe_request_store'
 
-RSpec.describe Gitlab::Ci::Pipeline::Expression::Statement do
+RSpec.describe Gitlab::Ci::Pipeline::Expression::Statement, feature_category: :pipeline_composition do
   let(:variables) do
     Gitlab::Ci::Variables::Collection.new
       .append(key: 'PRESENT_VARIABLE', value: 'my variable')

@@ -195,19 +195,6 @@ RSpec.shared_examples 'wiki controller actions' do
         expect(assigns(:commits).size).to eq(3)
         expect(assigns(:commits).last.message).to match(/created page: #{wiki_title}/)
       end
-
-      context 'when wiki_page_history_follow_renames is disabled' do
-        before do
-          stub_feature_flags(wiki_page_history_follow_renames: false)
-        end
-
-        it 'counts and lists only the commits on the current path', :aggregate_failures do
-          get :history, params: routing_params.merge(id: 'renamed')
-
-          expect(assigns(:commits_count)).to eq(2)
-          expect(assigns(:commits).size).to eq(2)
-        end
-      end
     end
   end
 
@@ -252,6 +239,23 @@ RSpec.shared_examples 'wiki controller actions' do
       subject(:request) { get :diff, params: routing_params.merge(id: wiki_title, version_id: wiki.repository.commit.id) }
     end
 
+    context 'when the commit renamed the page' do
+      include_context 'when the page was renamed'
+
+      let(:rename_commit) { wiki.repository.commits(wiki.default_branch, path: 'renamed.md', follow: false, limit: 2).last }
+
+      subject(:request) { get :diff, params: routing_params.merge(id: 'renamed', version_id: rename_commit.id) }
+
+      it 'renders the diff as a rename', :aggregate_failures do
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(assigns(:diffs).diff_files).to contain_exactly(
+          have_attributes(renamed_file?: true, old_path: 'page-title-test.md', new_path: 'renamed.md')
+        )
+      end
+    end
+
     context 'when the commit is from before the page was renamed' do
       include_context 'when the page was renamed'
 
@@ -263,18 +267,6 @@ RSpec.shared_examples 'wiki controller actions' do
         expect(response).to have_gitlab_http_status(:ok)
         expect(assigns(:diffs).diff_files.map(&:new_path)).to eq(['page-title-test.md'])
         expect(assigns(:page).slug).to eq('renamed')
-      end
-
-      context 'when wiki_page_history_follow_renames is disabled' do
-        before do
-          stub_feature_flags(wiki_page_history_follow_renames: false)
-        end
-
-        it 'returns a 404 error' do
-          request
-
-          expect(response).to have_gitlab_http_status(:not_found)
-        end
       end
     end
 
@@ -371,18 +363,6 @@ RSpec.shared_examples 'wiki controller actions' do
 
           request
         end
-
-        context 'when wiki_page_history_follow_renames is disabled' do
-          before do
-            stub_feature_flags(wiki_page_history_follow_renames: false)
-          end
-
-          it 'does not find the version' do
-            request
-
-            expect(response).to have_gitlab_http_status(:not_found)
-          end
-        end
       end
 
       context 'when page content encoding is invalid' do
@@ -440,6 +420,52 @@ RSpec.shared_examples 'wiki controller actions' do
           expect(response.cache_control[:public]).to be(false)
           expect(response.headers['Cache-Control']).to eq('max-age=60, private, must-revalidate, stale-while-revalidate=60, stale-if-error=300, s-maxage=60')
         end
+
+        it 'does not look up a wiki page' do
+          id
+
+          expect_next_instance_of(wiki.class) do |instance|
+            expect(instance).not_to receive(:find_page)
+          end
+
+          request
+        end
+
+        it 'reads the file without resolving the default branch to a commit' do
+          id
+
+          expect_next_instance_of(wiki.class) do |instance|
+            expect(instance.repository).not_to receive(:commit)
+          end
+
+          request
+        end
+      end
+    end
+
+    context 'when an upload does not exist' do
+      let(:id) { 'uploads/missing/dk.png' }
+
+      it 'renders the 404 page' do
+        request
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(response).to render_template('shared/wikis/404')
+      end
+    end
+
+    context 'when a page is in the uploads directory' do
+      let(:id) { 'uploads/notes' }
+
+      before do
+        create(:wiki_page, wiki: wiki, title: id, content: 'uploads page')
+      end
+
+      it 'renders the page' do
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response).to render_template('shared/wikis/show')
       end
     end
 
@@ -695,6 +721,29 @@ RSpec.shared_examples 'wiki controller actions' do
       end
     end
 
+    context 'when the page was changed concurrently' do
+      let(:wiki_params) do
+        routing_params.merge(
+          id: id_param,
+          wiki: { title: new_title, content: new_content, last_commit_sha: 'outdated' }
+        )
+      end
+
+      subject(:request) { patch(:update, params: wiki_params) }
+
+      it 'redirects to the edit form and surfaces the conflict message on show' do
+        request
+
+        expect(response).to redirect_to_wiki(wiki, wiki.list_pages.first, edit: 'true')
+        expect(flash[:error]).to include('%{wikiLinkStart}')
+
+        get(:show, params: routing_params.merge(id: id_param, edit: 'true'))
+
+        expect(assigns(:error)).to include('%{wikiLinkStart}')
+        expect(flash[:error]).to be_nil
+      end
+    end
+
     context 'when user does not have edit permissions' do
       before do
         sign_out(:user)
@@ -868,6 +917,78 @@ RSpec.shared_examples 'wiki controller actions' do
 
         expect(response).to have_gitlab_http_status(:found)
         expect(response).to redirect_to(controller.wiki_page_path(wiki, 'home'))
+      end
+    end
+  end
+
+  describe 'unauthenticated rate limit' do
+    before do
+      sign_out(user)
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :wiki_read_unauthenticated, use_second_scope: false do
+      let(:current_user) { nil }
+
+      def request
+        get :show, params: routing_params.merge(id: wiki_title)
+      end
+    end
+
+    it 'counts requests against the wiki container' do
+      expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+        .with(anything, nil, :wiki_read_unauthenticated, scope: Gitlab::ApplicationRateLimiter.parent_scope(container))
+        .and_call_original
+
+      get :show, params: routing_params.merge(id: wiki_title)
+    end
+
+    context 'when the limit is reached', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(wiki_read_request_limit_unauthenticated: 1)
+      end
+
+      it 'counts every unauthenticated wiki read for the container' do
+        get :pages, params: routing_params
+
+        expect(response).to have_gitlab_http_status(:ok)
+
+        post :preview_markdown, params: routing_params.merge(id: wiki_title, text: '*Markdown*')
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'does not block authenticated requests' do
+        2.times { get :pages, params: routing_params }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+
+        sign_in(user)
+        get :pages, params: routing_params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when wiki_read_unauthenticated_rate_limit_enforce is disabled', :freeze_time,
+      :clean_gitlab_redis_rate_limiting, :request_store do
+      before do
+        stub_feature_flags(wiki_read_unauthenticated_rate_limit_enforce: false)
+        stub_application_setting(wiki_read_request_limit_unauthenticated: 1)
+      end
+
+      it 'counts reads over the limit in log mode without blocking them', :aggregate_failures do
+        2.times do
+          get :pages, params: routing_params
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        expect(Gitlab::Instrumentation::RateLimitState.payload).to eq(
+          rate_limit_state: %w[
+            applimiter_wiki_read_unauthenticated:limit_unauthenticated_wiki_reads_by_parent_log:allow
+            applimiter_wiki_read_unauthenticated:limit_unauthenticated_wiki_reads_by_parent_log:log
+          ]
+        )
       end
     end
   end

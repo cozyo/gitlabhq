@@ -8,6 +8,9 @@ module Types
     class RelatedBranchType < BaseObject
       graphql_name 'WorkItemRelatedBranch'
 
+      # Branch names, and the default branch in compare_path, are read_branch data, as on the Branch type.
+      authorize_granular_token parent_authorizes: :read_branch
+
       field :name,
         GraphQL::Types::String,
         null: false,

@@ -35,6 +35,7 @@ import {
   mockLabels,
 } from 'ee_else_ce_jest/gfm_auto_complete/mock_data';
 import { InternalEvents } from '~/tracking';
+import SidebarMediator from '~/sidebar/sidebar_mediator';
 
 const mockSpriteIcons = '/icons.svg';
 
@@ -66,6 +67,12 @@ describe('GfmAutoComplete', () => {
     $textarea.trigger('keyup');
 
     jest.runOnlyPendingTimers();
+  };
+
+  const withoutScreenReaderText = (el) => {
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('.gl-sr-only').forEach((srOnly) => srOnly.remove());
+    return clone;
   };
 
   const getAutocompleteDropdownItems = (listSelector = '') => {
@@ -554,6 +561,15 @@ describe('GfmAutoComplete', () => {
       });
     });
 
+    it('matches when a "-" flag is registered between other flags', () => {
+      atwhoInstance = {
+        setting: {},
+        app: { controllers: { ':': null, '@': null, '-': null, '"': null } },
+      };
+
+      expect(defaultMatcher(atwhoInstance, '@', '@user')).toBe('user');
+    });
+
     describe('should not match special sequences', () => {
       const shouldNotBeFollowedBy = flags.concat(['\x00', '\x10', '\x3f', '\n', ' ']);
       const shouldNotBePrependedBy = ['`'];
@@ -658,21 +674,20 @@ describe('GfmAutoComplete', () => {
 
     const defaultExpectedOutput = {
       username: 'my-group',
-      avatarTag:
-        '<img src="./group.jpg" alt="my-group" class="avatar rect-avatar avatar-inline s24 gl-mr-2"/>',
+      avatarUrl: './group.jpg',
+      isGroup: true,
       title: 'My Group (2)',
       search: 'MyGroup my-group',
       icon: '',
-      disabled: false,
     };
 
     const userDefaultOutput = {
       username: 'my-user',
-      avatarTag: '<img src="./users.jpg" alt="my-user" class="avatar  avatar-inline s24 gl-mr-2"/>',
+      avatarUrl: './users.jpg',
+      isGroup: false,
       title: 'My User',
       search: 'MyUser my-user',
       icon: '',
-      disabled: false,
     };
 
     it('should return the original object when username is null', () => {
@@ -681,16 +696,13 @@ describe('GfmAutoComplete', () => {
       ]);
     });
 
-    it('should set the text avatar if avatar_url is null', () => {
+    it('should keep a null avatar_url so the identicon fallback renders', () => {
       expect(membersBeforeSave([{ ...mockGroup, avatar_url: null }])).toEqual([
-        {
-          ...defaultExpectedOutput,
-          avatarTag: '<div class="avatar rect-avatar avatar-inline s24 gl-mr-2">M</div>',
-        },
+        { ...defaultExpectedOutput, avatarUrl: null },
       ]);
     });
 
-    it('should set the image avatar if avatar_url is given', () => {
+    it('should set the avatar url and group shape if avatar_url is given', () => {
       expect(membersBeforeSave([mockGroup])).toEqual([defaultExpectedOutput]);
     });
 
@@ -699,13 +711,25 @@ describe('GfmAutoComplete', () => {
         {
           ...defaultExpectedOutput,
           title: 'My Group',
-          icon: '<svg class="s16 vertical-align-middle gl-ml-2"><use xlink:href="/icons.svg#notifications-off" /></svg>',
+          icon: '<svg class="s16 gl-shrink-0 gl-self-center"><use xlink:href="/icons.svg#notifications-off" /></svg>',
         },
       ]);
     });
 
-    it('should set the right image classes for User type members', () => {
+    it.each(['author', 'assignee', 'reviewer'])('should pass through the %s role', (role) => {
+      expect(membersBeforeSave([{ ...defaultUser, role }])).toEqual([
+        { ...userDefaultOutput, role },
+      ]);
+    });
+
+    it('should not set the group shape for User type members', () => {
       expect(membersBeforeSave([defaultUser])).toEqual([userDefaultOutput]);
+    });
+
+    it('should include the blocked field', () => {
+      expect(membersBeforeSave([{ ...defaultUser, blocked: true }])).toEqual([
+        { ...userDefaultOutput, blocked: true },
+      ]);
     });
 
     it('should include composite_identity_enforced field', () => {
@@ -720,41 +744,19 @@ describe('GfmAutoComplete', () => {
         {
           ...userDefaultOutput,
           compositeIdentityEnforced: true,
-          disabled: true,
         },
       ]);
     });
 
-    describe('disabled attribute', () => {
-      const disabledUser = {
-        ...defaultUser,
-        disabled: true,
-      };
-      const disabledAgent = {
-        ...agentUser,
-        disabled: true,
-      };
-      const agentWithNoMentionTrigger = {
-        ...agentUser,
-        disabled: false,
-        flow_trigger_events: ['ASSIGN'],
-      };
-      const agentWithMentionTrigger = {
-        ...agentUser,
-        disabled: false,
-        flow_trigger_events: ['MENTION'],
-      };
+    it('keeps the fields that decide whether an agent is available', () => {
+      const [member] = membersBeforeSave([
+        { ...agentUser, disabled: true, flow_trigger_events: ['ASSIGN'] },
+      ]);
 
-      it.each([
-        [defaultUser, false],
-        [disabledUser, true],
-        [disabledAgent, true],
-        [agentWithNoMentionTrigger, true],
-        [agentWithMentionTrigger, false],
-      ])('with %s returns %s', (rawMember, expected) => {
-        const [member] = membersBeforeSave([rawMember]);
-
-        expect(member.disabled).toBe(expected);
+      expect(member).toMatchObject({
+        compositeIdentityEnforced: true,
+        disabled: true,
+        flowTriggerEvents: ['ASSIGN'],
       });
     });
   });
@@ -823,88 +825,120 @@ describe('GfmAutoComplete', () => {
     };
 
     describe('templateFunction', () => {
-      it('should return html with avatarTag and username', () => {
-        expect(
-          GfmAutoComplete.Members.templateFunction({
-            avatarTag: 'IMG',
-            username: 'my-group',
-            title: '',
-            icon: '',
-            availabilityStatus: '',
-          }),
-        ).toBe('<li>IMG my-group <small></small> </li>');
+      const renderMember = (props = {}) => {
+        const el = document.createElement('ul');
+        el.innerHTML = GfmAutoComplete.Members.templateFunction({
+          avatarTag: '<img class="js-avatar">',
+          username: 'my-user',
+          title: 'My User',
+          icon: '',
+          availabilityStatus: '',
+          ...props,
+        });
+        return el.querySelector('li');
+      };
+
+      it('renders the avatar, a bold username, and a subtle name on one line', () => {
+        const li = renderMember();
+
+        expect(li.classList).toContain('!gl-flex');
+        expect(li.querySelector('.js-avatar')).not.toBeNull();
+        expect(li.querySelector('.gl-font-bold').textContent).toBe('my-user');
+        expect(withoutScreenReaderText(li.querySelector('.atwho-secondary-text')).textContent).toBe(
+          'My User',
+        );
+        expect(li.title).toBe('my-user\nMy User');
+        expect(li.querySelectorAll('.gl-truncate')).toHaveLength(2);
       });
 
-      it('should add icon if icon is set', () => {
-        expect(
-          GfmAutoComplete.Members.templateFunction({
-            avatarTag: 'IMG',
-            username: 'my-group',
-            title: '',
-            icon: '<i class="icon"/>',
-            availabilityStatus: '',
-          }),
-        ).toBe('<li>IMG my-group <small></small> <i class="icon"/></li>');
-      });
+      it('escapes username and title as they are user input', () => {
+        const payload = '${search}<script>oh no $'; // eslint-disable-line no-template-curly-in-string
+        const li = renderMember({ username: payload, title: payload });
 
-      it('escapes title in the template as it is user input', () => {
-        expect(
-          GfmAutoComplete.Members.templateFunction({
-            avatarTag: 'IMG',
-            username: 'my-group',
-            title: '${search}<script>oh no $', // eslint-disable-line no-template-curly-in-string
-            icon: '<i class="icon"/>',
-            availabilityStatus: '',
-          }),
-        ).toBe(
-          '<li>IMG my-group <small>&amp;dollar;{search}&lt;script&gt;oh no &amp;dollar;</small> <i class="icon"/></li>',
+        expect(li.querySelector('script')).toBeNull();
+        expect(li.querySelector('.gl-font-bold').innerHTML).toBe(
+          '&amp;dollar;{search}&lt;script&gt;oh no &amp;dollar;',
+        );
+        expect(withoutScreenReaderText(li.querySelector('.atwho-secondary-text')).innerHTML).toBe(
+          '&amp;dollar;{search}&lt;script&gt;oh no &amp;dollar;',
         );
       });
 
-      it('should add user availability status if availabilityStatus is set', () => {
-        expect(
-          GfmAutoComplete.Members.templateFunction({
-            avatarTag: 'IMG',
-            username: 'my-group',
-            title: '',
-            icon: '<i class="icon"/>',
-            availabilityStatus:
-              '<span class="badge badge-warning badge-pill gl-badge sm gl-ml-2">Busy</span>',
-          }),
-        ).toBe(
-          '<li>IMG my-group <small><span class="badge badge-warning badge-pill gl-badge sm gl-ml-2">Busy</span></small> <i class="icon"/></li>',
+      it('places the icon and availability status after the name', () => {
+        const li = renderMember({
+          icon: '<i class="js-icon"></i>',
+          availabilityStatus: '<span class="js-busy">Busy</span>',
+        });
+        const usernameAndName = li.querySelector('.atwho-secondary-text').parentElement;
+        const busy = li.querySelector('.js-busy');
+
+        expect(usernameAndName.nextElementSibling.nextElementSibling).toBe(busy);
+        expect(busy.nextElementSibling.classList).toContain('js-icon');
+      });
+
+      it('adds the composite identity badge when compositeIdentityEnforced is true', () => {
+        const li = renderMember({ compositeIdentityEnforced: true });
+
+        expect(li.querySelector('.gl-badge').textContent.trim()).toBe('AI');
+      });
+
+      it('adds a neutral Blocked badge before the availability status for a blocked user', () => {
+        const li = renderMember({
+          blocked: true,
+          availabilityStatus: '<span class="js-busy">Busy</span>',
+        });
+        const badge = li.querySelector('.gl-badge');
+
+        expect(badge.textContent.trim()).toBe('Blocked');
+        expect(badge.classList).toContain('badge-neutral');
+        expect(badge.nextElementSibling.nextElementSibling.classList).toContain('js-busy');
+      });
+
+      it('separates each badge for screen readers and lists the badges in the title', () => {
+        const li = renderMember({
+          blocked: true,
+          availabilityStatus: '<span class="js-busy">Busy</span>',
+          compositeIdentityEnforced: true,
+        });
+        const badges = [li.querySelector('.badge-neutral'), li.querySelector('.js-busy')];
+
+        badges.forEach((badge) => {
+          expect(badge.previousElementSibling.classList).toContain('gl-sr-only');
+          expect(badge.previousElementSibling.textContent).toBe(', ');
+        });
+        expect(li.querySelectorAll('.gl-badge, .js-busy')).toHaveLength(3);
+        expect(li.querySelectorAll('.gl-sr-only')).toHaveLength(4);
+        expect(li.title).toBe('my-user\nMy User\nBlocked, Busy, AI');
+      });
+
+      it('does not add the Blocked badge for an active user', () => {
+        expect(renderMember({ blocked: false }).querySelector('.gl-badge')).toBe(null);
+      });
+
+      it('does not add the composite identity badge when compositeIdentityEnforced is false', () => {
+        expect(renderMember({ compositeIdentityEnforced: false }).querySelector('.gl-badge')).toBe(
+          null,
         );
       });
 
-      describe('when compositeIdentityEnforced is true', () => {
-        it('should add composite identity enforced badge', () => {
-          const result = GfmAutoComplete.Members.templateFunction({
-            avatarTag: 'IMG',
-            username: 'my-user',
-            title: '',
-            icon: '',
-            availabilityStatus: '',
-            compositeIdentityEnforced: true,
-          });
-          expect(result).toContain('IMG my-user');
-          expect(result).toContain('AI');
-          expect(result).toContain('gl-badge');
-        });
+      it.each`
+        role          | label
+        ${'author'}   | ${'Author'}
+        ${'assignee'} | ${'Assignee'}
+        ${'reviewer'} | ${'Reviewer'}
+      `('right-aligns the $role role as "$label"', ({ role, label }) => {
+        const roleLabel = renderMember({ role }).querySelector('small');
+
+        expect(withoutScreenReaderText(roleLabel).textContent).toBe(label);
+        expect(roleLabel.classList).toContain('gl-ml-auto');
       });
 
-      describe('when compositeIdentityEnforced is false', () => {
-        it('should not add composite identity enforced badge if compositeIdentityEnforced is false', () => {
-          expect(
-            GfmAutoComplete.Members.templateFunction({
-              avatarTag: 'IMG',
-              username: 'my-user',
-              title: '',
-              icon: '',
-              availabilityStatus: '',
-              compositeIdentityEnforced: false,
-            }),
-          ).toBe('<li>IMG my-user <small></small> </li>');
-        });
+      it('separates username, name, and role for screen readers', () => {
+        expect(renderMember({ role: 'author' }).textContent).toBe('my-user, My User, Author');
+      });
+
+      it.each([undefined, null, 'unknown'])('does not render a role for %s', (role) => {
+        expect(renderMember({ role }).querySelector('small')).toBeNull();
       });
 
       describe('nameOrUsernameStartsWith', () => {
@@ -1157,6 +1191,49 @@ describe('GfmAutoComplete', () => {
     });
   });
 
+  describe('excluded quick actions', () => {
+    let autocomplete;
+    let $textarea;
+
+    const getDropdownItems = () => getAutocompleteDropdownItems('at-view-commands');
+
+    beforeEach(() => {
+      jest.spyOn(AjaxCache, 'retrieve').mockReturnValue(
+        Promise.resolve([
+          { name: 'internal_note', aliases: [], params: [], description: '' },
+          { name: 'approve', aliases: [], params: [], description: '' },
+        ]),
+      );
+
+      setHTMLFixture(
+        '<div data-exclude-commands="internal_note"><textarea data-supports-quick-actions="true"></textarea></div>',
+      );
+      autocomplete = new GfmAutoComplete({
+        commands: `${TEST_HOST}/autocomplete_sources/commands`,
+      });
+      $textarea = $('textarea');
+      autocomplete.setup($textarea, {});
+    });
+
+    afterEach(() => {
+      autocomplete.destroy();
+      resetHTMLFixture();
+    });
+
+    it('leaves the excluded command out of the dropdown', async () => {
+      triggerDropdown($textarea, '/');
+
+      await waitForPromises();
+
+      triggerDropdown($textarea, '/');
+
+      const items = getDropdownItems();
+
+      expect(items).toHaveLength(1);
+      expect(items[0]).toContain('/approve');
+    });
+  });
+
   describe('atwho dropdown container', () => {
     let autocomplete;
     let $textarea;
@@ -1249,6 +1326,27 @@ describe('GfmAutoComplete', () => {
         const expected = `:${mockItem.emoji.name}:`;
 
         expect(actual).toBe(expected);
+      });
+    });
+
+    describe('with the skin tone preference', () => {
+      const thumbsItem = { emoji: { name: 'thumbsup' }, fieldValue: 'thumbsup' };
+      const tonedItem = { emoji: { name: 'thumbsup_tone1' }, fieldValue: 'thumbsup_tone1' };
+
+      beforeEach(() => {
+        window.gon.emoji_skin_tone = 'medium';
+      });
+
+      it('suggests and inserts the toned variant of a plain emoji', () => {
+        expect(GfmAutoComplete.Emoji.templateFunction(thumbsItem)).toBe(
+          '<li><gl-emoji data-name="thumbsup_tone3"></gl-emoji> thumbsup</li>',
+        );
+        expect(GfmAutoComplete.Emoji.insertTemplateFunction(thumbsItem)).toBe(':thumbsup_tone3:');
+      });
+
+      it('keeps an explicitly toned name and an emoji without tones', () => {
+        expect(GfmAutoComplete.Emoji.insertTemplateFunction(tonedItem)).toBe(':thumbsup_tone1:');
+        expect(GfmAutoComplete.Emoji.insertTemplateFunction(mockItem)).toBe(':ab:');
       });
     });
   });
@@ -1646,9 +1744,13 @@ describe('GfmAutoComplete', () => {
     });
 
     describe('unassign', () => {
-      const getDropdownItems = () => getAutocompleteDropdownItems('at-view-users');
-      const assigneeMatcher = (user) =>
-        `${user.username.charAt(0).toUpperCase()} ${user.username} ${user.name}`;
+      const getDropdownItems = () =>
+        [...document.querySelectorAll('#at-view-users li')].map((li) =>
+          [...li.querySelectorAll('.gl-truncate')]
+            .map((el) => withoutScreenReaderText(el).textContent)
+            .join(' '),
+        );
+      const assigneeMatcher = (user) => `${user.username} ${user.name}`;
 
       beforeEach(() => {
         currentAssignees.mockImplementation(() => ({
@@ -1756,9 +1858,13 @@ describe('GfmAutoComplete', () => {
     });
 
     describe('assign_reviewer / unassign_reviewer', () => {
-      const getDropdownItems = () => getAutocompleteDropdownItems('at-view-users');
-      const reviewerMatcher = (user) =>
-        `${user.username.charAt(0).toUpperCase()} ${user.username} ${user.name}`;
+      const getDropdownItems = () =>
+        [...document.querySelectorAll('#at-view-users li')].map((li) =>
+          [...li.querySelectorAll('.gl-truncate')]
+            .map((el) => withoutScreenReaderText(el).textContent)
+            .join(' '),
+        );
+      const reviewerMatcher = (user) => `${user.username} ${user.name}`;
 
       beforeEach(() => {
         currentReviewers.mockReturnValue([]);
@@ -1777,12 +1883,15 @@ describe('GfmAutoComplete', () => {
           expect(getDropdownItems()).toEqual(mockAssignees.map(reviewerMatcher));
         });
 
-        it('using "/unassign_reviewer @" shows no users', () => {
-          triggerDropdown($textarea, '/unassign_reviewer @');
+        it.each(['/unassign_reviewer', '/remove_reviewer'])(
+          'using "%s @" shows no users',
+          (command) => {
+            triggerDropdown($textarea, `${command} @`);
 
-          expect(getDropdownItems()).toHaveLength(0);
-          expect(currentReviewers).toHaveBeenCalled();
-        });
+            expect(getDropdownItems()).toHaveLength(0);
+            expect(currentReviewers).toHaveBeenCalled();
+          },
+        );
       });
 
       describe('with reviewers present', () => {
@@ -1804,13 +1913,99 @@ describe('GfmAutoComplete', () => {
           expect(getDropdownItems()).not.toContain(reviewerMatcher(mockAssignees[1]));
         });
 
-        it('using "/unassign_reviewer @" shows only current reviewers', () => {
-          triggerDropdown($textarea, '/unassign_reviewer @');
+        it.each(['/unassign_reviewer', '/remove_reviewer'])(
+          'using "%s @" shows only current reviewers',
+          (command) => {
+            triggerDropdown($textarea, `${command} @`);
 
-          expect(getDropdownItems()).toHaveLength(1);
-          expect(getDropdownItems()).toEqual([mockAssignees[1]].map(reviewerMatcher));
-          expect(currentReviewers).toHaveBeenCalled();
-        });
+            expect(getDropdownItems()).toHaveLength(1);
+            expect(getDropdownItems()).toEqual([mockAssignees[1]].map(reviewerMatcher));
+            expect(currentReviewers).toHaveBeenCalled();
+          },
+        );
+      });
+    });
+
+    describe('agents by flow trigger event', () => {
+      const getDropdownItems = () => getAutocompleteDropdownItems('at-view-users');
+      const agent = (username, flowTriggerEvents) => ({
+        username,
+        name: username,
+        composite_identity_enforced: true,
+        flow_trigger_events: flowTriggerEvents,
+      });
+      const user = { username: 'regular_user', name: 'regular_user' };
+      const mentionAgent = agent('mention_agent', ['MENTION']);
+      const assignAgent = agent('assign_agent', ['ASSIGN']);
+      const reviewerAgent = agent('reviewer_agent', ['ASSIGN_REVIEWER']);
+      const untriggeredAgent = agent('untriggered_agent', []);
+      const outOfCreditsAgent = {
+        ...agent('out_of_credits_agent', ['MENTION', 'ASSIGN', 'ASSIGN_REVIEWER']),
+        disabled: true,
+      };
+      const members = [
+        user,
+        mentionAgent,
+        assignAgent,
+        reviewerAgent,
+        untriggeredAgent,
+        outOfCreditsAgent,
+      ];
+
+      beforeEach(() => {
+        currentAssignees.mockImplementation(() => ({ [`${mockWorkItemId}`]: [] }));
+        currentReviewers.mockReturnValue([]);
+
+        autocomplete.setup($textarea, { members: true });
+        autocomplete.cachedData['@'] = { '': members };
+      });
+
+      it.each`
+        command                 | shownAgent
+        ${''}                   | ${mentionAgent}
+        ${'/assign'}            | ${assignAgent}
+        ${'/reassign'}          | ${assignAgent}
+        ${'/assign_reviewer'}   | ${reviewerAgent}
+        ${'/reviewer'}          | ${reviewerAgent}
+        ${'/request_review'}    | ${reviewerAgent}
+        ${'/reassign_reviewer'} | ${reviewerAgent}
+      `(
+        '"$command @" shows users and only agents with the matching trigger',
+        ({ command, shownAgent }) => {
+          triggerDropdown($textarea, `${command} @`.trim());
+
+          expect(getDropdownItems()).toEqual([
+            expect.stringContaining(user.username),
+            expect.stringContaining(shownAgent.username),
+          ]);
+        },
+      );
+
+      it.each(['/unassign', '/unassign_reviewer', '/remove_reviewer'])(
+        '"%s @" shows every candidate whatever their agent status',
+        (command) => {
+          currentAssignees.mockImplementation(() => ({ [`${mockWorkItemId}`]: members }));
+          currentReviewers.mockReturnValue(members);
+
+          triggerDropdown($textarea, `${command} @`);
+
+          expect(getDropdownItems()).toEqual(
+            members.map(({ username }) => expect.stringContaining(username)),
+          );
+        },
+      );
+
+      it('"/unassign @" without a work item shows every assignee whatever their agent status', () => {
+        delete document.querySelector('.js-gfm-wrapper').dataset.workItemId;
+        jest
+          .spyOn(SidebarMediator, 'singleton', 'get')
+          .mockReturnValue({ store: { assignees: members } });
+
+        triggerDropdown($textarea, '/unassign @');
+
+        expect(getDropdownItems()).toEqual(
+          members.map(({ username }) => expect.stringContaining(username)),
+        );
       });
     });
 
@@ -1850,6 +2045,125 @@ describe('GfmAutoComplete', () => {
         await waitForPromises();
 
         expect(getDropdownItems()[0]).toContain('root');
+      });
+    });
+
+    describe('in a thread reply', () => {
+      const getDropdownItems = () => getAutocompleteDropdownItems('at-view-users');
+      let mock;
+
+      beforeEach(() => {
+        mock = new MockAdapter(axios);
+        mock
+          .onGet(`${TEST_HOST}/autocomplete_sources/members`)
+          .reply(HTTP_STATUS_OK, mockAssignees);
+
+        currentReviewers.mockReturnValue([]);
+        currentAssignees.mockImplementation(() => ({ [`${mockWorkItemId}`]: [] }));
+
+        $textarea.attr('data-thread-participants', JSON.stringify(['nancee_simonis', 'milford']));
+        autocomplete.setup($textarea, { members: true });
+      });
+
+      afterEach(() => {
+        mock.restore();
+      });
+
+      it('lists thread participants first, in the given order', async () => {
+        triggerDropdown($textarea, '@');
+        await waitForPromises();
+
+        expect(getDropdownItems().slice(0, 3)).toEqual([
+          expect.stringContaining('nancee_simonis'),
+          expect.stringContaining('milford'),
+          expect.stringContaining('root'),
+        ]);
+      });
+
+      it('keeps starts-with matches above thread participants that only contain the query', async () => {
+        triggerDropdown($textarea, '@r');
+        await waitForPromises();
+
+        expect(getDropdownItems().slice(0, 3)).toEqual([
+          expect.stringContaining('root'),
+          expect.stringContaining('nancee_simonis'),
+          expect.stringContaining('milford'),
+        ]);
+      });
+
+      it('keeps already-mentioned users above thread participants for member quick actions', async () => {
+        $textarea.val('@root can you take a look? ');
+        triggerDropdown($textarea, '/assign @');
+        await waitForPromises();
+
+        expect(getDropdownItems().slice(0, 2)).toEqual([
+          expect.stringContaining('root'),
+          expect.stringContaining('nancee_simonis'),
+        ]);
+      });
+    });
+
+    describe('listing the signed-in user', () => {
+      // Backend order: author, assignee, reviewer, then other members.
+      const members = [
+        { username: 'zoe', name: 'Zoe Zimmerman' },
+        { username: 'will', name: 'Will Walker' },
+        { username: 'vic', name: 'Vic Vance' },
+        { username: 'bob', name: 'Bob Brown' },
+      ];
+      const getUsernames = () =>
+        [...document.querySelectorAll('#at-view-users li .gl-font-bold')].map(
+          (el) => el.textContent,
+        );
+      let mock;
+
+      beforeEach(() => {
+        mock = new MockAdapter(axios);
+        mock.onGet(`${TEST_HOST}/autocomplete_sources/members`).reply(HTTP_STATUS_OK, members);
+        currentReviewers.mockReturnValue([]);
+
+        autocomplete.setup($textarea, { members: true });
+      });
+
+      afterEach(() => {
+        mock.restore();
+      });
+
+      it.each`
+        role          | username
+        ${'author'}   | ${'zoe'}
+        ${'assignee'} | ${'will'}
+        ${'reviewer'} | ${'vic'}
+      `('lists you last in a plain mention when you are the $role', async ({ username }) => {
+        window.gon.current_username = username;
+        triggerDropdown($textarea, '@');
+        await waitForPromises();
+
+        expect(getUsernames()).toEqual([
+          ...members.map((m) => m.username).filter((name) => name !== username),
+          username,
+        ]);
+      });
+
+      it.each(['/request_review', '/reviewer', '/remove_reviewer'])(
+        'keeps your slot for %s',
+        async (command) => {
+          window.gon.current_username = 'zoe';
+          // /remove_reviewer lists only current reviewers.
+          currentReviewers.mockReturnValue(members);
+          triggerDropdown($textarea, `${command} @`);
+          await waitForPromises();
+
+          expect(getUsernames()).toEqual(['zoe', 'will', 'vic', 'bob']);
+        },
+      );
+
+      it('keeps you ahead of weaker matches when you match the query', async () => {
+        window.gon.current_username = 'will';
+        triggerDropdown($textarea, '@w');
+        await waitForPromises();
+
+        expect(getUsernames()).toEqual(['will', 'bob']);
       });
     });
 

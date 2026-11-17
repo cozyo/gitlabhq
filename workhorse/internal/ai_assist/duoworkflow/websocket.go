@@ -23,6 +23,16 @@ const wsWriteDeadline = 60 * time.Second
 const wsCloseTimeout = 5 * time.Second
 const wsStopWorkflowTimeout = 10 * time.Second
 
+// wsStartDeadline is how long a WebSocket client has to send its start
+// request. Clients send it within seconds of connecting, and one that takes
+// longer than 60 seconds already fails, because its first message is then a
+// heartbeat that Duo Workflow Service rejects.
+const wsStartDeadline = 90 * time.Second
+
+// closeReasonStartDeadline is sent with CloseGoingAway, which clients answer
+// by reconnecting with a new start request.
+const closeReasonStartDeadline = "start deadline exceeded"
+
 // wsPingInterval controls how often the server sends WebSocket ping frames to
 // the client. This keeps the connection alive through load-balancer idle
 // timeouts and provides early detection of silently-dropped TCP connections.
@@ -120,6 +130,7 @@ const (
 	capabilityGrepFixedStrings     capability = "grep_fixed_strings"
 	capabilityReadFileImage        capability = "read_file_image"
 	capabilityAutoMode             capability = "auto_mode"
+	capabilityIdleStatus           capability = "idle_status"
 
 	// Server capabilities
 	capabilityAdvancedSearch          capability = "advanced_search"
@@ -130,6 +141,8 @@ const (
 	// The instance stores only the slim checkpoint header and the channel blobs,
 	// so Duo Workflow Service can stop sending channel_values.
 	capabilityIncrementalCheckpointsOnly capability = "incremental_checkpoints_only"
+	// The instance accepts the idle status event for a session that is done for now.
+	capabilityIdleStatusEvent capability = "idle_status_event"
 )
 
 // ClientCapabilities is how gitlab-lsp -> workhorse -> Duo Workflow Service communicates
@@ -151,6 +164,7 @@ var ClientCapabilities = []capability{
 	capabilityGrepFixedStrings,
 	capabilityReadFileImage,
 	capabilityAutoMode,
+	capabilityIdleStatus,
 }
 
 // ServerCapabilities defines the list of allowed server capabilities that
@@ -168,6 +182,7 @@ var ServerCapabilities = []capability{
 	capabilityJobTracePagination,
 	capabilityIncrementalCheckpoints,
 	capabilityIncrementalCheckpointsOnly,
+	capabilityIdleStatusEvent,
 }
 
 // intersectClientCapabilities returns the intersection of what gitlab-lsp passed in and what workhorse
@@ -206,10 +221,15 @@ type wsManager struct {
 	// closed records that a close frame was sent or the connection is known dead, so
 	// no further frames should be written. Close still releases the transport.
 	closed atomic.Bool
+	// skipLogged keeps WriteAction to one log line for all the actions it
+	// drops after the connection closed.
+	skipLogged atomic.Bool
+
+	traffic *clientTraffic
 }
 
 func newWsManager(conn websocketConn) *wsManager {
-	return &wsManager{conn: conn}
+	return &wsManager{conn: conn, traffic: newClientTraffic(transportWebSocket)}
 }
 
 // Start registers the pong callback and arms the initial read deadline. The
@@ -253,10 +273,19 @@ func (w *wsManager) ReadClientEvent() (*pb.ClientEvent, error) {
 
 	event := &pb.ClientEvent{}
 	if err := unmarshaler.Unmarshal(message, event); err != nil {
+		w.traffic.record(len(message), eventTypeInvalid)
 		return nil, fmt.Errorf("ReadClientEvent: failed to unmarshal WS message: %v", err)
 	}
 
+	w.traffic.record(len(message), clientEventName(event))
+
 	return event, nil
+}
+
+func (w *wsManager) logSkippedWrite(ctx context.Context) {
+	if w.skipLogged.CompareAndSwap(false, true) {
+		log.WithContextFields(ctx, nil).Info("WriteAction: websocket already closed, skipping writes")
+	}
 }
 
 // WriteAction marshals a proto Action and writes it to the WebSocket connection.
@@ -264,7 +293,7 @@ func (w *wsManager) ReadClientEvent() (*pb.ClientEvent, error) {
 // silently since that indicates the connection is already closing normally.
 func (w *wsManager) WriteAction(ctx context.Context, action *pb.Action) error {
 	if w.closed.Load() {
-		log.WithContextFields(ctx, log.Fields{}).Info("WriteAction: skipping sending WS message because websocket already closed")
+		w.logSkippedWrite(ctx)
 		return nil
 	}
 
@@ -288,7 +317,7 @@ func (w *wsManager) WriteAction(ctx context.Context, action *pb.Action) error {
 
 	if err = w.conn.WriteMessage(websocket.BinaryMessage, buf); err != nil {
 		if err == websocket.ErrCloseSent {
-			log.WithContextFields(ctx, log.Fields{}).Info("WriteAction: websocket already closed, skipping write")
+			w.logSkippedWrite(ctx)
 			return nil
 		}
 		return fmt.Errorf("WriteAction: failed to send WS message: %v", err)
@@ -329,8 +358,15 @@ const (
 // SendGoingAway sends a CloseGoingAway (1001) frame with the given reason to
 // signal the client to reconnect, and marks the connection as closed on success.
 func (w *wsManager) SendGoingAway(reason string) error {
+	return w.SendClose(websocket.CloseGoingAway, reason)
+}
+
+// SendClose sends a close frame with the given code and reason, and marks the
+// connection as closed on success. It uses WriteControl, which unlike
+// WriteMessage is safe to call while another goroutine is writing an action.
+func (w *wsManager) SendClose(code int, reason string) error {
 	deadline := time.Now().Add(wsCloseTimeout)
-	closeMsg := websocket.FormatCloseMessage(websocket.CloseGoingAway, truncateCloseReason(reason))
+	closeMsg := websocket.FormatCloseMessage(code, truncateCloseReason(reason))
 	if err := w.conn.WriteControl(websocket.CloseMessage, closeMsg, deadline); err != nil {
 		return err
 	}
@@ -343,6 +379,12 @@ func (w *wsManager) SendGoingAway(reason string) error {
 // semantics: the client sent invalid input (e.g. an empty goal on resume) and
 // must not retry with the same request.
 const closeInvalidRequest = 4400
+
+// closePermissionDenied is a private-use WebSocket close code (RFC 6455 §7.4.2
+// reserves 4000–4999 for private use). It maps to HTTP 403 Forbidden semantics:
+// Duo Workflow Service refused to run the session, so the client must surface the
+// denial rather than read the close as a normal finish.
+const closePermissionDenied = 4403
 
 // wsCloseMaxReasonBytes is the maximum byte length of a WebSocket close frame
 // reason string. RFC 6455 limits control frame payloads to 125 bytes; the
@@ -378,14 +420,7 @@ func truncateCloseReason(s string) string {
 // silently drop the 4400 close and make the client fall back to 1000. Truncate
 // defensively on a UTF-8 boundary to guarantee the frame is sent.
 func (w *wsManager) SendInvalidRequest(reason string) error {
-	deadline := time.Now().Add(wsCloseTimeout)
-	reason = truncateCloseReason(reason)
-	closeMsg := websocket.FormatCloseMessage(closeInvalidRequest, reason)
-	if err := w.conn.WriteControl(websocket.CloseMessage, closeMsg, deadline); err != nil {
-		return err
-	}
-	w.closed.Store(true)
-	return nil
+	return w.SendClose(closeInvalidRequest, reason)
 }
 
 // Close closes the underlying connection, sending CloseNormalClosure (1000) first
@@ -393,6 +428,8 @@ func (w *wsManager) SendInvalidRequest(reason string) error {
 // dead. gorilla/websocket never closes the net.Conn on its own, so the transport
 // must be closed here in every case or the descriptor lives until the finalizer.
 func (w *wsManager) Close() error {
+	defer w.traffic.finish()
+
 	if w.closed.Load() {
 		if err := w.conn.Close(); err != nil {
 			return fmt.Errorf("failed to close connection: %w", err)

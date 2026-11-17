@@ -159,7 +159,7 @@ export default {
                   v-else-if="note.system"
                   :key="`system-${note.id}`"
                   :note="note"
-                  :is-last-discussion="isLastDiscussion"
+                  :timeline-layout="false"
                 />
                 <noteable-note
                   v-else

@@ -8,7 +8,7 @@ module API
     include ::API::Concerns::AiWorkflowsAccess
     include APIGuard
 
-    feature_category :custom_dashboards_foundation
+    feature_category :glql
     # Urgency is set per route because the two endpoints do very different
     # amounts of work. It cannot also be set class-wide: a route overriding an
     # attribute already defined for all actions raises, see
@@ -20,28 +20,19 @@ module API
 
     MAXIMUM_QUERY_LIMIT = 100
 
+    # Finder limits on a group filter escape GraphQL execution as plain exceptions, but the
+    # caller fixes them by changing the request, so they stay client errors.
+    rescue_from ::Issuables::GroupMembersFilterable::TooManyGroupMembersError,
+      ::Issuables::GroupMembersFilterable::TooManyAssignedIssuesError do |e|
+      glql_bad_request!(e.message)
+    end
+
     helpers do
-      def get_compile_context(
-        fields: nil,
-        dimensions: nil,
-        metrics: nil,
-        user: nil,
-        mode: 'standard',
-        sort: nil,
-        project: nil,
-        group: nil
-      )
-        {
-          featureFlags: {},
-          username: user&.username,
-          mode: mode,
-          sort: sort,
-          project: project,
-          group: group,
-          fields: fields,
-          dimensions: dimensions,
-          metrics: metrics
-        }.compact
+      # Plain `error!` skips the status env that makes the request log record the body as `api_error`.
+      # `render_api_error!` would set it, but answers with `message` instead of the `error` key clients read.
+      def glql_bad_request!(message)
+        set_status_code_in_env(400)
+        error!(message, 400)
       end
 
       # Ensure limit is a valid int and doesn't exceed maximum, default to the maximum
@@ -55,30 +46,21 @@ module API
         limit
       end
 
-      def get_variables(glql_variables)
-        return {} if glql_variables.nil? || glql_variables.empty?
-
-        glql_variables.transform_values { |variable_data| variable_data["value"] }
-      end
-
-      def parse_glql_yaml(glql_yaml)
-        parser_service = ::Analytics::Glql::ParserService.new(glql_yaml: glql_yaml)
-        parser_service.execute
-      end
-
       def compile_glql(parsed_glql)
         config = parsed_glql[:config]
 
-        compile_context = get_compile_context(**{
-          user: current_user,
-          mode: config['mode'],
-          fields: config['fields'],
-          dimensions: config['dimensions'],
-          metrics: config['metrics'],
+        compile_context = {
+          featureFlags: {},
+          username: current_user&.username,
+          # Not `||`: an invalid `mode: false` must still reach the compiler and fail there.
+          mode: config['mode'].nil? ? 'standard' : config['mode'],
           sort: config['sort'],
           project: config['project'],
-          group: config['group']
-        }.compact)
+          group: config['group'],
+          fields: config['fields'],
+          dimensions: config['dimensions'],
+          metrics: config['metrics']
+        }.compact
 
         compiled = ::Glql.compile(parsed_glql[:query], compile_context)
         [compiled, compile_context]
@@ -92,7 +74,7 @@ module API
           current_organization: Current.organization
         )
 
-        variables = get_variables(compiled_glql['variables'])
+        variables = compiled_glql['variables'].transform_values { |variable_data| variable_data['value'] }
         variables['limit'] = get_limit(config['limit'])
         variables['after'] = params[:after] if params[:after].present?
 
@@ -113,6 +95,12 @@ module API
         ).execute
       end
 
+      def retry_after_headers(glql_result)
+        return {} unless glql_result[:retry_after]
+
+        { 'Retry-After' => glql_result[:retry_after].to_s }
+      end
+
       def transform_glql_result(glql_result, fields, mode: nil, source: nil)
         transform_context = { fields: fields, mode: mode, source: source }
         transform_context[:username] = current_user.username if current_user.present?
@@ -130,7 +118,8 @@ module API
           { code: 401, message: 'Unauthorized' },
           { code: 403, message: 'Forbidden' },
           { code: 429, message: 'Too Many Requests' },
-          { code: 500, message: 'Internal server error' }
+          { code: 500, message: 'Internal server error' },
+          { code: 503, message: 'Service unavailable' }
         ]
         tags %w[glql]
       end
@@ -147,24 +136,31 @@ module API
       end
       route_setting :authorization, permissions: :read_glql, boundary_type: :user
       post urgency: :low do
-        parsed_glql = parse_glql_yaml(params[:glql_yaml])
+        parsed_glql = ::Analytics::Glql::ParserService.new(glql_yaml: params[:glql_yaml]).execute
 
         compiled_glql, compile_context = compile_glql(parsed_glql)
-        error!(compiled_glql['output'], 400) unless compiled_glql['success']
+        glql_bad_request!(compiled_glql['output']) unless compiled_glql['success']
 
         glql_result = execute_glql_query(compiled_glql, parsed_glql[:config])
         log_glql_execution(params[:glql_yaml], compiled_glql, parsed_glql[:config], glql_result, compile_context)
-        error!(glql_result[:errors].first[:message], 429) if glql_result[:rate_limited]
-        error!(glql_result[:errors].first[:message], 400) if glql_result[:errors]
+
+        if glql_result[:rate_limited]
+          error!(glql_result[:errors].first[:message], 429, retry_after_headers(glql_result))
+        end
+
+        error!(glql_result[:errors].first[:message], 503) if glql_result[:timeout_occurred]
+        raise glql_result[:exception] if glql_result[:exception]
+
+        glql_bad_request!(glql_result[:errors].first[:message]) if glql_result[:errors]
 
         transformed_result = transform_glql_result(glql_result, compiled_glql['fields'],
           mode: compiled_glql['mode'], source: compiled_glql['source'])
-        error!(transformed_result['error'], 400) unless transformed_result['success']
+        glql_bad_request!(transformed_result['error']) unless transformed_result['success']
 
         status 200
         present transformed_result.deep_symbolize_keys, with: ::API::Entities::Glql::Result
       rescue ArgumentError => e
-        error!(e.message, 400)
+        glql_bad_request!(e.message)
       end
 
       desc 'Retrieve the GLQL schema' do

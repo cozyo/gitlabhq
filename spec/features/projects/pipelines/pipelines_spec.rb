@@ -6,6 +6,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
   include ListboxHelpers
   include ProjectForksHelper
   include Spec::Support::Helpers::ModalHelpers
+  include Spec::Support::Helpers::GraphqlSubscriptionHelpers
 
   let(:project) { create(:project) }
   let(:expected_detached_mr_tag) { 'merge request' }
@@ -25,7 +26,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
 
       let!(:pipeline) do
         create(
-          :ci_empty_pipeline,
+          :ci_pipeline,
           project: project,
           ref: 'master',
           status: 'running',
@@ -35,10 +36,10 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
 
       context 'scope' do
         before do
-          create(:ci_empty_pipeline, status: 'pending', project: project, sha: project.commit.id, ref: 'master')
-          create(:ci_empty_pipeline, status: 'running', project: project, sha: project.commit.id, ref: 'master')
-          create(:ci_empty_pipeline, status: 'created', project: project, sha: project.commit.id, ref: 'master')
-          create(:ci_empty_pipeline, status: 'success', project: project, sha: project.commit.id, ref: 'master')
+          create(:ci_pipeline, status: 'pending', project: project, sha: project.commit.id, ref: 'master')
+          create(:ci_pipeline, status: 'running', project: project, sha: project.commit.id, ref: 'master')
+          create(:ci_pipeline, status: 'created', project: project, sha: project.commit.id, ref: 'master')
+          create(:ci_pipeline, status: 'success', project: project, sha: project.commit.id, ref: 'master')
         end
 
         [:all, :running, :pending, :finished, :branches].each do |scope|
@@ -78,13 +79,19 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
 
       context 'when pipeline is cancelable' do
         let!(:job) do
-          create(:ci_build, pipeline: pipeline, stage: 'test')
+          create(:ci_build, pipeline: pipeline)
         end
 
         before do
           stub_const("::Projects::PipelinesController::POLLING_INTERVAL", 1)
           job.run
-          visit_project_pipelines
+
+          # The list learns about status changes and new pipelines through the
+          # ciPipelineStatusesUpdated subscription; a trigger fired before the
+          # browser has subscribed is lost.
+          wait_for_new_graphql_subscription('pipelineStatusesUpdated') do
+            visit_project_pipelines
+          end
         end
 
         context 'when canceling support is disabled' do
@@ -104,11 +111,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
               expect(page).not_to have_selector('.js-pipelines-cancel-button')
             end
 
-            it 'targets the pipeline the cancel action was invoked on', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9455' do
-              allow_next_instance_of(Gitlab::EtagCaching::Store) do |instance|
-                allow(instance).to receive(:get).and_return(nil)
-              end
-
+            it 'targets the pipeline the cancel action was invoked on' do
               expect(page).to have_selector('[data-testid="pipeline-table-row"]', count: 1)
 
               find('.js-pipelines-cancel-button').click
@@ -117,14 +120,17 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
                 expect(page).to have_content("Stop pipeline ##{pipeline.id}?")
               end
 
-              create(
+              new_pipeline = create(
                 :ci_pipeline,
                 :running,
                 project: project,
                 source: Enums::Ci::Pipeline.sources[:push],
                 ref: 'master',
-                sha: 'sha'
+                sha: project.commit.id
               )
+              # A pipeline created directly by the factory never transitions, so
+              # fire the subscription update the list uses to pick up new pipelines.
+              GraphqlTriggers.ci_pipeline_statuses_updated(new_pipeline)
 
               expect(page).to have_selector('[data-testid="pipeline-table-row"]', count: 2)
 
@@ -160,7 +166,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
 
       context 'when pipeline is retryable', :sidekiq_might_not_need_inline do
         let!(:build) do
-          create(:ci_build, pipeline: pipeline, stage: 'test')
+          create(:ci_build, pipeline: pipeline)
         end
 
         before do
@@ -314,8 +320,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
         let!(:manual) do
           create(:ci_build, :manual,
             pipeline: pipeline,
-            name: 'manual build',
-            stage: 'test')
+            name: 'manual build')
         end
 
         before do
@@ -342,7 +347,6 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
           create(:ci_build, :scheduled,
             pipeline: pipeline,
             name: 'delayed job 1',
-            stage: 'test',
             scheduled_at: 2.hours.since + 2.minutes)
         end
 
@@ -365,8 +369,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
           let!(:delayed_job) do
             create(:ci_build, :expired_scheduled,
               pipeline: pipeline,
-              name: 'delayed job 1',
-              stage: 'test')
+              name: 'delayed job 1')
           end
 
           it "shows 00:00:00 as the remaining time" do
@@ -405,7 +408,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
       context 'for generic statuses' do
         context 'when preparing' do
           let!(:pipeline) do
-            create(:ci_empty_pipeline,
+            create(:ci_pipeline,
               status: 'preparing', project: project)
           end
 
@@ -428,8 +431,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
           let!(:running) do
             create(:generic_commit_status,
               status: 'running',
-              pipeline: pipeline,
-              stage: 'test')
+              pipeline: pipeline)
           end
 
           before do
@@ -457,8 +459,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
         context 'when failed' do
           let!(:status) do
             create(:generic_commit_status, :pending,
-              pipeline: pipeline,
-              stage: 'test')
+              pipeline: pipeline)
           end
 
           before do
@@ -478,8 +479,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
           let!(:with_artifacts) do
             build = create(:ci_build, :success,
               pipeline: pipeline,
-              name: 'rspec tests',
-              stage: 'test')
+              name: 'rspec tests')
 
             create(:ci_job_artifact, :codequality, job: build)
             create(:ci_job_artifact, :archive, job: build)
@@ -503,8 +503,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
           let!(:with_artifacts_expired) do
             create(:ci_build, :expired, :success,
               pipeline: pipeline,
-              name: 'rspec',
-              stage: 'test')
+              name: 'rspec')
           end
 
           before do
@@ -528,8 +527,10 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
       end
 
       context 'mini pipeline graph' do
+        let(:build_stage) { create(:ci_stage, pipeline: pipeline, name: 'build', position: 0) }
+
         let!(:build) do
-          create(:ci_build, :pending, pipeline: pipeline, stage: 'build', name: 'build')
+          create(:ci_build, :pending, pipeline: pipeline, ci_stage: build_stage, name: 'build')
         end
 
         before do
@@ -563,7 +564,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
 
           context 'manual job' do
             let!(:build) do
-              create(:ci_build, :manual, pipeline: pipeline, stage: 'build', name: 'manual-build')
+              create(:ci_build, :manual, pipeline: pipeline, ci_stage: build_stage, name: 'manual-build')
             end
 
             it 'is possible to play manual build' do
@@ -587,7 +588,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
 
         context 'for a failed pipeline' do
           let!(:build) do
-            create(:ci_build, :failed, pipeline: pipeline, stage: 'build', name: 'build')
+            create(:ci_build, :failed, pipeline: pipeline, ci_stage: build_stage, name: 'build')
           end
 
           it 'displays the failure reason' do
@@ -732,12 +733,14 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
       let_it_be_with_reload(:project) { create(:project, :repository) }
 
       before do
-        create(:ci_empty_pipeline, status: 'success', project: project, sha: project.commit.id, ref: 'master')
+        create(:ci_pipeline, status: 'success', project: project, sha: project.commit.id, ref: 'master')
         project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let from outer context, so before_all cannot access it
         visit_project_pipelines
       end
 
       it 'has a clear caches button' do
+        click_button 'More actions'
+
         expect(page).to have_button 'Clear runner caches'
       end
 
@@ -748,6 +751,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
           end
 
           it 'increments jobs_cache_index' do
+            click_button 'More actions'
             click_button 'Clear runner caches'
             wait_for_requests
             expect(find_by_testid('alert-info')).to have_content 'Project cache successfully reset.'
@@ -756,6 +760,7 @@ RSpec.describe 'Pipelines', :js, :clean_gitlab_redis_cache, feature_category: :c
 
         context 'when project does not have jobs_cache_index' do
           it 'sets jobs_cache_index to 1' do
+            click_button 'More actions'
             click_button 'Clear runner caches'
             wait_for_requests
             expect(find_by_testid('alert-info')).to have_content 'Project cache successfully reset.'

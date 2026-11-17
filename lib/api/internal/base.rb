@@ -48,6 +48,8 @@ module API
       ).freeze
 
       helpers do
+        include Gitlab::Utils::StrongMemoize
+
         def lfs_authentication_url(container)
           # This is a separate method so that EE can alter its behaviour more
           # easily.
@@ -88,10 +90,57 @@ module API
           end
         end
 
+        # Keyed on resolved_identity, not user: a deploy key's user is only its creator.
+        def shell_operation_per_actor_scope(identity)
+          case identity
+          when ::User then { user: identity }
+          when ::DeployKey then { deploy_key: identity }
+          when ::DeployToken then { deploy_token: identity }
+          else {}
+          end
+        end
+
+        def per_actor_feature_actor(identity)
+          identity.is_a?(::User) ? identity : Feature::ActorWrapper.new(identity.class, identity.id)
+        end
+
+        def check_per_actor_rate_limit!(actor)
+          identity = actor.resolved_identity
+          scope = shell_operation_per_actor_scope(identity)
+          return if scope.blank?
+
+          return unless Feature.enabled?(:rate_limit_gitlab_shell_operation_per_actor, per_actor_feature_actor(identity))
+
+          check_rate_limit!(:gitlab_shell_operation_per_actor, scope: scope, user: scope[:user])
+        end
+
+        # Count once, before the upload: gitlab-shell sends _any; the pre-receive hook sends
+        # real changes afterwards. A CustomAction hands the push to the Geo primary, which counts it.
+        def push_upload?(params, check_result)
+          check_result.is_a?(::Gitlab::GitAccessResult::Success) &&
+            params[:action] == 'git-receive-pack' &&
+            params[:changes] == Gitlab::GitAccess::ANY &&
+            repo_type.project?
+        end
+
+        def check_push_rate_limit!(params, check_result)
+          return unless push_upload?(params, check_result)
+          return unless Gitlab::Repositories::PushRateLimit.enabled?(project)
+
+          check_rate_limit!(Gitlab::Repositories::PushRateLimit::KEY, scope: { project: project }, user: actor.user,
+            message: Gitlab::Repositories::PushRateLimit::MESSAGE) do
+            # Workhorse's circuit breaker caches a 429 per SSH key for every project
+            # and command, which is wrong for a rejection scoped to one project.
+            header.delete(WORKHORSE_CIRCUIT_BREAKER_HEADER)
+          end
+        end
+
         # rubocop: disable Metrics/AbcSize
         def check_allowed(params)
           # This is a separate method so that EE can alter its behaviour more
           # easily.
+
+          check_per_actor_rate_limit!(actor)
 
           check_rate_limit!(:gitlab_shell_operation,
             scope: { action: params[:action], repo_path: params[:project], **shell_operation_actor_scope(actor) })
@@ -115,6 +164,8 @@ module API
           check_result = access_check_result
           return check_result if unsuccessful_response?(check_result)
 
+          check_push_rate_limit!(params, check_result)
+
           log_user_activity(actor.user)
 
           case check_result
@@ -133,29 +184,16 @@ module API
               need_audit: need_git_audit_event?
             }.merge!(actor.key_details)
 
+            if Feature.enabled?(:cells_ssh_body_framing, :instance)
+              payload[:ssh_over_http_body_framing] = 'v1'
+            end
+
             # Custom option for git-receive-pack command
 
             receive_max_input_size = Gitlab::CurrentSettings.receive_max_input_size.to_i
 
             if receive_max_input_size > 0
               payload[:git_config_options] << "receive.maxInputSize=#{receive_max_input_size.megabytes}"
-            end
-
-            unless Feature.enabled?(:log_git_streaming_audit_events, project)
-              audit_message = { protocol: params[:protocol], action: params[:action] }
-
-              # If the protocol is SSH, we need to send the original IP from the PROXY
-              # protocol to the audit streaming event. The original IP from gitlab-shell
-              # is set through the `check_ip` parameter.
-              if include_ip_address_in_audit_event?(Gitlab::IpAddressState.current)
-                audit_message[:ip_address] = Gitlab::IpAddressState.current
-              end
-
-              # Surface the SSH credential (user key or deploy key) used for the
-              # operation so that owners can correlate Git-over-SSH activity with it.
-              audit_message.merge!(actor.key_details)
-
-              send_git_audit_streaming_event(audit_message)
             end
 
             response_with_status(**payload)
@@ -188,6 +226,12 @@ module API
         end
 
         def authorized_cert_payload
+          rate_limit_scope = ssh_certificate_rate_limit_scope
+          # Peek and increment are not atomic: concurrent failures can briefly overshoot the limit.
+          if rate_limit_scope
+            check_rate_limit!(:ssh_certificate_authentication, scope: rate_limit_scope, user: nil, peek: true)
+          end
+
           group_response = group_ssh_certificate_response
 
           if group_response.success?
@@ -203,11 +247,40 @@ module API
             return { instance: true, username: instance_response.payload[:user].username }
           end
 
+          mark_throttle!(:ssh_certificate_authentication, scope: rate_limit_scope) if rate_limit_scope
+
           # Only the scope that matched the fingerprint can explain the denial.
           matched = group_claimed_fingerprint?(group_response) ? group_response : instance_response
 
+          audit_ssh_certificate_authentication_failure(matched.reason)
+
           render_api_error!(matched.message, ssh_certificate_error_status(matched.reason))
         end
+
+        def ssh_certificate_rate_limit_scope
+          return unless Feature.enabled?(:ssh_certificate_authentication_rate_limit, :instance)
+
+          ip = ssh_client_ip || ip_address
+          return if Gitlab::Auth::IpRateLimiter.new(ip).trusted_ip?
+
+          address = IPAddr.new(ip).native
+          { ip: (address.ipv6? ? address.mask(64) : address).to_s }
+        end
+
+        # Zone IDs are stripped and IPv4-mapped addresses unwrapped so one client hashes
+        # to one rate-limit bucket; the audit event `inet` column also rejects zone IDs.
+        def ssh_client_ip
+          ip = params[:check_ip]
+          return unless ip.is_a?(String) && ip.present? && ip.exclude?('/')
+
+          IPAddr.new(ip.split('%', 2).first).native.to_s
+        rescue IPAddr::Error
+          nil
+        end
+        strong_memoize_attr :ssh_client_ip
+
+        # Overridden in EE
+        def audit_ssh_certificate_authentication_failure(_reason); end
 
         def group_claimed_fingerprint?(group_response)
           group_response.reason != ::Gitlab::SshCertificates::Reason::CERTIFICATE_NOT_FOUND

@@ -1,7 +1,7 @@
 ---
-stage: Fulfillment
-group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Monetization
+group: Platform and Infrastructure
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Subscriptions Internal API
 ---
 
@@ -115,9 +115,17 @@ Example response:
   "trial_ends_on": null,
   "trial": false,
   "root_repository_size": 100,
-  "projects_count": 3
+  "projects_count": 3,
+  "organization": {
+    "id": 2,
+    "name": "My Organization"
+  },
+  "is_nominated_for_billing": true
 }
 ```
+
+`organization` is `null` for namespaces in the default organization.
+`is_nominated_for_billing` is `true` when the namespace is the one its organization nominated for billing.
 
 #### Update a namespace
 
@@ -165,7 +173,12 @@ Example response:
   "trial_ends_on": null,
   "trial": false,
   "root_repository_size": 100,
-  "projects_count": 3
+  "projects_count": 3,
+  "organization": {
+    "id": 2,
+    "name": "My Organization"
+  },
+  "is_nominated_for_billing": true
 }
 ```
 

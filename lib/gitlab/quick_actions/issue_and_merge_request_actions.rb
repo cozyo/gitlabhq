@@ -32,7 +32,7 @@ module Gitlab
         end
         types Issue, MergeRequest
         condition do
-          quick_action_target.supports_assignee? && current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+          quick_action_target.supports_assignee? && Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         parse_params do |assignee_param|
           extract_users(assignee_param)
@@ -76,7 +76,7 @@ module Gitlab
         condition do
           quick_action_target.persisted? &&
             quick_action_target.assignees.any? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         parse_params do |unassign_param|
           # When multiple users are assigned, all will be unassigned if multiple assignees are no longer allowed
@@ -106,7 +106,7 @@ module Gitlab
         types Issue, MergeRequest, WorkItem
         condition do
           quick_action_target.supports_milestone? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target) &&
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target) &&
             find_milestones(container, state: 'active').any?
         end
         parse_params do |milestone_param|
@@ -133,7 +133,7 @@ module Gitlab
           quick_action_target.persisted? &&
             quick_action_target.milestone_id? &&
             quick_action_target.supports_milestone? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         command :remove_milestone do
           @updates[:milestone_id] = nil
@@ -150,7 +150,7 @@ module Gitlab
         params '#item | !merge_request | URL'
         types Issue, MergeRequest, WorkItem
         condition do
-          current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+          Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         parse_params do |issuable_param|
           extract_references(issuable_param, :issue).first ||
@@ -196,7 +196,7 @@ module Gitlab
         types Issue, MergeRequest
         condition do
           quick_action_target.supports_time_tracking? &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         parse_params do |raw_duration|
           Gitlab::TimeTrackingFormatter.parse(raw_duration, keep_zero: true)
@@ -228,7 +228,7 @@ module Gitlab
         types Issue, MergeRequest
         condition do
           quick_action_target.supports_time_tracking? &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         parse_params do |raw_time_date|
           Gitlab::QuickActions::SpendTimeAndDateSeparator.new(raw_time_date, current_user.timezone).execute
@@ -254,7 +254,7 @@ module Gitlab
         types Issue, MergeRequest
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         command :remove_estimate, :remove_time_estimate do
           @updates[:time_estimate] = 0
@@ -269,7 +269,7 @@ module Gitlab
         execution_message { _('Removed spent time.') }
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         types Issue, MergeRequest
         command :remove_time_spent do
@@ -287,7 +287,7 @@ module Gitlab
         condition do
           quick_action_target.persisted? &&
             !quick_action_target.discussion_locked? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         command :lock do
           @updates[:discussion_locked] = true
@@ -304,7 +304,7 @@ module Gitlab
         condition do
           quick_action_target.persisted? &&
             quick_action_target.discussion_locked? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         command :unlock do
           @updates[:discussion_locked] = false

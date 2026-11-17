@@ -12,9 +12,11 @@ import { s__, sprintf } from '~/locale';
 import {
   SCOPE_PICKER_ITEM_TYPE_GROUP,
   SCOPE_PICKER_ITEM_TYPE_LOAD_MORE,
+  SCOPE_PICKER_ITEM_TYPE_ORGANIZATION,
   SCOPE_PICKER_ITEM_TYPES,
   SCOPE_PICKER_SELECTED_ITEM_SUFFIX,
 } from './constants';
+import { scopePickerIndentClass } from './utils';
 
 export default {
   name: 'AnalyticsDashboardScopePickerItem',
@@ -78,6 +80,12 @@ export default {
       required: false,
       default: false,
     },
+    // How far the row is pushed in by the organization above it, on top of what `nested` adds.
+    level: {
+      type: Number,
+      required: false,
+      default: 0,
+    },
     // Names the group a flattened project actually sits in, when that is not the row above it.
     parentName: {
       type: String,
@@ -97,6 +105,9 @@ export default {
   },
   emits: ['toggle-expanded', 'load-more'],
   computed: {
+    indentClass() {
+      return scopePickerIndentClass({ level: this.level, nested: this.nested });
+    },
     isLoadMore() {
       return this.itemType === SCOPE_PICKER_ITEM_TYPE_LOAD_MORE;
     },
@@ -104,6 +115,8 @@ export default {
       return this.itemType === SCOPE_PICKER_ITEM_TYPE_GROUP;
     },
     icon() {
+      if (this.itemType === SCOPE_PICKER_ITEM_TYPE_ORGANIZATION) return 'organization';
+
       return this.isGroup ? 'folder-o' : 'doc-text';
     },
     fullPath() {
@@ -137,7 +150,7 @@ export default {
 <template>
   <div
     class="-gl-m-2 gl-flex gl-items-center gl-gap-2"
-    :class="{ 'gl-pl-5': nested }"
+    :class="indentClass"
     :data-testid="`scope-picker-item-${value}`"
   >
     <!-- Reserve the chevron's width so rows without one stay aligned. A disabled listbox option

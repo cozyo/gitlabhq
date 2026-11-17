@@ -54,7 +54,7 @@ RSpec.describe 'bin/audit-event-type' do
       end
 
       with_them do
-        it do
+        it 'raises an error explaining why the name is rejected' do
           expect { create_audit_event_type }.to raise_error(ex)
         end
       end
@@ -93,7 +93,7 @@ RSpec.describe 'bin/audit-event-type' do
       end
 
       with_them do
-        it do
+        it 'sets the option to the expected value' do
           options = described_class.parse(Array(argv))
 
           expect(options.public_send(param)).to eq(result)

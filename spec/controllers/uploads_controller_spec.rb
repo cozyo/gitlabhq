@@ -308,6 +308,56 @@ RSpec.describe UploadsController, feature_category: :groups_and_projects do
             end
           end
 
+          context 'when the avatar is in object storage' do
+            let(:proxy_download) { false }
+
+            before do
+              stub_uploads_object_storage(AvatarUploader, proxy_download: proxy_download)
+              user.avatar.migrate!(ObjectStorage::Store::REMOTE)
+            end
+
+            subject do
+              get :show,
+                params: { model: 'user', mounted_as: 'avatar', id: user.id, filename: 'dk.png',
+                          v: user.reload.updated_at.to_i.to_s }
+
+              response
+            end
+
+            context 'when proxy_download is disabled' do
+              it 'redirects to the pre-signed object storage URL' do
+                expect(subject).to have_gitlab_http_status(:found)
+              end
+
+              # The pre-signed URL expires: caching the redirect for 7 days would
+              # make browsers replay an expired URL.
+              it_behaves_like 'content publicly cached'
+            end
+
+            context 'when proxy_download is enabled' do
+              let(:proxy_download) { true }
+
+              it_behaves_like 'content cached with long-lived immutable header'
+            end
+
+            context 'when a scaled image is requested with proxy_download disabled' do
+              subject do
+                get :show,
+                  params: { model: 'user', mounted_as: 'avatar', id: user.id, filename: 'dk.png', width: '64',
+                            v: user.reload.updated_at.to_i.to_s }
+
+                response
+              end
+
+              it 'emits a scaled-image Workhorse senddata instruction' do
+                expect(subject).to have_gitlab_http_status(:ok)
+                expect(subject.headers[Gitlab::Workhorse::SEND_DATA_HEADER]).to start_with('send-scaled-img:')
+              end
+
+              it_behaves_like 'content cached with long-lived immutable header'
+            end
+          end
+
           # Exercises SendFileUpload#send_upload's image-scaling branch through a
           # real controller (the unit spec stubs verify_workhorse_api!; this runs
           # the real WorkhorseAuthenticatable guard and the JWT injection harness).

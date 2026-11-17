@@ -10,7 +10,12 @@ module API
         if: ->(member) { member.is_source_accessible_to_current_user }
       expose :expires_at
       expose :two_factor_enabled,
-        documentation: { type: 'Boolean' },
+        documentation: {
+          type: 'Boolean',
+          desc: 'If `true`, the user has two-factor authentication enabled. ' \
+            'Returned only for users with the Owner role and administrators. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/385177) in GitLab 19.4.'
+        },
         if: ->(member, opts) {
           member.user && Ability.allowed?(opts[:current_user], :read_two_factor_member,
             opts[:source] || member.source)

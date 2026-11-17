@@ -13,7 +13,7 @@ RSpec.describe TreeEntryPresenter, feature_category: :source_code_management do
   let(:ref) { 'master' }
 
   describe '.web_url' do
-    it do
+    it 'returns the absolute tree URL for the ref and path' do
       expect(presenter.web_url).to eq("http://localhost/#{project.full_path}/-/tree/#{ref}/#{tree.path}")
     end
   end
@@ -32,7 +32,7 @@ RSpec.describe TreeEntryPresenter, feature_category: :source_code_management do
     end
 
     describe '#web_path' do
-      it do
+      it 'returns the tree path with the ref_type query parameter' do
         expect(presenter.web_path).to eq("/#{project.full_path}/-/tree/#{ref}/#{tree.path}?ref_type=heads")
       end
     end

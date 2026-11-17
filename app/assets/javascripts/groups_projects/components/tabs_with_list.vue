@@ -392,6 +392,14 @@ export default {
         ? 0
         : this.tabs.findIndex((tab) => tab.value === this.$route.name);
     },
+    // Group and project paths can have `/` in them but Vue router converts them to %2F,
+    // so callers decode the resolved path
+    resolveTabRoute(tab) {
+      return this.$router.resolve({ name: tab.value, params: this.$route.params });
+    },
+    tabLinkAttributes(tab) {
+      return { href: decodeURIComponent(this.resolveTabRoute(tab).href) };
+    },
     onTabUpdate(index) {
       // This return will prevent us overwriting the root `/` and `/dashboard/projects` paths
       // when we don't need to.
@@ -401,13 +409,8 @@ export default {
 
       const tab = this.tabs[index] || this.tabs[0];
 
-      // Group and project paths can have `/` in them but Vue router converts them to %2F
-      // Resolve the route then convert back to `/` before pushing
-      const resolvedRoute = this.$router.resolve({
-        name: tab.value,
-        params: this.$route.params,
-      });
       // Vue router 3 and Vue router 4 have different formats for resolved routes
+      const resolvedRoute = this.resolveTabRoute(tab);
       const path = resolvedRoute.route ? resolvedRoute.route.path : resolvedRoute.path;
 
       this.$router.push(decodeURIComponent(path));
@@ -632,7 +635,12 @@ export default {
 
 <template>
   <gl-tabs :value="activeTabIndex" @input="onTabUpdate">
-    <gl-tab v-for="tab in tabs" :key="tab.text" lazy>
+    <gl-tab
+      v-for="tab in tabs"
+      :key="tab.text"
+      :title-link-attributes="tabLinkAttributes(tab)"
+      lazy
+    >
       <template #title>
         <div class="gl-flex gl-items-center gl-gap-2" data-testid="projects-dashboard-tab-title">
           <span>{{ tab.text }}</span>

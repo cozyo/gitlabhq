@@ -38,9 +38,11 @@ RSpec.describe Profiles::NotificationsController, feature_category: :team_planni
 
           create_list(:project, 2, namespace: user.namespace)
 
+          # +2: resolve_project_access_from_memberships loads shares and memberships for the new projects
+          # in one batch each, while the control reuses the request cache (!263762).
           expect do
             get :show
-          end.not_to exceed_query_limit(control)
+          end.not_to exceed_query_limit(control).with_threshold(2)
         end
       end
     end

@@ -16,15 +16,6 @@ import AgentConfigsTable from './agents_configs_table.vue';
 
 export default {
   name: 'ClustersListAgents',
-  i18n: {
-    feedbackBannerTitle: s__('ClusterAgents|Tell us what you think'),
-    feedbackBannerText: s__(
-      'ClusterAgents|We would love to learn more about your experience with the GitLab Agent.',
-    ),
-    feedbackBannerButton: s__('ClusterAgents|Give feedback'),
-    error: s__('ClusterAgents|An error occurred while loading your agents'),
-    availableConfigs: s__('ClusterAgents|Available configurations'),
-  },
   AGENT_FEEDBACK_ISSUE,
   AGENT_FEEDBACK_KEY,
   apollo: {
@@ -280,13 +271,19 @@ export default {
       <gl-banner
         v-if="!feedbackBannerDismissed"
         :class="feedbackBannerClasses"
-        :title="$options.i18n.feedbackBannerTitle"
-        :button-text="$options.i18n.feedbackBannerButton"
+        :title="s__('ClusterAgents|Tell us what you think')"
+        :button-text="s__('ClusterAgents|Give feedback')"
         :button-link="$options.AGENT_FEEDBACK_ISSUE"
         :svg-path="feedbackBannerIllustration"
         @close="handleBannerClose"
       >
-        <p>{{ $options.i18n.feedbackBannerText }}</p>
+        <p>
+          {{
+            s__(
+              'ClusterAgents|We would love to learn more about your experience with the GitLab Agent.',
+            )
+          }}
+        </p>
       </gl-banner>
     </local-storage-sync>
 
@@ -296,13 +293,13 @@ export default {
       <gl-tab v-for="tab in agentTabs" :key="tab.name" :title="tab.name">
         <gl-loading-icon v-if="tab.loading" size="lg" />
         <gl-alert v-else-if="tab.error" variant="danger" :dismissible="false">
-          {{ $options.i18n.error }}
+          {{ s__('ClusterAgents|An error occurred while loading your agents') }}
         </gl-alert>
 
         <agent-table v-else :agents="tab.agents" :max-agents="limit" />
       </gl-tab>
 
-      <gl-tab v-if="availableConfigs.length" :title="$options.i18n.availableConfigs">
+      <gl-tab v-if="availableConfigs.length" :title="s__('ClusterAgents|Available configurations')">
         <agent-configs-table
           :configs="availableConfigs"
           :max-configs="limit"

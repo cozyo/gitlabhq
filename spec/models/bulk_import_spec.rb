@@ -157,6 +157,42 @@ RSpec.describe BulkImport, feature_category: :importers do
         expect(entity.reload.canceled?).to be(true)
       end
     end
+
+    context 'when the import is created' do
+      let(:import) { create(:bulk_import, :created) }
+
+      it 'marks import as canceled' do
+        expect(import.cancel).to be(true)
+        expect(import).to be_canceled
+      end
+    end
+
+    context 'when the import has already ended' do
+      where(state: %i[finished failed timeout canceled])
+
+      with_them do
+        let(:import) { create(:bulk_import, status: described_class.state_machines[:status].states[state].value) }
+
+        it 'does not change the import status' do
+          expect(import).not_to receive(:propagate_cancel)
+
+          expect(import.cancel).to be(false)
+          expect(import.reload.status_name).to eq(state)
+        end
+
+        it 'raises an error on cancel!' do
+          expect { import.cancel! }.to raise_error(StateMachines::InvalidTransition)
+        end
+
+        it 'does not cancel its entities' do
+          entity = create(:bulk_import_entity, :started, bulk_import: import)
+
+          import.cancel
+
+          expect(entity.reload).to be_started
+        end
+      end
+    end
   end
 
   describe 'completion notification trigger' do
@@ -307,6 +343,11 @@ RSpec.describe BulkImport, feature_category: :importers do
           expect { import.start! }
             .to trigger_internal_events('start_gitlab_migration')
             .with(user: import.user, additional_properties: { label: 'gitlab_migration', same_instance: 'true' })
+            .and increment_usage_metrics(
+              'counts.count_total_start_gitlab_migration',
+              'counts.count_total_start_gitlab_migration_weekly',
+              'counts.count_total_start_gitlab_migration_monthly'
+            )
         end
       end
 
@@ -331,8 +372,8 @@ RSpec.describe BulkImport, feature_category: :importers do
 
       before_all do
         create_list(:bulk_import_failure, 2, entity: entity_a)
-        create(:bulk_import_tracker, entity: entity_a, imported_objects_count: 3)
-        create(:bulk_import_tracker, entity: entity_b, imported_objects_count: 4)
+        create(:bulk_import_tracker, entity: entity_a, source_objects_count: 3, imported_objects_count: 3)
+        create(:bulk_import_tracker, entity: entity_b, source_objects_count: 5, imported_objects_count: 4)
       end
 
       it 'tracks the event with counts aggregated across every entity, counting only finished entities as migrated' do
@@ -344,8 +385,83 @@ RSpec.describe BulkImport, feature_category: :importers do
               total_failure_count: 2,
               duration_seconds: 42,
               imported_objects_count: 7,
+              fidelity_rate: 0.875,
               migrated_entities_count: 2
             })
+            .and increment_usage_metrics(
+              'counts.count_total_finish_gitlab_migration',
+              'counts.count_total_finish_gitlab_migration_weekly',
+              'counts.count_total_finish_gitlab_migration_monthly'
+            )
+        end
+      end
+
+      context 'when the entities span more than one batch' do
+        before do
+          stub_const('BulkImport::TRACKER_COUNT_BATCH_SIZE', 1)
+        end
+
+        it 'sums the tracker counts across every batch' do
+          travel_to(import.created_at + 42.seconds, with_usec: true) do
+            expect { import.finish! }
+              .to trigger_internal_events('finish_gitlab_migration')
+              .with(user: import.user, additional_properties: {
+                label: 'gitlab_migration',
+                total_failure_count: 2,
+                duration_seconds: 42,
+                imported_objects_count: 7,
+                fidelity_rate: 0.875,
+                migrated_entities_count: 2
+              })
+          end
+        end
+      end
+
+      context 'when a tracker has no source objects count' do
+        let_it_be_with_reload(:import) { create(:bulk_import, :started) }
+        let_it_be(:entity) { create(:bulk_import_entity, :finished, bulk_import: import) }
+
+        before_all do
+          create(:bulk_import_tracker, entity: entity, source_objects_count: 8, imported_objects_count: 6)
+          create(:bulk_import_tracker, entity: entity, source_objects_count: 0, imported_objects_count: 4)
+        end
+
+        it 'counts its imported objects but leaves it out of fidelity_rate' do
+          travel_to(import.created_at + 42.seconds, with_usec: true) do
+            expect { import.finish! }
+              .to trigger_internal_events('finish_gitlab_migration')
+              .with(user: import.user, additional_properties: {
+                label: 'gitlab_migration',
+                total_failure_count: 0,
+                duration_seconds: 42,
+                imported_objects_count: 10,
+                fidelity_rate: 0.75,
+                migrated_entities_count: 1
+              })
+          end
+        end
+      end
+
+      context 'when the source objects count is zero' do
+        let_it_be_with_reload(:import) { create(:bulk_import, :started) }
+        let_it_be(:entity) { create(:bulk_import_entity, :finished, bulk_import: import) }
+
+        before_all do
+          create(:bulk_import_tracker, entity: entity, source_objects_count: 0, imported_objects_count: 4)
+        end
+
+        it 'tracks the event without fidelity_rate' do
+          travel_to(import.created_at + 42.seconds, with_usec: true) do
+            expect { import.finish! }
+              .to trigger_internal_events('finish_gitlab_migration')
+              .with(user: import.user, additional_properties: {
+                label: 'gitlab_migration',
+                total_failure_count: 0,
+                duration_seconds: 42,
+                imported_objects_count: 4,
+                migrated_entities_count: 1
+              })
+          end
         end
       end
     end
@@ -367,6 +483,11 @@ RSpec.describe BulkImport, feature_category: :importers do
               total_failure_count: 1,
               duration_seconds: 10
             })
+            .and increment_usage_metrics(
+              'counts.count_total_fail_gitlab_migration',
+              'counts.count_total_fail_gitlab_migration_weekly',
+              'counts.count_total_fail_gitlab_migration_monthly'
+            )
         end
       end
 
@@ -397,6 +518,11 @@ RSpec.describe BulkImport, feature_category: :importers do
               total_failure_count: 0,
               duration_seconds: 5
             })
+            .and increment_usage_metrics(
+              'counts.count_total_cancel_gitlab_migration',
+              'counts.count_total_cancel_gitlab_migration_weekly',
+              'counts.count_total_cancel_gitlab_migration_monthly'
+            )
         end
       end
 
@@ -409,7 +535,7 @@ RSpec.describe BulkImport, feature_category: :importers do
           end
 
           it 'does not track the event again' do
-            expect { ended_import.cancel! }.not_to trigger_internal_events('cancel_gitlab_migration')
+            expect { ended_import.cancel }.not_to trigger_internal_events('cancel_gitlab_migration')
           end
         end
       end
@@ -427,6 +553,11 @@ RSpec.describe BulkImport, feature_category: :importers do
               total_failure_count: 0,
               duration_seconds: 7
             })
+            .and increment_usage_metrics(
+              'counts.count_total_timeout_gitlab_migration',
+              'counts.count_total_timeout_gitlab_migration_weekly',
+              'counts.count_total_timeout_gitlab_migration_monthly'
+            )
         end
       end
     end
@@ -632,6 +763,12 @@ RSpec.describe BulkImport, feature_category: :importers do
       subject(:import) { create(:bulk_import, :created, :with_configuration) }
 
       it { expect { import.start }.not_to schedule_configuration_purge }
+    end
+
+    context "when bulk import has already ended" do
+      subject(:import) { create(:bulk_import, :finished, :with_configuration) }
+
+      it { expect { import.cancel }.not_to schedule_configuration_purge }
     end
   end
 

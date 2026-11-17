@@ -1,9 +1,8 @@
 <script>
 import { GlAlert, GlCard, GlSprintf } from '@gitlab/ui';
 import { s__ } from '~/locale';
-import DbSchemasSection from './db_schemas_section.vue';
+import DbPlannerStatisticsSection from './db_planner_statistics_section.vue';
 import DbTimeoutsSection from './db_timeouts_section.vue';
-import DiagnosticsSection from './diagnostics_section.vue';
 
 export default {
   name: 'DbInformationCard',
@@ -11,9 +10,8 @@ export default {
     GlAlert,
     GlCard,
     GlSprintf,
-    DbSchemasSection,
+    DbPlannerStatisticsSection,
     DbTimeoutsSection,
-    DiagnosticsSection,
   },
   props: {
     dbName: {
@@ -25,16 +23,8 @@ export default {
       required: true,
     },
   },
-  computed: {
-    findings() {
-      return this.payload.findings || [];
-    },
-  },
   i18n: {
     header: s__('DatabaseDiagnostics|Database: %{name}'),
-    searchPath: s__('DatabaseDiagnostics|Search path'),
-    currentUserLabel: s__('DatabaseDiagnostics|Current user:'),
-    searchPathLabel: s__('DatabaseDiagnostics|Search path:'),
   },
 };
 </script>
@@ -55,27 +45,13 @@ export default {
       </gl-alert>
 
       <template v-else>
-        <diagnostics-section
-          :title="$options.i18n.searchPath"
-          :severity="payload.severity"
-          :findings="findings"
-          testid-prefix="search-path"
-        >
-          <p class="gl-text-sm gl-text-subtle">
-            <span data-testid="current-user">
-              <strong>{{ $options.i18n.currentUserLabel }}</strong>
-              <code>{{ payload.current_user }}</code>
-            </span>
-            <span class="gl-ml-3" data-testid="search-path">
-              <strong>{{ $options.i18n.searchPathLabel }}</strong>
-              <code>{{ payload.search_path }}</code>
-            </span>
-          </p>
-        </diagnostics-section>
+        <db-timeouts-section v-if="payload.timeouts" :timeouts="payload.timeouts" />
 
-        <db-timeouts-section v-if="payload.timeouts" :timeouts="payload.timeouts" class="gl-mt-5" />
-
-        <db-schemas-section :schemas="payload.schemas" class="gl-mt-5" />
+        <db-planner-statistics-section
+          v-if="payload.planner_statistics"
+          :planner-statistics="payload.planner_statistics"
+          class="gl-mt-5"
+        />
       </template>
     </gl-card>
   </div>

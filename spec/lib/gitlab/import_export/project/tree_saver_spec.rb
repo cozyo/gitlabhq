@@ -39,7 +39,7 @@ RSpec.describe Gitlab::ImportExport::Project::TreeSaver, :with_license, feature_
       end
 
       context 'with project root' do
-        it do
+        it 'saves the project description, visibility, creation time and commit templates' do
           is_expected.to include({
             'description' => 'description',
             'visibility_level' => 20,

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ci::Runners::StaleMachinesCleanupCronWorker, feature_category: :fleet_visibility do
+RSpec.describe Ci::Runners::StaleMachinesCleanupCronWorker, :clean_gitlab_redis_shared_state, feature_category: :fleet_visibility do
   let(:worker) { described_class.new }
 
   describe '#perform', :freeze_time do
@@ -27,7 +27,10 @@ RSpec.describe Ci::Runners::StaleMachinesCleanupCronWorker, feature_category: :f
         expect(worker.logging_extras).to eq({
           "extra.ci_runners_stale_machines_cleanup_cron_worker.status" => :success,
           "extra.ci_runners_stale_machines_cleanup_cron_worker.total_deleted" => 1,
-          "extra.ci_runners_stale_machines_cleanup_cron_worker.batch_counts" => [1, 0]
+          "extra.ci_runners_stale_machines_cleanup_cron_worker.deleted_by_runner_type" => {
+            'instance_type' => 1, 'group_type' => 0, 'project_type' => 0
+          },
+          "extra.ci_runners_stale_machines_cleanup_cron_worker.lfk_pending_records" => 0
         })
       end
 

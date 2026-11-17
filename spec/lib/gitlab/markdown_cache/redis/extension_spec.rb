@@ -27,6 +27,18 @@ RSpec.describe Gitlab::MarkdownCache::Redis::Extension, :clean_gitlab_redis_cach
   let(:thing) { klass.new(title: "`Hello`", description: "`World`") }
   let(:expected_cache_key) { "markdown_cache:cache-key" }
 
+  it 'rejects a field that declares invalidating columns' do
+    expect do
+      Class.new do
+        include CacheMarkdownField
+
+        attr_reader :title
+
+        cache_markdown_field :title, invalidated_by: %i[file_name]
+      end
+    end.to raise_error(ArgumentError, /invalidated_by/)
+  end
+
   it 'defines the html attributes' do
     expect(thing).to respond_to(:title_html, :description_html, :cached_markdown_version)
   end

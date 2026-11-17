@@ -11,6 +11,15 @@ RSpec.describe Ci::BuildTraceMetadata, feature_category: :continuous_integration
 
   it_behaves_like 'a CI model that detaches archived partitions'
 
+  describe 'loose foreign keys' do
+    context 'with loose foreign key on p_ci_builds.id' do
+      it_behaves_like 'cleanup by a loose foreign key' do
+        let!(:parent) { create(:ci_build) }
+        let!(:model) { create(:ci_build_trace_metadata, build: parent) }
+      end
+    end
+  end
+
   describe '#can_attempt_archival_now?' do
     let(:metadata) do
       build(:ci_build_trace_metadata,

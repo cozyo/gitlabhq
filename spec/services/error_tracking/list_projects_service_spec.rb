@@ -133,6 +133,17 @@ RSpec.describe ErrorTracking::ListProjectsService, feature_category: :observabil
       end
     end
 
+    context 'without update_error_tracking_setting' do
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_error_tracking_setting, project).and_return(false)
+      end
+
+      it 'returns error' do
+        expect(result).to include(status: :error, message: 'Access denied', http_status: :unauthorized)
+      end
+    end
+
     context 'with user with insufficient permissions' do
       before do
         project.add_developer(user)

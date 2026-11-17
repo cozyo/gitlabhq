@@ -49,10 +49,14 @@ describe('~/actioncable_link', () => {
   describe('request', () => {
     let subscription;
     let spy;
+    let onSubscriptionConfirmed;
 
     beforeEach(() => {
       spy = jest.fn();
-      subscription = cableLink.request(TEST_OPERATION).subscribe(createSpyObserver(spy));
+      onSubscriptionConfirmed = jest.fn();
+      subscription = cableLink
+        .request({ ...TEST_OPERATION, getContext: () => ({ onSubscriptionConfirmed }) })
+        .subscribe(createSpyObserver(spy));
     });
 
     afterEach(() => {
@@ -122,5 +126,16 @@ describe('~/actioncable_link', () => {
 
       expect(eventSpy).not.toHaveBeenCalled();
     });
+
+    it.each([false, true])(
+      'calls onSubscriptionConfirmed from the context when confirmed (reconnected: %s)',
+      (reconnected) => {
+        expect(onSubscriptionConfirmed).not.toHaveBeenCalled();
+
+        cable.subscriptions.subscriptions[0].connected({ reconnected });
+
+        expect(onSubscriptionConfirmed).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 });

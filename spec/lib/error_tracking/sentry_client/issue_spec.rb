@@ -274,7 +274,7 @@ RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :observabil
       end
 
       with_them do
-        it do
+        it 'sets the error attribute from the matching Sentry response field' do
           expect(subject.public_send(error_object)).to eq(issue_sample_response.dig(*sentry_response))
         end
       end

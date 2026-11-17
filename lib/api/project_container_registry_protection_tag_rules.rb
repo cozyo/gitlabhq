@@ -21,7 +21,7 @@ module API
           failure [
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not Found' }
+            { code: 404, message: 'Project not found' }
           ]
           tags %w[projects]
           is_array true
@@ -43,8 +43,9 @@ module API
             { code: 400, message: 'Bad Request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not Found' },
-            { code: 422, message: 'Unprocessable Entity' }
+            { code: 404, message: 'Project not found' },
+            { code: 422, message: 'Protection rule could not be created, for example because the ' \
+                           '`tag_name_pattern` is already taken' }
           ]
           tags %w[projects]
         end
@@ -88,8 +89,9 @@ module API
               { code: 400, message: 'Bad Request' },
               { code: 401, message: 'Unauthorized' },
               { code: 403, message: 'Forbidden' },
-              { code: 404, message: 'Not Found' },
-              { code: 422, message: 'Unprocessable Entity' }
+              { code: 404, message: 'Project or protection rule not found' },
+              { code: 422, message: 'Protection rule could not be updated, for example because the ' \
+                             '`tag_name_pattern` is already taken' }
             ]
             tags %w[projects]
           end
@@ -126,10 +128,11 @@ module API
               'GitLab 18.9.'
             success code: 204, message: 'Delete a container protection tag rule'
             failure [
-              { code: 400, message: 'Bad Request' },
+              { code: 400, message: '`id` or `protection_rule_id` is missing or invalid, or the protection rule ' \
+                             'could not be deleted' },
               { code: 401, message: 'Unauthorized' },
               { code: 403, message: 'Forbidden' },
-              { code: 404, message: 'Not Found' }
+              { code: 404, message: 'Project or protection rule not found' }
             ]
             tags %w[projects]
           end

@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure large language models for GitLab Duo features.
 title: GitLab Duo AI models
 ---
@@ -24,6 +24,7 @@ You can select a different model for a feature, which persists until you change 
 {{< history >}}
 
 - [Changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/614057) model setting for GitLab Duo Code Review to **Non-Agentic Code Review** in GitLab 19.4.
+- Default LLM for GitLab Duo Code Review [updated](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7896) to Claude Sonnet 4.5 Bedrock on November 11, 2026.
 
 {{< /history >}}
 
@@ -45,7 +46,7 @@ The following table lists the default model for each GitLab Duo feature.
 | Merge Commit Message Generation | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
 | Merge Request Summary | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
 | Code Review Summary | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
-| Non-Agentic Code Review | Claude Sonnet 4.5 Gemini Enterprise Agent Platform |
+| Non-Agentic Code Review | Claude Sonnet 4.5 Bedrock |
 | **Other GitLab Duo features** | |
 | Vulnerability Explanation | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
 | Vulnerability Resolution | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
@@ -57,6 +58,7 @@ The following table lists the default model for each GitLab Duo feature.
 {{< history >}}
 
 - [Changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/614057) model setting for GitLab Duo Code Review to **Non-Agentic Code Review** in GitLab 19.4.
+- Claude Sonnet 4.5 Bedrock [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7896) and Claude Sonnet 4.5 and Claude Sonnet 4.5 Gemini Enterprise Agent Platform [removed](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7896) as supported models for GitLab Duo Code Review on November 11, 2026.
 
 {{< /history >}}
 
@@ -87,8 +89,8 @@ The following tables list the models you can select for each feature.
 
 | Model | Merge Commit Message Generation | Merge Request Summary | Code Review Summary | Non-Agentic Code Review |
 |------------|--------------------------------|------------------------|---------------------|-------------|
-| Claude Sonnet 4.5 | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
-| Claude Sonnet 4.5 Gemini Enterprise Agent Platform | {{< no >}} | {{< no >}} | {{< no >}} | {{< yes >}} |
+| Claude Sonnet 4.5 | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< no >}} |
+| Claude Sonnet 4.5 Bedrock | {{< no >}} | {{< no >}} | {{< no >}} | {{< yes >}} |
 | Claude Sonnet 4.6 | {{< no >}} | {{< no >}} | {{< no >}} | {{< yes >}} |
 | Claude Sonnet 4.6 Gemini Enterprise Agent Platform | {{< no >}} | {{< no >}} | {{< no >}} | {{< yes >}} |
 

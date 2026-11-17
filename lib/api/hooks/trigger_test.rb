@@ -13,7 +13,8 @@ module API
       desc 'Trigger a test webhook' do
         detail 'Triggers a test webhook. This endpoint has a rate limit of five requests per minute for each ' \
           'authenticated user for a given project or group. On GitLab Self-Managed and GitLab Dedicated, an ' \
-          'administrator can change this limit in the application settings.'
+          'administrator can change this limit in the application settings. This feature was introduced in ' \
+          'GitLab 16.11 for project hooks and GitLab 17.1 for group hooks.'
         success code: 201
         failure [
           { code: 400, message: 'Bad request' },
@@ -36,6 +37,8 @@ module API
       end
       route_setting :authorization, permissions: :test_webhook, boundary_type: configuration[:boundary_type]
       post ":hook_id/test/:trigger" do
+        authorize! :test_webhook, hook_authorization_subject
+
         hook = find_hook
 
         check_rate_limit!(

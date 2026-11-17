@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Rubygems::ExtractionWorker, type: :worker, feature_category: :package_registry do
+RSpec.describe Packages::Rubygems::ExtractionWorker, feature_category: :package_registry do
   describe '#perform' do
     let_it_be(:package) { create(:rubygems_package, :processing) }
 
@@ -64,6 +64,61 @@ RSpec.describe Packages::Rubygems::ExtractionWorker, type: :worker, feature_cate
         it_behaves_like 'handling error',
           error_class: ::Packages::Rubygems::ProcessGemService::ExtractionError,
           error_message: 'Unable to read gem file'
+      end
+    end
+
+    context 'with package protection rule for different roles and package_name_patterns', :enable_admin_mode do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:project) { create(:project) }
+      let_it_be(:project_developer) { create(:user, developer_of: project) }
+      let_it_be(:project_maintainer) { create(:user, maintainer_of: project) }
+      let_it_be(:project_owner) { project.owner }
+      let_it_be(:instance_admin) { create(:admin) }
+
+      # Processing moves the gem file, so each example needs its own package.
+      let(:package) { create(:rubygems_package, :processing, project: project) }
+
+      let(:gem_name) { 'package' }
+
+      before do
+        create(:package_protection_rule,
+          project: project,
+          package_type: :rubygems,
+          package_name_pattern: package_name_pattern,
+          minimum_access_level_for_push: minimum_access_level_for_push)
+        package.update!(creator: package_creator)
+      end
+
+      shared_examples 'protected package' do
+        it_behaves_like 'handling error',
+          error_class: ::Packages::Rubygems::ProcessGemService::ProtectedPackageError,
+          error_message: "Gem 'package' with version '0.0.1' is protected"
+      end
+
+      shared_examples 'unprotected package' do
+        it 'processes the gem', :aggregate_failures do
+          expect { subject }.to change { package.reload.status }.from('processing').to('default')
+
+          expect(package.name).to eq(gem_name)
+        end
+      end
+
+      # -- Avoid formatting to keep one-line table syntax
+      where(:package_name_pattern, :minimum_access_level_for_push, :package_creator, :shared_examples_name) do
+        ref(:gem_name)        | :maintainer | ref(:project_developer)  | 'protected package'
+        ref(:gem_name)        | :maintainer | ref(:project_maintainer) | 'unprotected package'
+        ref(:gem_name)        | :maintainer | nil                      | 'protected package'
+        ref(:gem_name)        | :owner      | ref(:project_maintainer) | 'protected package'
+        ref(:gem_name)        | :owner      | ref(:project_owner)      | 'unprotected package'
+        ref(:gem_name)        | :admin      | ref(:project_owner)      | 'protected package'
+        ref(:gem_name)        | :admin      | ref(:instance_admin)     | 'unprotected package'
+        'pack*'               | :maintainer | ref(:project_developer)  | 'protected package'
+        lazy { "other-#{gem_name}" } | :maintainer | ref(:project_developer) | 'unprotected package'
+        lazy { "other-#{gem_name}" } | :admin      | nil                     | 'unprotected package'
+      end
+      with_them do
+        it_behaves_like params[:shared_examples_name]
       end
     end
 

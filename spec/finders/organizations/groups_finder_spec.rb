@@ -69,9 +69,58 @@ RSpec.describe Organizations::GroupsFinder, feature_category: :groups_and_projec
         create(:group, :private, name: 'default-no-access', organization: default_organization)
       end
 
+      let_it_be(:default_organization_public_group_without_membership) do
+        create(:group, :public, name: 'default-public-no-membership', organization: default_organization)
+      end
+
+      let_it_be(:default_organization_shared_group) do
+        create(:group, :private, name: 'default-shared', organization: default_organization)
+      end
+
+      let_it_be(:default_organization_project_authorized_group) do
+        create(:group, :private, name: 'default-project-authorized', organization: default_organization)
+      end
+
+      let_it_be(:default_organization_parent_group) do
+        create(:group, :private, name: 'default-parent', organization: default_organization)
+      end
+
+      let_it_be(:default_organization_subgroup) do
+        create(:group, :private, name: 'default-subgroup', parent: default_organization_parent_group,
+          organization: default_organization, developers: user)
+      end
+
       let(:params) { { organization: default_organization } }
 
-      it { is_expected.to contain_exactly(default_organization_public_group, default_organization_private_group) }
+      before_all do
+        create(:group_group_link,
+          shared_group: default_organization_shared_group, shared_with_group: default_organization_private_group)
+        create(:project, :private, group: default_organization_project_authorized_group, developers: user)
+      end
+
+      it 'includes groups the user is a member of' do
+        expect(result).to include(default_organization_public_group, default_organization_private_group)
+      end
+
+      it 'includes groups shared with a group the user is a member of' do
+        expect(result).to include(default_organization_shared_group)
+      end
+
+      it 'includes groups of projects the user is a member of' do
+        expect(result).to include(default_organization_project_authorized_group)
+      end
+
+      it 'includes the ancestors of a group the user is a member of' do
+        expect(result).to include(default_organization_subgroup, default_organization_parent_group)
+      end
+
+      it 'excludes groups the user cannot access and groups from other organizations' do
+        expect(result).not_to include(default_organization_no_access_group, outside_organization_group)
+      end
+
+      it 'excludes public groups the user has no membership in' do
+        expect(result).not_to include(default_organization_public_group_without_membership)
+      end
 
       it 'does not build a query using the CTE' do
         allow(Gitlab::SQL::CTE).to receive(:new).and_call_original

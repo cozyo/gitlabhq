@@ -1,4 +1,5 @@
 import { DocAttrStep } from '@tiptap/pm/transform';
+import { isIframeSrcAllowed } from '~/behaviors/markdown/render_iframe';
 
 export const COLLABORATION_SYNC_TIMEOUT_MS = 10000;
 
@@ -14,6 +15,7 @@ export class ContentEditor {
     eventHub,
     drawioEnabled,
     supportsTableOfContents,
+    iframeEnabled,
     codeSuggestionsConfig,
     autocompleteHelper,
     collaborationProvider = null,
@@ -29,6 +31,7 @@ export class ContentEditor {
     this.codeSuggestionsConfig = codeSuggestionsConfig;
     this.drawioEnabled = drawioEnabled;
     this.supportsTableOfContents = supportsTableOfContents;
+    this.iframeEnabled = iframeEnabled;
   }
 
   /**
@@ -75,8 +78,10 @@ export class ContentEditor {
     return this._assetResolver.resolveUrl(canonicalSrc);
   }
 
-  resolveIframeSrc(canonicalSrc) {
-    return this._assetResolver.resolveIframeSrc(canonicalSrc);
+  async resolveEmbed(canonicalSrc) {
+    const { src, providerId } = await this._assetResolver.resolveIframeSrc(canonicalSrc);
+
+    return isIframeSrcAllowed(src, providerId) ? { src, providerId } : null;
   }
 
   resolveReference(originalText) {
@@ -99,6 +104,10 @@ export class ContentEditor {
 
   updateAutocompleteDataSources(dataSources) {
     this._autocompleteHelper.updateDataSources(dataSources);
+  }
+
+  updateThreadParticipants(usernames) {
+    this._autocompleteHelper.threadParticipants = usernames;
   }
 
   async _whenSyncedOrTimeout() {

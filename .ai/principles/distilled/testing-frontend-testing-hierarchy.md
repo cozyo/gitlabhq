@@ -1,6 +1,6 @@
 ---
-source_checksum: 1b0e7ed2acec4a60
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: db0151cd446382db
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -10,24 +10,20 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 
 ### Test Type Decision
 
-Use this decision order. Stop at the first match.
+- Choose the test type for each behavior, not for each file; start at the lowest level that can prove the behavior (unit/component, then frontend integration, then Capybara), and expect a merge request to need more than one type.
+- Use an end-to-end test in `qa/qa/specs/` for a golden user journey that requires a fully running GitLab instance.
+- DO NOT use a unit or component test to prove an interaction between components, because child-component mocks cannot prove that interaction. DO NOT use a frontend integration test when a unit or component test can prove the behavior.
+- Use a unit or component test for behavior that depends on polling or another timer interval (fake timers let the test advance time); DO NOT use a frontend integration test for it (it uses real timers, so the test must wait the full interval).
+- Use a frontend integration test for UI that depends on a permission level (for example, a hidden button or read-only view); record a fixture variant as a user with that permission level.
+- DO NOT write a Capybara feature spec that needs only an authenticated user and factory records; fixtures supply both.
 
-1. **Single Vue component in isolation?** → Unit/component test in
-   `spec/frontend/` using Jest.
-2. **Full page or Vue app with GraphQL (multiple components working together)?**
-   → frontend integration test in `ee/spec/frontend/integration/`.
-3. **HAML template with no frontend logic?** → Skip frontend tests entirely;
-   rely on the existing Rails view spec.
-4. **Needs real DB, auth, session, or cross-page navigation?** → Capybara
-   feature spec in `spec/features/`.
-5. **Golden user journey** → End-to-end "golden journey" coverage against the full running application
-   belongs to the QA suites in `qa/qa/specs/`.
-6. **None of the above?** → Default to a unit test.
+### Existing Capybara Specs
 
-- DO NOT write a Capybara feature spec for a flow that is entirely
-  frontend-rendered (Vue + GraphQL). Use a frontend integration test instead.
-- DO NOT write a unit test for a multi-component interaction; use a frontend
-  integration test so the real component tree is exercised.
+To find Capybara feature specs that can move to frontend integration tests,
+run `tooling/bin/fe_test_janitor <spec_file_or_directory>`. Its labels are
+suggestions. Check each label against
+[Find tests to move](https://docs.gitlab.com/development/testing_guide/frontend_testing/#find-tests-to-move)
+before you move a test.
 
 ### How to Write Each Test Type
 
@@ -59,9 +55,10 @@ For frontend integration setup, handlers, fixtures, and request counting, see
 
 ### Feature Tests (Frontend)
 
-- Use a frontend integration test (`ee/spec/frontend/integration/`, EE-only) when the test covers multi-component interaction on a single page and backend responses can be represented with fixtures, including recorded unlicensed payloads. Use a Capybara feature test (`spec/features/`) when the test requires database state, authorization, server-side validations, real-time updates, backend license enforcement, cross-page navigation, backend state not representable with fixtures, or multiple Vue applications on the same page.
+- Use a frontend integration test (`ee/spec/frontend/integration/`, EE-only) when the test covers multi-component interaction on a single page and backend responses can be represented with fixtures, including recorded unlicensed payloads. Use a Capybara feature test (`spec/features/`) when the test requires database state, authorization, server-side validations, real-time updates, backend license enforcement, cross-page navigation, backend state not representable with fixtures, multiple Vue applications on the same page, an accessibility scan with `be_axe_clean`, drag and drop, file upload, or session/cookie state.
 - Add `:js` metadata to RSpec feature specs that require JavaScript; DO NOT omit it when the test depends on JavaScript execution.
 - Before asserting on backend attributes in a Capybara spec, assert on a visible page element first to confirm the operation completed; DO NOT use `wait_for_requests` as a substitute (race conditions can occur).
+- When moving a Capybara spec that checks the database after a UI action (for example, `.reload` or `Model.count`), keep it in Capybara if the database change is the point of the test; if the check only stands in for what the user sees, assert the UI result instead, then move it to a frontend integration test. The Capybara criteria above still take precedence.
 
 ### Test File Placement
 
@@ -74,3 +71,4 @@ For the full picture, see:
 
 - doc/development/testing_guide/frontend_testing.md
 - doc/development/testing_guide/testing_levels.md
+

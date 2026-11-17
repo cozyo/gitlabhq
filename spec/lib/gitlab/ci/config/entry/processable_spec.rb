@@ -476,7 +476,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
       with_them do
         let(:config) { { script: 'ls', resource_group: resource_group }.compact }
 
-        it do
+        it 'sets resource_group to the configured value' do
           entry.compose!(deps)
 
           expect(entry.resource_group).to eq(result)

@@ -127,7 +127,9 @@ class Projects::BlobController < Projects::ApplicationController
     diff_lines = Gitlab::Diff::Parser.new.parse(diff_lines).to_a
     @diff_lines = Gitlab::Diff::Highlight.new(diff_lines, repository: @repository).highlight
 
-    render layout: false
+    respond_to do |format|
+      format.html { render layout: false }
+    end
   end
 
   def destroy
@@ -149,7 +151,10 @@ class Projects::BlobController < Projects::ApplicationController
     else
       @lines = @form.lines
       @match_line = @form.match_line_text
-      render layout: false
+
+      respond_to do |format|
+        format.html { render layout: false }
+      end
     end
   end
 

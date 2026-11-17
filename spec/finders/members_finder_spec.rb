@@ -453,4 +453,91 @@ RSpec.describe MembersFinder, feature_category: :groups_and_projects do
       end
     end
   end
+
+  context 'when resolve_effective_access_level is requested with direct relations only' do
+    let_it_be(:owner) { create(:user) }
+    let_it_be(:member_user) { create(:user) }
+    let_it_be(:parent_group) { create(:group) }
+    let_it_be(:invited_group) { create(:group) }
+    let_it_be(:shared_project) { create(:project, :private, group: parent_group) }
+    let_it_be(:direct_member) { shared_project.add_guest(member_user) }
+
+    def execute(params: {}, **options)
+      described_class
+        .new(shared_project, owner, params: params)
+        .execute(include_relations: [:direct], **options)
+    end
+
+    before_all do
+      parent_group.add_owner(owner)
+      invited_group.add_owner(owner)
+      invited_group.add_developer(member_user)
+    end
+
+    shared_examples 'resolving the access level that applies' do
+      before_all do
+        AuthorizedProjectUpdate::ProjectRecalculateService.new(shared_project).execute
+      end
+
+      it 'reports the stored access level by default' do
+        expect(execute.first.access_level).to eq(Gitlab::Access::GUEST)
+      end
+
+      it 'reports the access level that applies when asked' do
+        expect(execute(resolve_effective_access_level: true).first.access_level).to eq(Gitlab::Access::DEVELOPER)
+      end
+
+      it 'returns the same direct membership either way', :aggregate_failures do
+        expect(execute).to contain_exactly(direct_member)
+        expect(execute(resolve_effective_access_level: true)).to contain_exactly(direct_member)
+      end
+
+      context 'when filtering on the access level that applies' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:params, :matches) do
+          { max_role: 'static-30' }                      | true
+          { max_role: 'static-10' }                      | false
+          { access_levels: [Gitlab::Access::DEVELOPER] } | true
+          { access_levels: [Gitlab::Access::GUEST] }     | false
+        end
+
+        with_them do
+          it 'matches the direct membership only on the resolved access level' do
+            result = execute(resolve_effective_access_level: true, params: params)
+
+            expect(result.include?(direct_member)).to eq(matches)
+          end
+        end
+      end
+    end
+
+    context 'when the higher role comes from a group invited to the parent group' do
+      before_all do
+        create(:group_group_link, shared_group: parent_group, shared_with_group: invited_group,
+          group_access: Gitlab::Access::DEVELOPER)
+      end
+
+      it_behaves_like 'resolving the access level that applies'
+    end
+
+    context 'when the higher role comes from a group invited to the project' do
+      before_all do
+        create(:project_group_link, project: shared_project, group: invited_group,
+          group_access: Gitlab::Access::DEVELOPER)
+      end
+
+      it_behaves_like 'resolving the access level that applies'
+    end
+
+    context 'when no other membership path grants a higher role' do
+      before_all do
+        AuthorizedProjectUpdate::ProjectRecalculateService.new(shared_project).execute
+      end
+
+      it 'reports the stored access level' do
+        expect(execute(resolve_effective_access_level: true).first.access_level).to eq(Gitlab::Access::GUEST)
+      end
+    end
+  end
 end

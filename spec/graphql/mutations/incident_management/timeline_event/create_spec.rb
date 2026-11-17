@@ -24,7 +24,7 @@ RSpec.describe Mutations::IncidentManagement::TimelineEvent::Create, feature_cat
     context 'when a user has permissions to create a timeline event' do
       let(:expected_timeline_event) do
         instance_double(
-          'IncidentManagement::TimelineEvent',
+          IncidentManagement::TimelineEvent,
           note: args[:note],
           occurred_at: args[:occurred_at].to_s,
           incident: incident,

@@ -63,6 +63,29 @@ RSpec.describe 'gitlab:click_house:schema', :click_house, feature_category: :dat
       run_rake_task('gitlab:clickhouse:schema:dump:main')
     end
 
+    it 'normalizes version-specific formatting in the written schema' do
+      raw_schema = "CREATE TABLE t\n(\n    `id` Int64\n)\nENGINE = MergeTree\nPRIMARY KEY (id)\nORDER BY (id);\n\n" \
+        "CREATE TABLE n\n(\n    `id` Int64\n)\nENGINE = `Null`"
+
+      allow_next_instance_of(ClickHouse::Connection) do |connection|
+        allow(connection).to receive(:select).and_wrap_original do |original, query|
+          next [{ 'all_statements' => raw_schema }] if query.to_sql.include?('all_statements')
+
+          original.call(query)
+        end
+      end
+      allow(ClickHouse::SchemaCache).to receive(:dump)
+      allow(File).to receive(:writable?).with(schema_sql_path).and_return(true)
+
+      expect(File).to receive(:write).with(
+        schema_sql_path,
+        "CREATE TABLE t\n(\n    `id` Int64\n)\nENGINE = MergeTree\nPRIMARY KEY id\nORDER BY id;\n\n" \
+          "CREATE TABLE n\n(\n    `id` Int64\n)\nENGINE = Null"
+      )
+
+      run_rake_task('gitlab:clickhouse:schema:dump:main')
+    end
+
     context 'when in development environment' do
       before do
         allow(Rails.env).to receive_messages(development?: true, test?: false)

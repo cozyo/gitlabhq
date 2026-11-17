@@ -151,19 +151,5 @@ RSpec.describe Gitlab::DatabaseImporters::ProgrammingLanguagesImporter,
           .to have_attributes(name: 'JavaScript', color: '#f1e05a')
       end
     end
-
-    context 'when a vendor name belongs to a legacy row without a stable ID' do
-      it 'preserves the legacy row and imports other definitions', :aggregate_failures do
-        name_match = create(:programming_language, language_id: nil, name: 'Ruby', color: '#000000')
-
-        expect { import_languages }.not_to raise_error
-
-        expect(name_match.reload).to have_attributes(language_id: nil, name: 'Ruby', color: '#000000')
-        expect(ProgrammingLanguage.where(name: 'Ruby').pluck(:language_id)).to match_array([nil])
-        expect(ProgrammingLanguage.find_by(language_id: 326)).to be_nil
-        expect(ProgrammingLanguage.find_by(language_id: 183))
-          .to have_attributes(name: 'JavaScript', color: '#f1e05a')
-      end
-    end
   end
 end

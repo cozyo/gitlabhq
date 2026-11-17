@@ -4,3 +4,6 @@ database: main
 replication_targets:
 - name: clickhouse_main
   target: siphon_banned_users
+- name: gcs_parquet_consumer
+  dedup_by:
+  - user_id

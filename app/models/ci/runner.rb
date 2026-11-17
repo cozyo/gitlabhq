@@ -11,13 +11,14 @@ module Ci
     include FeatureGate
     include Gitlab::Utils::StrongMemoize
     include Presentable
-    include EachBatch
     include Ci::HasRunnerStatus
     include Ci::Taggable
 
     extend ::Gitlab::Utils::Override
 
     self.primary_key = :id
+
+    ignore_column :allowed_plan_ids, remove_with: '19.8', remove_after: '2026-12-17'
 
     add_authentication_token_field :token,
       encrypted: :required,
@@ -58,7 +59,8 @@ module Ci
 
     # Prefix assigned to runners created from the UI, instead of registered via the command line
     CREATED_RUNNER_TOKEN_PREFIX = 'glrt-'
-    CREATED_RUNNER_TOKEN_PREFIX_PATTERN = /\A(?:[a-zA-Z0-9]+-)?#{Regexp.escape(CREATED_RUNNER_TOKEN_PREFIX)}/
+    CREATED_RUNNER_TOKEN_PREFIX_PATTERN =
+      ::Authn::TokenField::PrefixHelper.optional_instance_prefix_pattern(CREATED_RUNNER_TOKEN_PREFIX)
     REGISTRATION_RUNNER_TOKEN_PREFIX = 'glrtr-'
 
     RUNNER_SHORT_SHA_LENGTH = 8
@@ -115,6 +117,8 @@ module Ci
     has_one :last_build, -> { order('id DESC') }, class_name: 'Ci::Build'
 
     belongs_to :creator, class_name: 'User', optional: true
+
+    attr_readonly :uuid
 
     before_save :ensure_token
     before_save :ensure_uuid
@@ -591,10 +595,18 @@ module Ci
       end
     end
 
-    def ensure_manager(system_xid)
+    # before_creating runs only when no manager exists yet, right before it is created.
+    def ensure_manager(system_xid, before_creating: nil)
       # runner_type in the find conditions enables ci_runner_machines partition pruning.
       attrs = { runner: self, system_xid: system_xid.to_s }
       attrs[:runner_type] = runner_type if self.class.ci_runner_partition_pruning_enabled?
+
+      if before_creating
+        existing = RunnerManager.find_by(**attrs)
+        return existing if existing
+
+        before_creating.call
+      end
 
       # rubocop: disable Performance/ActiveRecordSubtransactionMethods -- This is used only in API endpoints outside of transactions
       RunnerManager.safe_find_or_create_by!(**attrs) do |m|
@@ -630,34 +642,7 @@ module Ci
       write_attribute(:uuid, Gitlab::Utils.uuid_v7) unless read_attribute(:uuid).present?
     end
 
-    # Each existing runner needs to have a uuid.
-    # We do this on read to cover the window between adding the UUID column
-    # and the background migration completing the backfill.
-    # TODO: Remove this override once BackfillCiRunnersUuid is finalized in milestone 19.6.
-    def uuid
-      ensure_uuid!
-      read_attribute(:uuid)
-    end
-
     private
-
-    # Transitional helper supporting the lazy uuid getter above.
-    # Do not call from new code - this method exists only to backfill
-    # uuids for runners that pre-date the column being added.
-    # TODO: Remove this method once BackfillCiRunnersUuid is finalized in milestone 19.6.
-    def ensure_uuid!
-      return if read_attribute(:uuid).present?
-      return unless Gitlab::Database.read_write?
-
-      new_uuid = Gitlab::Utils.uuid_v7
-      updated = self.class.where(id: id, uuid: nil).update_all(uuid: new_uuid)
-
-      if updated == 1
-        write_attribute(:uuid, new_uuid)
-      else
-        write_attribute(:uuid, self.class.where(id: id).pick(:uuid))
-      end
-    end
 
     scope :with_upgrade_status, ->(upgrade_status) do
       joins(:runner_managers).merge(RunnerManager.with_upgrade_status(upgrade_status))

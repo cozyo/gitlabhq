@@ -82,6 +82,7 @@ module Ci
 
       def export_data
         pipeline_data = Gitlab::DataBuilder::Pipeline.build(pipeline)
+        pipeline_data = with_requested_tags(pipeline_data) if export_types.intersect?(%w[traces logs])
 
         export_types.each do |export_type|
           case export_type
@@ -93,6 +94,18 @@ module Ci
             export_logs(pipeline_data)
           end
         end
+      end
+
+      def with_requested_tags(pipeline_data)
+        builds = pipeline_data[:builds].to_a
+        # Reuses the latest_builds association loaded by forcing :builds above, so this adds no queries.
+        tags_by_build_id = pipeline.latest_builds.to_h { |build| [build.id, build.tag_list.to_a] }
+
+        pipeline_data.merge(
+          builds: builds.map do |build|
+            build.merge(requested_tags: tags_by_build_id.fetch(build[:id]))
+          end
+        )
       end
 
       def export_traces(pipeline_data)

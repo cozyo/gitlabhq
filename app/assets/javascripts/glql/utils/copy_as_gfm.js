@@ -83,6 +83,10 @@ export async function writeToClipboard(html, text) {
  * views that render no label of their own inside the copied element.
  */
 export async function copyGLQLNodeAsGFM(el, { label } = {}) {
+  // Status rows and screen-reader text are marked `data-gfm-ignore`, and stay out of the copy.
+  const visible = el.cloneNode(true);
+  visible.querySelectorAll('[data-gfm-ignore]').forEach((ignored) => ignored.remove());
+
   const transform = (e) => {
     [...e.querySelectorAll('time[title]')].forEach((time) => {
       // eslint-disable-next-line no-param-reassign
@@ -91,11 +95,11 @@ export async function copyGLQLNodeAsGFM(el, { label } = {}) {
   };
 
   const div = document.createElement('div');
-  div.appendChild(el.cloneNode(true));
+  div.appendChild(visible.cloneNode(true));
   transform(div);
 
   const html = label ? `<p>${escape(label)}</p>${div.innerHTML}` : div.innerHTML;
-  const markdown = await CopyAsGFM.nodeToGFM(el);
+  const markdown = await CopyAsGFM.nodeToGFM(visible);
   const text = label ? `${escapeGfmParagraph(label)}\n\n${markdown}` : markdown;
 
   await writeToClipboard(html, text);

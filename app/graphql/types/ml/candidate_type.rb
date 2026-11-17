@@ -7,6 +7,9 @@ module Types
       graphql_name 'MlCandidate'
       description 'Candidate for a model version in the model registry'
 
+      CALL_LIMIT_DESCRIPTION = 'When the `limit_ml_candidate_graphql_fields` feature flag is enabled for the ' \
+        "candidate's project, this field can only be resolved for one candidate per operation."
+
       authorize_granular_token permissions: :read_ml_flow_run, boundary: :project, boundary_type: :project
 
       connection_type_class Types::LimitedCountableConnectionType
@@ -35,15 +38,21 @@ module Types
 
       field :params, ::Types::Ml::CandidateParamType.connection_type,
         null: false,
-        description: 'Parameters for the candidate.'
+        description: "Parameters for the candidate. #{CALL_LIMIT_DESCRIPTION}" do
+        extension ::Gitlab::Graphql::Limit::MlCandidateFieldCallCount, limit: 1
+      end
 
       field :metrics, ::Types::Ml::CandidateMetricType.connection_type,
         null: false,
-        description: 'Metrics for the candidate.'
+        description: "Metrics for the candidate. #{CALL_LIMIT_DESCRIPTION}" do
+        extension ::Gitlab::Graphql::Limit::MlCandidateFieldCallCount, limit: 1
+      end
 
       field :metadata, ::Types::Ml::CandidateMetadataType.connection_type,
         null: false,
-        description: 'Metadata entries for the candidate.'
+        description: "Metadata entries for the candidate. #{CALL_LIMIT_DESCRIPTION}" do
+        extension ::Gitlab::Graphql::Limit::MlCandidateFieldCallCount, limit: 1
+      end
 
       field :ci_job, ::Types::Ci::JobType,
         null: true,

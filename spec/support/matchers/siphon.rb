@@ -258,3 +258,25 @@ RSpec::Matchers.define :have_correct_replication_target do |clickhouse_table_nam
     "expected #{content['table']} to have correct replication target, but:\n  " + @errors.join("\n  ")
   end
 end
+
+RSpec::Matchers.define :have_correct_gcs_replication_target do |pg_table|
+  match do |content|
+    @errors = []
+
+    target = Array(content['replication_targets']).find { |t| t['name'] == 'gcs_parquet_consumer' }
+    next true unless target&.key?('dedup_by')
+
+    postgresql_primary_keys = ApplicationRecord.connection.primary_keys(pg_table)
+
+    if target['dedup_by'] != postgresql_primary_keys
+      @errors << "dedup_by [#{Array(target['dedup_by']).join(', ')}] does not match " \
+        "PG primary keys [#{postgresql_primary_keys.join(', ')}]"
+    end
+
+    @errors.empty?
+  end
+
+  failure_message do |content|
+    "expected #{content['table']} to have a correct gcs_parquet_consumer target, but:\n  " + @errors.join("\n  ")
+  end
+end

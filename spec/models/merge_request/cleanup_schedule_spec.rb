@@ -15,7 +15,7 @@ RSpec.describe MergeRequest::CleanupSchedule, feature_category: :code_review_wor
     let(:cleanup_schedule) { create(:merge_request_cleanup_schedule) }
 
     it 'sets status to unstarted by default' do
-      expect(cleanup_schedule).to be_unstarted
+      expect(build_stubbed(:merge_request_cleanup_schedule)).to be_unstarted
     end
 
     describe '#run' do
@@ -26,7 +26,7 @@ RSpec.describe MergeRequest::CleanupSchedule, feature_category: :code_review_wor
       end
 
       context 'when previous status is not unstarted' do
-        let(:cleanup_schedule) { create(:merge_request_cleanup_schedule, :running) }
+        let(:cleanup_schedule) { build_stubbed(:merge_request_cleanup_schedule, :running) }
 
         it 'does not change status' do
           expect { cleanup_schedule.run }.not_to change { cleanup_schedule.status }
@@ -48,7 +48,7 @@ RSpec.describe MergeRequest::CleanupSchedule, feature_category: :code_review_wor
       end
 
       context 'when previous status is not running' do
-        let(:cleanup_schedule) { create(:merge_request_cleanup_schedule) }
+        let(:cleanup_schedule) { build_stubbed(:merge_request_cleanup_schedule) }
 
         it 'does not change status' do
           expect { cleanup_schedule.retry }.not_to change { cleanup_schedule.status }
@@ -70,7 +70,7 @@ RSpec.describe MergeRequest::CleanupSchedule, feature_category: :code_review_wor
       end
 
       context 'when previous status is not running' do
-        let(:cleanup_schedule) { create(:merge_request_cleanup_schedule, :completed) }
+        let(:cleanup_schedule) { build_stubbed(:merge_request_cleanup_schedule, :completed) }
 
         it 'does not change status' do
           expect { cleanup_schedule.complete }.not_to change { cleanup_schedule.status }
@@ -92,7 +92,7 @@ RSpec.describe MergeRequest::CleanupSchedule, feature_category: :code_review_wor
       end
 
       context 'when previous status is not running' do
-        let(:cleanup_schedule) { create(:merge_request_cleanup_schedule, :failed) }
+        let(:cleanup_schedule) { build_stubbed(:merge_request_cleanup_schedule, :failed) }
 
         it 'does not change status' do
           expect { cleanup_schedule.mark_as_failed }.not_to change { cleanup_schedule.status }

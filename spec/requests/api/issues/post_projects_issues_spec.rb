@@ -558,7 +558,7 @@ RSpec.describe API::Issues, :aggregate_failures, feature_category: :team_plannin
 
     before do
       expect_next_instance_of(Issue) do |instance|
-        expect(instance).to receive(:check_for_spam).with(user: user, action: :create).and_call_original
+        expect(instance).to receive(:check_for_spam).with(user: user, action: :create, skip_rate_limit: false).and_call_original
       end
 
       expect_next_instance_of(Spam::AkismetService) do |akismet_service|
@@ -635,6 +635,37 @@ RSpec.describe API::Issues, :aggregate_failures, feature_category: :team_plannin
 
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response['project_id']).to eq(target_project.id)
+      end
+
+      context 'when the user reaches the work item move limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(work_item_move_limit: 1)
+        end
+
+        it 'returns 429 and keeps the issue in place' do
+          other_issue = create(:issue, project: project)
+
+          post api("/projects/#{project.id}/issues/#{other_issue.iid}/move", user), params: { to_project_id: target_project.id }
+          expect(response).to have_gitlab_http_status(:created)
+
+          post api(path, user), params: { to_project_id: target_project.id }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(json_response['message']['error'])
+            .to eq('This endpoint has been requested too many times. Try again later.')
+          expect(issue.reload.project).to eq(project)
+        end
+
+        it 'does not throttle another user' do
+          other_user = create(:user, reporter_of: project, maintainer_of: target_project)
+          other_issue = create(:issue, project: project)
+
+          post api(path, user), params: { to_project_id: target_project.id }
+          post api("/projects/#{project.id}/issues/#{other_issue.iid}/move", other_user),
+            params: { to_project_id: target_project.id }
+
+          expect(response).to have_gitlab_http_status(:created)
+        end
       end
 
       context 'when the author explicitly unsubscribed from the issue' do
@@ -783,6 +814,33 @@ RSpec.describe API::Issues, :aggregate_failures, feature_category: :team_plannin
         context 'when the user can admin the target project' do
           it_behaves_like 'clones the issue' do
             let(:target_project) { valid_target_project }
+          end
+
+          context 'when the user reaches the work item move limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+            before do
+              stub_application_setting(work_item_move_limit: 1)
+            end
+
+            it 'returns 429 and does not clone the issue' do
+              post_clone_issue(user, issue, valid_target_project)
+              expect(response).to have_gitlab_http_status(:created)
+
+              expect { post_clone_issue(user, issue, valid_target_project) }
+                .not_to change { valid_target_project.issues.count }
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+              expect(json_response['message']['error'])
+                .to eq('This endpoint has been requested too many times. Try again later.')
+            end
+
+            it 'does not throttle another user' do
+              other_user = create(:user, reporter_of: project, maintainer_of: valid_target_project)
+
+              post_clone_issue(user, issue, valid_target_project)
+              post_clone_issue(other_user, issue, valid_target_project)
+
+              expect(response).to have_gitlab_http_status(:created)
+            end
           end
 
           context 'when target project is the same source project' do

@@ -1,24 +1,8 @@
 import { GlDisclosureDropdownItem, GlToggle } from '@gitlab/ui';
-import { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import WorkItemDisplaySettingsEmptyGroups from '~/work_items/list/components/work_item_display_settings_empty_groups.vue';
-import {
-  persistMetadataPreference,
-  alertPreferenceError,
-} from '~/work_items/list/display_settings_preferences';
-
-jest.mock('~/work_items/list/display_settings_preferences', () => ({
-  persistMetadataPreference: jest.fn(),
-  alertPreferenceError: jest.fn(),
-}));
-
-const DEFAULT_PROPS = {
-  fullPath: 'gitlab-org/gitlab',
-  workItemTypeId: 'gid://gitlab/WorkItems::Type/8',
-  sortKey: 'CREATED_DESC',
-};
 
 describe('WorkItemDisplaySettingsEmptyGroups', () => {
   let wrapper;
@@ -28,16 +12,9 @@ describe('WorkItemDisplaySettingsEmptyGroups', () => {
 
   const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(WorkItemDisplaySettingsEmptyGroups, {
-      propsData: {
-        ...DEFAULT_PROPS,
-        ...props,
-      },
+      propsData: props,
     });
   };
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
 
   it('defaults the toggle to true when namespacePreferences is empty', () => {
     createComponent();
@@ -51,7 +28,7 @@ describe('WorkItemDisplaySettingsEmptyGroups', () => {
     expect(findToggle().props('value')).toBe(false);
   });
 
-  it('persists the toggled value as a user preference, preserving other settings', async () => {
+  it('emits the toggled value, preserving other settings', async () => {
     createComponent({
       props: { namespacePreferences: { showEmptyGroups: true, hiddenMetadataKeys: ['labels'] } },
     });
@@ -59,61 +36,9 @@ describe('WorkItemDisplaySettingsEmptyGroups', () => {
     findToggleItem().vm.$emit('action');
     await waitForPromises();
 
-    // No apolloProvider is stubbed in this shallow mount, so $apollo is undefined here.
-    expect(persistMetadataPreference).toHaveBeenCalledWith({
-      apolloClient: undefined,
-      namespace: 'gitlab-org/gitlab',
-      workItemTypeId: 'gid://gitlab/WorkItems::Type/8',
-      userPreferencesOnly: false,
-      displaySettings: { showEmptyGroups: false, hiddenMetadataKeys: ['labels'] },
-      sort: 'CREATED_DESC',
-    });
-  });
-
-  it('shows a loading state while persisting', async () => {
-    let resolvePersist;
-    persistMetadataPreference.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolvePersist = resolve;
-        }),
-    );
-    createComponent();
-
-    expect(findToggle().props('isLoading')).toBe(false);
-
-    findToggleItem().vm.$emit('action');
-    await nextTick();
-
-    expect(findToggle().props('isLoading')).toBe(true);
-
-    resolvePersist();
-    await waitForPromises();
-
-    expect(findToggle().props('isLoading')).toBe(false);
-  });
-
-  it('shows an alert when persisting fails', async () => {
-    const error = new Error('Network error');
-    persistMetadataPreference.mockRejectedValueOnce(error);
-    createComponent();
-
-    findToggleItem().vm.$emit('action');
-    await waitForPromises();
-
-    expect(alertPreferenceError).toHaveBeenCalledWith(error);
-  });
-
-  describe('when the view is a saved view', () => {
-    it('emits update-settings instead of persisting', async () => {
-      createComponent({ props: { isSavedView: true } });
-
-      findToggleItem().vm.$emit('action');
-      await waitForPromises();
-
-      expect(wrapper.emitted('update-settings')).toEqual([[{ showEmptyGroups: false }]]);
-      expect(persistMetadataPreference).not.toHaveBeenCalled();
-    });
+    expect(wrapper.emitted('update-settings')).toEqual([
+      [{ showEmptyGroups: false, hiddenMetadataKeys: ['labels'] }],
+    ]);
   });
 
   describe('tracking', () => {

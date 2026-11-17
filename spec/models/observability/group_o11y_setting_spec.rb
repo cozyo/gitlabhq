@@ -193,6 +193,44 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
     end
   end
 
+  describe '.hosted_service?' do
+    # EE prepends an override, so reach past it to the definition FOSS runs.
+    let(:foss_implementation) do
+      method = described_class.method(:hosted_service?)
+      method.super_method || method
+    end
+
+    it 'is false, so the service URL field is offered' do
+      expect(foss_implementation.call).to be(false)
+    end
+  end
+
+  describe '.human_attribute_name' do
+    context 'when the service is GitLab-hosted' do
+      before do
+        allow(described_class).to receive(:hosted_service?).and_return(true)
+      end
+
+      it 'names the url after the service name field shown on the form' do
+        expect(described_class.human_attribute_name(:o11y_service_url)).to eq('O11y service name')
+      end
+    end
+
+    context 'when the service is self-hosted' do
+      before do
+        allow(described_class).to receive(:hosted_service?).and_return(false)
+      end
+
+      it 'names the url after the service url field shown on the form' do
+        expect(described_class.human_attribute_name(:o11y_service_url)).to eq('O11y service URL')
+      end
+    end
+
+    it 'falls back to the default name for other attributes' do
+      expect(described_class.human_attribute_name(:o11y_service_user_email)).to eq('O11y service user email')
+    end
+  end
+
   describe '.find_by_group_id' do
     let_it_be(:group1) { create(:group) }
     let_it_be(:group2) { create(:group) }
@@ -481,7 +519,7 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
     end
 
     it 'associates with a group' do
-      setting = create(:observability_group_o11y_setting)
+      setting = build_stubbed(:observability_group_o11y_setting)
       expect(setting.group).to be_present
     end
   end
@@ -534,7 +572,7 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
     end
 
     context 'when ancestor_ids is empty' do
-      let(:group) { create(:group) }
+      let(:group) { build_stubbed(:group) }
 
       it 'returns nil when ancestor_ids is empty' do
         allow(group).to receive(:traversal_ids).and_return([])

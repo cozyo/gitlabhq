@@ -11,11 +11,20 @@
   - if alerts?
     - c.with_alerts do
       = alerts
+  - if loading?
+    - c.with_loading do
+      = loading
+  - elsif @loading
+    - c.with_loading_skeleton do
+      = render ::Layouts::DetailLayoutSkeletonComponent.new(sidebar: sidebar?, widgets: widgets?, activity: activity?)
 
   .gl-detail-layout-container{ class: class_names('gl-detail-layout-container-has-sidebar': sidebar?), data: { testid: 'detail-layout-container' } }
+    - if sidebar? && @sidebar_first
+      .gl-detail-layout-sidebar{ data: { testid: 'detail-layout-sidebar' } }
+        = sidebar
     .gl-detail-layout-content{ data: { testid: 'detail-layout-content' } }
       = content
-    - if sidebar?
+    - if sidebar? && !@sidebar_first
       .gl-detail-layout-sidebar{ data: { testid: 'detail-layout-sidebar' } }
         = sidebar
     - if widgets?

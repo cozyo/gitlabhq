@@ -4,6 +4,8 @@ module Issuable
   class BulkUpdateService
     include Gitlab::Allowable
 
+    RATE_LIMITED_TYPES = %w[issue epic].freeze
+
     attr_accessor :parent, :current_user, :params
 
     def initialize(parent, user = nil, params = {})
@@ -14,6 +16,7 @@ module Issuable
 
     def execute(type)
       model_ids = ids_from_params(params.delete(:issuable_ids))
+      check_rate_limit!(type, model_ids.size)
       set_update_params(type)
       updated_issuables = update_issuables(type, model_ids)
 
@@ -30,11 +33,17 @@ module Issuable
       end
 
       response_success(payload: { count: updated_issuables.size })
-    rescue ArgumentError => e
+    rescue ArgumentError, ::WorkItems::BulkUpdateRateLimiter::TooManyItemsError => e
       response_error(e.message, 422)
     end
 
     private
+
+    def check_rate_limit!(type, item_count)
+      return unless RATE_LIMITED_TYPES.include?(type)
+
+      ::WorkItems::BulkUpdateRateLimiter.new(user: current_user, item_count: item_count).check!
+    end
 
     def ids_from_params(issuable_ids)
       return issuable_ids if issuable_ids.is_a?(Array)
@@ -71,11 +80,7 @@ module Issuable
       items.each do |issuable|
         next unless can?(current_user, :"update_#{type}", issuable)
 
-        update_class.new(
-          **update_class.constructor_container_arg(issuable.issuing_parent),
-          current_user: current_user,
-          params: dup_params
-        ).execute(issuable)
+        update_issuable(update_class, type, issuable)
 
         authorized_issuables << issuable
       rescue ::Issuable::Callbacks::Base::Error => e
@@ -84,6 +89,19 @@ module Issuable
       end
 
       authorized_issuables
+    end
+
+    def update_issuable(update_class, type, issuable)
+      service = update_class.new(
+        **update_class.constructor_container_arg(issuable.issuing_parent),
+        current_user: current_user,
+        params: dup_params
+      )
+
+      # The batch was already charged to both limits in check_rate_limit!, so its items skip the per-item check.
+      return service.execute(issuable) unless RATE_LIMITED_TYPES.include?(type)
+
+      service.execute_without_rate_limiting(issuable)
     end
 
     def failed_messages

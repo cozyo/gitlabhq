@@ -30,7 +30,7 @@ module RapidDiffs
     def diff_files_for_streaming(diff_options = {})
       # Duplicate `diff_options` so in case it gets mutated during the rest of
       # code path, it won't affect other callers of that `diff_options`.
-      collection = resource.diffs_for_streaming(diff_options.dup)
+      collection = resource.diffs_for_streaming(diff_options.merge(collapse_deleted_files: true))
       with_linked_file_first(transform_file_collection(collection))
     end
 
@@ -49,7 +49,8 @@ module RapidDiffs
       return @linked_file if defined?(@linked_file)
 
       @linked_file = begin
-        collection = resource.diffs(diff_options.merge({
+        # A deep link has to land on visible lines, so the linked file is never collapsed for being deleted.
+        collection = resource.diffs(diff_options.except(:collapse_deleted_files).merge({
           paths: [linked_file_params[:old_path], linked_file_params[:new_path]].compact
         }))
         file = collection.diff_files.first
@@ -186,7 +187,7 @@ module RapidDiffs
     end
 
     def diff_options
-      @diff_options.merge(include_stats: include_diff_stats?)
+      @diff_options.merge(include_stats: include_diff_stats?, collapse_deleted_files: true)
     end
 
     def loaded_diffs_slice

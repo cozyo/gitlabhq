@@ -5,6 +5,11 @@ import gemfileLinker from './utils/gemfile_linker';
 import podspecJsonLinker from './utils/podspec_json_linker';
 import composerJsonLinker from './utils/composer_json_linker';
 import goSumLinker from './utils/go_sum_linker';
+import cartfileLinker from './utils/cartfile_linker';
+import goModLinker from './utils/go_mod_linker';
+import requirementsTxtLinker from './utils/requirements_txt_linker';
+import podfileLinker from './utils/podfile_linker';
+import podspecLinker from './utils/podspec_linker';
 
 const DEPENDENCY_LINKERS = {
   package_json: packageJsonLinker,
@@ -14,6 +19,11 @@ const DEPENDENCY_LINKERS = {
   podspec_json: podspecJsonLinker,
   composer_json: composerJsonLinker,
   go_sum: goSumLinker,
+  cartfile: cartfileLinker,
+  go_mod: goModLinker,
+  requirements_txt: requirementsTxtLinker,
+  podfile: podfileLinker,
+  podspec: podspecLinker,
 };
 
 /**

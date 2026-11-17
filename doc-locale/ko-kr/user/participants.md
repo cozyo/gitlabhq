@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab 작업 항목 및 머지 리퀘스트와 상호작용한 사용자(작성자, 담당자, 댓글을 남기거나 반응을 추가했거나 언급된 사용자 포함)."
 title: 참가자
 ---

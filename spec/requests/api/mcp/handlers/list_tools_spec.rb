@@ -2,8 +2,7 @@
 
 require "spec_helper"
 
-# rubocop:disable RSpec/SpecFilePathFormat -- JSON-RPC has single path for method invocation
-RSpec.describe API::Mcp, 'List tools request', feature_category: :mcp_server do
+RSpec.describe API::Mcp::Handlers::ListTools, feature_category: :mcp_server do
   let_it_be(:user) { create(:user) }
   let_it_be(:access_token) { create(:oauth_access_token, user: user, scopes: [:mcp]) }
 
@@ -39,6 +38,22 @@ RSpec.describe API::Mcp, 'List tools request', feature_category: :mcp_server do
       expect(json_response['result']['tools']).to be_present
     end
 
+    it 'advertises an exact semantic version for every tool' do
+      post_list_tools
+
+      versions = json_response['result']['tools'].to_h do |tool|
+        [tool['name'], tool.dig('_meta', 'com.gitlab/version')]
+      end
+
+      expect(versions).to be_present
+      versions.each do |name, version|
+        expect(version).to match(::Gitlab::Regex.semver_regex),
+          "Tool '#{name}' advertised version #{version.inspect}, expected an exact semantic version"
+      end
+    end
+
+    it_behaves_like 'a Grape-backed MCP tool'
+
     it 'registers and surfaces every MCP tool service defined in the codebase', :eager_load, :aggregate_failures do
       defined_tools = Mcp::Tools::Base::BaseService.descendants
         .reject { |klass| klass.superclass == Mcp::Tools::Base::BaseService }
@@ -60,47 +75,99 @@ RSpec.describe API::Mcp, 'List tools request', feature_category: :mcp_server do
 
       expected_annotations = {
         # write, non-destructive
-        'add_branch' => { 'readOnlyHint' => false, 'destructiveHint' => false, 'toolset' => 'repository' },
-        'save_merge_request' => { 'readOnlyHint' => false, 'destructiveHint' => false,
-                                  'toolset' => 'merge_requests' },
-        'fork_repository' => { 'readOnlyHint' => false, 'destructiveHint' => false, 'toolset' => 'repository' },
-        'link_work_items' => { 'readOnlyHint' => false, 'destructiveHint' => false, 'toolset' => 'work_items' },
-        'save_merge_request_review' => { 'readOnlyHint' => false, 'destructiveHint' => false,
-                                         'toolset' => 'merge_requests' },
-        'save_note' => { 'readOnlyHint' => false, 'destructiveHint' => false, 'toolset' => 'core' },
-        'save_work_item' => { 'readOnlyHint' => false, 'destructiveHint' => false, 'toolset' => 'work_items' },
+        'add_branch' => { 'title' => 'Create branch', 'readOnlyHint' => false, 'destructiveHint' => false,
+                          'idempotentHint' => true, 'openWorldHint' => true },
+        'fork_repository' => { 'title' => 'Fork project', 'readOnlyHint' => false, 'destructiveHint' => false,
+                               'idempotentHint' => false, 'openWorldHint' => false },
+        'link_work_items' => { 'title' => 'Link work items', 'readOnlyHint' => false, 'destructiveHint' => false,
+                               'idempotentHint' => true, 'openWorldHint' => false },
+        'save_project' => { 'title' => 'Create project', 'readOnlyHint' => false, 'destructiveHint' => false,
+                            'idempotentHint' => false, 'openWorldHint' => true },
         # write, destructive
-        'accept_merge_request' => { 'readOnlyHint' => false, 'destructiveHint' => true,
-                                    'toolset' => 'merge_requests' },
-        'add_commit' => { 'readOnlyHint' => false, 'destructiveHint' => true, 'toolset' => 'repository' },
-        'save_pipeline' => { 'readOnlyHint' => false, 'destructiveHint' => true, 'toolset' => 'ci' },
+        'accept_merge_request' => { 'title' => 'Merge merge request', 'readOnlyHint' => false,
+                                    'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => true },
+        'add_commit' => { 'title' => 'Create commit', 'readOnlyHint' => false, 'destructiveHint' => true,
+                          'idempotentHint' => false, 'openWorldHint' => true },
+        'save_merge_request' => { 'title' => 'Create or update merge request', 'readOnlyHint' => false,
+                                  'destructiveHint' => true, 'idempotentHint' => false, 'openWorldHint' => true },
+        'save_merge_request_review' => { 'title' => 'Comment on or review merge request', 'readOnlyHint' => false,
+                                         'destructiveHint' => true, 'idempotentHint' => false,
+                                         'openWorldHint' => true },
+        'save_note' => { 'title' => 'Add comment', 'readOnlyHint' => false, 'destructiveHint' => true,
+                         'idempotentHint' => false, 'openWorldHint' => false },
+        'save_pipeline' => { 'title' => 'Run or update pipeline', 'readOnlyHint' => false, 'destructiveHint' => true,
+                             'idempotentHint' => false, 'openWorldHint' => true },
+        'save_pipeline_job' => { 'title' => 'Play job', 'readOnlyHint' => false, 'destructiveHint' => true,
+                                 'idempotentHint' => false, 'openWorldHint' => true },
+        'save_work_item' => { 'title' => 'Create or update work item', 'readOnlyHint' => false,
+                              'destructiveHint' => true, 'idempotentHint' => false, 'openWorldHint' => false },
         # read-only
-        'get_artifact_file' => { 'readOnlyHint' => true, 'toolset' => 'ci' },
-        'get_commit' => { 'readOnlyHint' => true, 'toolset' => 'repository' },
-        'get_job' => { 'readOnlyHint' => true, 'toolset' => 'ci' },
-        'get_mcp_server_version' => { 'readOnlyHint' => true, 'toolset' => 'meta' },
-        'get_merge_request' => { 'readOnlyHint' => true, 'toolset' => 'merge_requests' },
-        'get_pipeline' => { 'readOnlyHint' => true, 'toolset' => 'ci' },
-        'get_project' => { 'readOnlyHint' => true, 'toolset' => 'core' },
-        'get_repository_file' => { 'readOnlyHint' => true, 'toolset' => 'repository' },
-        'get_saved_view_work_items' => { 'readOnlyHint' => true, 'toolset' => 'work_items' },
-        'get_user' => { 'readOnlyHint' => true, 'toolset' => 'core' },
-        'get_work_item' => { 'readOnlyHint' => true, 'toolset' => 'work_items' },
-        'get_work_item_types' => { 'readOnlyHint' => true, 'toolset' => 'work_items' },
-        'list_branches' => { 'readOnlyHint' => true, 'toolset' => 'repository' },
-        'list_commits' => { 'readOnlyHint' => true, 'toolset' => 'repository' },
-        'list_groups' => { 'readOnlyHint' => true, 'toolset' => 'core' },
-        'list_merge_requests' => { 'readOnlyHint' => true, 'toolset' => 'merge_requests' },
-        'list_project_members' => { 'readOnlyHint' => true, 'toolset' => 'core' },
-        'list_pipelines' => { 'readOnlyHint' => true, 'toolset' => 'ci' },
-        'list_projects' => { 'readOnlyHint' => true, 'toolset' => 'core' },
-        'list_releases' => { 'readOnlyHint' => true, 'toolset' => 'repository' },
-        'list_repository_tree' => { 'readOnlyHint' => true, 'toolset' => 'repository' },
-        'list_tags' => { 'readOnlyHint' => true, 'toolset' => 'repository' },
-        'list_work_items' => { 'readOnlyHint' => true, 'toolset' => 'work_items' },
-        'search' => { 'readOnlyHint' => true, 'toolset' => 'core' },
-        'search_labels' => { 'readOnlyHint' => true, 'toolset' => 'core' },
-        'list_wiki_pages' => { 'readOnlyHint' => true, 'toolset' => 'wikis' }
+        'get_artifact_file' => { 'title' => 'Get job artifact file', 'readOnlyHint' => true, 'idempotentHint' => true,
+                                 'openWorldHint' => false },
+        'get_commit' => { 'title' => 'Get commit', 'readOnlyHint' => true, 'idempotentHint' => true,
+                          'openWorldHint' => false },
+        'get_job' => { 'title' => 'Get job', 'readOnlyHint' => true, 'idempotentHint' => true,
+                       'openWorldHint' => false },
+        'get_mcp_server_version' => { 'title' => 'Get MCP server version', 'readOnlyHint' => true,
+                                      'idempotentHint' => true, 'openWorldHint' => false },
+        'get_merge_request' => { 'title' => 'Get merge request', 'readOnlyHint' => true, 'idempotentHint' => true,
+                                 'openWorldHint' => false },
+        'get_pages_content' => { 'title' => 'Get Pages content', 'readOnlyHint' => true, 'idempotentHint' => true,
+                                 'openWorldHint' => false },
+        'get_pipeline' => { 'title' => 'Get pipeline', 'readOnlyHint' => true, 'idempotentHint' => true,
+                            'openWorldHint' => false },
+        'get_project' => { 'title' => 'Get project', 'readOnlyHint' => true, 'idempotentHint' => true,
+                           'openWorldHint' => false },
+        'get_repository_file' => { 'title' => 'Get repository file', 'readOnlyHint' => true, 'idempotentHint' => true,
+                                   'openWorldHint' => false },
+        'get_saved_view_work_items' => { 'title' => 'Get work items in saved view', 'readOnlyHint' => true,
+                                         'idempotentHint' => true, 'openWorldHint' => false },
+        'get_user' => { 'title' => 'Get user', 'readOnlyHint' => true, 'idempotentHint' => true,
+                        'openWorldHint' => false },
+        'get_work_item' => { 'title' => 'Get work item', 'readOnlyHint' => true, 'idempotentHint' => true,
+                             'openWorldHint' => false },
+        'get_work_item_types' => { 'title' => 'Get work item types', 'readOnlyHint' => true, 'idempotentHint' => true,
+                                   'openWorldHint' => false },
+        'list_branches' => { 'title' => 'List branches', 'readOnlyHint' => true, 'idempotentHint' => true,
+                             'openWorldHint' => false },
+        'list_commits' => { 'title' => 'List commits', 'readOnlyHint' => true, 'idempotentHint' => true,
+                            'openWorldHint' => false },
+        'list_groups' => { 'title' => 'List groups', 'readOnlyHint' => true, 'idempotentHint' => true,
+                           'openWorldHint' => false },
+        'list_merge_requests' => { 'title' => 'List merge requests', 'readOnlyHint' => true, 'idempotentHint' => true,
+                                   'openWorldHint' => false },
+        'list_milestones' => { 'title' => 'List milestones', 'readOnlyHint' => true, 'idempotentHint' => true,
+                               'openWorldHint' => false },
+        'list_project_members' => { 'title' => 'List project members', 'readOnlyHint' => true, 'idempotentHint' => true,
+                                    'openWorldHint' => false },
+        'list_pipeline_schedules' => { 'title' => 'List pipeline schedules', 'readOnlyHint' => true,
+                                       'idempotentHint' => true, 'openWorldHint' => false },
+        'list_pipelines' => { 'title' => 'List pipelines', 'readOnlyHint' => true, 'idempotentHint' => true,
+                              'openWorldHint' => false },
+        'list_projects' => { 'title' => 'List projects', 'readOnlyHint' => true, 'idempotentHint' => true,
+                             'openWorldHint' => false },
+        'list_releases' => { 'title' => 'List releases', 'readOnlyHint' => true, 'idempotentHint' => true,
+                             'openWorldHint' => false },
+        'list_repository_tree' => { 'title' => 'List repository tree', 'readOnlyHint' => true, 'idempotentHint' => true,
+                                    'openWorldHint' => false },
+        'list_tags' => { 'title' => 'List tags', 'readOnlyHint' => true, 'idempotentHint' => true,
+                         'openWorldHint' => false },
+        'list_user_events' => { 'title' => 'List user events', 'readOnlyHint' => true, 'idempotentHint' => true,
+                                'openWorldHint' => false },
+        'list_todos' => { 'title' => 'List to-do items', 'readOnlyHint' => true, 'idempotentHint' => true,
+                          'openWorldHint' => false },
+        'list_work_item_saved_views' => { 'title' => 'List work item saved views', 'readOnlyHint' => true,
+                                          'idempotentHint' => true, 'openWorldHint' => false },
+        'list_work_items' => { 'title' => 'List work items', 'readOnlyHint' => true, 'idempotentHint' => true,
+                               'openWorldHint' => false },
+        'search' => { 'title' => 'Search GitLab', 'readOnlyHint' => true, 'idempotentHint' => true,
+                      'openWorldHint' => false },
+        'search_labels' => { 'title' => 'Search labels', 'readOnlyHint' => true, 'idempotentHint' => true,
+                             'openWorldHint' => false },
+        'list_wiki_pages' => { 'title' => 'List wiki pages', 'readOnlyHint' => true, 'idempotentHint' => true,
+                               'openWorldHint' => false },
+        'get_group' => { 'title' => 'Get group', 'readOnlyHint' => true, 'idempotentHint' => true,
+                         'openWorldHint' => false }
       }
 
       actual_annotations = json_response['result']['tools'].to_h { |tool| [tool['name'], tool['annotations']] }
@@ -203,9 +270,10 @@ RSpec.describe API::Mcp, 'List tools request', feature_category: :mcp_server do
               "JSON Schema requires array types to specify what's in the array using the 'items' property. " \
               "Current schema: #{param_schema.inspect}"
 
-          expect(param_schema['items']).to have_key('type'),
-            "Tool '#{tool_name}' has array parameter '#{param_name}' with 'items' but missing 'type' in items. " \
-              "Current schema: #{param_schema.inspect}"
+          item_keys = param_schema['items'].keys & %w[type oneOf anyOf allOf $ref]
+          expect(item_keys).not_to be_empty,
+            "Tool '#{tool_name}' array param '#{param_name}' items has no 'type' or composition key. " \
+              "Current: #{param_schema.inspect}"
         end
       end
     end
@@ -357,11 +425,12 @@ RSpec.describe API::Mcp, 'List tools request', feature_category: :mcp_server do
         json_response['result']['tools'].find { |tool| tool['name'] == 'get_mcp_server_version' }
       end
 
-      it 'annotates it with the toolset alone', :aggregate_failures do
+      it 'omits annotations and carries the toolset in _meta', :aggregate_failures do
         post_list_tools
 
         expect(unannotated_tool).to be_present
-        expect(unannotated_tool['annotations']).to eq({ 'toolset' => 'meta' })
+        expect(unannotated_tool).not_to have_key('annotations')
+        expect(unannotated_tool['_meta']).to eq({ 'com.gitlab/toolset' => 'meta', 'com.gitlab/version' => '0.1.0' })
       end
     end
 
@@ -551,6 +620,69 @@ RSpec.describe API::Mcp, 'List tools request', feature_category: :mcp_server do
       end
     end
 
+    context 'with toolset selection tracking' do
+      let(:category) { 'API::Mcp::Handlers::ListTools' }
+
+      def post_list_tools_with_headers(headers)
+        post api('/mcp', user, oauth_access_token: access_token), params: params, headers: headers
+      end
+
+      def toolsets_header(value)
+        { 'X-Gitlab-Enabled-Mcp-Server-Toolsets' => value }
+      end
+
+      it 'records the default source when the header is absent' do
+        expect { post_list_tools_with_headers({}) }
+          .to trigger_internal_events('list_mcp_tools')
+          .with(user: user, category: category,
+            additional_properties: { toolset_source: 'default', tools_header_present: 'false' })
+      end
+
+      it 'records the default source when the header is blank' do
+        expect { post_list_tools_with_headers(toolsets_header(' , ')) }
+          .to trigger_internal_events('list_mcp_tools')
+          .with(user: user, category: category,
+            additional_properties: { toolset_source: 'default', tools_header_present: 'false' })
+      end
+
+      it 'records the all source' do
+        expect { post_list_tools_with_headers(toolsets_header('all')) }
+          .to trigger_internal_events('list_mcp_tools')
+          .with(user: user, category: category,
+            additional_properties: { toolset_source: 'all', tools_header_present: 'false' })
+      end
+
+      it 'records sorted requested toolsets for an explicit selection' do
+        expect { post_list_tools_with_headers(toolsets_header('wikis,code_security')) }
+          .to trigger_internal_events('list_mcp_tools')
+          .with(user: user, category: category, additional_properties: {
+            toolset_source: 'explicit', requested_toolsets: 'code_security,wikis', tools_header_present: 'false'
+          })
+      end
+
+      it 'downcases requested toolsets' do
+        expect { post_list_tools_with_headers(toolsets_header('CI')) }
+          .to trigger_internal_events('list_mcp_tools')
+          .with(user: user, category: category, additional_properties: {
+            toolset_source: 'explicit', requested_toolsets: 'ci', tools_header_present: 'false'
+          })
+      end
+
+      it 'flags the tools header without recording its values' do
+        expect { post_list_tools_with_headers('X-Gitlab-Enabled-Mcp-Server-Tools' => 'get_work_item') }
+          .to trigger_internal_events('list_mcp_tools')
+          .with(user: user, category: category,
+            additional_properties: { toolset_source: 'default', tools_header_present: 'true' })
+      end
+
+      it 'does not track an invalid toolset request' do
+        expect { post_list_tools_with_headers(toolsets_header('bogus')) }
+          .to not_trigger_internal_events('list_mcp_tools')
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
     context 'when no toolset header is present' do
       it 'returns only DEFAULT + ALWAYS_ON toolset tools' do
         post_list_tools
@@ -572,15 +704,16 @@ RSpec.describe API::Mcp, 'List tools request', feature_category: :mcp_server do
       end
     end
 
-    it 'includes toolset annotation on every tool' do
+    it 'includes the toolset in _meta on every tool', :aggregate_failures do
       post_list_tools
 
       tools = json_response['result']['tools']
       valid_toolsets = Mcp::Tools::Toolsets::ALL.map(&:to_s)
 
       tools.each do |tool|
-        expect(tool.dig('annotations', 'toolset')).to be_in(valid_toolsets),
-          "Tool '#{tool['name']}' missing or invalid toolset annotation"
+        expect(tool.dig('_meta', 'com.gitlab/toolset')).to be_in(valid_toolsets),
+          "Tool '#{tool['name']}' missing or invalid _meta toolset"
+        expect(tool['annotations'] || {}).not_to have_key('toolset')
       end
     end
 
@@ -620,4 +753,3 @@ RSpec.describe API::Mcp, 'List tools request', feature_category: :mcp_server do
     end
   end
 end
-# rubocop:enable RSpec/SpecFilePathFormat

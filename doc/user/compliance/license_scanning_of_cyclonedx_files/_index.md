@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: License scanning of CycloneDX files
 ---
 
@@ -228,7 +228,18 @@ When a component's SBOM entry includes an `expression`, GitLab stores and evalua
 When a CycloneDX SBOM doesn't contain license information, GitLab matches components against PMDB license data, which supports license expressions.
 
 License expressions are supported in [license approval policies](../license_approval_policies.md).
-When a policy targets a license that appears as a term in a component's expression, the policy evaluates correctly against the full expression.
+When a policy's `licenses` key targets a license that appears as a term in a component's `AND` expression,
+the policy evaluates correctly against the full expression.
+Operands of an `OR` expression are not matched individually.
+The `license_types` key does not match an expression-licensed component, by whole expression string or by individual term.
+
+For an expression-licensed component, the dependency list shows the raw expression built from
+SPDX identifiers, such as `Apache-2.0 AND CNRI-Python`, rather than the canonical names shown
+elsewhere (such as `Apache License 2.0`).
+A single identifier from the expression, used on its own in a policy rule, matches nothing
+under either key, and the policy shows no warning.
+Under the `licenses` key, use the SPDX license name, such as `CNRI Python License`.
+A `LicenseRef-` value has no canonical name and is matched by the token itself.
 
 ## Blocking merge requests based on detected licenses
 
@@ -339,33 +350,6 @@ gemnasium-dependency_scanning:
     - apk update && apk add jq
     - jq '.components |= unique' gl-sbom-gem-bundler.cdx.json > tmp.json && mv tmp.json gl-sbom-gem-bundler.cdx.json
 ```
-
-### Remove unused license data
-
-License scanning changes (released in GitLab 15.9) required a significant amount of additional disk space to be available on the instances. This issue was resolved in GitLab 16.3 by the [Reduce package metadata table on-disk footprint](https://gitlab.com/groups/gitlab-org/-/epics/10415) epic. But if your instance was running license scanning between GitLab 15.9 and 16.3, you may want to remove the unneeded data.
-
-To remove the unneeded data:
-
-1. Check if the [`package_metadata_synchronization`](https://about.gitlab.com/releases/2023/02/22/gitlab-15-9-released/#new-license-compliance-scanner) feature flag is currently, or was previously enabled, and if so, disable it. Use [Rails console](../../../administration/operations/rails_console.md) to execute the following commands.
-
-   ```ruby
-   Feature.enabled?(:package_metadata_synchronization) && Feature.disable(:package_metadata_synchronization)
-   ```
-
-1. Check if there is deprecated data in the database:
-
-   ```ruby
-   PackageMetadata::PackageVersionLicense.count
-   PackageMetadata::PackageVersion.count
-   ```
-
-1. If there is deprecated data in the database, remove it by running the following commands in order:
-
-   ```ruby
-   ActiveRecord::Base.connection.execute('SET statement_timeout TO 0')
-   PackageMetadata::PackageVersionLicense.delete_all
-   PackageMetadata::PackageVersion.delete_all
-   ```
 
 ### Vulnerability scanning produces no results for a CycloneDX SBOM
 

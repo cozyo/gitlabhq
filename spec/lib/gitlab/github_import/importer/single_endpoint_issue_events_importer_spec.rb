@@ -43,7 +43,7 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointIssueEventsImporter
   end
 
   describe '#collection_options' do
-    it do
+    it 'returns an empty hash' do
       expect(subject.collection_options).to eq({})
     end
   end

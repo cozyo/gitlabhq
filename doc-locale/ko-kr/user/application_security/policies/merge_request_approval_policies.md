@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab에서 머지 리퀘스트 승인 정책을 사용하여 보안 규칙을 적용하고 검사, 승인 및 규정 준수를 자동화하는 방법을 알아봅니다."
 title: 머지 리퀘스트 승인 정책
 ---

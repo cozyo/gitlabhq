@@ -316,9 +316,15 @@ Settings.ai_catalog['object_store'] = ObjectStoreSettings.legacy_parse(Settings.
 # CI catalog bundles
 #
 Settings['ci_catalog_bundles'] ||= {}
-Settings.ci_catalog_bundles['enabled'] = true if Settings.ci_catalog_bundles['enabled'].nil?
 Settings.ci_catalog_bundles['storage_path'] = Settings.absolute(Settings.ci_catalog_bundles['storage_path'] || File.join(Settings.shared['path'], "ci_catalog_bundles"))
 Settings.ci_catalog_bundles['object_store'] = ObjectStoreSettings.legacy_parse(Settings.ci_catalog_bundles['object_store'], 'ci_catalog_bundles')
+
+#
+# Duo Agent Platform session capsules
+#
+Settings['duo_session_capsules'] ||= {}
+Settings.duo_session_capsules['storage_path'] = Settings.absolute(Settings.duo_session_capsules['storage_path'] || File.join(Settings.shared['path'], "duo_session_capsules"))
+Settings.duo_session_capsules['object_store'] = ObjectStoreSettings.legacy_parse(Settings.duo_session_capsules['object_store'], 'duo_session_capsules')
 
 #
 # Reply by email
@@ -628,6 +634,12 @@ Settings.gitlab_kas['client_timeout_seconds'] ||= 5
 # Settings.gitlab_kas['external_k8s_proxy_url'] ||= 'grpc://localhost:8154' # NOTE: Do not set a default until all distributions have been updated with a correct value
 
 #
+# Org Mover
+#
+Settings['org_mover'] ||= {}
+Settings.org_mover['public_key_files'] ||= []
+
+#
 # Orbit
 #
 Gitlab.ee do
@@ -638,6 +650,12 @@ Gitlab.ee do
   Settings.orbit['enabled'] ||= false
   Settings.orbit['grpc_endpoint'] ||= ENV.fetch('KNOWLEDGE_GRAPH_GRPC_ENDPOINT', 'localhost:50054')
 end
+
+#
+# Service Ping internal API
+#
+Settings['service_ping'] ||= {}
+Settings.service_ping['secret_file'] ||= Rails.root.join('.gitlab_service_ping_secret')
 
 #
 # NATS (JetStream messaging, used for audit event streaming)
@@ -658,6 +676,13 @@ Gitlab.ee do
   # NATS overrides this to 3. A value > 1 on a non-clustered server is
   # rejected by JetStream (err 10074).
   Settings.nats['stream_replicas'] ||= 1
+  # Audit event streaming partition topology. drain is how many partitions (and
+  # durable consumers) are provisioned and drained; publish is how many of those
+  # publishing spreads across (capped at drain). Unset means a single partition
+  # (fine for a small install); a high-volume deployment raises both. Read via
+  # AuditEvents::Streaming::NatsPartitioning, which supplies the default.
+  Settings.nats['drain_partition_count'] ||= nil
+  Settings.nats['publish_partition_count'] ||= nil
 end
 
 #

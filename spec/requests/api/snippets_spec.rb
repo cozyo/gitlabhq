@@ -650,6 +650,15 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
       let(:request) { api("/snippets/#{public_snippet.id}", personal_access_token: user_token) }
     end
 
+    it 'returns 403 without delete_snippet' do
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :delete_snippet, public_snippet).and_return(false)
+
+      delete api("/snippets/#{public_snippet.id}", personal_access_token: user_token)
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+    end
+
     it_behaves_like 'authorizing granular token permissions', :delete_snippet do
       let(:boundary_object) { :user }
       let(:request) { delete api("/snippets/#{public_snippet.id}", personal_access_token: pat) }

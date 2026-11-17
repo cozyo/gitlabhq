@@ -3,7 +3,7 @@ import ExpandCollapseButton from './expand_collapse_button.vue';
 
 export default {
   component: ExpandCollapseButton,
-  title: 'vue_shared/expand_collapse_button',
+  title: 'vue_shared/components/expand_collapse_button/expand_collapse_button',
 };
 
 const Template = (args, { argTypes }) => ({

@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 /* eslint-disable import-x/no-commonjs */
 const require = createRequire(import.meta.url);
 const LOADER_PATH = require.resolve('../../../../../config/vue3migration/plugins/rspack_loader');
+const VERSION_PATH = require.resolve('../../../../../config/vue3migration/version');
 const aliases = require('../../../../../config/vue3migration/aliases');
 const infection = require('../../../../../config/vue3migration/infection');
 /* eslint-enable import-x/no-commonjs */
@@ -48,6 +49,7 @@ const loadLoader = (root) => {
   vi.spyOn(infection, 'runInfectionScanner').mockImplementation(() => {});
   vi.spyOn(infection, 'loadScannerData').mockReturnValue(graph);
   delete require.cache[LOADER_PATH];
+  delete require.cache[VERSION_PATH];
   const loader = require(LOADER_PATH);
 
   return (source, importer = IMPORTER) =>

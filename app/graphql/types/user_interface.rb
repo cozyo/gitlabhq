@@ -190,6 +190,12 @@ module Types
       extras: [:lookahead],
       resolver: ::Resolvers::Achievements::UserAchievementsForUserResolver
 
+    field :achievement_counts,
+      Types::Achievements::UserAchievementCountType.connection_type,
+      null: true,
+      description: "Achievements awarded to the user, with the number of times each was awarded.",
+      resolver: ::Resolvers::Achievements::UserAchievementCountsResolver
+
     field :bio,
       type: ::GraphQL::Types::String,
       null: true,

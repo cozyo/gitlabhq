@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Manage projects
 description: Settings, configuration, project activity, and project deletion.
 ---
@@ -140,8 +140,8 @@ You can also view your starred and personal projects from your personal profile:
 
 - [Changed](https://gitlab.com/groups/gitlab-org/-/work_items/13066) tab label from "Pending deletion" to "Inactive" in GitLab 17.9 [with a feature flag](../../administration/feature_flags/_index.md) named `your_work_projects_vue`. Disabled by default.
 - [Changed tab label generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/465889) in GitLab 17.10. Feature flag `your_work_projects_vue` removed.
-- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in 18.0.
-- [Enabled for projects in personal namespaces](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) in GitLab 18.0.
+- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in GitLab 18.0.
+- [Enabled](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) for projects in personal namespaces in GitLab 18.0.
 
 {{< /history >}}
 
@@ -317,8 +317,10 @@ Prerequisites:
   - `.gif`
   - `.ico`
   - `.jpeg`
+  - `.jpg`
   - `.png`
   - `.tiff`
+  - `.webp`
 
 To upload an avatar in your project settings:
 
@@ -332,8 +334,7 @@ To upload an avatar in your project settings:
 
 {{< history >}}
 
-- Default behavior [changed](https://gitlab.com/gitlab-org/gitlab/-/issues/389557) to delayed project deletion for Premium and Ultimate tiers on [GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/393622) and [GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/119606) in 16.0.
-- Default behavior changed to delayed project deletion for [GitLab Free](https://gitlab.com/groups/gitlab-org/-/work_items/17208) and [personal projects](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) in 18.0.
+- Default behavior changed to delayed project deletion for [GitLab Free](https://gitlab.com/groups/gitlab-org/-/work_items/17208) and [personal projects](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) in GitLab 18.0.
 
 {{< /history >}}
 
@@ -359,7 +360,18 @@ If the user who scheduled the project deletion loses access to the project befor
 (for example, by leaving the project, having their role downgraded, or being banned from the project),
 the deletion job instead restores the project, and the project is no longer scheduled for deletion.
 
-When a project is marked for deletion, scheduled CI/CD pipelines stop running.
+When a project is marked for deletion, scheduled CI/CD pipelines stop running, and the project
+becomes read-only.
+You can still view its contents, but you cannot add members, create or delete content, share it
+with other groups, create deploy tokens, add or edit webhooks, change the visibility,
+edit runners, or change CI/CD variables, integrations, or protected branches.
+You also cannot view CI/CD variables or integration settings.
+You can still revoke deploy tokens, remove runners, delete uploaded files, and remove sensitive data from the repository.
+You can also run a [repository cleanup](repository/repository_size.md#clean-up-repository).
+With the API, you can also delete webhooks and turn off integrations.
+The **Protected branches** settings section is hidden, but branch rules are still listed under **Branch rules**.
+[External status check](merge_requests/status_checks.md) services cannot [set the status of a check](../../api/status_checks.md#set-status-of-an-external-status-check) on a merge request. The API returns `403 Forbidden`.
+To make the project writable again, [restore it](#restore-a-project).
 
 > [!warning]
 > If the user who scheduled the project deletion regains Owner role or administrator access before the job runs, then the job removes the project permanently.
@@ -395,8 +407,8 @@ This action deletes the project and all related resources, including issues and 
 
 {{< history >}}
 
-- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in 18.0.
-- [Enabled for projects in personal namespaces](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) in GitLab 18.0.
+- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in GitLab 18.0.
+- [Enabled](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) for projects in personal namespaces in GitLab 18.0.
 
 {{< /history >}}
 
@@ -424,6 +436,15 @@ When you archive a project:
 
 - The project becomes inactive and displays an `Archived` badge
 - Most features become read-only, including repositories, issues, merge requests, and packages
+- You cannot add members, create deploy tokens, add or edit webhooks, change the visibility,
+  edit runners, or change CI/CD variables, integrations, or protected branches
+- You cannot view CI/CD variables or integration settings
+- You cannot delete container images or tags until you unarchive the project
+- You can still revoke deploy tokens, remove runners, delete uploaded files, and remove sensitive data from the repository
+- You can still run a [repository cleanup](repository/repository_size.md#clean-up-repository)
+- With the API, you can still delete webhooks and turn off integrations
+- The **Protected branches** settings section is hidden, but branch rules are still listed under **Branch rules**
+- [External status check](merge_requests/status_checks.md) services cannot [set the status of a check](../../api/status_checks.md#set-status-of-an-external-status-check) on a merge request. The API returns a `403 Forbidden` error.
 - Fork relationships are removed and open merge requests from forks are closed
 - Deployed Pages are removed along with custom domains
 - Scheduled CI/CD pipelines stop running

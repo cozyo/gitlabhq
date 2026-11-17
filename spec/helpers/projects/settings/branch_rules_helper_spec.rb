@@ -32,5 +32,14 @@ RSpec.describe Projects::Settings::BranchRulesHelper, feature_category: :source_
 
       it { is_expected.to include(can_read_protected_branches: 'true') }
     end
+
+    context 'when user can update protected branches' do
+      before do
+        allow(helper).to receive(:can?).and_call_original
+        allow(helper).to receive(:can?).with(anything, :update_protected_branch, project).and_return(true)
+      end
+
+      it { is_expected.to include(can_admin_protected_branches: 'true') }
+    end
   end
 end

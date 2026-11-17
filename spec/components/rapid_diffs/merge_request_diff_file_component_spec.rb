@@ -40,6 +40,7 @@ RSpec.describe RapidDiffs::MergeRequestDiffFileComponent, feature_category: :cod
 
         expect(options_menu_items[1]['text']).to eq('Edit single file')
         expect(options_menu_items[1]['href']).to include("#{edit_path_base}#{merge_request.iid}")
+        expect(options_menu_items[1]['icon']).to eq('pencil')
       end
 
       context 'when merge request is from a fork' do
@@ -69,7 +70,7 @@ RSpec.describe RapidDiffs::MergeRequestDiffFileComponent, feature_category: :cod
 
           options_menu_items = Gitlab::Json.parse(page.find('script', visible: false).text)
 
-          expect(options_menu_items.pluck('text')).not_to include('Edit in single-file editor')
+          expect(options_menu_items.pluck('text')).not_to include('Edit single file')
         end
       end
 
@@ -83,7 +84,7 @@ RSpec.describe RapidDiffs::MergeRequestDiffFileComponent, feature_category: :cod
 
           options_menu_items = Gitlab::Json.parse(page.find('script', visible: false).text)
 
-          expect(options_menu_items.pluck('text')).not_to include('Edit in single-file editor')
+          expect(options_menu_items.pluck('text')).not_to include('Edit single file')
         end
       end
     end

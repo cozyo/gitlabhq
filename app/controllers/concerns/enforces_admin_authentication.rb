@@ -38,7 +38,7 @@ module EnforcesAdminAuthentication
   end
 
   def authorize_ability!(ability)
-    attempt_admin_mode unless current_user&.can?(ability, authorization_subject)
+    attempt_admin_mode unless Ability.allowed?(current_user, ability, authorization_subject)
   end
 
   def attempt_admin_mode

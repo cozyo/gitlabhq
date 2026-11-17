@@ -185,6 +185,21 @@ describe('GroupSelect', () => {
       });
     });
 
+    describe('when search returns no groups', () => {
+      beforeEach(async () => {
+        apiAction.mockReset();
+        apiAction.mockResolvedValueOnce({ data: [], headers: {} });
+        createComponent({ isProject });
+        await waitForPromises();
+      });
+
+      it('explains that only member groups can be invited', () => {
+        expect(findListbox().text()).toContain(
+          "No groups found. You can only invite groups you're a member of.",
+        );
+      });
+    });
+
     describe('infinite scroll', () => {
       beforeEach(async () => {
         createComponent({ isProject });

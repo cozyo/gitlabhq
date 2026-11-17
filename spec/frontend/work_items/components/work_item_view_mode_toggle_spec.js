@@ -48,9 +48,9 @@ describe('WorkItemViewModeToggle', () => {
     });
 
     it.each`
-      viewMode           | icon               | label
-      ${VIEW_MODE_LIST}  | ${'list-bulleted'} | ${'List'}
-      ${VIEW_MODE_TABLE} | ${'table'}         | ${'Table'}
+      viewMode           | icon       | label
+      ${VIEW_MODE_LIST}  | ${'rows'}  | ${'List'}
+      ${VIEW_MODE_TABLE} | ${'table'} | ${'Table'}
     `(
       'renders $label as a $icon icon-only button labelled for assistive tech',
       ({ viewMode, icon, label }) => {

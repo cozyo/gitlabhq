@@ -141,9 +141,7 @@ RSpec.describe Users::DestroyService, feature_category: :user_management do
 
     describe "calls the before/after callbacks" do
       it 'of project_members' do
-        expect_any_instance_of(ProjectMember).to receive(:run_callbacks).with(:find).once
-        expect_any_instance_of(ProjectMember).to receive(:run_callbacks).with(:initialize).once
-        expect_any_instance_of(ProjectMember).to receive(:run_callbacks).with(:destroy).once
+        expect_any_instance_of(ProjectMember).to receive(:_run_destroy_callbacks).once
 
         service.execute(user)
       end
@@ -152,9 +150,7 @@ RSpec.describe Users::DestroyService, feature_category: :user_management do
         group_member = create(:group_member)
         group_member.group.group_members.create!(user: user, access_level: 40)
 
-        expect_any_instance_of(GroupMember).to receive(:run_callbacks).with(:find).once
-        expect_any_instance_of(GroupMember).to receive(:run_callbacks).with(:initialize).once
-        expect_any_instance_of(GroupMember).to receive(:run_callbacks).with(:destroy).once
+        expect_any_instance_of(GroupMember).to receive(:_run_destroy_callbacks).once
 
         service.execute(user)
       end
@@ -190,6 +186,38 @@ RSpec.describe Users::DestroyService, feature_category: :user_management do
 
       context 'when the user is not a project bot' do
         it_behaves_like 'destroying memberships with a refresh priority of', nil
+      end
+    end
+
+    describe 'removing project authorizations' do
+      let(:group) { create(:group) }
+      let!(:group_project) { create(:project, group: group) }
+
+      before do
+        group.add_developer(user)
+      end
+
+      it 'marks the user as being deleted' do
+        expect { service.execute(user) }
+          .to change { user.custom_attributes.by_key(UserCustomAttribute::DELETION_STARTED_AT).exists? }.to(true)
+      end
+
+      it 'removes the authorizations through the refreshes of the destroyed memberships' do
+        expect { service.execute(user) }
+          .to change { user.project_authorizations.where(project: group_project).exists? }.from(true).to(false)
+          .and publish_event(ProjectAuthorizations::AuthorizationsRemovedEvent)
+            .with(project_id: group_project.id, user_ids: [user.id])
+      end
+
+      context 'when skip_authorization_refresh_for_blocked_users is disabled' do
+        before do
+          stub_feature_flags(skip_authorization_refresh_for_blocked_users: false)
+        end
+
+        it 'removes the authorizations through the refreshes of the destroyed memberships' do
+          expect { service.execute(user) }
+            .to change { user.project_authorizations.where(project: group_project).exists? }.from(true).to(false)
+        end
       end
     end
 

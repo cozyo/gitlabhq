@@ -2,7 +2,7 @@ import { GlAvatarLink, GlAvatar } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import UserLinkWithTooltip from '~/vue_shared/components/user_link_with_tooltip.vue';
 
-describe('UserTooltip', () => {
+describe('UserLinkWithTooltip', () => {
   let wrapper;
 
   const defaultProps = {

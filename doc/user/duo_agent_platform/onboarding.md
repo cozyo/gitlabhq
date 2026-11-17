@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: DAP Repository Flows
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 remove_date: '2026-11-20'
 redirect_to: '_index.md'
 title: Project onboarding for GitLab Duo Agent Platform (removed)

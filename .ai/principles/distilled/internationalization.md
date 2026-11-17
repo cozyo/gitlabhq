@@ -1,6 +1,6 @@
 ---
-source_checksum: e1c27b0538b597c5
-distilled_at_sha: 33763b32d1455eacf9cc5a98ba9392e97f853838
+source_checksum: dcad78eb06a50cfd
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -16,13 +16,16 @@ distilled_at_sha: 33763b32d1455eacf9cc5a98ba9392e97f853838
 - Use a `Proc`/lambda for Rails model `:message` options instead of calling `_()` inline, to avoid translating at class-load time.
 - DO NOT externalize strings from `lib/api/` or `app/graphql/`; API messages do not need to be translated.
 - Always pass string literals to translation helpers (`_()`, `__()`, `s__()`, `n__()`); DO NOT pass variables, function calls, or interpolated strings — the `tooling/bin/gettext_extractor` parser cannot resolve them.
-- In Vue `<template>` blocks, call `__()`, `s__()`, `n__()`, and `sprintf()` directly (the `translate` mixin provides them); import from `~/locale` only when translating inside component JavaScript.
+- In Vue `<template>` blocks, call `__()`, `s__()`, `n__()`, and `sprintf()` directly (the `translate` mixin provides them); in component JavaScript, call `this.__()`/`this.s__()` or import from `~/locale`; in a prop `default` or `validator` (no component instance yet), import the helper and call it directly.
+- DO NOT change existing translated strings unless the change adds value for the user or extra context for translators; updating a string can lose its existing translations.
+- Use the `N_` method for dynamic translations that the parser cannot find.
 
 ### Namespaces
 
 - Add a namespace (PascalCase prefix followed by `|`) to all UI strings using `s__()`/`s_()` to provide translators with context.
 - Use granular, specific namespaces rather than broad category names (e.g., `WorkItemsStatusConfigure|Add to` instead of `WorkItems|Add to`).
 - DO NOT share the same English key across different UI contexts without namespacing; the same English string may require different translations in other languages.
+- Use un-namespaced `_()`/`__()` only for short, generic terms reused across the UI (e.g., "Open", "Edit", "New").
 - DO NOT put whitespace in a namespace, and use exactly one pipe (`|`) per namespaced string, the one that ends the namespace; DO NOT use doubled pipes (`ApprovalRule||year(s)`) or multi-part namespaces (`Pipeline|Source|Security Policy`) (enforced by `rake gettext:lint` in the `static-analysis` CI job).
 - DO NOT use a pipe in the visible text of a namespaced string; GitLab treats it as the end of the namespace, and translators drop everything before it.
 
@@ -54,6 +57,7 @@ distilled_at_sha: 33763b32d1455eacf9cc5a98ba9392e97f853838
 - Interpolate each pluralized part before combining the parts; `sprintf()` does not recursively substitute placeholders inside interpolation values.
 - DO NOT use Rails `pluralize` helper or `String#pluralize` on translated strings; they apply English-only rules and produce broken output in other locales. Use `n_()` with a whole-sentence pattern instead.
 - In Vue, define pluralized strings that depend on runtime counts as functions accepting a `count` argument in the `i18n` constants object; DO NOT define them as static string constants.
+- Use `ns_()` to combine namespacing and pluralization in Ruby/HAML; like `n_()`, it substitutes no values, so pass the result to `format()`.
 
 ### Vue Single-File Components
 
@@ -95,8 +99,8 @@ distilled_at_sha: 33763b32d1455eacf9cc5a98ba9392e97f853838
 
 ### Adding a New Language
 
-- Add a new language to the UI only after at least 10% of strings have been translated and approved in Crowdin; languages below 2% are not shown in the UI.
-- Register the new language in `lib/gitlab/i18n.rb` and run `bin/rake gettext:add_language[<locale>]` to create the locale directory and PO file.
+- Add a new language to the UI only when it is listed in `AVAILABLE_LANGUAGES` in `lib/gitlab/i18n.rb` and has a value in `data/translation_levels.yml` of at least `MINIMUM_TRANSLATION_LEVEL` (2%); only approved translations display in the UI.
+- Register the new language in both `AVAILABLE_LANGUAGES` (`lib/gitlab/i18n.rb`) and `data/translation_levels.yml` (every language in `AVAILABLE_LANGUAGES` must have an entry; use `0` if not translated yet), and run `bin/rake gettext:add_language[<locale>]` to create the locale directory and PO file.
 
 ## Authoritative sources
 

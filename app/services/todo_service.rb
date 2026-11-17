@@ -12,9 +12,25 @@ class TodoService
 
   BATCH_SIZE = 100
 
+  # A reviewer's review within this long of the pending to-do their previous
+  # one raised is the same review: Web publishes a large review in batches of
+  # 20 drafts, each a request of its own that ends up in #new_review.
+  SAME_REVIEW_WINDOW = 10.minutes
+
   RESOLVE_ON_MR_FINALIZED_ACTIONS = [
     Todo::ASSIGNED, Todo::APPROVAL_REQUIRED, Todo::REVIEW_REQUESTED, Todo::ADDED_APPROVER, Todo::BUILD_FAILED
   ].freeze
+
+  # The instance-wide, actor-less gates of enqueue_badge_sync, as cheap
+  # cached flag reads: the dispatch kill switch (see
+  # enqueue_push_notifications) plus this feature's own rollout flag. A
+  # caller that would have to query for the user ids checks this first, so
+  # a dark feature costs no query. Per-user checks (inactive user, no
+  # registered device) happen in the service.
+  def self.badge_sync_enabled?
+    Feature.enabled?(:mobile_push_notifications_dispatch) && # rubocop:disable Gitlab/FeatureFlagWithoutActor -- instance-wide dispatch gate; per-user checks happen in the worker
+      Feature.enabled?(:mobile_push_badge_sync) # rubocop:disable Gitlab/FeatureFlagWithoutActor -- instance-wide rollout gate; per-user checks happen in the worker
+  end
 
   # When create an issue we should:
   #
@@ -54,7 +70,10 @@ class TodoService
 
     yield target
 
-    Users::UpdateTodoCountCacheService.new(todo_user_ids).execute if todo_user_ids.present?
+    return unless todo_user_ids.present?
+
+    Users::UpdateTodoCountCacheService.new(todo_user_ids).execute
+    enqueue_badge_sync(todo_user_ids)
   end
 
   # When we reassign an assignable object (issuable, alert) we should:
@@ -203,17 +222,17 @@ class TodoService
   #
   #   * Mark all outstanding todos on this MR for the current user as done
   #
-  def new_review(merge_request, current_user)
+  def new_review(merge_request, current_user, review: nil, review_state: nil)
     resolve_todos_for_target(merge_request, current_user)
 
     # Create a new todo for assignees and author
-    create_review_submitted_todo(merge_request, current_user)
+    create_review_submitted_todo(merge_request, current_user, review: review, review_state: review_state)
   end
 
   # When user marks a target as todo
-  def mark_todo(target, current_user)
+  def mark_todo(target, current_user, note: nil)
     project = target.project
-    attributes = attributes_for_todo(project, target, current_user, Todo::MARKED)
+    attributes = attributes_for_todo(project, target, current_user, Todo::MARKED, note)
 
     todos = create_todos(current_user, attributes, target_namespace(target), project)
     work_item_activity_counter.track_work_item_mark_todo_action(author: current_user) if target.is_a?(WorkItem)
@@ -244,7 +263,8 @@ class TodoService
   def resolve_todos(todos, current_user, resolution: :done, resolved_by_action: :system_done)
     todos_ids = todos.batch_update(state: resolution, resolved_by_action: resolved_by_action, snoozed_until: nil)
 
-    current_user.update_todos_count_cache
+    expire_todos_pending_count(current_user)
+    enqueue_badge_sync(current_user.id) if todos_ids.any?
 
     todos_ids
   end
@@ -252,11 +272,12 @@ class TodoService
   def resolve_todo(todo, current_user, resolution: :done, resolved_by_action: :system_done)
     return if todo.done?
 
-    todo.update(state: resolution, resolved_by_action: resolved_by_action, snoozed_until: nil)
+    updated = todo.update(state: resolution, resolved_by_action: resolved_by_action, snoozed_until: nil)
 
     GraphqlTriggers.issuable_todo_updated(todo.target)
 
-    current_user.update_todos_count_cache
+    expire_todos_pending_count(current_user)
+    enqueue_badge_sync(current_user.id) if updated
   end
 
   def resolve_access_request_todos(member)
@@ -278,7 +299,8 @@ class TodoService
   def restore_todos(todos, current_user)
     todos_ids = todos.batch_update(state: :pending)
 
-    current_user.update_todos_count_cache
+    expire_todos_pending_count(current_user)
+    enqueue_badge_sync(current_user.id) if todos_ids.any?
 
     todos_ids
   end
@@ -286,13 +308,15 @@ class TodoService
   def restore_todo(todo, current_user)
     return if todo.pending?
 
-    todo.update(state: :pending)
+    updated = todo.update(state: :pending)
 
-    current_user.update_todos_count_cache
+    expire_todos_pending_count(current_user)
+    enqueue_badge_sync(current_user.id) if updated
   end
 
   def create_request_review_todo(target, author, reviewers)
     project = target.project
+    reviewers = reject_acting_user(Array(reviewers), author)
     attributes = attributes_for_todo(project, target, author, Todo::REVIEW_REQUESTED)
     create_todos(reviewers, attributes, project.namespace, project)
   end
@@ -315,15 +339,62 @@ class TodoService
     create_todos(approvers, attributes, namespace, project)
   end
 
-  def create_review_submitted_todo(target, review_author)
+  def create_review_submitted_todo(target, review_author, review: nil, review_state: nil)
     users = (target.assignees | [target.author]).reject { |u| u.id == review_author.id }
     project = target.project
-    attributes = attributes_for_todo(project, target, review_author, Todo::REVIEW_SUBMITTED)
+    attributes = attributes_for_todo(project, target, review_author, review_action(project, review_state))
 
-    create_todos(users, attributes, project.namespace, project)
+    # The reviewer's next review supersedes the to-do their previous one raised:
+    # always when that to-do names another decision, otherwise only once it is
+    # older than SAME_REVIEW_WINDOW. A younger one with the same decision stands
+    # for this review too and deduplicates the new one in #excluded_user_ids.
+    superseded = attributes.slice(:project_id, :author_id).merge(users: users)
+    resolve_todos_with_attributes_for_target(
+      target, superseded.merge(action: Todo::REVIEW_ACTIONS - [attributes[:action]])
+    )
+    resolve_todos_with_attributes_for_target(
+      target, superseded.merge(action: attributes[:action], created_before: SAME_REVIEW_WINDOW.ago)
+    )
+
+    return create_todos(users, attributes, project.namespace, project) if review.nil?
+
+    create_todos(users, attributes, project.namespace, project) do |todos|
+      record_review_links(todos, review)
+    end
+  end
+
+  # A device's badge is the count the last alert push carried; a resolve,
+  # restore, snooze or deletion changes the count without a push, so every
+  # such path schedules a badge-only re-send (Todos::BadgeSyncWorker) for
+  # each affected user with a registered device. The worker delays and
+  # deduplicates per user, so a bulk resolve collapses into one push with
+  # the settled count. Public because Todos::SnoozingService calls it too.
+  def enqueue_badge_sync(user_ids)
+    user_ids = Array(user_ids).compact.uniq
+    return if user_ids.empty?
+    return unless self.class.badge_sync_enabled?
+
+    Todo.current_transaction.after_commit do
+      user_ids.each_slice(BATCH_SIZE) do |user_ids_batch|
+        ::Notifications::MobileDevicePushSubscription.subscribed_user_ids(user_ids_batch).each do |user_id|
+          ::Todos::BadgeSyncWorker.perform_in(::Todos::BadgeSyncWorker::DELAY, user_id)
+        end
+      end
+    end
   end
 
   private
+
+  # Expiring instead of recounting spares users who never read the count, such as bots.
+  # Sticking keeps the next read, possibly after a write from a job, off a lagging replica.
+  def expire_todos_pending_count(user)
+    return user.update_todos_count_cache unless Feature.enabled?(:todos_pending_count_invalidate_on_write, user)
+
+    Todo.current_transaction.after_commit do
+      user.invalidate_todos_cache_counts
+      ApplicationRecord.sticking.stick(:user, user.id)
+    end
+  end
 
   # Resolves all todos related to target for all users
   def resolve_todos_with_attributes_for_target(target, attributes, resolution: :done, resolved_by_action: :system_done)
@@ -334,6 +405,7 @@ class TodoService
     user_ids = todos.map(&:user_id).uniq
     todos_ids = todos.batch_update(state: resolution, resolved_by_action: resolved_by_action, snoozed_until: nil)
     Users::UpdateTodoCountCacheService.new(user_ids).execute
+    enqueue_badge_sync(user_ids) if todos_ids.any?
     todos_ids
   end
 
@@ -354,7 +426,16 @@ class TodoService
     excluded_user_ids = excluded_user_ids(users, attributes)
     users.reject! { |user| excluded_user_ids.include?(user.id) }
 
-    todos = bulk_insert_todos(users, attributes)
+    # The block writes rows that belong with the todos, inside their transaction
+    # and before the count cache and the push job, which run only after commit.
+    # Block-less callers insert each batch on its own, as before.
+    todos =
+      if block_given? && users.any?
+        Todo.transaction { bulk_insert_todos(users, attributes).tap { |inserted| yield inserted } }
+      else
+        bulk_insert_todos(users, attributes)
+      end
+
     users.each { |user| track_todo_creation(user, issue_type, namespace, project) }
 
     Users::UpdateTodoCountCacheService.new(users.map(&:id)).execute
@@ -364,20 +445,36 @@ class TodoService
     todos
   end
 
+  # The decision a review was submitted with, as the action of the to-do items
+  # it raises. A plain review, or a state a review cannot be submitted with,
+  # stays REVIEW_SUBMITTED, as does every review while the flag is off.
+  def review_action(project, review_state)
+    return Todo::REVIEW_SUBMITTED unless Feature.enabled?(:review_decision_todo_actions, project)
+
+    case review_state.to_s
+    when 'approved' then Todo::REVIEW_APPROVED
+    when 'requested_changes' then Todo::REVIEW_CHANGES_REQUESTED
+    else Todo::REVIEW_SUBMITTED
+    end
+  end
+
+  def record_review_links(todos, review)
+    rows = todos.map { |todo| { todo_id: todo.id, project_id: todo.project_id, review_id: review.id } }
+    Todos::ReviewLink.insert_all(rows)
+  end
+
   # Todos are bulk-inserted, so the records carry no AR transaction callbacks;
   # when a surrounding transaction is open (for example merge-train abort) the
   # job must wait for its commit rather than race it or fire on a rollback.
   # One batch job per call, scoped to recipients that have a registered
-  # device; the worker enforces the :mobile_push_notifications flag per
-  # recipient.
+  # device.
   def enqueue_push_notifications(todos)
     return if todos.empty?
     # Deliberately actor-less: this is the instance-wide enqueue gate and kill
     # switch. It keeps the todo path free of subscription reads and enqueues
     # while the feature is dark and protects rolling deploys (web nodes know
-    # the worker class before the Sidekiq fleet does). Per-user rollout rides
-    # :mobile_push_notifications, checked per recipient in the worker.
-    return unless Feature.enabled?(:mobile_push_notifications_dispatch) # rubocop:disable Gitlab/FeatureFlagWithoutActor -- instance-wide dispatch gate; per-user actor check happens in the worker
+    # the worker class before the Sidekiq fleet does).
+    return unless Feature.enabled?(:mobile_push_notifications_dispatch) # rubocop:disable Gitlab/FeatureFlagWithoutActor -- instance-wide dispatch gate
 
     Todo.current_transaction.after_commit do
       todo_ids = push_subscribed_todo_ids(todos)
@@ -398,12 +495,14 @@ class TodoService
 
   def excluded_user_ids(users, attributes)
     return [] unless users.present?
-    return [] if Todo::ACTIONS_MULTIPLE_ALLOWED.include?(attributes.fetch(:action))
 
-    pending_todos(
-      users,
-      attributes.slice(:project_id, :target_id, :target_type, :commit_id, :discussion, :action)
-    ).distinct_user_ids
+    action = attributes.fetch(:action)
+    return [] if Todo::ACTIONS_MULTIPLE_ALLOWED.include?(action)
+
+    keys = %i[project_id target_id target_type commit_id discussion action]
+    keys << :author_id if Todo::ACTIONS_UNIQUE_PER_AUTHOR.include?(action)
+
+    pending_todos(users, attributes.slice(*keys)).for_note(attributes[:note]).distinct_user_ids
   end
 
   def bulk_insert_todos(users, attributes, &attribute_merger)
@@ -459,7 +558,7 @@ class TodoService
     return unless target.assignees.any?
 
     project = target.project
-    assignees = target.assignees - old_assignees
+    assignees = reject_acting_user(target.assignees - old_assignees, author)
     attributes = attributes_for_todo(project, target, author, ::Todo::ASSIGNED)
 
     create_todos(assignees, attributes, target_namespace(target), project)
@@ -470,6 +569,13 @@ class TodoService
 
     reviewers = target.reviewers - old_reviewers
     create_request_review_todo(target, author, reviewers)
+  end
+
+  # Compares against the composite identity actor so that a Duo agent acting on
+  # behalf of a user still creates a to-do when it assigns that user.
+  def reject_acting_user(users, author)
+    actor = Gitlab::Auth::Identity.resolve_composite_identity_actor(author)
+    users.reject { |user| user.id == actor.id }
   end
 
   def create_mention_todos(parent, target, author, note = nil, skip_users = [])
@@ -566,7 +672,7 @@ class TodoService
 
   def select_users(users, ability, subject)
     users.select do |user|
-      user.can?(ability.to_sym, subject)
+      Ability.allowed?(user, ability.to_sym, subject)
     end
   end
 

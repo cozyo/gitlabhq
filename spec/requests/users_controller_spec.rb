@@ -115,29 +115,22 @@ RSpec.describe UsersController, feature_category: :user_management do
       end
     end
 
-    context 'when user has a profile README with relative links' do
-      let(:user_project) do
+    context 'when user has a profile README' do
+      let!(:user_project) do
         create(:project, :public, :repository, namespace: user.namespace, path: user.username)
       end
 
       before do
-        user_project.repository.update_file(
-          user,
-          'README.md',
-          '![avatar](avatar.png)',
-          message: 'Update README with relative image',
-          branch_name: user_project.default_branch_or_main
-        )
-
         sign_in(user)
       end
 
-      it 'resolves relative links in the rendered README' do
+      it 'renders the README mount point pointing at the README blob' do
         get user_url user.username
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(response.body).to include("#{user_project.full_path}/-/blob/")
-        expect(response.body).to include('avatar.png')
+        expect(response.body).to include(
+          %(data-web-path="/#{user_project.full_path}/-/blob/#{user_project.default_branch}/README.md")
+        )
       end
     end
   end
@@ -237,7 +230,7 @@ RSpec.describe UsersController, feature_category: :user_management do
 
         it 'hides events if the user cannot read cross project' do
           allow(Ability).to receive(:allowed?).and_call_original
-          expect(Ability).to receive(:allowed?).with(user, :read_cross_project) { false }
+          expect(Ability).to receive(:allowed?).with(user, :read_cross_project).and_return(false)
 
           get user_activity_url user.username, format: :json
 
@@ -283,7 +276,7 @@ RSpec.describe UsersController, feature_category: :user_management do
 
         it 'hides events if the user cannot read cross project' do
           allow(Ability).to receive(:allowed?).and_call_original
-          expect(Ability).to receive(:allowed?).with(user, :read_cross_project) { false }
+          expect(Ability).to receive(:allowed?).with(user, :read_cross_project).and_return(false)
 
           get user_activity_url user.username, format: :json, type: 'raw'
 
@@ -325,6 +318,41 @@ RSpec.describe UsersController, feature_category: :user_management do
 
           expect(response.media_type).to eq('application/json')
           expect(Gitlab::Json.parse(response.body).count).to eq(0)
+        end
+
+        it 'loads a push of several refs at once', :aggregate_failures do
+          push_data = Gitlab::DataBuilder::Push.build_bulk(action: :created, ref_type: :branch, changes: Array.new(4))
+          EventCreateService.new.bulk_push(project, user, push_data)
+
+          get user_activity_url user.username, format: :json, type: 'raw'
+
+          batch_push = Gitlab::Json.parse(response.body).find { |event| event.dig('ref', 'count') == 4 }
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(batch_push['ref']).to include('name' => nil, 'path' => nil)
+          expect(batch_push).not_to include('commit')
+        end
+
+        it 'reports whether another page follows', :aggregate_failures do
+          create(:event, :for_issue, project: project, author: user)
+
+          get user_activity_url user.username, format: :json, type: 'raw', limit: 1
+          expect(response.headers['X-Has-More']).to eq('true')
+
+          # The page holds every remaining event, so there is nothing after it
+          # even though the page itself is full.
+          get user_activity_url user.username, format: :json, type: 'raw', limit: 2
+          expect(response.headers['X-Has-More']).to eq('false')
+        end
+
+        it 'still reports another page when the page is filtered down to nothing', :aggregate_failures do
+          filtered_user = create(:user, include_private_contributions: true)
+          create_list(:event, 2, :for_issue, author: filtered_user, target: nil,
+            target_id: non_existing_record_id)
+
+          get user_activity_url filtered_user.username, format: :json, type: 'raw', limit: 1
+
+          expect(Gitlab::Json.parse(response.body)).to be_empty
+          expect(response.headers['X-Has-More']).to eq('true')
         end
       end
 
@@ -750,7 +778,7 @@ RSpec.describe UsersController, feature_category: :user_management do
       end
 
       it 'clamps a limit above the maximum' do
-        stub_const("#{described_class}::MAX_CALENDAR_ACTIVITIES_LIMIT", 2)
+        stub_const("#{described_class}::MAX_FEED_LIMIT", 2)
 
         get_calendar_activities(limit: 50, offset: 0)
 
@@ -762,6 +790,21 @@ RSpec.describe UsersController, feature_category: :user_management do
 
         expect(json_response).to eq([])
       end
+
+      it 'reports whether another page follows', :aggregate_failures do
+        get_calendar_activities(limit: 2, offset: 0)
+        expect(response.headers['X-Has-More']).to eq('true')
+
+        get_calendar_activities(limit: 2, offset: 2)
+        expect(response.headers['X-Has-More']).to eq('false')
+      end
+
+      it 'reports no further page when nothing was asked for', :aggregate_failures do
+        get_calendar_activities(limit: 0, offset: 0)
+
+        expect(json_response).to eq([])
+        expect(response.headers['X-Has-More']).to eq('false')
+      end
     end
 
     context 'with JSON visibility filtering' do
@@ -771,9 +814,9 @@ RSpec.describe UsersController, feature_category: :user_management do
       let(:public_project) { create(:project, :public) }
       let(:viewer) { create(:user) }
 
-      def get_calendar_activities(target_user)
+      def get_calendar_activities(target_user, params = {})
         get user_calendar_activities_url(target_user.username, format: :json),
-          params: { date: date.iso8601 }
+          params: { date: date.iso8601 }.merge(params)
       end
 
       def create_event(target)
@@ -792,6 +835,29 @@ RSpec.describe UsersController, feature_category: :user_management do
 
         # The public issue event is returned, the confidential one is filtered.
         expect(json_response.size).to eq(1)
+      end
+
+      it 'still reports another page when a full page is filtered down', :aggregate_failures do
+        create_event(create(:issue, project: public_project))
+        create_event(create(:issue, :confidential, project: public_project))
+        create_event(create(:issue, project: public_project))
+
+        sign_in(viewer)
+        get_calendar_activities(public_user, limit: 2)
+
+        expect(json_response.size).to be <= 2
+        expect(response.headers['X-Has-More']).to eq('true')
+      end
+
+      it 'reports no further page once the last events are filtered', :aggregate_failures do
+        create_event(create(:issue, project: public_project))
+        create_event(create(:issue, :confidential, project: public_project))
+
+        sign_in(viewer)
+        get_calendar_activities(public_user, limit: 2)
+
+        expect(json_response.size).to eq(1)
+        expect(response.headers['X-Has-More']).to eq('false')
       end
 
       context 'when the user shows private contributions' do
@@ -1064,6 +1130,35 @@ RSpec.describe UsersController, feature_category: :user_management do
             end
           end
         end
+      end
+    end
+
+    describe 'pagination' do
+      let(:author) { public_user }
+      let(:format) { :json }
+      let(:per_page_limit) { 2 }
+
+      let(:other_starred_projects) { create_list(:project, per_page_limit, :public) }
+
+      before do
+        allow(Kaminari.config).to receive(:default_per_page).and_return(per_page_limit)
+
+        other_starred_projects.each { |starred| author.toggle_star(starred) }
+      end
+
+      it 'splits starred projects across pages', :aggregate_failures do
+        get user_starred_projects_url(author.username, format: format)
+
+        first_page = assigns(:starred_projects)
+        expect(first_page.size).to eq(per_page_limit)
+        expect(first_page.total_pages).to eq(2)
+        expect(json_response['html']).to include('data-testid="kaminari-pagination-next"')
+
+        get user_starred_projects_url(author.username, format: format, page: 2)
+
+        second_page = assigns(:starred_projects)
+        expect(second_page.size).to eq(1)
+        expect(first_page.to_a + second_page.to_a).to match_array([project, *other_starred_projects])
       end
     end
   end

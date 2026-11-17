@@ -86,7 +86,7 @@ export default {
     },
   },
   created() {
-    const blobs = this.initBlobs.map(decorateBlob);
+    const blobs = this.initBlobs.map((blob) => decorateBlob(blob));
     const blobsById = blobs.reduce((acc, x) => Object.assign(acc, { [x.id]: x }), {});
 
     this.blobsOrig = blobsById;

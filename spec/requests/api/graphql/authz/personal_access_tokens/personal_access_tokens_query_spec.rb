@@ -16,6 +16,7 @@ RSpec.describe 'Get a list of personal access tokens that belong to a user', fea
   let_it_be(:legacy_token_revoked) { create(:personal_access_token, :revoked, user: user, name: 'Revoked token') }
   let_it_be(:legacy_token_expired) { create(:personal_access_token, :expired, :with_last_used_ips, user:) }
   let_it_be(:legacy_token_expiring_soon) { create(:personal_access_token, user: user, expires_at: 1.week.from_now) }
+  let_it_be(:impersonation_token) { create(:personal_access_token, :impersonation, user: user) }
   let_it_be(:boundary) { ::Authz::Boundary.for(group) }
   let_it_be(:granular_token) do
     create(:granular_pat, name: 'Special token', last_used_at: 2.days.ago, permissions: ['read_member_role'],
@@ -133,6 +134,12 @@ RSpec.describe 'Get a list of personal access tokens that belong to a user', fea
           'lastUsedIps' => match_array(legacy_token_expired.last_used_ips.map { |ip| ip.ip_address.to_s })
         })
       )
+    end
+
+    it 'does not return impersonation tokens' do
+      send_query
+
+      expect(personal_access_tokens_data).not_to include(a_hash_including('id' => impersonation_token.to_gid.to_s))
     end
 
     it 'caps lastUsedIps to the 5 most recent' do
@@ -351,7 +358,8 @@ RSpec.describe 'Get a list of personal access tokens that belong to a user', fea
         a_hash_including(
           'id' => granular_token.to_gid.to_s,
           'granular' => true
-        )
+        ),
+        a_hash_including('id' => impersonation_token.to_gid.to_s)
       )
     end
   end

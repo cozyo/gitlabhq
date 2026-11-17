@@ -23,6 +23,8 @@ module Gitlab
       # cheap comparison. Covers AWS/Azure/GCP/OCI/OpenStack (169.254.169.254),
       # AWS IPv6 (fd00:ec2::254), Alibaba Cloud (100.100.100.200), and legacy
       # Oracle Cloud Infrastructure (192.0.0.192).
+      # Keep this list in sync with metadataNetworks in
+      # workhorse/internal/transport/transport.go.
       CLOUD_METADATA_IPS = %w[
         169.254.169.254
         fd00:ec2::254

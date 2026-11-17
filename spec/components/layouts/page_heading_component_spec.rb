@@ -14,6 +14,16 @@ RSpec.describe Layouts::PageHeadingComponent, feature_category: :shared do
       expect(page).to have_css('h1.gl-heading-1', text: heading)
     end
 
+    it 'renders heading_wrapper slot instead of the heading element' do
+      render_inline described_class.new(heading) do |c|
+        c.with_heading_wrapper { 'Custom wrapper' }
+      end
+
+      expect(page).to have_content('Custom wrapper')
+      expect(page).not_to have_css('h1')
+      expect(page).not_to have_css('[data-testid="page-heading"]')
+    end
+
     it 'renders actions slot' do
       render_inline described_class.new(heading) do |c|
         c.with_actions { actions }

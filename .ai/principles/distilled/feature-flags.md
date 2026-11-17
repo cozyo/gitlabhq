@@ -1,6 +1,6 @@
 ---
-source_checksum: 28d2bccefa4b1051
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: f5984f6dec6d4eb9
+distilled_at_sha: 8f7fe15d45295205c185e1ae695f0c2522f13ac8
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -19,12 +19,14 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - DO NOT use a feature flag name that matches a licensed feature name (causes naming collision); add a dedicated flag under a different name and check both explicitly.
 - DO NOT use percentage-of-time rollout; use `Feature.current_request` as actor with percentage-of-actors instead.
 - Use `group.root_ancestor` as the actor when flag state must be consistent across an entire group hierarchy.
+- Use a `Namespace` actor when the feature applies to any kind of namespace, including both groups and user namespaces.
 - DO NOT mix different actor types across invocations of `Feature.enabled?` for the same flag unless you are certain it won't cause inconsistent results within a request.
 - Use `:instance` as the actor only when a feature is tied to an entire instance and no other actor type applies.
 - DO NOT evaluate feature flags inside cycles where one flag's evaluation triggers another; always access values through `Feature.enabled?` and avoid `Feature.get`.
 - Assign the `~"feature flag"` label to MRs that introduce, update state of, or remove a feature flag.
 - Use the feature flag in the same MR that introduces it to avoid breaking the default branch (`rspec:feature-flags` job).
 - Enable feature flags only for a specific group/project/user before enabling broadly; DO NOT enable for a public project like `gitlab-org/gitlab` if there is no documentation.
+- Make the flag value change the only change in an MR when removing a flag over multiple MRs; keep both flag states fully functional while the flag exists.
 
 ### Naming
 
@@ -41,7 +43,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - DO NOT define the same feature flag in both FOSS and EE; define it in one location only.
 - Set `default_enabled: false` for `gitlab_com_derisk`, `wip`, and `experiment` types (setting it to `true` has no effect or is forbidden for these types).
 - Document `beta` and `ops` type flags in the [All feature flags in GitLab](https://docs.gitlab.com/administration/feature_flags/list/) page; for `ops` flags, also maintain an associated operational runbook describing when the flag can be used.
-- Create a rollout issue from the Feature Flag Roll Out template for `gitlab_com_derisk` and `beta` flags.
+- Create a rollout issue from the Feature Flag Roll Out template for `gitlab_com_derisk` and `beta` flags; create it only once (via the `bin/feature-flag` prompt form) and DO NOT create a duplicate from the same template through the API or another tool.
 - Optionally add a `.patch` file alongside the YAML to enable automated removal via `gitlab-housekeeper`.
 - Set `log_state_changes: true` in the YAML definition when you need to log feature flag state changes (searchable in Kibana via `json.feature_flag_states`).
 
@@ -113,3 +115,4 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 For the full picture, see:
 
 - doc/development/feature_flags/_index.md
+

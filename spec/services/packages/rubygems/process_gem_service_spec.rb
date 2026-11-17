@@ -69,12 +69,53 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
       end
     end
 
+    context 'when the package already exists and duplicates are not allowed' do
+      let_it_be(:existing_package) { create(:rubygems_package, name: 'package', version: '0.0.1', project: package.project) }
+
+      it 'raises an error and leaves both packages unchanged', :aggregate_failures do
+        expect(Packages::Rubygems::MetadataExtractionService).not_to receive(:new)
+
+        expect { subject }
+          .to raise_error(
+            ::Packages::Rubygems::ProcessGemService::DuplicatePackageError,
+            "Gem 'package' with version '0.0.1' already exists"
+          )
+          .and not_change { existing_package.package_files.count }
+
+        expect(package.reload.name).to eq('temp_name')
+      end
+
+      context 'when the exception regex matches the gem' do
+        let(:sub_service) { instance_double(Packages::Rubygems::MetadataExtractionService, execute: true) }
+
+        before do
+          package.project.namespace.package_settings.update!(rubygems_duplicate_exception_regex: 'pack.*')
+
+          [
+            Packages::Rubygems::MetadataExtractionService,
+            Packages::Rubygems::CreateGemspecService,
+            Packages::Rubygems::CreateDependenciesService
+          ].each do |service_class|
+            allow(service_class).to receive(:new).with(existing_package, gemspec).and_return(sub_service)
+          end
+        end
+
+        it 'adds the gem to the existing package' do
+          expect(package).to receive(:destroy)
+
+          expect { subject }.to change { existing_package.package_files.count }.by(1)
+        end
+      end
+    end
+
     context 'when the package already exists' do
       let_it_be(:existing_package) { create(:rubygems_package, name: 'package', version: '0.0.1', project: package.project) }
 
       let(:sub_service) { double }
 
       before do
+        package.project.namespace.package_settings.update!(rubygems_duplicates_allowed: true)
+
         expect(Packages::Rubygems::MetadataExtractionService).to receive(:new).with(existing_package, gemspec).and_return(sub_service)
         expect(Packages::Rubygems::CreateGemspecService).to receive(:new).with(existing_package, gemspec).and_return(sub_service)
         expect(Packages::Rubygems::CreateDependenciesService).to receive(:new).with(existing_package, gemspec).and_return(sub_service)
@@ -117,6 +158,38 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
         expect { subject }
           .to not_change { ::Packages::Rubygems::Package.for_projects(package.project).count }
           .and not_change { existing_package.package_files.count }
+      end
+    end
+
+    context 'when the gem is protected' do
+      before do
+        create(:package_protection_rule, project: package.project, package_type: :rubygems,
+          package_name_pattern: 'package', minimum_access_level_for_push: :admin)
+      end
+
+      it 'raises an error and leaves the package unprocessed', :aggregate_failures do
+        expect(Packages::Rubygems::MetadataExtractionService).not_to receive(:new)
+
+        expect { subject }.to raise_error(
+          ::Packages::Rubygems::ProcessGemService::ProtectedPackageError,
+          "Gem 'package' with version '0.0.1' is protected"
+        )
+
+        expect(package.reload.name).to eq('temp_name')
+      end
+    end
+
+    context 'when the protection rule check returns an error' do
+      before do
+        allow_next_instance_of(::Packages::Protection::CheckRuleExistenceService) do |instance|
+          allow(instance).to receive(:execute).and_return(ServiceResponse.error(message: 'Unauthorized'))
+        end
+      end
+
+      it 'raises an error and leaves the package unprocessed', :aggregate_failures do
+        expect { subject }.to raise_error(ArgumentError, 'Unauthorized')
+
+        expect(package.reload.name).to eq('temp_name')
       end
     end
 

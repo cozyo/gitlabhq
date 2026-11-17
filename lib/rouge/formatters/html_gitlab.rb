@@ -12,6 +12,7 @@ module Rouge
       def initialize(options = {})
         @tag = options[:tag]
         @line_number = options[:line_number] || 1
+        @line_limit = options[:line_limit]
         @suppress_line_ids = options[:suppress_line_ids]
         @ellipsis_indexes = options[:ellipsis_indexes] || []
         @ellipsis_svg = options[:ellipsis_svg]
@@ -19,9 +20,13 @@ module Rouge
 
       def stream(tokens)
         is_first = true
+        line_count = 0
         token_lines(tokens) do |line|
           yield "\n" unless is_first
           is_first = false
+
+          # Tokens are lexed as they are read, so leaving here also stops the lexer.
+          break if line_count == @line_limit
 
           id = " id=\"LC#{@line_number}\"" unless @suppress_line_ids
           language_tag = @tag.presence || 'plaintext'
@@ -41,13 +46,14 @@ module Rouge
           yield %(</span>)
 
           @line_number += 1
+          line_count += 1
         end
       end
 
       protected
 
       # Replaces a poor performing version from rouge
-      # https://github.com/rouge-ruby/rouge/blob/16e6ecdb3bc4248cead78375e1b24580ee2352a1/lib/rouge/formatter.rb#L92
+      # https://codeberg.org/rouge-ruby/rouge/src/commit/67060fbbb7e9d279d85a105a767fac4dc6f30372/lib/rouge/formatter.rb#L92
       def token_lines(tokens, &block)
         return enum_for(:token_lines, tokens) unless block
 

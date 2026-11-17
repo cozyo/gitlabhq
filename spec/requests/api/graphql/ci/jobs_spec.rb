@@ -110,6 +110,23 @@ RSpec.describe 'Query.jobs', feature_category: :continuous_integration do
     end
   end
 
+  context 'when requesting readJobArtifacts' do
+    let(:fields) { ['userPermissions { readJobArtifacts }'] }
+
+    it 'does not load the pipeline once per job', :request_store, :use_sql_query_cache do
+      pipeline_queries = -> do
+        ActiveRecord::QueryRecorder.new(skip_cached: false) { post_graphql(query, current_user: admin) }
+          .log.grep(/FROM "p_ci_pipelines"/).size
+      end
+
+      control = pipeline_queries.call
+
+      create_list(:ci_build, 2, pipeline: create(:ci_pipeline, project: project))
+
+      expect(pipeline_queries.call).to eq(control)
+    end
+  end
+
   describe '.expandedEnvironmentName' do
     let_it_be(:environment) { create(:environment, project: project, name: 'production') }
     let_it_be(:deploy_job) { create(:ci_build, pipeline: pipeline, name: 'deploy', environment: 'production') }
@@ -506,7 +523,7 @@ RSpec.describe 'Query.project.pipeline', feature_category: :continuous_integrati
     let_it_be(:downstream_project) { create(:project, :public, :repository) }
     let_it_be(:manual_downstream_project) { create(:project, :public, :repository) }
 
-    # The pipeline jobs page fields that read CI-database associations.
+    # The pipeline jobs page fields that read CI-database associations, plus source.
     let(:query) do
       %(
         query {
@@ -519,6 +536,7 @@ RSpec.describe 'Query.project.pipeline', feature_category: :continuous_integrati
                   id refName refPath tags shortSha commitPath
                   stage { id name }
                   name duration finishedAt coverage retryable cancelable active stuck
+                  source
                 }
               }
             }
@@ -529,6 +547,7 @@ RSpec.describe 'Query.project.pipeline', feature_category: :continuous_integrati
 
     def create_page_jobs
       create(:ci_build, :success, :artifacts, pipeline: pipeline)
+      create(:ci_build_source, job: create(:ci_build, pipeline: pipeline), source: :scan_execution_policy)
       create(:ci_build, :manual, pipeline: pipeline, tag_list: %w[tag1 tag2])
       create(:generic_commit_status, pipeline: pipeline, ref: pipeline.ref)
       create(:ci_build, :running, :deploy_job, :with_deployment, pipeline: pipeline, environment: environment.name)
@@ -553,6 +572,7 @@ RSpec.describe 'Query.project.pipeline', feature_category: :continuous_integrati
 
       expect { post_graphql(query, current_user: maintainer) }.not_to exceed_query_limit(control)
       expect(graphql_data_at(:project, :pipeline, :jobs, :nodes).size).to eq(pipeline.statuses.count)
+      expect(graphql_data_at(:project, :pipeline, :jobs, :nodes, :source)).to include('scan_execution_policy')
     end
 
     context 'with the policy-backed fields as well' do
@@ -877,19 +897,7 @@ RSpec.describe 'Query.project.pipeline', feature_category: :continuous_integrati
           { deployments: true, downstream_projects: true })
       end
 
-      context 'when batch_pipeline_job_policy_checks is disabled' do
-        before do
-          stub_feature_flags(batch_pipeline_job_policy_checks: false)
-        end
-
-        it 'preloads nothing' do
-          expect_preloaded_with('canPlayJob detailedStatus { label }', nil)
-        end
-      end
-
-      # The flag has a project actor but the groups are recorded on the query
-      # context, which spans every connection in the query.
-      context 'when a second project in the same query has the flag off' do
+      context 'when a second project in the same query selects no policy fields' do
         let_it_be(:other_project) { create(:project, :repository, maintainers: maintainer) }
         let_it_be(:other_pipeline) do
           create(:ci_pipeline, project: other_project, user: maintainer, sha: other_project.commit.sha)
@@ -903,31 +911,27 @@ RSpec.describe 'Query.project.pipeline', feature_category: :continuous_integrati
         let(:multi_project_query) do
           %(
             query {
-              enabled: project(fullPath: "#{project.full_path}") {
+              selected: project(fullPath: "#{project.full_path}") {
                 pipeline(iid: "#{pipeline.iid}") { jobs { nodes { canPlayJob } } }
               }
-              disabled: project(fullPath: "#{other_project.full_path}") {
-                pipeline(iid: "#{other_pipeline.iid}") { jobs { nodes { canPlayJob } } }
+              unselected: project(fullPath: "#{other_project.full_path}") {
+                pipeline(iid: "#{other_pipeline.iid}") { jobs { nodes { name } } }
               }
             }
           )
         end
 
-        before do
-          stub_feature_flags(batch_pipeline_job_policy_checks: project)
-        end
-
-        it 'preloads only for the project the flag is enabled for' do
-          only_enabled_project = an_object_satisfying { |jobs| jobs.map(&:project_id).uniq == [project.id] }
+        it 'preloads only for the project whose selection needs it' do
+          only_selected_project = an_object_satisfying { |jobs| jobs.map(&:project_id).uniq == [project.id] }
 
           expect(::Ci::Preloaders::JobPolicyPreloader).to receive(:new)
-            .with(only_enabled_project, maintainer, deployments: true, downstream_projects: true)
+            .with(only_selected_project, maintainer, deployments: true, downstream_projects: true)
             .once.and_call_original
 
           post_graphql(multi_project_query, current_user: maintainer)
 
-          expect(graphql_data_at(:enabled, :pipeline, :jobs, :nodes)).to be_present
-          expect(graphql_data_at(:disabled, :pipeline, :jobs, :nodes)).to be_present
+          expect(graphql_data_at(:selected, :pipeline, :jobs, :nodes)).to be_present
+          expect(graphql_data_at(:unselected, :pipeline, :jobs, :nodes)).to be_present
         end
       end
     end
@@ -1105,14 +1109,6 @@ RSpec.describe 'Query.project.pipeline', feature_category: :continuous_integrati
       end
 
       it_behaves_like 'the policy-backed fields of the page'
-
-      context 'when batch_pipeline_job_policy_checks is disabled' do
-        before do
-          stub_feature_flags(batch_pipeline_job_policy_checks: false)
-        end
-
-        it_behaves_like 'the policy-backed fields of the page'
-      end
     end
   end
 

@@ -82,6 +82,7 @@ module ClickHouseHelpers
         created_at: data[:created_at],
         updated_at: data.fetch(:updated_at, data[:created_at]),
         metric_merged_at: data[:metric_merged_at],
+        metric_first_comment_at: data[:metric_first_comment_at],
         created_by_duo: data.fetch(:created_by_duo, false),
         traversal_path: project&.project_namespace&.traversal_path(with_organization: true)&.to_s || '0/',
         _siphon_replicated_at: data.fetch(:_siphon_replicated_at, data[:created_at]),
@@ -165,6 +166,25 @@ module ClickHouseHelpers
     expect(result).to be(true)
   end
 
+  def insert_ci_pipeline_metadata_to_siphon(entries, replicated_at: Time.current, deleted: false)
+    result = clickhouse_fixture(:siphon_ci_pipeline_metadata, entries.map do |entry|
+      pipeline = entry.fetch(:pipeline)
+      project = pipeline.project
+
+      {
+        pipeline_id: pipeline.id,
+        partition_id: entry.fetch(:partition_id) { pipeline.try(:partition_id) || 100 },
+        project_id: project&.id || 0,
+        name: entry.fetch(:name),
+        traversal_path: project&.project_namespace&.traversal_path(with_organization: true) || '0/',
+        _siphon_replicated_at: replicated_at,
+        _siphon_deleted: deleted
+      }
+    end)
+
+    expect(result).to be(true)
+  end
+
   def insert_ci_stages_to_siphon(stages, replicated_at: Time.current, deleted: false)
     result = clickhouse_fixture(:siphon_p_ci_stages, stages.map do |stage|
       project = stage.project
@@ -186,6 +206,100 @@ module ClickHouseHelpers
     end)
 
     expect(result).to be(true)
+  end
+
+  def insert_members_to_click_house(members)
+    row_counts_by_id = count_rows(:siphon_members, members)
+
+    members_data = members.map do |member|
+      traversal_path = member.member_namespace.traversal_path(with_organization: true)
+
+      member.attributes.except('is_source_accessible_to_current_user').merge({
+        'traversal_path' => traversal_path,
+        '_siphon_replicated_at' => Time.current + row_counts_by_id.fetch(member.id, 0),
+        '_siphon_deleted' => member.destroyed?
+      })
+    end
+
+    result = clickhouse_fixture(:siphon_members, members_data)
+
+    expect(result).to be(true)
+  end
+
+  def insert_users_to_click_house(users)
+    ignored_columns = %w[
+      confirmed_at
+      confirmation_sent_at
+      confirmation_token
+      encrypted_otp_secret
+      encrypted_otp_secret_iv
+      encrypted_otp_secret_salt
+      encrypted_password
+      feed_token
+      incoming_email_token
+      otp_backup_codes
+      otp_required_for_login
+      otp_secret
+      otp_secret_expires_at
+      password_expires_at
+      remember_created_at
+      reset_password_sent_at
+      reset_password_token
+      static_object_token_encrypted
+      unlock_token
+    ]
+
+    row_counts_by_id = count_rows(:siphon_users, users)
+
+    users_data = users.map do |user|
+      user.attributes_before_type_cast.except(*ignored_columns).merge({
+        '_siphon_replicated_at' => Time.current + row_counts_by_id.fetch(user.id, 0),
+        '_siphon_deleted' => user.destroyed?
+      })
+    end
+
+    result = clickhouse_fixture(:siphon_users, users_data)
+
+    expect(result).to be(true)
+  end
+
+  def insert_member_roles_to_click_house(member_roles)
+    columns = %w[id namespace_id created_at updated_at base_access_level name description occupies_seat permissions
+      organization_id]
+    row_counts_by_id = count_rows(:siphon_member_roles, member_roles)
+
+    data = member_roles.map do |member_role|
+      member_role.attributes.slice(*columns).merge({
+        'traversal_path' => member_role.namespace.traversal_path(with_organization: true),
+        '_siphon_replicated_at' => Time.current + row_counts_by_id.fetch(member_role.id, 0),
+        '_siphon_deleted' => member_role.destroyed?
+      })
+    end
+
+    expect(clickhouse_fixture(:siphon_member_roles, data)).to be(true)
+  end
+
+  def insert_namespace_bans_to_click_house(namespace_bans)
+    row_counts_by_id = count_rows(:siphon_namespace_bans, namespace_bans)
+
+    data = namespace_bans.map do |ban|
+      ban.attributes.merge({
+        'traversal_path' => ban.namespace.traversal_path(with_organization: true),
+        '_siphon_replicated_at' => Time.current + row_counts_by_id.fetch(ban.id, 0),
+        '_siphon_deleted' => ban.destroyed?
+      })
+    end
+
+    expect(clickhouse_fixture(:siphon_namespace_bans, data)).to be(true)
+  end
+
+  def count_rows(table, objects)
+    query = ::ClickHouse::Client::Query.new(
+      raw_query: "SELECT id, COUNT(*) AS count FROM #{table} WHERE id IN ({ids:Array(Int64)}) GROUP BY id",
+      placeholders: { ids: objects.map(&:id) }
+    )
+
+    ::ClickHouse::Client.select(query, :main).to_h { |h| h.values_at('id', 'count') }
   end
 
   def self.default_timezone

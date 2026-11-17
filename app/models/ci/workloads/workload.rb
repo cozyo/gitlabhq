@@ -4,6 +4,7 @@ module Ci
   module Workloads
     class Workload < Ci::ApplicationRecord
       include AfterCommitQueue
+      include Gitlab::Utils::StrongMemoize
       include Ci::Partitionable
 
       self.table_name = :p_ci_workloads
@@ -15,7 +16,8 @@ module Ci
         inverse_of: :workload
 
       belongs_to :project
-      belongs_to :pipeline
+      belongs_to :pipeline, ->(workload) { in_partition(workload) },
+        partition_foreign_key: :partition_id, inverse_of: :workload
       partitionable scope: :pipeline, partitioned: true
 
       validates :project, presence: true
@@ -23,6 +25,27 @@ module Ci
 
       def self.workload_ref?(ref)
         ref&.start_with?("refs/#{Repository::REF_WORKLOADS}/")
+      end
+
+      def failure_reason
+        last_build.failure_reason if last_build&.failed?
+      end
+
+      def runtime_status
+        pipeline.status
+      end
+
+      def duration
+        pipeline.duration
+      end
+
+      def log_context
+        {
+          pipeline_id: pipeline.id,
+          pipeline_status: runtime_status,
+          pipeline_duration: duration,
+          runner_id: last_build&.runner_id
+        }
       end
 
       def logs_url
@@ -71,6 +94,13 @@ module Ci
       rescue StandardError => e
         Gitlab::AppLogger.error("Failed to cleanup workload ref #{ref_path}: #{e.message}")
       end
+
+      private
+
+      def last_build
+        pipeline.builds.last
+      end
+      strong_memoize_attr :last_build
     end
   end
 end

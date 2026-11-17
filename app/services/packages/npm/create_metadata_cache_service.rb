@@ -20,7 +20,8 @@ module Packages
             .find_or_build(package_name: package_name, project_id: project.id)
             .update!(
               file: CarrierWaveStringFile.new(metadata_content),
-              size: metadata_content.bytesize
+              size: metadata_content.bytesize,
+              metadata_version: Packages::Npm::MetadataCache.metadata_version(include_time: include_time?)
             )
         end
       end
@@ -41,8 +42,13 @@ module Packages
       end
 
       def metadata
-        Packages::Npm::GenerateMetadataService.new(package_name, packages).execute
+        Packages::Npm::GenerateMetadataService.new(package_name, packages, include_time: include_time?).execute
       end
+
+      def include_time?
+        Feature.enabled?(:npm_metadata_time, project.root_ancestor)
+      end
+      strong_memoize_attr :include_time?
 
       # used by ExclusiveLeaseGuard
       def lease_key

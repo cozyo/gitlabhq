@@ -13,6 +13,7 @@ module API
         # let's not expose the secret key in a response
         attributes.delete(:asset_proxy_secret_key)
         attributes.delete(:eks_secret_access_key)
+        attributes.delete(:o11y_provisioner_api_key)
 
         attributes
       end

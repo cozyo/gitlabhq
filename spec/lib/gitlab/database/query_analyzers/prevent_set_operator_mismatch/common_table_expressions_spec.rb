@@ -26,7 +26,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Com
       context 'with static SELECT' do
         let(:cte) { 'SELECT 1' }
 
-        it do
+        it 'maps the CTE to the static type' do
           exp = { "some_cte" => Set.new([Type::STATIC]) }
           expect(subject).to eq(exp)
         end
@@ -35,7 +35,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Com
       context 'with dynamic SELECT' do
         let(:cte) { 'SELECT * FROM namespaces' }
 
-        it do
+        it 'maps the CTE to the dynamic type' do
           exp = { "some_cte" => Set.new([Type::DYNAMIC]) }
           expect(subject).to eq(exp)
         end
@@ -54,7 +54,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Com
       context 'with static SELECT' do
         let(:cte) { 'SELECT 1 UNION SELECT 2' }
 
-        it do
+        it 'maps the CTE to the static type' do
           exp = { "some_cte" => Set.new([Type::STATIC]) }
           expect(subject).to eq(exp)
         end
@@ -63,7 +63,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Com
       context 'with dynamic SELECT' do
         let(:cte) { 'SELECT * FROM namespaces UNION SELECT * FROM namespaces' }
 
-        it do
+        it 'maps the CTE to the dynamic type' do
           exp = { "some_cte" => Set.new([Type::DYNAMIC]) }
           expect(subject).to eq(exp)
         end
@@ -72,7 +72,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Com
       context 'with error SELECT' do
         let(:cte) { 'SELECT * FROM namespaces UNION SELECT id FROM namespaces' }
 
-        it do
+        it 'maps the CTE to the dynamic, static, and invalid types' do
           exp = { "some_cte" => Set.new([Type::DYNAMIC, Type::STATIC, Type::INVALID]) }
           expect(subject).to eq(exp)
         end

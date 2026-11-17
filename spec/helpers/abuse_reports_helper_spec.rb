@@ -6,7 +6,7 @@ RSpec.describe AbuseReportsHelper, feature_category: :insider_threat do
   describe '#valid_image_mimetypes' do
     subject(:valid_image_mimetypes) { helper.valid_image_mimetypes }
 
-    it do
+    it 'returns the image mimetypes as a comma-separated list ending in "or"' do
       is_expected.to eq('image/png, image/jpg, image/jpeg, image/gif, image/bmp, image/tiff, image/ico or image/webp')
     end
   end

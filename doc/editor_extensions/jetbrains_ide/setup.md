@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Developer Clients
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Connect and use GitLab Duo in JetBrains IDEs.
 title: Install and set up the GitLab Duo plugin for JetBrains IDEs
 ---
@@ -58,7 +58,7 @@ After you configure the plugin in your IDE, connect it to your GitLab account:
      The token value is not displayed or accessible to others.
    - For 1Password, select **Integrate with 1Password CLI**, select your account, and, optionally,
      enter the secret reference.
-1. Select **Verify setup**.
+1. Select **Verify Setup**.
 1. Select **OK** or **Save**.
 
 ## Configure GitLab Duo
@@ -84,7 +84,7 @@ To turn GitLab Duo features on or off:
 1. Restart your IDE, if prompted.
 
 When Code Suggestions is on, you can also
-[add support for more languages](../../user/project/repository/code_suggestions/supported_extensions.md#add-support-for-more-languages).
+[turn it off for specific languages](../../user/project/repository/code_suggestions/supported_extensions.md#jetbrains-ides).
 
 To approve Agentic Chat tools once per session instead of individually,
 see [tool approvals](../../user/gitlab_duo_chat/agentic_chat.md#tool-approvals).
@@ -105,7 +105,7 @@ To use a custom SSL certificate with GitLab Duo:
 
 1. In your JetBrains IDE, go to **Settings** > **Tools** > **GitLab Duo**.
 1. Under **Connection**, enter the **URL to GitLab instance**.
-1. To verify your connection, select **Verify setup**.
+1. To verify your connection, select **Verify Setup**.
 1. Select **OK** or **Save**.
 
 The GitLab Duo plugin displays a message if your IDE detects a non-trusted SSL certificate.

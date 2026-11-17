@@ -64,6 +64,57 @@ RSpec.describe Packages::Nuget::Metadatum, feature_category: :package_registry d
     subject { described_class.normalized_version_in(nuget_metadatums.first.normalized_version) }
 
     it { is_expected.to contain_exactly(nuget_metadatums.first) }
+
+    context 'with a stored version of 3.0.0' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:nuget_metadatum) { create(:nuget_metadatum, package: create(:nuget_package, version: '3.0.0')) }
+
+      subject { described_class.normalized_version_in(version) }
+
+      where(:version, :expected) do
+        '3.0.0'           | [ref(:nuget_metadatum)]
+        '3.0.0.0'         | [ref(:nuget_metadatum)]
+        '3.0'             | [ref(:nuget_metadatum)]
+        '3.0.0+meta'      | [ref(:nuget_metadatum)]
+        '3.0.0.00+Build5' | [ref(:nuget_metadatum)]
+        '3.0.0.1'         | []
+        '3.0.0-rc'        | []
+        '+'               | []
+      end
+
+      with_them do
+        it { is_expected.to match_array(expected) }
+      end
+    end
+
+    context 'with a prerelease label' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:beta) { create(:nuget_metadatum, package: create(:nuget_package, version: '1.0-beta')) }
+      let_it_be(:beta_zero) { create(:nuget_metadatum, package: create(:nuget_package, version: '1.0-beta.0')) }
+      let_it_be(:rc_one) { create(:nuget_metadatum, package: create(:nuget_package, version: '1.0-rc.1')) }
+      let_it_be(:rc_one_zero) { create(:nuget_metadatum, package: create(:nuget_package, version: '1.0-rc.1.0')) }
+      let_it_be(:beta_seven) { create(:nuget_metadatum, package: create(:nuget_package, version: '1.0.0-beta.7abc')) }
+
+      subject { described_class.normalized_version_in(version) }
+
+      # The stored normalized version still reads the dots of a prerelease label as version
+      # parts: 1.0-beta is stored as 1.0-beta.0, and 1.0-rc.1.0 as 1.0-rc.1.
+      where(:version, :expected) do
+        '1.0-beta'          | []
+        '1.0-beta.0'        | [ref(:beta), ref(:beta_zero)]
+        '1.0-rc.1'          | [ref(:rc_one), ref(:rc_one_zero)]
+        '1.0-rc.1.0'        | []
+        '1.0.0-beta.7abc'   | [ref(:beta_seven)]
+        '1.0.0-BETA.7abc'   | [ref(:beta_seven)]
+        '1.0.0-beta.007abc' | []
+      end
+
+      with_them do
+        it { is_expected.to match_array(expected) }
+      end
+    end
   end
 
   describe 'callbacks' do

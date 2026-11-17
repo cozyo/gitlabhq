@@ -14,6 +14,7 @@ export default {
   apollo: {
     mergeError: {
       query: autoMergeFailedQuery,
+      context: { batchKey: 'MRWidgetData' },
       variables() {
         return this.mergeRequestQueryVariables;
       },

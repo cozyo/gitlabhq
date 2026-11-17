@@ -13,7 +13,7 @@ fragment Todo on Todo {
   author {
     id
     name
-    webUrl
+    webPath
     avatarUrl
   }
   note {
@@ -47,6 +47,9 @@ fragment Todo on Todo {
         name
         iconName
       }
+    }
+    ... on WorkItem {
+      reference
     }
     ... on MergeRequest {
       mergeRequestState: state

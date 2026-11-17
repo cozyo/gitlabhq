@@ -65,7 +65,7 @@ RSpec.describe 'Query.ciCatalogResources', feature_category: :pipeline_compositi
   subject(:post_query) { post_graphql(query, current_user: user) }
 
   shared_examples 'avoids N+1 queries' do
-    it do
+    it 'does not run more queries after another catalog resource is published' do
       ctx = { current_user: user }
 
       control_count = ActiveRecord::QueryRecorder.new(skip_cached: false) do
@@ -250,13 +250,6 @@ RSpec.describe 'Query.ciCatalogResources', feature_category: :pipeline_compositi
             ciCatalogResources {
               nodes {
                 id
-                versions(first: 1) {
-                  nodes {
-                    id
-                    readme
-                    readmeHtml
-                  }
-                }
               }
             }
           }
@@ -271,18 +264,12 @@ RSpec.describe 'Query.ciCatalogResources', feature_category: :pipeline_compositi
         )
       end
 
-      it 'returns null for readme and readmeHtml fields on the affected resource' do
+      it 'does not return the affected resource' do
         post_query
 
-        resources = graphql_data_at(:ciCatalogResources, :nodes)
-
-        public_resource_data = resources.find { |r| r['id'] == public_resource.to_global_id.to_s }
-        public_versions = public_resource_data.dig('versions', 'nodes')
-
-        public_versions.each do |version|
-          expect(version['readme']).to be_nil
-          expect(version['readmeHtml']).to be_nil
-        end
+        expect(graphql_data_at(:ciCatalogResources, :nodes)).to contain_exactly(
+          a_graphql_entity_for(private_resource)
+        )
       end
     end
 

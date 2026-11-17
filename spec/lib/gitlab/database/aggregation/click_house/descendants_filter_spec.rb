@@ -90,7 +90,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::DescendantsFilter, :cl
   end
 
   describe 'validation' do
-    let(:invalid_groups_error) { 'Values must be Global IDs of existing groups for filter `group_id`' }
+    let(:invalid_groups_error) { 'Values for filter `group_id` must be Global IDs of existing groups' }
 
     it 'rejects an empty list of values' do
       expect(engine).to execute_aggregation(request_for(:group_id, [])).with_errors([invalid_groups_error])
@@ -123,7 +123,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::DescendantsFilter, :cl
       request = request_for(:bounded_group_id, [group.to_global_id.to_s, other_group.to_global_id.to_s])
 
       expect(engine).to execute_aggregation(request).with_errors(
-        ['Values maximum size of 1 exceeded for filter `bounded_group_id`']
+        ['Filter `bounded_group_id` supports at most 1 value']
       )
     end
 
@@ -133,7 +133,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::DescendantsFilter, :cl
       end
 
       expect(engine).to execute_aggregation(request_for(:group_id, [group.to_global_id.to_s])).with_errors(
-        ['Values must be traversal paths ending with `/` for filter `group_id`']
+        ['Values for filter `group_id` must be traversal paths ending with `/`']
       )
     end
   end

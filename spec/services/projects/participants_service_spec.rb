@@ -38,6 +38,60 @@ RSpec.describe Projects::ParticipantsService, feature_category: :groups_and_proj
       ])
     end
 
+    context 'when the noteable has assignees and reviewers' do
+      let_it_be(:assignee_b, freeze: false) { create(:user, username: 'zzz_assignee_b', developer_of: project) }
+      let_it_be(:assignee_a, freeze: false) { create(:user, username: 'zzz_assignee_a', developer_of: project) }
+      let_it_be(:reviewer, freeze: false) { create(:user, username: 'zzz_reviewer', developer_of: project) }
+
+      it 'lists issue assignees right after the author' do
+        issue = create(:issue, project: project, assignees: [assignee_b, assignee_a])
+
+        usernames = described_class.new(project, user, params).execute(issue).pluck(:username)
+
+        expect(usernames.first(3)).to eq([issue.author.username, 'zzz_assignee_a', 'zzz_assignee_b'])
+      end
+
+      it 'lists merge request assignees, then reviewers, right after the author' do
+        merge_request = create(
+          :merge_request, source_project: project, assignees: [assignee_a], reviewers: [reviewer]
+        )
+
+        usernames = described_class.new(project, user, params).execute(merge_request).pluck(:username)
+
+        expect(usernames.first(3)).to eq([merge_request.author.username, 'zzz_assignee_a', 'zzz_reviewer'])
+      end
+
+      it 'lists the author once when they are also an assignee' do
+        issue = create(:issue, project: project, author: assignee_a, assignees: [assignee_a])
+
+        usernames = described_class.new(project, user, params).execute(issue).pluck(:username)
+
+        expect(usernames.count('zzz_assignee_a')).to eq(1)
+        expect(usernames.first).to eq('zzz_assignee_a')
+      end
+
+      it 'does not return placeholder and import user assignees' do
+        placeholder_user = create(:user, :placeholder)
+        import_user = create(:user, :import_user)
+        issue = create(:issue, project: project, assignees: [placeholder_user, import_user, assignee_a])
+
+        usernames = described_class.new(project, user, params).execute(issue).pluck(:username)
+
+        expect(usernames).not_to include(placeholder_user.username, import_user.username)
+        expect(usernames).to include('zzz_assignee_a')
+      end
+
+      it 'does not return assignees that cannot read the project' do
+        private_project = create(:project, :private, developers: [user, assignee_a])
+        non_member = create(:user, username: 'aaa_non_member')
+        issue = create(:issue, project: private_project, assignees: [non_member, assignee_a])
+
+        usernames = described_class.new(private_project, user, params).execute(issue).pluck(:username)
+
+        expect(usernames.first(2)).to eq([issue.author.username, 'zzz_assignee_a'])
+      end
+    end
+
     context 'when the mentioned param is given' do
       let_it_be(:mentioned_member) { create(:user, username: 'zzz_mentioned', developer_of: project) }
       let_it_be(:non_member) { create(:user, username: 'zzz_outsider') }
@@ -141,6 +195,79 @@ RSpec.describe Projects::ParticipantsService, feature_category: :groups_and_proj
       expect(user_participants).to all(include(:composite_identity_enforced))
     end
 
+    describe 'blocked' do
+      it 'flags blocked users and leaves active users unflagged' do
+        blocked_author = create(:user, :blocked, developer_of: project)
+        issue = create(:issue, project: project, author: blocked_author)
+
+        participants = described_class.new(project, user, params).execute(issue)
+
+        expect(participants).to include(
+          a_hash_including(username: blocked_author.username, blocked: true),
+          a_hash_including(username: user.username, blocked: false)
+        )
+      end
+
+      it 'flags a blocked user with an organization user detail' do
+        blocked_detail = create(:organization_user_detail, user: create(:user, :blocked, developer_of: project))
+        issue = create(:issue, project: project, author: blocked_detail.user)
+
+        expect(described_class.new(project, user, params).execute(issue)).to include(
+          a_hash_including(username: blocked_detail.username, original_username: blocked_detail.user.username,
+            blocked: true)
+        )
+      end
+    end
+
+    describe 'role' do
+      let_it_be(:mr_project) { create(:project, :repository, developers: [user]) }
+      let(:author) { create(:user, developer_of: mr_project) }
+      let(:assignee) { create(:user, developer_of: mr_project) }
+      let(:reviewer) { create(:user, developer_of: mr_project) }
+      let(:assignee_and_reviewer) { create(:user, developer_of: mr_project) }
+      let(:merge_request) do
+        create(:merge_request, source_project: mr_project, author: author,
+          assignees: [assignee, assignee_and_reviewer, author], reviewers: [reviewer, assignee_and_reviewer])
+      end
+
+      def roles_by_username(noteable)
+        described_class.new(mr_project, user, params).execute(noteable)
+          .select { |p| p[:type] == 'User' }
+          .to_h { |p| [p[:original_username] || p[:username], p[:role]] }
+      end
+
+      it 'returns the most relevant role of each user in the noteable' do
+        expect(roles_by_username(merge_request)).to include(
+          author.username => 'author',
+          assignee.username => 'assignee',
+          assignee_and_reviewer.username => 'assignee',
+          reviewer.username => 'reviewer',
+          user.username => nil
+        )
+      end
+
+      it 'returns author and assignee roles for an issue, which has no reviewers' do
+        issue = create(:issue, project: mr_project, author: author, assignees: [assignee])
+
+        expect(roles_by_username(issue)).to include(author.username => 'author', assignee.username => 'assignee')
+      end
+
+      it 'returns the author role for a commit, which has no assignees or reviewers' do
+        commit = mr_project.commit
+        commit_author = create(:user, email: commit.author_email, developer_of: mr_project)
+
+        expect(roles_by_username(commit)).to include(commit_author.username => 'author')
+      end
+
+      it 'returns no author role for a commit whose author is not a user' do
+        expect(roles_by_username(mr_project.commit).values).not_to include('author')
+      end
+
+      it 'returns no role without a noteable' do
+        expect(roles_by_username(nil).values).to all(be_nil)
+      end
+    end
+
     context 'when noteable.participants contains placeholder or import users' do
       let(:placeholder_user) { create(:user, :placeholder) }
       let(:import_user) { create(:user, :import_user) }
@@ -167,6 +294,17 @@ RSpec.describe Projects::ParticipantsService, feature_category: :groups_and_proj
           original_username: org_user_detail.user.username,
           original_displayname: org_user_detail.user.name,
           composite_identity_enforced: org_user_detail.user.composite_identity_enforced
+        ))
+      end
+
+      it 'includes the role of a user with an organization user detail' do
+        issue = create(:issue, project: project, author: User.find(org_user_detail.user_id))
+        items = described_class.new(project, user, params).execute(issue)
+
+        expect(items).to include(a_hash_including(
+          username: org_user_detail.username,
+          original_username: org_user_detail.user.username,
+          role: 'author'
         ))
       end
 

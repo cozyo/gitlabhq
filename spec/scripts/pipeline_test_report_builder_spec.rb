@@ -80,7 +80,8 @@ RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
   before do
     allow(subject).to receive_messages(
       pipelines_for_mr: mr_pipelines,
-      failed_builds_for_pipeline: failed_builds_for_pipeline
+      failed_builds_for_pipeline: failed_builds_for_pipeline,
+      rspec_child_pipelines: []
     )
   end
 
@@ -143,6 +144,66 @@ RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
 
           expected = { 'suites' => [test_report_for_build.merge('job_url' => "/jobs/#{failed_build_id}")] }.to_json
           expect(subject.test_report_for_pipeline).to eq(expected)
+        end
+      end
+
+      context 'when RSpec jobs failed in a child pipeline' do
+        let(:previous_pipeline) { super().merge('project_id' => current_project) }
+        let(:project_url) { "#{api_endpoint}/projects/#{current_project}" }
+        let(:child_pipeline_url) { '/pipelines/child' }
+        let(:child_build_id) { 7777 }
+        let(:child_test_report) { { name: 'rspec unit pg17', failed_count: 1 } }
+
+        let(:bridges) do
+          [
+            {
+              'name' => 'rspec:predictive:trigger',
+              'downstream_pipeline' => {
+                'id' => 5, 'project_id' => current_project, 'status' => 'failed', 'web_url' => child_pipeline_url
+              }
+            },
+            {
+              'name' => 'rspec-ee:predictive:trigger',
+              'downstream_pipeline' => { 'id' => 6, 'project_id' => current_project, 'status' => 'success' }
+            },
+            {
+              'name' => 'e2e:test-on-cng',
+              'downstream_pipeline' => { 'id' => 7, 'project_id' => current_project, 'status' => 'failed' }
+            },
+            { 'name' => 'rspec:predictive:trigger single-db', 'downstream_pipeline' => nil }
+          ]
+        end
+
+        before do
+          allow(subject).to receive(:rspec_child_pipelines).and_call_original
+          allow(subject).to receive(:failed_builds_for_pipeline).and_call_original
+
+          allow(subject).to receive(:fetch)
+            .with("#{project_url}/pipelines/1/bridges?per_page=100").and_return(bridges)
+          allow(subject).to receive(:fetch)
+            .with("#{project_url}/pipelines/1/jobs?scope=failed&per_page=100").and_return(failed_builds_for_pipeline)
+          allow(subject).to receive(:fetch)
+            .with("#{project_url}/pipelines/5/jobs?scope=failed&per_page=100")
+            .and_return([{ 'id' => child_build_id, 'stage' => 'test' }])
+          allow(subject).to receive(:fetch)
+            .with("#{child_pipeline_url}/tests/suite.json?build_ids[]=#{child_build_id}").and_return(child_test_report)
+        end
+
+        it 'reports the failed test builds of the parent and of failed RSpec child pipelines' do
+          expected = {
+            'suites' => [
+              test_report_for_build.merge('job_url' => "/jobs/#{failed_build_id}"),
+              child_test_report.merge('job_url' => "/jobs/#{child_build_id}")
+            ]
+          }.to_json
+
+          expect(subject.test_report_for_pipeline).to eq(expected)
+        end
+
+        it 'does not fetch jobs from passed or non-RSpec child pipelines' do
+          expect(subject).not_to receive(:fetch).with(%r{/pipelines/[67]/jobs})
+
+          subject.test_report_for_pipeline
         end
       end
 
@@ -225,7 +286,7 @@ RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
         end
 
         context 'when receiving a server error' do
-          let(:response) { instance_double('Net::HTTPResponse') }
+          let(:response) { instance_double(Net::HTTPResponse) }
           let(:error) { Net::HTTPClientException.new('server error', response) }
           let(:test_report_for_pipeline) { subject.test_report_for_pipeline }
 

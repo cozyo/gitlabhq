@@ -142,8 +142,17 @@ module Organizations
       self.class.default?(id)
     end
 
+    def traversal_path(with_organization: true) # rubocop:disable Lint/UnusedMethodArgument, Gitlab/OmniscientClassMethods -- same interface as Namespace#traversal_path
+      "#{id}/"
+    end
+
     def empty?
-      groups.none? && projects.none?
+      groups.none? &&
+        projects.none? &&
+        snippets.none? &&
+        topics.none? &&
+        integrations.none? &&
+        system_hooks.none?
     end
 
     def under_maintenance?
@@ -186,6 +195,10 @@ module Organizations
     # unscoped path - /my-group/my-project
     def scoped_paths?
       !default?
+    end
+
+    def scoped_path
+      scoped_paths? ? path : nil
     end
 
     def inspect

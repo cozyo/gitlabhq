@@ -74,7 +74,7 @@ export default {
 
 <template>
   <div
-    class="draft-note rd-draft-note gl-relative gl-bg-[var(--timeline-entry-draft-note-background-color)] gl-shadow-[0_0_0_1px_var(--gl-color-orange-400)]"
+    class="draft-note rd-draft-note gl-relative gl-bg-[var(--timeline-entry-draft-note-background-color)] gl-shadow-[0_0_0_1px_var(--gl-feedback-warning-border-color)]"
     :class="{ 'gl-pointer-events-none gl-opacity-5': isSaving || isDeleting }"
     data-testid="draft-note"
   >

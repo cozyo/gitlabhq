@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Référence pour les clés prises en charge dans le fichier de configuration de l'agent qui configure la façon dont les flows s'exécutent en CI/CD."
 title: "Syntaxe du fichier de configuration de l'agent"
 ---

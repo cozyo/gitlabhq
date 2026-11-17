@@ -27,7 +27,8 @@ module API
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Update a submodule reference' do
-        detail 'Updates a reference for a specified submodule.'
+        detail 'Updates a reference for a specified submodule. Used in workflows, especially automated ones, to ' \
+          'keep other projects that use the submodule up to date.'
         success code: 200, model: Entities::CommitDetail
         tags ['submodules']
         failure [

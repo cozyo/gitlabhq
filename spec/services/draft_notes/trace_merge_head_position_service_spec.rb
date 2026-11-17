@@ -114,21 +114,6 @@ RSpec.describe DraftNotes::TraceMergeHeadPositionService, feature_category: :cod
       described_class.new(merge_request, [draft, second]).execute
     end
 
-    context 'when the draft_note_merge_head_line_code feature flag is disabled' do
-      before do
-        stub_feature_flags(draft_note_merge_head_line_code: false)
-      end
-
-      it 'leaves the stored line_code untouched and builds no tracer' do
-        original = draft.line_code
-        expect(Gitlab::Diff::PositionTracer).not_to receive(:new)
-
-        described_class.new(merge_request, [draft]).execute
-
-        expect(draft.line_code).to eq(original)
-      end
-    end
-
     context 'when the merge request has no diffable merge ref' do
       it 'leaves the stored line_code untouched and builds no tracer' do
         allow(merge_request).to receive(:diffable_merge_ref?).and_return(false)

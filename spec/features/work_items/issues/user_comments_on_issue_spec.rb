@@ -5,6 +5,7 @@ require "spec_helper"
 RSpec.describe "User comments on issue", :js, feature_category: :team_planning do
   include Features::AutocompleteHelpers
   include Features::NotesHelpers
+  include RichTextEditorHelpers
 
   let_it_be(:project) { create(:project, :public) }
   let_it_be(:issue) { create(:issue, project: project) }
@@ -27,7 +28,16 @@ RSpec.describe "User comments on issue", :js, feature_category: :team_planning d
       end
     end
 
-    it_behaves_like 'rich text editor - common'
+    it 'adds a comment written in the rich text editor', feature_category: :markdown do
+      switch_to_content_editor
+      type_in_content_editor '**bold** text'
+      wait_until_hidden_field_is_updated(/\*\*bold\*\* text/)
+      click_button 'Comment'
+
+      within('.work-item-notes') do
+        expect(page).to have_css('strong', text: 'bold')
+      end
+    end
 
     it "adds comment with code block" do
       code_block_content = "Command [1]: /usr/local/bin/git , see [text](doc/text)"

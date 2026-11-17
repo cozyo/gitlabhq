@@ -16,7 +16,6 @@ import axios from '~/lib/utils/axios_utils';
 import { parseUrlPathname } from '~/lib/utils/url_utility';
 import { convertGraphQLVarsToRestParams } from './rest_filter_params_mapper';
 
-const GROUPS_PATH = '/api/:version/groups/:full_path/-/work_items';
 const NAMESPACES_PATH = '/api/:version/namespaces/:full_path/-/work_items';
 
 export function isGroupNamespace(namespace) {
@@ -193,23 +192,7 @@ export function mapFeaturesFromRestResponse(features, itemNamespace) {
   };
 }
 
-// Returns a `WorkItemFeatures` placeholder whose every subfield is null. We cannot use `@skip`/`@include`
-// directives inside the @client subtree. To keep widgets as the single source of truth when the
-// work_item_features_field flag is off we return this shape so Apollo's selection set is satisfied with explicit nulls.
-export function nullWorkItemFeatures() {
-  return {
-    __typename: 'WorkItemFeatures',
-    labels: null,
-    assignees: null,
-    milestone: null,
-    startAndDueDate: null,
-    hierarchy: null,
-    awardEmoji: null,
-    development: null,
-  };
-}
-
-export function mapWorkItemToGraphQL(item, sharedNamespace, { useWorkItemFeatures = false } = {}) {
+export function mapWorkItemToGraphQL(item, sharedNamespace) {
   const itemNamespace = mapNamespace(item.namespace, sharedNamespace);
 
   return {
@@ -222,6 +205,7 @@ export function mapWorkItemToGraphQL(item, sharedNamespace, { useWorkItemFeature
     createdAt: item.created_at,
     updatedAt: item.updated_at,
     closedAt: item.closed_at ?? null,
+    externalAuthor: item.external_author ?? null,
     confidential: item.confidential ?? false,
     hidden: item.hidden ?? false,
     reference: item.reference ?? null,
@@ -240,12 +224,6 @@ export function mapWorkItemToGraphQL(item, sharedNamespace, { useWorkItemFeature
         }
       : null,
     namespace: itemNamespace,
-    userPermissions: item.user_permissions
-      ? {
-          __typename: 'WorkItemPermissions',
-          updateWorkItem: item.user_permissions.update_work_item ?? false,
-        }
-      : null,
     workItemType: item.work_item_type
       ? {
           __typename: 'WorkItemType',
@@ -257,39 +235,20 @@ export function mapWorkItemToGraphQL(item, sharedNamespace, { useWorkItemFeature
         }
       : null,
     widgets: mapWidgetsFromFeatures(item.features, itemNamespace),
-    features: useWorkItemFeatures
-      ? mapFeaturesFromRestResponse(item.features, itemNamespace)
-      : nullWorkItemFeatures(),
+    features: mapFeaturesFromRestResponse(item.features, itemNamespace),
   };
 }
 
-// Parses pagination info from REST API response headers
-// Supports both keyset pagination and offset pagination
 export function parsePageInfo(headers) {
   const nextCursor = headers['x-next-cursor'] || null;
   const prevCursor = headers['x-prev-cursor'] || null;
 
-  // If cursor headers are present, use keyset pagination
-  if (nextCursor || prevCursor) {
-    return {
-      __typename: 'PageInfo',
-      hasNextPage: Boolean(nextCursor),
-      hasPreviousPage: Boolean(prevCursor),
-      endCursor: nextCursor,
-      startCursor: prevCursor,
-    };
-  }
-
-  // Otherwise, fall back to offset pagination
-  const nextPage = headers['x-next-page'];
-  const prevPage = headers['x-prev-page'];
-
   return {
     __typename: 'PageInfo',
-    hasNextPage: Boolean(nextPage),
-    hasPreviousPage: Boolean(prevPage),
-    endCursor: nextPage ? String(nextPage) : null,
-    startCursor: prevPage ? String(prevPage) : null,
+    hasNextPage: Boolean(nextCursor),
+    hasPreviousPage: Boolean(prevCursor),
+    endCursor: nextCursor,
+    startCursor: prevCursor,
   };
 }
 
@@ -300,15 +259,18 @@ export async function workItemsRestResolver(namespace, args) {
 
   restParams.set(
     'fields',
-    'id,iid,global_id,title,title_html,state,created_at,updated_at,closed_at,reference,web_path,web_url,author,work_item_type,confidential,hidden,user_discussions_count,namespace,user_permissions',
+    'id,iid,global_id,title,title_html,state,created_at,updated_at,closed_at,reference,web_path,web_url,author,external_author,work_item_type,confidential,hidden,user_discussions_count,namespace',
   );
   restParams.set(
     'features',
     'labels,assignees,milestone,start_and_due_date,hierarchy,award_emoji,development',
   );
 
-  const pathTemplate = isGroupNamespace(namespace) ? GROUPS_PATH : NAMESPACES_PATH;
-  const url = buildApiUrl(pathTemplate).replace(':full_path', encodeURIComponent(fullPath));
+  if (!isGroupNamespace(namespace)) {
+    restParams.set('include_archived', 'true');
+  }
+
+  const url = buildApiUrl(NAMESPACES_PATH).replace(':full_path', encodeURIComponent(fullPath));
 
   let response;
   try {
@@ -318,10 +280,7 @@ export async function workItemsRestResolver(namespace, args) {
     throw error;
   }
 
-  const useWorkItemFeatures = Boolean(window.gon?.features?.workItemFeaturesField);
-  const nodes = (response.data ?? []).map((item) =>
-    mapWorkItemToGraphQL(item, namespace, { useWorkItemFeatures }),
-  );
+  const nodes = (response.data ?? []).map((item) => mapWorkItemToGraphQL(item, namespace));
 
   const pageInfo = parsePageInfo(response.headers);
   return {
@@ -344,7 +303,7 @@ export async function workItemsRestResolver(namespace, args) {
  * where writes to namespace trigger unwanted resolver reruns.
  *
  * The namespace object passed downstream is a lightweight marker used solely
- * for REST endpoint selection (groups vs namespaces). Real namespace data
+ * to decide whether to include archived projects. Real namespace data
  * (id, kind) comes from the REST API response itself.
  */
 export async function restWorkItemsResolver(_, args) {

@@ -98,7 +98,7 @@ import { ASSET_ROOT, SHARED_LAYER, group as alternation } from '../../config/fro
 
 const require = createRequire(import.meta.url);
 const glob = require('glob');
-const yaml = require('js-yaml');
+const yaml = require('yaml');
 const { generateEntries } = require('../../config/webpack.helpers');
 const { loadVue3Migrations } = require('../../config/vue3migration/migration');
 const { baseEntryPoints } = require('../../config/helpers/entry_points');
@@ -171,7 +171,6 @@ const OWNERSHIP_OVERRIDES = new Map([
   ['jira_connect_app', { stage: 'plan' }],
   ['performance_bar', { stage: 'foundations' }],
   ['redirect_listbox', { stage: 'foundations' }],
-  ['sandboxed_mermaid_v11', { stage: 'plan' }],
   ['sandboxed_mermaid_v12', { stage: 'plan' }],
   ['sandboxed_swagger', { stage: 'plan' }],
   ['sentry', { stage: 'production_engineering' }],
@@ -190,8 +189,6 @@ const OWNERSHIP_OVERRIDES = new Map([
   ['pages.dashboard.orbit.show', { stage: 'orbit' }],
   ['pages.explore.ai_catalog', { stage: 'agent_foundations' }],
   ['pages.gitlab_subscriptions.trials', { stage: 'growth' }],
-  ['pages.gitlab_subscriptions.trials.duo_enterprise', { stage: 'growth' }],
-  ['pages.gitlab_subscriptions.trials.duo_pro', { stage: 'growth' }],
   ['pages.groups.projects', { stage: 'plan' }],
   ['pages.groups.settings.gitlab_duo.configuration', { stage: 'fulfillment' }],
   ['pages.groups.settings.gitlab_duo.model_selection', { stage: 'ai_platform' }],
@@ -204,7 +201,7 @@ const OWNERSHIP_OVERRIDES = new Map([
   ['pages.ldap.omniauth_callbacks', { stage: 'security_platform' }],
   ['pages.oauth.applications', { stage: 'security_platform' }],
   ['pages.omniauth_callbacks', { stage: 'security_platform' }],
-  ['pages.projects.commit.rapid_diffs', { stage: 'ai_coding' }],
+  ['pages.projects.commit.show', { stage: 'ai_coding' }],
   ['pages.projects.duo_agents_platform', { stage: 'agent_foundations' }],
   ['pages.projects.google_cloud.configuration', { stage: 'deploy' }],
   ['pages.projects.google_cloud.databases.index', { stage: 'database_excellence' }],
@@ -270,7 +267,7 @@ const loadControllerActions = async () => {
     });
   });
   // The task dumps Ruby symbol keys, which parse back as `":klass"` strings.
-  return yaml.safeLoad(raw).controller_actions;
+  return yaml.parse(raw).controller_actions;
 };
 
 /**
@@ -300,7 +297,7 @@ const loadCategoryGroups = async () => {
     if (!existing || (owner.owning && !existing.owning)) owners.set(category, owner);
   };
 
-  for (const [stage, definition] of Object.entries(yaml.safeLoad(raw).stages)) {
+  for (const [stage, definition] of Object.entries(yaml.parse(raw).stages)) {
     sectionByStage.set(stage, definition.section ?? null);
     for (const [group, groupDefinition] of Object.entries(definition.groups ?? {})) {
       for (const category of groupDefinition.categories ?? []) {
@@ -391,7 +388,7 @@ const loadModuleGraph = async (seeds) => {
 const loadFlagDefaults = () => {
   const defaults = new Map();
   for (const relFile of glob.sync('{,ee/}config/feature_flags/**/*.yml', { cwd: ROOT_PATH })) {
-    const doc = yaml.safeLoad(fs.readFileSync(path.join(ROOT_PATH, relFile), 'utf-8'));
+    const doc = yaml.parse(fs.readFileSync(path.join(ROOT_PATH, relFile), 'utf-8'));
     if (doc?.name) defaults.set(doc.name, doc.default_enabled === true);
   }
   return defaults;
@@ -652,11 +649,10 @@ const KIND_GLOBAL = 'global';
  * @returns {Promise<{entrypoints: Entrypoint[], edition: string, warnings: string[]}>}
  */
 async function collectEntrypoints() {
-  // `generateEntries` takes the shared bootstrap modules prepended to every
-  // entry (e.g. `./main`) and returns both the entry map and the bookkeeping
-  // the Webpack config needs. Migrated pages also get a sibling `<entry>.vue3`,
+  // `generateEntries` returns both the page entry map and the bookkeeping the
+  // Webpack config needs. Migrated pages also get a sibling `<entry>.vue3`,
   // excluded here so only the originals are counted.
-  const { entries, entriesState } = generateEntries([]);
+  const { entries, entriesState } = generateEntries();
   const names = Object.keys(entries)
     .filter((name) => !name.endsWith('.vue3'))
     .sort();
@@ -664,11 +660,11 @@ async function collectEntrypoints() {
   const known = new Set(names);
   const warnings = [];
 
-  // `default` (`./main`) is an array and not a bundle of its own.
   const globalModules = new Map(
-    Object.entries(baseEntryPoints)
-      .filter(([, spec]) => typeof spec === 'string')
-      .map(([name, spec]) => [name, `app/assets/javascripts/${spec.replace(/^\.\//, '')}`]),
+    Object.entries(baseEntryPoints).map(([name, spec]) => [
+      name,
+      `app/assets/javascripts/${spec.replace(/^\.\//, '')}`,
+    ]),
   );
   const globalNames = [...globalModules.keys()].sort();
 

@@ -100,7 +100,7 @@ describe('Blob controls component', () => {
 
     await router.push({
       name: 'blobPathDecoded',
-      params: { path: '/some/file.js' },
+      params: { path: 'some/file.js' },
     });
 
     await resetShortcutsForTests();
@@ -126,7 +126,6 @@ describe('Blob controls component', () => {
       propsData: {
         projectPath,
         projectIdAsNumber: 1,
-        isBinary: false,
         refType: 'heads',
         ...props,
       },
@@ -161,7 +160,7 @@ describe('Blob controls component', () => {
     it('should render the badge', async () => {
       await createComponent();
       expect(findOpenMrBadge().exists()).toBe(true);
-      expect(findOpenMrBadge().props('blobPath')).toBe('/some/file.js');
+      expect(findOpenMrBadge().props('blobPath')).toBe('some/file.js');
       expect(findOpenMrBadge().props('projectPath')).toBe('some/project');
     });
   });
@@ -172,7 +171,9 @@ describe('Blob controls component', () => {
     });
 
     it('does not render on mobile layout', () => {
-      expect(findFindButton().classes()).toContain('gl-hidden', '@sm/panel:gl-inline-flex');
+      expect(findFindButton().classes()).toEqual(
+        expect.arrayContaining(['gl-hidden', '@md/panel:gl-inline-flex']),
+      );
     });
 
     it('correctly formats tooltip', () => {
@@ -240,11 +241,40 @@ describe('Blob controls component', () => {
       expect(findWebIdeLink().props('customTooltipText')).toBe(NO_MODIFY_PERMISSION_MESSAGE);
     });
 
+    it.each`
+      fileType      | isBinaryFileType
+      ${'text'}     | ${false}
+      ${'empty'}    | ${false}
+      ${'download'} | ${true}
+    `(
+      'treats a $fileType file as binary: $isBinaryFileType',
+      async ({ fileType, isBinaryFileType }) => {
+        const { simpleViewer } = blobControlsDataMock.repository.blobs.nodes[0];
+        await createComponent({
+          blobControlsResolver: overrideBlobControlsResolver({
+            simpleViewer: { ...simpleViewer, fileType },
+          }),
+        });
+
+        expect(findWebIdeLink().props('showEditButton')).toBe(!isBinaryFileType);
+        expect(findOverflowMenu().props('isBinaryFileType')).toBe(isBinaryFileType);
+      },
+    );
+
     it('renders the WebIdeLink component with showPipelineEditorButton prop as false when pipelineEditorUrl is not available', async () => {
       const blobOverwriteResolver = overrideBlobControlsResolver({ pipelineEditorPath: null });
       await createComponent({ blobControlsResolver: blobOverwriteResolver });
 
       expect(findWebIdeLink().props('showPipelineEditorButton')).toBe(false);
+    });
+
+    it('disables the WebIdeLink component without a tooltip while loading repository blob data', async () => {
+      await createComponent({
+        blobControlsResolver: jest.fn().mockReturnValue(new Promise(() => {})),
+      });
+
+      expect(findWebIdeLink().props('disabled')).toBe(true);
+      expect(findWebIdeLink().props('customTooltipText')).toBe('');
     });
 
     describe('when project query has errors', () => {
@@ -365,16 +395,6 @@ describe('Blob controls component', () => {
         isEmptyRepository: false,
         isUsingLfs: false,
       });
-    });
-
-    it('passes the correct isBinary value to BlobOverflow when viewing a binary file', async () => {
-      await createComponent({
-        props: {
-          isBinary: true,
-        },
-      });
-
-      expect(findOverflowMenu().props('isBinaryFileType')).toBe(true);
     });
 
     it('copies to clipboard raw blob text, when receives copy event', () => {

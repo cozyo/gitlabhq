@@ -277,6 +277,24 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::WidgetDefinition, featu
       end
     end
 
+    context 'with repeated calls' do
+      it 'resolves the constant only once' do
+        definition = build(:work_item_system_defined_widget_definition, widget_type: 'assignees')
+
+        expect(WorkItems::Widgets).to receive(:const_get).with('Assignees', false).once.and_call_original
+
+        3.times { expect(definition.widget_class).to eq(WorkItems::Widgets::Assignees) }
+      end
+
+      it 'resolves an unknown widget type only once' do
+        definition = described_class.new(widget_type: 'nonexistent_widget')
+
+        expect(WorkItems::Widgets).to receive(:const_get).once.and_call_original
+
+        3.times { expect(definition.widget_class).to be_nil }
+      end
+    end
+
     context 'for const_get behavior' do
       let(:definition) { build(:work_item_system_defined_widget_definition, widget_type: 'assignees') }
 

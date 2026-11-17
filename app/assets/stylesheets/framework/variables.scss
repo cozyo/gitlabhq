@@ -30,7 +30,7 @@ $panel-header-inner-z-index: 99;
 // or chat content swallows clicks on the header's menus.
 $ai-panel-header-inner-z-index: 1000;
 $base-layout-sticky-header-z-index: $panel-header-inner-z-index - 1;
-$panel-header-inner-height: 2.25rem; //= 36px
+$panel-header-inner-height: 2.5rem; //= 40px
 $top-bar-z-index: 210;
 $settings-sticky-header-height: 3rem;
 $settings-sticky-header-z-index: 98;
@@ -141,7 +141,6 @@ $browser-scrollbar-size: 10px;
  */
 $header-height: calc(3rem + 1px); //= 48px + 1px border
 $content-wrapper-padding: 56px;
-$header-zindex: 1000;
 $zindex-dropdown-menu: 300;
 $ide-statusbar-height: 25px;
 $limited-layout-width: 1006px;

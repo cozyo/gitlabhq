@@ -17,6 +17,8 @@ module Gitlab
       instrument_elasticsearch(payload)
       instrument_zoekt(payload)
       instrument_openbao(payload)
+      instrument_click_house(payload)
+      instrument_topology_service(payload)
       instrument_throttle(payload)
       instrument_active_record(payload)
       instrument_external_http(payload)
@@ -34,6 +36,7 @@ module Gitlab
       instrument_ldap(payload)
       instrument_exclusive_lock(payload)
       instrument_gvl(payload)
+      instrument_authz(payload)
     end
 
     def instrument_gitaly(payload)
@@ -86,6 +89,14 @@ module Gitlab
 
       payload[:openbao_calls] = openbao_calls
       payload[:openbao_duration_s] = Gitlab::Instrumentation::Openbao.query_time
+    end
+
+    def instrument_click_house(payload)
+      payload.merge!(::Gitlab::Metrics::Subscribers::ClickHouse.payload)
+    end
+
+    def instrument_topology_service(payload)
+      payload.merge!(::Gitlab::Instrumentation::TopologyService.payload)
     end
 
     def instrument_external_http(payload)
@@ -175,6 +186,10 @@ module Gitlab
       payload.merge!(Gitlab::Instrumentation::ExclusiveLock.payload)
     end
 
+    def instrument_authz(payload)
+      payload.merge!(::Gitlab::Instrumentation::Authz.payload)
+    end
+
     def instrument_middleware_path_traversal_check(payload)
       duration = ::Gitlab::Instrumentation::Middleware::PathTraversalCheck.duration
 
@@ -262,6 +277,36 @@ module Gitlab
       return unless scheduled_at_time && enqueued_at_time
 
       round_elapsed_time(scheduled_at_time, enqueued_at_time)
+    end
+
+    # Returns the time elapsed since the root of the job's call chain started in seconds, as a float,
+    # if the `meta.root_started_at` field propagated through the context is available.
+    #
+    # * If the job doesn't contain the field, returns nil
+    # * If the job contains an invalid value, returns nil
+    # * If the root started in the future, returns 0
+    # @param [Hash] job a Sidekiq job, represented as a hash
+    def self.correlation_duration_for_job(job)
+      started_at = convert_to_time(job[Labkit::Context.log_key(:root_started_at)])
+      return unless started_at
+
+      round_elapsed_time(started_at)
+    end
+
+    # Returns the start of the job's call chain from the `meta.root_started_at` field as a Unix
+    # timestamp, or nil when the field is missing or not a positive number.
+    def self.root_started_at_for_job(job)
+      started_at = job[Labkit::Context.log_key(:root_started_at)]
+
+      started_at if started_at.is_a?(Numeric) && started_at > 0
+    end
+
+    # Returns the depth of the job in its call chain from the `meta.correlation_depth` field, or nil
+    # when the field is missing or not a positive integer.
+    def self.correlation_depth_for_job(job)
+      depth = job[Labkit::Context.log_key(:correlation_depth)]
+
+      depth if depth.is_a?(Integer) && depth > 0
     end
 
     def self.round_elapsed_time(start, end_time = Time.now)

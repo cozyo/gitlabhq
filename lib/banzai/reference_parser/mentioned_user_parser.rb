@@ -6,7 +6,7 @@ module Banzai
       self.reference_type = :user
 
       def references_relation
-        User
+        reference_resolver.users
       end
 
       # any user can be mentioned by username

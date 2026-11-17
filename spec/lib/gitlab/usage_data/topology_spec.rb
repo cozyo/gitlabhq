@@ -474,7 +474,7 @@ RSpec.describe Gitlab::UsageData::Topology do
     end
 
     shared_examples 'returns empty result with no failures' do
-      it do
+      it 'returns only a zero duration and an empty failures list' do
         expect(subject[:topology]).to eq({
           duration_s: 0,
           failures: []

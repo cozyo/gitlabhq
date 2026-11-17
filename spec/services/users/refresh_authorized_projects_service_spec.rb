@@ -5,7 +5,8 @@ require 'spec_helper'
 RSpec.describe Users::RefreshAuthorizedProjectsService, feature_category: :user_management do
   # We're using let! here so that any expectations for the service class are not
   # triggered twice.
-  let!(:project) { create(:project) }
+  # Older than the window in which safety-net refreshes skip new projects
+  let!(:project) { create(:project, created_at: 1.day.ago) }
 
   let(:user) { project.namespace.first_owner }
   let(:service) { described_class.new(user) }
@@ -228,6 +229,154 @@ RSpec.describe Users::RefreshAuthorizedProjectsService, feature_category: :user_
       end
     end
 
+    describe 'skipping projects pending their own refresh and deleted projects' do
+      it 'skips them for safety-net refreshes' do
+        expect(AuthorizedProjectUpdate::FindRecordsDueForRefreshService).to receive(:new)
+          .with(user, hash_including(skip_projects_pending_refresh: true, skip_deleted_projects: true))
+          .and_call_original
+
+        Gitlab::ApplicationContext.with_raw_context(
+          authorized_projects_refresh_purpose: UserProjectAccessChangedService::SAFETY_NET_REFRESH_PURPOSE
+        ) do
+          service.execute
+        end
+      end
+
+      it 'does not skip them for other refreshes' do
+        expect(AuthorizedProjectUpdate::FindRecordsDueForRefreshService).to receive(:new)
+          .with(user, hash_including(skip_projects_pending_refresh: false, skip_deleted_projects: false))
+          .and_call_original
+
+        service.execute
+      end
+    end
+
+    describe 'logging grants on archived projects' do
+      let!(:archived_project) { create(:project, :archived, developers: user) }
+
+      before do
+        user.project_authorizations.where(project_id: archived_project.id).delete_all
+      end
+
+      it 'logs the grant and still writes it', :aggregate_failures do
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(
+          hash_including(
+            'authorized_projects_refresh.rows_added_count': 1,
+            'authorized_projects_refresh.archived_grants_count': 1
+          )
+        )
+
+        service.execute
+
+        expect(user.project_authorizations.exists?(project_id: archived_project.id)).to be(true)
+      end
+
+      context 'when log_archived_project_authorization_grants is disabled' do
+        before do
+          stub_feature_flags(log_archived_project_authorization_grants: false)
+        end
+
+        it 'does not look for them', :aggregate_failures do
+          expect(AuthorizedProjectUpdate::FindRecordsDueForRefreshService).to receive(:new)
+            .with(user, hash_including(archived_grants: nil)).and_call_original
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(
+            hash_including('authorized_projects_refresh.archived_grants_count': nil)
+          )
+
+          service.execute
+        end
+      end
+    end
+
+    describe 'the shared write path' do
+      before do
+        user.project_authorizations.delete_all
+      end
+
+      it 'rechecks and writes only the changed projects' do
+        stale_project = create(:project)
+        user.project_authorizations.create!(project: stale_project, access_level: Gitlab::Access::DEVELOPER)
+
+        expect(Authz::ProjectAuthorizations::RecalculateUserService).to receive(:new)
+          .with(user.id, project_ids: contain_exactly(project.id, stale_project.id)).and_call_original
+
+        service.execute
+
+        expect(user.project_authorizations.pluck(:project_id, :access_level))
+          .to contain_exactly([project.id, Gitlab::Access::OWNER])
+      end
+
+      it "waits for the user's writers before comparing" do
+        calls = []
+        allow(Authz::ProjectAuthorizations::WriteBatchService).to receive(:wait_for_user_writers)
+          .and_wrap_original do |original, user_id|
+            calls << [:wait, user_id]
+            original.call(user_id)
+          end
+        allow_next_instance_of(AuthorizedProjectUpdate::FindRecordsDueForRefreshService) do |finder|
+          allow(finder).to receive(:execute).and_wrap_original do |original|
+            calls << [:compare]
+            original.call
+          end
+        end
+
+        service.execute
+
+        expect(calls.first(2)).to eq([[:wait, user.id], [:compare]])
+      end
+
+      it 'reads only the stored rows from the primary after waiting' do
+        # Drop the stickiness from the setup's writes.
+        ::Gitlab::Database::LoadBalancing::SessionMap.clear_session
+        session = ::Gitlab::Database::LoadBalancing::SessionMap.current(ProjectAuthorization.load_balancer)
+        on_primary = {}
+        allow(ProjectAuthorization).to receive(:project_ids_and_access_levels_for).and_wrap_original do |original, id|
+          on_primary[:stored] = session.use_primary?
+          original.call(id)
+        end
+        allow_next_instance_of(Gitlab::ProjectAuthorizations) do |calculator|
+          allow(calculator).to receive(:calculate).and_wrap_original do |original|
+            on_primary[:calculation] = session.use_primary?
+            original.call
+          end
+        end
+
+        service.execute
+
+        expect(on_primary).to eq(stored: true, calculation: false)
+      end
+
+      it 'logs the requested changes next to the rows written' do
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(
+          hash_including(
+            'authorized_projects_refresh.shared_write_path': true,
+            'authorized_projects_refresh.requested_remove_count': 0,
+            'authorized_projects_refresh.requested_add_count': 1,
+            'authorized_projects_refresh.rows_added_count': 1
+          )
+        )
+
+        service.execute
+      end
+
+      context 'when the flag is disabled for the user' do
+        before do
+          stub_feature_flags(authz_refresh_write_path: create(:user))
+        end
+
+        it 'writes through ProjectAuthorizations::Changes as before' do
+          expect(Authz::ProjectAuthorizations::RecalculateUserService).not_to receive(:new)
+          expect(Authz::ProjectAuthorizations::WriteBatchService).not_to receive(:wait_for_user_writers)
+          expect(Gitlab::AppJsonLogger).to receive(:info)
+            .with(hash_including('authorized_projects_refresh.shared_write_path': false))
+
+          service.execute
+
+          expect(user.project_authorizations.pluck(:project_id)).to contain_exactly(project.id)
+        end
+      end
+    end
+
     context 'when the refresh finds nothing to change' do
       it 'does not apply any authorization changes' do
         expect { service.execute }.not_to change { user.reload.project_authorizations_recalculated_at }
@@ -242,6 +391,43 @@ RSpec.describe Users::RefreshAuthorizedProjectsService, feature_category: :user_
 
       it 'returns a User' do
         expect(service.execute).to be_an_instance_of(User)
+      end
+    end
+
+    context 'when the user is blocked' do
+      let(:member_project) { create(:project) }
+      let(:user) { create(:user, :blocked) }
+
+      before do
+        member_project.add_developer(user)
+        user.project_authorizations.delete_all
+        user.project_authorizations.create!(project: project, access_level: Gitlab::Access::DEVELOPER)
+      end
+
+      it 'neither removes stale authorizations nor adds missing ones' do
+        expect { service.execute }.not_to change { user.project_authorizations.pluck(:project_id) }
+      end
+
+      it 'does not compute the authorizations' do
+        expect(AuthorizedProjectUpdate::FindRecordsDueForRefreshService).not_to receive(:new)
+
+        service.execute
+      end
+
+      it 'returns the user' do
+        expect(service.execute).to eq(user)
+      end
+
+      context 'when skip_authorization_refresh_for_blocked_users is disabled' do
+        before do
+          stub_feature_flags(skip_authorization_refresh_for_blocked_users: false)
+        end
+
+        it 'refreshes the authorizations' do
+          service.execute
+
+          expect(user.project_authorizations.pluck(:project_id)).to contain_exactly(member_project.id)
+        end
       end
     end
   end

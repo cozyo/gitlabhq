@@ -38,7 +38,8 @@ module API
                                              'VAR1: "value1", VAR2: "value2" }`.',
             documentation: { example: { VAR1: "value1", VAR2: "value2" } }
           optional :inputs, type: Hash, desc: 'Map of inputs, as key-value pairs, to use when creating the pipeline. ' \
-                                          '[Generally ' \
+                                          '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/519958) in ' \
+                                          'GitLab 17.10. [Generally ' \
                                           'available](https://gitlab.com/gitlab-org/gitlab/-/issues/536548) in ' \
                                           'GitLab 18.1. Feature flag `ci_inputs_for_pipelines` removed.'
         end
@@ -69,7 +70,9 @@ module API
         end
 
         desc 'List all project trigger tokens' do
-          detail 'Lists all pipeline trigger tokens for a specified project.'
+          detail 'Lists all pipeline trigger tokens for a specified project. The trigger token is displayed in full ' \
+            'if the trigger token was created by the authenticated user. Trigger tokens created by other users are ' \
+            'shortened to four characters.'
           tags ['ci_triggers']
           success code: 200, model: Entities::Trigger
           failure [
@@ -123,7 +126,8 @@ module API
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too Many Requests' }
           ]
         end
         params do
@@ -147,6 +151,8 @@ module API
 
           if response.success?
             present response.payload[:trigger], with: Entities::Trigger, current_user: current_user
+          elsif response.reason == :rate_limited
+            render_rate_limited!(response)
           elsif response.reason == :forbidden
             forbidden!(response.message)
           else
@@ -162,7 +168,8 @@ module API
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too Many Requests' }
           ]
         end
         params do
@@ -185,6 +192,8 @@ module API
 
           if response.success?
             present response.payload[:trigger], with: Entities::Trigger, current_user: current_user
+          elsif response.reason == :rate_limited
+            render_rate_limited!(response)
           elsif response.reason == :forbidden
             forbidden!(response.message)
           else
@@ -197,10 +206,12 @@ module API
           tags ['ci_triggers']
           success code: 204
           failure [
+            { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not found' },
-            { code: 412, message: 'Precondition Failed' }
+            { code: 412, message: 'Precondition Failed' },
+            { code: 429, message: 'Too Many Requests' }
           ]
         end
         params do
@@ -214,11 +225,29 @@ module API
           trigger = user_project.triggers.find(params.delete(:trigger_id))
           break not_found!('Trigger') unless trigger
 
-          destroy_conditionally!(trigger)
+          destroy_conditionally!(trigger) do |found_trigger|
+            response = ::Ci::PipelineTriggers::DestroyService.new(user: current_user, trigger: found_trigger).execute
+
+            next if response.success?
+
+            if response.reason == :rate_limited
+              render_rate_limited!(response)
+            elsif response.reason == :forbidden
+              forbidden!(response.message)
+            else
+              bad_request!(response.message)
+            end
+          end
         end
       end
 
       helpers do
+        def render_rate_limited!(response)
+          retry_after = ::Gitlab::ApplicationRateLimiter.period_for(::Ci::PipelineTriggerRateLimitable::RATE_LIMIT_KEY)
+
+          too_many_requests!(response.message, retry_after: retry_after)
+        end
+
         def gitlab_pipeline_hook_request?
           request.get_header(HTTP_GITLAB_EVENT_HEADER) == WebHookService.hook_to_event(:pipeline_hooks)
         end

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: Configure rate limits for the repository files API.
 title: Repository files API rate limits
@@ -22,8 +22,8 @@ create for the Files API override the [general user and IP rate limits](../../ad
 
 ## Define Files API rate limits
 
-Rate limits for the Files API are disabled by default. When enabled, they supersede
-the general user and IP rate limits for requests to the
+Rate limits for the Files API are disabled by default.
+When enabled, these limits supersede the general user and IP rate limits for requests to the
 [Repository files API](../../api/repository_files.md). You can keep any general user
 and IP rate limits already in place, and increase or decrease the rate limits
 for the Files API. No other new features are provided by this override.
@@ -46,6 +46,26 @@ To override the general user and IP rate limits for requests to the Repository f
 1. If you selected **authenticated**:
    1. Select the **Max authenticated API requests per period per user**.
    1. Select the **Authenticated API rate limit period in seconds**.
+
+## Configure file blame rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261912) in GitLab 19.6.
+
+{{< /history >}}
+
+The [file blame endpoint](../../api/repository_files.md#retrieve-file-blame-history-from-a-repository)
+and the GraphQL `blame` field on `RepositoryBlob` share these rate limits. For GraphQL, each blob in a query counts as one request.
+These limits apply in addition to the Files API rate limits, and are enabled by default.
+
+| Request type    | Default limit             | Applies to            | Application setting |
+|-----------------|---------------------------|-----------------------|---------------------|
+| Authenticated   | 400 requests every minute | Each user and project | `project_repositories_blame_limit` |
+| Unauthenticated | 400 requests every minute | Each IP address       | `project_repositories_blame_unauthenticated_limit` |
+
+To change a limit, use the [application settings API](../../api/settings.md#available-settings).
+Set a limit to `0` to disable it.
 
 ## Related topics
 

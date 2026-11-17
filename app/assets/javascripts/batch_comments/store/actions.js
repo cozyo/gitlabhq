@@ -114,6 +114,7 @@ export async function publishReviewInBatches(noteData = {}, batchSize = 20) {
 
   const chunksLen = chunks.length - 1;
   const singleReview = window.gon?.features?.improvedReviewEmail;
+  const unpublishedDrafts = [];
 
   for (const [i, draftNoteChunk] of chunks.entries()) {
     const ids = draftNoteChunk.map((d) => d.id);
@@ -125,19 +126,35 @@ export async function publishReviewInBatches(noteData = {}, batchSize = 20) {
       if (!isLastChunk) data.defer_notifications = true;
     }
 
-    // The publish calls need to happen in the specified order
-    // so that the order of the notes when created matches the order of the draft notes.
-    // eslint-disable-next-line no-await-in-loop
-    const { data: response } = await service.publish(this.getNotesData.draftsPublishPath, data);
+    let response;
+
+    try {
+      // The publish calls need to happen in the specified order
+      // so that the order of the notes when created matches the order of the draft notes.
+      // eslint-disable-next-line no-await-in-loop
+      ({ data: response } = await service.publish(this.getNotesData.draftsPublishPath, data));
+    } catch (e) {
+      this[types.RECEIVE_PUBLISH_REVIEW_ERROR]();
+
+      throw e;
+    }
+
+    // Drafts that failed to publish are kept on the server, so keep them here too,
+    // with the reasons shown on the draft in the review drawer.
+    const chunkUnpublished = response?.unpublished_drafts || [];
+    const publishErrors = Object.fromEntries(chunkUnpublished.map((d) => [d.id, d.errors]));
+    unpublishedDrafts.push(...chunkUnpublished);
 
     this.publishReviewId = response?.review_id;
-    this.drafts = this.drafts.filter((d) => !draftNoteChunk.find((draft) => draft.id === d.id));
+    this.drafts = this.drafts
+      .filter((d) => publishErrors[d.id] || !ids.includes(d.id))
+      .map((d) => (publishErrors[d.id] ? { ...d, publish_errors: publishErrors[d.id] } : d));
 
     if (isLastChunk) {
       this.publishReviewId = null;
       this[types.RECEIVE_PUBLISH_REVIEW_SUCCESS]();
 
-      return response;
+      return { ...response, unpublished_drafts: unpublishedDrafts };
     }
   }
 

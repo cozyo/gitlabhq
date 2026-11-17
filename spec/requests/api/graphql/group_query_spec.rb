@@ -92,6 +92,69 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
         expect(graphql_data['group']).to be_nil
       end
 
+      context 'when authenticating with a granular token' do
+        let(:user) { user2 }
+        let(:boundary_object) { group2 }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_group do
+          let(:query) { graphql_query_for('group', { fullPath: group2.full_path }, 'userPermissions { readGroup }') }
+          let(:skipped_data_path) { %i[group user_permissions read_group] }
+        end
+
+        context 'when querying the markdown paths' do
+          let(:query) { graphql_query_for('group', { fullPath: group2.full_path }, 'markdownPaths { uploadsPath }') }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_group, :read_namespace] do
+            let(:skipped_data_path) { %i[group markdown_paths uploads_path] }
+          end
+
+          it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+            let(:parent_data_path) { %i[group] }
+            let(:field_data_path) { %i[group markdown_paths] }
+          end
+        end
+
+        context 'when querying the link paths, metadata and sidebar' do
+          using RSpec::Parameterized::TableSyntax
+
+          let(:query) { graphql_query_for('group', { fullPath: group2.full_path }, group_fields) }
+
+          where(:group_fields, :skipped_data_path) do
+            'linkPaths { issuesList }'    | %i[group link_paths issues_list]
+            'metadata { groupId }'        | %i[group metadata group_id]
+            'sidebar { openIssuesCount }' | %i[group sidebar open_issues_count]
+          end
+
+          with_them do
+            it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+              [:read_group, :read_namespace]
+
+            it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+              let(:parent_data_path) { %i[group] }
+              let(:field_data_path) { skipped_data_path.first(2) }
+            end
+          end
+        end
+
+        # The settings need the owner role, so reading the group is not enough.
+        context 'when querying the namespace settings' do
+          let(:query) { graphql_query_for('group', { fullPath: group2.full_path }, 'namespaceSettings { __typename }') }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_group, :read_namespace_setting] do
+            let(:skipped_data_path) { %i[group namespace_settings __typename] }
+          end
+
+          it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+            [:read_group, :read_namespace] do
+            let(:parent_data_path) { %i[group] }
+            let(:field_data_path) { %i[group namespace_settings] }
+          end
+        end
+      end
+
       it 'avoids N+1 queries', :assume_throttled do
         pending('See: https://gitlab.com/gitlab-org/gitlab/-/issues/245272')
 
@@ -148,6 +211,33 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
         expect(response).to have_gitlab_http_status(:ok)
         expect(graphql_data['group']['id']).to eq(group.to_global_id.to_s)
         expect(graphql_data['group']['markedForDeletionOn']).to eq(group.deletion_scheduled_at.iso8601)
+      end
+    end
+
+    describe 'markedForDeletion' do
+      subject(:marked_for_deletion) do
+        post_graphql(graphql_query_for(:group, { full_path: group.full_path }, 'markedForDeletion'),
+          current_user: user2)
+
+        graphql_data_at(:group, :markedForDeletion)
+      end
+
+      context 'when group is not scheduled for deletion' do
+        let_it_be(:group) { create(:group, owners: user2) }
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when group is scheduled for deletion' do
+        let_it_be(:group) { create(:group, :deletion_scheduled, owners: user2) }
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when group deletion is in progress' do
+        let_it_be(:group) { create(:group, state: :deletion_in_progress, owners: user2) }
+
+        it { is_expected.to be(true) }
       end
     end
 

@@ -14,8 +14,8 @@ module API
         authorize!(:update_protected_branch, protected_branch)
       end
 
-      def authorize_destroy_protected_branch!(protected_branch)
-        authorize!(:destroy_protected_branch, protected_branch)
+      def authorize_delete_protected_branch!(protected_branch)
+        authorize!(:delete_protected_branch, protected_branch)
       end
 
       params :optional_params_ce do

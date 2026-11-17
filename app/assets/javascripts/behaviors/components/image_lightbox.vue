@@ -1,7 +1,7 @@
 <script>
 import { GlButton, GlButtonGroup, GlIcon, GlTooltipDirective } from '@gitlab/ui';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
+import { hideGlTooltip } from '~/vue_shared/utils/tooltips';
 import { safeDecodeURIComponent } from '~/lib/utils/url_utility';
 import { __ } from '~/locale';
 
@@ -252,7 +252,7 @@ export default {
         this.imageLoaded = false;
         this.imageError = false;
       }
-      this.$root.$emit(BV_HIDE_TOOLTIP, 'next-image-btn');
+      hideGlTooltip(this, 'next-image-btn');
     },
     prevImage() {
       if (this.currentImage > 0) {
@@ -260,7 +260,7 @@ export default {
         this.imageLoaded = false;
         this.imageError = false;
       }
-      this.$root.$emit(BV_HIDE_TOOLTIP, 'prev-image-btn');
+      hideGlTooltip(this, 'prev-image-btn');
     },
   },
 };

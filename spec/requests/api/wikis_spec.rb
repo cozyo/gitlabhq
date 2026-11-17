@@ -132,6 +132,17 @@ RSpec.describe API::Wikis, feature_category: :wiki do
       let(:request) { get api(url, personal_access_token: pat) }
     end
 
+    context 'with the unauthenticated rate limit' do
+      let_it_be(:container) { create(:project, :public, :wiki_repo) }
+      let_it_be(:other_container) { create(:project, :public, :wiki_repo) }
+
+      def wiki_read_path(project)
+        "/projects/#{project.id}/wikis"
+      end
+
+      it_behaves_like 'wiki API rate limits unauthenticated reads'
+    end
+
     context 'when the wiki has pages across multiple directories' do
       let(:project) { create(:project, :wiki_repo) }
 
@@ -306,6 +317,22 @@ RSpec.describe API::Wikis, feature_category: :wiki do
       let(:project) { group_project }
       let(:boundary_object) { project }
       let(:request) { get api(url, personal_access_token: pat) }
+    end
+
+    context 'with the unauthenticated rate limit' do
+      let_it_be(:container, freeze: false) { create(:project, :public, :wiki_repo) }
+      let_it_be(:other_container, freeze: false) { create(:project, :public, :wiki_repo) }
+
+      before_all do
+        create(:wiki_page, container: container, title: 'home')
+        create(:wiki_page, container: other_container, title: 'home')
+      end
+
+      def wiki_read_path(project)
+        "/projects/#{project.id}/wikis/home"
+      end
+
+      it_behaves_like 'wiki API rate limits unauthenticated reads'
     end
   end
 

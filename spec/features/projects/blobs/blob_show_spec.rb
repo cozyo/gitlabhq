@@ -61,6 +61,26 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     end
   end
 
+  describe 'blob info query' do
+    where(:path, :params, :content) do
+      [
+        ['files/markdown/ruby-style-guide.md', {}, 'PEP-8'],
+        ['files/ruby/popen.rb', { ref_type: 'heads' }, "require 'fileutils'"]
+      ]
+    end
+
+    with_them do
+      it 'renders from the startup call without sending its own' do
+        allow(GitlabSchema).to receive(:execute).and_call_original
+
+        visit_blob(path, **params)
+
+        expect(page).to have_content(content)
+        expect(GitlabSchema).to have_received(:execute).with(a_string_including('query getBlobInfo('), any_args).once
+      end
+    end
+  end
+
   context 'Markdown file' do
     context 'visiting directly' do
       before do

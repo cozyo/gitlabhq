@@ -15,12 +15,6 @@ module Mcp
           { fullPath: parent_info[:full_path] }
         end
 
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
-        end
-
         private
 
         def process_result(result)

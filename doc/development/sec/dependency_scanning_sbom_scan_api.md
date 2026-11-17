@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: New dependency scanning, the SBOM scan API
 ---
 
@@ -72,7 +72,9 @@ flowchart TD
 1. **Optional, reuse by digest.** Before (or instead of) uploading, the analyzer
    can call `POST /jobs/:id/sbom_scans/:sbom_digest`
    (`SbomScanResultCachingService`) to reuse an existing result for an identical
-   SBOM digest and purl types, skipping a re-scan.
+   SBOM digest and purl types, skipping a re-scan (rate limited by
+   `dependency_scanning_sbom_scan_api_reuse`). Repeated calls from the same job
+   return the job's existing scan instead of creating another.
 1. **Output the report.** The analyzer writes the downloaded result as
    `gl-dependency-scanning-report.json`, the standard dependency-scanning report
    artifact.

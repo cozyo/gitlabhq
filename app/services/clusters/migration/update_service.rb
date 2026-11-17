@@ -13,7 +13,7 @@ module Clusters
       end
 
       def execute
-        return error_response(message: _('Unauthorized')) unless current_user.can?(:admin_cluster, cluster)
+        return error_response(message: _('Unauthorized')) unless Ability.allowed?(current_user, :admin_cluster, cluster)
         return error_response(message: s_('ClusterIntegration|No migration found')) unless migration.present?
 
         issue = extract_issue_from_url(issue_url)

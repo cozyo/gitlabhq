@@ -174,15 +174,65 @@ RSpec.describe 'CI configuration validation - branch pipelines', feature_categor
       job.scoped_variables.sort_and_expand_all['RUBY_VERSION']&.value
     end
 
-    context 'when the MR labels keep the default Ruby version' do
+    context 'when the MR uses the next Ruby version' do
       where(:case_name, :mr_labels) do
         'unlabelled'             | []
         'database'               | ['database']
         'Community contribution' | ['Community contribution']
-        'rails-next label'       | ['pipeline:run-with-rails-next']
       end
 
       with_them do
+        it 'resolves RUBY_VERSION to RUBY_VERSION_NEXT' do
+          expect(resolved_ruby_version('setup-test-env')).to eq('3.99.9')
+        end
+      end
+
+      context 'when the pipeline runs on a merge train' do
+        let(:ci_merge_request_event_type) { 'merge_train' }
+
+        it 'resolves RUBY_VERSION to RUBY_VERSION_NEXT' do
+          expect(resolved_ruby_version('pre-merge-checks')).to eq('3.99.9')
+        end
+      end
+
+      context 'with an as-if-foss pipeline' do
+        let(:mr_labels) { ['pipeline::tier-3'] }
+
+        let(:mr_pipeline_variables_attributes) do
+          super() << { key: 'AS_IF_FOSS_TOKEN', value: 'foss token' }
+        end
+
+        it 'forwards RUBY_VERSION_NEXT to the as-if-foss child pipeline' do
+          expect(resolved_ruby_version('start-as-if-foss')).to eq('3.99.9')
+        end
+      end
+    end
+
+    context 'when the MR labels keep the default Ruby version' do
+      where(:case_name, :mr_labels) do
+        'run-in-ruby3_3 label' | ['pipeline:run-in-ruby3_3']
+        'rails-next label'     | ['pipeline:run-with-rails-next']
+      end
+
+      with_them do
+        it 'resolves RUBY_VERSION to RUBY_VERSION_DEFAULT' do
+          expect(resolved_ruby_version('setup-test-env')).to eq('3.98.8')
+        end
+      end
+    end
+
+    context 'when the MR targets a stable branch' do
+      where(:target_branch) { %w[16-10-stable-ee 16-10-stable-jh] }
+
+      with_them do
+        before do
+          sync_local_files_to_project(target_project, user, target_branch, files: ci_glob)
+        end
+
+        after do
+          target_project.repository.delete_branch(target_branch)
+        end
+
         it 'resolves RUBY_VERSION to RUBY_VERSION_DEFAULT' do
           expect(resolved_ruby_version('setup-test-env')).to eq('3.98.8')
         end
@@ -194,26 +244,6 @@ RSpec.describe 'CI configuration validation - branch pipelines', feature_categor
 
       it 'resolves RUBY_VERSION to RUBY_VERSION_NEXT' do
         expect(resolved_ruby_version('setup-test-env')).to eq('3.99.9')
-      end
-
-      context 'when the pipeline runs on a merge train' do
-        let(:ci_merge_request_event_type) { 'merge_train' }
-
-        it 'resolves RUBY_VERSION to RUBY_VERSION_DEFAULT' do
-          expect(resolved_ruby_version('pre-merge-checks')).to eq('3.98.8')
-        end
-      end
-
-      context 'with an as-if-foss pipeline' do
-        let(:mr_labels) { ['pipeline:run-with-ruby-next', 'pipeline::tier-3'] }
-
-        let(:mr_pipeline_variables_attributes) do
-          super() << { key: 'AS_IF_FOSS_TOKEN', value: 'foss token' }
-        end
-
-        it 'forwards RUBY_VERSION_NEXT to the as-if-foss child pipeline' do
-          expect(resolved_ruby_version('start-as-if-foss')).to eq('3.99.9')
-        end
       end
     end
   end

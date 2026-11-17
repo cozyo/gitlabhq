@@ -25,7 +25,7 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
   end
 
   shared_examples 'allows commenting' do |file_name:, line_text:, comment:|
-    it do
+    it 'shows a new diff line comment in the commented file' do
       wait_for_requests
       file = diff_file(file_name)
       line_holder = file.find('[data-hunk-lines]', text: line_text, match: :first)
@@ -202,52 +202,46 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
     expect(changed_files).to eq(4)
   end
 
-  describe 'compare with same version' do
-    before do
-      page.within '.mr-version-compare-dropdown' do
-        find('.btn-default').click
-        click_link 'version 1'
-      end
-    end
-
-    it 'has 0 chages between versions', skip: 'Rapid Diffs: version self-compare empty-state and target-version reset not implemented; ' \
-                                          'https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248325' do
-      page.within '.mr-version-compare-dropdown' do
-        expect(find('.gl-dropdown-toggle')).to have_content 'version 1'
-      end
-
-      page.within '.mr-version-dropdown' do
-        find('.btn-default').click
-        click_link 'version 1'
-      end
-      expect(page).to have_content("No changes between #{merge_request.source_branch} and #{merge_request.target_branch}")
-    end
-  end
-
-  describe 'compare with newer version' do
+  describe 'picking a version that is not newer than the compared version' do
     before do
       page.within '.mr-version-compare-dropdown' do
         find('.btn-default').click
         click_link 'version 2'
       end
+
+      page.within '.mr-version-compare-dropdown' do
+        expect(page).to have_content 'version 2'
+      end
     end
 
-    it 'sets the compared versions to be the same', skip: 'Rapid Diffs: version self-compare empty-state and target-version reset not implemented; ' \
-                                                      'https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248325' do
-      page.within '.mr-version-compare-dropdown' do
-        expect(find('.gl-dropdown-toggle')).to have_content 'version 2'
+    it 'compares the picked version with the target branch' do
+      page.within '.mr-version-dropdown' do
+        find('.btn-default').click
+        click_link 'version 2'
       end
 
+      page.within '.mr-version-compare-dropdown' do
+        expect(page).to have_content merge_request.target_branch
+      end
+
+      expect(page).to have_no_content('No changes between')
+      expect(page).to have_no_current_path(/start_sha/)
+    end
+
+    it 'offers only older versions to compare against' do
       page.within '.mr-version-dropdown' do
         find('.btn-default').click
         click_link 'version 1'
       end
 
       page.within '.mr-version-compare-dropdown' do
-        expect(page).to have_content 'version 1'
-      end
+        expect(page).to have_content merge_request.target_branch
 
-      expect(page).to have_content("No changes between #{merge_request.source_branch} and #{merge_request.target_branch}")
+        find('.btn-default').click
+
+        expect(page).to have_no_link('version 2')
+        expect(page).to have_no_link('version 3')
+      end
     end
   end
 

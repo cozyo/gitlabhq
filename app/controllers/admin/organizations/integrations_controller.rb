@@ -30,7 +30,7 @@ module Admin
       private
 
       def authorize_update_integration!
-        access_denied! unless current_user.can?(:update_integration, ::Current.organization)
+        access_denied! unless Ability.allowed?(current_user, :update_integration, ::Current.organization)
       end
 
       def set_organization

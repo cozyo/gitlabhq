@@ -1,6 +1,6 @@
 <script>
 import { get } from 'lodash-es';
-import { GlAlert, GlTooltipDirective, GlButton, GlFormGroup, GlFormInput } from '@gitlab/ui';
+import { GlAlert, GlButton, GlFormGroup, GlFormInput } from '@gitlab/ui';
 import produce from 'immer';
 import { createAlert } from '~/alert';
 import { NAMESPACE_GROUP } from '~/issues/constants';
@@ -19,9 +19,6 @@ export default {
     GlFormGroup,
     GlFormInput,
     SidebarColorPicker,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     fullPath: {

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for Git commits in GitLab.
 title: Commits API
 ---
@@ -39,10 +39,22 @@ For more information, see [issue 389582](https://gitlab.com/gitlab-org/gitlab/-/
 {{< history >}}
 
 - `follow` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225733) in GitLab 18.10.
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267664) in GitLab 19.6 [with a flag](../administration/feature_flags/_index.md) named `rate_limit_project_repository_commits_api`. Disabled by default.
 
 {{< /history >}}
 
 Get a list of repository commits in a project.
+
+When the `rate_limit_project_repository_commits_api` feature flag is enabled,
+requests that use the `with_stats` or `all` parameter are rate limited.
+A request with `with_stats` counts as the number of commits returned, and a request that
+uses the `all` parameter counts as `3` more.
+The default limit is 5,000 every minute
+for each user, or for each IP address for unauthenticated requests.
+To change the limit, use the `project_repository_commits_api_limit`
+[application setting](settings.md#available-settings).
+Set the limit to `0` to disable it.
+Requests over the limit return `429 Too Many Requests`.
 
 ```plaintext
 GET /projects/:id/repository/commits
@@ -62,6 +74,7 @@ GET /projects/:id/repository/commits
 | `trailers`     | boolean        | No       | If `true`, parses and includes [Git trailers](https://git-scm.com/docs/git-interpret-trailers) for every commit. |
 | `until`        | string         | No       | Only commits before or on this date are returned in ISO 8601 format `YYYY-MM-DDTHH:MM:SSZ`. |
 | `with_stats`   | boolean        | No       | If `true`, retrieve stats about each commit. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following response attributes:
 
@@ -82,6 +95,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the 
 | `title`             | string | Title of the commit message. |
 | `trailers`          | object | Git trailers parsed from the commit message. |
 | `web_url`           | string | Web URL of the commit. |
+{.sortable}
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -149,12 +163,12 @@ Example response:
 
 Create a commit by posting a JSON payload
 
+> [!note]
+> This endpoint is subject to [request size and rate limits](../administration/instance_limits.md#commits-and-files-api-limits). Requests larger than a default 300 MB limit are rejected. Requests greater than 20 MB are rate limited to 3 requests every 30 seconds.
+
 ```plaintext
 POST /projects/:id/repository/commits
 ```
-
-> [!note]
-> This endpoint is subject to [request size and rate limits](../administration/instance_limits.md#commits-and-files-api-limits). Requests larger than a default 300 MB limit are rejected. Requests greater than 20 MB are rate limited to 3 requests every 30 seconds.
 
 | Attribute        | Type              | Required | Description |
 |------------------|-------------------|----------|-------------|
@@ -170,6 +184,7 @@ POST /projects/:id/repository/commits
 | `start_project`  | integer or string | No       | The project ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) to use as the source for `start_branch` or `start_sha`. Defaults to the value of `id`. |
 | `start_sha`      | string            | No       | SHA of the commit to use as the parent for the new commit. Must be a full 40-character SHA. Mutually exclusive with `start_branch`.[^force-true-provide] |
 | `stats`          | boolean           | No       | Include commit stats. Default is `true`. |
+{.sortable}
 
 [^force-true-provide]: When `force` is `true`, provide `start_branch` or `start_sha` to specify a
     different parent commit.
@@ -189,6 +204,7 @@ POST /projects/:id/repository/commits
 | `execute_filemode`    | boolean | No       | If `true`, enables the execute flag on the file. If `false`, disables it. Only considered for `chmod` action. |
 | `last_commit_id`      | string  | No       | Last known file commit ID. Only considered in update, move, and delete actions. |
 | `previous_path`       | string  | No       | Original full path to the file being moved. For example `lib/class1.rb`. Only considered for `move` action. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the following response attributes:
 
@@ -209,6 +225,7 @@ If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and
 | `status`          | string | Status of the commit. |
 | `title`           | string | Title of the commit message. |
 | `web_url`         | string | Web URL of the commit. |
+{.sortable}
 
 ```shell
 PAYLOAD=$(cat << 'JSON'
@@ -342,6 +359,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the 
 | `status`          | string | Status of the commit. |
 | `title`           | string | Title of the commit message. |
 | `web_url`         | string | Web URL of the commit. |
+{.sortable}
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -496,6 +514,7 @@ Parameters:
 | `sha`     | string         | Yes      | The commit hash. |
 | `dry_run` | boolean        | No       | If `true`, does not commit any changes. Default is `false`. |
 | `message` | string         | No       | A custom commit message to use for the new commit. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the following response attributes:
 
@@ -514,6 +533,7 @@ If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and
 | `short_id`        | string | Short SHA of the cherry-picked commit. |
 | `title`           | string | Title of the commit message. |
 | `web_url`         | string | Web URL of the cherry-picked commit. |
+{.sortable}
 
 ```shell
 curl --request POST \
@@ -549,7 +569,7 @@ why:
 
 ```json
 {
-  "message": "Sorry, we cannot cherry-pick this commit automatically. This commit may already have been cherry-picked, or a more recent commit may have updated some of its content.",
+  "message": "Commit cherry-pick failed: There is nothing to cherry-pick into main.",
   "error_code": "empty"
 }
 ```
@@ -606,6 +626,7 @@ If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and
 | `short_id`        | string | Short SHA of the revert commit. |
 | `title`           | string | Title of the revert commit message. |
 | `web_url`         | string | Web URL of the revert commit. |
+{.sortable}
 
 ```shell
 curl --request POST \
@@ -640,14 +661,15 @@ In the event of a failed revert, the response provides context about why:
 
 ```json
 {
-  "message": "Sorry, we cannot revert this commit automatically. This commit may already have been reverted, or a more recent commit may have updated some of its content.",
+  "message": "Commit revert failed: These changes conflict with changes on main. Revert locally to resolve the conflicts.",
   "error_code": "conflict"
 }
 ```
 
 In this case, the revert failed because the attempted revert generated a merge
 conflict. The other possible error code is `empty`, which indicates that the
-changeset was empty, likely due to the change having already been reverted.
+revert changes nothing on the branch. For example, the changes were already
+reverted, or were never on the branch.
 
 When `dry_run` is enabled, the server attempts to apply the revert _but not
 actually commit any resulting changes_. If the revert applies cleanly, the API
@@ -705,6 +727,7 @@ response attributes:
 | `old_path`     | string  | Old path of the file. |
 | `renamed_file` | boolean | File has been renamed. |
 | `too_large`    | boolean | File diffs are excluded and cannot be retrieved. |
+{.sortable}
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -792,6 +815,9 @@ following cases is valid:
 In any of the previous cases, the response of `line`, `line_type`, and `path` is
 set to `null`.
 
+GitLab might change the comment body before saving it.
+For more information, see [note body normalization](notes.md#note-body-normalization).
+
 For other approaches to commenting on a merge request, see
 [create a merge request note](notes.md#create-a-merge-request-note) in the notes API,
 and [create a new thread in the merge request diff](discussions.md#create-a-new-thread-in-the-merge-request-diff)
@@ -809,6 +835,7 @@ POST /projects/:id/repository/commits/:sha/comments
 | `line`      | integer        | No       | The line number where the comment should be placed. |
 | `line_type` | string         | No       | The line type. Takes `new` or `old` as arguments. |
 | `path`      | string         | No       | The file path relative to the repository. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the following response attributes:
 
@@ -924,6 +951,7 @@ The commit status API for use with GitLab.
 {{< history >}}
 
 - `pipeline_id`, `order_by`, and `sort` fields [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/176142) in GitLab 17.9.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268959) in GitLab 19.6 to sort statuses of the same pipeline by `id` in the `sort` direction when `order_by` is `pipeline_id`.
 
 {{< /history >}}
 
@@ -940,11 +968,12 @@ GET /projects/:id/repository/commits/:sha/statuses
 | `sha`         | string            | Yes      | Hash of the commit. |
 | `all`         | boolean           | No       | If `true`, include all statuses instead of latest only. Default is `false`. |
 | `name`        | string            | No       | Filter statuses by [job name](../ci/yaml/_index.md#job-keywords). For example, `bundler:audit`. |
-| `order_by`    | string            | No       | Values for sorting statuses. Valid values are `id` and `pipeline_id`. Default is `id`. |
+| `order_by`    | string            | No       | Values for sorting statuses. Valid values are `id` and `pipeline_id`. Default is `id`. With `pipeline_id`, statuses of the same pipeline are also sorted by `id` in the `sort` direction. |
 | `pipeline_id` | integer           | No       | Filter statuses by pipeline ID. For example, `1234`. |
 | `ref`         | string            | No       | Name of the branch or tag. Default is the default branch. |
 | `sort`        | string            | No       | Sort statuses in ascending or descending order. Valid values are `asc` and `desc`. Default is `asc`. |
 | `stage`       | string            | No       | Filter statuses by [build stage](../ci/yaml/_index.md#stages). For example, `test`. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following response attributes:
 
@@ -962,6 +991,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the 
 | `started_at`    | string  | Date when the status was started. |
 | `status`        | string  | Status of the commit. |
 | `target_url`    | string  | Target URL associated with the status. |
+{.sortable}
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -1058,6 +1088,7 @@ POST /projects/:id/statuses/:sha
 | `pipeline_id`       | integer           | No       | The ID of the pipeline to set status. Use in case of several pipelines on the same SHA. |
 | `ref`               | string            | No       | The `ref` (branch or tag) to which the status refers. Must be 255 characters or fewer. |
 | `target_url`        | string            | No       | The target URL to associate with this status. Must be 255 characters or fewer. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the following response attributes:
 
@@ -1076,6 +1107,7 @@ If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and
 | `started_at`    | string  | Date when the status was started. |
 | `status`        | string  | Status of the commit. |
 | `target_url`    | string  | Target URL associated with the status. |
+{.sortable}
 
 ```shell
 curl --request POST \
@@ -1165,6 +1197,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the 
 | `user_notes_count`             | integer | Number of user notes. |
 | `web_url`                      | string  | Web URL of the merge request. |
 | `work_in_progress`             | boolean | If `true`, the merge request is set as work in progress. |
+{.sortable}
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -1253,6 +1286,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the 
 | `signature_type`        | string  | Type of signature (`PGP`, `SSH`, or `X509`). |
 | `verification_status`   | string  | Verification status of the signature. |
 | `x509_certificate`      | object  | X.509 certificate information (for X.509 signatures). |
+{.sortable}
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \

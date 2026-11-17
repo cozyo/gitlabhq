@@ -72,8 +72,8 @@ module Groups
     def can_read_user_groups?
       return false unless current_user
 
-      current_user.can?(:read_user_groups, target_user) ||
-        current_user.can?(:read_user_groups, params[:organization])
+      Ability.allowed?(current_user, :read_user_groups, target_user) ||
+        Ability.allowed?(current_user, :read_user_groups, params[:organization])
     end
 
     def by_organization(items)

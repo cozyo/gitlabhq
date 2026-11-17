@@ -101,6 +101,53 @@ RSpec.describe RuboCop::CheckGracefulTask, feature_category: :tooling do
           end
         end
 
+        context 'with only CI_SLACK_BOT_TOKEN set' do
+          before do
+            env = {
+              'CI_SLACK_BOT_TOKEN' => 'bot_token',
+              'CI_JOB_NAME' => 'some job name',
+              'CI_JOB_URL' => 'some job url'
+            }
+
+            stub_const('ENV', ENV.to_hash.update(env))
+          end
+
+          it 'notifies slack' do
+            expect(Gitlab::Popen).to receive(:popen).and_return(['', 0])
+
+            subject
+
+            expect(output.string).to include('Notifying Slack #f_rubocop.')
+          end
+
+          it 'prints what scripts/slack printed' do
+            popen_result = ['Slack did not accept the message: {"ok":false,"error":"not_in_channel"}', 0]
+            expect(Gitlab::Popen).to receive(:popen).and_return(popen_result)
+
+            subject
+
+            expect(output.string).to include('not_in_channel')
+          end
+        end
+
+        context 'with job variables but no Slack credential' do
+          before do
+            env = { 'CI_SLACK_BOT_TOKEN' => '', 'CI_JOB_NAME' => 'some job name', 'CI_JOB_URL' => 'some job url' }
+
+            stub_const('ENV', ENV.to_hash.update(env))
+          end
+
+          it 'skips slack notification and names the missing variables' do
+            expect(Gitlab::Popen).not_to receive(:popen)
+
+            subject
+
+            expect(output.string)
+              .to include('Missing ENV keys: CI_SLACK_BOT_TOKEN or CI_SLACK_WEBHOOK_URL')
+              .and include('Skipping Slack notification.')
+          end
+        end
+
         context 'with missing environment variables' do
           it 'skips slack notification' do
             expect(Gitlab::Popen).not_to receive(:popen)

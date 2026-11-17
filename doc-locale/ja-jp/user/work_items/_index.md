@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLabの作業アイテムを使って、チームの作業を整理します。統一されたビューでタスク、エピック、イシュー、目標を追跡することで、戦略と実装を結び付け、進捗を追跡します。"
 title: 作業アイテム
 ---

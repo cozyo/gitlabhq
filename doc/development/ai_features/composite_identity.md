@@ -137,8 +137,11 @@ and the two get different actors.
   `resolve_composite_identity_actor` returns the service account. This reflects that the agent
   generated the change.
 
-This committer rule applies only to commits the executor pushes directly via the Git CLI.
-For commits made through the GitLab API or UI, Gitaly may replace the committer with the instance
+The committer rule also applies when the service account rebases a merge request through the API.
+`Gitlab::GitalyClient::OperationService#rebase` sends Gitaly the service account as the acting user
+and the human as the committer of the rebased commits.
+
+For other commits made through the GitLab API or UI, Gitaly may replace the committer with the instance
 identity when signing; the approver filter falls back to the Git author email on that path.
 
 For **autonomous triggers** (no human-initiated request), the service account is both `author` and

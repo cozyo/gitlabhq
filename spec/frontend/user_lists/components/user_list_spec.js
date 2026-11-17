@@ -187,6 +187,16 @@ describe('User List', () => {
 
       expect(alert.exists()).toBe(false);
     });
+
+    it('displays the API message when there is one', async () => {
+      store.errorMessage = 'This endpoint has been requested too many times. Try again later.';
+
+      await nextTick();
+
+      expect(findAlert().text()).toBe(
+        'This endpoint has been requested too many times. Try again later.',
+      );
+    });
   });
 
   describe('empty list', () => {

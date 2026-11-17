@@ -1,6 +1,7 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import {
+  GlBadge,
   GlButton,
   GlTooltipDirective,
   GlDisclosureDropdown,
@@ -8,9 +9,11 @@ import {
   GlDisclosureDropdownGroup,
 } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { __, sprintf } from '~/locale';
+import { __, s__, sprintf } from '~/locale';
 import UserAccessRoleBadge from '~/vue_shared/components/user_access_role_badge.vue';
 import ReplyButton from '~/notes/components/note_actions/reply_button.vue';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { isLoggedIn } from '~/lib/utils/common_utils';
 
 import { getMutation, optimisticAwardUpdate, getNewCustomEmojiPath } from '../../notes/award_utils';
 import { lowercaseWorkItemType } from '../../utils';
@@ -26,9 +29,13 @@ export default {
     unassignUserText: __('Unassign comment author'),
     reportAbuseText: __('Report abuse'),
     resolveThreadTitle: __('Resolve thread'),
+    addCommentTodo: s__('Todos|Add a to-do'),
+    newBadgeText: __('New'),
+    markCommentTodoDone: s__('Todos|Mark as done'),
   },
   components: {
     EmojiPicker: defineAsyncComponent(() => import('~/emoji/components/picker.vue')),
+    GlBadge,
     GlButton,
     GlDisclosureDropdown,
     GlDisclosureDropdownItem,
@@ -42,6 +49,7 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
+  mixins: [glFeatureFlagsMixin()],
   props: {
     fullPath: {
       type: String,
@@ -137,9 +145,22 @@ export default {
       required: false,
       default: null,
     },
+    hasCommentTodo: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    isCommentTodoLoading: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: [
+    'create-comment-todo',
     'error',
+    'mark-comment-todo-done',
+    'more-actions-shown',
     'resolve',
     'start-replying',
     'start-editing',
@@ -148,7 +169,20 @@ export default {
     'report-abuse',
     'delete-note',
   ],
+  data() {
+    return {
+      moreActionsShown: false,
+    };
+  },
   computed: {
+    showCommentTodoMenuItem() {
+      return (
+        this.glFeatures.todoForComment &&
+        isLoggedIn() &&
+        this.moreActionsShown &&
+        !this.isCommentTodoLoading
+      );
+    },
     assignUserActionText() {
       return this.isAuthorAnAssignee
         ? this.$options.i18n.unassignUserText
@@ -220,6 +254,10 @@ export default {
     emitEvent(eventName) {
       this.$emit(eventName);
       this.$refs.dropdown.close();
+    },
+    onMoreActionsShown() {
+      this.moreActionsShown = true;
+      this.$emit('more-actions-shown');
     },
   },
 };
@@ -305,6 +343,7 @@ export default {
       :title="$options.i18n.moreActionsText"
       category="tertiary"
       no-caret
+      @shown="onMoreActionsShown"
     >
       <!-- Below md, View session and Edit move here from the header to prevent crowding -->
       <gl-disclosure-dropdown-group
@@ -346,6 +385,29 @@ export default {
       >
         <template #list-item>
           {{ assignUserActionText }}
+        </template>
+      </gl-disclosure-dropdown-item>
+      <gl-disclosure-dropdown-item
+        v-if="showCommentTodoMenuItem && !hasCommentTodo"
+        data-testid="comment-todo-action"
+        @action="$emit('create-comment-todo')"
+      >
+        <template #list-item>
+          <span class="gl-flex gl-items-center gl-gap-3">
+            {{ $options.i18n.addCommentTodo }}
+            <gl-badge variant="info" data-testid="comment-todo-new-badge">
+              {{ $options.i18n.newBadgeText }}
+            </gl-badge>
+          </span>
+        </template>
+      </gl-disclosure-dropdown-item>
+      <gl-disclosure-dropdown-item
+        v-if="showCommentTodoMenuItem && hasCommentTodo"
+        data-testid="comment-todo-done-action"
+        @action="$emit('mark-comment-todo-done')"
+      >
+        <template #list-item>
+          {{ $options.i18n.markCommentTodoDone }}
         </template>
       </gl-disclosure-dropdown-item>
       <gl-disclosure-dropdown-group v-if="canReportAbuse || showEdit" bordered>

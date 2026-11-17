@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe 'GraphQL Explorer', :js, feature_category: :api do
+  include Spec::Support::Helpers::GraphqlSubscriptionHelpers
+
   let_it_be(:user) { create(:user) }
 
   before do
@@ -75,9 +77,7 @@ RSpec.describe 'GraphQL Explorer', :js, feature_category: :api do
     visit '/-/graphql-explorer'
 
     fill_in_editor(%(subscription { workItemUpdated(workItemId: "#{work_item.to_gid}") { title } }))
-    click_execute_button
-
-    expect_response('"workItemUpdated": null')
+    wait_for_new_graphql_subscription { click_execute_button }
 
     work_item.update!(title: 'My new title')
     GraphqlTriggers.work_item_updated(work_item)

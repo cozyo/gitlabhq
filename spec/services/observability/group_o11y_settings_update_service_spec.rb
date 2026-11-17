@@ -98,6 +98,52 @@ RSpec.describe Observability::GroupO11ySettingsUpdateService, feature_category: 
       end
     end
 
+    context 'when o11y_service_url is provided' do
+      it 'keeps the submitted url instead of deriving a gitlab-o11y.com host' do
+        params = { o11y_service_url: 'https://o11y.example.com:8080' }
+
+        expect(settings).to receive(:update)
+                        .with({ o11y_service_url: 'https://o11y.example.com:8080' })
+                        .and_return(true)
+
+        result = service.execute(settings, params)
+        expect(result).to be_success
+      end
+
+      it 'prefers the submitted url over a service name sent in the same request' do
+        params = { o11y_service_name: 'my-service', o11y_service_url: 'https://o11y.example.com:8080' }
+
+        expect(settings).to receive(:update)
+                        .with({ o11y_service_url: 'https://o11y.example.com:8080' })
+                        .and_return(true)
+
+        result = service.execute(settings, params)
+        expect(result).to be_success
+      end
+
+      it 'does not reject a service name that is unused because a url was submitted' do
+        params = { o11y_service_name: 'not.a.valid.name', o11y_service_url: 'https://o11y.example.com:8080' }
+
+        expect(settings).to receive(:update)
+                        .with({ o11y_service_url: 'https://o11y.example.com:8080' })
+                        .and_return(true)
+
+        result = service.execute(settings, params)
+        expect(result).to be_success
+      end
+
+      it 'falls back to the service name when the url is blank' do
+        params = { o11y_service_name: 'my-service', o11y_service_url: '' }
+
+        expect(settings).to receive(:update)
+                        .with({ o11y_service_url: 'https://my-service.gitlab-o11y.com' })
+                        .and_return(true)
+
+        result = service.execute(settings, params)
+        expect(result).to be_success
+      end
+    end
+
     context 'when update fails' do
       it 'returns error response when update fails' do
         error_message = "Validation failed"

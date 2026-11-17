@@ -59,7 +59,7 @@ export default {
       return this.issue.state === STATUS_CLOSED || this.issue.state === STATE_CLOSED;
     },
     startDate() {
-      return findStartAndDueDateWidget(this.issue)?.startDate;
+      return this.issue.startDate || findStartAndDueDateWidget(this.issue)?.startDate;
     },
     timeEstimate() {
       return (

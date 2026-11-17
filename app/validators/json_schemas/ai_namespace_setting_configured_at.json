@@ -23,6 +23,10 @@
     "prompt_injection_protection_level": {
       "type": "string",
       "format": "date-time"
+    },
+    "duo_workflow_file_attachments_enabled": {
+      "type": "string",
+      "format": "date-time"
     }
   }
 }

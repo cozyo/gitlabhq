@@ -192,10 +192,51 @@ RSpec.describe ErrorTracking::ProjectErrorTrackingSetting, feature_category: :ob
     it { is_expected.to have_attributes(url: setting.api_url, token: setting.token) }
   end
 
+  describe '#sentry_cache_alive?', :use_clean_rails_memory_store_caching do
+    let(:opts) { { issue_id: '1' } }
+
+    it 'is false when no entry exists' do
+      expect(setting.sentry_cache_alive?('issue_details', opts)).to be(false)
+    end
+
+    it 'is true once the entry has been started' do
+      start_reactive_cache_lifetime(setting, 'issue_details', opts.stringify_keys)
+
+      expect(setting.sentry_cache_alive?('issue_details', opts)).to be(true)
+    end
+  end
+
+  describe '.reactive_cache_work_type' do
+    it 'uses the dedicated error tracking worker' do
+      expect(described_class.reactive_cache_work_type).to eq(:error_tracking)
+    end
+
+    context 'when the feature flag is disabled' do
+      before do
+        stub_feature_flags(error_tracking_dedicated_reactive_caching_worker: false)
+      end
+
+      it 'keeps the shared external dependency worker' do
+        expect(described_class.reactive_cache_work_type).to eq(:external_dependency)
+      end
+    end
+  end
+
   describe '#list_sentry_issues' do
     let(:issues) { [:list, :of, :issues] }
     let(:result) { subject.list_sentry_issues(**opts) }
     let(:opts) { { issue_status: 'unresolved', limit: 10 } }
+
+    context 'when no cache entry exists yet' do
+      it 'enqueues the dedicated error tracking worker' do
+        expect_reactive_cache_calculation_queued(
+          subject, 'list_issues', opts.stringify_keys,
+          worker_klass: Observability::ErrorTrackingReactiveCachingWorker
+        )
+
+        expect(result).to be_nil
+      end
+    end
 
     context 'when cached' do
       before do

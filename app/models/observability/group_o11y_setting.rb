@@ -4,8 +4,11 @@ module Observability
   class GroupO11ySetting < ApplicationRecord
     include Gitlab::Utils::StrongMemoize
 
-    HUMANIZED_ATTRIBUTES = {
+    SAAS_HUMANIZED_ATTRIBUTES = {
       o11y_service_url: 'O11y service name'
+    }.freeze
+    SELF_MANAGED_HUMANIZED_ATTRIBUTES = {
+      o11y_service_url: 'O11y service URL'
     }.freeze
     SETUP_WINDOW = 5.minutes
     URL_ATTRIBUTES = %i[o11y_service_url o11y_otel_url o11y_mcp_url].freeze
@@ -49,7 +52,20 @@ module Observability
     end
 
     def self.human_attribute_name(attribute, *options)
-      HUMANIZED_ATTRIBUTES[attribute.to_sym] || super
+      humanized_attributes[attribute.to_sym] || super
+    end
+
+    # The form shows a service name on GitLab.com and a service URL elsewhere,
+    # so validation errors have to name whichever field the admin can see.
+    def self.humanized_attributes
+      hosted_service? ? SAAS_HUMANIZED_ATTRIBUTES : SELF_MANAGED_HUMANIZED_ATTRIBUTES
+    end
+
+    # True when the observability service is the GitLab-hosted fleet, where the
+    # URL is always derived from a service name rather than entered directly.
+    # Overridden in EE, which is where this can be true.
+    def self.hosted_service?
+      false
     end
 
     def self.observability_setting_for(resource)
@@ -186,3 +202,5 @@ module Observability
     end
   end
 end
+
+Observability::GroupO11ySetting.prepend_mod

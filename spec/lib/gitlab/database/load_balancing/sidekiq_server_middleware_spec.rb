@@ -72,7 +72,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
       it 'does not stick to the primary', :aggregate_failures do
         expect(ActiveRecord::Base.load_balancer)
           .to receive(:select_up_to_date_host)
-          .with(location)
+          .with(location, all_hosts: false)
           .and_return(any_caught_up)
 
         run_middleware do
@@ -93,7 +93,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
           Gitlab::Database::LoadBalancing.each_load_balancer do |lb|
             allow(lb)
               .to receive(:select_up_to_date_host)
-              .with(location)
+              .with(location, all_hosts: false)
               .and_return(any_caught_up)
           end
         end
@@ -107,7 +107,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
         before do
           allow(ActiveRecord::Base.load_balancer)
             .to receive(:select_up_to_date_host)
-            .with(wal_locations[:main])
+            .with(wal_locations[:main], all_hosts: false)
             .and_return(any_caught_up)
         end
 
@@ -413,7 +413,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
 
         expect(lb)
           .to receive(:select_up_to_date_host)
-          .with('foo')
+          .with('foo', all_hosts: false)
           .and_return(any_caught_up)
       end
 
@@ -429,7 +429,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
 
         expect(lb)
           .to receive(:select_up_to_date_host)
-          .with('foo')
+          .with('foo', all_hosts: false)
           .and_return(all_caught_up)
       end
 
@@ -445,7 +445,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
 
         allow(lb)
           .to receive(:select_up_to_date_host)
-          .with('foo')
+          .with('foo', all_hosts: false)
           .and_return(none_caught_up)
       end
 
@@ -462,7 +462,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
 
           allow(lb)
             .to receive(:select_up_to_date_host)
-                  .with('foo')
+                  .with('foo', all_hosts: false)
                   .and_return(none_caught_up)
         end
 

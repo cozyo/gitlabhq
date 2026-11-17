@@ -25,7 +25,7 @@ RSpec.describe 'Projects tree', :js, feature_category: :web_ide do
     visit project_tree_path(project, test_sha)
     wait_for_requests
 
-    expect(page).to be_axe_clean.within('.project-last-commit')
+    expect(page).to be_axe_clean.within_testid('last-commit')
     expect(page).to be_axe_clean.within('.tree-ref-container')
     expect(page).to be_axe_clean.within('.tree-controls')
     expect(page).to be_axe_clean.within('.tree-content-holder').skipping :'link-in-text-block'
@@ -94,7 +94,7 @@ RSpec.describe 'Projects tree', :js, feature_category: :web_ide do
       visit project_tree_path(project, test_sha)
       wait_for_requests
 
-      page.within('.project-last-commit') do
+      within_testid('last-commit') do
         expect(page).to have_selector('.gl-avatar')
         expect(page).to have_content('Merge branch')
       end

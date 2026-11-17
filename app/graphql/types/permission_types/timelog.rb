@@ -5,7 +5,7 @@ module Types
     class Timelog < BasePermissionType
       graphql_name 'TimelogPermissions'
 
-      abilities :admin_timelog
+      abilities :admin_timelog, :delete_timelog
     end
   end
 end

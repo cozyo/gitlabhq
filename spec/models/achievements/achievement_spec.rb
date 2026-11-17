@@ -58,6 +58,38 @@ RSpec.describe Achievements::Achievement, feature_category: :user_profile do
     end
   end
 
+  describe '.with_user_achievement_counts' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:mixed) { create(:achievement) }
+    let_it_be(:single) { create(:achievement, namespace: mixed.namespace) }
+
+    let(:user_achievements) { Achievements::UserAchievement.where(user: user) }
+
+    subject(:counts) { described_class.with_user_achievement_counts(user_achievements) }
+
+    before_all do
+      create(:user_achievement, achievement: mixed, user: user, priority: nil)
+      create(:user_achievement, achievement: single, user: user, priority: 1)
+      create(:user_achievement, achievement: mixed, user: user, priority: 0)
+    end
+
+    it 'counts awards per achievement' do
+      expect(counts.to_h { |achievement| [achievement.id, achievement.user_achievement_count] })
+        .to eq(mixed.id => 2, single.id => 1)
+    end
+
+    # The profile lists awards one by one, so its first award of `mixed` has no priority and sorts last.
+    it 'orders an achievement with mixed priorities by its lowest award priority' do
+      expect(counts.map(&:id)).to eq([mixed.id, single.id])
+    end
+
+    it 'works with a relation that joins achievements' do
+      joined = user_achievements.for_namespaces([mixed.namespace_id])
+
+      expect(described_class.with_user_achievement_counts(joined).map(&:id)).to eq([mixed.id, single.id])
+    end
+  end
+
   describe '#unique_users' do
     let_it_be(:achievement) { create(:achievement) }
 

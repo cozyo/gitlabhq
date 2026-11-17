@@ -35,6 +35,7 @@ RSpec.describe Gitlab::ImportExport::Project::TreeRestorer, :clean_gitlab_redis_
 
           expect(@shared).not_to receive(:error)
           allow_any_instance_of(Gitlab::Git::Repository).to receive(:create_branch)
+          allow(::Projects::ImportExport::AfterImportCiPipelinesWorker).to receive(:perform_async)
 
           project_tree_restorer = described_class.new(user: @user, shared: @shared, project: @project)
 
@@ -431,31 +432,8 @@ RSpec.describe Gitlab::ImportExport::Project::TreeRestorer, :clean_gitlab_redis_
           expect(award_emoji.name).to eq(AwardEmoji::THUMBS_UP)
         end
 
-        it 'restores project ci_cd_settings', :aggregate_failures do
-          settings = @project.ci_cd_settings
-
-          expect(settings.group_runners_enabled?).to be(false)
-          expect(settings.merge_pipelines_enabled?).to be(false)
-          expect(settings.default_git_depth).to eq(5)
-          expect(settings.forward_deployment_enabled?).to be(false)
-          expect(settings.merge_trains_enabled?).to be(false)
-          expect(settings.auto_rollback_enabled?).to be(false)
-          expect(settings.keep_latest_artifact?).to be(true)
-          expect(settings.job_token_scope_enabled?).to be(true)
-          expect(settings.runner_token_expiration_interval).to eq(1.month.to_i)
-          expect(settings.separated_caches?).to be(true)
-          expect(settings.allow_fork_pipelines_to_run_in_parent_project?).to be(false)
-          expect(settings.inbound_job_token_scope_enabled?).to be(true)
-          expect(settings.forward_deployment_rollback_allowed?).to be(true)
-          expect(settings.merge_trains_skip_train_allowed?).to be(false)
-          expect(settings.restrict_pipeline_cancellation_role).to eq('developer').or eq(0)
-          expect(settings.pipeline_variables_minimum_override_role).to eq('developer')
-          expect(settings.push_repository_for_job_token_allowed?).to be(false)
-          expect(settings.id_token_sub_claim_components).to eq(%w[project_path ref_type ref])
-          expect(settings.delete_pipelines_in_seconds).to eq(1.month.to_i)
-          expect(settings.allow_composite_identities_to_run_pipelines?).to be(false)
-          expect(settings.display_pipeline_variables?).to be(false)
-          expect(settings.resource_group_default_process_mode).to eq('unordered')
+        it_behaves_like 'restores all exported CI/CD settings' do
+          let(:ci_cd_settings) { @project.ci_cd_settings }
         end
 
         it 'restores `auto_devops`' do
@@ -802,6 +780,19 @@ RSpec.describe Gitlab::ImportExport::Project::TreeRestorer, :clean_gitlab_redis_
             label_with_priorities: 'A project label',
             milestones: 1,
             first_issue_labels: 1
+        end
+      end
+
+      context 'when restoring merge requests and pipelines' do
+        before do
+          setup_import_export_config('light')
+          setup_reader
+        end
+
+        it 'enqueues AfterImportCiPipelinesWorker' do
+          expect(::Projects::ImportExport::AfterImportCiPipelinesWorker).to receive(:perform_async).with(project.id)
+
+          expect(restored_project_json).to be(true)
         end
       end
 
@@ -1280,7 +1271,7 @@ RSpec.describe Gitlab::ImportExport::Project::TreeRestorer, :clean_gitlab_redis_
         end
 
         with_them do
-          it do
+          it 'restores the designs, design versions, version events and version authors of the issue' do
             expect(issue.designs.pluck(:filename)).to match_array(design_filenames)
             expect(issue.design_versions.pluck(:sha)).to match_array(version_shas)
             expect(issue.design_versions.flat_map(&:actions).map(&:event)).to match_array(events)
@@ -1304,7 +1295,7 @@ RSpec.describe Gitlab::ImportExport::Project::TreeRestorer, :clean_gitlab_redis_
         end
 
         with_them do
-          it do
+          it 'restores the versions of the design' do
             expect(design.versions.pluck(:sha)).to match_array(version_shas)
           end
         end

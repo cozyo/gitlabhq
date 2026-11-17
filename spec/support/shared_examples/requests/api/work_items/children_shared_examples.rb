@@ -7,7 +7,7 @@
 # - `already_attached_child` - a work item already attached as a child of `parent_work_item`
 # - `other_parent_work_item` - a different, valid parent for `child`
 # - `cross_boundary_child_work_item` - a valid, unattached child living in a different project than `child`
-# - `unreadable_child_work_item` - a valid child type the current user cannot admin
+# - `unreadable_child_work_item` - a valid child type the current user cannot read
 # - `invalid_hierarchy_child_work_item` - a work item whose type cannot be a child of `parent_work_item`
 # - `confidential_parent_work_item` - a confidential work item of a type valid as `child`'s parent
 RSpec.shared_examples 'attach child work item endpoint' do
@@ -70,6 +70,17 @@ RSpec.shared_examples 'attach child work item endpoint' do
     post api(path, user)
 
     expect(response).to have_gitlab_http_status(:conflict)
+  end
+
+  it 'returns 404 instead of a conflict when an unreadable child is already attached' do
+    create(:parent_link, work_item: unreadable_child_work_item, work_item_parent: parent_work_item)
+    path = path_for.call(work_item_iid: parent_work_item.iid, child_id: unreadable_child_work_item.id)
+
+    post api(path, user)
+
+    expect(response).to have_gitlab_http_status(:not_found)
+    expect(json_response['message'])
+      .to eq(::API::Helpers::WorkItems::HierarchyFinders::CHILD_NOT_FOUND_MESSAGE)
   end
 
   it 'returns 404 when the parent work item does not exist' do

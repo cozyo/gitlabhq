@@ -10,10 +10,24 @@ module Authz
       BOUNDARY_TYPE_ORDER = { project: 0, group: 1, user: 2, instance: 3 }.freeze
       NOT_FOUND_MESSAGE = '404 Not Found'
 
-      def initialize(boundaries:, permissions:, token:)
+      def self.access_denied_message(token:, permissions:, boundary_type: nil)
+        labels = permissions.map do |permission|
+          assignable = Authz::PermissionGroups::Assignable.preferred_for_permission(permission)
+          "#{assignable.resource_name}: #{assignable.action.titleize}"
+        end.uniq.sort.join(', ')
+
+        "Access denied: This operation requires a fine-grained #{token.class.model_name.human.downcase} " \
+          "with the following #{[boundary_type, 'permissions'].compact.join(' ')}: [#{labels}]."
+      end
+
+      # A request only the public access rule of Authz::BoundaryPolicy admits is denied unless
+      # the caller passes `allow_public_access: true`: only one that then serves it as anonymous,
+      # or whose reads are the same for every reader, should.
+      def initialize(boundaries:, permissions:, token:, allow_public_access: false)
         @boundaries = Array(boundaries).compact_blank
         @permissions = Array(permissions).map(&:to_sym)
         @token = token
+        @allow_public_access = allow_public_access
 
         validate_inputs!
       end
@@ -23,6 +37,7 @@ module Authz
         return disabled_error if token.granular? && !feature_enabled?
         return resource_not_found_error if resource_unresolved?
         return missing_inputs_error unless missing_inputs.empty?
+        return public_access_result if authorized? && public_access_only?
         return success if authorized?
         return resource_not_found_error if hidden_boundary
 
@@ -31,7 +46,7 @@ module Authz
 
       private
 
-      attr_reader :boundaries, :permissions, :token
+      attr_reader :boundaries, :permissions, :token, :allow_public_access
 
       def validate_inputs!
         validate_boundaries!
@@ -61,9 +76,7 @@ module Authz
       end
 
       def feature_enabled?
-        return Feature.enabled?(:granular_oauth_tokens, token.user) if token.is_a?(::OauthAccessToken)
-
-        Feature.enabled?(:granular_personal_access_tokens, token.user)
+        !token.is_a?(::OauthAccessToken) || Feature.enabled?(:granular_oauth_tokens, token.user)
       end
 
       def granular_token_required?
@@ -87,6 +100,12 @@ module Authz
 
       def authorized?
         boundary_evaluations.values.any? { |eval| eval[:missing].empty? }
+      end
+
+      # Authorized only through the public access rule of Authz::BoundaryPolicy, so the
+      # request succeeds only when the caller passed `allow_public_access: true`.
+      def public_access_only?
+        token.granular? && boundaries.none? { |boundary| token.permitted_for_boundary?(boundary, permissions) }
       end
 
       # The boundary access_denied_error would name. Only meaningful once
@@ -122,7 +141,7 @@ module Authz
 
       def boundary_evaluations
         boundaries_by_priority.each_with_object({}) do |boundary, memo|
-          missing = permissions.reject { |permission| token.can?(permission, boundary) }
+          missing = permissions.reject { |permission| Ability.allowed?(token, permission, boundary) }
           memo[boundary] = { missing: missing }
           break memo if missing.empty?
         end
@@ -141,16 +160,33 @@ module Authz
         ::ServiceResponse.success
       end
 
+      def public_access_result
+        return public_access_success if allow_public_access
+
+        ::ServiceResponse.error(message: public_access_message, payload: { denied_permissions: permissions })
+      end
+
+      def public_access_success
+        ::ServiceResponse.success(
+          message: public_access_message,
+          payload: { public_access: true, denied_permissions: permissions }
+        )
+      end
+
+      def public_access_message
+        self.class.access_denied_message(
+          token: token, permissions: permissions, boundary_type: boundaries_by_priority.first.type_label
+        )
+      end
+
       def access_denied_error
         boundary = denied_boundary
-        perms = boundary_evaluations[boundary][:missing].map do |permission|
-          assignable = Authz::PermissionGroups::Assignable.for_permission(permission).first
-          "#{assignable.resource_name}: #{assignable.action.titleize}"
-        end.uniq.sort.join(', ')
+        missing = boundary_evaluations[boundary][:missing]
         ::ServiceResponse.error(
-          message: "Access denied: This operation requires a fine-grained #{token_type} " \
-            "with the following #{boundary.type_label} permissions: [#{perms}].",
-          payload: { denied_permissions: boundary_evaluations[boundary][:missing] }
+          message: self.class.access_denied_message(
+            token: token, permissions: missing, boundary_type: boundary.type_label
+          ),
+          payload: { denied_permissions: missing }
         )
       end
 

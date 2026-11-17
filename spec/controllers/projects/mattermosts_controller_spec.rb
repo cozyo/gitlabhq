@@ -14,7 +14,7 @@ RSpec.describe Projects::MattermostsController do
   describe 'GET #new' do
     before do
       allow_next_instance_of(Integrations::MattermostSlashCommands) do |instance|
-        allow(instance).to receive(:list_teams).and_return([])
+        allow(instance).to receive(:list_teams).and_return([[], nil])
       end
     end
 
@@ -25,6 +25,10 @@ RSpec.describe Projects::MattermostsController do
       }
 
       expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it_behaves_like 'hides the settings search bar' do
+      subject { get :new, params: { namespace_id: project.namespace.to_param, project_id: project } }
     end
   end
 

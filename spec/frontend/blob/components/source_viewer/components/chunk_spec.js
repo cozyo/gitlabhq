@@ -17,10 +17,11 @@ describe('Chunk component', () => {
   let wrapper;
   let mockBlameActions;
 
-  const createComponent = (props = {}, state = {}) => {
+  const createComponent = (props = {}, state = {}, listeners = {}) => {
     const store = new Vuex.Store({ state, mutations: {} });
     wrapper = shallowMountExtended(Chunk, {
       store,
+      listeners,
       propsData: {
         blobPath: 'index.js',
         blamePath: '/project/blame/main/index.js',
@@ -43,6 +44,50 @@ describe('Chunk component', () => {
     mockBlameActions = {
       activateInlineBlame: jest.fn(),
     };
+  });
+
+  describe('grid rows', () => {
+    it('declares one row per line, sized to fit its content', () => {
+      createComponent(CHUNK_2);
+
+      expect(wrapper.element.style.gridTemplateRows).toBe(
+        `repeat(${CHUNK_2.totalLines}, minmax(var(--source-line-height), auto))`,
+      );
+    });
+  });
+
+  it('signals rendering only after highlighted content is in the DOM', async () => {
+    const seen = [];
+    createComponent(
+      { isHighlighted: false },
+      {},
+      {
+        highlighted: () => seen.push(findHighlightOverlay().exists()),
+      },
+    );
+
+    expect(wrapper.emitted('highlighted')).toBeUndefined();
+
+    findIntersectionObserver().vm.$emit('appear');
+    await nextTick(); // Run the watcher and patch the overlay.
+    await nextTick(); // Run the callback queued by the watcher.
+
+    expect(seen).toEqual([true]);
+    expect(findHighlightOverlay().text()).toBe(CHUNK_1.highlightedContent);
+    expect(wrapper.emitted('highlighted')).toEqual([[]]);
+  });
+
+  it('does not signal rendered content while syntax highlighting is pending', async () => {
+    createComponent({ highlightedContent: '' });
+    await nextTick();
+
+    expect(wrapper.emitted('highlighted')).toBeUndefined();
+
+    await wrapper.setProps({ highlightedContent: CHUNK_1.highlightedContent });
+    await nextTick();
+
+    expect(findHighlightOverlay().exists()).toBe(true);
+    expect(wrapper.emitted('highlighted')).toEqual([[]]);
   });
 
   describe('Intersection observer', () => {
@@ -433,6 +478,11 @@ describe('Chunk component', () => {
       it('renders raw layer with transparent text so it is invisible to the user', () => {
         createComponent(CHUNK_2);
         expect(findRawLayer().classes()).toContain('!gl-text-transparent');
+      });
+
+      it('renders raw layer translucent so the native selection does not hide the highlighted code', () => {
+        createComponent(CHUNK_2);
+        expect(findRawLayer().classes()).toContain('gl-opacity-5');
       });
 
       it('pins raw layer min-height to totalLines so the overlay cannot overhang', () => {

@@ -60,9 +60,9 @@ RSpec.describe Admin::Organizations::UsersController, feature_category: :organiz
 
       context 'when the user cannot create an organization user' do
         before do
-          allow(organization_owner).to receive(:can?).and_call_original
-          allow(organization_owner).to receive(:can?)
-            .with(:create_organization_user,
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(organization_owner, :create_organization_user,
               an_object_having_attributes(organization: organization))
             .and_return(false)
         end

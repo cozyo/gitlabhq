@@ -22,6 +22,19 @@ RSpec.describe Types::WorkItems::Widgets::DevelopmentType, feature_category: :te
     end
   end
 
+  describe 'related_branches' do
+    it 'has a field-level granular scope directive requiring read_branch on the project boundary' do
+      directive = described_class.fields['relatedBranches'].directives
+        .find { |d| d.is_a?(Directives::Authz::GranularScope) }
+      expect(directive).not_to be_nil
+
+      args = directive.arguments.keyword_arguments
+      expect(args[:permissions]).to eq(['read_branch'])
+      expect(args[:boundary_type]).to eq('project')
+      expect(args[:boundary]).to eq('project')
+    end
+  end
+
   describe 'fields with :ai_workflows scope' do
     it 'includes :ai_workflows scope for the applicable fields' do
       related_merge_requests_field = described_class.fields['relatedMergeRequests']

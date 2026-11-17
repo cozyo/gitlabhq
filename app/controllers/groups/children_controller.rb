@@ -3,6 +3,7 @@
 module Groups
   class ChildrenController < Groups::ApplicationController
     include Gitlab::Utils::StrongMemoize
+    include RendersMemberAccess
     extend ::Gitlab::Utils::Override
 
     before_action :validate_per_page
@@ -57,12 +58,17 @@ module Groups
     strong_memoize_attr :parent
 
     def children
-      @children = GroupDescendantsFinder.new(
+      descendants = GroupDescendantsFinder.new(
         current_user: current_user,
         parent_group: parent,
         params: descendants_params
       ).execute
+
+      preload_max_member_access_for_collection(Project, descendants.select { |child| child.is_a?(Project) })
+
+      descendants
     end
+    strong_memoize_attr :children
 
     def descendants_params
       safe_params.merge(

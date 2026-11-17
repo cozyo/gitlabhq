@@ -65,22 +65,6 @@ RSpec.describe Notifications::MobilePush::SendTodoNotificationsService, feature_
       end
     end
 
-    context 'when the feature flag is disabled for the user' do
-      before do
-        stub_feature_flags(mobile_push_notifications: false)
-      end
-
-      it 'skips and counts the outcome' do
-        create(:mobile_device_push_subscription, user: user)
-
-        expect(client).not_to receive(:push)
-
-        described_class.new([todo.id]).execute
-
-        expect(counter).to have_received(:increment).with(result: 'skipped_setting_disabled')
-      end
-    end
-
     context 'when the user has no push subscriptions' do
       it 'skips and counts the outcome' do
         expect(client).not_to receive(:push)
@@ -221,6 +205,116 @@ RSpec.describe Notifications::MobilePush::SendTodoNotificationsService, feature_
           expect(client).to have_received(:push).once
           expect(counter).to have_received(:increment).with(result: 'rate_limited').twice
         end
+      end
+
+      context "when the recipient has working hours", :clean_gitlab_redis_shared_state do
+        # A user of this context's own, so the schedule written here cannot
+        # leak into the other examples through the shared user's cached
+        # preference.
+        let(:user) { create(:user) }
+
+        before do
+          user.user_preference.update!(
+            mobile_push_working_hours_enabled: true,
+            mobile_push_working_hours_start: 9 * 60,
+            mobile_push_working_hours_end: 17 * 60,
+            mobile_push_working_days: %w[monday tuesday wednesday thursday friday],
+            mobile_push_working_hours_time_zone: 'Europe/Berlin'
+          )
+        end
+
+        it 'skips outside them, counts, records the hold for the next window start and leaves the limiter alone' do
+          expect(client).not_to receive(:push)
+
+          travel_to(Time.utc(2026, 10, 6, 22, 0)) do # Wednesday 00:00 in Berlin
+            described_class.new([todo.id]).execute
+          end
+
+          expect(counter).to have_received(:increment).with(result: 'skipped_outside_working_hours')
+          expect(::Gitlab::ApplicationRateLimiter).not_to have_received(:throttled?)
+          # Scored with Wednesday 09:00 Berlin, 07:00 UTC.
+          expect(::Gitlab::MobilePush::WorkingHoursHold.due_user_ids(Time.utc(2026, 10, 7, 6, 59), limit: 10))
+            .to be_empty
+          expect(::Gitlab::MobilePush::WorkingHoursHold.due_user_ids(Time.utc(2026, 10, 7, 7, 0), limit: 10))
+            .to eq([user.id])
+        end
+
+        it 'hands one clock reading to the check and the hold, so the hold lands on the coming start' do
+          expect(client).not_to receive(:push)
+          now = Time.utc(2026, 10, 7, 6, 59, 59) # one second before 09:00 in Berlin
+
+          travel_to(now) do
+            expect_next_instance_of(::Gitlab::MobilePush::Recipient) do |recipient|
+              expect(recipient).to receive(:deliver_now?).with(now).and_call_original
+              expect(recipient).to receive(:next_window_start).with(now).and_call_original
+            end
+
+            described_class.new([todo.id]).execute
+          end
+
+          expect(::Gitlab::MobilePush::WorkingHoursHold.due_user_ids(now + 1.second, limit: 10)).to eq([user.id])
+        end
+
+        it 'asks skip_reason before the schedule, so a user without a phone is only counted' do
+          user.mobile_device_push_subscriptions.delete_all
+
+          travel_to(Time.utc(2026, 10, 6, 22, 0)) do
+            described_class.new([todo.id]).execute
+          end
+
+          expect(counter).to have_received(:increment).with(result: 'skipped_no_subscription')
+          expect(counter).not_to have_received(:increment).with(result: 'skipped_outside_working_hours')
+          expect(::Gitlab::MobilePush::WorkingHoursHold.due_user_ids(Time.utc(2027, 1, 1), limit: 10)).to be_empty
+        end
+
+        it 'only counts when no next window start can be computed' do
+          allow_next_found_instance_of(UserPreference) do |preference|
+            allow(preference).to receive(:mobile_push_next_window_start).and_return(nil)
+          end
+          expect(client).not_to receive(:push)
+
+          travel_to(Time.utc(2026, 10, 6, 22, 0)) do
+            described_class.new([todo.id]).execute
+          end
+
+          expect(counter).to have_received(:increment).with(result: 'skipped_outside_working_hours')
+          expect(::Gitlab::MobilePush::WorkingHoursHold.due_user_ids(Time.utc(2027, 1, 1), limit: 10)).to be_empty
+        end
+
+        it 'delivers inside them' do
+          allow(client).to receive(:push).and_return(:delivered)
+
+          travel_to(Time.utc(2026, 10, 6, 8, 0)) do # Tuesday 10:00 in Berlin
+            described_class.new([todo.id]).execute
+          end
+
+          expect(client).to have_received(:push).once
+          expect(counter).not_to have_received(:increment).with(result: 'skipped_outside_working_hours')
+        end
+
+        it 'delivers at any hour once the switch is off' do
+          user.user_preference.update!(mobile_push_working_hours_enabled: false)
+          allow(client).to receive(:push).and_return(:delivered)
+
+          travel_to(Time.utc(2026, 10, 6, 22, 0)) do
+            described_class.new([todo.id]).execute
+          end
+
+          expect(client).to have_received(:push).once
+        end
+      end
+
+      it 'does not add queries per recipient for the working hours preference' do
+        allow(client).to receive(:push).and_return(:delivered)
+
+        control = ActiveRecord::QueryRecorder.new { described_class.new([todo.id]).execute }
+
+        todos = create_list(:user, 3).map do |recipient|
+          create(:mobile_device_push_subscription, user: recipient)
+          create(:todo, user: recipient, project: project)
+        end
+
+        expect { described_class.new(todos.map(&:id)).execute }.not_to exceed_query_limit(control)
       end
     end
   end

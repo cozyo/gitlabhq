@@ -17,6 +17,7 @@ import {
   HTTP_STATUS_UNAUTHORIZED,
 } from '~/lib/utils/http_status';
 import MRWidgetPipelineComponent from '~/vue_merge_request_widget/components/mr_widget_pipeline.vue';
+import eventHub from '~/vue_merge_request_widget/event_hub';
 import PipelineMiniGraph from '~/ci/pipeline_mini_graph/pipeline_mini_graph.vue';
 import HelpPopover from '~/vue_shared/components/help_popover.vue';
 import {
@@ -599,6 +600,49 @@ describe('MRWidgetPipeline', () => {
         expect(findPipelineCreationMessage().exists()).toBe(true);
       },
     );
+
+    describe('requesting a widget refresh', () => {
+      beforeEach(() => {
+        jest.spyOn(eventHub, '$emit');
+      });
+
+      it('requests a refresh when a succeeded request has a newer pipeline', async () => {
+        mockSubscription.next(mockPipelineInProgressSubscription);
+        await waitForPromises();
+
+        mockSubscription.next(mockPipelineSucceededSubscription);
+        await waitForPromises();
+
+        expect(eventHub.$emit).toHaveBeenCalledTimes(1);
+        expect(eventHub.$emit).toHaveBeenCalledWith('mr-widget-check-status');
+      });
+
+      it('does not request a refresh when the request failed without a pipeline', async () => {
+        mockSubscription.next(mockPipelineInProgressSubscription);
+        await waitForPromises();
+
+        mockSubscription.next(mockPipelineFailedSubscription);
+        await waitForPromises();
+
+        expect(eventHub.$emit).not.toHaveBeenCalled();
+      });
+
+      it('does not request a refresh while the pipeline is still being created', async () => {
+        mockSubscription.next(mockPipelineInProgressSubscription);
+        await waitForPromises();
+
+        expect(eventHub.$emit).not.toHaveBeenCalled();
+      });
+
+      it('does not request a refresh when the request pipeline is already displayed', async () => {
+        await wrapper.setProps({ pipeline: { ...mockData.pipeline, id: 1055 } });
+
+        mockSubscription.next(mockPipelineSucceededSubscription);
+        await waitForPromises();
+
+        expect(eventHub.$emit).not.toHaveBeenCalled();
+      });
+    });
 
     it('hides creation message if an error occurs', async () => {
       mockSubscription.next(mockPipelineInProgressSubscription);

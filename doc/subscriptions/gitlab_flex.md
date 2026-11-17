@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
-group: Utilization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Usage Visibility
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Understand how GitLab Flex works and manage your reservation.
 title: GitLab Flex
 ---
@@ -68,10 +68,31 @@ Your reservation and balance remain a single pool. You do not allocate portions 
 
 GitLab Flex is available for offline environments. You manage your reservation in the Flex dashboard in the same way as any other Flex subscription.
 
-Because offline instances do not sync usage to GitLab, two things differ:
+Because an offline instance cannot send usage data to GitLab, you must report your usage yourself each month.
 
-- You report seat usage manually, following the process for [license usage in offline environments](../administration/license_usage.md).
-- Credit usage is reconciled twice a year through a sales-assisted true-up process.
+You can report your usage by uploading either:
+
+- The [usage report](../administration/license_usage.md#usage-report). After upload, reserved credits, on-demand usage, and seat charges are applied in the same way as for a connected instance.
+- The [license usage file](../administration/license_usage.md#license-usage-file), if the usage report is not available on your instance.
+  In this case, credit usage is reconciled twice a year through a sales-assisted true-up process.
+
+If you use GitLab Duo Agent Platform, an administrator must [configure the AI Gateway to send billing events to your GitLab instance](../install/install_ai_gateway.md#send-billing-events-to-an-offline-gitlab-instance) before users start using GitLab Duo Agent Platform.
+The AI Gateway authenticates to your instance with a service account token.
+
+> [!note]
+> Billing events are recorded only after the AI Gateway is configured.
+> GitLab Duo usage from before the setup is not recorded on the instance, does not appear in any later usage report, and cannot be recovered.
+> The credits you reserved for GitLab Duo Agent Platform for that period are still charged and any unused credits expire, so your reservation is consumed without reflecting your actual usage.
+
+You must upload your usage report by the second working day after the end of each month.
+Usage from a month that has already closed still draws from that month's reserved credits.
+Usage beyond reserved credits is on-demand and draws from your balance at the list rate.
+
+#### Report usage
+
+1. Export a usage report from your instance.
+   The report includes both credit usage and seat usage.
+1. [Upload the report](../administration/license_usage.md#upload-a-usage-report) to the Customers Portal for the relevant subscription.
 
 ## Capabilities available with GitLab Flex
 
@@ -79,7 +100,13 @@ Your Flex commitment covers your GitLab seats and credit-based capabilities.
 
 You can use [credit-based features](gitlab_credits.md#features) with GitLab Flex.
 
-You enable a capability the same way as any other GitLab feature, and no contract change or amendment is required. For enablement steps, see the documentation for that capability.
+### Get access to a capability
+
+Your Flex agreement sets your seat tier, and your commitment covers the credit-based capabilities you use:
+
+- Seats are Premium or Ultimate, as set in your Flex agreement. To change tier, contact your GitLab account team, because a tier change requires a contract amendment.
+- Credit-based capabilities, such as GitLab Duo Agent Platform and GitLab Secrets Manager, are available as soon as your Flex subscription is activated. You enable a capability the same way as any other GitLab feature, and no contract change or amendment is required. For enablement steps, see the documentation for that capability.
+  On an offline instance, see [Offline environments](#offline-environments) for the AI Gateway setup required before users start using GitLab Duo Agent Platform.
 
 Enabling a capability and reserving credits for it are separate actions. If you enable a capability without reserving credits, its usage is on-demand and draws from your balance at the list rate. To get your discounted rate, [reserve credits](gitlab_flex_dashboard.md#adjust-your-reservation) for that capability for the upcoming month.
 
@@ -112,7 +139,7 @@ You can change your monthly reservation for the upcoming month in the Flex dashb
 
 - Changes take effect at month boundaries. You cannot change a reservation mid-month. After a month begins, that month's reservation is final and you cannot adjust it.
 - Changes are due by the second-to-last day of the month. Submit changes before 11:59 PM UTC on the second-to-last day of the current month to apply them to the next month. For example, submit changes by July 30 to apply them to August. In the Flex dashboard, submit changes before the date shown in the **Reserve by** column for that month.
-- Your reservation cannot exceed your monthly commitment amount. This is your annual commitment divided by 12.
+- Your reservation cannot exceed 120% of your monthly commitment amount. Your monthly commitment amount is your annual commitment divided by 12. For example, with a $1,200,000 annual commitment, your monthly commitment amount is $100,000 and you can reserve up to $120,000 for a month. This ceiling is set when your contract starts and does not change during your term, including if you add to your commitment mid-term.
 - Your minimum required reservation is fixed. You cannot change the minimum monthly reservation fixed in your contract. This amount remains due for each remaining month of your term, even if your commitment is exhausted before the term ends.
 - Seat tier changes require a contract amendment. To change between Premium and Ultimate, contact your GitLab account team. A tier change takes effect on the first of the month and cannot be applied mid-month.
 

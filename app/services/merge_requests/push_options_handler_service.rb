@@ -28,6 +28,8 @@ module MergeRequests
         execute_for_branch(branch)
       rescue Gitlab::Access::AccessDeniedError
         errors << 'User access was denied'
+      rescue RateLimitedService::RateLimitedError
+        errors << 'Merge request creation rate limit exceeded. Try again later.'
       rescue StandardError => e
         Gitlab::ErrorTracking.track_exception(e, project_id: project.id, branch: branch)
         errors << 'An unknown error occurred'
@@ -64,7 +66,7 @@ module MergeRequests
         return
       end
 
-      unless current_user&.can?(:read_code, target_project)
+      unless Ability.allowed?(current_user, :read_code, target_project)
         errors << 'User access was denied'
         return
       end
@@ -148,7 +150,7 @@ module MergeRequests
     end
 
     def update!(merge_request)
-      unless current_user.can?(:update_merge_request, merge_request)
+      unless Ability.allowed?(current_user, :update_merge_request, merge_request)
         errors << 'User access was denied'
         return
       end

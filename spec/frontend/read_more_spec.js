@@ -4,6 +4,7 @@ import initReadMore from '~/read_more';
 
 describe('Read more click-to-expand functionality', () => {
   const findTarget = () => document.querySelector('.read-more-container');
+  const findContent = () => document.querySelector('.read-more-content');
   const findTrigger = () => document.querySelector('.js-read-more-trigger');
 
   afterEach(() => {
@@ -81,8 +82,32 @@ describe('Read more click-to-expand functionality', () => {
 
       initReadMore();
 
-      expect(findTarget().classList.contains('read-more-content--has-scrim')).toBe(false);
+      expect(findContent().classList.contains('is-truncated')).toBe(false);
       expect(findTrigger()).toBe(null);
+    });
+
+    describe('when the content is taller than the threshold', () => {
+      beforeEach(() => {
+        setHTMLFixture(`
+          <div class="read-more-container" data-read-more-height="120">
+            <p class="read-more-content read-more-content--has-scrim">Occaecat voluptate exercitation aliqua et duis eiusmod mollit esse ea laborum amet consectetur officia culpa anim.</p>
+            <button type="button" class="js-read-more-trigger gl-hidden">
+              Button text
+            </button>
+          </div>
+        `);
+        jest.spyOn(findContent(), 'clientHeight', 'get').mockReturnValue(121);
+
+        initReadMore();
+      });
+
+      it('marks the content as truncated', () => {
+        expect(findContent().classList.contains('is-truncated')).toBe(true);
+      });
+
+      it('shows the button', () => {
+        expect(findTrigger().classList.contains('gl-hidden')).toBe(false);
+      });
     });
   });
 });

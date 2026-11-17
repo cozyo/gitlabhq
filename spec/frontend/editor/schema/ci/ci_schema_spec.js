@@ -38,6 +38,7 @@ import VariablesYaml from './yaml_tests/positive_tests/variables.yml';
 import JobWhenYaml from './yaml_tests/positive_tests/job_when.yml';
 import IdTokensYaml from './yaml_tests/positive_tests/id_tokens.yml';
 import HooksYaml from './yaml_tests/positive_tests/hooks.yml';
+import JobDescriptionYaml from './yaml_tests/positive_tests/job_description.yml';
 import JobInputsYaml from './yaml_tests/positive_tests/job_inputs.yml';
 import SecretsYaml from './yaml_tests/positive_tests/secrets.yml';
 import ServicesYaml from './yaml_tests/positive_tests/services.yml';
@@ -52,6 +53,7 @@ import StagesYaml from './yaml_tests/positive_tests/stages.yml';
 import RetryYaml from './yaml_tests/positive_tests/retry.yml';
 import ParallelYaml from './yaml_tests/positive_tests/parallel.yml';
 import TriggerYaml from './yaml_tests/positive_tests/trigger.yml';
+import TagsYaml from './yaml_tests/positive_tests/tags.yml';
 
 // YAML NEGATIVE TEST
 import ArtifactsNegativeYaml from './yaml_tests/negative_tests/artifacts.yml';
@@ -86,6 +88,7 @@ import VariablesInvalidSyntaxDescYaml from './yaml_tests/negative_tests/variable
 import VariablesWrongSyntaxUsageExpand from './yaml_tests/negative_tests/variables/wrong_syntax_usage_expand.yml';
 import IdTokensNegativeYaml from './yaml_tests/negative_tests/id_tokens.yml';
 import HooksNegative from './yaml_tests/negative_tests/hooks.yml';
+import JobDescriptionNegativeYaml from './yaml_tests/negative_tests/job_description.yml';
 import JobInputsNegativeYaml from './yaml_tests/negative_tests/job_inputs.yml';
 import SecretsNegativeYaml from './yaml_tests/negative_tests/secrets.yml';
 import ServicesNegativeYaml from './yaml_tests/negative_tests/services.yml';
@@ -100,6 +103,7 @@ import WorkflowRulesAutoCancelOnNewCommitNegativeYaml from './yaml_tests/negativ
 import StagesNegativeYaml from './yaml_tests/negative_tests/stages.yml';
 import RetryNegativeYaml from './yaml_tests/negative_tests/retry.yml';
 import ParallelNegativeYaml from './yaml_tests/negative_tests/parallel.yml';
+import TagsNegativeYaml from './yaml_tests/negative_tests/tags.yml';
 
 const ajv = new Ajv({
   strictTypes: false,
@@ -136,6 +140,7 @@ describe('positive tests', () => {
       HooksYaml,
       IdTokensYaml,
       IncludeYaml,
+      JobDescriptionYaml,
       JobInputsYaml,
       JobWhenYaml,
       NeedsParallelMatrixYaml,
@@ -151,6 +156,7 @@ describe('positive tests', () => {
       ServicesYaml,
       SpecInputsYaml,
       StagesYaml,
+      TagsYaml,
       TriggerYaml,
       VariablesYaml,
       WorkflowRulesAutoCancelOnJobFailureYaml,
@@ -207,6 +213,7 @@ describe('negative tests', () => {
       ImageNegativeYaml,
       IncludeCacheNegativeYaml,
       IncludeNegativeYaml,
+      JobDescriptionNegativeYaml,
       JobInputsNegativeYaml,
       JobWhenNegativeYaml,
       MultipleCachesYamlNegative,
@@ -237,6 +244,7 @@ describe('negative tests', () => {
       SpecInputsRulesWithoutDefaultYaml,
       SpecUnknownKeywordYaml,
       StagesNegativeYaml,
+      TagsNegativeYaml,
       TriggerNegativeYaml,
       VariablesInvalidOptionsYaml,
       VariablesInvalidSyntaxDescYaml,

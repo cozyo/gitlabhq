@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab development guidelines - testing best practices.
 title: Testing best practices
 ---
@@ -39,6 +39,11 @@ bin/rspec spec/models/project_spec.rb -e associations
 bin/rspec
 
 ```
+
+Controller, request, feature, mailer, and view specs need the application CSS to
+have been built once in your checkout, because with Vite off (the default) rendering
+HTML resolves a stylesheet through Sprockets. Build it with `yarn build:css`. Without
+it, RSpec stops at startup with a message naming this command.
 
 Use [Guard](https://github.com/guard/guard) to continuously monitor for changes and only run matching tests:
 
@@ -1491,7 +1496,7 @@ Add `screenshot_and_open_image` in a `:js` spec to screenshot what Capybara
 
 The HTML dumps created by this are missing CSS.
 This results in them looking very different from the actual application.
-There is a [small hack](https://gitlab.com/gitlab-org/gitlab-foss/snippets/1718469) to add CSS which makes debugging easier.
+There is a [small hack](https://gitlab.com/gitlab-org/gitlab-foss/-/snippets/1718469) to add CSS which makes debugging easier.
 
 ### Fast unit tests
 
@@ -2164,8 +2169,8 @@ GitLab.com runs on Elasticsearch 9. The `rspec-ee * es9` jobs run only the specs
 - `:elasticsearch_adapter`
 
 A spec without one of these tags runs against Elasticsearch 7 only, in the regular `rspec-ee` jobs.
-If you add a new Elasticsearch metadata tag, add it to `RSPEC_TAGS` and `RSPEC_DRY_RUN_TAGS` in
-`.rspec-ee-base-pg17-es9` in `.gitlab/ci/rails/shared.gitlab-ci.yml`.
+`ee/spec/support/elastic.rb` sets `:es_service` on any spec with one of these tags, and the `es9` jobs select on `:es_service`.
+If you add a new Elasticsearch metadata tag, add it to `ES_SERVICE_TAGS` in `ee/spec/support/elastic.rb`.
 
 Most tests for Elasticsearch logic relate to:
 
@@ -2814,7 +2819,7 @@ GitLab uses [`factory_bot`](https://github.com/thoughtbot/factory_bot) as a test
   Add a spec in `spec/factories_specs/` for custom logic that callers rely on.
   Small mechanical conversions don't need their own spec.
 - Factories don't have to be limited to `ActiveRecord` objects.
-  [See example](https://gitlab.com/gitlab-org/gitlab-foss/commit/0b8cefd3b2385a21cfed779bd659978c0402766d).
+  [See example](https://gitlab.com/gitlab-org/gitlab-foss/-/commit/0b8cefd3b2385a21cfed779bd659978c0402766d).
   For example, use `build(:commit, project: project)` for a commit object.
   The commit factory uses `skip_create` because commits are not ActiveRecord records.
   Its project association can still require persistence if the test needs a real repository.

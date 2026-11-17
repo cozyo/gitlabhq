@@ -26,6 +26,8 @@ module Todos
           user_ids = result.map { |row| row['user_id'] }.uniq
 
           invalidate_todos_cache_counts(user_ids)
+          # Runs in Sidekiq with no open transaction, so this enqueues at once.
+          TodoService.new.enqueue_badge_sync(user_ids)
         end
       end
 

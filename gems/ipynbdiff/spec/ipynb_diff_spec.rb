@@ -61,6 +61,32 @@ describe IpynbDiff do
       end
     end
 
+    context 'with size limits' do
+      it 'raises when a transformed notebook has more lines than max_lines' do
+        expect { described_class.diff(from, to, limits: { max_lines: 1 }) }
+          .to raise_error(IpynbDiff::TransformedNotebookTooLargeError)
+      end
+
+      it 'raises when a transformed notebook has more bytes than max_bytes' do
+        expect { described_class.diff(from, to, limits: { max_bytes: 1 }) }
+          .to raise_error(IpynbDiff::TransformedNotebookTooLargeError)
+      end
+
+      it 'diffs notebooks within the limits' do
+        expect(described_class.diff(from, to, limits: { max_lines: 10_000, max_bytes: 1_000_000 }).to_s(:text))
+          .to eq(subject.to_s(:text))
+      end
+    end
+
+    context 'when interruptible is true' do
+      subject(:interruptible_diff) { described_class.diff(from, to, interruptible: true) }
+
+      it 'computes the text diff with InterruptibleTextDiff' do
+        expect(interruptible_diff.__getobj__).to be_a(IpynbDiff::InterruptibleTextDiff)
+        expect(interruptible_diff.to_s(:text)).to eq(described_class.diff(from, to).to_s(:text))
+      end
+    end
+
     context 'when notebook source contains a Unicode surrogate-pair escape' do
       # Oj decodes JSON surrogate-pair escapes (e.g. the 12-char sequence
       # \\ud83d\\udcda for U+1F4DA) into 6 bytes of CESU-8 tagged as UTF-8,

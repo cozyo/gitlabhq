@@ -194,6 +194,22 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
     end
   end
 
+  describe '#renderable_notebook?' do
+    context 'when the file is a modified notebook' do
+      let(:commit) { project.commit("532c837") }
+
+      it 'is true' do
+        expect(diff_file.renderable_notebook?).to be(true)
+      end
+    end
+
+    context 'when the file is not a notebook' do
+      it 'is false' do
+        expect(diff_file.renderable_notebook?).to be(false)
+      end
+    end
+  end
+
   describe '#diff_lines' do
     let(:diff_lines) { diff_file.diff_lines }
 
@@ -250,10 +266,108 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
   describe '#unfold_diff_lines' do
     let(:unfolded_lines) { double('expanded-lines') }
     let(:unfolder) { instance_double(Gitlab::Diff::LinesUnfolder) }
-    let(:position) { instance_double(Gitlab::Diff::Position, old_line: 10) }
+    let(:position) { instance_double(Gitlab::Diff::Position, old_line: 10, line_range_start_position: nil) }
 
     before do
       allow(Gitlab::Diff::LinesUnfolder).to receive(:new) { unfolder }
+    end
+
+    context 'when there is no position' do
+      it 'does not unfold' do
+        expect(Gitlab::Diff::LinesUnfolder).not_to receive(:new)
+
+        expect { diff_file.unfold_diff_lines(nil) }.not_to change { diff_file.diff_lines }
+      end
+    end
+
+    context 'when the position is a range starting on another line' do
+      let(:position) do
+        build(:text_diff_position, old_line: 20, new_line: 20, line_range: {
+          'start' => { 'type' => nil, 'old_line' => 10, 'new_line' => 10 },
+          'end' => { 'type' => nil, 'old_line' => 20, 'new_line' => 20 }
+        })
+      end
+
+      let(:range_start) { having_attributes(old_line: 10, new_line: 10, line_range: nil) }
+
+      before do
+        allow(unfolder).to receive(:unfold_required?).and_return(false)
+        allow(diff_file).to receive(:line_for_position).and_return(nil)
+      end
+
+      it 'unfolds the range start up to the note line, then the note line back to the range start' do
+        expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+          .with(diff_file, range_start, extend_to: 20).ordered
+        expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+          .with(diff_file, position, extend_to: 10).ordered
+
+        diff_file.unfold_diff_lines(position)
+      end
+
+      context 'when the range start is already in the diff' do
+        before do
+          allow(diff_file).to receive(:line_for_position).with(range_start)
+            .and_return(instance_double(Gitlab::Diff::Line))
+        end
+
+        it 'unfolds only the note line, extended back to the range start' do
+          expect(Gitlab::Diff::LinesUnfolder).to receive(:new).once
+            .with(diff_file, position, extend_to: 10)
+
+          diff_file.unfold_diff_lines(position)
+        end
+      end
+
+      context 'when the note line is an added line in the diff' do
+        let(:position) do
+          build(:text_diff_position, :added, new_line: 20, line_range: {
+            'start' => { 'type' => nil, 'old_line' => 10, 'new_line' => 10 },
+            'end' => { 'type' => 'new', 'old_line' => nil, 'new_line' => 20 }
+          })
+        end
+
+        before do
+          allow(diff_file).to receive(:line_for_position).with(position)
+            .and_return(instance_double(Gitlab::Diff::Line, old_pos: 18))
+        end
+
+        it 'extends the range start unfold to the old line the added line precedes' do
+          expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+            .with(diff_file, range_start, extend_to: 18).ordered
+          expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+            .with(diff_file, position, extend_to: 10).ordered
+
+          diff_file.unfold_diff_lines(position)
+        end
+
+        context 'when the added line is not in the diff' do
+          before do
+            allow(diff_file).to receive(:line_for_position).with(position).and_return(nil)
+          end
+
+          it 'unfolds the range start without extending it' do
+            expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+              .with(diff_file, range_start, extend_to: nil).ordered
+            expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+              .with(diff_file, position, extend_to: 10).ordered
+
+            diff_file.unfold_diff_lines(position)
+          end
+        end
+      end
+
+      context 'when the unfold_diff_note_line_range_start feature flag is disabled' do
+        before do
+          stub_feature_flags(unfold_diff_note_line_range_start: false)
+        end
+
+        it 'unfolds the note line only' do
+          expect(Gitlab::Diff::LinesUnfolder).to receive(:new).once
+            .with(diff_file, position, extend_to: nil)
+
+          diff_file.unfold_diff_lines(position)
+        end
+      end
     end
 
     context 'when unfold required' do
@@ -301,6 +415,82 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
       it 'does not update @diff_lines' do
         expect { diff_file.unfold_diff_lines(position) }
           .not_to change { diff_file.diff_lines }
+      end
+    end
+  end
+
+  describe '#unfold_diff_lines with a line range starting on a folded line' do
+    let(:raw_old_blob) { (1..20).map { |i| "line #{i}\n" }.join }
+    let(:old_blob) { Blob.decorate(Gitlab::Git::Blob.new(data: raw_old_blob, size: raw_old_blob.bytesize)) }
+    let(:raw_diff) do
+      <<~DIFF
+        @@ -9,4 +9,5 @@
+         line 9
+         line 10
+        +added
+         line 11
+         line 12
+      DIFF
+    end
+
+    let(:diff_file) do
+      diff = Gitlab::Git::Diff.new({ diff: raw_diff, new_path: 'file.txt', old_path: 'file.txt',
+                                     a_mode: '100644', b_mode: '100644', new_file: false,
+                                     renamed_file: false, deleted_file: false, too_large: false })
+
+      described_class.new(diff, repository: build_stubbed(:project).repository)
+    end
+
+    # Comment on lines 3 to 11 of the new file, ending on the added line.
+    let(:position) do
+      build(:text_diff_position, :added, file: 'file.txt', new_line: 11, line_range: {
+        'start' => { 'type' => nil, 'old_line' => 3, 'new_line' => 3 },
+        'end' => { 'type' => 'new', 'old_line' => nil, 'new_line' => 11 }
+      })
+    end
+
+    let(:shown_old_lines) { diff_file.diff_lines.reject { |line| line.type == 'match' }.map(&:old_pos).uniq }
+
+    before do
+      allow(old_blob).to receive(:load_all_data!)
+      allow(diff_file).to receive(:old_blob).and_return(old_blob)
+    end
+
+    it 'shows every line of the range', :aggregate_failures do
+      diff_file.unfold_diff_lines(position)
+
+      expect(diff_file).to be_unfolded
+      expect(shown_old_lines).to eq((1..12).to_a)
+      expect(diff_file.diff_lines.map(&:type)).not_to include('match')
+      expect(diff_file.line_for_position(position)).to have_attributes(text: '+added')
+    end
+
+    context 'when the range starts on a line already in the diff' do
+      let(:position) do
+        build(:text_diff_position, :added, file: 'file.txt', new_line: 11, line_range: {
+          'start' => { 'type' => nil, 'old_line' => 9, 'new_line' => 9 },
+          'end' => { 'type' => 'new', 'old_line' => nil, 'new_line' => 11 }
+        })
+      end
+
+      it 'does not read the old blob' do
+        expect(old_blob).not_to receive(:data)
+
+        diff_file.unfold_diff_lines(position)
+
+        expect(diff_file).not_to be_unfolded
+      end
+    end
+
+    context 'when the unfold_diff_note_line_range_start feature flag is disabled' do
+      before do
+        stub_feature_flags(unfold_diff_note_line_range_start: false)
+      end
+
+      it 'keeps the range start folded' do
+        diff_file.unfold_diff_lines(position)
+
+        expect(shown_old_lines).to eq((9..12).to_a)
       end
     end
   end
@@ -955,6 +1145,26 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
           expect(diff_file.rich_viewer).to be_a(DiffViewer::Image)
         end
       end
+
+      context 'when the diff file is collapsed' do
+        before do
+          allow(diff_file).to receive(:collapsed?).and_return(true)
+        end
+
+        it 'returns the viewer' do
+          expect(diff_file.rich_viewer).to be_a(DiffViewer::Image)
+        end
+      end
+
+      context 'when the diff file is collapsed because it is generated' do
+        before do
+          allow(diff_file).to receive_messages(collapsed?: true, generated?: true)
+        end
+
+        it 'returns nil' do
+          expect(diff_file.rich_viewer).to be_nil
+        end
+      end
     end
 
     context 'when the diff file does not have a matching viewer' do
@@ -1580,12 +1790,83 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
     it { expect(diff_file.rendered?).to be_falsy }
   end
 
+  describe '#collapsed_without_preview?' do
+    subject { diff_file.collapsed_without_preview? }
+
+    let(:image_file) do
+      project.commit('2f63565e7aac07bcdadb654e253078b727143ec4').diffs
+        .diff_file_with_new_path('files/images/6049019_460s.jpg')
+    end
+
+    it { is_expected.to be(false) }
+
+    context 'when a text file is collapsed' do
+      before do
+        allow(diff_file).to receive(:collapsed?).and_return(true)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when an image is collapsed' do
+      let(:diff_file) { image_file }
+
+      before do
+        allow(diff_file).to receive(:collapsed?).and_return(true)
+      end
+
+      it { is_expected.to be(false) }
+
+      context 'when it is generated' do
+        before do
+          allow(diff_file).to receive(:generated?).and_return(true)
+        end
+
+        it { is_expected.to be(true) }
+      end
+    end
+  end
+
+  describe '#image_path?' do
+    where(:old_path, :new_path, :expected) do
+      [
+        ['logo.png', 'logo.png', true],
+        ['logo.txt', 'logo.PNG', true],
+        ['README.md', 'README.md', false],
+        ['Makefile', 'Makefile', false]
+      ]
+    end
+
+    with_them do
+      it 'checks the extension of either path' do
+        allow(diff_file).to receive_messages(old_path: old_path, new_path: new_path)
+
+        expect(diff_file.image_path?).to be(expected)
+      end
+    end
+  end
+
   describe '#no_preview?' do
     subject(:no_preview?) { diff_file.no_preview? }
 
     it 'returns true for collapsed file' do
       allow(diff_file).to receive(:collapsed?).and_return(true)
       expect(no_preview?).to be(true)
+    end
+
+    context 'with a collapsed image' do
+      let(:commit) { project.commit('2f63565e7aac07bcdadb654e253078b727143ec4') }
+      let(:diff_file) { commit.diffs.diff_file_with_new_path('files/images/6049019_460s.jpg') }
+
+      it 'returns false' do
+        allow(diff_file).to receive(:collapsed?).and_return(true)
+        expect(no_preview?).to be(false)
+      end
+
+      it 'returns true when the image is generated' do
+        allow(diff_file).to receive_messages(collapsed?: true, generated?: true)
+        expect(no_preview?).to be(true)
+      end
     end
 
     it 'returns true for unmodified file' do

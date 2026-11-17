@@ -121,7 +121,7 @@ module Users
 
       # The membership is the policy subject so it can refuse to demote the last owner.
       organization_users.all? do |organization_user|
-        current_user.can?(:update_organization_user, organization_user)
+        Ability.allowed?(current_user, :update_organization_user, organization_user)
       end
     end
 

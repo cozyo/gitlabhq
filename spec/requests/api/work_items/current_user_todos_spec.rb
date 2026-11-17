@@ -6,6 +6,8 @@ RSpec.describe API::WorkItems::CurrentUserTodos, feature_category: :portfolio_ma
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :private, reporters: user) }
   let_it_be(:work_item) { create(:work_item, :issue, project: project) }
+  # Created with the work item: a note touches its noteable, which raises FrozenError once it is a minute old.
+  let_it_be(:internal_note) { create(:note, :confidential, noteable: work_item, project: project) }
 
   let_it_be(:pending_todo) do
     create(:todo, :pending, user: user, project: project, target: work_item, target_type: 'WorkItem')
@@ -18,6 +20,8 @@ RSpec.describe API::WorkItems::CurrentUserTodos, feature_category: :portfolio_ma
   before do
     stub_feature_flags(work_item_rest_api: true)
   end
+
+  it_behaves_like 'work item list routes declaring cursor pagination', 'current_user_todos'
 
   shared_examples 'current_user_todos endpoint' do
     it 'returns the current user to-do items on the work item', :aggregate_failures do
@@ -36,6 +40,50 @@ RSpec.describe API::WorkItems::CurrentUserTodos, feature_category: :portfolio_ma
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response.pluck('id')).to contain_exactly(pending_todo.id, done_todo.id)
+    end
+
+    context 'with a to-do on an internal note' do
+      it 'returns the to-do to a user who can read internal notes' do
+        internal_todo = create(:todo, :pending, user: user, project: project, target: work_item,
+          target_type: 'WorkItem', note: internal_note)
+
+        get api(api_request_path, user)
+
+        expect(json_response.pluck('id')).to contain_exactly(pending_todo.id, done_todo.id, internal_todo.id)
+      end
+
+      it 'omits the to-do for a user who cannot read internal notes', :aggregate_failures do
+        guest = create(:user, guest_of: project)
+        visible_todo = create(:todo, :pending, user: guest, project: project, target: work_item,
+          target_type: 'WorkItem')
+        create(:todo, :pending, user: guest, project: project, target: work_item, target_type: 'WorkItem',
+          note: internal_note)
+
+        get api(api_request_path, guest)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(visible_todo.id)
+      end
+
+      it 'returns an empty page with a next cursor when every record on it is unreadable', :aggregate_failures do
+        guest = create(:user, guest_of: project)
+        visible_todo = create(:todo, :pending, user: guest, project: project, target: work_item,
+          target_type: 'WorkItem')
+        create(:todo, :pending, user: guest, project: project, target: work_item, target_type: 'WorkItem',
+          note: internal_note)
+
+        get api(api_request_path, guest), params: { per_page: 1 }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to eq([])
+        expect(response.headers['Link']).to include('rel="next"')
+
+        get api(api_request_path, guest), params: { per_page: 1, cursor: response.headers['X-Next-Cursor'] }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to eq([visible_todo.id])
+        expect(response.headers['X-Next-Cursor']).to be_nil
+      end
     end
 
     context 'with state filter' do
@@ -80,13 +128,7 @@ RSpec.describe API::WorkItems::CurrentUserTodos, feature_category: :portfolio_ma
       expect(response).to have_gitlab_http_status(:unauthorized)
     end
 
-    it 'paginates the response', :aggregate_failures do
-      get api(api_request_path, user), params: { per_page: 1 }
-
-      expect(response).to have_gitlab_http_status(:ok)
-      expect(json_response.size).to eq(1)
-      expect(response.headers['X-Total']).to eq('2')
-    end
+    it_behaves_like 'a work item endpoint paginated by cursor'
 
     it 'does not cause N+1 queries' do
       author = create(:user)
@@ -111,6 +153,16 @@ RSpec.describe API::WorkItems::CurrentUserTodos, feature_category: :portfolio_ma
       let(:boundary_object) { project }
       let(:request) do
         get api(api_request_path, personal_access_token: pat)
+      end
+    end
+
+    it_behaves_like 'allows access with the ai_workflows scope' do
+      let(:api_request) { get api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'returns the todos' do
+        api_request
+
+        expect(json_response.pluck('id')).to contain_exactly(pending_todo.id, done_todo.id)
       end
     end
 

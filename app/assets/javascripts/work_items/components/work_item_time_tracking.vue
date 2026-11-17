@@ -9,9 +9,9 @@ import {
 } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { outputChronicDuration } from '~/chronic_duration';
+import { localizeTimeTrackingDuration } from '~/lib/utils/datetime/date_format_utility';
 import { isPositiveInteger } from '~/lib/utils/number_utils';
 import { s__, sprintf } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   CREATE_TIMELOG_MODAL_ID,
   SET_TIME_ESTIMATE_MODAL_ID,
@@ -42,7 +42,6 @@ export default {
     GlModal: GlModalDirective,
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: ['timeTrackingLimitToHours'],
   props: {
     canUpdate: {
@@ -79,7 +78,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -111,10 +110,18 @@ export default {
     },
     progressBarTooltipText() {
       const timeDifference = this.totalTimeSpent - this.timeEstimate;
-      const time = outputChronicDuration(Math.abs(timeDifference), this.options) ?? '0h';
+      const time = localizeTimeTrackingDuration(
+        outputChronicDuration(Math.abs(timeDifference), this.options) ?? '0h',
+      );
       return isPositiveInteger(timeDifference)
         ? sprintf(s__('TimeTracking|%{time} over'), { time })
         : sprintf(s__('TimeTracking|%{time} remaining'), { time });
+    },
+    displayTimeEstimate() {
+      return localizeTimeTrackingDuration(this.humanTimeEstimate);
+    },
+    displayTotalTimeSpent() {
+      return localizeTimeTrackingDuration(this.humanTotalTimeSpent);
     },
     progressBarVariant() {
       return this.timeRemainingPercent > 100 ? 'danger' : 'primary';
@@ -200,10 +207,10 @@ export default {
               variant="link"
               data-testid="view-time-spent-button"
             >
-              {{ humanTotalTimeSpent }}
+              {{ displayTotalTimeSpent }}
             </gl-button>
             <template v-else>
-              {{ humanTotalTimeSpent }}
+              {{ displayTotalTimeSpent }}
             </template>
           </div>
           <template v-if="timeEstimate">
@@ -225,10 +232,10 @@ export default {
               variant="link"
               data-testid="set-estimate-button"
             >
-              {{ humanTimeEstimate }}
+              {{ displayTimeEstimate }}
             </gl-button>
             <template v-else>
-              {{ humanTimeEstimate }}
+              {{ displayTimeEstimate }}
             </template>
           </div>
         </template>

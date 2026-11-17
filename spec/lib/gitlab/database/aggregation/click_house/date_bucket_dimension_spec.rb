@@ -115,7 +115,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::DateBucketDimension, :
     )
 
     expect(engine).to execute_aggregation(request).with_errors(array_including(
-      a_string_matching(%r{Invalid value\(s\) for parameter `granularity`: yearly})
+      a_string_matching(%r{Invalid values for parameter `granularity` of `started_event_at`: yearly})
     ))
   end
 
@@ -194,16 +194,18 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::DateBucketDimension, :
         )
 
         expect(engine).to execute_aggregation(request).with_errors(array_including(
-          a_string_matching(/Parameter `origin` requires a dynamic day granularity/)
+          a_string_matching(/Parameter `origin` of `started_event_at` requires a dynamic day granularity/)
         ))
       end
 
       context 'when the granularity is not a fixed-day one' do
         let(:context) do
-          # `validate_origin` rejects this combination, so this only guards the
+          # `validate_parameters` rejects this combination, so this only guards the
           # rendering path against being reached without that validation.
           {
-            started_event_at: { parameters: { granularity: 'monthly', origin: origin } },
+            started_event_at: Gitlab::Database::Aggregation::QueryPlan::ParameterSet.new(
+              dimension_definition, { parameters: { granularity: 'monthly', origin: origin } }
+            ),
             inner_query_name: 'inner_query',
             scope: query_builder
           }
@@ -226,7 +228,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::DateBucketDimension, :
         )
 
         expect(engine).to execute_aggregation(request).with_errors(array_including(
-          a_string_matching(%r{Invalid value\(s\) for parameter `granularity`})
+          a_string_matching(%r{Invalid values for parameter `granularity`})
         ))
       end
 
@@ -237,7 +239,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::DateBucketDimension, :
         )
 
         expect(engine).to execute_aggregation(request).with_errors(array_including(
-          a_string_matching(/Parameter `origin` requires a dynamic day granularity/)
+          a_string_matching(/Parameter `origin` of `started_event_at` requires a dynamic day granularity/)
         ))
       end
     end
@@ -260,25 +262,25 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::DateBucketDimension, :
 
     it 'returns errors if the day count exceeds 399' do
       expect(engine).to execute_aggregation(request_for(granularity: '400d')).with_errors(array_including(
-        a_string_matching(%r{Invalid value\(s\) for parameter `granularity`: 400d})
+        a_string_matching(%r{Invalid values for parameter `granularity` of `started_event_at`: 400d})
       ))
     end
 
     it 'returns errors if the day count is zero' do
       expect(engine).to execute_aggregation(request_for(granularity: '0d')).with_errors(array_including(
-        a_string_matching(%r{Invalid value\(s\) for parameter `granularity`: 0d})
+        a_string_matching(%r{Invalid values for parameter `granularity` of `started_event_at`: 0d})
       ))
     end
 
     it 'returns errors if the format is malformed' do
       expect(engine).to execute_aggregation(request_for(granularity: '30days')).with_errors(array_including(
-        a_string_matching(%r{Invalid value\(s\) for parameter `granularity`: 30days})
+        a_string_matching(%r{Invalid values for parameter `granularity` of `started_event_at`: 30days})
       ))
     end
 
     it 'rejects day counts with more than three digits by pattern' do
       expect(engine).to execute_aggregation(request_for(granularity: '1000d')).with_errors(array_including(
-        a_string_matching(%r{Invalid value\(s\) for parameter `granularity`: 1000d})
+        a_string_matching(%r{Invalid values for parameter `granularity` of `started_event_at`: 1000d})
       ))
     end
 
@@ -286,7 +288,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::DateBucketDimension, :
       # Validation must reject by pattern alone; parsing this would needlessly
       # build a multi-kilobyte Integer.
       expect(engine).to execute_aggregation(request_for(granularity: "#{'9' * 5000}d"))
-        .with_errors(array_including(a_string_matching(%r{Invalid value\(s\) for parameter `granularity`})))
+        .with_errors(array_including(a_string_matching(%r{Invalid values for parameter `granularity`})))
     end
 
     context 'when the engine allowlist permits day counts beyond 399' do

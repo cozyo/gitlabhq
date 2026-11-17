@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Prerequisites for installation.
 title: GitLab installation requirements
 ---
@@ -259,7 +259,7 @@ It runs as a separate database service. For resource requirements, see
 
 ### AI Gateway
 
-[AI Gateway](install_ai_gateway.md) provides the backend service for GitLab Duo AI features.
+A [self-hosted AI Gateway](install_ai_gateway.md) provides the backend service for GitLab Duo AI features.
 It runs as a standalone service deployable on Docker or Kubernetes. For resource requirements,
 see the installation guide.
 

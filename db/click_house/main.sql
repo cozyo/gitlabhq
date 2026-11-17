@@ -8,6 +8,17 @@ SOURCE(CLICKHOUSE(USER '$DICTIONARY_USER' PASSWORD '$DICTIONARY_PASSWORD' SECURE
 LIFETIME(MIN 300 MAX 3600)
 LAYOUT(HASHED_ARRAY());
 
+CREATE DICTIONARY duo_workflows_model_aliases_dict
+(
+    `model_used` String,
+    `model_key` String,
+    `hosting` String
+)
+PRIMARY KEY model_used
+SOURCE(CLICKHOUSE(USER '$DICTIONARY_USER' PASSWORD '$DICTIONARY_PASSWORD' SECURE '$DICTIONARY_SECURE' QUERY '\n        SELECT\n          model_used,\n          argMax(model_key, version) AS model_key,\n          argMax(hosting, version) AS hosting\n        FROM $DICTIONARY_DATABASE.duo_workflows_model_aliases\n        GROUP BY model_used\n        HAVING argMax(deleted, version) = false\n      '))
+LIFETIME(MIN 300 MAX 600)
+LAYOUT(COMPLEX_KEY_HASHED());
+
 CREATE DICTIONARY namespace_organizations_dict
 (
     `root_namespace_id` UInt64,
@@ -27,6 +38,16 @@ PRIMARY KEY id
 SOURCE(CLICKHOUSE(USER '$DICTIONARY_USER' PASSWORD '$DICTIONARY_PASSWORD' SECURE '$DICTIONARY_SECURE' QUERY '\n        SELECT id, traversal_path FROM (\n          SELECT id, traversal_path\n          FROM (\n            SELECT\n              id,\n              argMax(traversal_path, version) AS traversal_path,\n              argMax(deleted, version) AS deleted\n              FROM $DICTIONARY_DATABASE.namespace_traversal_paths\n            GROUP BY id\n          )\n          WHERE deleted = false\n        )\n      '))
 LIFETIME(MIN 60 MAX 300)
 LAYOUT(CACHE(SIZE_IN_CELLS 3000000));
+
+CREATE DICTIONARY non_human_users_dict
+(
+    `user_id` Int64,
+    `non_human` Bool DEFAULT false
+)
+PRIMARY KEY user_id
+SOURCE(CLICKHOUSE(USER '$DICTIONARY_USER' PASSWORD '$DICTIONARY_PASSWORD' SECURE '$DICTIONARY_SECURE' QUERY 'SELECT id, true FROM (\n      SELECT id FROM $DICTIONARY_DATABASE.siphon_users\n      GROUP BY id\n      HAVING argMax(_siphon_deleted, _siphon_replicated_at) = false\n        AND argMax(user_type, _siphon_replicated_at) != 0\n    )'))
+LIFETIME(MIN 300 MAX 3600)
+LAYOUT(HASHED_ARRAY());
 
 CREATE DICTIONARY organization_traversal_paths_dict
 (
@@ -366,13 +387,13 @@ CREATE TABLE ci_finished_pipelines_hourly
     `status` LowCardinality(String) DEFAULT '',
     `source` LowCardinality(String) DEFAULT '',
     `ref` String DEFAULT '',
+    `name` String DEFAULT '',
     `started_at_bucket` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC'),
     `count_pipelines` AggregateFunction(count),
-    `duration_quantile` AggregateFunction(quantile, UInt64),
-    `name` String DEFAULT ''
+    `duration_quantile` AggregateFunction(quantile, UInt64)
 )
 ENGINE = AggregatingMergeTree
-ORDER BY (started_at_bucket, path, status, source, ref)
+ORDER BY (started_at_bucket, path, status, source, ref, name)
 SETTINGS index_granularity = 8192;
 
 CREATE TABLE ci_used_minutes
@@ -392,30 +413,14 @@ CREATE TABLE ci_used_minutes_by_runner_daily
 (
     `finished_at_bucket` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC'),
     `runner_type` UInt8 DEFAULT 0,
+    `project_id` UInt64 DEFAULT 0,
     `status` LowCardinality(String) DEFAULT '',
     `runner_id` UInt64 DEFAULT 0,
     `count_builds` AggregateFunction(count),
-    `total_duration` SimpleAggregateFunction(sum, Int64),
-    `project_id` UInt64 DEFAULT 0
+    `total_duration` SimpleAggregateFunction(sum, Int64)
 )
 ENGINE = AggregatingMergeTree
-ORDER BY (finished_at_bucket, runner_type, status, runner_id)
-SETTINGS index_granularity = 8192;
-
-CREATE TABLE code_suggestion_events
-(
-    `user_id` UInt64 DEFAULT 0,
-    `event` UInt8 DEFAULT 0,
-    `timestamp` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC'),
-    `namespace_path` String DEFAULT '0/',
-    `unique_tracking_id` String DEFAULT '',
-    `language` LowCardinality(String) DEFAULT '',
-    `suggestion_size` UInt64 DEFAULT 0,
-    `branch_name` String DEFAULT ''
-)
-ENGINE = ReplacingMergeTree
-PARTITION BY toYear(timestamp)
-ORDER BY (namespace_path, user_id, event, timestamp)
+ORDER BY (finished_at_bucket, runner_type, project_id, status, runner_id)
 SETTINGS index_granularity = 8192;
 
 CREATE TABLE code_suggestion_events_daily
@@ -466,52 +471,28 @@ PARTITION BY toYear(created_at)
 ORDER BY (path, created_at, author_id, id)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE duo_chat_events
-(
-    `user_id` UInt64 DEFAULT 0,
-    `event` UInt8 DEFAULT 0,
-    `namespace_path` String DEFAULT '0/',
-    `timestamp` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC')
-)
-ENGINE = ReplacingMergeTree
-PARTITION BY toYear(timestamp)
-ORDER BY (namespace_path, user_id, event, timestamp)
-SETTINGS index_granularity = 8192;
-
-CREATE TABLE duo_chat_events_daily
-(
-    `namespace_path` String DEFAULT '0/',
-    `user_id` UInt64 DEFAULT 0,
-    `date` Date32 DEFAULT toDate(now64()),
-    `event` UInt8 DEFAULT 0,
-    `occurrences` UInt64 DEFAULT 0
-)
-ENGINE = SummingMergeTree
-PARTITION BY toYear(date)
-ORDER BY (namespace_path, user_id, date, event)
-SETTINGS index_granularity = 64;
-
 CREATE TABLE duo_workflow_session_enrichments
 (
     `workflow_id` Int64 CODEC(DoubleDelta, ZSTD(1)),
     `credits_used` Float64 DEFAULT 0 CODEC(ZSTD(1)),
     `model_used` LowCardinality(String) DEFAULT '' CODEC(ZSTD(1)),
+    `credits_by_model` Map(LowCardinality(String), Decimal(18, 4)) CODEC(ZSTD(1)),
     `updated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(Delta(8), ZSTD(1))
 )
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY workflow_id
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE duo_workflow_session_enrichments_v2
+CREATE TABLE duo_workflows_model_aliases
 (
-    `workflow_id` Int64 CODEC(DoubleDelta, ZSTD(1)),
-    `credits_used` Decimal(18, 4) DEFAULT 0 CODEC(ZSTD(1)),
-    `model_used` LowCardinality(String) DEFAULT '' CODEC(ZSTD(1)),
-    `credits_by_model` Map(LowCardinality(String), Decimal(18, 4)) CODEC(ZSTD(1)),
-    `updated_at` DateTime64(6, 'UTC') CODEC(Delta(8), ZSTD(1))
+    `model_used` String,
+    `model_key` String,
+    `hosting` LowCardinality(String),
+    `version` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC'),
+    `deleted` Bool DEFAULT false
 )
-ENGINE = ReplacingMergeTree(updated_at)
-ORDER BY workflow_id
+ENGINE = ReplacingMergeTree(version, deleted)
+ORDER BY model_used
 SETTINGS index_granularity = 8192;
 
 CREATE TABLE duo_workflows_workflows_enriched
@@ -552,6 +533,7 @@ CREATE TABLE duo_workflows_workflows_enriched
     `source_type` Nullable(Int16),
     `source_link` Nullable(String),
     `execution_mode` Nullable(Int16),
+    `drop_reason` LowCardinality(Nullable(String)),
     `credits_used` Float64 DEFAULT 0,
     `model_used` LowCardinality(String) DEFAULT '',
     `source_merge_request_ids` Array(Int64) DEFAULT [],
@@ -982,6 +964,13 @@ CREATE TABLE siphon_ai_governance_sessions
     `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1)),
     `_siphon_watermark` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
     `agent_identity_id` Nullable(Int64),
+    `glab_version` Nullable(String),
+    `agent_version` Nullable(String),
+    `sync_type` Nullable(Int16),
+    `environment` Nullable(Int16),
+    `private_messaging` Bool DEFAULT false,
+    `trigger_event_type` Nullable(Int16),
+    `parent_external_xid` Nullable(String),
     INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1
 )
 ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
@@ -1139,16 +1128,25 @@ CREATE TABLE siphon_ci_runner_namespaces
     `traversal_path` String DEFAULT multiIf(coalesce(namespace_id, 0) != 0, dictGetOrDefault('namespace_traversal_paths_dict', 'traversal_path', namespace_id, '0/'), '0/') CODEC(ZSTD(3)),
     `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
     `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1)),
-    PROJECTION pg_pkey_ordered
-    (
-        SELECT *
-        ORDER BY id
-    )
+    `_siphon_watermark` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1
 )
 ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
 PRIMARY KEY (traversal_path, id)
 ORDER BY (traversal_path, id)
-SETTINGS index_granularity = 2048, deduplicate_merge_projection_mode = 'rebuild';
+SETTINGS index_granularity = 2048;
+
+CREATE TABLE siphon_ci_runner_namespaces_pg_pkey_ordered
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `traversal_path` String DEFAULT '0/' CODEC(ZSTD(3)),
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1))
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (id, traversal_path)
+ORDER BY (id, traversal_path)
+SETTINGS index_granularity = 1024;
 
 CREATE TABLE siphon_ci_runner_projects
 (
@@ -1201,7 +1199,7 @@ CREATE TABLE siphon_ci_runners
     `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1)),
     `token_rotation_deadline` DateTime64(6, 'UTC') DEFAULT toDateTime64('9999-12-31 23:59:59.999999', 6, 'UTC'),
     `_siphon_watermark` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
-    `uuid` Nullable(UUID),
+    `uuid` UUID DEFAULT toUUID('00000000-0000-0000-0000-000000000000'),
     INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1
 )
 ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
@@ -1367,6 +1365,41 @@ PRIMARY KEY (traversal_path, id)
 ORDER BY (traversal_path, id)
 SETTINGS deduplicate_merge_projection_mode = 'rebuild', index_granularity = 2048;
 
+CREATE TABLE siphon_dora_daily_metrics
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `environment_id` Int64,
+    `date` Date32,
+    `deployment_frequency` Nullable(Int64),
+    `lead_time_for_changes_in_seconds` Nullable(Int64),
+    `time_to_restore_service_in_seconds` Nullable(Int64),
+    `incidents_count` Nullable(Int64),
+    `project_id` Nullable(Int64),
+    `traversal_path` String DEFAULT multiIf(coalesce(project_id, 0) != 0, dictGetOrDefault('project_traversal_paths_dict', 'traversal_path', project_id, '0/'), '0/') CODEC(ZSTD(3)),
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1)),
+    `_siphon_watermark` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (traversal_path, date, environment_id, id)
+ORDER BY (traversal_path, date, environment_id, id)
+SETTINGS index_granularity = 2048;
+
+CREATE TABLE siphon_dora_daily_metrics_pg_pkey_ordered
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `traversal_path` String DEFAULT '0/' CODEC(ZSTD(3)),
+    `date` Date32,
+    `environment_id` Int64,
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1))
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (id, traversal_path, date, environment_id)
+ORDER BY (id, traversal_path, date, environment_id)
+SETTINGS index_granularity = 1024;
+
 CREATE TABLE siphon_duo_workflows_workflow_merge_requests
 (
     `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
@@ -1529,6 +1562,9 @@ CREATE TABLE siphon_duo_workflows_workflows
     `trigger_event_type` Nullable(Int16),
     `drop_reason` Nullable(String),
     `parent_workflow_id` Nullable(Int64),
+    `source_client_name` LowCardinality(Nullable(String)),
+    `source_client_version` Nullable(String),
+    `dismissed` Bool DEFAULT false,
     INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1,
     PROJECTION pg_pkey_ordered
     (
@@ -1638,6 +1674,39 @@ ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
 PRIMARY KEY id
 ORDER BY id
 SETTINGS index_granularity = 8192;
+
+CREATE TABLE siphon_group_group_links
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `created_at` DateTime64(6, 'UTC') CODEC(Delta(8), ZSTD(1)),
+    `updated_at` DateTime64(6, 'UTC') CODEC(Delta(8), ZSTD(1)),
+    `shared_group_id` Int64,
+    `shared_with_group_id` Int64,
+    `expires_at` Nullable(Date32),
+    `group_access` Int16 DEFAULT 30,
+    `member_role_id` Nullable(Int64),
+    `traversal_path` String DEFAULT multiIf(coalesce(shared_group_id, 0) != 0, dictGetOrDefault('namespace_traversal_paths_dict', 'traversal_path', shared_group_id, '0/'), '0/') CODEC(ZSTD(3)),
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1)),
+    `_siphon_watermark` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (traversal_path, id)
+ORDER BY (traversal_path, id)
+SETTINGS index_granularity = 2048;
+
+CREATE TABLE siphon_group_group_links_pg_pkey_ordered
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `traversal_path` String DEFAULT '0/' CODEC(ZSTD(3)),
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1))
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (id, traversal_path)
+ORDER BY (id, traversal_path)
+SETTINGS index_granularity = 1024;
 
 CREATE TABLE siphon_internal_events
 (
@@ -1862,6 +1931,41 @@ ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
 PRIMARY KEY (traversal_path, id)
 ORDER BY (traversal_path, id)
 SETTINGS index_granularity = 2048, deduplicate_merge_projection_mode = 'rebuild';
+
+CREATE TABLE siphon_member_roles
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `namespace_id` Nullable(Int64),
+    `created_at` DateTime64(6, 'UTC') CODEC(Delta(8), ZSTD(1)),
+    `updated_at` DateTime64(6, 'UTC') CODEC(Delta(8), ZSTD(1)),
+    `base_access_level` Nullable(Int64),
+    `name` String DEFAULT 'Custom',
+    `description` Nullable(String),
+    `occupies_seat` Bool DEFAULT false CODEC(ZSTD(1)),
+    `permissions` String DEFAULT '{}',
+    `organization_id` Nullable(Int64),
+    `traversal_path` String DEFAULT multiIf(coalesce(namespace_id, 0) != 0, dictGetOrDefault('namespace_traversal_paths_dict', 'traversal_path', namespace_id, '0/'), coalesce(organization_id, 0) != 0, dictGetOrDefault('organization_traversal_paths_dict', 'traversal_path', organization_id, '0/'), '0/') CODEC(ZSTD(3)),
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1)),
+    `_siphon_watermark` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (traversal_path, id)
+ORDER BY (traversal_path, id)
+SETTINGS index_granularity = 2048;
+
+CREATE TABLE siphon_member_roles_pg_pkey_ordered
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `traversal_path` String DEFAULT '0/' CODEC(ZSTD(3)),
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1))
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (id, traversal_path)
+ORDER BY (id, traversal_path)
+SETTINGS index_granularity = 1024;
 
 CREATE TABLE siphon_members
 (
@@ -2184,6 +2288,36 @@ PRIMARY KEY (traversal_path, id)
 ORDER BY (traversal_path, id)
 SETTINGS index_granularity = 2048, deduplicate_merge_projection_mode = 'rebuild';
 
+CREATE TABLE siphon_namespace_bans
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `namespace_id` Int64,
+    `user_id` Int64,
+    `created_at` DateTime64(6, 'UTC') CODEC(Delta(8), ZSTD(1)),
+    `updated_at` DateTime64(6, 'UTC') CODEC(Delta(8), ZSTD(1)),
+    `traversal_path` String DEFAULT multiIf(coalesce(namespace_id, 0) != 0, dictGetOrDefault('namespace_traversal_paths_dict', 'traversal_path', namespace_id, '0/'), '0/') CODEC(ZSTD(3)),
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1)),
+    `_siphon_watermark` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (traversal_path, id)
+ORDER BY (traversal_path, id)
+SETTINGS index_granularity = 2048;
+
+CREATE TABLE siphon_namespace_bans_pg_pkey_ordered
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `traversal_path` String DEFAULT '0/' CODEC(ZSTD(3)),
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1))
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (id, traversal_path)
+ORDER BY (id, traversal_path)
+SETTINGS index_granularity = 1024;
+
 CREATE TABLE siphon_namespace_details
 (
     `namespace_id` Int64 CODEC(DoubleDelta, ZSTD(1)),
@@ -2240,10 +2374,8 @@ CREATE TABLE siphon_namespaces
     `cached_markdown_version` Nullable(Int64),
     `project_creation_level` Nullable(Int64),
     `runners_token` Nullable(String),
-    `file_template_project_id` Nullable(Int64),
     `saml_discovery_token` Nullable(String),
     `runners_token_encrypted` Nullable(String),
-    `custom_project_templates_group_id` Nullable(Int64),
     `auto_devops_enabled` Nullable(Bool),
     `extra_shared_runners_minutes_limit` Nullable(Int64),
     `last_ci_minutes_notification_at` Nullable(DateTime64(6, 'UTC')),
@@ -2851,6 +2983,39 @@ PRIMARY KEY (user_id, project_id, access_level, traversal_path)
 ORDER BY (user_id, project_id, access_level, traversal_path)
 SETTINGS index_granularity = 1024;
 
+CREATE TABLE siphon_project_group_links
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `project_id` Int64,
+    `group_id` Int64,
+    `created_at` Nullable(DateTime64(6, 'UTC')) CODEC(Delta(8), ZSTD(1)),
+    `updated_at` Nullable(DateTime64(6, 'UTC')) CODEC(Delta(8), ZSTD(1)),
+    `group_access` Int64 DEFAULT 30,
+    `expires_at` Nullable(Date32),
+    `member_role_id` Nullable(Int64),
+    `traversal_path` String DEFAULT multiIf(coalesce(project_id, 0) != 0, dictGetOrDefault('project_traversal_paths_dict', 'traversal_path', project_id, '0/'), '0/') CODEC(ZSTD(3)),
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1)),
+    `_siphon_watermark` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (traversal_path, id)
+ORDER BY (traversal_path, id)
+SETTINGS index_granularity = 2048;
+
+CREATE TABLE siphon_project_group_links_pg_pkey_ordered
+(
+    `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
+    `traversal_path` String DEFAULT '0/' CODEC(ZSTD(3)),
+    `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
+    `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1))
+)
+ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
+PRIMARY KEY (id, traversal_path)
+ORDER BY (id, traversal_path)
+SETTINGS index_granularity = 1024;
+
 CREATE TABLE siphon_projects
 (
     `id` Int64,
@@ -3247,21 +3412,20 @@ CREATE TABLE siphon_todos
     INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1
 )
 ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
-PRIMARY KEY (traversal_path, user_id, id)
-ORDER BY (traversal_path, user_id, id)
+PRIMARY KEY (traversal_path, id)
+ORDER BY (traversal_path, id)
 SETTINGS index_granularity = 2048;
 
 CREATE TABLE siphon_todos_pg_pkey_ordered
 (
     `id` Int64 CODEC(DoubleDelta, ZSTD(1)),
-    `user_id` Int64,
     `traversal_path` String DEFAULT '0/' CODEC(ZSTD(3)),
     `_siphon_replicated_at` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
     `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1))
 )
 ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
-PRIMARY KEY (id, user_id, traversal_path)
-ORDER BY (id, user_id, traversal_path)
+PRIMARY KEY (id, traversal_path)
+ORDER BY (id, traversal_path)
 SETTINGS index_granularity = 1024;
 
 CREATE TABLE siphon_users
@@ -3429,6 +3593,7 @@ CREATE TABLE siphon_vulnerability_merge_request_links
     `_siphon_deleted` Bool DEFAULT false CODEC(ZSTD(1)),
     `_siphon_watermark` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC') CODEC(ZSTD(1)),
     `created_by_ai_workflow` Bool DEFAULT false,
+    `source` Int8 DEFAULT 0,
     INDEX idx_siphon_watermark_minmax _siphon_watermark TYPE minmax GRANULARITY 1,
     PROJECTION pg_pkey_ordered
     (
@@ -3608,24 +3773,6 @@ PRIMARY KEY (traversal_path, work_item_parent_id, id)
 ORDER BY (traversal_path, work_item_parent_id, id)
 SETTINGS index_granularity = 2048, deduplicate_merge_projection_mode = 'rebuild';
 
-CREATE TABLE subscription_user_add_on_assignment_versions
-(
-    `id` UInt64,
-    `organization_id` UInt64,
-    `item_id` UInt64,
-    `user_id` UInt64,
-    `purchase_id` UInt64,
-    `namespace_path` String,
-    `add_on_name` String,
-    `event` String,
-    `created_at` DateTime64(6, 'UTC'),
-    `version` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC'),
-    `deleted` Bool DEFAULT false
-)
-ENGINE = ReplacingMergeTree(version, deleted)
-ORDER BY (namespace_path, user_id, item_id, event, id)
-SETTINGS index_granularity = 8192;
-
 CREATE TABLE sync_cursors
 (
     `table_name` LowCardinality(String) DEFAULT '',
@@ -3635,51 +3782,6 @@ CREATE TABLE sync_cursors
 ENGINE = ReplacingMergeTree(recorded_at)
 PRIMARY KEY table_name
 ORDER BY table_name
-SETTINGS index_granularity = 8192;
-
-CREATE TABLE troubleshoot_job_events
-(
-    `user_id` UInt64 DEFAULT 0,
-    `timestamp` DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC'),
-    `job_id` UInt64 DEFAULT 0,
-    `project_id` UInt64 DEFAULT 0,
-    `event` UInt8 DEFAULT 0,
-    `namespace_path` String DEFAULT '',
-    `pipeline_id` UInt64 DEFAULT 0,
-    `merge_request_id` UInt64 DEFAULT 0
-)
-ENGINE = ReplacingMergeTree
-PARTITION BY toYear(timestamp)
-ORDER BY (user_id, event, namespace_path, timestamp)
-SETTINGS index_granularity = 8192;
-
-CREATE TABLE user_add_on_assignments_history
-(
-    `assignment_id` UInt64,
-    `namespace_path` String DEFAULT '0/',
-    `user_id` UInt64,
-    `purchase_id` UInt64,
-    `add_on_name` String,
-    `assigned_at` DateTime64(6, 'UTC'),
-    `revoked_at` Nullable(DateTime64(6, 'UTC'))
-)
-ENGINE = ReplacingMergeTree(assignment_id)
-PARTITION BY toYear(assigned_at)
-ORDER BY (namespace_path, assigned_at, user_id)
-SETTINGS index_granularity = 8192;
-
-CREATE TABLE user_addon_assignments_history
-(
-    `assignment_id` UInt64,
-    `namespace_path` String DEFAULT '0/',
-    `user_id` UInt64,
-    `purchase_id` UInt64,
-    `add_on_name` String,
-    `assigned_at` AggregateFunction(min, Nullable(DateTime64(6, 'UTC'))),
-    `revoked_at` AggregateFunction(max, Nullable(DateTime64(6, 'UTC')))
-)
-ENGINE = AggregatingMergeTree
-ORDER BY (namespace_path, user_id, assignment_id)
 SETTINGS index_granularity = 8192;
 
 CREATE TABLE work_items
@@ -4058,7 +4160,8 @@ CREATE MATERIALIZED VIEW contributions_new_mv TO contributions_new
     `version` DateTime64(6, 'UTC'),
     `deleted` Bool
 )
-AS WITH base AS
+AS WITH
+    base AS
     (
         SELECT *
         FROM siphon_events
@@ -4115,6 +4218,7 @@ REFRESH EVERY 15 MINUTE APPEND TO duo_workflows_workflows_enriched
     `source_type` Nullable(Int16),
     `source_link` Nullable(String),
     `execution_mode` Nullable(Int16),
+    `drop_reason` Nullable(String),
     `credits_used` Float64,
     `model_used` String,
     `source_merge_request_ids` Array(Int64),
@@ -4188,6 +4292,7 @@ AS WITH
             argMax(source_type, _siphon_replicated_at) AS source_type,
             argMax(source_link, _siphon_replicated_at) AS source_link,
             argMax(execution_mode, _siphon_replicated_at) AS execution_mode,
+            argMax(drop_reason, _siphon_replicated_at) AS drop_reason,
             argMax(_siphon_deleted, _siphon_replicated_at) AS _siphon_deleted,
             max(_siphon_replicated_at) AS wf_version,
             max(_siphon_watermark) AS wf_watermark
@@ -4302,6 +4407,7 @@ SELECT
     wf.source_type AS source_type,
     wf.source_link AS source_link,
     wf.execution_mode AS execution_mode,
+    wf.drop_reason AS drop_reason,
     credits_cte.credits_used AS credits_used,
     credits_cte.model_used AS model_used,
     arraySort(mr_links_cte.source_merge_request_ids) AS source_merge_request_ids,
@@ -4355,6 +4461,7 @@ REFRESH EVERY 12 HOUR APPEND TO duo_workflows_workflows_enriched
     `source_type` Nullable(Int16),
     `source_link` Nullable(String),
     `execution_mode` Nullable(Int16),
+    `drop_reason` Nullable(String),
     `credits_used` Float64,
     `model_used` String,
     `source_merge_request_ids` Array(Int64),
@@ -4406,6 +4513,7 @@ AS WITH
             argMax(source_type, _version) AS source_type,
             argMax(source_link, _version) AS source_link,
             argMax(execution_mode, _version) AS execution_mode,
+            argMax(drop_reason, _version) AS drop_reason,
             argMax(credits_used, _version) AS credits_used,
             argMax(model_used, _version) AS model_used,
             argMax(source_merge_request_ids, _version) AS source_merge_request_ids,
@@ -4478,6 +4586,7 @@ SELECT
     unresolved.source_type AS source_type,
     unresolved.source_link AS source_link,
     unresolved.execution_mode AS execution_mode,
+    unresolved.drop_reason AS drop_reason,
     unresolved.credits_used AS credits_used,
     unresolved.model_used AS model_used,
     unresolved.source_merge_request_ids AS source_merge_request_ids,
@@ -5567,6 +5676,20 @@ AS SELECT
     _siphon_deleted
 FROM siphon_ci_pipeline_metadata;
 
+CREATE MATERIALIZED VIEW siphon_ci_runner_namespaces_pg_pkey_ordered_mv TO siphon_ci_runner_namespaces_pg_pkey_ordered
+(
+    `id` Int64,
+    `traversal_path` String,
+    `_siphon_replicated_at` DateTime64(6, 'UTC'),
+    `_siphon_deleted` Bool
+)
+AS SELECT
+    id,
+    traversal_path,
+    _siphon_replicated_at,
+    _siphon_deleted
+FROM siphon_ci_runner_namespaces;
+
 CREATE MATERIALIZED VIEW siphon_container_repositories_pg_pkey_ordered_mv TO siphon_container_repositories_pg_pkey_ordered
 (
     `id` Int64,
@@ -5594,6 +5717,24 @@ AS SELECT
     _siphon_replicated_at,
     _siphon_deleted
 FROM siphon_dependency_firewall_prevented_packages;
+
+CREATE MATERIALIZED VIEW siphon_dora_daily_metrics_pg_pkey_ordered_mv TO siphon_dora_daily_metrics_pg_pkey_ordered
+(
+    `id` Int64,
+    `traversal_path` String,
+    `date` Date32,
+    `environment_id` Int64,
+    `_siphon_replicated_at` DateTime64(6, 'UTC'),
+    `_siphon_deleted` Bool
+)
+AS SELECT
+    id,
+    traversal_path,
+    date,
+    environment_id,
+    _siphon_replicated_at,
+    _siphon_deleted
+FROM siphon_dora_daily_metrics;
 
 CREATE MATERIALIZED VIEW siphon_duo_workflows_workflow_merge_requests_pg_pkey_ordered_mv TO siphon_duo_workflows_workflow_merge_requests_pg_pkey_ordered
 (
@@ -5657,6 +5798,34 @@ AS SELECT
     _siphon_deleted
 FROM siphon_events;
 
+CREATE MATERIALIZED VIEW siphon_group_group_links_pg_pkey_ordered_mv TO siphon_group_group_links_pg_pkey_ordered
+(
+    `id` Int64,
+    `traversal_path` String,
+    `_siphon_replicated_at` DateTime64(6, 'UTC'),
+    `_siphon_deleted` Bool
+)
+AS SELECT
+    id,
+    traversal_path,
+    _siphon_replicated_at,
+    _siphon_deleted
+FROM siphon_group_group_links;
+
+CREATE MATERIALIZED VIEW siphon_member_roles_pg_pkey_ordered_mv TO siphon_member_roles_pg_pkey_ordered
+(
+    `id` Int64,
+    `traversal_path` String,
+    `_siphon_replicated_at` DateTime64(6, 'UTC'),
+    `_siphon_deleted` Bool
+)
+AS SELECT
+    id,
+    traversal_path,
+    _siphon_replicated_at,
+    _siphon_deleted
+FROM siphon_member_roles;
+
 CREATE MATERIALIZED VIEW siphon_merge_request_diff_files_pg_pkey_ordered_mv TO siphon_merge_request_diff_files_pg_pkey_ordered
 (
     `merge_request_diff_id` Int64,
@@ -5672,6 +5841,20 @@ AS SELECT
     _siphon_replicated_at,
     _siphon_deleted
 FROM siphon_merge_request_diff_files;
+
+CREATE MATERIALIZED VIEW siphon_namespace_bans_pg_pkey_ordered_mv TO siphon_namespace_bans_pg_pkey_ordered
+(
+    `id` Int64,
+    `traversal_path` String,
+    `_siphon_replicated_at` DateTime64(6, 'UTC'),
+    `_siphon_deleted` Bool
+)
+AS SELECT
+    id,
+    traversal_path,
+    _siphon_replicated_at,
+    _siphon_deleted
+FROM siphon_namespace_bans;
 
 CREATE MATERIALIZED VIEW siphon_notes_pg_pkey_ordered_mv TO siphon_notes_pg_pkey_ordered
 (
@@ -5843,6 +6026,20 @@ AS SELECT
     _siphon_deleted
 FROM siphon_project_authorizations;
 
+CREATE MATERIALIZED VIEW siphon_project_group_links_pg_pkey_ordered_mv TO siphon_project_group_links_pg_pkey_ordered
+(
+    `id` Int64,
+    `traversal_path` String,
+    `_siphon_replicated_at` DateTime64(6, 'UTC'),
+    `_siphon_deleted` Bool
+)
+AS SELECT
+    id,
+    traversal_path,
+    _siphon_replicated_at,
+    _siphon_deleted
+FROM siphon_project_group_links;
+
 CREATE MATERIALIZED VIEW siphon_resource_state_events_pg_pkey_ordered_mv TO siphon_resource_state_events_pg_pkey_ordered
 (
     `id` Int64,
@@ -5916,14 +6113,12 @@ FROM siphon_system_note_metadata;
 CREATE MATERIALIZED VIEW siphon_todos_pg_pkey_ordered_mv TO siphon_todos_pg_pkey_ordered
 (
     `id` Int64,
-    `user_id` Int64,
     `traversal_path` String,
     `_siphon_replicated_at` DateTime64(6, 'UTC'),
     `_siphon_deleted` Bool
 )
 AS SELECT
     id,
-    user_id,
     traversal_path,
     _siphon_replicated_at,
     _siphon_deleted
@@ -5944,32 +6139,6 @@ AS SELECT
     _siphon_replicated_at,
     _siphon_deleted
 FROM siphon_vulnerability_identifiers;
-
-CREATE MATERIALIZED VIEW user_addon_assignments_history_mv TO user_addon_assignments_history
-(
-    `assignment_id` UInt64,
-    `namespace_path` String,
-    `purchase_id` UInt64,
-    `add_on_name` String,
-    `user_id` UInt64,
-    `assigned_at` AggregateFunction(min, Nullable(DateTime64(6, 'UTC'))),
-    `revoked_at` AggregateFunction(max, Nullable(DateTime64(6, 'UTC')))
-)
-AS SELECT
-    item_id AS assignment_id,
-    namespace_path,
-    purchase_id,
-    add_on_name,
-    user_id,
-    minState(multiIf(event = 'create', created_at, NULL)) AS assigned_at,
-    maxState(multiIf(event = 'destroy', created_at, NULL)) AS revoked_at
-FROM subscription_user_add_on_assignment_versions
-GROUP BY
-    item_id,
-    namespace_path,
-    user_id,
-    purchase_id,
-    add_on_name;
 
 CREATE MATERIALIZED VIEW work_items_mv TO work_items
 (

@@ -2,12 +2,21 @@
 
 class Projects::MergeRequests::DraftsController < Projects::MergeRequests::ApplicationController
   include Gitlab::Utils::StrongMemoize
+  include Gitlab::NotesCreateRateLimit
 
   respond_to :json
 
   before_action :authorize_create_note!, only: [:create, :publish]
   before_action :authorize_admin_draft!, only: [:update, :destroy]
   before_action :authorize_admin_draft!, if: -> { action_name == 'publish' && permitted_params[:id].present? }
+  before_action :check_publish_rate_limit!, only: [:publish]
+
+  # The diff line draft form reads `errors` from the JSON body on any status, so a plain-text 429 hides the message.
+  rescue_from RateLimitedService::RateLimitedError do |e|
+    e.log_request(request, current_user)
+    response.headers.merge!(e.headers)
+    render json: { errors: e.message }, status: :too_many_requests
+  end
 
   urgency :low, [
     :create,
@@ -61,6 +70,10 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
     # is visible in the app, submit_and_notify_mr_review_ui keeps running until the
     # todos and notifications have been delivered in ProcessDraftNotePublishedWorker.
     submit_experience = Labkit::UserExperienceSli.start(:submit_mr_review_ui)
+
+    # Before publishing: the review_submitted to-do items record the state only once it took effect.
+    reviewer_state_error = update_reviewer_state if reviewer_state_params[:reviewer_state]
+
     submit_and_notify_experience = start_submit_and_notify_experience
 
     result = publish_service.execute(draft: draft_note(allow_nil: true))
@@ -71,13 +84,13 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
       merge_request_activity_counter.track_submit_review_comment(user: current_user)
     end
 
-    reviewer_state_error = update_reviewer_state if reviewer_state_params[:reviewer_state]
-
     if result[:status] == :success
       submit_experience.complete
 
-      payload = { review_id: result[:review_id] }
+      payload = { review_id: result[:review_id], summary_note_id: result[:summary_note_id] }
       payload[:reviewer_state_error] = reviewer_state_error if reviewer_state_error
+
+      payload[:unpublished_drafts] = result[:unpublished_drafts] if result[:unpublished_drafts].present?
 
       render json: payload
     else
@@ -119,6 +132,28 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
     strong_memoize(:draft_notes) do
       merge_request.draft_notes.authored_by(current_user)
     end
+  end
+
+  def check_publish_rate_limit!
+    check_notes_create_rate_limit!(cost: notes_create_cost) do
+      seconds = Gitlab::ApplicationRateLimiter.period_for(:notes_create).to_i
+      message = format(_('Too many notes have been created. Try again in %{seconds} seconds.'), seconds: seconds)
+
+      render json: { message: message }, status: :too_many_requests
+    end
+  end
+
+  def notes_create_cost
+    draft_count = permitted_params[:id].present? ? 1 : selected_draft_notes.count
+    summary_note_count = create_note_params[:note].present? ? 1 : 0
+
+    draft_count + summary_note_count
+  end
+
+  def selected_draft_notes
+    ids = publish_params[:ids]
+
+    ids.present? ? draft_notes.id_in(ids) : draft_notes
   end
 
   def publish_service
@@ -174,6 +209,7 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
       permitted[:ids] = permitted[:ids]&.map(&:to_i) if permitted[:ids].present?
       permitted[:defer_notifications] = Gitlab::Utils.to_boolean(permitted[:defer_notifications])
       permitted[:summary_note] = create_note_params if summary_note_in_review?
+      permitted[:reviewer_state] = @applied_reviewer_state if @applied_reviewer_state
     end
   end
 
@@ -190,17 +226,11 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
   end
 
   def serialize_drafts(drafts)
-    trace_merge_head_positions(drafts)
+    DraftNotes::TraceMergeHeadPositionService.new(merge_request, drafts).execute
 
     DraftNoteSerializer
       .new(current_user: current_user)
       .represent(drafts)
-  end
-
-  def trace_merge_head_positions(drafts)
-    return unless Feature.enabled?(:draft_note_merge_head_line_code, project)
-
-    DraftNotes::TraceMergeHeadPositionService.new(merge_request, drafts).execute
   end
 
   def prepare_notes_for_rendering(notes)
@@ -258,23 +288,35 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
     Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter
   end
 
-  # @return [String, nil] why the approval was refused, so the review can still be published
+  # @return [String, nil] why the approval or request for changes was refused, so the review can still be published
   def update_reviewer_state
-    if reviewer_state_params[:reviewer_state] === 'approved'
+    state = reviewer_state_params[:reviewer_state]
+
+    if state === 'approved'
       approval = ::MergeRequests::ApprovalService
         .new(project: @project, current_user: current_user, params: approve_params)
         .execute(merge_request)
 
+      @applied_reviewer_state = submit_review_as_reviewed[:state] if approval.error? && approval.reason == :not_eligible
       return approval.message if approval.error? && approval.reason != :already_approved
 
       merge_request_activity_counter.track_submit_review_approve(user: current_user)
+      @applied_reviewer_state = state
+      nil
     else
-      ::MergeRequests::UpdateReviewerStateService
-        .new(project: @project, current_user: current_user)
-        .execute(merge_request, reviewer_state_params[:reviewer_state])
-    end
+      result = ::MergeRequests::UpdateReviewerStateService
+        .new(project: @project, current_user: current_user, fall_back_to_reviewed: true)
+        .execute(merge_request, state)
 
-    nil
+      @applied_reviewer_state = result[:state]
+      result[:warning]
+    end
+  end
+
+  def submit_review_as_reviewed
+    ::MergeRequests::UpdateReviewerStateService
+      .new(project: @project, current_user: current_user)
+      .execute(merge_request, 'reviewed')
   end
 end
 

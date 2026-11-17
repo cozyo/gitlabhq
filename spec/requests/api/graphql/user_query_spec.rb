@@ -572,5 +572,39 @@ RSpec.describe 'getting user information', feature_category: :user_management do
       expect(graphql_data_at(:current_user, :authored_merge_requests, :nodes).pluck('id')).to contain_exactly(
         merge_request1.to_global_id.to_s, merge_request2.to_global_id.to_s, merge_request_subgroup.to_global_id.to_s)
     end
+
+    describe 'N+1 queries', :use_sql_query_cache do
+      let(:n_plus_one_query) do
+        <<~GQL
+        query {
+          currentUser {
+            authoredMergeRequests { nodes { id project { id fullPath } } }
+          }
+        }
+        GQL
+      end
+
+      def post_query
+        post_graphql(n_plus_one_query, current_user: current_user)
+      end
+
+      def create_private_merge_request
+        project = create(:project, :private, group: create(:group, :private, parent: group))
+        project.add_developer(current_user)
+        create(:merge_request, source_project: project, author: current_user)
+      end
+
+      it 'does not add queries for each new project' do
+        create_private_merge_request
+        post_query # warm-up
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_query }
+        expected_count = graphql_data_at(:current_user, :authored_merge_requests, :nodes).size
+
+        2.times { create_private_merge_request }
+
+        expect { post_query }.not_to exceed_all_query_limit(control)
+        expect(graphql_data_at(:current_user, :authored_merge_requests, :nodes).size).to eq(expected_count + 2)
+      end
+    end
   end
 end

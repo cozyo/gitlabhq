@@ -151,7 +151,17 @@ export default {
       }
     },
   },
+  created() {
+    // Reset before child popstate handlers report missing items for the next lookup.
+    window.addEventListener('popstate', this.resetMissingItemColumns);
+  },
+  beforeDestroy() {
+    window.removeEventListener('popstate', this.resetMissingItemColumns);
+  },
   methods: {
+    resetMissingItemColumns() {
+      this.columnsThatCannotFindActiveItem = 0;
+    },
     focusAdjacentList(currentListId, direction) {
       const lists = this.visibleBoardLists;
       const currentIndex = lists.findIndex((list) => list.id === currentListId);
@@ -278,6 +288,7 @@ export default {
       if (this.columnsThatCannotFindActiveItem === this.boardListsToUse.length) {
         updateHistory({
           url: removeParams([DETAIL_VIEW_QUERY_PARAM_NAME]),
+          replace: true,
         });
       }
     },

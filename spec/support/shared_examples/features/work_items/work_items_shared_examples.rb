@@ -477,19 +477,19 @@ RSpec.shared_examples 'work items todos' do
   it 'adds item to to-do list and marks it as done', :aggregate_failures do
     wait_for_all_requests
 
-    expect(page).to have_button s_('WorkItem|Add a to-do item')
+    expect(page).to have_button s_('WorkItem|Add to To-Do List')
 
-    click_button s_('WorkItem|Add a to-do item')
+    click_button s_('WorkItem|Add to To-Do List')
 
-    expect(page).to have_button s_('WorkItem|Mark to-do items done')
+    expect(page).to have_button s_('WorkItem|Mark as done')
 
     within_testid 'todos-shortcut-button' do
       expect(page).to have_content '1'
     end
 
-    click_button s_('WorkItem|Mark to-do items done')
+    click_button s_('WorkItem|Mark as done')
 
-    expect(page).to have_button s_('WorkItem|Add a to-do item')
+    expect(page).to have_button s_('WorkItem|Add to To-Do List')
     within_testid 'todos-shortcut-button' do
       expect(page).to have_content("")
     end
@@ -512,7 +512,6 @@ RSpec.shared_examples 'work items award emoji' do
         create(:award_emoji, name: emoji_name, awardable: work_item, user: user2)
       end
 
-      stub_feature_flags(work_item_features_field: false)
       visit work_items_path
     end
 
@@ -825,7 +824,7 @@ RSpec.shared_examples 'work items color' do
       click_button 'Edit'
       expect(page).to have_css('.suggested-colors')
       within('.suggested-colors') do
-        find('.gl-link', match: :first).click
+        find('button', match: :first).click
       end
       expect(page).to have_css('[data-testid="color-header-title"]')
     end
@@ -927,44 +926,14 @@ RSpec.shared_examples 'work items hierarchy' do |testid, type|
   end
 end
 
+# Toggling the widget body and the add form is covered by
+# ee/spec/frontend/integration/work_items/details/linked_items_spec.js
 RSpec.shared_examples 'work items linked items' do |is_group = false|
   before_all do
     # Ensure support bot user is created so creation doesn't count towards query limit
     # and we don't try to obtain an exclusive lease within a transaction.
     # See https://gitlab.com/gitlab-org/gitlab/-/issues/509629
     create(:support_bot)
-  end
-
-  it 'toggles widget body and form', :aggregate_failures do
-    within_testid('work-item-relationships') do
-      expect(page).to have_selector('[data-testid="link-item-add-button"]')
-      expect(page).not_to have_selector('[data-testid="link-work-item-form"]')
-      expect(page).not_to have_selector('[data-testid="work-item-linked-items-list"]')
-
-      expect(page).not_to have_selector('[data-testid="crud-empty"]')
-
-      click_button 'Expand'
-
-      expect(page).to have_selector('[data-testid="crud-empty"]')
-
-      click_button 'Collapse'
-
-      expect(page).not_to have_selector('[data-testid="crud-empty"]')
-
-      click_button 'Expand'
-
-      expect(page).to have_selector('[data-testid="crud-empty"]')
-
-      expect(page).not_to have_selector('[data-testid="link-work-item-form"]')
-
-      find('[data-testid="link-item-add-button"]').click
-
-      expect(page).to have_selector('[data-testid="link-work-item-form"]')
-
-      click_button 'Cancel'
-
-      expect(page).not_to have_selector('[data-testid="link-work-item-form"]')
-    end
   end
 
   it 'links and unlinks a new item by text, iid, wildcard iid, and url', :aggregate_failures do

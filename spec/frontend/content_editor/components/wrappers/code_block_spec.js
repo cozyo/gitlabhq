@@ -1,6 +1,7 @@
 import { nextTick } from 'vue';
 import { NodeViewWrapper, NodeViewContent } from '@tiptap/vue-2';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import { stubComponent } from 'helpers/stub_component';
 import eventHubFactory from '~/helpers/event_hub_factory';
 import SandboxedMermaid from '~/behaviors/components/sandboxed_mermaid.vue';
@@ -45,7 +46,7 @@ describe('content/components/wrappers/code_block', () => {
     eventHub = eventHubFactory();
   };
 
-  const createWrapper = (nodeAttrs = { language }) => {
+  const createWrapper = (nodeAttrs = { language }, { content = '' } = {}) => {
     updateAttributesFn = jest.fn();
 
     wrapper = mountExtended(CodeBlockWrapper, {
@@ -57,7 +58,7 @@ describe('content/components/wrappers/code_block', () => {
         updateAttributes: updateAttributesFn,
       },
       stubs: {
-        NodeViewContent: stubComponent(NodeViewContent),
+        NodeViewContent: stubComponent(NodeViewContent, { template: `<code>${content}</code>` }),
         NodeViewWrapper: stubComponent(NodeViewWrapper),
       },
       provide: {
@@ -169,14 +170,50 @@ describe('content/components/wrappers/code_block', () => {
       expect(wrapper.findComponent(SandboxedMermaid).exists()).toBe(false);
     });
 
-    it('renders an iframe with preview for a mermaid diagram', async () => {
-      createWrapper({ language: 'mermaid', isDiagram: true, showPreview: true });
+    describe('mermaid diagram', () => {
+      const createMermaidWrapper = () =>
+        createWrapper(
+          { language: 'mermaid', isDiagram: true, showPreview: true },
+          { content: 'graph LR' },
+        );
 
-      await emitEditorEvent({ event: 'transaction', tiptapEditor });
-      await nextTick();
+      const updatePreview = () => emitEditorEvent({ event: 'transaction', tiptapEditor });
 
-      expect(wrapper.findComponent(SandboxedMermaid).props('source')).toBe('');
-      expect(wrapper.find('img').exists()).toBe(false);
+      describe('when Kroki does not render Mermaid', () => {
+        beforeEach(async () => {
+          createMermaidWrapper();
+          await updatePreview();
+          await waitForPromises();
+        });
+
+        it('renders the diagram in a sandboxed iframe', () => {
+          expect(wrapper.findComponent(SandboxedMermaid).props('source')).toBe('graph LR');
+          expect(wrapper.find('img').exists()).toBe(false);
+        });
+
+        it('does not request a preview from the server', () => {
+          expect(contentEditor.renderDiagram).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when Kroki renders Mermaid', () => {
+        beforeEach(async () => {
+          window.gon.kroki_mermaid_enabled = true;
+
+          createMermaidWrapper();
+          await updatePreview();
+          await waitForPromises();
+        });
+
+        it('requests the preview from the server', () => {
+          expect(contentEditor.renderDiagram).toHaveBeenCalledWith('graph LR', 'mermaid');
+        });
+
+        it('renders the image instead of a sandboxed iframe', () => {
+          expect(wrapper.find('img').element.src).toBe('url/to/some/diagram');
+          expect(wrapper.findComponent(SandboxedMermaid).exists()).toBe(false);
+        });
+      });
     });
   });
 
@@ -415,6 +452,23 @@ describe('content/components/wrappers/code_block', () => {
   </span>
 </code>
 `);
+      });
+    });
+
+    describe('when the file content fails to load', () => {
+      beforeEach(async () => {
+        contentEditorUtils.memoizedGet.mockRejectedValueOnce(new Error('Network Error'));
+
+        createWrapper(nodeAttrs);
+        await waitForPromises();
+      });
+
+      it('shows no deleted lines', () => {
+        expect(findCodeDeleted()).toBe('');
+      });
+
+      it('finishes setting up the code block', () => {
+        expect(updateAttributesFn).toHaveBeenCalledWith({ language: nodeAttrs.language });
       });
     });
 

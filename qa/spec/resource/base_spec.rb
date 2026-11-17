@@ -4,7 +4,7 @@ RSpec.describe QA::Resource::Base do
   include QA::Support::Helpers::StubEnv
 
   let(:resource) { spy('resource') }
-  let(:api_client) { instance_double('Runtime::API::Client') }
+  let(:api_client) { instance_double(QA::Runtime::API::Client) }
   let(:location) { 'http://location' }
   let(:log_regex) { %r{==> Built a MyResource with username 'qa' via #{method} in [\d.\-e]+ seconds+} }
 

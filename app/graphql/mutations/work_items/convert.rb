@@ -59,7 +59,13 @@ module Mutations
       end
 
       def authorize_work_item_type!(work_item, work_item_type)
-        return if current_user.can?(:"create_#{work_item_type.base_type}", work_item)
+        if !work_item_type.can_be_conversion_target? && work_item_type != work_item.work_item_type
+          raise_resource_not_available_error!(
+            format(_('Work items cannot be converted to %{name}.'), name: work_item_type.name)
+          )
+        end
+
+        return if Ability.allowed?(current_user, :"create_#{work_item_type.base_type}", work_item)
 
         message = format(_('You are not allowed to change the Work Item type to %{name}.'), name: work_item_type.name)
         raise_resource_not_available_error! message

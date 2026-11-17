@@ -261,7 +261,7 @@ RSpec.describe Gitlab::Auth::RequestAuthenticator, feature_category: :system_acc
 
         context 'when the JWT has expired' do
           it 'returns nil' do
-            travel_to(Time.zone.now + Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
+            travel_to(Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
               expect(requester).to be_nil
             end
           end
@@ -484,6 +484,23 @@ RSpec.describe Gitlab::Auth::RequestAuthenticator, feature_category: :system_acc
       end
     end
 
+    context 'with :oauth_token_check format' do
+      let_it_be(:oauth_user) { create(:user) }
+      let_it_be(:openid_token) { create(:oauth_access_token, resource_owner: oauth_user, scopes: [:openid]) }
+
+      it 'returns user from an OAuth token without api scopes' do
+        env['HTTP_AUTHORIZATION'] = "Bearer #{openid_token.plaintext_token}"
+
+        expect(request_authenticator.find_sessionless_user(:oauth_token_check)).to eq oauth_user
+      end
+
+      it 'returns nil for an unknown token' do
+        env['HTTP_AUTHORIZATION'] = 'Bearer unknown'
+
+        expect(request_authenticator.find_sessionless_user(:oauth_token_check)).to be_nil
+      end
+    end
+
     context 'with :design format' do
       let_it_be(:design_user) { create(:user) }
       # `freeze: false`: authenticating updates the token's last_used_at.
@@ -618,7 +635,7 @@ RSpec.describe Gitlab::Auth::RequestAuthenticator, feature_category: :system_acc
         let(:accessed_path) { '/v2/group1/dependency_proxy/containers/alpine/manifests/latest' }
 
         it 'returns nil' do
-          travel_to(Time.zone.now + Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
+          travel_to(Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
             expect(find_sessionless_user).to be_nil
           end
         end
@@ -781,6 +798,13 @@ RSpec.describe Gitlab::Auth::RequestAuthenticator, feature_category: :system_acc
       end
 
       it_behaves_like 'a job token the rack layer resolves on API paths'
+
+      it 'looks the job up once across the formats #user tries when the job is not running' do
+        job.status = :success
+        expect(::Ci::Build).to receive(:find_by_token).with('glcbt-token_value').once.and_return(job)
+
+        expect(request_authenticator.user([:api, :rss, :ics])).to be_blank
+      end
     end
 
     context 'when sent as a bearer token' do
@@ -818,6 +842,15 @@ RSpec.describe Gitlab::Auth::RequestAuthenticator, feature_category: :system_acc
         expect(request_authenticator.find_sessionless_user(:api)).to eq personal_access_token.user
       end
 
+      it 'resolves a personal access token without api scope sent with the CI job username' do
+        read_repository_token = create(:personal_access_token, scopes: %w[read_repository])
+        env['HTTP_AUTHORIZATION'] = ActionController::HttpAuthentication::Basic.encode_credentials(
+          Gitlab::Auth::CI_JOB_USER, read_repository_token.token
+        )
+
+        expect(request_authenticator.user([:api, :rss, :ics])).to eq read_repository_token.user
+      end
+
       it 'still resolves an OAuth token sent as a bearer token, without a job lookup' do
         env['HTTP_AUTHORIZATION'] = "Bearer #{oauth_access_token.plaintext_token}"
 
@@ -825,6 +858,161 @@ RSpec.describe Gitlab::Auth::RequestAuthenticator, feature_category: :system_acc
         expect(::Ci::JobToken::Jwt).not_to receive(:decode)
 
         expect(request_authenticator.find_sessionless_user(:api)).to eq oauth_access_token.resource_owner
+      end
+    end
+  end
+
+  describe 'job tokens on Git paths' do
+    let_it_be(:user) { build_stubbed(:user) }
+    let_it_be(:personal_access_token, freeze: false) { create(:personal_access_token) }
+
+    let(:job) { build(:ci_build, user: user, status: :running) }
+
+    def basic_auth(password)
+      env['HTTP_AUTHORIZATION'] = ActionController::HttpAuthentication::Basic.encode_credentials(
+        Gitlab::Auth::CI_JOB_USER, password
+      )
+    end
+
+    where(script_name: %w[
+      /group/project.git/info/refs
+      /group/project.git/git-upload-pack
+      /group/project.git/info/lfs/objects/batch
+      /group/project.wiki.git/info/refs
+      /group/project/info/refs
+    ])
+
+    with_them do
+      before do
+        env['SCRIPT_NAME'] = script_name
+      end
+
+      it 'resolves the job user from basic auth' do
+        basic_auth('glcbt-token_value')
+        expect(::Ci::Build).to receive(:find_by_token).with('glcbt-token_value').and_return(job)
+
+        expect(request_authenticator.find_sessionless_user(:api)).to eq user
+      end
+
+      it 'returns nil if the job is not running' do
+        basic_auth('glcbt-token_value')
+        job.status = :success
+        expect(::Ci::Build).to receive(:find_by_token).with('glcbt-token_value').and_return(job)
+
+        expect(request_authenticator.find_sessionless_user(:api)).to be_blank
+      end
+
+      it 'looks the job up once across the formats #user tries when the job is not running' do
+        basic_auth('glcbt-token_value')
+        job.status = :success
+        expect(::Ci::Build).to receive(:find_by_token).with('glcbt-token_value').once.and_return(job)
+
+        expect(request_authenticator.user([:api, :rss, :ics])).to be_blank
+      end
+
+      it 'still resolves a personal access token sent with the CI job username' do
+        basic_auth(personal_access_token.token)
+        expect(::Ci::Build).not_to receive(:find_by_token)
+
+        expect(request_authenticator.find_sessionless_user(:api)).to eq personal_access_token.user
+      end
+
+      it 'ignores a job token sent in the JOB-TOKEN header' do
+        env[Gitlab::Auth::AuthFinders::JOB_TOKEN_HEADER] = 'glcbt-token_value'
+        expect(::Ci::Build).not_to receive(:find_by_token)
+
+        expect(request_authenticator.find_sessionless_user(:api)).to be_blank
+      end
+
+      it 'ignores a job token sent as a Bearer token' do
+        env['HTTP_AUTHORIZATION'] = 'Bearer glcbt-token_value'
+        expect(::Ci::Build).not_to receive(:find_by_token)
+
+        expect(request_authenticator.find_sessionless_user(:api)).to be_blank
+      end
+
+      it 'ignores a job token sent as an access_token query parameter' do
+        env['QUERY_STRING'] = 'access_token=glcbt-token_value'
+        expect(::Ci::Build).not_to receive(:find_by_token)
+
+        expect(request_authenticator.find_sessionless_user(:api)).to be_blank
+      end
+    end
+
+    it 'still resolves a Bearer job token on an API path' do
+      env['SCRIPT_NAME'] = '/api/v4/job'
+      env['HTTP_AUTHORIZATION'] = 'Bearer glcbt-token_value'
+      expect(::Ci::Build).to receive(:find_by_token).with('glcbt-token_value').and_return(job)
+
+      expect(request_authenticator.find_sessionless_user(:api)).to eq user
+    end
+
+    it 'does not treat a path that only ends in info/refs as Git' do
+      env['SCRIPT_NAME'] = '/group/project/info/refs/extra'
+      basic_auth('glcbt-token_value')
+      expect(::Ci::Build).not_to receive(:find_by_token)
+
+      expect(request_authenticator.find_sessionless_user(:api)).to be_blank
+    end
+
+    it 'resolves the job user on an instance with a relative URL root' do
+      stub_config_setting(relative_url_root: '/gitlab/root')
+      env['SCRIPT_NAME'] = '/gitlab/root/group/project.git/info/refs'
+      basic_auth('glcbt-token_value')
+      expect(::Ci::Build).to receive(:find_by_token).with('glcbt-token_value').and_return(job)
+
+      expect(request_authenticator.find_sessionless_user(:api)).to eq user
+    end
+
+    context 'with an LFS object transfer' do
+      before do
+        env['SCRIPT_NAME'] = "/group/project.git/gitlab-lfs/objects/#{'a' * 64}"
+      end
+
+      it 'does not resolve the job user' do
+        basic_auth('glcbt-token_value')
+        expect(::Ci::Build).not_to receive(:find_by_token)
+
+        expect(request_authenticator.find_sessionless_user(:api)).to be_blank
+      end
+
+      it 'does not resolve the job user on an instance with a relative URL root' do
+        stub_config_setting(relative_url_root: '/gitlab/root')
+        env['SCRIPT_NAME'] = "/gitlab/root/group/project.git/gitlab-lfs/objects/#{'a' * 64}"
+        basic_auth('glcbt-token_value')
+        expect(::Ci::Build).not_to receive(:find_by_token)
+
+        expect(request_authenticator.find_sessionless_user(:api)).to be_blank
+      end
+
+      it 'still resolves a personal access token sent with the CI job username' do
+        basic_auth(personal_access_token.token)
+
+        expect(request_authenticator.find_sessionless_user(:api)).to eq personal_access_token.user
+      end
+    end
+
+    context 'with a web path that contains .git' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:script_name, :request_format) do
+        '/group/project/-/archive/main/x.git.zip'    | :archive
+        '/group/project/-/raw/main/x.git'            | :blob
+        '/group/project/-/raw/main/x.gitlab-ci.yml'  | :blob
+        '/group/user.gitlab.io/-/raw/main/x'         | :blob
+        '/group/user.github.io/-/archive/main/x.zip' | :archive
+        '/group/project.git'                         | :rss
+        '/group.git'                                 | :rss
+      end
+
+      with_them do
+        it 'does not sign in with a job token' do
+          env['SCRIPT_NAME'] = script_name
+          basic_auth('glcbt-token_value')
+          expect(::Ci::Build).not_to receive(:find_by_token)
+
+          expect(request_authenticator.find_sessionless_user(request_format)).to be_blank
+        end
       end
     end
   end
@@ -897,9 +1085,16 @@ RSpec.describe Gitlab::Auth::RequestAuthenticator, feature_category: :system_acc
     using RSpec::Parameterized::TableSyntax
 
     where(:script_name, :expected_job_token_allowed, :expected_basic_auth_personal_access_token, :expected_deploy_token_allowed) do
-      '/api/endpoint'          | %i[request basic_auth] | true  | true
-      '/namespace/project.git' | false                  | true  | true
-      '/web/endpoint'          | false                  | false | false
+      '/api/endpoint'                                 | %i[request basic_auth] | true  | true
+      '/namespace/project.git'                        | false                  | true  | true
+      '/namespace/project.git/info/lfs/objects/batch' | %i[basic_auth]         | true  | true
+      '/namespace/project/info/refs'                  | %i[basic_auth]         | true  | true
+      '/namespace/project.git/gitlab-lfs/objects/abc' | false                  | true  | true
+      '/namespace/project/-/archive/main/x.git.zip'   | false                  | true  | true
+      '/namespace/project/-/raw/main/x.gitlab-ci.yml' | false                  | true  | true
+      '/namespace/user.gitlab.io/-/raw/main/x'        | false                  | true  | true
+      '/namespace/user.gitlab.io/info/refs'           | %i[basic_auth]         | true  | true
+      '/web/endpoint'                                 | false                  | false | false
     end
 
     with_them do
@@ -908,7 +1103,7 @@ RSpec.describe Gitlab::Auth::RequestAuthenticator, feature_category: :system_acc
       end
 
       it 'returns correct settings' do
-        expect(request_authenticator.send(:route_authentication_setting)).to eql({
+        expect(request_authenticator.send(:route_authentication_setting)).to include({
           job_token_allowed: expected_job_token_allowed,
           basic_auth_personal_access_token: expected_basic_auth_personal_access_token,
           deploy_token_allowed: expected_deploy_token_allowed

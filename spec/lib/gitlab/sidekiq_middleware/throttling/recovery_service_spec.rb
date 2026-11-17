@@ -25,7 +25,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::RecoveryService, feature_c
     before do
       allow(Gitlab::SidekiqMiddleware::Throttling::Decider).to receive(:new).with(worker_name).and_return(decider)
       allow(Gitlab::SidekiqMiddleware::Throttling::Tracker).to receive(:new).with(worker_name).and_return(tracker)
-      allow(concurrency_limit_service).to receive(:current_limit).and_return(10)
+      allow(concurrency_limit_service).to receive_messages(adaptive_limit: 10, override_active?: false)
       allow(concurrency_limit_service).to receive(:set_current_limit!)
       allow(tracker).to receive(:remove_from_throttled_list!)
     end
@@ -46,12 +46,34 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::RecoveryService, feature_c
       end
     end
 
+    context 'when an operator override is active' do
+      before do
+        allow(concurrency_limit_service).to receive(:override_active?).with(worker_name).and_return(true)
+      end
+
+      it 'preserves adaptive state', :aggregate_failures do
+        expect(decider).not_to receive(:execute)
+        expect(concurrency_limit_service).not_to receive(:set_current_limit!)
+        expect(tracker).not_to receive(:remove_from_throttled_list!)
+
+        recovery_service.execute
+      end
+    end
+
     context 'when worker does not need throttling' do
       before do
         allow(decider).to receive(:execute).and_return(
           Gitlab::SidekiqMiddleware::Throttling::Decider::Decision.new(false,
             Gitlab::SidekiqMiddleware::Throttling::Strategy::None)
         )
+      end
+
+      it 'does not log recovery or remove tracking when an override races with the write', :aggregate_failures do
+        allow(concurrency_limit_service).to receive(:set_current_limit!).and_return(0)
+        expect(Sidekiq.logger).not_to receive(:info)
+        expect(tracker).not_to receive(:remove_from_throttled_list!)
+
+        recovery_service.execute
       end
 
       it 'recovers the worker' do
@@ -71,7 +93,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::RecoveryService, feature_c
 
       context 'when current limit is already max limit' do
         before do
-          allow(concurrency_limit_service).to receive(:current_limit).and_return(20)
+          allow(concurrency_limit_service).to receive(:adaptive_limit).and_return(20)
         end
 
         it 'does not change the limit' do
@@ -84,7 +106,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::RecoveryService, feature_c
 
       context 'when new limit reaches max limit' do
         before do
-          allow(concurrency_limit_service).to receive(:current_limit).and_return(19)
+          allow(concurrency_limit_service).to receive(:adaptive_limit).and_return(19)
         end
 
         it 'removes the worker from throttled list' do

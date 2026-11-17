@@ -24,7 +24,7 @@ RSpec.describe 'Issues csv', :js, feature_category: :team_planning do
   def request_csv
     wait_for_list_to_load
 
-    click_button 'Actions'
+    click_button 'More actions'
     click_button 'Export as CSV'
     click_on 'Export work items'
 

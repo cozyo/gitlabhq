@@ -8,7 +8,7 @@ RSpec.describe Gitlab::MergeRequests::MessageGenerator, feature_category: :code_
   let(:merge_commit_template) { nil }
   let(:squash_commit_template) { nil }
 
-  let(:current_user) { create(:user, name: 'John Doe', email: 'john.doe@example.com') }
+  let_it_be(:current_user) { create(:user, name: 'John Doe', email: 'john.doe@example.com') }
   let(:author) { current_user }
   let(:source_branch) { 'feature' }
   let(:merge_request_description) { "Merge Request Description\nNext line" }

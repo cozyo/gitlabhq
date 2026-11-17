@@ -153,6 +153,14 @@ RSpec.describe 'Gitlab OAuth2 Device Authorization Grant', feature_category: :sy
         expect(token_response).to include('access_token', 'token_type', 'expires_in', 'refresh_token')
         expect(json_response['expires_in']).to be(Gitlab::CurrentSettings.oauth_access_token_expires_in)
       end
+
+      it 'returns a routable access token for the user and organization' do
+        verify_device_code(device_code_response)
+        token_response = fetch_access_token(device_code)
+
+        expect(Authn::TokenField::Decoders::V1::RoutablePayload.new(token_response['access_token']).decode)
+          .to include('o' => organization.id, 'u' => user.id)
+      end
     end
 
     context 'with invalid device code' do

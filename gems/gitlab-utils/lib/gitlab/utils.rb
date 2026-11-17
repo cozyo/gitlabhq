@@ -89,8 +89,8 @@ module Gitlab
       value = value.to_s if [0, 1].include?(value)
 
       return value if [true, false].include?(value)
-      return true if value =~ /^(true|t|yes|y|1|on)$/i
-      return false if value =~ /^(false|f|no|n|0|off)$/i
+      return true if value =~ /\A(true|t|yes|y|1|on)\z/i
+      return false if value =~ /\A(false|f|no|n|0|off)\z/i
 
       default
     end

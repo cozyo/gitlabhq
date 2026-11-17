@@ -541,6 +541,113 @@ RSpec.describe Integrations::Base::ChatNotification, feature_category: :integrat
     end
   end
 
+  describe '#should_enqueue?' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:webhook_url) { 'https://example.gitlab.com/' }
+    let(:ref_status_name) { nil }
+    let(:status) { 'failed' }
+    let(:data) do
+      {
+        object_kind: 'pipeline',
+        object_attributes: { status: status, ref: 'master', ref_status_name: ref_status_name }
+      }.with_indifferent_access
+    end
+
+    before do
+      allow(integration).to receive(:webhook).and_return(webhook_url)
+      integration.active = true
+    end
+
+    context 'with a pipeline event' do
+      where(:status, :notify_only_broken_pipelines, :expected) do
+        'failed'   | true  | true
+        'failed'   | false | true
+        'success'  | true  | false
+        'success'  | false | true
+        'running'  | false | false
+        'pending'  | false | false
+        'created'  | false | false
+        'canceled' | false | false
+        'skipped'  | false | false
+      end
+
+      with_them do
+        before do
+          allow(integration).to receive_messages(
+            notify_only_broken_pipelines?: notify_only_broken_pipelines,
+            notify_only_when_pipeline_status_changes?: false
+          )
+        end
+
+        it { expect(integration.should_enqueue?(data)).to be(expected) }
+      end
+
+      it 'does not check the ref, which would call Gitaly' do
+        allow(integration).to receive_messages(
+          notify_only_broken_pipelines?: false,
+          notify_only_when_pipeline_status_changes?: false
+        )
+        expect(integration).not_to receive(:notify_for_ref?)
+
+        integration.should_enqueue?(data)
+      end
+
+      context 'when only notifying on status changes' do
+        before do
+          allow(integration).to receive_messages(
+            notify_only_broken_pipelines?: false,
+            notify_only_when_pipeline_status_changes?: true
+          )
+        end
+
+        context 'with a failed pipeline that is not broken' do
+          let(:status) { 'failed' }
+          let(:ref_status_name) { 'still_failing' }
+
+          it { expect(integration.should_enqueue?(data)).to be(false) }
+        end
+
+        context 'with a successful pipeline that is fixed' do
+          let(:status) { 'success' }
+          let(:ref_status_name) { 'fixed' }
+
+          it { expect(integration.should_enqueue?(data)).to be(true) }
+        end
+      end
+    end
+
+    context 'with an event other than pipeline' do
+      let(:data) { { object_kind: 'push' }.with_indifferent_access }
+
+      it { expect(integration.should_enqueue?(data)).to be(true) }
+    end
+
+    context 'when the event is not supported' do
+      before do
+        allow(integration).to receive(:supported_events).and_return(['foo'])
+      end
+
+      it { expect(integration.should_enqueue?(data)).to be(false) }
+    end
+
+    context 'when the webhook is blank' do
+      let(:webhook_url) { '' }
+
+      it { expect(integration.should_enqueue?(data)).to be(false) }
+
+      context 'when the webhook is not required' do
+        let(:data) { { object_kind: 'push' }.with_indifferent_access }
+
+        before do
+          allow(integration.class).to receive(:requires_webhook?).and_return(false)
+        end
+
+        it { expect(integration.should_enqueue?(data)).to be(true) }
+      end
+    end
+  end
+
   describe '#default_channel_placeholder' do
     it 'raises an error' do
       expect { integration.default_channel_placeholder }.to raise_error(NotImplementedError)

@@ -59,10 +59,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
         'Overview' => -> { project_merge_request_path(project, merge_request) },
         'Commits' => -> { commits_project_merge_request_path(project, merge_request) },
         'Pipelines' => -> { pipelines_project_merge_request_path(project, merge_request) },
-        'legacy Changes' => -> {
-          diffs_project_merge_request_path(project, merge_request, rapid_diffs_disabled: 'true')
-        },
-        'Rapid Diffs Changes' => -> { diffs_project_merge_request_path(project, merge_request, rapid_diffs: 'true') }
+        'Changes' => -> { diffs_project_merge_request_path(project, merge_request) }
       }.each do |tab, path|
         it "asks password managers to ignore the #{tab} tab" do
           get instance_exec(&path)
@@ -388,46 +385,48 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
 
     describe 'rapid diffs' do
       it 'returns 200' do
-        get diffs_project_merge_request_path(project, merge_request, rapid_diffs: 'true')
-
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(response.body).to include('data-rapid-diffs')
-      end
-
-      it 'renders legacy diffs when rapid_diffs query parameter doesnt exist' do
-        stub_feature_flags(rapid_diffs_default_on_mr_show: false)
-
-        get diffs_project_merge_request_path(project, merge_request)
-
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(response.body).to include('js-diffs-app')
-        expect(response.body).not_to include('data-rapid-diffs')
-      end
-
-      it 'enables rapid diffs when rapid_diffs_enabled cookie is set' do
-        cookies[:rapid_diffs_enabled] = 'true'
-
         get diffs_project_merge_request_path(project, merge_request)
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response.body).to include('data-rapid-diffs')
       end
 
-      it 'renders legacy diffs without redirecting when the feature flag is disabled' do
-        stub_feature_flags(rapid_diffs_on_mr_show: false)
-        cookies[:rapid_diffs_enabled] = 'true'
+      it 'ignores the retired opt-out cookie and param' do
+        cookies[:rapid_diffs_enabled] = 'false'
 
-        get diffs_project_merge_request_path(project, merge_request)
+        get diffs_project_merge_request_path(project, merge_request, rapid_diffs_disabled: 'true')
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(response.body).to include('js-diffs-app')
-        expect(response.body).not_to include('data-rapid-diffs')
+        expect(response.body).to include('data-rapid-diffs')
+        expect(response.body).not_to include('js-diffs-app')
       end
 
       it 'shows only first 5 files' do
-        get diffs_project_merge_request_path(project, merge_request, rapid_diffs: 'true')
+        get diffs_project_merge_request_path(project, merge_request)
 
         expect(response.body.scan('<diff-file ').size).to eq(5)
+      end
+
+      describe 'version comparison' do
+        def versions_data
+          app = Nokogiri::HTML(response.body).at_css('[data-rapid-diffs]')
+          Gitlab::Json.parse(app['data-app-data'])['versions']
+        end
+
+        it 'compares the picked version with the target branch when start_sha is not an older version',
+          :aggregate_failures do
+          get diffs_project_merge_request_path(
+            project, merge_request, diff_id: base_diff_1.id, start_sha: base_diff_2.head_commit_sha
+          )
+
+          expect(versions_data['source_versions']).to include(
+            a_hash_including('id' => base_diff_1.id, 'selected' => true)
+          )
+          expect(versions_data['source_versions'].pluck('href')).to all(exclude('start_sha'))
+          expect(versions_data['target_versions']).to contain_exactly(
+            a_hash_including('branch' => merge_request.target_branch, 'selected' => true)
+          )
+        end
       end
 
       describe 'noteable data' do
@@ -438,56 +437,9 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
         end
 
         it 'omits new_blob_path, which Rapid Diffs renders on its own' do
-          get diffs_project_merge_request_path(project, merge_request, rapid_diffs: 'true')
+          get diffs_project_merge_request_path(project, merge_request)
 
           expect(noteable_data).not_to have_key('new_blob_path')
-        end
-
-        it 'includes new_blob_path for legacy diffs' do
-          get diffs_project_merge_request_path(project, merge_request, rapid_diffs_disabled: 'true')
-
-          expect(noteable_data).to have_key('new_blob_path')
-        end
-      end
-
-      context 'when rapid_diffs_default_on_mr_show is enabled' do
-        before do
-          stub_feature_flags(rapid_diffs_default_on_mr_show: true)
-        end
-
-        it 'renders rapid diffs without an opt-in cookie' do
-          get diffs_project_merge_request_path(project, merge_request)
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to include('data-rapid-diffs')
-        end
-
-        it 'renders legacy diffs when the user opted out' do
-          cookies[:rapid_diffs_enabled] = 'false'
-
-          get diffs_project_merge_request_path(project, merge_request)
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to include('js-diffs-app')
-          expect(response.body).not_to include('data-rapid-diffs')
-        end
-
-        it 'renders legacy diffs when the rapid_diffs_disabled param is set' do
-          get diffs_project_merge_request_path(project, merge_request, rapid_diffs_disabled: 'true')
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to include('js-diffs-app')
-          expect(response.body).not_to include('data-rapid-diffs')
-        end
-
-        it 'renders rapid diffs when the flag is enabled for the user as an actor' do
-          sign_in(user)
-          stub_feature_flags(rapid_diffs_default_on_mr_show: user)
-
-          get diffs_project_merge_request_path(project, merge_request)
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to include('data-rapid-diffs')
         end
       end
 
@@ -495,7 +447,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
         let(:params) { { diff_id: base_diff_2.id, start_sha: base_diff_1.head_commit_sha } }
 
         it 'shows only files in the diff between versions' do
-          get diffs_project_merge_request_path(project, merge_request, params.merge(rapid_diffs: 'true'))
+          get diffs_project_merge_request_path(project, merge_request, params)
 
           expect(response.body.scan('<diff-file ').size).to eq(1)
           expect(response.body).to include('new_file.txt')
@@ -507,7 +459,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
         let(:params) { { commit_id: commit_id } }
 
         it 'shows only files in the commit' do
-          get diffs_project_merge_request_path(project, merge_request, params.merge(rapid_diffs: 'true'))
+          get diffs_project_merge_request_path(project, merge_request, params)
 
           expect(response.body.scan('<diff-file ').size).to eq(1)
           expect(response.body).to include('new_file.txt')
@@ -522,15 +474,42 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
           context_diff_files = merge_request.context_commits_diff.diffs.diff_files
           context_file_hashes = context_diff_files.to_a.map(&:file_hash)
 
-          get diffs_project_merge_request_path(project, merge_request, params.merge(rapid_diffs: 'true'))
+          get diffs_project_merge_request_path(project, merge_request, params)
 
           expect(response.body.scan('<diff-file ').size).to eq(4)
           expect(response.body).to include(*context_file_hashes)
         end
       end
 
+      context 'when merge request has no commits' do
+        before do
+          allow_next_found_instance_of(MergeRequest) do |instance|
+            allow(instance).to receive(:has_no_commits?).and_return(true)
+          end
+        end
+
+        it 'shows context commit diffs' do
+          context_diff_files = merge_request.context_commits_diff.diffs.diff_files
+          context_file_hashes = context_diff_files.to_a.map(&:file_hash)
+
+          get diffs_project_merge_request_path(project, merge_request)
+
+          expect(response.body.scan('<diff-file ').size).to eq(4)
+          expect(response.body).to include(*context_file_hashes)
+        end
+
+        context 'when commit_id param is set' do
+          it 'shows only files in the commit' do
+            get diffs_project_merge_request_path(project, merge_request, commit_id: commit_id)
+
+            expect(response.body.scan('<diff-file ').size).to eq(1)
+            expect(response.body).to include('new_file.txt')
+          end
+        end
+      end
+
       context 'internal events tracking' do
-        subject(:action) { get diffs_project_merge_request_path(project, merge_request, rapid_diffs: true) }
+        subject(:action) { get diffs_project_merge_request_path(project, merge_request) }
 
         before do
           sign_in(user)
@@ -554,19 +533,6 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
             )
         end
       end
-
-      context 'when rapid_diffs_disabled param is present' do
-        it 'renders legacy diffs and leaves the cookie untouched' do
-          cookies[:rapid_diffs_enabled] = 'true'
-
-          get diffs_project_merge_request_path(project, merge_request, rapid_diffs_disabled: 'true')
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to include('js-diffs-app')
-          expect(response.body).not_to include('data-rapid-diffs')
-          expect(response.cookies).not_to have_key('rapid_diffs_enabled')
-        end
-      end
     end
 
     private
@@ -582,55 +548,142 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
 
     def add_manual_stage(pipeline)
       stage = create(:ci_stage, name: 'manual-stage', status: 'skipped', pipeline: pipeline)
-      create(:ci_build, :manual, stage: stage)
-      create(:ci_build, :manual, stage: stage)
+      create(:ci_build, :manual, pipeline: pipeline, ci_stage: stage)
+      create(:ci_build, :manual, pipeline: pipeline, ci_stage: stage)
     end
   end
 
-  describe 'rapid diffs page gating' do
-    before do
-      login_as(user)
-      stub_feature_flags(rapid_diffs_default_on_mr_show: true)
+  describe 'GET #diffs rate limit' do
+    let_it_be(:public_project) { create(:project, :public, :repository) }
+    let_it_be(:public_merge_request) { create(:merge_request, source_project: public_project) }
+    let_it_be(:other_merge_request) do
+      create(:merge_request, source_project: public_project, source_branch: 'markdown', target_branch: 'master')
     end
 
-    it 'reports the page mode to the frontend on the Overview tab' do
-      get project_merge_request_path(project, merge_request)
+    let_it_be(:other_user) { create(:user, :with_namespace) }
 
-      expect(response).to have_gitlab_http_status(:ok)
-      expect(response.body).to include('gon.rapid_diffs_page_enabled=true')
+    let(:ip) { '203.0.113.1' }
+    let(:other_ip) { '203.0.113.2' }
+    let(:log_state) { 'applimiter_merge_request_diffs_page:limit_mr_diffs_page_loads_by_user_or_ip_log' }
+
+    def load_diffs(merge_request, from: ip)
+      get diffs_project_merge_request_path(public_project, merge_request), env: { 'REMOTE_ADDR' => from }
     end
 
-    it 'reports the same page mode on the Overview and Changes tabs' do
-      # Users::ActivityService's lease-gated last_activity_on write (plus a user_preferences insert)
-      # would otherwise land on the query-limited Changes request whenever a leaked lease expires.
-      User.find(user.id).update_column(:last_activity_on, Date.today) # rubocop:disable Rails/Date -- matches Users::ActivityService
+    # RequestStore::Middleware clears the store when the request ends, so read the state while it runs.
+    def track_rate_limit_states
+      states = []
+      allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_wrap_original do |original, results|
+        original.call(results)
+        next unless results.key?('applimiter_merge_request_diffs_page')
 
-      get project_merge_request_path(project, merge_request)
-      overview = response.body
+        states << Gitlab::Instrumentation::RateLimitState.payload[:rate_limit_state].last
+      end
 
-      get diffs_project_merge_request_path(project, merge_request)
-
-      expect(overview).to include('gon.rapid_diffs_page_enabled=true')
-      expect(response.body).to include('gon.rapid_diffs_page_enabled=true')
-      expect(response.body).to include('data-rapid-diffs')
+      states
     end
 
-    it 'reports the page mode as disabled on the Overview tab when the user opted out' do
-      cookies[:rapid_diffs_enabled] = 'false'
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :merge_request_diffs_page do
+      def request
+        load_diffs(public_merge_request)
+      end
 
-      get project_merge_request_path(project, merge_request)
-
-      expect(response).to have_gitlab_http_status(:ok)
-      expect(response.body).to include('gon.rapid_diffs_page_enabled=false')
+      def request_with_second_scope
+        load_diffs(public_merge_request, from: other_ip)
+      end
     end
 
-    it 'reports the page mode as disabled on the Overview tab when the beta flag is off' do
-      stub_feature_flags(rapid_diffs_on_mr_show: false)
+    context 'when the limit is reached', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(merge_request_diffs_page_request_limit: 1)
+      end
 
-      get project_merge_request_path(project, merge_request)
+      context 'when anonymous' do
+        it 'counts against the IP address' do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+            .with(anything, nil, :merge_request_diffs_page, scope: { ip: ip })
+            .and_call_original
 
-      expect(response).to have_gitlab_http_status(:ok)
-      expect(response.body).to include('gon.rapid_diffs_page_enabled=false')
+          load_diffs(public_merge_request)
+        end
+
+        it 'blocks the IP address on every merge request', :aggregate_failures do
+          load_diffs(public_merge_request)
+
+          expect(response).to have_gitlab_http_status(:ok)
+
+          load_diffs(other_merge_request)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        it 'does not count requests from another IP address' do
+          load_diffs(public_merge_request)
+          load_diffs(public_merge_request, from: other_ip)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when signed in' do
+        before do
+          # A signed-in non-member's Changes page load runs just over the default query budget in specs.
+          allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(110)
+
+          login_as(user)
+        end
+
+        it 'counts against the user, not the IP address' do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+            .with(anything, user, :merge_request_diffs_page, scope: { user: user })
+            .and_call_original
+
+          load_diffs(public_merge_request)
+        end
+
+        it 'blocks the user from any IP address', :aggregate_failures do
+          load_diffs(public_merge_request)
+
+          expect(response).to have_gitlab_http_status(:ok)
+
+          load_diffs(other_merge_request, from: other_ip)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        it 'does not count requests from another user on the same IP address' do
+          load_diffs(public_merge_request)
+
+          login_as(other_user)
+          load_diffs(public_merge_request)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when the merge_request_diffs_page_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(merge_request_diffs_page_rate_limit: false)
+          allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(110)
+        end
+
+        where(signed_in: [false, true])
+
+        with_them do
+          it 'logs the requests over the limit without blocking them', :aggregate_failures do
+            login_as(user) if signed_in
+            states = track_rate_limit_states
+
+            2.times do
+              load_diffs(public_merge_request)
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            expect(states).to eq(["#{log_state}:allow", "#{log_state}:log"])
+          end
+        end
+      end
     end
   end
 
@@ -655,6 +708,36 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
       send_request
 
       expect(response).to have_request_urgency(:low)
+    end
+
+    context 'when merge request has conflicts' do
+      let(:conflict_path) { merge_request.diffs.diff_files.reject(&:renamed_file?).first.new_path }
+      let(:conflict_file) { instance_double(Gitlab::Conflict::File, path: conflict_path) }
+      let(:file_collection) { instance_double(Gitlab::Conflict::FileCollection, files: [conflict_file]) }
+
+      before do
+        allow_next_found_instance_of(MergeRequest) do |mr|
+          allow(mr).to receive_messages(
+            cannot_be_merged?: true,
+            source_branch_exists?: true,
+            target_branch_exists?: true
+          )
+        end
+        allow_next_instance_of(MergeRequests::Conflicts::ListService) do |service|
+          allow(service).to receive(:conflicts).and_return(file_collection)
+        end
+        allow(conflict_file).to receive(:conflict_type).with(no_args).and_return(:both_modified)
+        allow(conflict_file).to receive(:conflict_type).with(when_renamed: true).and_return(:renamed_same_file)
+      end
+
+      it 'includes the conflict type of conflicting files' do
+        send_request
+
+        conflict_types = json_response['diff_files'].to_h { |file| [file['new_path'], file['conflict_type']] }
+
+        expect(conflict_types[conflict_path]).to eq('both_modified')
+        expect(conflict_types.except(conflict_path).values).to all(be_nil)
+      end
     end
 
     context 'when merge_request_diff does not exist' do
@@ -821,6 +904,199 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
         end
       end
     end
+
+    context 'when merge request has no commits' do
+      before do
+        allow_next_found_instance_of(MergeRequest) do |instance|
+          allow(instance).to receive(:has_no_commits?).and_return(true)
+        end
+      end
+
+      it_behaves_like 'diffs stats' do
+        let(:expected_stats) do
+          {
+            added_lines: 21,
+            removed_lines: 23,
+            diffs_count: 4
+          }
+        end
+      end
+
+      context 'when commit_id param is set' do
+        let(:additional_params) { { commit_id: commit_id } }
+
+        it_behaves_like 'diffs stats' do
+          let(:expected_stats) do
+            {
+              added_lines: 1,
+              removed_lines: 0,
+              diffs_count: 1
+            }
+          end
+        end
+      end
+    end
+  end
+
+  describe 'diff resources rate limit' do
+    let_it_be(:public_project) { create(:project, :public, :repository) }
+    let_it_be(:public_merge_request) { create(:merge_request, source_project: public_project) }
+    let_it_be(:other_project) { create(:project, :public, :repository) }
+    let_it_be(:other_merge_request) { create(:merge_request, source_project: other_project) }
+    let_it_be(:other_user) { create(:user) }
+
+    let(:ip) { '203.0.113.1' }
+    let(:other_ip) { '203.0.113.2' }
+    let(:log_state) { 'applimiter_merge_request_diff_resources:limit_mr_diff_resources_by_user_or_ip_log' }
+
+    def load_resource(path, from: ip)
+      get path, env: { 'REMOTE_ADDR' => from }
+    end
+
+    # RequestStore::Middleware clears the store when the request ends, so read the state while it runs.
+    def track_rate_limit_states
+      states = []
+      allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_wrap_original do |original, results|
+        original.call(results)
+        next unless results.key?('applimiter_merge_request_diff_resources')
+
+        states << Gitlab::Instrumentation::RateLimitState.payload[:rate_limit_state].last
+      end
+
+      states
+    end
+
+    shared_examples 'a diff resource rate limited by user or IP' do
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :merge_request_diff_resources do
+        def request
+          load_resource(endpoint_path)
+        end
+
+        def request_with_second_scope
+          load_resource(endpoint_path, from: other_ip)
+        end
+      end
+
+      context 'when the limit is reached', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(merge_request_diff_resources_request_limit: 1)
+        end
+
+        context 'when anonymous' do
+          it 'counts against the IP address' do
+            expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+              .with(anything, nil, :merge_request_diff_resources, scope: { ip: ip })
+              .and_call_original
+
+            load_resource(endpoint_path)
+          end
+
+          it 'blocks the IP address on every project and merge request', :aggregate_failures do
+            load_resource(endpoint_path)
+
+            expect(response).to have_gitlab_http_status(:ok)
+
+            load_resource(other_endpoint_path)
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+
+          it 'does not count requests from another IP address' do
+            load_resource(endpoint_path)
+            load_resource(endpoint_path, from: other_ip)
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+
+        context 'when signed in' do
+          before do
+            login_as(user)
+          end
+
+          it 'counts against the user, not the IP address' do
+            expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+              .with(anything, user, :merge_request_diff_resources, scope: { user: user })
+              .and_call_original
+
+            load_resource(endpoint_path)
+          end
+
+          it 'blocks the user from any IP address', :aggregate_failures do
+            load_resource(endpoint_path)
+
+            expect(response).to have_gitlab_http_status(:ok)
+
+            load_resource(other_endpoint_path, from: other_ip)
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+
+          it 'does not count requests from another user on the same IP address' do
+            load_resource(endpoint_path)
+
+            login_as(other_user)
+            load_resource(endpoint_path)
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+
+        context 'when the merge_request_diff_resources_rate_limit feature flag is disabled' do
+          before do
+            stub_feature_flags(merge_request_diff_resources_rate_limit: false)
+          end
+
+          where(signed_in: [false, true])
+
+          with_them do
+            it 'logs the requests over the limit without blocking them', :aggregate_failures do
+              login_as(user) if signed_in
+              states = track_rate_limit_states
+
+              2.times do
+                load_resource(endpoint_path)
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+
+              expect(states).to eq(["#{log_state}:allow", "#{log_state}:log"])
+            end
+          end
+        end
+      end
+    end
+
+    describe 'GET #diffs_stats' do
+      let(:endpoint_path) { diffs_stats_project_merge_request_path(public_project, public_merge_request) }
+      let(:other_endpoint_path) { diffs_stats_project_merge_request_path(other_project, other_merge_request) }
+
+      it_behaves_like 'a diff resource rate limited by user or IP'
+    end
+
+    describe 'GET #diff_files_metadata' do
+      let(:endpoint_path) { diff_files_metadata_project_merge_request_path(public_project, public_merge_request) }
+      let(:other_endpoint_path) { diff_files_metadata_project_merge_request_path(other_project, other_merge_request) }
+
+      it_behaves_like 'a diff resource rate limited by user or IP'
+    end
+
+    it 'shares one bucket across diffs_stats, diff_files_metadata and diffs_stream',
+      :freeze_time, :clean_gitlab_redis_rate_limiting, :aggregate_failures do
+      stub_application_setting(merge_request_diff_resources_request_limit: 2)
+
+      load_resource(diffs_stats_project_merge_request_path(public_project, public_merge_request))
+
+      expect(response).to have_gitlab_http_status(:ok)
+
+      load_resource(diff_files_metadata_project_merge_request_path(public_project, public_merge_request))
+
+      expect(response).to have_gitlab_http_status(:ok)
+
+      load_resource(diffs_stream_project_merge_request_path(public_project, public_merge_request))
+
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+    end
   end
 
   describe 'GET #diff_file' do
@@ -920,11 +1196,38 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
       )
     end
 
+    it 'sets both merge_after and merge_before on the same schedule record' do
+      put project_merge_request_path(
+        project, merge_request,
+        merge_request: { merge_after: '2024-09-03T21:18', merge_before: '2024-09-04T09:00' }
+      )
+
+      expect(response).to redirect_to(project_merge_request_path(project, merge_request))
+
+      schedule = merge_request.reload.merge_schedule
+      expect(schedule.merge_after).to eq(Time.zone.parse('2024-09-03T21:18'))
+      expect(schedule.merge_before).to eq(Time.zone.parse('2024-09-04T09:00'))
+    end
+
     it 'resets merge_schedule if merge_after is not set' do
       create(:merge_request_merge_schedule, merge_request: merge_request, merge_after: '2024-10-27T21:06')
 
       expect do
         put project_merge_request_path(project, merge_request, merge_request: { merge_after: '' })
+      end.to change { merge_request.reload.merge_schedule }.to(nil)
+    end
+
+    it 'resets merge_schedule if both merge_after and merge_before are cleared' do
+      create(:merge_request_merge_schedule,
+        merge_request: merge_request,
+        merge_after: '2024-10-27T21:06',
+        merge_before: '2024-10-28T09:00')
+
+      expect do
+        put project_merge_request_path(
+          project, merge_request,
+          merge_request: { merge_after: '', merge_before: '' }
+        )
       end.to change { merge_request.reload.merge_schedule }.to(nil)
     end
 
@@ -934,6 +1237,38 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
       expect do
         put project_merge_request_path(project, merge_request, merge_request: { title: 'Something' })
       end.not_to change { merge_request.reload.merge_schedule.merge_after }
+    end
+
+    it 'preserves merge_before when only merge_after is sent' do
+      create(:merge_request_merge_schedule,
+        merge_request: merge_request,
+        merge_after: '2024-10-27T21:06',
+        merge_before: '2024-10-28T09:00')
+
+      put project_merge_request_path(
+        project, merge_request,
+        merge_request: { merge_after: '2024-10-27T22:00' }
+      )
+
+      schedule = merge_request.reload.merge_schedule
+      expect(schedule.merge_after).to eq(Time.zone.parse('2024-10-27T22:00'))
+      expect(schedule.merge_before).to eq(Time.zone.parse('2024-10-28T09:00'))
+    end
+
+    it 'preserves merge_after when only merge_before is sent' do
+      create(:merge_request_merge_schedule,
+        merge_request: merge_request,
+        merge_after: '2024-10-27T21:06',
+        merge_before: '2024-10-28T09:00')
+
+      put project_merge_request_path(
+        project, merge_request,
+        merge_request: { merge_before: '2024-10-28T10:00' }
+      )
+
+      schedule = merge_request.reload.merge_schedule
+      expect(schedule.merge_after).to eq(Time.zone.parse('2024-10-27T21:06'))
+      expect(schedule.merge_before).to eq(Time.zone.parse('2024-10-28T10:00'))
     end
   end
 
@@ -1006,6 +1341,28 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
       )
     end
 
+    context 'when the merge ref is diffable and diff_id is the latest version' do
+      before do
+        # Passing the shared merge_request object would cache this diff as its merge_request_diff.
+        create(:merge_request_diff, :merge_head, merge_request_id: merge_request.id)
+      end
+
+      it 'links older target versions to a comparison that resolves' do
+        get versions_project_merge_request_path(project, merge_request, diff_id: latest_diff_id)
+
+        expect(json_response['target_versions'].first['is_merge_head']).to be(true)
+
+        older_version = json_response['target_versions'].find { |version| version['id'] == previous_diff_id }
+        compare_params = Rack::Utils.parse_query(URI.parse(older_version['href']).query)
+
+        # diffs_stats resolves the version params the same way the Changes tab does.
+        get diffs_stats_project_merge_request_path(project, merge_request, params: compare_params)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['diffs_stats']['diffs_count']).to eq(1)
+      end
+    end
+
     context 'when diff_id is set' do
       it 'responds with list of diff versions' do
         get(
@@ -1039,7 +1396,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
           "selected" => true
         )
 
-        expect(json_response['target_versions'].size).to eq(2)
+        expect(json_response['target_versions'].size).to eq(1)
         expect(json_response['target_versions'].first).to include(
           "id" => latest_diff_id,
           "version_index" => nil,
@@ -1051,20 +1408,10 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
           "selected" => true,
           "branch" => merge_request.target_branch
         )
-        expect(json_response['target_versions'].last).to include(
-          "id" => previous_diff_id,
-          "version_index" => 1,
-          "is_merge_head" => false,
-          "latest" => false,
-          "short_commit_sha" => Commit.truncate_sha(previous_start_sha),
-          "commits_count" => previous_mr_diff.commits_count,
-          "href" => "#{diffs_path}?diff_id=#{previous_diff_id}&start_sha=#{previous_start_sha}",
-          "selected" => false
-        )
       end
 
-      context 'when start_sha is set' do
-        it 'responds with list of diff versions' do
+      context 'when start_sha is the shown version' do
+        it 'ignores start_sha in every version link' do
           get(
             versions_project_merge_request_path(
               project,
@@ -1083,7 +1430,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
             "latest" => true,
             "short_commit_sha" => Commit.truncate_sha(latest_start_sha),
             "commits_count" => latest_mr_diff.commits_count,
-            "href" => "#{diffs_path}?diff_id=#{latest_diff_id}&start_sha=#{previous_start_sha}",
+            "href" => "#{diffs_path}?diff_id=#{latest_diff_id}",
             "selected" => false
           )
           expect(json_response['source_versions'].last).to include(
@@ -1093,11 +1440,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
             "latest" => false,
             "short_commit_sha" => Commit.truncate_sha(previous_start_sha),
             "commits_count" => previous_mr_diff.commits_count,
-            "href" => "#{diffs_path}?diff_id=#{previous_diff_id}&start_sha=#{previous_start_sha}",
+            "href" => "#{diffs_path}?diff_id=#{previous_diff_id}",
             "selected" => true
           )
 
-          expect(json_response['target_versions'].size).to eq(2)
+          expect(json_response['target_versions'].size).to eq(1)
           expect(json_response['target_versions'].first).to include(
             "id" => latest_diff_id,
             "version_index" => nil,
@@ -1106,59 +1453,23 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
             "short_commit_sha" => Commit.truncate_sha(latest_start_sha),
             "href" => diffs_path.to_s,
             "commits_count" => latest_mr_diff.commits_count,
-            "selected" => false,
+            "selected" => true,
             "branch" => merge_request.target_branch
-          )
-          expect(json_response['target_versions'].last).to include(
-            "id" => previous_diff_id,
-            "version_index" => 1,
-            "is_merge_head" => false,
-            "latest" => false,
-            "short_commit_sha" => Commit.truncate_sha(previous_start_sha),
-            "commits_count" => previous_mr_diff.commits_count,
-            "href" => "#{diffs_path}?diff_id=#{previous_diff_id}&start_sha=#{previous_start_sha}",
-            "selected" => true
           )
         end
       end
     end
 
-    context 'when rapid_diffs_on_mr_show feature flag is disabled' do
-      subject { response }
-
+    context 'when the merge request has no viewable versions and diff_id names none of its versions' do
       before do
-        stub_feature_flags(rapid_diffs_on_mr_show: false)
-
-        get versions_project_merge_request_path(project, merge_request)
+        merge_request.merge_request_diffs.each { |diff| diff.update!(state: :empty) }
       end
 
-      it { is_expected.to have_gitlab_http_status(:not_found) }
-    end
-  end
+      it 'returns 404' do
+        get versions_project_merge_request_path(project, merge_request, diff_id: non_existing_record_id)
 
-  describe 'GET #diffs' do
-    subject(:action) { get diffs_project_merge_request_path(project, merge_request, rapid_diffs_disabled: 'true') }
-
-    before do
-      sign_in(user)
-    end
-
-    it 'tracks view_merge_request_diffs internal event', :clean_gitlab_redis_shared_state do
-      expect { action }
-        .to trigger_internal_events('view_merge_request_diffs')
-        .with(
-          user: user,
-          project: project,
-          namespace: project.namespace,
-          category: 'InternalEventTracking',
-          additional_properties: { label: 'legacy_diffs' }
-        )
-        .and increment_usage_metrics(
-          'redis_hll_counters.count_distinct_user_id_from_view_merge_request_diffs_monthly',
-          'redis_hll_counters.count_distinct_user_id_from_view_merge_request_diffs_weekly',
-          'redis_hll_counters.count_distinct_user_id_from_view_merge_request_diffs_using_legacy_diffs_monthly',
-          'redis_hll_counters.count_distinct_user_id_from_view_merge_request_diffs_using_legacy_diffs_weekly'
-        )
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
     end
   end
 end

@@ -29,8 +29,8 @@ module Mcp
               # Saved view identification (required)
               saved_view_id: {
                 type: 'string',
-                description:
-                  'The global ID of the saved view (format: gid://gitlab/WorkItems::SavedViews::SavedView/<id>).'
+                description: 'Numeric ID (for example, "42") or global ID ' \
+                  '(gid://gitlab/WorkItems::SavedViews::SavedView/42) of the saved view.'
               },
 
               **Mcp::Tools::Concerns::CursorPagination.input_schema_params(items: 'work items')
@@ -40,7 +40,10 @@ module Mcp
             ]
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get work items in saved view',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 
@@ -82,7 +85,7 @@ module Mcp
         private
 
         def container_from_saved_view(id)
-          view = ::WorkItems::SavedViews::SavedView.find_by_id(record_id_from(id))
+          view = ::WorkItems::SavedViews::SavedView.find_by_id(record_id_from(id, [::WorkItems::SavedViews::SavedView]))
 
           container_from_namespace(view&.namespace)
         end
@@ -102,7 +105,9 @@ module Mcp
           tool = Mcp::Tools::WorkItems::GetSavedViewTool.new(
             current_user: current_user,
             params: arguments,
-            version: version
+            version: version,
+            access_token: access_token,
+            request: request
           )
 
           tool.execute
@@ -115,7 +120,9 @@ module Mcp
               filters: saved_view['filters'] || {},
               sort: saved_view['sort']
             ),
-            version: version
+            version: version,
+            access_token: access_token,
+            request: request
           )
 
           result = tool.execute

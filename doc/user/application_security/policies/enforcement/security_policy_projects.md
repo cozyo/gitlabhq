@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to enforce security rules in GitLab using merge request approval policies to automate scans, approvals, and compliance across your projects.
 title: Security policy projects
 ---
@@ -163,6 +163,21 @@ the dialog.
 You can link to a security policy project from a different subgroup in the same top-level group, or from an entirely different top-level group.
 However, when you enforce a
 [pipeline execution policy](../pipeline_execution_policies.md#schema), users must have at least read-only access to the project that contains the CI/CD configuration referenced in the policy to trigger the pipeline.
+
+The security policy project must belong to the same organization.
+When a top-level group transfers to a different organization, links that cross the boundary of the
+transferred group are removed:
+
+- Groups and projects in the transferred group are unlinked from security policy projects outside of it.
+- Groups and projects outside of the transferred group are unlinked from security policy projects in it.
+
+If a [compliance and security policy group](compliance_and_security_policy_groups.md) in the original
+organization is linked to a security policy project in the transferred group, that link is also removed.
+The group stays designated as the compliance and security policy group.
+
+An audit event records each removed link.
+
+To enforce policies again, link the affected groups and projects to a security policy project in their organization.
 
 ### Viewing the linked security policy project
 

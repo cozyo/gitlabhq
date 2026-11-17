@@ -12,6 +12,7 @@ import getTodosQuery from '~/todos/components/queries/get_todos.query.graphql';
 import getTodosCountsQuery from '~/homepage/graphql/queries/todos_widget_counts.query.graphql';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import BaseWidget from '~/homepage/components/base_widget.vue';
+import { markHomepageWidgetLoaded } from '~/homepage/utils/performance';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import {
   EVENT_FILTER_TODOS_ON_HOMEPAGE,
@@ -26,6 +27,7 @@ Vue.use(VueApollo);
 jest.mock('~/sentry/sentry_browser_wrapper', () => ({
   captureException: jest.fn(),
 }));
+jest.mock('~/homepage/utils/performance');
 
 const todoCount = (count) => ({ count, __typename: 'TodoConnection' });
 
@@ -78,7 +80,10 @@ describe('TodosWidget', () => {
   const createComponent = ({
     todosQueryHandler = todosQuerySuccessHandler,
     countsQueryHandler = countsQuerySuccessHandler,
+    reviewDecisionTodoActions = true,
   } = {}) => {
+    window.gon = { features: { reviewDecisionTodoActions } };
+
     const mockApollo = createMockApollo([
       [getTodosQuery, todosQueryHandler],
       [getTodosCountsQuery, countsQueryHandler],
@@ -219,6 +224,19 @@ describe('TodosWidget', () => {
       expect(wrapper.vm.todos).toHaveLength(todosResponse.data.currentUser.todos.nodes.length);
     });
 
+    it('does not mark the widget as loaded before the query resolves', () => {
+      createComponent();
+
+      expect(markHomepageWidgetLoaded).not.toHaveBeenCalled();
+    });
+
+    it('marks the widget as loaded when the query resolves', async () => {
+      createComponent();
+      await waitForPromises();
+
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-todos-loaded');
+    });
+
     it('handles empty todos response gracefully', async () => {
       createComponent({ todosQueryHandler: jest.fn().mockResolvedValue(emptyTodosResponse) });
       await waitForPromises();
@@ -240,6 +258,10 @@ describe('TodosWidget', () => {
       it('shows an error and hides the tabs when query fails', () => {
         expect(findTabs().exists()).toBe(false);
         expect(findErrorMessage().exists()).toBe(true);
+      });
+
+      it('marks the widget as loaded', () => {
+        expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-todos-loaded');
       });
     });
   });
@@ -284,7 +306,19 @@ describe('TodosWidget', () => {
     it('asks the backend to stop counting at the badge cap', () => {
       createComponent();
 
-      expect(countsQuerySuccessHandler).toHaveBeenCalledWith({ limit: 5 });
+      expect(countsQuerySuccessHandler).toHaveBeenCalledWith({
+        limit: 5,
+        reviewSubmittedActions: ['review_submitted', 'review_approved', 'review_changes_requested'],
+      });
+    });
+
+    it('counts only review_submitted items while the review_decision_todo_actions flag is off', () => {
+      createComponent({ reviewDecisionTodoActions: false });
+
+      expect(countsQuerySuccessHandler).toHaveBeenCalledWith({
+        limit: 5,
+        reviewSubmittedActions: ['review_submitted'],
+      });
     });
 
     it('keeps the list usable when only the counts query fails', async () => {
@@ -359,8 +393,22 @@ describe('TodosWidget', () => {
       });
     });
 
-    it('queries with the review_submitted action for the last tab', async () => {
+    it('queries with every review action for the last tab', async () => {
       createComponent();
+      todosQuerySuccessHandler.mockClear();
+
+      await selectTab(5);
+      await waitForPromises();
+
+      expect(todosQuerySuccessHandler).toHaveBeenCalledWith({
+        first: 15,
+        state: ['pending'],
+        action: ['review_submitted', 'review_approved', 'review_changes_requested'],
+      });
+    });
+
+    it('queries only review_submitted for the last tab while the review_decision_todo_actions flag is off', async () => {
+      createComponent({ reviewDecisionTodoActions: false });
       todosQuerySuccessHandler.mockClear();
 
       await selectTab(5);

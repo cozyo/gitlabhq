@@ -106,6 +106,7 @@ query getWorkItemsRest(
       closedAt
       confidential
       createdAt
+      externalAuthor
       hidden
       iid
       userDiscussionsCount
@@ -120,9 +121,6 @@ query getWorkItemsRest(
       webPath
       webUrl
       state
-      userPermissions {
-        updateWorkItem
-      }
       widgets(
         onlyTypes: [
           LABELS

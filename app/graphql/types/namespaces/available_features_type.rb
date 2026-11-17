@@ -5,6 +5,9 @@ module Types
     class AvailableFeaturesType < BaseObject # rubocop:disable Graphql/AuthorizeTypes -- parent is already authorized
       graphql_name 'NamespaceAvailableFeatures'
 
+      # Parent namespace/group/project type already declares authorize_granular_token
+      authorize_granular_token skip_reason: :parent_authorizes
+
       field :has_blocked_issues_feature,
         GraphQL::Types::Boolean,
         null: false,

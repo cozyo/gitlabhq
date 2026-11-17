@@ -65,6 +65,14 @@ describe('FileBrowserDrawer', () => {
     expect(useFileBrowser().setFileBrowserDrawerVisibility).toHaveBeenCalledWith(false);
   });
 
+  it('records the selection and closes when a file is selected', async () => {
+    createComponent();
+    await wrapper.findComponent(DiffsFileTree).vm.$emit('select-file', { fileHash: 'foo' });
+    expect(wrapper.emitted('click-file')).toBeUndefined();
+    expect(useDiffsView().setCurrentFile).toHaveBeenCalledWith('foo');
+    expect(useFileBrowser().setFileBrowserDrawerVisibility).toHaveBeenCalledWith(false);
+  });
+
   it('updates state on destroy', () => {
     createComponent();
     wrapper.destroy();
@@ -76,6 +84,13 @@ describe('FileBrowserDrawer', () => {
     createComponent();
     await wrapper.findComponent(DiffsFileTree).vm.$emit('toggle-folder', path);
     expect(useFileBrowser().toggleTreeOpen).toHaveBeenCalledWith(path);
+  });
+
+  it('reflects the selected file from the store', async () => {
+    createComponent();
+    useDiffsView().currentFileHash = 'second';
+    await nextTick();
+    expect(wrapper.findComponent(DiffsFileTree).props('currentDiffFileId')).toBe('second');
   });
 
   describe('linkedFilePath prop', () => {

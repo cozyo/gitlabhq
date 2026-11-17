@@ -23,4 +23,16 @@ class ImportFailure < ApplicationRecord
   scope :failures_by_correlation_id, ->(correlation_id) {
     where(correlation_id_value: correlation_id).order(created_at: :desc)
   }
+
+  def self.counts_by_relation_and_exception
+    counts = Hash.new(0)
+
+    each_batch do |batch|
+      batch.where(retry_count: [nil, 0]).group(:relation_key, :exception_class).count.each do |key, count|
+        counts[key] += count
+      end
+    end
+
+    counts
+  end
 end

@@ -53,6 +53,9 @@ describe('Markdown field component', () => {
   <template #header>
     <div data-testid="header-slot-content"></div>
   </template>
+  <template #before-content>
+    <div data-testid="before-content-slot-content"></div>
+  </template>
   <template #textarea>
     <textarea class="js-gfm-input" :value="$attrs.textareaValue"></textarea>
   </template>
@@ -535,6 +538,12 @@ describe('Markdown field component', () => {
 
     it('makes the header be sticky', () => {
       expect(subject.findByTestId('header-container').classes()).toContain('gl-sticky');
+    });
+
+    it('renders the before-content slot inside the header', () => {
+      const header = subject.findByTestId('header-container');
+
+      expect(header.find('[data-testid="before-content-slot-content"]').exists()).toBe(true);
     });
   });
 

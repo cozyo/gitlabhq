@@ -11,108 +11,43 @@ namespace :ci do
     logger.info("*** Analyzing which E2E tests to execute based on MR changes or Scheduled pipeline ***")
 
     pipeline_path = args[:pipeline_path] || "tmp"
-    run_all_label_present = mr_labels.include?("pipeline:run-all-e2e")
-    run_no_tests_label_present = mr_labels.include?("pipeline:skip-e2e")
+    decision = QA::Tools::Ci::E2eSelectionDecision.new(mr_labels: mr_labels, mr_diff: -> { mr_diff })
 
-    if run_all_label_present && run_no_tests_label_present
-      raise "cannot have both pipeline:run-all-e2e and pipeline:skip-e2e labels. Please remove one of these labels"
+    if decision.noop?
+      noop_pipeline_creator = QA::Tools::Ci::PipelineCreator.new([], pipeline_path: pipeline_path, logger: logger)
+      next noop_pipeline_creator.create_noop(reason: decision.message)
     end
 
-    noop_pipeline_creator = QA::Tools::Ci::PipelineCreator.new(
-      [],
-      pipeline_path: pipeline_path,
-      logger: logger
-    )
-
-    if run_no_tests_label_present
-      logger.info("Merge request has pipeline:skip-e2e label, e2e test execution will be skipped.")
-      next noop_pipeline_creator.create_noop(reason: "no-op run, pipeline:skip-e2e label detected")
-    end
-
-    diff = mr_diff
-    changes = QA::Tools::Ci::QaChanges.new(diff)
-    tests = []
-
-    if diff.empty?
-      logger.info("No changed file diff provided, full test suite will be executed")
-    else
-      noop = changes.quarantine_changes? || changes.only_spec_removal? || changes.only_changes_to_non_e2e_spec_files?
-
-      if noop && !run_all_label_present
-        msg_prefix = "Skipping e2e test execution because"
-
-        if changes.quarantine_changes?
-          logger.info("#{msg_prefix} only quarantine changes detected in merge request!")
-          next noop_pipeline_creator.create_noop(reason: "#{msg_prefix}, quarantine changes detected in merge request")
-        end
-
-        if changes.only_spec_removal?
-          logger.info("#{msg_prefix} only e2e spec removal detected in merge request!")
-          next noop_pipeline_creator.create_noop(reason: "#{msg_prefix} e2e spec removal detected in merge request")
-        end
-
-        if changes.only_changes_to_non_e2e_spec_files?
-          logger.info("#{msg_prefix} only non e2e test changes detected in merge request!")
-          next noop_pipeline_creator.create_noop(reason: "#{msg_prefix} non e2e test changes detected in merge request")
-        end
-      end
-
-      feature_flags_changes = QA::Tools::Ci::FfChanges.new(diff).fetch
-      # on run-all label or framework changes do not infer specific tests
-      run_all_tests = run_all_label_present || changes.framework_changes? || !feature_flags_changes.nil?
-      tests = changes.qa_tests unless run_all_tests
-
-      if run_all_label_present
-        logger.info("Merge request has pipeline:run-all-e2e label, full test suite will be executed")
-      elsif changes.framework_changes? # run all tests when framework changes detected
-        logger.info("Merge request contains qa framework changes, full test suite will be executed")
-      elsif tests.any?
-        logger.info("Following specs were selected for execution: '#{tests}'")
-      else
-        logger.info("No specific specs to execute detected, full test suite will be executed")
-      end
-    end
+    logger.info("Following specs were selected for execution: '#{decision.tests}'") if decision.tests.any?
 
     creator_args = {
       pipeline_path: pipeline_path,
       logger: logger,
-      env: { "QA_FEATURE_FLAGS" => feature_flags_changes }
+      env: { "QA_FEATURE_FLAGS" => decision.feature_flags }
     }
-    pipeline_creator = QA::Tools::Ci::PipelineCreator.new(tests, **creator_args)
+    pipeline_creator = QA::Tools::Ci::PipelineCreator.new(decision.tests, **creator_args)
 
     logger.info("*** Creating Functional E2E test pipeline definitions ***")
     pipeline_creator.create
     logger.info("*** Creating Non-Functional E2E test pipeline definitions ***")
     pipeline_creator.create_non_functional
-    next if run_all_tests
-
-    # Log selective execution decision variables
-    tier_2_pipeline = mr_labels.include?("pipeline::tier-2")
-    selective_enabled = QA::Runtime::Env.selective_execution_improved_enabled?
-    targeting_stable = QA::Runtime::Env.mr_targeting_stable_branch?
-    frontend_selective_enabled = QA::Runtime::Env.frontend_selective_execution_enabled?
-    run_selective = tier_2_pipeline && (selective_enabled || frontend_selective_enabled) && !targeting_stable
-    logger.info("=== Selective Execution Decision Point ===")
-    logger.info("SELECTIVE_EXECUTION_IMPROVED: #{ENV['SELECTIVE_EXECUTION_IMPROVED'].inspect}")
-    logger.info("Selective execution improved enabled: #{selective_enabled}")
-    logger.info("FRONTEND_SELECTIVE_EXECUTION: #{ENV['FRONTEND_SELECTIVE_EXECUTION'].inspect}")
-    logger.info("Frontend selective execution enabled: #{frontend_selective_enabled}")
-    logger.info("CI_MERGE_REQUEST_TARGET_BRANCH_NAME: #{ENV['CI_MERGE_REQUEST_TARGET_BRANCH_NAME'].inspect}")
-    logger.info("MR targeting stable branch: #{targeting_stable}")
-    logger.info("MR labels: #{mr_labels.inspect}")
-    logger.info("Tier-2 pipeline: #{tier_2_pipeline}")
-    logger.info("Will run improved selective execution: #{run_selective}")
-    logger.info("==========================================")
-
-    next unless run_selective
+    next unless decision.selective?
 
     pipelines_for_selective_improved = [:test_on_cng]
     logger.warn("*** Recreating #{pipelines_for_selective_improved} using spec list based on coverage mappings ***")
-    tests_from_mapping = changes.qa_tests(from_code_path_mapping: true)
+    tests_from_mapping = decision.changes.qa_tests(from_code_path_mapping: true)
 
     logger.info("Following specs were selected for execution: '#{tests_from_mapping}'")
     begin
       QA::Tools::Ci::PipelineCreator.new(tests_from_mapping, **creator_args).create(pipelines_for_selective_improved)
+      # An empty list runs the full suite, so nothing was selected
+      if tests_from_mapping.any?
+        QA::Tools::Ci::E2eSelectionRecorder.new(
+          pipeline_tier: decision.pipeline_tier,
+          changed_files: decision.changes.changed_files,
+          selected_specs: tests_from_mapping
+        ).record
+      end
     rescue StandardError => e
       logger.warn("*** Error while creating pipeline with selected specs: #{e.backtrace} ***")
       logger.info("*** Defaulting to running full suite ***")

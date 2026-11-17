@@ -2,7 +2,7 @@ import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import AnalyticsDashboardsBreadcrumbs from '~/analytics/shared/components/analytics_dashboards_breadcrumbs.vue';
+import AnalyticsDashboardsBreadcrumbs from '~/explore/analytics_dashboards/components/analytics_dashboards_breadcrumbs.vue';
 import createDefaultClient from '~/lib/graphql';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
@@ -19,7 +19,6 @@ export default () => {
 
   const { exploreAnalyticsDashboardsPath, dataSourceClickhouse, gitlabCreditsDashboardPath } =
     convertObjectPropsToCamelCase(el.dataset);
-  const { groupFullPath, projectFullPath } = document.body.dataset;
 
   Vue.use(VueApollo);
   const apolloProvider = new VueApollo({
@@ -47,8 +46,6 @@ export default () => {
     provide: {
       exploreAnalyticsDashboardsPath,
       breadcrumbState,
-      defaultGroupFullPath: groupFullPath ?? null,
-      defaultProjectFullPath: projectFullPath ?? null,
       dataSourceClickhouse: parseBoolean(dataSourceClickhouse),
       gitlabCreditsDashboardPath,
     },

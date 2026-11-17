@@ -1,7 +1,6 @@
 ---
 Gitlab/EeOnlyClass:
   Exclude:
-    - 'ee/app/controllers/concerns/ee/routable_actions/sso_enforcement_redirect.rb'
     - 'ee/app/graphql/ee/resolvers/pending_group_members_resolver.rb'
     - 'ee/app/graphql/ee/resolvers/validate_codeowner_file_resolver.rb'
     - 'ee/app/graphql/ee/types/gitlab_subscriptions/member_management/member_approval_status_enum.rb'

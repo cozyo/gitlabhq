@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Dependency scanning by using SBOM
 ---
 
@@ -19,7 +19,7 @@ title: Dependency scanning by using SBOM
 - [Changed](https://gitlab.com/groups/gitlab-org/-/work_items/15960) from experiment to beta with support for all branches and [Enabled by default with the latest dependency scanning CI/CD templates](https://gitlab.com/gitlab-org/gitlab/-/issues/519597) for Cargo, Conda, Cocoapods, and Swift in GitLab 17.9.
 - Feature flag `dependency_scanning_using_sbom_reports` removed in GitLab 17.10.
 - [Changed](https://gitlab.com/groups/gitlab-org/-/work_items/15960) from beta to limited availability for GitLab.com only with a new [V2 CI/CD dependency scanning template](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/201175/) in GitLab 18.5 [with a feature flag](../../../../administration/feature_flags/_index.md) named `dependency_scanning_sbom_scan_api`. Disabled by default.
-- Feature flag `dependency_scanning_using_sbom_reports` [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/551861) in GitLab 18.10.
+- Feature flag `dependency_scanning_sbom_scan_api` [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/551861) in GitLab 18.10.
 - [Generally available](https://gitlab.com/groups/gitlab-org/-/work_items/20456) in GitLab 19.0.
 
 {{< /history >}}
@@ -214,7 +214,7 @@ The dependency scanning report is:
 
 Dependency scanning identifies malicious packages when it ingests a CycloneDX SBOM. GitLab
 compares the components in the SBOM against
-[GitLab malware advisories](../../gitlab_advisory_database/_index.md#gitlab-malware-advisories),
+[GitLab malware advisories](../../gitlab_advisory_database/_index.md#gitlab-advisories-for-malware),
 in addition to the usual security advisories. A match creates a vulnerability.
 
 A malicious package finding means the package itself is harmful, rather than containing a defect
@@ -234,11 +234,11 @@ These vulnerabilities always have `Critical` severity. Malware advisories state 
 rather than deriving it from a Common Vulnerability Scoring System (CVSS) score.
 
 Each vulnerability has an identifier in the form `GLAM-<year>-<month>-<sequence>`, for example
-`GLAM-2026-09-00138`. It does not carry a Common Vulnerabilities and Exposures (CVE) identifier.
+`GLAM-2026-09-00138`.
 
 Malware advisories cover fewer package types than dependency scanning supports generally. For the
 full list, see
-[Supported package types](../../gitlab_advisory_database/_index.md#supported-package-types).
+[Supported package types](../../gitlab_advisory_database/_index.md#supported-package-types-for-malware-advisories).
 
 This feature is available with GitLab Ultimate and has no separate setting to turn on. It follows
 your project's existing dependency scanning configuration. On GitLab Self-Managed, the package
@@ -772,14 +772,38 @@ The following limitations apply for Gradle projects:
 
 Default environment: Python 3.12, pip-tools 7
 
+The resolution job passes requirements files to `pip-compile`, which supports these options:
+
+- Nested requirements files: `-r` and `--requirement` lines are resolved the same way as with
+  `pip install`.
+  Dependencies from the included files appear in the generated lockfile.
+- Package index options: `--index-url` and `--extra-index-url` lines in a requirements file
+  apply during resolution.
+  The index URLs are not written to the generated lockfile.
+
 The following limitations apply for Python projects:
 
 - Pipfile unsupported: Pipfile projects (without a `Pipfile.lock` file) are not supported. The Python resolution job won't be triggered on the presence of `Pipfile` file in the repository.
-- Git/VCS dependencies: Dependencies specified as Git or VCS URLs (`git+https://...`) cannot be resolved. The resolution command will fail for this specific manifest file but continue to process the others, if any.
+- Git/VCS dependencies: Dependencies specified as Git or VCS URLs (`git+https://...`) cannot be
+  resolved.
+  The default resolution image does not include `git`, so `pip-compile` fails for the manifest
+  file that contains or includes the URL.
+  The resolution job continues to process other manifest files, if any.
+  To work around this issue, use a
+  [custom resolution image](#use-a-custom-dependency-resolution-image) that includes `git`.
+  To skip a file that does not affect your application, for example, a documentation
+  requirements file, [exclude its path](#exclude-paths-from-scanning).
 - Local/editable installs: Entries using `-e .`, `file:`, or local path references are stripped before resolution and a warning is emitted. Those packages do not appear in the output.
 - `setup.py` with dynamic `install_requires`: when `install_requires` reads from a file at runtime, a warning is emitted and `pip-compile` will attempt resolution but might fail.
 - `pyproject.toml` without a `[project]` table: A `pyproject.toml` that contains only build-system configuration is skipped and a warning is emitted.
 - `DS_INCLUDE_DEV_DEPENDENCIES` scope: Development dependency inclusion is implemented only for `pyproject.toml` with `[dependency-groups]`.
+- Native extensions: Packages that need a C compiler (`gcc`) or a Rust toolchain to build from
+  source might fail to resolve when no pre-built wheel is available for the resolution environment.
+  The default resolution image does not include these build tools.
+  To work around this issue, [create the lockfile with `pip-compile`](#pip-compile) in an
+  environment that has the build tools.
+  You can also use a [custom resolution image](#use-a-custom-dependency-resolution-image)
+  that includes them.
 
 ## Create lockfile or dependency graph export manually
 

@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Build
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Install, configure, and upgrade GitLab by using the Linux package.
 title: Install GitLab using the Linux package
 ---
@@ -65,13 +65,11 @@ We aim to provide at least 6 months' notice before discontinuing support for any
 | [AlmaLinux 8](almalinux.md)                         | GitLab CE / GitLab EE 14.5.0   | `x86_64`, `aarch64`[^known-issues-exist] | Mar 2029             | GitLab CE / GitLab EE 21.10.0 | [AlmaLinux details](https://almalinux.org/)                                                                   |
 | [AlmaLinux 9](almalinux.md)                         | GitLab CE / GitLab EE 16.0.0   | `x86_64`, `aarch64`[^known-issues-exist] | May 2032             | GitLab CE / GitLab EE 25.0.0  | [AlmaLinux details](https://almalinux.org/)                                                                   |
 | [AlmaLinux 10](almalinux.md)                         | GitLab CE / GitLab EE 18.6.0   | `x86_64`, `aarch64`[^known-issues-exist] | May 2035             | GitLab CE / GitLab EE 28.0.0  | [AlmaLinux details](https://almalinux.org/)                                                                  |
-| [Amazon Linux 2](amazonlinux_2.md)                  | GitLab CE / GitLab EE 14.9.0   | `amd64`, `arm64`[^known-issues-exist]    | June 2026            | GitLab CE / GitLab EE 19.1.0  | [Amazon Linux details](https://aws.amazon.com/amazon-linux-2/faqs/)                                           |
 | [Amazon Linux 2023](amazonlinux_2023.md)            | GitLab CE / GitLab EE 16.3.0   | `amd64`, `arm64`[^known-issues-exist]    | June 2029            | GitLab CE / GitLab EE 22.1.0  | [Amazon Linux details](https://docs.aws.amazon.com/linux/al2023/ug/release-cadence.html)                      |
-| [Debian 11](debian.md)                              | GitLab CE / GitLab EE 14.6.0   | `amd64`, `arm64`[^known-issues-exist]    | Aug 2026             | GitLab CE / GitLab EE 19.3.0  | [Debian Linux details](https://wiki.debian.org/LTS)                                                           |
-| [Debian 12](debian.md)                              | GitLab CE / GitLab EE 16.1.0   | `amd64`, `arm64`[^known-issues-exist]    | June 2028            | GitLab CE / GitLab EE 19.3.0  | [Debian Linux details](https://wiki.debian.org/LTS)                                                           |
+| [Debian 11](debian.md)                              | GitLab CE / GitLab EE 14.6.0   | `amd64`, `arm64`[^known-issues-exist]    | Aug 2026             | GitLab CE / GitLab EE 19.7.0  | [Debian Linux details](https://wiki.debian.org/LTS)                                                           |
+| [Debian 12](debian.md)                              | GitLab CE / GitLab EE 16.1.0   | `amd64`, `arm64`[^known-issues-exist]    | June 2028            | GitLab CE / GitLab EE 21.1.0  | [Debian Linux details](https://wiki.debian.org/LTS)                                                           |
 | [Debian 13](debian.md)                              | GitLab CE / GitLab EE 18.5.0   | `amd64`, `arm64`[^known-issues-exist]    | June 2030            | GitLab CE / GitLab EE 23.1.0  | [Debian Linux details](https://wiki.debian.org/LTS)                                                           |
 | [openSUSE Leap 15.6](suse.md)              | GitLab CE / GitLab EE 17.6.0   | `x86_64`, `aarch64`[^known-issues-exist] | Dec 2025             | TBD  | [openSUSE details](https://en.opensuse.org/Lifetime)                                                          |
-| [SUSE Linux Enterprise Server 12](suse.md) | GitLab EE 9.0.0                | `x86_64`              | Oct 2027             | TBD  | [SUSE Linux Enterprise Server details](https://www.suse.com/lifecycle/)                                       |
 | [SUSE Linux Enterprise Server 15](suse.md) | GitLab EE 14.8.0               | `x86_64`              | Dec 2024             | TBD  | [SUSE Linux Enterprise Server details](https://www.suse.com/lifecycle/)                                       |
 | [Oracle Linux 8](almalinux.md)                      | GitLab CE / GitLab EE 12.8.1   | `x86_64`              | July 2029            | GitLab CE / GitLab EE 22.2.0  | [Oracle Linux details](https://www.oracle.com/a/ocom/docs/elsp-lifetime-069338.pdf)                           |
 | [Oracle Linux 9](almalinux.md)                      | GitLab CE / GitLab EE 16.2.0   | `x86_64`              | June 2032            | GitLab CE / GitLab EE 25.1.0  | [Oracle Linux details](https://www.oracle.com/a/ocom/docs/elsp-lifetime-069338.pdf)                           |
@@ -109,6 +107,7 @@ You can find the list of deprecated operating systems and the final GitLab relea
 | CentOS 8         | [December 2021](https://www.centos.org/about/)                                      | GitLab CE / GitLab EE 14.6 |
 | Oracle Linux 7   | [December 2024](https://endoflife.date/oracle-linux)                                | GitLab CE / GitLab EE 17.7 |
 | Scientific Linux 7 | [June 2024](https://scientificlinux.org/downloads/sl-versions/sl7/)               | GitLab CE / GitLab EE 17.7 |
+| Amazon Linux 2   | [June 2026](https://aws.amazon.com/amazon-linux-2/faqs/)                            | GitLab CE / GitLab EE 19.2 |
 | Debian 7 Wheezy  | [May 2018](https://www.debian.org/News/2018/20180601)                               | GitLab CE / GitLab EE 11.6 |
 | Debian 8 Jessie  | [June 2020](https://www.debian.org/News/2020/20200709)                              | GitLab CE / GitLab EE 13.3 |
 | Debian 9 Stretch | [June 2022](https://lists.debian.org/debian-lts-announce/2022/07/msg00002.html)     | GitLab CE / GitLab EE 15.2 |
@@ -123,6 +122,7 @@ You can find the list of deprecated operating systems and the final GitLab relea
 | OpenSUSE 15.3    | [December 2022](https://en.opensuse.org/Lifetime#Discontinued_distributions)        | GitLab CE / GitLab EE 15.10 |
 | OpenSUSE 15.4    | [December 2023](https://en.opensuse.org/Lifetime#Discontinued_distributions)        | GitLab CE / GitLab EE 16.7 |
 | OpenSUSE 15.5    | [December 2024](https://en.opensuse.org/Lifetime#Discontinued_distributions)        | GitLab CE / GitLab EE 17.8 |
+| SLES 12 SP5      | [October 2027](https://www.suse.com/lifecycle/#suse-linux-enterprise-server-12)     | GitLab EE 18.11 |
 | SLES 15 SP2      | [December 2024](https://www.suse.com/lifecycle/#suse-linux-enterprise-server-15)    | GitLab EE 18.1 |
 | Raspbian Wheezy  | [May 2015](https://downloads.raspberrypi.org/raspbian/images/raspbian-2015-05-07/)  | GitLab CE 8.17 |
 | Raspbian Jessie  | [May 2017](https://downloads.raspberrypi.org/raspbian/images/raspbian-2017-07-05/)  | GitLab CE 11.7 |

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Release do
+RSpec.describe Gitlab::Ci::Config::Entry::Release, feature_category: :release_orchestration do
   let(:entry) { described_class.new(config) }
 
   shared_examples_for 'a valid entry' do

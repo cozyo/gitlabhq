@@ -9,7 +9,8 @@ class Projects::TagsController < Projects::ApplicationController
   # Authorize
   before_action :require_non_empty_project
   before_action :authorize_read_code!
-  before_action :authorize_admin_tag!, only: [:new, :create, :destroy]
+  before_action :authorize_create_repository_tag!, only: [:new, :create]
+  before_action :authorize_delete_repository_tag!, only: [:destroy]
   before_action -> { check_rate_limit!(:tags_create, scope: { project: project }, redirect_back: true) },
     only: [:create]
 
@@ -62,34 +63,18 @@ class Projects::TagsController < Projects::ApplicationController
   # rubocop: enable CodeReuse/ActiveRecord
 
   def create
-    evidence_pipeline = find_evidence_pipeline
     tag_params = tag_create_params
 
     result = ::Tags::CreateService.new(@project, current_user)
       .execute(tag_params[:tag_name], tag_params[:ref], tag_params[:message])
 
     if result[:status] == :success
-      # TODO: remove this with the release creation moved to it's own form https://gitlab.com/gitlab-org/gitlab/-/issues/214245
-      if tag_params[:release_description].present?
-        release_params = {
-          tag: tag_params[:tag_name],
-          name: tag_params[:tag_name],
-          description: tag_params[:release_description],
-          evidence_pipeline: evidence_pipeline
-        }
-
-        Releases::CreateService
-          .new(@project, current_user, release_params)
-          .execute
-      end
-
       @tag = result[:tag]
 
       redirect_to project_tag_path(@project, @tag.name)
     else
       @error = result[:message]
       @message = tag_params[:message]
-      @release_description = tag_params[:release_description]
       render action: 'new'
     end
   end
@@ -116,14 +101,6 @@ class Projects::TagsController < Projects::ApplicationController
   end
 
   def tag_create_params
-    params.permit(:tag_name, :ref, :message, :release_description)
-  end
-
-  # TODO: remove this with the release creation moved to it's own form https://gitlab.com/gitlab-org/gitlab/-/issues/214245
-  def find_evidence_pipeline
-    evidence_pipeline_sha = @project.repository.commit(params.permit(:ref)[:ref])&.sha
-    return unless evidence_pipeline_sha
-
-    @project.ci_pipelines.for_sha(evidence_pipeline_sha).last
+    params.permit(:tag_name, :ref, :message)
   end
 end

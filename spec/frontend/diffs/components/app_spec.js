@@ -1,5 +1,5 @@
 import { GlLoadingIcon, GlKeysetPagination, GlAlert } from '@gitlab/ui';
-import { createWrapper, shallowMount } from '@vue/test-utils';
+import { shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
@@ -29,7 +29,8 @@ import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { Mousetrap } from '~/lib/mousetrap';
 import * as urlUtils from '~/lib/utils/url_utility';
 import * as commonUtils from '~/lib/utils/common_utils';
-import { BV_HIDE_TOOLTIP, DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
+import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
+import { hideGlTooltip } from '~/vue_shared/utils/tooltips';
 import { getDiffFileMock } from 'jest/diffs/mock_data/diff_file';
 import waitForPromises from 'helpers/wait_for_promises';
 import { removeCookie, setCookie } from '~/lib/utils/common_utils';
@@ -67,6 +68,7 @@ function getCollapsedFilesWarning(wrapper) {
   return wrapper.findComponent(CollapsedFilesWarning);
 }
 
+jest.mock('~/vue_shared/utils/tooltips');
 jest.mock('~/lib/utils/selection');
 
 describe('diffs/components/app', () => {
@@ -1027,16 +1029,15 @@ describe('diffs/components/app', () => {
 
     it('hides tooltips on scroll', () => {
       createComponent();
-      const rootWrapper = createWrapper(wrapper.vm.$root);
       scroll();
-      expect(rootWrapper.emitted(BV_HIDE_TOOLTIP)).toStrictEqual([[]]);
+      expect(hideGlTooltip).toHaveBeenCalledTimes(1);
+      expect(hideGlTooltip).toHaveBeenCalledWith(expect.anything());
     });
 
     it('does not hide tooltips on scroll when invisible', () => {
       createComponent({ props: { shouldShow: false } });
-      const rootWrapper = createWrapper(wrapper.vm.$root);
       scroll();
-      expect(rootWrapper.emitted(BV_HIDE_TOOLTIP)).toStrictEqual(undefined);
+      expect(hideGlTooltip).not.toHaveBeenCalled();
     });
   });
 

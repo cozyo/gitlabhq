@@ -96,6 +96,22 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
         end
       end
 
+      context 'when permissions replace the permissions of the directives' do
+        let(:authorization) { described_class.new(directives, permissions: [:create_work_item]) }
+
+        context 'when the token has the given permissions on the boundary of the directives' do
+          let(:access_token) do
+            create(:granular_pat, user: user, boundary: Authz::Boundary.for(project), permissions: [:create_work_item])
+          end
+
+          it { is_expected.to be(true) }
+        end
+
+        context "when the token only has the directives' permissions" do
+          it { is_expected.to be(false) }
+        end
+      end
+
       context 'when the token is scoped to a different boundary than the object' do
         let_it_be(:other_project) { create(:project) }
 
@@ -228,11 +244,46 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
         it { is_expected.to be(true) }
       end
 
+      context 'when only the public access rule admits the token' do
+        let_it_be(:public_project) { create(:project, :public, :wiki_enabled, maintainers: user) }
+        let(:object) { public_project }
+        let(:access_token) { create(:granular_pat, user: user) }
+        let(:query) { GraphQL::Query.new(GitlabSchema, '{ __typename }') }
+        let(:context) do
+          GraphQL::Query::Context.new(query: query, values: { access_token: access_token, current_user: user })
+        end
+
+        it 'authorizes and scopes the current user to anonymous' do
+          expect(ok).to be(true)
+          expect(context[:current_user]).to be_nil
+          expect(context[described_class::TOKEN_USER_KEY]).to eq(user)
+        end
+
+        context 'when a later check needs a permission the token holds' do
+          let(:access_token) do
+            create(:granular_pat, user: user, boundary: Authz::Boundary.for(public_project),
+              permissions: [:create_work_item])
+          end
+
+          let(:held_directives) do
+            [create_directive(boundary: 'itself', permissions: ['create_work_item'], boundary_type: 'project')]
+          end
+
+          it 'restores the token user' do
+            expect(ok).to be(true)
+            expect(context[:current_user]).to be_nil
+
+            expect(described_class.new(held_directives).ok?(public_project, context)).to be(true)
+            expect(context[:current_user]).to eq(user)
+          end
+        end
+      end
+
       context 'with caching' do
         it 'caches the authorized result and reuses it without re-running the service' do
           expect { ok }.to change { context[:granular_tokens_authz_cache] }
             .from(nil)
-            .to({ [['read_wiki'], [['Project', project.id]]] => [true, nil] })
+            .to({ [['read_wiki'], [['Project', project.id]]] => [true, nil, false] })
 
           expect(::Authz::Tokens::AuthorizeGranularScopesService).not_to receive(:new)
 
@@ -248,7 +299,8 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
           it 'caches the boundary as its type symbol' do
             ok
 
-            expect(context[:granular_tokens_authz_cache]).to eq({ [['read_runner'], [:instance]] => [true, nil] })
+            expect(context[:granular_tokens_authz_cache]).to eq({ [['read_runner'],
+              [:instance]] => [true, nil, false] })
           end
         end
 
@@ -269,7 +321,7 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
             ok
 
             expect(context[:granular_tokens_authz_cache]).to eq(
-              { [%w[create_work_item read_wiki], [['Group', group.id], ['Project', project.id]]] => [true, nil] }
+              { [%w[create_work_item read_wiki], [['Group', group.id], ['Project', project.id]]] => [true, nil, false] }
             )
           end
         end
@@ -287,6 +339,31 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
     context 'when authorization succeeds' do
       it 'does not raise' do
         expect { authorize }.not_to raise_error
+      end
+
+      context 'when a loaded argument scoped the current user to anonymous' do
+        let(:query) { GraphQL::Query.new(GitlabSchema, '{ __typename }') }
+        let(:context) do
+          GraphQL::Query::Context.new(query: query, values: { access_token: access_token, current_user: user })
+        end
+
+        it 'restores the token user' do
+          context[described_class::TOKEN_USER_KEY] = user
+          context.scoped_set!(:current_user, nil)
+
+          authorize
+
+          expect(context[:current_user]).to eq(user)
+        end
+      end
+    end
+
+    context 'when only the public access rule admits the token' do
+      let_it_be(:public_project) { create(:project, :public, :wiki_enabled) }
+      let(:object) { public_project }
+
+      it 'raises an ArgumentError' do
+        expect { authorize }.to raise_error(Gitlab::Graphql::Errors::ArgumentError, /Wiki: Read/)
       end
     end
 

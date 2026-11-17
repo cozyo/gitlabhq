@@ -8,8 +8,7 @@ export const BV_SHOW_MODAL = 'bv::show::modal';
 export const BV_HIDE_MODAL = 'bv::hide::modal';
 export const BV_HIDE_TOOLTIP = 'bv::hide::tooltip';
 export const BV_SHOW_TOOLTIP = 'bv::show::tooltip';
-export const BV_DROPDOWN_SHOW = 'bv::dropdown::show';
-export const BV_DROPDOWN_HIDE = 'bv::dropdown::hide';
+
 export const BV_HIDE_POPOVER = 'bv::hide::popover';
 
 // We set the drawer's z-index to 252 to clear flash messages that might

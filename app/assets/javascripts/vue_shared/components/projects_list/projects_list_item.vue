@@ -335,7 +335,7 @@ export default {
         :href="issuesHref"
         :tooltip-text="$options.i18n.issues"
         :a11y-text="openIssueA11yText"
-        icon-name="issues"
+        icon-name="work-item-issue"
         :stat="openIssuesCountWithMetricPrefix"
         data-testid="issues-btn"
         @hover="$emit('hover-stat', 'issues-count')"

@@ -34,8 +34,8 @@ module Users
       # 22 removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/122494
       namespace_over_storage_users_combined_alert: 23, # EE-only
       all_seats_used_alert: 24, # EE-only
-      expired_duo_pro_trial_widget: 26, # EE-only
-      expired_duo_enterprise_trial_widget: 27, # EE-only
+      # 26 removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262173
+      # 27 removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261546
       expired_trial_status_widget: 28, # EE-only
       namespace_user_cap_reached_alert: 29, # EE-only,
       # 30 removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/202983
@@ -54,7 +54,12 @@ module Users
       organizations_available_alert: 43,
       duo_panel_request_painted_door: 44, # EE-only
       explore_premium_request_painted_door: 45, # EE-only
-      scan_coverage_recommendation_banner: 46 # EE-only
+      scan_coverage_recommendation_banner: 46, # EE-only
+      post_trial_usage_card: 47, # EE-only
+      orbit_turned_on_alert: 48, # EE-only
+      blsa_whats_new_spotlight: 49, # EE-only
+      gitlab_credits_expiring_alert: 50, # EE-only
+      gitlab_credits_expired_alert: 51 # EE-only
     }
 
     validates :group, presence: true

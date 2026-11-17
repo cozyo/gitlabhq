@@ -23,7 +23,7 @@ RSpec.describe Gitlab::GitAccessDesign do
     end
 
     context 'when the user is allowed to manage designs' do
-      it do
+      it 'returns a successful access result' do
         is_expected.to be_a(::Gitlab::GitAccessResult::Success)
       end
     end

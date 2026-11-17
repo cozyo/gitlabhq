@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
   let_it_be(:label) { create(:label, project: project, title: 'bug') }
 
   let(:service) { described_class.new(name: 'search_labels', version: '0.1.0') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     project.add_developer(user)
@@ -32,7 +32,9 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
     end
 
     it 'is annotated read-only with no destructiveHint' do
-      expect(service.annotations).to eq({ readOnlyHint: true })
+      expect(service.annotations).to eq(
+        { title: 'Search labels', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+      )
     end
   end
 
@@ -67,6 +69,27 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
         { type: 'string' },
         { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }
       ])
+    end
+
+    it 'accepts project_id and group_id alongside full_path in version 0.2.0' do
+      schema = described_class.new(name: 'search_labels').input_schema
+
+      expect(schema[:properties]).to include(
+        project_id: {
+          type: 'string',
+          description: 'ID or path of the project to search labels in. Alternative to group_id or full_path.'
+        },
+        group_id: {
+          type: 'string',
+          description: 'ID or path of the group to search labels in. Alternative to project_id or full_path.'
+        },
+        full_path: {
+          type: 'string',
+          description: 'Full path of the project or group. Alternative to project_id or group_id. ' \
+            'Requires is_project.'
+        }
+      )
+      expect(schema).not_to have_key(:required)
     end
   end
 
@@ -116,6 +139,42 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
 
       expect(result[:isError]).to be(false)
       expect(result[:structuredContent][:items]).to include(a_hash_including('title' => 'bug'))
+    end
+
+    it 'resolves a numeric project_id without full_path' do
+      result = service.execute(request: request, params: { arguments: { project_id: project.id.to_s, search: 'bug' } })
+
+      expect(result[:isError]).to be(false)
+      expect(result[:structuredContent][:items]).to include(a_hash_including('title' => 'bug'))
+    end
+
+    it 'resolves a numeric group_id without full_path' do
+      group = create(:group, developers: user)
+      group_label = create(:group_label, group: group, title: 'bug-in-group')
+
+      result = service.execute(request: request, params: { arguments: { group_id: group.id.to_s, search: 'bug' } })
+
+      expect(result[:isError]).to be(false)
+      expect(result[:structuredContent][:items]).to include(a_hash_including('id' => group_label.to_global_id.to_s))
+    end
+
+    it 'returns a validation error when no namespace identifier is given' do
+      result = service.execute(request: request, params: { arguments: { search: 'bug' } })
+
+      expect(result[:isError]).to be(true)
+      expect(result[:content].first[:text]).to include(
+        'Provide exactly one of project_id, group_id, or full_path'
+      )
+    end
+
+    it 'returns a validation error when both project_id and full_path are given' do
+      arguments = { project_id: project.id.to_s, full_path: project.full_path, is_project: true, search: 'bug' }
+      result = service.execute(request: request, params: { arguments: arguments })
+
+      expect(result[:isError]).to be(true)
+      expect(result[:content].first[:text]).to include(
+        'Provide exactly one of project_id, group_id, or full_path'
+      )
     end
   end
 
@@ -184,7 +243,9 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
       expect(Mcp::Tools::Labels::SearchTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)
@@ -207,7 +268,9 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
           params: hash_including(
             search: 'bug'
           ),
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil,
+          request: request
         ).and_call_original
 
         service.execute(request: request, params: params)
@@ -224,6 +287,23 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
 
         expect(result[:isError]).to be(true)
         expect(result[:content].first[:text]).to include('current_user is not set')
+      end
+    end
+
+    context 'when CE edition', unless: Gitlab.ee? do
+      it_behaves_like 'an MCP tool that avoids N+1 queries' do
+        let_it_be(:group) { create(:group, developers: user) }
+
+        let(:service) { described_class.new(name: 'search_labels') }
+        let(:arguments) { { full_path: group.full_path, is_project: false } }
+
+        before_all do
+          create(:group_label, group: group)
+        end
+
+        def create_additional_records
+          2.times { create(:group_label, group: create(:group, parent: group)) }
+        end
       end
     end
   end

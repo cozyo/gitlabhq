@@ -25,7 +25,7 @@ RSpec.describe QA::Specs::Helpers::FeatureFlag, feature_category: :tooling do
 
   describe '.skip_or_run_feature_flag_tests_or_contexts' do
     shared_examples 'runs with given feature flag metadata' do |metadata|
-      it do
+      it 'runs the test' do
         group = describe_successfully 'Feature flag test', feature_flag: metadata do
           it('passes') {}
         end
@@ -35,7 +35,7 @@ RSpec.describe QA::Specs::Helpers::FeatureFlag, feature_category: :tooling do
     end
 
     shared_examples 'skips with given feature flag metadata' do |metadata|
-      it do
+      it 'skips the test' do
         group = describe_successfully 'Feature flag test', feature_flag: metadata do
           it('is skipped') {}
         end

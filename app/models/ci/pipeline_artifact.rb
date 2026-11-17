@@ -32,7 +32,7 @@ module Ci
 
     validates :pipeline, :project, :file_format, :file, presence: true
     validates :file_store, presence: true, inclusion: { in: ObjectStorage::SUPPORTED_STORES }
-    validates :size, presence: true, numericality: { less_than_or_equal_to: FILE_SIZE_LIMIT }
+    validates :size, presence: true, numericality: { less_than_or_equal_to: -> { FILE_SIZE_LIMIT } }
     validates :file_type, presence: true
 
     partitionable scope: :pipeline
@@ -92,13 +92,15 @@ module Ci
     def source_access_readable_by?(user, source_access)
       return false unless source_access.is_a?(Array) && source_access.present?
 
-      # An unsaved artifact carries only the attributes Ci::JobArtifactPolicy reads.
       source_access.all? do |accessibility, file_type|
         ::Ci::JobArtifact.accessibilities.key?(accessibility) &&
-          ::Ci::JobArtifact.file_types.key?(file_type) &&
           Ability.allowed?(user, :read_job_artifacts,
-            ::Ci::JobArtifact.new(job: ::Ci::Build.new(project: project), accessibility: accessibility,
-              file_type: file_type))
+            ::Authz::JobArtifactAccess.new(
+              project: project,
+              accessibility: accessibility,
+              file_type: file_type,
+              duo_workflow: pipeline.duo_workflow?
+            ))
       end
     end
   end

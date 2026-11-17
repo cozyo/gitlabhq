@@ -43,6 +43,7 @@ RSpec.describe Groups::Settings::AccessTokensController, feature_category: :syst
     it_behaves_like 'feature unavailable'
     it_behaves_like 'GET resource access tokens available'
     it_behaves_like 'GET access tokens are paginated and ordered'
+    it_behaves_like 'hides the settings search bar'
   end
 
   describe 'GET /:namespace/-/settings/access_tokens/inactive.json' do

@@ -112,6 +112,7 @@ class Projects::JobsController < Projects::ApplicationController
 
     result = @build.play(current_user, play_params[:job_variables_attributes])
     return respond_rate_limited(result, :job_play) if result.error? && result.reason == :rate_limited
+    return respond_unprocessable(result.message) if result.error?
 
     job = result.payload[:job]
 
@@ -128,6 +129,8 @@ class Projects::JobsController < Projects::ApplicationController
     if service_response.success?
       destination = continue_params[:to].presence || builds_project_pipeline_path(@project, @build.pipeline.id)
       redirect_to destination
+    elsif service_response.reason == :rate_limited
+      respond_rate_limited(service_response, :job_cancel)
     elsif service_response.http_status == :forbidden
       access_denied!
     else
@@ -225,6 +228,17 @@ class Projects::JobsController < Projects::ApplicationController
         response.set_header('Retry-After', ::Gitlab::ApplicationRateLimiter.period_for(rate_limit_key).to_s)
         render json: { message: result.message }, status: :too_many_requests
       end
+    end
+  end
+
+  def respond_unprocessable(message)
+    respond_to do |format|
+      format.html do
+        flash[:alert] = message
+        redirect_to build_path(@build)
+      end
+
+      format.json { render json: { message: message }, status: :unprocessable_entity }
     end
   end
 

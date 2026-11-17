@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Engagement
-info: For assistance with this tutorial, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this tutorial, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: 'Tutorial: Navigate the GitLab interface'
 ---
 
@@ -14,9 +14,7 @@ title: 'Tutorial: Navigate the GitLab interface'
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/9044) in GitLab 16.0.
-- In 16.0 through 16.5, you can turn the sidebar off by selecting your avatar and turning off the **New navigation** toggle.
-- Interface [updated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/208474) to a panel-based layout in GitLab 18.6.
+- GitLab interface [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/208474) to a panel-based layout in GitLab 18.6.
 
 {{< /history >}}
 

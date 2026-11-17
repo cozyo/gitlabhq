@@ -38,8 +38,10 @@ module Mcp
                   type: 'string',
                   enum: %w[notes discussions related_merge_requests]
                 },
-                maxItems: 1,
-                description: 'Associated data to return with the work item, one facet per call. ' \
+                maxItems: 3,
+                description: 'Associated data to return with the work item. You can request several ' \
+                  'facets in one call. notes and discussions return the same notes, as a list or as threads, ' \
+                  'so request one of them. ' \
                   'notes returns up to 100 notes per call and paginates with the notes_* ' \
                   'parameters; for the newest notes, use notes_last without notes_first or ' \
                   'notes_after. discussions returns threads with their resolvable and resolved ' \
@@ -86,7 +88,10 @@ module Mcp
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get work item',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

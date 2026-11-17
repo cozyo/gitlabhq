@@ -162,7 +162,7 @@ RSpec.describe MergeRequests::PushOptionsHandlerService, feature_category: :sour
   end
 
   shared_examples_for 'a service that does not update a merge request' do
-    it do
+    it 'does not change the latest updated_at across merge requests' do
       expect { service.execute }.not_to change { MergeRequest.maximum(:updated_at) }
     end
   end
@@ -1234,6 +1234,24 @@ RSpec.describe MergeRequests::PushOptionsHandlerService, feature_category: :sour
     end
   end
 
+  describe 'when the user is throttled' do
+    let(:push_options) { { create: true } }
+    let(:changes) { new_branch_changes }
+
+    before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:merge_requests_create, hash_including(scope: { user: user1 })).and_return(true)
+    end
+
+    it 'records a rate limit error without creating a merge request' do
+      expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+      expect { service.execute }.not_to change { MergeRequest.count }
+      expect(service.errors).to eq(['Merge request creation rate limit exceeded. Try again later.'])
+    end
+  end
+
   describe 'handling unexpected exceptions' do
     let(:push_options) { { create: true } }
     let(:changes) { new_branch_changes }
@@ -1289,7 +1307,8 @@ RSpec.describe MergeRequests::PushOptionsHandlerService, feature_category: :sour
     let(:changes) { default_branch_changes }
 
     before do
-      allow(user1).to receive(:can?).with(:read_code, project).and_return(false)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user1, :read_code, project).and_return(false)
     end
 
     it 'records an error', :sidekiq_inline do

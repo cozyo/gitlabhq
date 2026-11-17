@@ -59,5 +59,15 @@ RSpec.describe Profiles::SlacksController, feature_category: :integrations do
         expect(json_response).to eq({ 'add_to_slack_link' => 'mock_redirect_link' })
       end
     end
+
+    context 'with a group' do
+      let_it_be(:group) { create(:group) }
+
+      it 'renders 404' do
+        get :slack_link, params: { group_id: group.id }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
   end
 end

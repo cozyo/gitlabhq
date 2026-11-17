@@ -10,6 +10,7 @@ import {
   GlFormCheckbox,
 } from '@gitlab/ui';
 import { cloneDeep } from 'lodash-es';
+import timezoneMock from 'timezone-mock';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -25,7 +26,7 @@ import CreateGranularPersonalAccessTokenForm from '~/personal_access_tokens/comp
 import PersonalAccessTokenExpirationDate from '~/personal_access_tokens/components/create_granular_token/personal_access_token_expiration_date.vue';
 import PersonalAccessTokenScopeSelector from '~/personal_access_tokens/components/create_granular_token/personal_access_token_scope_selector.vue';
 import PersonalAccessTokenNamespaceSelector from '~/personal_access_tokens/components/create_granular_token/personal_access_token_namespace_selector.vue';
-import PersonalAccessTokenPermissionsSelector from '~/personal_access_tokens/components/create_granular_token/personal_access_token_permissions_selector.vue';
+import GranularPermissionsSelector from '~/vue_shared/access_tokens/components/granular_permissions_selector.vue';
 import ConfirmUnsavedChangesDialog from '~/vue_shared/components/confirm_unsaved_changes_dialog.vue';
 import CreatedPersonalAccessToken from '~/personal_access_tokens/components/created_personal_access_token.vue';
 import createGranularPersonalAccessTokenMutation from '~/personal_access_tokens/graphql/create_granular_personal_access_token.mutation.graphql';
@@ -40,9 +41,8 @@ import {
   mockUserScopedTokenQueryResponse,
   mockNullDescriptionTokenQueryResponse,
   mockLegacySourceTokenQueryResponse,
-  mockProjects,
-  mockGroups,
 } from '../../mock_data';
+import { mockGroups, mockProjects } from '../../../vue_shared/access_tokens/mock_data';
 
 const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
@@ -98,8 +98,7 @@ describe('CreateGranularPersonalAccessTokenForm', () => {
   const findLink = () => wrapper.findComponent(GlLink);
   const findLinks = () => wrapper.findAllComponents(GlLink);
 
-  const findPermissionsSelector = () =>
-    wrapper.findComponent(PersonalAccessTokenPermissionsSelector);
+  const findPermissionsSelector = () => wrapper.findComponent(GranularPermissionsSelector);
   const emitPermissions = ({ groupPermissions, userPermissions, instancePermissions } = {}) =>
     findPermissionsSelector().vm.$emit('input', {
       namespace: groupPermissions ? mockCreateMutationInput.group.permissions : [],
@@ -392,7 +391,7 @@ describe('CreateGranularPersonalAccessTokenForm', () => {
         input: {
           name: mockCreateMutationInput.name,
           description: mockCreateMutationInput.description,
-          expiresAt: mockCreateMutationInput.expirationDate,
+          expiresAt: '2025-12-31',
           sudo: false,
           granularScopes: [
             {
@@ -416,7 +415,7 @@ describe('CreateGranularPersonalAccessTokenForm', () => {
         input: {
           name: mockCreateMutationInput.name,
           description: mockCreateMutationInput.description,
-          expiresAt: mockCreateMutationInput.expirationDate,
+          expiresAt: '2025-12-31',
           sudo: false,
           granularScopes: [
             {
@@ -435,7 +434,7 @@ describe('CreateGranularPersonalAccessTokenForm', () => {
         input: {
           name: mockCreateMutationInput.name,
           description: mockCreateMutationInput.description,
-          expiresAt: mockCreateMutationInput.expirationDate,
+          expiresAt: '2025-12-31',
           sudo: false,
           granularScopes: [
             {
@@ -459,7 +458,7 @@ describe('CreateGranularPersonalAccessTokenForm', () => {
         input: {
           name: mockCreateMutationInput.name,
           description: mockCreateMutationInput.description,
-          expiresAt: mockCreateMutationInput.expirationDate,
+          expiresAt: '2025-12-31',
           sudo: false,
           granularScopes: [
             {
@@ -470,6 +469,45 @@ describe('CreateGranularPersonalAccessTokenForm', () => {
         },
       });
     });
+
+    describe('when the expiration date is cleared', () => {
+      beforeEach(async () => {
+        createComponent({ provide: { accessTokenMaxDate: null } });
+
+        await fillFormWithValidData();
+        findExpirationDateComponent().vm.$emit('input', null);
+        await findCreateButton().vm.$emit('click');
+      });
+
+      it('submits a null expiration date', () => {
+        expect(mockMutationHandler).toHaveBeenCalledWith({
+          input: expect.objectContaining({ expiresAt: null }),
+        });
+      });
+    });
+
+    describe.each(['US/Pacific', 'UTC', 'Australia/Adelaide'])(
+      'when the browser time zone is %s',
+      (timezone) => {
+        beforeEach(async () => {
+          timezoneMock.register(timezone);
+
+          await fillFormWithValidData();
+          findExpirationDateComponent().vm.$emit('input', new Date(2026, 0, 15));
+          await findCreateButton().vm.$emit('click');
+        });
+
+        afterEach(() => {
+          timezoneMock.unregister();
+        });
+
+        it('submits the picked calendar date', () => {
+          expect(mockMutationHandler).toHaveBeenCalledWith({
+            input: expect.objectContaining({ expiresAt: '2026-01-15' }),
+          });
+        });
+      },
+    );
 
     it('displays the created token and hides the form', async () => {
       await fillAndSubmitForm();

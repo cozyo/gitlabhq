@@ -16,9 +16,11 @@ RSpec.describe Projects::Pipelines::StagesController, feature_category: :continu
     let(:stage_name) { 'test' }
 
     before_all do
-      create_manual_build(pipeline, 'test', 'rspec 1/2')
-      create_manual_build(pipeline, 'test', 'rspec 2/2')
-      create_manual_bridge(pipeline, 'test', 'trigger')
+      test_stage = create(:ci_stage, name: 'test', pipeline: pipeline)
+
+      create_manual_build(pipeline, test_stage, 'rspec 1/2')
+      create_manual_build(pipeline, test_stage, 'rspec 2/2')
+      create_manual_bridge(pipeline, test_stage, 'trigger')
 
       pipeline.reload
     end
@@ -68,11 +70,11 @@ RSpec.describe Projects::Pipelines::StagesController, feature_category: :continu
     end
 
     def create_manual_build(pipeline, stage, name)
-      create(:ci_build, :manual, pipeline: pipeline, stage: stage, name: name)
+      create(:ci_build, :manual, pipeline: pipeline, ci_stage: stage, name: name)
     end
 
     def create_manual_bridge(pipeline, stage, name)
-      create(:ci_bridge, :manual, pipeline: pipeline, stage: stage, name: name, downstream: downstream_project)
+      create(:ci_bridge, :manual, pipeline: pipeline, ci_stage: stage, name: name, downstream: downstream_project)
     end
   end
 end

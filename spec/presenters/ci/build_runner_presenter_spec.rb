@@ -43,6 +43,14 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
     end
   end
 
+  describe '#credentials' do
+    it 'builds the credentials once' do
+      expect(build).to receive(:credentials).once.and_return([])
+
+      2.times { presenter.credentials }
+    end
+  end
+
   describe '#artifacts' do
     context "when option contains archive-type artifacts" do
       let(:build) { build_stubbed(:ci_build, options: { artifacts: archive }) }

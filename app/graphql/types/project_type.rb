@@ -44,7 +44,8 @@ module Types
       calls_gitaly: true,
       authorize: :create_pipeline,
       experiment: { milestone: '15.3' },
-      description: 'CI/CD config variable.' do
+      description: 'CI/CD config variable. ' \
+        'This field can only be resolved for one project in any single request.' do
       argument :fail_on_cache_miss, GraphQL::Types::Boolean,
         required: false,
         default_value: false,
@@ -52,6 +53,8 @@ module Types
       argument :ref, GraphQL::Types::String,
         required: true,
         description: 'Ref.'
+
+      extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
     end
 
     field :ci_pipeline_creation_request, Types::Ci::PipelineCreation::RequestType,
@@ -68,7 +71,8 @@ module Types
       null: true,
       calls_gitaly: true,
       experiment: { milestone: '17.10' },
-      description: 'Inputs to create a pipeline.' do
+      description: 'Inputs to create a pipeline. ' \
+        'This field can only be resolved for one project in any single request.' do
       argument :fail_on_cache_miss, GraphQL::Types::Boolean,
         required: false,
         default_value: false,
@@ -76,6 +80,8 @@ module Types
       argument :ref, GraphQL::Types::String,
         required: true,
         description: 'Ref where to create the pipeline.'
+
+      extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
     end
 
     field :full_path, GraphQL::Types::ID,
@@ -218,8 +224,9 @@ module Types
 
     field :marked_for_deletion, GraphQL::Types::Boolean,
       null: true,
-      description: 'Indicates if the project or any ancestor is scheduled for deletion.',
-      method: :scheduled_for_deletion_in_hierarchy_chain?,
+      description: 'Indicates if the project or any ancestor is scheduled for deletion, ' \
+        'or if project deletion is in progress.',
+      method: :deletion_in_progress_or_scheduled_in_hierarchy_chain?,
       experiment: { milestone: '18.1' }
 
     field :marked_for_deletion_on, ::Types::TimeType,
@@ -534,6 +541,17 @@ module Types
       scopes: [:api, :read_api, :ai_workflows],
       resolver: Resolvers::Ci::ProjectPipelinesResolver
 
+    field :new_merge_request_pipelines,
+      null: true,
+      calls_gitaly: true,
+      experiment: { milestone: '19.6' },
+      description: 'Pipelines of a merge request that is not created yet, from this source project. ' \
+        'Returns branch pipelines of the source branch, for every commit in the compare. ' \
+        'Returns at most 101 pipelines. This field can only be resolved for one project in any single request.',
+      resolver: Resolvers::Ci::NewMergeRequestPipelinesResolver do
+      extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+    end
+
     field :pipeline_schedules,
       type: Types::Ci::PipelineScheduleType.connection_type,
       null: true,
@@ -564,7 +582,8 @@ module Types
       null: true,
       description: "List of the project's CI/CD variables.",
       authorize: :admin_cicd_variables,
-      resolver: Resolvers::Ci::VariablesResolver
+      resolver: Resolvers::Ci::VariablesResolver,
+      directives: granular_scope_directive(permissions: :read_variable, boundary: :itself, boundary_type: :project)
 
     field :inherited_ci_variables, Types::Ci::InheritedCiVariableType.connection_type,
       null: true,
@@ -578,7 +597,7 @@ module Types
 
     field :sentry_detailed_error, Types::ErrorTracking::SentryDetailedErrorType,
       null: true,
-      description: 'Detailed version of a Sentry error on the project.',
+      description: "Detailed version of a Sentry error on the project. #{SentryFieldCallLimit.description(1)}",
       resolver: Resolvers::ErrorTracking::SentryDetailedErrorResolver
 
     field :grafana_integration, Types::GrafanaIntegrationType,
@@ -808,7 +827,9 @@ module Types
 
     field :work_item_types, Types::WorkItems::TypeType.connection_type,
       resolver: Resolvers::WorkItems::TypesResolver,
-      description: 'Work item types available to the project.'
+      description: 'Work item types available to the project.',
+      directives: granular_scope_directive(
+        permissions: :read_work_item_type, boundary: :itself, boundary_type: :project)
 
     field :timelog_categories, Types::TimeTracking::TimelogCategoryType.connection_type,
       null: true,
@@ -936,7 +957,7 @@ module Types
       experiment: { milestone: '19.4' },
       connection_extension: Gitlab::Graphql::Extensions::ForwardOnlyExternallyPaginatedArrayExtension,
       max_page_size: 100,
-      authorize: :read_code do
+      authorize: :read_protectable_branch do
       extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
     end
 
@@ -946,7 +967,7 @@ module Types
       null: true,
       calls_gitaly: true,
       experiment: { milestone: '16.9' },
-      authorize: :read_code
+      authorize: :read_protectable_branch
 
     field :project_plan_limits, Types::ProjectPlanLimitsType,
       resolver: Resolvers::Projects::PlanLimitsResolver,
@@ -1155,7 +1176,14 @@ module Types
     def ci_config_variables(ref:, fail_on_cache_miss: false)
       return unless ref.present? && ref_belongs_to_project?(ref)
 
-      result = ::Ci::ListConfigVariablesService.new(object, context[:current_user]).execute(ref)
+      result = begin
+        ::Ci::ListConfigVariablesService.new(object, context[:current_user]).execute(ref)
+      rescue ::RateLimitedService::RateLimitedError
+        raise ::Gitlab::Graphql::Errors::RateLimitedError.new(
+          ::Gitlab::ApplicationRateLimiter.throttled_error_message,
+          limit: :ci_config_cache_entries_per_user
+        )
+      end
 
       if result.nil? && fail_on_cache_miss
         raise_resource_not_available_error! "Failed to retrieve CI/CD variables from cache."
@@ -1194,8 +1222,9 @@ module Types
       if project.repository.empty?
         raise Gitlab::Graphql::Errors::MutationError,
           ApplicationController.helpers.safe_format(
-            _('You must %{docs_link} before using Security features.'),
-            docs_link: add_file_docs_link)
+            s_('SecurityConfiguration|You must %{link_start}add at least one file to the repository%{link_end} ' \
+              'before using Security features.'),
+            ApplicationController.helpers.tag_pair(add_file_docs_link, :link_start, :link_end))
       end
 
       ::Security::CiConfiguration::SastParserService.new(object).configuration
@@ -1226,10 +1255,8 @@ module Types
     end
 
     def statistics_details_paths
-      root_ref = project.repository.root_ref || project.default_branch_or_main
-
       {
-        repository: Gitlab::Routing.url_helpers.project_tree_url(project, root_ref),
+        repository: statistics_repository_path,
         wiki: Gitlab::Routing.url_helpers.project_wikis_pages_url(project),
         build_artifacts: Gitlab::Routing.url_helpers.project_artifacts_url(project),
         packages: Gitlab::Routing.url_helpers.project_packages_url(project),
@@ -1306,6 +1333,14 @@ module Types
 
     private
 
+    def statistics_repository_path
+      return Gitlab::Routing.url_helpers.project_url(project) unless Ability.allowed?(current_user, :read_code, project)
+
+      root_ref = project.repository.root_ref || project.default_branch_or_main
+
+      Gitlab::Routing.url_helpers.project_tree_url(project, root_ref)
+    end
+
     def project
       @project ||= object.respond_to?(:sync) ? object.sync : object
     end
@@ -1319,7 +1354,7 @@ module Types
     end
 
     def add_file_docs_link
-      ActionController::Base.helpers.link_to _('add at least one file to the repository'),
+      ActionController::Base.helpers.link_to '',
         Rails.application.routes.url_helpers.help_page_url(
           'user/project/repository/_index.md',
           anchor: 'add-files-to-a-repository'),

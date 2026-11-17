@@ -119,7 +119,7 @@ RSpec.describe 'User uses shortcuts', :js, feature_category: :groups_and_project
       find('body').native.send_key('g')
       find('body').native.send_key('p')
 
-      expect(page).to have_active_navigation('Build')
+      expect(page).to have_active_navigation('Pinned')
       expect(page).to have_active_sub_navigation('Pipelines')
     end
 

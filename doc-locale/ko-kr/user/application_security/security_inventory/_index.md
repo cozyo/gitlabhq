@@ -1,7 +1,7 @@
 ---
-stage: Security Risk Management
-group: Security Platform Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Governance
+group: Security Controls
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 보안 인벤토리
 description: "자산, 스캐너 범위 및 취약성의 그룹 수준 가시성입니다."
 ---
@@ -9,19 +9,19 @@ description: "자산, 스캐너 범위 및 취약성의 그룹 수준 가시성�
 {{< details >}}
 
 - 티어:  Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
 {{< history >}}
 
-- [도입되었으며](https://gitlab.com/groups/gitlab-org/-/epics/16484) [베타](../../../policy/development_stages_support.md)는 GitLab 18.2에서 `security_inventory_dashboard` 플래그를 사용했습니다. 기본적으로 사용으로 설정됩니다.
-- GitLab 18.9에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/work_items/588619)하게 되었습니다. `security_inventory_dashboard` 기능 플래그가 제거되었습니다.
+- [도입되었으며](https://gitlab.com/groups/gitlab-org/-/epics/16484) [베타](../../../policy/development_stages_support.md)는 GitLab 18.2에서 `security_inventory_dashboard` 플래그를 사용했습니다. 기본적으로 활성화되어 있습니다.
+- GitLab 18.9에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/work_items/588619)하게 되었습니다. 기능 플래그 `security_inventory_dashboard`가 제거되었습니다.
 - 취약성 개수가 GitLab 19.2에서 [변경되어](https://gitlab.com/gitlab-org/gitlab/-/work_items/600455) 더 이상 감지되지 않는 취약성을 제외하고, 보안 인벤토리와 보안 대시보드를 일치시킵니다.
 
 {{< /history >}}
 
-보안 인벤토리를 사용하여 보안을 유지해야 할 자산을 시각화하고 보안을 개선하기 위해 취해야 할 조치를 이해합니다. 보안의 일반적인 표현은 "볼 수 없는 것은 보안을 유지할 수 없다"입니다. 보안 인벤토리는 조직의 최상위 그룹의 보안 태세에 대한 가시성을 제공하고, 범위 격차를 식별하는 데 도움을 주며, 효율적이고 위험 기반 우선순위 결정을 할 수 있도록 합니다.
+보안 인벤토리를 사용하여 보안을 유지해야 할 자산을 시각화하고 보안을 개선하기 위해 취해야 할 조치를 이해합니다. 보안에서 흔히 사용되는 표현으로 "볼 수 없는 것을 보호할 수 없다"는 말이 있습니다. 보안 인벤토리는 조직의 최상위 그룹의 보안 상태에 대한 가시성을 제공하고, 범위 격차를 파악하는 데 도움이 되며, 효율적이고 위험 기반의 우선순위 결정을 내릴 수 있게 합니다.
 
 보안 인벤토리는 다음을 표시합니다:
 
@@ -39,7 +39,7 @@ description: "자산, 스캐너 범위 및 취약성의 그룹 수준 가시성�
 
 ## 보안 인벤토리 보기 {#view-the-security-inventory}
 
-사전 요구 사항:
+전제 조건:
 
 - 보안 인벤토리를 보려면 그룹에서 보안 관리자, 개발자, 관리자 또는 소유자 역할이 있어야 합니다.
 
@@ -70,8 +70,9 @@ description: "자산, 스캐너 범위 및 취약성의 그룹 수준 가시성�
 
 {{< history >}}
 
-- GitLab 18.5에서 `security_inventory_filtering`라는 [기능 플래그](../../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/552224)되었습니다. 기본적으로 사용으로 설정됩니다.
-- 기능 플래그 `security_inventory_filtering`이 GitLab 19.4에서 제거되었습니다.
+- GitLab 18.5에서 `security_inventory_filtering`라는 [기능 플래그](../../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/552224)되었습니다. 기본적으로 활성화되어 있습니다.
+- 기능 플래그 `security_inventory_filtering` GitLab 19.4에서 제거됨.
+- URL에서 필터 지속성이 [GitLab 19.5에서 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/580024).
 
 {{< /history >}}
 
@@ -82,6 +83,8 @@ description: "자산, 스캐너 범위 및 취약성의 그룹 수준 가시성�
 - **프로젝트 이름**: 이름으로 특정 프로젝트를 검색합니다.
 
 이러한 필터는 큰 인벤토리의 결과를 좁히고 즉각적인 주의가 필요한 프로젝트를 식별하기가 더 쉬워집니다.
+
+URL은 적용한 필터를 유지합니다. 브라우저에서 URL을 복사하여 필터링된 보기를 공유하거나 북마크할 수 있습니다.
 
 ## 관련 항목 {#related-topics}
 

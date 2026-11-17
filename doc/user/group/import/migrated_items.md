@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Items migrated when using direct transfer
 description: "Project and group items included or excluded when using direct transfer."
 ---
@@ -194,6 +194,7 @@ Merge request-related project items that are migrated to the destination GitLab 
 Setting-related project items that are migrated to the destination GitLab instance include:
 
 - Avatar
+- CI/CD settings
 - Container expiration policy
 - Project properties
 - Service Desk

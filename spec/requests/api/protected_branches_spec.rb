@@ -283,6 +283,24 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
         expect(response).to have_gitlab_http_status(:conflict)
       end
 
+      context 'when the protected branch write limit is used up', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(protected_branch_write_limit: 1)
+        end
+
+        it 'returns a 429 error', :aggregate_failures do
+          post post_endpoint, params: { name: 'within_the_limit' }
+
+          expect(response).to have_gitlab_http_status(:created)
+
+          post post_endpoint, params: { name: 'over_the_limit' }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(json_response['message']['error']).to eq(Gitlab::ApplicationRateLimiter.throttled_error_message)
+          expect(project.protected_branches.find_by(name: 'over_the_limit')).to be_nil
+        end
+      end
+
       context 'when branch has a wildcard in its name' do
         let(:branch_name) { 'feature/*' }
 
@@ -489,7 +507,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
 
       context 'when a policy restricts rule deletion' do
         it "prevents deletion of the protected branch rule" do
-          disallow(:destroy_protected_branch, protected_branch)
+          disallow(:delete_protected_branch, protected_branch)
 
           delete delete_endpoint
 

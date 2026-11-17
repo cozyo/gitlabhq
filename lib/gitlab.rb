@@ -171,6 +171,6 @@ module Gitlab
   #
   # @return [Boolean]
   def self.next_rails?
-    Rails.gem_version >= Gem::Version.new("8.0")
+    Rails.gem_version >= Gem::Version.new("8.1")
   end
 end

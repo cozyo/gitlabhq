@@ -6,6 +6,11 @@ module Types
       graphql_name 'Discussion'
 
       authorize :read_note
+      authorize_granular_token permissions: :read_note,
+        boundaries: [
+          { boundary: :resource_parent, boundary_type: :project },
+          { boundary: :resource_parent, boundary_type: :group }
+        ]
 
       def self.authorization_scopes
         super + [:ai_workflows]

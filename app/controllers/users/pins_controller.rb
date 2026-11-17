@@ -11,6 +11,8 @@ module Users
     before_action :check_request_size, only: :update
 
     def update
+      merge_default_pins
+
       panel = pins_params[:panel]
       new_menu_items = pins_params[:menu_item_ids]
       prev_menu_items = current_user.pinned_nav_items[panel] ||
@@ -27,6 +29,17 @@ module Users
     end
 
     private
+
+    # The page that sent this change rendered the merged pins without saving them.
+    # Save them first, so a default removed here isn't merged back in on the next page load.
+    def merge_default_pins
+      return unless merge_default_pins?(current_user)
+
+      result = Users::Pins::MergeDefaultsService.new(current_user, defaults_by_panel: default_pins_by_panel).execute
+      return unless result.error?
+
+      Gitlab::AppLogger.warn(message: result.message, reason: result.reason, user_id: current_user.id)
+    end
 
     def pins_params
       params.permit(:panel, menu_item_ids: [])

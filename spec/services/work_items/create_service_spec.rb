@@ -72,7 +72,8 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
 
         it 'checks for spam' do
           expect_next_instance_of(WorkItem) do |instance|
-            expect(instance).to receive(:check_for_spam).with(user: current_user, action: :create)
+            expect(instance).to receive(:check_for_spam)
+              .with(user: current_user, action: :create, skip_rate_limit: false)
           end
 
           service_result
@@ -84,6 +85,28 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
           it 'does not check for spam' do
             expect_next_instance_of(WorkItem) do |instance|
               expect(instance).not_to receive(:check_for_spam)
+            end
+
+            service_result
+          end
+        end
+
+        context 'when `skip_spam_check_rate_limit` is set' do
+          let(:service) do
+            described_class.new(
+              container: container,
+              current_user: current_user,
+              params: opts.merge(extra_params),
+              perform_spam_check: true,
+              widget_params: widget_params,
+              skip_spam_check_rate_limit: true
+            )
+          end
+
+          it 'skips the spam check rate limit' do
+            expect_next_instance_of(WorkItem) do |instance|
+              expect(instance).to receive(:check_for_spam)
+                .with(user: current_user, action: :create, skip_rate_limit: true)
             end
 
             service_result

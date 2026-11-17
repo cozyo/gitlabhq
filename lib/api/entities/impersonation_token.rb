@@ -3,7 +3,7 @@
 module API
   module Entities
     class ImpersonationToken < Entities::PersonalAccessToken
-      expose :impersonation
+      expose :impersonation, documentation: { type: 'Boolean', example: true }
     end
   end
 end

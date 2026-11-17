@@ -56,7 +56,7 @@ class Projects::ProjectMembersController < Projects::ApplicationController
   def members
     @members ||= MembersFinder
       .new(@project, current_user, params: filter_params)
-      .execute(include_relations: requested_relations)
+      .execute(include_relations: requested_relations, resolve_effective_access_level: true)
   end
 
   def invited_members
@@ -74,7 +74,7 @@ class Projects::ProjectMembersController < Projects::ApplicationController
   def direct_members
     MembersFinder
       .new(@project, current_user, params: direct_member_filter_params)
-      .execute(include_relations: [:direct])
+      .execute(include_relations: [:direct], resolve_effective_access_level: true)
   end
 
   def non_invited_direct_members

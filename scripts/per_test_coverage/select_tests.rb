@@ -35,6 +35,8 @@ require 'optparse'
 require 'time'
 require 'uri'
 
+require_relative '../../tooling/quality/test_level'
+
 module PerTestCoverage
   class SelectTests
     PROJECT_DIR_DEFAULT = 'gitlab-org/gitlab'
@@ -42,8 +44,11 @@ module PerTestCoverage
     FOSS_QUEUE_FILENAME = 'per-test-coverage-queue-foss.txt'
     EE_QUEUE_FILENAME = 'per-test-coverage-queue-ee.txt'
     JEST_QUEUE_FILENAME = 'per-test-coverage-queue-jest.txt'
-    SOURCE_FILE_PATHS = %w[app lib ee/app ee/lib config/initializers].freeze
-    SPEC_FILE_PATHS = %w[spec ee/spec].freeze
+    # A git pathspec with a wildcard must match the whole path, hence the trailing /*.
+    SOURCE_FILE_PATHS = %w[
+      app lib ee/app ee/lib domains/*/app/* domains/*/lib/* domains/*/ee/app/* domains/*/ee/lib/* config/initializers
+    ].freeze
+    SPEC_FILE_PATHS = %w[spec ee/spec domains/*/spec/* domains/*/ee/spec/*].freeze
     STALE_INTERVAL_DAYS = 14
     STALE_RESCUE_LIMIT = 100
     EMPTY_QUEUE_EXIT_CODE = 2
@@ -178,7 +183,7 @@ module PerTestCoverage
       queue = drop_unrunnable(queue.uniq)
 
       jest, rspec = queue.partition { |path| jest_test?(path) }
-      foss, ee = rspec.partition { |path| !path.start_with?('ee/') }
+      foss, ee = rspec.partition { |path| !path.match?(Quality::TestLevel::EE_SPEC_PATH) }
 
       FileUtils.mkdir_p(@output_dir)
       File.write(foss_queue_path, foss.join("\n"))
@@ -199,6 +204,10 @@ module PerTestCoverage
 
     def info(text)
       puts "[#{self.class.name}] #{text}"
+    end
+
+    def file_exists?(path)
+      @file_exists.call(path)
     end
 
     def foss_queue_path
@@ -288,7 +297,7 @@ module PerTestCoverage
     # but no child pipeline can run them.
     def drop_unrunnable(paths)
       qa, rest = paths.partition { |path| path.start_with?('qa/') }
-      missing, runnable = rest.partition { |path| !@file_exists.call(path) }
+      missing, runnable = rest.partition { |path| !file_exists?(path) }
 
       unless missing.empty?
         info "Dropped #{missing.size} queued file(s) that no longer exist on disk: #{missing.sort.join(', ')}"
@@ -300,8 +309,10 @@ module PerTestCoverage
     end
 
     def delta_tests
-      changed_source_files = git.diff_files(last_capture_sha, SOURCE_FILE_PATHS)
-      new_spec_files = git.diff_files(last_capture_sha, SPEC_FILE_PATHS)
+      # Helpers and factories under spec/ have their own coverage map rows
+      new_spec_files, changed_spec_helpers = git.diff_files(last_capture_sha, SPEC_FILE_PATHS)
+        .partition { |path| path.end_with?('_spec.rb', '_spec.js') }
+      changed_source_files = git.diff_files(last_capture_sha, SOURCE_FILE_PATHS) + changed_spec_helpers
 
       tests_for_sources = changed_source_files.empty? ? [] : query_tests_for_source_files(changed_source_files)
 
@@ -315,9 +326,12 @@ module PerTestCoverage
       []
     end
 
-    # qa/ is excluded in SQL rather than by drop_unrunnable alone: a qa/ spec can
-    # never be captured, so it never leaves the stale set, and filtering after
-    # LIMIT would let it hold a rescue slot against a spec that could have run.
+    # Up to STALE_RESCUE_LIMIT existing test files not captured within
+    # STALE_INTERVAL_DAYS, queued so they get captured again. Deleted and qa/
+    # specs can never be captured, so they never leave the stale set and must be
+    # removed before the limit, or they hold slots against specs that could have
+    # run. qa/ goes in SQL because those files exist on disk; deleted specs need
+    # the checkout. The table TTL keeps the full stale set small.
     def stale_rescue_tests
       sql = <<~SQL
         SELECT test_file FROM code_coverage.test_coverage_per_file FINAL
@@ -325,10 +339,14 @@ module PerTestCoverage
           AND test_file NOT LIKE 'qa/%'
         GROUP BY test_file
         HAVING max(timestamp) < now() - INTERVAL #{STALE_INTERVAL_DAYS} DAY
-        LIMIT #{STALE_RESCUE_LIMIT}
       SQL
 
-      clickhouse_client.query(sql, format: 'JSONEachRow').map { |row| row['test_file'] } # rubocop:disable Rails/Pluck -- standalone script, ActiveSupport extensions not guaranteed
+      stale = clickhouse_client.query(sql, format: 'JSONEachRow').map { |row| row['test_file'] } # rubocop:disable Rails/Pluck -- standalone script, ActiveSupport extensions not guaranteed
+      missing, existing = stale.partition { |path| !file_exists?(path) }
+
+      info "Skipped #{missing.size} stale-rescue file(s) that no longer exist on disk" unless missing.empty?
+
+      existing.first(STALE_RESCUE_LIMIT)
     end
 
     def weekend_bucket_queue
@@ -380,7 +398,7 @@ module PerTestCoverage
     end
 
     def default_test_file_glob
-      Dir.glob('{spec,ee/spec}/**/*_spec.{rb,js}')
+      Dir.glob('{,domains/*/}{spec,ee/spec}/**/*_spec.{rb,js}')
     end
   end
 end

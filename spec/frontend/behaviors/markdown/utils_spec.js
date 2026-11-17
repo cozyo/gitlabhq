@@ -92,4 +92,35 @@ describe('toggleCheckbox', () => {
       sourcepos: '4:45-4:45',
     });
   });
+
+  describe('when the line contains multibyte characters before the checkbox', () => {
+    const multibyteMarkdown = [
+      '| link | first | second |',
+      '| ---- | ----- | ------ |',
+      '| 🔗 | [ ] | [ ] |',
+      '| é → | [x] | [x] |',
+      '| — | [　] | [ ] |',
+    ].join('\n');
+
+    it.each`
+      sourcepos      | checkboxChecked | oldLine                  | newLine
+      ${'3:11-3:11'} | ${true}         | ${'| 🔗 | [ ] | [ ] |'}  | ${'| 🔗 | [x] | [ ] |'}
+      ${'3:17-3:17'} | ${true}         | ${'| 🔗 | [ ] | [ ] |'}  | ${'| 🔗 | [ ] | [x] |'}
+      ${'4:13-4:13'} | ${false}        | ${'| é → | [x] | [x] |'} | ${'| é → | [ ] | [x] |'}
+      ${'4:19-4:19'} | ${false}        | ${'| é → | [x] | [x] |'} | ${'| é → | [x] | [ ] |'}
+      ${'5:10-5:12'} | ${true}         | ${'| — | [　] | [ ] |'}  | ${'| — | [x] | [ ] |'}
+      ${'5:18-5:18'} | ${true}         | ${'| — | [　] | [ ] |'}  | ${'| — | [　] | [x] |'}
+    `(
+      'toggles the checkbox at $sourcepos to $checkboxChecked',
+      ({ sourcepos, checkboxChecked, oldLine, newLine }) => {
+        expect(
+          toggleCheckbox({ rawMarkdown: multibyteMarkdown, sourcepos, checkboxChecked }),
+        ).toEqual({
+          oldLine,
+          newMarkdown: multibyteMarkdown.replace(oldLine, newLine),
+          sourcepos,
+        });
+      },
+    );
+  });
 });

@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Dependency list
 description: Vulnerabilities, licenses, filtering, and exporting.
 ---
@@ -43,7 +43,7 @@ You can use the [CycloneDX Web Tool](https://cyclonedx.github.io/cyclonedx-web-t
 - In GitLab 17.2, the `location` field no longer links to the commit where the dependency was last detected when the feature flag `skip_sbom_occurrences_update_on_pipeline_id_change` is enabled. The flag is disabled by default.
 - In GitLab 17.3 the `location` field always links to the commit where the dependency was first detected. Feature flag `skip_sbom_occurrences_update_on_pipeline_id_change` removed.
 - View dependency paths option [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/519965) in GitLab 17.11 [with a feature flag](../../../administration/feature_flags/_index.md) named `dependency_paths`. Disabled by default.
-- View dependency paths option [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/197224) in GitLab 18.2. Feature flag `dependency_paths` removed.
+- View dependency paths option [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/520269) in GitLab 18.2.
 - Malware badge [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/587758) in GitLab 19.4 as a [beta](../../../policy/development_stages_support.md#beta) feature [with a feature flag](../../../administration/feature_flags/_index.md) named `dependency_malware_detection`. Enabled by default.
 - Malware badge [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/587758) in GitLab 19.5. Feature flag `dependency_malware_detection` removed.
 
@@ -70,7 +70,7 @@ Details of each dependency are listed, sorted by decreasing severity of vulnerab
 | Location                    | For system dependencies, this field lists the image that was scanned. For application dependencies, this field shows a link to the packager-specific lock file in your project that declared the dependency. It also shows the direct [dependents](#dependency-paths), if any. If there are transitive dependencies, selecting **View dependency paths** shows the full path of all dependents. Transitive dependencies are indirect dependents that have a direct dependent as an ancestor. |
 | License (for projects only) | Links to the dependency's software licenses. |
 | Projects (for groups only)  | Links to the project with the dependency. If multiple projects have the same dependency, the total number of these projects is shown. To go to a project with this dependency, select the **Projects** number, then search for and select its name. |
-| Risk                        | A warning badge that includes the number of vulnerabilities detected in the dependency. If the dependency has been identified as malware, a red **Malware** badge is also shown. Malware findings are based on [GitLab malware advisories](../gitlab_advisory_database/_index.md#gitlab-malware-advisories). |
+| Risk                        | A warning badge that includes the number of vulnerabilities detected in the dependency. If the dependency has been identified as malware, a red **Malware** badge is also shown. Malware findings are based on [GitLab malware advisories](../gitlab_advisory_database/_index.md#gitlab-advisories-for-malware). |
 
 ## Filter dependency list
 
@@ -149,15 +149,10 @@ The dependency list shows only dependencies that match your filters.
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/500551) in GitLab 17.9 [with a feature flag](../../../administration/feature_flags/_index.md) named `update_sbom_occurrences_vulnerabilities_on_cvs`. Disabled by default.
-- [Enabled on GitLab.com and GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/514223) in GitLab 17.9.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/500551) in GitLab 17.9.
 - A change to make the dependency list display only `detected` and `confirmed` states introduced in GitLab 18.5.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of support for vulnerabilities associated with [SBOM-based dependency scanning](../dependency_scanning/dependency_scanning_sbom/_index.md) is controlled by a feature flag.
-> For more information, see the history.
 
 If a dependency has known vulnerabilities, view them by selecting the arrow next to the
 dependency's name or the badge that indicates how many known vulnerabilities exist. For each

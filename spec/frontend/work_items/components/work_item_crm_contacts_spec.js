@@ -36,9 +36,12 @@ describe('WorkItemCrmContacts component', () => {
     .fn()
     .mockResolvedValue(getGroupCrmContactsResponse(mockItems));
   const errorHandler = jest.fn().mockRejectedValue('Error');
-  const successUpdateWorkItemMutationHandler = jest
-    .fn()
-    .mockResolvedValue(updateWorkItemCrmContactsResponseFactory({ crmContacts: [mockItems[0]] }));
+  const successUpdateWorkItemMutationHandler = jest.fn().mockResolvedValue(
+    updateWorkItemCrmContactsResponseFactory({
+      crmContacts: [mockItems[0]],
+      useWorkItemFeatures: true,
+    }),
+  );
 
   const createComponent = ({
     searchQueryHandler = searchQuerySuccessHandler,
@@ -46,11 +49,11 @@ describe('WorkItemCrmContacts component', () => {
     workItemQueryHandler = null,
     workItemIid = '1',
     items = [],
-    provide = {},
   } = {}) => {
     const workItemQueryResponse = workItemCrmContactsResponseFactory({
       canUpdate: true,
       crmContacts: items,
+      useWorkItemFeatures: true,
     });
     const contactsQueryHandler =
       workItemQueryHandler ?? jest.fn().mockResolvedValue(workItemQueryResponse);
@@ -72,7 +75,6 @@ describe('WorkItemCrmContacts component', () => {
         fullPath: 'test-project-path',
         workItemType: 'Task',
       },
-      provide,
     });
   };
 
@@ -212,7 +214,7 @@ describe('WorkItemCrmContacts component', () => {
           contactIds: [item1Id],
         },
       },
-      useWorkItemFeatures: false,
+      useWorkItemFeatures: true,
     });
   });
 
@@ -228,7 +230,7 @@ describe('WorkItemCrmContacts component', () => {
           contactIds: [],
         },
       },
-      useWorkItemFeatures: false,
+      useWorkItemFeatures: true,
     });
   });
 
@@ -350,25 +352,4 @@ describe('WorkItemCrmContacts component', () => {
       expect(wrapper.emitted('error')).toEqual([[expectedErrorMessage]]);
     },
   );
-
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    it('passes useWorkItemFeatures as true to the mutation', async () => {
-      createComponent({
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-      showDropdown();
-      updateItems([item1Id]);
-      await waitForPromises();
-
-      expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: workItemId,
-          crmContactsWidget: {
-            contactIds: [item1Id],
-          },
-        },
-        useWorkItemFeatures: true,
-      });
-    });
-  });
 });

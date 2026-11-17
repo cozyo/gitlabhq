@@ -11,7 +11,7 @@ class Import::GitlabProjectsController < Import::BaseController
     namespace_id = project_params[:namespace_id]
     @namespace = namespace_id.present? ? Namespace.find(namespace_id) : current_user.namespace
 
-    unless current_user.can?(:import_projects, @namespace)
+    unless Ability.allowed?(current_user, :import_projects, @namespace)
       return access_denied!(s_('ImportProjects|You do not have permission to import into this namespace.'))
     end
 

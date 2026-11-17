@@ -6,7 +6,8 @@ module Projects
       include Gitlab::Utils::StrongMemoize
 
       layout 'project_settings'
-      before_action :authorize_admin_project!
+      before_action :authorize_admin_project!, except: :create_deploy_token
+      before_action :authorize_create_deploy_token!, only: :create_deploy_token
       before_action :define_variables, only: [:create_deploy_token]
 
       before_action do
@@ -19,7 +20,9 @@ module Projects
       urgency :low, [:show, :create_deploy_token]
 
       def show
-        render_show
+        respond_to do |format|
+          format.html { render_show }
+        end
       end
 
       def cleanup
@@ -148,11 +151,17 @@ module Projects
       end
 
       def project_params_attributes
-        [
+        attributes = [
           :issue_branch_template,
           :default_branch,
           :autoclose_referenced_issues
         ]
+
+        if can?(current_user, :update_git_rate_limit, project)
+          attributes << { project_setting_attributes: ProjectSetting::GIT_THROTTLE_COLUMNS.values }
+        end
+
+        attributes
       end
 
       def protectable_tags_for_dropdown

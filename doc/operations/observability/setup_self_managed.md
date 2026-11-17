@@ -28,7 +28,7 @@ To set up Observability on your GitLab Self-Managed instance, you will:
 1. Provision a server and storage.
 1. Configure Docker and install Observability in a container.
 1. Configure network access.
-1. Configure the URL for your group or personal namespace.
+1. Configure the URL for your group in the Admin area, or for your personal namespace by using the Rails console.
 
 ## Prerequisites
 
@@ -165,40 +165,76 @@ Now access the GitLab Observability UI at:
 http://[your-instance-ip]:8080
 ```
 
+### Configure TLS
+
+The Docker Compose stack serves plain HTTP. GitLab requires HTTPS for both the service URL
+and the OpenTelemetry endpoint, so put a reverse proxy with a TLS certificate in front of
+the stack before you continue.
+
+Terminate TLS for these two upstreams:
+
+| Upstream | Container port | Purpose |
+| -------- | -------------- | ------- |
+| GitLab Observability UI and API | `8080` | The service URL that GitLab connects to |
+| OpenTelemetry HTTP receiver | `4318` | The endpoint that receives exported telemetry |
+
+GitLab connects to the OpenTelemetry receiver on port `14318` unless the OTel URL override
+includes an explicit port.
+A URL without a port, such as `https://otel.example.com`, resolves to port `14318` even
+though the `https` scheme implies `443`.
+To use any other port, including `443`, add it to the override, for example
+`https://otel.example.com:443`.
+
+An `http://` URL is saved without an error, but fails later when a user opens Observability
+or when a pipeline exports telemetry.
+
 ### Configure the URL for your group or personal namespace
 
-Configure the GitLab Observability URL for a group or for a personal namespace by using the
-Rails console.
+Configure the GitLab Observability URL for a group in the Admin area, or for a personal
+namespace by using the Rails console.
 
 {{< tabs >}}
 
 {{< tab title="Group" >}}
 
-1. Access the Rails console:
+Prerequisites:
 
-   ```shell
-   docker exec -it gitlab gitlab-rails console
-   ```
+- You must have administrator access to your GitLab instance.
+- You must have TLS endpoints for your GitLab Observability instance.
+- You must know the namespace ID of the group. To find the ID, go to the group and
+  select **Settings** > **General**.
 
-1. Configure the observability settings for your group:
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Observability**.
+1. Select **New O11y service setting**.
+1. Complete the fields:
+   - **Namespace ID**: The ID of the group to configure.
+   - **Service URL**: The HTTPS URL of your GitLab Observability instance, for example
+     `https://o11y.example.com`.
+   - **User email** and **Password**: The credentials used to authenticate with your
+     GitLab Observability instance.
+   - **Encryption key**: A secure string of at least 32 characters.
+   - **OTel URL override**: The HTTPS OpenTelemetry endpoint of your instance, for example
+     `https://o11y.example.com:14318`.
+1. Select **Save changes**.
 
-   ```ruby
-   group = Group.find_by_path('your-group-name')
+Set **OTel URL override**.
+On GitLab Self-Managed, the default value is derived from a GitLab.com service name and does
+not point to your instance.
+If you leave the field blank, telemetry is sent to an endpoint that does not exist, and no
+error is shown.
 
-   Observability::GroupO11ySetting.create!(
-     group_id: group.id,
-     o11y_service_url: 'your-o11y-instance-url',
-     o11y_service_user_email: 'your-email@example.com',
-     o11y_service_password: 'your-secure-password',
-     o11y_service_post_message_encryption_key: 'your-super-secret-encryption-key-here-32-chars-minimum'
-   )
-   ```
+Leave **MCP URL override** blank.
+The Model Context Protocol server is available on GitLab.com only.
+For more information, see [Observability MCP server](mcp_server.md).
 
-   Replace:
-   - `your-group-name` with your actual group path.
-   - `your-o11y-instance-url` with your GitLab Observability instance URL (for example: `http://192.168.1.100:8080`).
-   - Email and password with your preferred credentials.
-   - Encryption key with a secure 32+ character string.
+After you save, GitLab returns to the **New O11y service setting** page so that you can add a
+configuration for another group.
+To view or change an existing configuration, in the left sidebar, select **Observability**,
+then select **Edit** for that namespace.
+
+The **Service name** column on the **O11y service settings** page shows a value derived from
+the service URL, not the URL itself.
 
 {{< /tab >}}
 
@@ -223,15 +259,22 @@ Configure the setting directly through the Rails console.
      o11y_service_url: 'your-o11y-instance-url',
      o11y_service_user_email: 'your-email@example.com',
      o11y_service_password: 'your-secure-password',
-     o11y_service_post_message_encryption_key: 'your-super-secret-encryption-key-here-32-chars-minimum'
+     o11y_service_post_message_encryption_key: 'your-super-secret-encryption-key-here-32-chars-minimum',
+     o11y_otel_url: 'your-otel-endpoint'
    )
    ```
 
    Replace:
    - `your-username` with the username that owns the personal namespace.
-   - `your-o11y-instance-url` with your GitLab Observability instance URL (for example: `http://192.168.1.100:8080`).
+   - `your-o11y-instance-url` with the HTTPS URL of your GitLab Observability instance (for example: `https://o11y.example.com`).
    - Email and password with your preferred credentials.
    - Encryption key with a secure 32+ character string.
+   - `your-otel-endpoint` with the HTTPS OpenTelemetry endpoint of your instance (for example: `https://o11y.example.com:14318`).
+
+Set `o11y_otel_url`.
+When this value is not set, it defaults to an endpoint derived from a GitLab.com service
+name, which does not point to your instance.
+Telemetry sent to that endpoint is lost, and no error is shown.
 
 The `group_id` column stores the namespace ID for both groups and personal namespaces.
 

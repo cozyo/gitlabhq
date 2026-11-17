@@ -5,9 +5,7 @@ require 'spec_helper'
 RSpec.describe MergeRequests::Conflicts::ListService, feature_category: :code_review_workflow do
   describe '#can_be_resolved_in_ui?' do
     def create_merge_request(source_branch, target_branch = 'conflict-start')
-      create(:merge_request, source_branch: source_branch, target_branch: target_branch, merge_status: :unchecked) do |mr|
-        mr.mark_as_unmergeable
-      end
+      create(:merge_request, source_branch: source_branch, target_branch: target_branch, merge_status: :unchecked, &:mark_as_unmergeable)
     end
 
     it 'returns a falsey value when the MR can be merged without conflicts' do

@@ -101,12 +101,28 @@ module Gitlab
         with_rate_limit { octokit.pull_request(repo_name, iid).to_h }
       end
 
+      def issue_comment(repo_name, comment_id)
+        with_rate_limit { octokit.issue_comment(repo_name, comment_id).to_h }
+      end
+
+      def release(repo_name, release_id)
+        with_rate_limit { octokit.release("#{::Octokit::Repository.path(repo_name)}/releases/#{release_id}").to_h }
+      end
+
       def create_hook(repo, config, options = {})
         with_rate_limit { octokit.create_hook(repo, 'web', config, options).to_h }
       end
 
       def delete_hook(repo, hook_id)
         with_rate_limit { octokit.remove_hook(repo, hook_id) }
+      end
+
+      def each_hook_delivery_page(repo, hook_id, &block)
+        each_page(:get, nil, "#{hook_path(repo, hook_id)}/deliveries", { per_page: @per_page }, &block)
+      end
+
+      def hook_delivery(repo, hook_id, delivery_id)
+        with_rate_limit { octokit.get("#{hook_path(repo, hook_id)}/deliveries/#{delivery_id}").to_h }
       end
 
       def labels(*args)
@@ -162,11 +178,11 @@ module Gitlab
         while next_page
           raise Exceptions::InvalidURLError, 'Invalid pagination URL' unless valid_next_url?(next_page.href)
 
-          response = with_rate_limit { next_page.get }
           page_url = next_page.href
-          next_page = response.rels[:next]
+          collection = with_rate_limit { octokit.get(page_url) }
+          next_page = octokit.last_response.rels[:next]
 
-          yield Page.new(response.data, page_url, exposed_next_url(next_page))
+          yield Page.new(collection, page_url, exposed_next_url(next_page))
         end
       end
 
@@ -277,6 +293,9 @@ module Gitlab
         return unless custom_api_endpoint
 
         uri = URI.parse(custom_api_endpoint)
+        # The GitHub OmniAuth provider for github.com sets its site to the API host.
+        return ::Octokit::Default.web_endpoint if uri.host == URI.parse(::Octokit::Default.api_endpoint).host
+
         uri.path = ''
         uri.to_s.chomp('/')
       end
@@ -372,6 +391,10 @@ module Gitlab
         strong_memoize(:api_endpoint_host) do
           URI.parse(api_endpoint).host
         end
+      end
+
+      def hook_path(repo, hook_id)
+        "#{::Octokit::Repository.path(repo)}/hooks/#{hook_id}"
       end
 
       # Never hands an unvalidated URL to callers; an invalid one still raises when followed.

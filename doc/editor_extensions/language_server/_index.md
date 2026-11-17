@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Duo Client SDK
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn about the GitLab Language Server.
 title: GitLab Language Server
 ---
@@ -35,7 +35,7 @@ To configure the Language Server to use a proxy:
 
 1. In your JetBrains IDE, configure the [HTTP Proxy](https://www.jetbrains.com/help/idea/settings-http-proxy.html) settings.
 1. Restart your IDE to ensure connections to GitLab use the latest proxy settings.
-1. From the **Tools** > **GitLab Duo** menu, select **Verify setup**. Make sure the health check passes.
+1. From the **Tools** > **GitLab Duo** menu, select **Verify Setup**. Make sure the health check passes.
 
 {{< /tab >}}
 
@@ -124,7 +124,7 @@ To enable proxy authentication in the Language Server, follow the steps for your
 1. Configure [HTTP Proxy](https://www.jetbrains.com/help/idea/settings-http-proxy.html) settings in your JetBrains IDE.
    1. If using **Manual proxy configuration**, enter your credentials under **Proxy authentication** and select **Remember**.
 1. Restart your JetBrains IDE to ensure connections to GitLab use the latest proxy settings.
-1. From the **Tools** > **GitLab Duo** menu, select **Verify setup**. Make sure the health check passes.
+1. From the **Tools** > **GitLab Duo** menu, select **Verify Setup**. Make sure the health check passes.
 
 {{< /tab >}}
 

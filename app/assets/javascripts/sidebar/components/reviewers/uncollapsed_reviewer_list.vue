@@ -1,15 +1,23 @@
 <script>
-import { GlButton, GlTooltipDirective, GlIcon, GlAnimatedLoaderIcon } from '@gitlab/ui';
+import {
+  GlButton,
+  GlDisclosureDropdown,
+  GlTooltipDirective,
+  GlIcon,
+  GlAnimatedLoaderIcon,
+} from '@gitlab/ui';
 import { TYPE_ISSUE } from '~/issues/constants';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
-import { __, s__ } from '~/locale';
+import { __, s__, sprintf } from '~/locale';
+import { hideGlTooltip } from '~/vue_shared/utils/tooltips';
 import { createAlert } from '~/alert';
+import duoCodeReviewDepthMixin from 'ee_else_ce/sidebar/mixins/duo_code_review_depth';
 import { userTypes } from '../assignees/constants';
 import ReviewerAvatarLink from './reviewer_avatar_link.vue';
 
 const LOADING_STATE = 'loading';
 const SUCCESS_STATE = 'success';
 const JUST_APPROVED = 'approved';
+const DEFAULT_RENDER_COUNT = 8;
 
 const REVIEW_STATE_ICONS = {
   APPROVED: {
@@ -47,6 +55,7 @@ export default {
   },
   components: {
     GlButton,
+    GlDisclosureDropdown,
     GlIcon,
     GlAnimatedLoaderIcon,
     ReviewerAvatarLink,
@@ -54,6 +63,7 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
+  mixins: [duoCodeReviewDepthMixin],
   props: {
     users: {
       type: Array,
@@ -71,15 +81,29 @@ export default {
     },
     canRerequest: {
       type: Boolean,
-      required: false,
-      default: false,
+      required: true,
     },
   },
   emits: ['remove-reviewer', 'request-review'],
   data() {
     return {
       loadingStates: {},
+      showLess: true,
     };
+  },
+  computed: {
+    renderShowMoreSection() {
+      return this.users.length > DEFAULT_RENDER_COUNT;
+    },
+    numberOfHiddenUsers() {
+      return this.users.length - DEFAULT_RENDER_COUNT;
+    },
+    hiddenUsersLabel() {
+      return sprintf(__('+ %{moreCount} more'), { moreCount: this.numberOfHiddenUsers });
+    },
+    visibleUsers() {
+      return this.showLess ? this.users.slice(0, DEFAULT_RENDER_COUNT) : this.users;
+    },
   },
   watch: {
     users: {
@@ -108,6 +132,9 @@ export default {
     },
   },
   methods: {
+    toggleShowLess() {
+      this.showLess = !this.showLess;
+    },
     showApprovalAnimation(userId) {
       this.loadingStates[userId] = JUST_APPROVED;
 
@@ -115,10 +142,26 @@ export default {
         this.loadingStates[userId] = null;
       }, 1500);
     },
-    reRequestReview(userId) {
+    reRequestReview(userId, depth) {
       this.loadingStates[userId] = LOADING_STATE;
-      this.$root.$emit(BV_HIDE_TOOLTIP);
-      this.$emit('request-review', { userId, callback: this.requestReviewComplete });
+      hideGlTooltip(this);
+      this.$emit('request-review', { userId, depth, callback: this.requestReviewComplete });
+    },
+    duoCodeReviewDepthItems(userId) {
+      return [
+        {
+          text: s__('DuoCodeReview|Lite'),
+          description: s__('DuoCodeReview|Fast review for routine changes'),
+          action: () => this.reRequestReview(userId, 'LITE'),
+        },
+        {
+          text: s__('DuoCodeReview|Standard'),
+          description: s__(
+            'DuoCodeReview|Thorough review for complex changes, including more of the codebase',
+          ),
+          action: () => this.reRequestReview(userId, 'STANDARD'),
+        },
+      ];
     },
     removeReviewer(userId) {
       this.loadingStates[userId] = LOADING_STATE;
@@ -163,6 +206,13 @@ export default {
         user.mergeRequestInteraction.reviewState === 'REVIEW_STARTED'
       );
     },
+    showDuoCodeReviewDepthChoice(user) {
+      return (
+        this.duoCodeReviewDepthChoiceEnabled &&
+        user.type === userTypes.duo_code_review_bot &&
+        this.showRequestReviewButton(user)
+      );
+    },
     showRequestReviewButton(user) {
       if (this.canRerequest) {
         if (!user.mergeRequestInteraction.approved) {
@@ -187,10 +237,10 @@ export default {
 <template>
   <div>
     <div
-      v-for="(user, index) in users"
+      v-for="(user, index) in visibleUsers"
       :key="user.id"
       :class="{
-        'gl-mb-3': index !== users.length - 1,
+        'gl-mb-3': index !== visibleUsers.length - 1 || renderShowMoreSection,
       }"
       class="reviewer-grid gl-mr-2 gl-grid gl-items-center"
       data-testid="reviewer"
@@ -205,8 +255,35 @@ export default {
           {{ user.name }}
         </div>
       </reviewer-avatar-link>
+      <gl-disclosure-dropdown
+        v-if="showDuoCodeReviewDepthChoice(user)"
+        v-gl-tooltip.left
+        :title="$options.i18n.reRequestReview"
+        :toggle-text="$options.i18n.reRequestReview"
+        :items="duoCodeReviewDepthItems(user.id)"
+        :loading="loadingStates[user.id] === $options.LOADING_STATE"
+        class="gl-float-right gl-mr-2"
+        toggle-class="!gl-text-subtle"
+        size="small"
+        icon="redo"
+        category="tertiary"
+        text-sr-only
+        data-testid="re-request-depth-dropdown"
+      >
+        <template #header>
+          <div
+            class="gl-border-b-1 gl-border-b-dropdown-divider gl-p-3 gl-text-sm gl-font-bold gl-text-strong gl-border-b-solid"
+          >
+            {{ s__('DuoCodeReview|Review depth') }}
+          </div>
+        </template>
+        <template #list-item="{ item }">
+          <span class="gl-block gl-font-bold">{{ item.text }}</span>
+          <span class="gl-block gl-text-sm gl-text-subtle">{{ item.description }}</span>
+        </template>
+      </gl-disclosure-dropdown>
       <gl-button
-        v-if="showRequestReviewButton(user)"
+        v-else-if="showRequestReviewButton(user)"
         v-gl-tooltip.left
         :title="$options.i18n.reRequestReview"
         :aria-label="$options.i18n.reRequestReview"
@@ -249,6 +326,17 @@ export default {
           @click="removeReviewer(user.id)"
         />
       </span>
+    </div>
+    <div v-if="renderShowMoreSection" data-testid="user-list-more">
+      <gl-button
+        category="tertiary"
+        size="small"
+        data-testid="user-list-more-button"
+        @click="toggleShowLess"
+      >
+        <template v-if="showLess">{{ hiddenUsersLabel }}</template>
+        <template v-else>{{ __('- show less') }}</template>
+      </gl-button>
     </div>
   </div>
 </template>

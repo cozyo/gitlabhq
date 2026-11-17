@@ -10,7 +10,7 @@ RSpec.describe Mcp::Tools::MergeRequests::AcceptMergeRequestService, feature_cat
 
   let(:merge_request) { create(:merge_request, source_project: project) }
   let(:service) { described_class.new(name: 'accept_merge_request') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
   let(:identification) { { project_id: project.id.to_s, merge_request_iid: merge_request.iid } }
 
   before do
@@ -262,6 +262,39 @@ RSpec.describe Mcp::Tools::MergeRequests::AcceptMergeRequestService, feature_cat
 
         expect(result[:isError]).to be(true)
         expect(result[:content].first[:text]).to include("does not exist or you don't have permission")
+      end
+    end
+
+    context 'when the merge request cannot be found' do
+      let_it_be(:hidden_merge_request) do
+        create(:merge_request, source_project: create(:project, :repository, :private))
+      end
+
+      it 'reports not_found for a merge request that does not exist', :aggregate_failures do
+        result = service.execute(request: request,
+          params: { arguments: identification.merge(merge_request_iid: non_existing_record_iid, sha: 'abc123') })
+
+        expect(result[:content].first[:text]).to eq('Tool execution failed: Merge request not found or inaccessible')
+        expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:not_found)
+      end
+
+      it 'reports a merge request the user cannot see with the same message, as unauthorized', :aggregate_failures do
+        result = service.execute(request: request,
+          params: { arguments: { url: ::Gitlab::UrlBuilder.build(hidden_merge_request), sha: 'abc123' } })
+
+        expect(result[:content].first[:text]).to eq('Tool execution failed: Merge request not found or inaccessible')
+        expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:unauthorized)
+      end
+    end
+
+    context 'when the url is not a merge request url' do
+      let(:url) { "#{Gitlab.config.gitlab.url}/#{project.full_path}" }
+
+      it 'stays a bad request', :aggregate_failures do
+        result = service.execute(request: request, params: { arguments: { url: url, sha: 'abc123' } })
+
+        expect(result[:content].first[:text]).to eq("Validation error: Invalid merge request URL: #{url}")
+        expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
       end
     end
 

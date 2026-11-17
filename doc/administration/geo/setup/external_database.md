@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geo with external PostgreSQL instances
 ---
 
@@ -119,7 +119,7 @@ host    replication gitlab_replicator <trusted secondary IP>/32     md5
 ##
 wal_level = hot_standby
 max_wal_senders = 10
-wal_keep_segments = 50
+wal_keep_size = 800 # in MB
 max_replication_slots = 1 # number of secondary instances
 hot_standby = on
 ```
@@ -149,7 +149,7 @@ host    all         all               <trusted primary IP>/24       md5
 ##
 wal_level = hot_standby
 max_wal_senders = 10
-wal_keep_segments = 10
+wal_keep_size = 160 # in MB
 hot_standby = on
 ```
 

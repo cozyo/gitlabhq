@@ -12,7 +12,7 @@ module Mcp
         }
 
         UPDATE_ONLY_PARAMS = %i[state add_label_ids add_labels remove_label_ids remove_labels
-          todo_action todo_id clear_weight].freeze
+          todo_action todo_id clear_weight description_edits].freeze
 
         def build_variables
           ensure_single_parent_identifier!

@@ -26,7 +26,7 @@ export default {
     ...mapState('editNew', ['release']),
     ...mapGetters('editNew', ['validationErrors', 'isSearching', 'isCreating']),
     title() {
-      return this.isCreating ? this.$options.i18n.createTitle : this.$options.i18n.selectTitle;
+      return this.isCreating ? s__('Release|Create tag') : __('Tags');
     },
     showTagNameValidationError() {
       return this.isInputDirty && !this.validationErrors.tagNameValidation.isValid;
@@ -86,23 +86,15 @@ export default {
       }
     },
   },
-  i18n: {
-    selectTitle: __('Tags'),
-    createTitle: s__('Release|Create tag'),
-    label: __('Tag name'),
-    required: __('(required)'),
-    create: __('Create'),
-    cancel: __('Cancel'),
-  },
 };
 </script>
 <template>
   <div class="row">
     <gl-form-group
       class="gl-col-md-4 gl-col-sm-10"
-      :label="$options.i18n.label"
+      :label="__('Tag name')"
       :label-for="id"
-      :optional-text="$options.i18n.required"
+      :optional-text="__('(required)')"
       :state="!showTagNameValidationError"
       :invalid-feedback="tagFeedback"
       optional

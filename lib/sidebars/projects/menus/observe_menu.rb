@@ -120,7 +120,7 @@ module Sidebars
             active_routes: { page: link },
             item_id: :metrics_explorer,
             container_html_options: { class: 'shortcuts-metrics js-observability-nav' },
-            description: s_('Observability|Visualize and monitor application and infrastructure metrics'),
+            description: s_('Observability|Chart application and infrastructure metrics'),
             library_icon: 'metrics'
           )
         end

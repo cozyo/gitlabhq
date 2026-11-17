@@ -1792,11 +1792,15 @@ RSpec.describe API::Helpers, feature_category: :api do
   end
 
   describe '#apply_etag_or_suppress_rack_etag!' do
+    let(:request_headers) { {} }
     let(:response_headers) { {} }
 
     before do
-      allow(helper).to receive(:headers).and_return(response_headers)
-      allow(helper).to receive(:header) { |key, value| response_headers[key] = value }
+      # Grape: `headers` is the request, `header` with no arguments is the response.
+      allow(helper).to receive(:headers).and_return(request_headers)
+      allow(helper).to receive(:header) do |key = nil, value = nil|
+        key ? response_headers[key] = value : response_headers
+      end
     end
 
     context 'when an etag is provided' do
@@ -1807,11 +1811,31 @@ RSpec.describe API::Helpers, feature_category: :api do
       end
     end
 
-    context 'when no etag is provided and Last-Modified is not set' do
-      it 'sets Last-Modified to 0 to suppress Rack::ETag' do
+    context 'when no etag is provided and neither ETag nor Last-Modified is set' do
+      it 'sets a random weak ETag and no Last-Modified' do
         helper.apply_etag_or_suppress_rack_etag!(nil)
 
-        expect(response_headers).to eq('Last-Modified' => '0')
+        expect(response_headers.keys).to eq(['ETag'])
+        expect(response_headers['ETag']).to match(%r{\AW/"\h{32}"\z})
+      end
+
+      it 'sets a different ETag on each response' do
+        helper.apply_etag_or_suppress_rack_etag!(nil)
+        first_etag = response_headers.delete('ETag')
+
+        helper.apply_etag_or_suppress_rack_etag!(nil)
+
+        expect(response_headers['ETag']).not_to eq(first_etag)
+      end
+    end
+
+    context 'when no etag is provided and an ETag is already set' do
+      let(:response_headers) { { 'ETag' => %("existing") } }
+
+      it 'leaves the ETag unchanged' do
+        helper.apply_etag_or_suppress_rack_etag!(nil)
+
+        expect(response_headers).to eq('ETag' => %("existing"))
       end
     end
 
@@ -1822,6 +1846,17 @@ RSpec.describe API::Helpers, feature_category: :api do
         helper.apply_etag_or_suppress_rack_etag!(nil)
 
         expect(response_headers).to eq('Last-Modified' => 'Wed, 21 Oct 2015 07:28:00 GMT')
+      end
+    end
+
+    context 'when no etag is provided and only the request carries ETag and Last-Modified' do
+      let(:request_headers) { { 'ETag' => %("from-client"), 'Last-Modified' => 'Wed, 21 Oct 2015 07:28:00 GMT' } }
+
+      it 'still sets a random weak ETag on the response' do
+        helper.apply_etag_or_suppress_rack_etag!(nil)
+
+        expect(response_headers.keys).to eq(['ETag'])
+        expect(response_headers['ETag']).to match(%r{\AW/"\h{32}"\z})
       end
     end
   end
@@ -1835,8 +1870,7 @@ RSpec.describe API::Helpers, feature_category: :api do
     let(:etag) { nil }
 
     before do
-      allow(helper).to receive(:headers).and_return({})
-      allow(helper).to receive(:header)
+      allow(helper).to receive_messages(headers: {}, header: {})
       # See the #send_git_blob describe above: the synthetic helper class
       # does not include Grape, so the `verify_workhorse_api!` rescue path
       # cannot call `forbidden!`. Stub to skip the chokepoint guard.
@@ -1882,6 +1916,49 @@ RSpec.describe API::Helpers, feature_category: :api do
             .with(artifact.file.path, artifact.filename, content_type: content_type, extra_response_headers: extra_response_headers)
 
           subject
+        end
+      end
+
+      context 'with response headers' do
+        let(:response_headers) { {} }
+
+        before do
+          allow(helper).to receive(:header) do |key = nil, value = nil|
+            key ? response_headers[key] = value : response_headers
+          end
+          allow(helper).to receive(:present_disk_file!)
+        end
+
+        context 'when no etag is provided' do
+          it 'sets Last-Modified from the file mtime and no ETag' do
+            subject
+
+            expect(response_headers).to eq('Last-Modified' => File.mtime(artifact.file.path).httpdate)
+          end
+
+          context 'when the file is deleted after the exists? check' do
+            before do
+              allow(File).to receive(:mtime).and_call_original
+              allow(File).to receive(:mtime).with(artifact.file.path).and_raise(Errno::ENOENT)
+            end
+
+            it 'returns not found' do
+              expect(helper).to receive(:not_found!).and_raise('404')
+              expect(helper).not_to receive(:present_disk_file!)
+
+              expect { subject }.to raise_error('404')
+            end
+          end
+        end
+
+        context 'when an etag is provided' do
+          let(:etag) { %("abc123") }
+
+          it 'sets the ETag and no Last-Modified' do
+            subject
+
+            expect(response_headers).to eq('ETag' => etag)
+          end
         end
       end
     end
@@ -2042,10 +2119,10 @@ RSpec.describe API::Helpers, feature_category: :api do
         end
 
         context 'when no etag is provided' do
-          it 'sets Last-Modified: 0 to suppress Rack::ETag default' do
+          it 'sets a random weak ETag to suppress Rack::ETag default' do
             allow(helper).to receive(:status)
             allow(helper).to receive(:body)
-            expect(helper).to receive(:header).with('Last-Modified', '0')
+            expect(helper).to receive(:header).with('ETag', %r{\AW/"\h{32}"\z})
 
             subject
           end
@@ -2287,7 +2364,7 @@ RSpec.describe API::Helpers, feature_category: :api do
           request: instance_double(Rack::Request, head?: is_head_request),
           headers: {}
         )
-        allow(helper).to receive(:header)
+        allow(helper).to receive(:header).and_return({})
         stub_artifacts_object_storage(enabled: true)
       end
 
@@ -2816,7 +2893,9 @@ RSpec.describe API::Helpers, feature_category: :api do
     context 'when access token is not granular' do
       context 'when token responds to granularity (legacy personal access token)' do
         before do
-          allow(token).to receive_messages(granular?: false, subject_to_granular_enforcement?: true)
+          allow(token).to receive_messages(
+            granular?: false, subject_to_granular_enforcement?: true, subject_to_granular_authorization?: true
+          )
         end
 
         it 'returns true' do
@@ -2831,7 +2910,10 @@ RSpec.describe API::Helpers, feature_category: :api do
       end
 
       context 'when token is not subject to granular enforcement (legacy OAuth token)' do
-        let(:token) { instance_double(OauthAccessToken, granular?: false, subject_to_granular_enforcement?: false) }
+        let(:token) do
+          instance_double(OauthAccessToken,
+            granular?: false, subject_to_granular_enforcement?: false, subject_to_granular_authorization?: false)
+        end
 
         it 'returns false' do
           allow(helper).to receive(:authorization_settings).and_return({})
@@ -2867,7 +2949,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     context 'when access token is granular' do
       before do
-        allow(token).to receive(:granular?).and_return(true)
+        allow(token).to receive_messages(granular?: true, subject_to_granular_authorization?: true)
       end
 
       context 'when skip_granular_token_authorization is not set' do
@@ -2969,6 +3051,43 @@ RSpec.describe API::Helpers, feature_category: :api do
       end
 
       it { expect(helper.send(:archive_etag_matches?, etag)).to be(expected) }
+    end
+  end
+
+  describe '#save_mcp_request_origin' do
+    let(:token) { build(:personal_access_token, scopes: [:mcp]) }
+    let(:helper) do
+      Class.new do
+        include API::Helpers
+
+        def env
+          {}
+        end
+
+        def sudo?
+          false
+        end
+
+        def route_setting(_key)
+          { tool_name: :list_pipelines }
+        end
+
+        def scopes_registered_for_endpoint
+          [API::Scope.new(:mcp)]
+        end
+      end.new
+    end
+
+    before do
+      ::Current.token_info = { token_scopes: [:mcp] }
+    end
+
+    it 'logs the origin when mcp is the only scope registered for the route' do
+      expect(AccessTokenValidationService).not_to receive(:new)
+
+      helper.send(:save_mcp_request_origin, token)
+
+      expect(::Current.token_info).to include(mcp_request_origin: 'external')
     end
   end
 end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Namespaces::ProjectNamespace, type: :model, feature_category: :groups_and_projects do
+RSpec.describe Namespaces::ProjectNamespace, feature_category: :groups_and_projects do
   let_it_be(:organization) { create(:organization) }
 
   describe 'relationships' do
@@ -141,16 +141,6 @@ RSpec.describe Namespaces::ProjectNamespace, type: :model, feature_category: :gr
     end
 
     it { expect { combined_calls }.not_to raise_error }
-  end
-
-  describe '#markdown_placeholders_feature_flag_enabled? is delegated' do
-    let(:project) { create(:project) }
-    let(:project_namespace) { project.project_namespace }
-
-    it 'delegates to project' do
-      expect(project_namespace.markdown_placeholders_feature_flag_enabled?).to be_truthy
-      expect(project_namespace.project.markdown_placeholders_feature_flag_enabled?).to be_truthy
-    end
   end
 
   describe '#max_member_access_for_user' do

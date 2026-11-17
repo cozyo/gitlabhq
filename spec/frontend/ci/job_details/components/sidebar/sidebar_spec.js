@@ -112,49 +112,27 @@ describe('Sidebar details block', () => {
       it('renders list of jobs', () => {
         expect(findJobsContainer().exists()).toBe(true);
       });
+
+      it('passes the selected stage id to the jobs container', async () => {
+        store.state.stages = store.state.stages.map((stage) => ({ ...stage, id: 409 }));
+        await nextTick();
+
+        expect(findJobsContainer().props('stageId')).toBe(409);
+      });
     });
 
-    describe('when job data changes', () => {
+    describe('jobs container events', () => {
       const stageArg = job.pipeline.details.stages.find((stage) => stage.name === job.stage);
 
-      beforeEach(() => {
-        jest.spyOn(store, 'dispatch');
+      beforeEach(async () => {
+        await store.dispatch('receiveJobsForStageSuccess', jobsInStage.latest_statuses);
+        jest.spyOn(store, 'dispatch').mockImplementation();
       });
 
-      describe('and the job stage is currently selected', () => {
-        describe('when the status changed', () => {
-          it('refetch the jobs list for the stage', async () => {
-            await store.dispatch('receiveJobSuccess', { ...job, status: 'new' });
+      it('refetches the jobs for the selected stage when requested', () => {
+        findJobsContainer().vm.$emit('refetch-jobs');
 
-            expect(store.dispatch).toHaveBeenNthCalledWith(2, 'fetchJobsForStage', { ...stageArg });
-          });
-        });
-
-        describe('when the status did not change', () => {
-          it('does not refetch the jobs list for the stage', async () => {
-            await store.dispatch('receiveJobSuccess', { ...job });
-
-            expect(store.dispatch).toHaveBeenCalledTimes(1);
-            expect(store.dispatch).toHaveBeenNthCalledWith(1, 'receiveJobSuccess', {
-              ...job,
-            });
-          });
-        });
-      });
-
-      describe('and the job stage is not currently selected', () => {
-        it('does not refetch the jobs list for the stage', async () => {
-          // Setting stage to `random` on the job means that we are looking
-          // at `build` stage currently, but the job we are seeing in the logs
-          // belong to `random`, so we shouldn't have to refetch
-          await store.dispatch('receiveJobSuccess', { ...job, stage: 'random' });
-
-          expect(store.dispatch).toHaveBeenCalledTimes(1);
-          expect(store.dispatch).toHaveBeenNthCalledWith(1, 'receiveJobSuccess', {
-            ...job,
-            stage: 'random',
-          });
-        });
+        expect(store.dispatch).toHaveBeenCalledWith('fetchJobsForStage', stageArg);
       });
     });
   });

@@ -30,6 +30,15 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
         expect { subject.execute(link) }.to(
           change { Ability.allowed?(user, :read_project, project) }.from(true).to(false))
       end
+
+      it_behaves_like 'leaves the membership refresh to the refresh queue' do
+        let(:refresh_action) do
+          group.add_developer(user)
+          subject.execute(link)
+        end
+
+        let(:queued_refresh_event) { { target_type: :user_in_group, target_id: user.id, scope_id: shared_group.id } }
+      end
     end
 
     context 'multiple links' do

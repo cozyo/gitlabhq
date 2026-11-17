@@ -67,26 +67,7 @@ module RapidDiffsDiscussionHelpers
   end
 
   def drag_comment_range(anchor_row, target_row, diff_side = nil)
-    toggle = reveal_new_discussion_toggle(anchor_row, diff_side)
-    scroll_to_center(target_row)
-    target_cell = line_link(target_row, diff_side)
-
-    page.execute_script(<<~JS, toggle.native, target_cell.native)
-      const [toggle, targetCell] = arguments;
-      const fire = (el, type, extra = {}) =>
-        el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...extra }));
-
-      fire(toggle, 'dragstart');
-      for (let i = 0; i < 3; i += 1) {
-        const rect = targetCell.getBoundingClientRect();
-        const clientX = rect.left + rect.width / 2;
-        const clientY = rect.top + rect.height / 2;
-        const target = document.elementFromPoint(clientX, clientY) || targetCell;
-        fire(target, 'dragenter', { clientX, clientY });
-        fire(target, 'dragover', { clientX, clientY });
-      }
-      fire(toggle, 'dragend');
-    JS
+    reveal_new_discussion_toggle(anchor_row, diff_side).drag_to(line_link(target_row, diff_side))
   end
 
   def discussion_row_after_drag(anchor_row, target_row)

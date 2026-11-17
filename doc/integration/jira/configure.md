@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Connect GitLab projects to a Jira Cloud, Data Center, or Server instance to view and manage Jira issues.
 title: Jira issues integration
 ---
@@ -78,9 +78,7 @@ To configure your project settings in GitLab:
      - **API token or password**:
        - For Jira Cloud, enter an API token.
        - For Jira Data Center or Jira Server, enter a password.
-
    - **Personal access token** (Jira Data Center and Jira Server only): Enter a Jira personal access token.
-
    - **Jira Cloud service account** (Jira Cloud only):
 
      - **Service account token**: Enter a scoped API token for a Jira Cloud service account.

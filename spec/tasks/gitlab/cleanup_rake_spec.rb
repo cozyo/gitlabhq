@@ -119,6 +119,78 @@ RSpec.describe 'gitlab:cleanup rake tasks', :silence_stdout, feature_category: :
     end
   end
 
+  describe 'gitlab:cleanup:orphan_package_files' do
+    let!(:project) { create(:project) }
+    let!(:package_file) { create(:package_file, package: create(:generic_package, project: project)) }
+
+    let(:packages_root) { Dir.mktmpdir }
+    let(:lost_and_found) { File.join(packages_root, '-', 'package-lost-found') }
+    let(:log_output) { StringIO.new }
+
+    let!(:live_dir) { create_dir(File.join(hashed_dir(project.id), 'packages', '1', 'files', '1')) }
+    let!(:non_hashed_dir) { create_dir(File.join('tmp', 'uploads', 'aa')) }
+    let!(:orphan_dirs) do
+      [create_dir(hashed_dir(non_existing_record_id)), create_dir(hashed_dir(non_existing_record_id + 1))]
+    end
+
+    let!(:orphan_with_existing_destination_dir) do
+      FileUtils.mkdir_p(File.join(lost_and_found, hashed_dir(non_existing_record_id + 2)))
+      create_dir(hashed_dir(non_existing_record_id + 2))
+    end
+
+    let(:all_dirs) { [live_dir, non_hashed_dir, *orphan_dirs, orphan_with_existing_destination_dir] }
+
+    before do
+      allow(Packages::PackageFileUploader).to receive(:root).and_return(packages_root)
+      allow(main_object).to receive(:logger).and_return(Logger.new(log_output))
+    end
+
+    after do
+      FileUtils.rm_rf(packages_root)
+    end
+
+    def run_task
+      run_rake_task('gitlab:cleanup:orphan_package_files')
+    end
+
+    def hashed_dir(id)
+      Gitlab::HashedPath.new(root_hash: id).to_s.delete_suffix('/')
+    end
+
+    def create_dir(relative_path)
+      path = File.join(packages_root, relative_path)
+      FileUtils.mkdir_p(path)
+      file = File.join(path, 'file.txt')
+      File.write(file, 'content')
+      FileUtils.touch([file, path], mtime: 2.days.ago.to_time)
+      path
+    end
+
+    def reported_dirs
+      log_output.string.scan(/Can move to lost and found (\S+) ->/).flatten
+    end
+
+    it 'reports the orphan directories in dry run mode by default and moves nothing' do
+      run_task
+
+      expect(reported_dirs).to match_array(orphan_dirs)
+      expect(all_dirs).to all(satisfy { |dir| File.exist?(dir) })
+    end
+
+    context 'with DRY_RUN set to false after a dry run' do
+      it 'moves only the directories that the dry run reported' do
+        run_task
+        dry_run_dirs = reported_dirs
+
+        stub_env('DRY_RUN', 'false')
+        run_task
+
+        expect(dry_run_dirs).not_to be_empty
+        expect(all_dirs.reject { |dir| File.exist?(dir) }).to match_array(dry_run_dirs)
+      end
+    end
+  end
+
   describe 'gitlab:cleanup:orphan_lfs_file_references' do
     subject(:rake_task) { run_rake_task('gitlab:cleanup:orphan_lfs_file_references') }
 

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: AI機能の強化とデベロッパーの生産性向上を目的に、GitLab Knowledge Graphを使用して、コードリポジトリの構造化されたクエリ可能な表現を作成します。
 title: GitLab Knowledge Graph
 ---

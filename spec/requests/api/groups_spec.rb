@@ -195,17 +195,15 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
 
     context "when unauthenticated" do
       before do
-        # Stub to prevent cascading settings queries from auto_duo_code_review_settings_available?
+        # Stub to prevent cascading settings queries from automatic_review_available?
         # These queries are unrelated to what this N+1 spec is testing.
         # Added in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/217045
         # TODO: Remove this workaround once https://gitlab.com/gitlab-org/gitlab/-/issues/442164 is addressed
         if Gitlab.ee?
-          # rubocop:disable RSpec/AnyInstanceOf -- Need to stub all instances for N+1 spec
-          allow_any_instance_of(EE::Namespace).to receive_messages(
-            auto_duo_code_review_settings_available?: false,
-            duo_code_review_decisions_available?: false
+          allow(::Gitlab::Duo::CodeReview).to receive_messages(
+            decisions_settings_available?: false,
+            automatic_review_available?: false
           )
-          # rubocop:enable RSpec/AnyInstanceOf
         end
       end
 
@@ -737,17 +735,16 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
       let_it_be(:project5) { create(:project, namespace: group1, path: 'test2', visibility_level: Gitlab::VisibilityLevel::PRIVATE) }
 
       before do
-        # Stub to prevent cascading settings queries from auto_duo_code_review_settings_available?
+        # Stub to prevent cascading settings queries from automatic_review_available? and depth_settings_available?
         # These queries are unrelated to what this N+1 spec is testing.
         # Added in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216006
         # TODO: Remove this workaround once https://gitlab.com/gitlab-org/gitlab/-/issues/442164 is addressed
         if Gitlab.ee?
-          # rubocop:disable RSpec/AnyInstanceOf -- Need to stub all project instances for N+1 spec
-          allow_any_instance_of(EE::Project).to receive_messages(
-            auto_duo_code_review_settings_available?: false,
-            duo_code_review_decisions_available?: false
+          allow(::Gitlab::Duo::CodeReview).to receive_messages(
+            decisions_settings_available?: false,
+            automatic_review_available?: false,
+            depth_settings_available?: false
           )
-          # rubocop:enable RSpec/AnyInstanceOf
         end
       end
 
@@ -761,7 +758,8 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
 
       it "returns one of user1's groups", :aggregate_failures do
         # TODO remove this in https://gitlab.com/gitlab-org/gitlab/-/issues/545723.
-        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(112)
+        # 112 -> 117: resolve_project_access_from_memberships looks up memberships and shares (!263762).
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(117)
 
         project = create(:project, namespace: group2, path: 'Foo')
         project2 = create(:project, namespace: group2, path: 'Foo2')
@@ -1080,6 +1078,20 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
 
         expect(json_response).to have_key 'marked_for_deletion_on'
       end
+
+      context 'when scheduled group deletion is in progress' do
+        let_it_be(:deleting_group) do
+          create(:group_with_deletion_schedule, :deletion_scheduled, owners: user1).tap do |group|
+            group.start_deletion!(transition_user: user1)
+          end
+        end
+
+        it 'keeps returning the scheduled date' do
+          get api("/groups/#{deleting_group.id}", user1)
+
+          expect(json_response['marked_for_deletion_on']).to eq(deleting_group.deletion_scheduled_at.to_date.iso8601)
+        end
+      end
     end
 
     context 'when using the marked_for_deletion_on filter', :freeze_time do
@@ -1180,6 +1192,38 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
         end
       end
     end
+
+    context 'when a parent group requires two-factor authentication' do
+      let_it_be(:owner) { create(:user) }
+      let_it_be_with_reload(:parent_group) { create(:group, require_two_factor_authentication: true, owners: owner) }
+      let_it_be(:subgroup) { create(:group, parent: parent_group) }
+
+      shared_examples 'a subgroup of a group that requires two-factor authentication' do
+        it 'returns require_two_factor_authentication_from_ancestor as true', :aggregate_failures do
+          get api("/groups/#{subgroup.id}", owner)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['require_two_factor_authentication_from_ancestor']).to be(true)
+        end
+
+        it 'returns require_two_factor_authentication as set on the subgroup', :aggregate_failures do
+          get api("/groups/#{subgroup.id}", owner)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['require_two_factor_authentication']).to be(false)
+        end
+      end
+
+      it_behaves_like 'a subgroup of a group that requires two-factor authentication'
+
+      context 'when the parent group does not allow subgroups to set up their own rules' do
+        before do
+          parent_group.namespace_settings.update!(allow_mfa_for_subgroups: false)
+        end
+
+        it_behaves_like 'a subgroup of a group that requires two-factor authentication'
+      end
+    end
   end
 
   describe 'PUT /groups/:id' do
@@ -1240,6 +1284,13 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
       expect(response).to have_gitlab_http_status(:ok)
       expect(group1.reload.max_artifacts_size).not_to eq(1)
       expect(json_response['max_artifacts_size']).not_to eq(1)
+    end
+
+    it 'rejects a null share_with_group_lock' do
+      put api("/groups/#{group1.id}", user1), params: { share_with_group_lock: nil }, as: :json
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response['error']).to eq('share_with_group_lock is empty')
     end
 
     context 'a name is not passed in' do
@@ -1468,7 +1519,11 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
         context 'for users who does not have the ability to update default_branch_protection`' do
           it 'does not update the attribute', :aggregate_failures do
             allow(Ability).to receive(:allowed?).and_call_original
-            allow(Ability).to receive(:allowed?).with(user1, :update_default_branch_protection, group1) { false }
+            allow(Ability).to receive(:allowed?).with(
+              user1,
+              :update_default_branch_protection,
+              group1
+            ).and_return(false)
 
             subject
 
@@ -1798,7 +1853,9 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to include_pagination_headers
           expect(json_response).to be_an Array
-          expect(json_response.map { |project| project['id'] }).to contain_exactly(*Project.public_or_visible_to_user(user1).pluck(:id))
+          expect(json_response.map { |project| project['id'] }).to match_array(
+            Project.public_or_visible_to_user(user1).pluck(:id)
+          )
         end
       end
 
@@ -1960,17 +2017,16 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
         end
 
         before do
-          # Stub to prevent cascading settings queries from auto_duo_code_review_settings_available?
+          # Stub to prevent cascading settings queries from automatic_review_available? and depth_settings_available?
           # These queries are unrelated to what this N+1 spec is testing.
           # Added in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216006
           # TODO: Remove this workaround once https://gitlab.com/gitlab-org/gitlab/-/issues/442164 is addressed
           if Gitlab.ee?
-            # rubocop:disable RSpec/AnyInstanceOf -- Need to stub all project instances for N+1 spec
-            allow_any_instance_of(EE::Project).to receive_messages(
-              auto_duo_code_review_settings_available?: false,
-              duo_code_review_decisions_available?: false
+            allow(::Gitlab::Duo::CodeReview).to receive_messages(
+              decisions_settings_available?: false,
+              automatic_review_available?: false,
+              depth_settings_available?: false
             )
-            # rubocop:enable RSpec/AnyInstanceOf
           end
         end
 
@@ -2061,17 +2117,15 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
       end
 
       it 'avoids N+1 queries', :aggregate_failures do
-        # Stub to prevent cascading settings queries from auto_duo_code_review_settings_available?
+        # Stub to prevent cascading settings queries from automatic_review_available?
         # These queries are unrelated to what this N+1 spec is testing.
         # Added in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216006
         # TODO: Remove this workaround once https://gitlab.com/gitlab-org/gitlab/-/issues/442164 is addressed
         if Gitlab.ee?
-          # rubocop:disable RSpec/AnyInstanceOf -- Need to stub all project instances for N+1 spec
-          allow_any_instance_of(EE::Project).to receive_messages(
-            auto_duo_code_review_settings_available?: false,
-            duo_code_review_decisions_available?: false
+          allow(::Gitlab::Duo::CodeReview).to receive_messages(
+            decisions_settings_available?: false,
+            automatic_review_available?: false
           )
-          # rubocop:enable RSpec/AnyInstanceOf
         end
 
         get api("/groups/#{group1.id}/projects", user1)
@@ -2856,6 +2910,19 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
       end
     end
 
+    context 'when authenticated as owner and group deletion is in progress' do
+      before do
+        group.start_deletion!(transition_user: user1)
+      end
+
+      it 'returns an error', :aggregate_failures do
+        post api("/groups/#{group.id}/archive", user1)
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to eq("Cannot archive group since its deletion is in progress.")
+      end
+    end
+
     context 'when authenticated as non-owner' do
       it 'returns 403' do
         post api("/groups/#{group.id}/archive", user2)
@@ -3321,15 +3388,24 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
           end
 
           # Query-count reduction tracked in https://gitlab.com/gitlab-org/gitlab/-/work_items/605844.
+          # +1 for the member-creation lock (lock_member_creation), until the unique index replaces it:
+          # https://gitlab.com/gitlab-org/gitlab/-/work_items/565352
           before do
-            allow(Gitlab::QueryLimiting).to receive(:threshold).and_return(102)
+            allow(Gitlab::QueryLimiting).to receive(:threshold).and_return(103)
           end
         end
 
-        it 'can create subgroups' do
-          post api("/groups", user1), params: { parent_id: group2.id, name: 'foo', path: 'foo' }
+        context 'when creating a subgroup' do
+          # Query-count reduction tracked in https://gitlab.com/gitlab-org/gitlab/-/work_items/605844.
+          before do
+            allow(Gitlab::QueryLimiting).to receive(:threshold).and_return(101)
+          end
 
-          expect(response).to have_gitlab_http_status(:created)
+          it 'can create subgroups' do
+            post api("/groups", user1), params: { parent_id: group2.id, name: 'foo', path: 'foo' }
+
+            expect(response).to have_gitlab_http_status(:created)
+          end
         end
       end
 
@@ -3343,6 +3419,18 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
 
           expect(response).to have_gitlab_http_status(:created)
         end
+      end
+    end
+
+    context 'when the parent group is in another organization' do
+      let_it_be(:parent_organization) { create(:organization) }
+      let_it_be(:parent) { create(:group, organization: parent_organization, owners: user3) }
+
+      it 'creates the subgroup in the organization of the parent group' do
+        post api('/groups', user3), params: attributes_for_group_api(parent_id: parent.id)
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['organization_id']).to eq(parent_organization.id)
       end
     end
 
@@ -3474,6 +3562,13 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
         expect(json_response['lock_resource_access_token_notify_inherited']).to be(true)
       end
 
+      it 'rejects a null share_with_group_lock' do
+        post api("/groups", user3), params: attributes_for_group_api(share_with_group_lock: nil), as: :json
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('share_with_group_lock is empty')
+      end
+
       it "creates a nested group", :aggregate_failures do
         parent = create(:group, organization: current_organization)
         parent.add_owner(user3)
@@ -3518,7 +3613,10 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
         context 'for users who do not have the ability to create a group with `default_branch_protection`' do
           it 'does not create the group with the specified branch protection level', :aggregate_failures do
             allow(Ability).to receive(:allowed?).and_call_original
-            allow(Ability).to receive(:allowed?).with(user3, :create_group_with_default_branch_protection) { false }
+            allow(Ability).to receive(:allowed?).with(
+              user3,
+              :create_group_with_default_branch_protection
+            ).and_return(false)
 
             subject
 
@@ -3642,6 +3740,46 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
 
     subject(:api_request) { delete api("/groups/#{group.id}", user, admin_mode: admin_mode), params: params }
 
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :group_delete_api do
+      let(:current_user) { user }
+
+      def request
+        delete api("/groups/#{group.id}", user)
+      end
+
+      def request_with_second_scope
+        delete api("/groups/#{group.id}", user2)
+      end
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :group_permanent_delete_api do
+      let(:current_user) { user }
+
+      def request
+        delete api("/groups/#{group.id}", user), params: { permanently_remove: true }
+      end
+
+      def request_with_second_scope
+        delete api("/groups/#{group.id}", user2), params: { permanently_remove: true }
+      end
+    end
+
+    context 'when the group_and_project_delete_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(group_and_project_delete_rate_limit: false)
+      end
+
+      it 'does not check the rate limit' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+
+        api_request
+
+        expect(Gitlab::ApplicationRateLimiter).not_to have_received(:throttled_request?)
+          .with(anything, anything, :group_delete_api, anything)
+        expect(response).not_to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
     shared_examples_for 'immediately enqueues the job to delete the group' do
       it 'immediately enqueues the job to delete the group', :clean_gitlab_redis_queues do
         Sidekiq::Testing.fake! do
@@ -3715,10 +3853,8 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
 
       context 'if group is a subgroup' do
         let_it_be(:parent_group) { create(:group) }
-
-        before do
-          group.update!(parent: parent_group)
-        end
+        # Reparenting group1 would leave a stale memoized root_ancestor that survives reload.
+        let(:group) { create(:group, parent: parent_group, owners: user1) }
 
         context 'when group is not marked for deletion' do
           it_behaves_like 'does not immediately enqueues the job to delete the group' do
@@ -3956,6 +4092,14 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
           owner_group_2.id,
           shared_with_group_where_direct_owner_as_owner.id
         )
+      end
+
+      it 'excludes groups in a different organization than the group' do
+        group_in_other_organization = create(:group, organization: create(:organization), owners: user)
+
+        request
+
+        expect(group_ids_from_response).not_to include(group_in_other_organization.id)
       end
 
       context 'with search' do
@@ -4204,6 +4348,25 @@ RSpec.describe API::Groups, :with_current_organization, feature_category: :group
   end
 
   describe "POST /groups/:id/share" do
+    context 'when the group is scheduled for deletion' do
+      let_it_be(:group_owner) { create(:user) }
+      let_it_be_with_reload(:pending_deletion_group) { create(:group, owners: group_owner) }
+      let_it_be(:pending_shared_with_group) { create(:group, :private, developers: group_owner) }
+
+      before do
+        ::Groups::MarkForDeletionService.new(pending_deletion_group, group_owner).execute
+      end
+
+      it 'refuses to share the group with a group' do
+        expect do
+          post api("/groups/#{pending_deletion_group.id}/share", group_owner),
+            params: { group_id: pending_shared_with_group.id, group_access: Gitlab::Access::DEVELOPER }
+        end.not_to change { pending_deletion_group.shared_with_group_links.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
     shared_examples 'shares group with group' do
       let_it_be(:admin_mode) { false }
 

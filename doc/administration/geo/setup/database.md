@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to set up, configure, and manage GitLab Geo database replication to keep primary and secondary sites synchronized, including requirements, replication methods, and troubleshooting guidance.
 title: Geo database replication
 ---
@@ -31,7 +31,7 @@ testing or production environments.
 
 > [!note]
 > The stages of the setup process must be completed in the documented order.
-> If not, [complete all prior stages](_index.md#using-linux-package-installations) before proceeding.
+> If not, [complete all prior stages](_index.md#build-a-path-from-the-general-steps) before proceeding.
 
 ## Database password consistency requirements
 
@@ -261,7 +261,7 @@ The following guide assumes that:
    ##
    # postgresql['max_replication_slots'] = 1 # Set this to be the number of Geo secondary nodes if you have more than one
    # postgresql['max_wal_senders'] = 10
-   # postgresql['wal_keep_segments'] = 10
+   # postgresql['wal_keep_size'] = 160 # in MB
    ```
 
 1. Disable automatic database migrations temporarily until PostgreSQL is restarted and listening on the private address.
@@ -278,7 +278,7 @@ The following guide assumes that:
    postgresql['md5_auth_cidr_addresses'] = ['<primary_site_ip>/32', '<secondary_site_ip>/32', '<another_secondary_site_ip>/32']
    ```
 
-   You may also want to edit the `wal_keep_segments` and `max_wal_senders` to match your
+   You may also want to edit the `wal_keep_size` and `max_wal_senders` to match your
    database replication requirements. Consult the [PostgreSQL - Replication documentation](https://www.postgresql.org/docs/16/runtime-config-replication.html)
    for more information.
 
@@ -682,6 +682,8 @@ On all GitLab Geo secondary sites:
 
 ## Multi-node database replication
 
+Use Patroni to run a highly available PostgreSQL cluster on the primary and secondary Geo sites.
+
 ### Migrating a single PostgreSQL node to Patroni
 
 Before the introduction of Patroni, Geo had no support for Linux package installations for HA setups on the secondary site.
@@ -737,10 +739,9 @@ To set up database replication with Patroni on a secondary site, you must
 configure a permanent replication slot on the primary site's Patroni cluster,
 and ensure password authentication is used.
 
-On each node running a Patroni instance on the primary site, starting on the Patroni
-Leader instance:
+On each Patroni node on the primary site, starting on the Patroni leader node:
 
-1. SSH into your Patroni instance and sign in as root:
+1. SSH into your Patroni node and sign in as root:
 
    ```shell
    sudo -i
@@ -967,10 +968,10 @@ On each node running a PgBouncer instance on the secondary site:
 ##### Step 4. Configure a Standby cluster on the secondary site
 
 > [!note]
-> If you are converting a secondary site with a single PostgreSQL instance to a Patroni Cluster, you must start on the PostgreSQL instance. It becomes the Patroni Standby Leader instance,
+> If you are converting a secondary site with a single PostgreSQL instance to a Patroni Cluster, you must start on the PostgreSQL instance. It becomes the Patroni standby leader node,
 > and then you can switch over to another replica if you need to.
 
-For each node running a Patroni instance on the secondary site:
+For each Patroni node on the secondary site:
 
 1. SSH into your Patroni node and sign in as root:
 
@@ -982,7 +983,12 @@ For each node running a Patroni instance on the secondary site:
 1. Edit `/etc/gitlab/gitlab.rb` and add the following:
 
    > [!warning]
-   > Each password type must have [matching values](#database-password-consistency-requirements) across all Geo sites.
+   > - Each password type must have [matching values](#database-password-consistency-requirements) across all Geo sites.
+   > - On Patroni database nodes, use `patroni_role` as shown in the following example.
+   >   Do not set `geo_secondary_role` or `geo_primary_role`.
+   >   These roles are intended for single-node sites and are unsupported on Patroni nodes.
+   >   The [GitLab chart Geo guide](https://docs.gitlab.com/charts/advanced/geo/) uses these roles
+   >   for a single-node, non-Patroni database.
 
    ```ruby
    roles(['consul_role', 'patroni_role'])

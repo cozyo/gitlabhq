@@ -100,7 +100,7 @@ module API
       end
 
       desc 'Create a push mirror' do
-        detail 'Creates a push mirror.'
+        detail 'Creates a push mirror. Each project can have a maximum of 10 enabled push mirrors.'
         success code: 201, model: Entities::RemoteMirror
         failure [
           { code: 400, message: 'Bad request' },
@@ -112,7 +112,8 @@ module API
       params do
         requires :url, type: String, desc: 'Target URL to which the repository is mirrored.',
           documentation: { example: 'https://*****:*****@example.com/gitlab/example.git' }
-        optional :enabled, type: Boolean, desc: 'If `true`, the mirror is enabled.', documentation: { example: false }
+        optional :enabled, type: Boolean, desc: 'If `true`, the mirror is enabled. Default is `false`.',
+          documentation: { example: false }
         optional :auth_method, type: String, desc: 'Mirror authentication method.',
           values: %w[ssh_public_key password]
         optional :keep_divergent_refs, type: Boolean, desc: 'If `true`, divergent refs are kept when mirroring.',
@@ -152,7 +153,8 @@ module API
       params do
         requires :mirror_id, type: String, desc: 'ID of the remote mirror.'
         optional :enabled, type: Boolean, desc: 'If `true`, the mirror is enabled.', documentation: { example: true }
-        optional :auth_method, type: String, desc: 'Mirror authentication method.'
+        optional :auth_method, type: String,
+          desc: 'Mirror authentication method. Accepted values are `ssh_public_key` and `password`.'
         optional :keep_divergent_refs, type: Boolean, desc: 'If `true`, divergent refs are kept when mirroring.',
           documentation: { example: false }
         use :mirror_branches_setting
@@ -201,7 +203,8 @@ module API
       end
 
       desc 'Retrieve a public key for a remote mirror' do
-        detail 'Retrieves the public key of a specified remote mirror that uses SSH authentication.'
+        detail 'Retrieves the public key of a specified remote mirror that uses SSH authentication. This feature ' \
+          'was introduced in GitLab 17.9.'
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },

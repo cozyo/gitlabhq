@@ -1,13 +1,12 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: Gateway between GitLab and large language models.
-title: Install the AI Gateway
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Your own AI Gateway between GitLab and language models.
+title: Self-hosted AI Gateway
 ---
 
-The [AI Gateway](../administration/gitlab_duo/gateway.md)
-is a combination of two services that give access to AI-native GitLab Duo features:
+The AI Gateway is a combination of two services that give access to AI-native GitLab Duo features:
 
 - AI Gateway service
 - [GitLab Duo Agent Platform service](../user/duo_agent_platform/_index.md)
@@ -87,6 +86,9 @@ Standard AI Gateway images are available in the following locations:
 - The container registry: [Stable](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/container_registry/3809284?orderBy=PUBLISHED_AT&search%5B%5D=self-hosted)
 - DockerHub: [Stable](https://hub.docker.com/r/gitlab/model-gateway/tags)
 
+DockerHub mirrors the container registry. Pull from the container registry instead,
+because a restricted network might not have access to DockerHub.
+
 If your GitLab version is `vX.Y.*-ee`, use the AI Gateway image with the latest `self-hosted-vX.Y.*-ee` tag.
 For example:
 
@@ -94,6 +96,23 @@ For example:
   versions `self-hosted-v18.2.0-ee`, `self-hosted-v18.2.1-ee`, and `self-hosted-v18.2.2-ee`, use `self-hosted-v18.2.2-ee`.
 - If GitLab is on `v18.2.1-ee` and the AI Gateway image has
   version `self-hosted-v18.2.0-ee` only, use `self-hosted-v18.2.0-ee`.
+
+Every `self-hosted-vX.Y.Z-ee` tag is a stable release. For the full list of releases, see the
+[tags](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/tags?search=self-hosted)
+of the AI Gateway project, or the container registry. The project also has `v1.x.y` tags and releases.
+These tags are created automatically from the `main` branch and are not tied to a GitLab version. Do not use them for a self-hosted installation.
+
+AI Gateway patch versions are released independently of GitLab patch versions, so the patch numbers of
+the two components are not related. Some AI Gateway releases that contain a security fix are announced
+in a GitLab patch release post. Most AI Gateway releases are not announced, so the container registry
+contains more versions than the release posts mention.
+
+No changelog exists for an individual `self-hosted-vX.Y.Z-ee` tag. To see what a release contains, compare
+the tag with the previous tag of the same `X.Y` version.
+
+To get notified about new releases, add the
+[tag feed](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/tags?format=atom&search=self-hosted)
+to your feed reader.
 
 For more information, see the [release process for self-hosted AI Gateway](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/main/docs/delivery/release.md).
 
@@ -654,7 +673,8 @@ To do this, you can either:
 
 ### Pass the root CA certificate to the AI Gateway
 
-To pass the root CA certificate to the AI Gateway and make sure that authentication succeeds, set the `REQUESTS_CA_BUNDLE` environment variable. Because GitLab uses [Certifi](https://pypi.org/project/certifi/) for the base trusted CA list, you configure a custom CA bundle as follows:
+To pass the root CA certificate to the AI Gateway and make sure that authentication succeeds, set the `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` environment variables.
+Because GitLab uses [Certifi](https://pypi.org/project/certifi/) for the base trusted CA list, configure a custom CA bundle as follows:
 
 1. Download the Certifi `cacert.pem` file:
 
@@ -668,70 +688,146 @@ To pass the root CA certificate to the AI Gateway and make sure that authenticat
    cat "$(mkcert -CAROOT)/rootCA.pem" >> path/to/your/cacert.pem
    ```
 
-1. Set `REQUESTS_CA_BUNDLE` to the path of your `cacert.pem` file. For example, in GDK, add the following to your `$GDK_ROOT/env.runit`:
+1. Set `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` to the path of your `cacert.pem` file. For example, in GDK, add the following to your `$GDK_ROOT/env.runit`:
 
    ```shell
    export REQUESTS_CA_BUNDLE=/path/to/your/cacert.pem
+   export SSL_CERT_FILE=/path/to/your/cacert.pem
    ```
 
 ### Add the root CA certificate to the AI Gateway container's CA bundle
 
 To allow the AI Gateway to trust a GitLab Self-Managed instance's certificate that is signed by a custom CA, add the root CA certificate to the AI Gateway container's CA bundle.
+The steps depend on how you deployed the AI Gateway.
 
-This method does not allow for changes made to the root CA bundle in later versions of the chart.
+#### For a GitLab Helm chart deployment
 
-To do this for a Helm chart deployment of the AI Gateway:
+Prerequisites:
 
-1. Append the custom root CA certificate to a local file:
+- GitLab chart 10.1 or later.
+
+If you deployed the AI Gateway with the GitLab Helm chart, use the chart's [custom certificate authorities](https://docs.gitlab.com/charts/charts/globals/#custom-certificate-authorities).
+The chart adds your root CA certificate to the system CA bundle of the AI Gateway container.
+The AI Gateway uses Certifi by default, so you must also point the AI Gateway to the system CA bundle.
+
+To add the root CA certificate:
+
+1. Create a secret from the root CA certificate.
+   Keep the `.crt` extension in the key name:
 
    ```shell
-   cat customCA-root.crt >> ca-certificates.crt
+   kubectl create secret generic custom-ca --namespace=<gitlab_namespace> \
+     --from-file=custom-ca.crt=<path_to_root_ca_certificate>
    ```
 
-1. Copy the `/etc/ssl/certs/ca-certificates.crt` bundle file from the AI Gateway container to the local file:
+1. In your `values.yaml` file, add the secret to `global.certificates.customCAs`.
+   Point `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` for the AI Gateway to the system CA bundle:
 
-   ```shell
-   kubectl cp -n gitlab ai-gateway-55d697ff9d-j9pc6:/etc/ssl/certs/ca-certificates.crt ca-certificates.crt.
+   ```yaml
+   global:
+     certificates:
+       customCAs:
+         - secret: custom-ca
+
+   ai-gateway:
+     extraEnvironmentVariables:
+       - name: REQUESTS_CA_BUNDLE
+         value: /etc/ssl/certs/ca-certificates.crt
+       - name: SSL_CERT_FILE
+         value: /etc/ssl/certs/ca-certificates.crt
    ```
 
-1. Create a new secret from the local file:
+1. Redeploy the GitLab Helm chart.
+
+#### For a standalone AI Gateway Helm chart deployment
+
+When you deploy the AI Gateway Helm chart on its own, `global.certificates.customCAs` has no effect.
+Instead, mount a CA bundle that contains your root CA certificate:
+
+1. Copy the `/etc/ssl/certs/ca-certificates.crt` bundle from the AI Gateway pod to a local file.
+   To find the pod name, run `kubectl get pods --namespace=ai-gateway`.
 
    ```shell
-   kubectl create secret generic ca-certificates -n gitlab --from-file=cacertificates.crt=ca-certificates.crt
+   kubectl exec --namespace=ai-gateway <ai_gateway_pod_name> -- cat /etc/ssl/certs/ca-certificates.crt > ca-certificates.crt
    ```
 
-1. Use the secret in the chart `values.yml` to define a `volume` and `volumeMount`. This creates the `/tmp/ca-certificates.crt` file in the container:
+   If you use the FIPS-validated image, copy `/etc/pki/tls/certs/ca-bundle.crt` instead.
+
+1. Append the root CA certificate to the local file:
 
    ```shell
+   cat <path_to_root_ca_certificate> >> ca-certificates.crt
+   ```
+
+1. Create a secret from the local file:
+
+   ```shell
+   kubectl create secret generic ai-gateway-ca-bundle --namespace=ai-gateway \
+     --from-file=ca-certificates.crt=ca-certificates.crt
+   ```
+
+1. In your `values.yaml` file, mount the secret.
+   Point `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` to the mounted file:
+
+   ```yaml
    volumes:
-     - name: cacerts
+     - name: ca-bundle
        secret:
-         secretName: ca-certificates
+         secretName: ai-gateway-ca-bundle
          optional: false
 
    volumeMounts:
-     - name: cacerts
-       mountPath: "/tmp"
+     - name: ca-bundle
+       mountPath: /etc/ai-gateway/certs
        readOnly: true
-   ```
 
-1. Set the `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` environment variables to point to the mounted file:
-
-   ```shell
    extraEnvironmentVariables:
      - name: REQUESTS_CA_BUNDLE
-       value: /tmp/ca-certificates.crt
+       value: /etc/ai-gateway/certs/ca-certificates.crt
      - name: SSL_CERT_FILE
-       value: /tmp/ca-certificates.crt
+       value: /etc/ai-gateway/certs/ca-certificates.crt
    ```
 
 1. Redeploy the chart.
+   For example, add `--values values.yaml` to your `helm upgrade --install` command.
+   If you also set `extraEnvironmentVariables` with `--set`, as in the offline example,
+   move those entries into the `extraEnvironmentVariables` list in `values.yaml`.
+   `--set` overwrites list entries by index, so it would remove `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE`.
 
-[Issue 3](https://gitlab.com/gitlab-org/charts/ai-gateway-helm-chart/-/issues/3) exists to support this natively in the Helm chart.
+The local bundle does not receive CA updates from later AI Gateway images.
+After you upgrade the AI Gateway image, repeat these steps.
 
 #### For a Docker deployment
 
-For a Docker deployment, use the same method. The only difference is that, to mount the local file in the container, use `--volume /root/ca-certificates.crt:/tmp/ca-certificates.crt`.
+To add the root CA certificate to a Docker deployment:
+
+1. Copy the CA bundle from the AI Gateway image to a local file:
+
+   ```shell
+   docker run --rm <ai_gateway_image> cat /etc/ssl/certs/ca-certificates.crt > ca-certificates.crt
+   ```
+
+   Replace `<ai_gateway_image>` with the AI Gateway image and tag that you run.
+   If you use the FIPS-validated image, copy `/etc/pki/tls/certs/ca-bundle.crt` instead.
+
+1. Append the root CA certificate to the local file:
+
+   ```shell
+   cat <path_to_root_ca_certificate> >> ca-certificates.crt
+   ```
+
+1. Add the following options to the `docker run` command that starts the AI Gateway container:
+
+   ```shell
+   --volume <path_to_ca_bundle>:/etc/ai-gateway/certs/ca-certificates.crt:ro \
+   -e REQUESTS_CA_BUNDLE=/etc/ai-gateway/certs/ca-certificates.crt \
+   -e SSL_CERT_FILE=/etc/ai-gateway/certs/ca-certificates.crt
+   ```
+
+   Replace `<path_to_ca_bundle>` with the absolute path to the local `ca-certificates.crt` file.
+
+The local bundle does not receive CA updates from later AI Gateway images.
+After you upgrade the AI Gateway image, repeat these steps.
 
 ## Connect to a model endpoint that requires mutual TLS (mTLS)
 
@@ -760,22 +856,23 @@ set the following environment variables on the AI Gateway:
 For a GitLab Helm chart deployment, mount the client certificate and set the variables:
 
 ```yaml
-volumes:
-  - name: mtls-client-cert
-    secret:
-      secretName: aigw-mtls-client-cert
-      optional: false
+ai-gateway:
+  volumes:
+    - name: mtls-client-cert
+      secret:
+        secretName: aigw-mtls-client-cert
+        optional: false
 
-volumeMounts:
-  - name: mtls-client-cert
-    mountPath: /certs
-    readOnly: true
+  volumeMounts:
+    - name: mtls-client-cert
+      mountPath: /certs
+      readOnly: true
 
-extraEnvironmentVariables:
-  - name: AIGW_MTLS__ENABLED
-    value: "true"
-  - name: AIGW_MTLS__CERT_FILE
-    value: /certs/client.pem
+  extraEnvironmentVariables:
+    - name: AIGW_MTLS__ENABLED
+      value: "true"
+    - name: AIGW_MTLS__CERT_FILE
+      value: /certs/client.pem
 ```
 
 For a Docker deployment, use the same environment variables and mount the certificate with `--volume /path/to/client.pem:/certs/client.pem`.
@@ -786,7 +883,10 @@ This configuration does not affect model endpoints that do not require a client 
 
 ## Upgrade the AI Gateway Docker image
 
-To upgrade the AI Gateway, download the newest Docker image tag.
+To upgrade the AI Gateway, pull the Docker image with the tag that matches your GitLab version.
+For how to choose the tag, see [standard images](#standard-images).
+If your AI Gateway is newer than your GitLab version, flows might fail.
+For more information, see [error: `Forbidden by auth provider` when a flow starts](ai_gateway_troubleshooting.md#error-forbidden-by-auth-provider-when-a-flow-starts).
 
 1. Stop the running container:
 

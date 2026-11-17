@@ -32,12 +32,7 @@ module Gitlab
           ::ApplicationRecord.sticking.find_caught_up_replica(:project, @project.id, use_primary_on_empty_location: true)
         end
 
-        # rubocop: disable CodeReuse/ActiveRecord
-        @project.merge_requests
-          .with_state(:locked)
-          .where(in_progress_merge_commit_sha: @newrev, target_branch: @branch_name)
-          .exists?
-        # rubocop: enable CodeReuse/ActiveRecord
+        @project.merge_requests.by_target_branch(@branch_name).by_merging_commit_sha(@newrev).exists?
       end
 
       private

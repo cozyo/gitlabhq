@@ -332,6 +332,50 @@ RSpec.describe JiraConnectInstallation, feature_category: :integrations do
     end
   end
 
+  describe '.find_native_by_cloud_id' do
+    let_it_be(:organization) { create(:organization) }
+
+    subject(:resolved) do
+      described_class.find_native_by_cloud_id(cloud_id: 'cloud-1', organization_id: organization.id)
+    end
+
+    it 'finds the native row for the site' do
+      installation = create(:jira_connect_installation, :forge, organization: organization, cloud_id: 'cloud-1')
+
+      expect(resolved).to eq(installation)
+    end
+
+    it 'returns the newest native row when the site has several' do
+      create(:jira_connect_installation, :forge, organization: organization, cloud_id: 'cloud-1')
+      newest = create(:jira_connect_installation, :forge, organization: organization, cloud_id: 'cloud-1')
+
+      expect(resolved).to eq(newest)
+    end
+
+    it 'ignores Connect rows for the site' do
+      create(:jira_connect_installation, organization: organization, cloud_id: 'cloud-1')
+
+      expect(resolved).to be_nil
+    end
+
+    it 'ignores a row without a Forge installation id' do
+      create(:jira_connect_installation, organization: organization, cloud_id: 'cloud-1')
+        .update_columns(client_key: nil)
+
+      expect(resolved).to be_nil
+    end
+
+    it 'ignores rows in another organization' do
+      create(:jira_connect_installation, :forge, cloud_id: 'cloud-1')
+
+      expect(resolved).to be_nil
+    end
+
+    it 'returns nil without a cloud_id' do
+      expect(described_class.find_native_by_cloud_id(cloud_id: nil, organization_id: organization.id)).to be_nil
+    end
+  end
+
   describe '.find_or_backfill_by_forge_token' do
     let_it_be(:organization) { create(:organization) }
 

@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: How to create merge requests in GitLab.
 title: Create merge requests
 ---
@@ -335,6 +335,27 @@ Add commits to a merge request by adding patches as attachments to the email.
 - [Quick actions](../quick_actions.md)
 
 ## Troubleshooting
+
+### No option to create a merge request
+
+You might not find an option to create a merge request in your project.
+
+This issue occurs when merge requests or the repository are turned off for the project.
+Projects created to [run CI/CD for an external repository](../../../ci/ci_cd_for_external_repos/_index.md)
+have merge requests turned off by default.
+
+Prerequisites:
+
+- The Maintainer or Owner role for the project.
+
+To resolve this issue:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Visibility, project features, permissions" >}}.
+1. If the {{< ui text="ProjectSettings|Repository" >}} toggle is off, turn it on.
+1. Under {{< ui text="ProjectSettings|Repository" >}}, turn on the {{< ui text="ProjectSettings|Merge requests" >}} toggle.
+1. Select {{< ui text="Save changes" >}}.
 
 ### No option to create a merge request on an issue
 

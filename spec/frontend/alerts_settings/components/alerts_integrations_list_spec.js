@@ -26,11 +26,8 @@ describe('AlertIntegrationsList', () => {
   let wrapper;
   const { trigger: triggerIntersection } = useMockIntersectionObserver();
 
-  function mountComponent({ data = {}, props = {} } = {}) {
+  function mountComponent({ props = {} } = {}) {
     wrapper = mount(AlertIntegrationsList, {
-      data() {
-        return { ...data };
-      },
       propsData: {
         integrations: mockIntegrations,
         ...props,

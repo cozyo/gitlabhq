@@ -14,8 +14,27 @@ module SessionsHelper
   end
 
   def session_expire_modal_data
-    { session_timeout: Gitlab::Auth::SessionExpireFromInitEnforcer.session_expires_at(session) * 1000,
-      sign_in_url: new_session_url(:user, redirect_to_referer: 'yes') }
+    return unless Gitlab::Sessions::Expiry.reported?
+
+    last_write_at = Gitlab::Sessions::CacheStore.last_write_at_after_commit(
+      session, request.session_options[:redis_expiry]
+    )
+    expires_at = Gitlab::Sessions::Expiry.expires_at(session, last_write_at: last_write_at)
+
+    return unless expires_at
+
+    { session_timeout: expires_at * 1000,
+      remember_me_expires_at: remember_me_expires_at_ms,
+      sign_in_url: new_session_url(:user, redirect_to_referer: 'yes') }.compact
+  end
+  strong_memoize_attr :session_expire_modal_data
+
+  # Only the activity deadline can be pushed back; one measured from sign-in is fixed.
+  def remember_me_expires_at_ms
+    return if Gitlab::Auth::SessionExpireFromInitEnforcer.enabled?
+
+    expires_at = Gitlab::Sessions::RememberMe.expires_at(current_user, cookies)
+    expires_at * 1000 if expires_at
   end
 
   def remember_me_enabled?

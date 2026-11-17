@@ -50,15 +50,13 @@ module Gitlab
 
           # Parameters declared with an `in:` allowlist automatically contribute
           # a `column IN (values)` condition (the parameter key is the column
-          # name). Values are validated against the allowlist before the query
-          # is built; an optional `formatter:` maps them to stored values (for
+          # name). An optional `formatter:` maps them to stored values (for
           # example, enum names to integers).
           def parameter_conditions(context)
             parameters.filter_map do |param_key, param_opts|
               next unless param_opts[:in]
 
-              values = Array.wrap(instance_parameter(param_key, context[name]))
-              values = param_opts[:formatter].call(values) if param_opts[:formatter]
+              values = Array.wrap(context[name][param_key])
               next if values.blank?
 
               context[:scope][param_key.to_s].in(values)

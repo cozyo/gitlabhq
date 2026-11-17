@@ -10,7 +10,6 @@ module Ci
     include Importable
     include Ci::HasRef
     include Ci::TrackEnvironmentUsage
-    include EachBatch
     include ChronicDurationAttribute
 
     extend ::Gitlab::Utils::Override
@@ -42,6 +41,12 @@ module Ci
     RUNNERS_STATUS_CACHE_EXPIRATION = 1.minute
     DEPLOYMENT_NAMES = %w[deploy release rollout].freeze
     MAX_PIPELINES_TO_SEARCH = 100
+    STALE_LIVE_TRACE_AFTER = 12.hours
+    # Only `Ci::RegisterJobService#assign_runner!` sets a job's runner, in the save
+    # that sets its status, so a runner's jobs never hold another status.
+    RUNNER_JOB_LIST_STATUSES = (EXECUTING_STATUSES + %w[success failed canceled]).freeze
+    # Filtering on these makes the DB walk the runner's job history until a page fills, which can be costly
+    RUNNER_JOB_LIST_RATE_LIMITED_STATUSES = (COMPLETED_STATUSES & RUNNER_JOB_LIST_STATUSES).freeze
 
     TOKEN_PREFIX = 'glcbt-'
 
@@ -149,16 +154,24 @@ module Ci
 
     scope :with_no_runner_assigned, -> { where(runner_id: nil) }
     scope :with_runner_assigned, -> { where.not(runner_id: nil) }
-    scope :with_any_artifacts, -> { where_exists(Ci::JobArtifact.scoped_build) }
+
+    # Unlike an EXISTS on job artifacts, this keeps builds as the driving side, which avoids a
+    # PostgreSQL 18 plan flip: https://gitlab.com/gitlab-org/gitlab/-/work_items/627993.
+    # LIMIT 1 returns each build once however many artifacts it has, and stops the planner pulling the
+    # subquery up into a join.
+    scope :with_any_artifacts_lateral, -> do
+      any_artifact = Ci::JobArtifact.scoped_build.select('1').limit(1)
+
+      joins("INNER JOIN LATERAL (#{any_artifact.to_sql}) any_artifact ON TRUE")
+    end
     scope :with_downloadable_artifacts, -> { where_exists(Ci::JobArtifact.scoped_build.downloadable) }
-    scope :with_erasable_artifacts, -> { where_exists(Ci::JobArtifact.scoped_build.erasable) }
     scope :with_existing_job_artifacts, ->(query) { where_exists(Ci::JobArtifact.scoped_build.erasable.merge(query)) }
     scope :without_archived_trace, -> { where_not_exists(Ci::JobArtifact.scoped_build.trace) }
     scope :with_artifacts, ->(artifact_scope) { with_existing_job_artifacts(artifact_scope).eager_load_job_artifacts }
 
     scope :eager_load_job_artifacts, -> { includes(:job_artifacts) }
     scope :eager_load_tags, -> { includes(:job_definition) }
-    scope :eager_load_for_archiving_trace, -> { preload(:project, :pending_state) }
+    scope :eager_load_for_archiving_trace, -> { preload(:project, :pending_state, :pipeline) }
     scope :eager_load_for_api, -> do
       preload(
         :job_artifacts_archive, :ci_stage, :job_artifacts, :runner, :runner_manager,
@@ -173,7 +186,12 @@ module Ci
     scope :last_month, -> { where('created_at > ?', Date.today - 1.month) }
     scope :scheduled_actions, -> { where(when: :delayed, status: COMPLETED_STATUSES + %i[scheduled]) }
     scope :with_live_trace, -> { where_exists(Ci::BuildTraceChunk.scoped_build) }
-    scope :with_stale_live_trace, -> { with_live_trace.finished_before(12.hours.ago) }
+    scope :with_stale_live_trace, -> { with_live_trace.finished_before(STALE_LIVE_TRACE_AFTER.ago) }
+    scope :stale_with_keys, ->(build_keys) do
+      where(id: build_keys.map(&:first), partition_id: build_keys.map(&:last).uniq)
+        .finished_before(STALE_LIVE_TRACE_AFTER.ago)
+        .order(:id)
+    end
     scope :finished_before, ->(date) { finished.where('finished_at < ?', date) }
     # WARNING: This scope could lead to performance implications for large size of tables `ci_builds` and ci_runners`.
     # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123131
@@ -205,6 +223,16 @@ module Ci
     scope :with_coverage_regex, -> { where.not(coverage_regex: nil) }
     scope :id_before, ->(id) { where(arel_table[:id].lt(id)) }
     scope :id_after, ->(id) { where(arel_table[:id].gt(id)) }
+
+    scope :with_authorized_project_mirrors, ->(authorized_projects) do
+      project_mirrors = Ci::ProjectMirror.arel_table
+      allowed = Ci::ProjectMirror
+        .where(project_mirrors[:project_id].eq(arel_table[:project_id]))
+        .where(project_id: authorized_projects)
+
+      # OFFSET 0 keeps the check correlated so the runner/id index can drive the page query.
+      joins("CROSS JOIN LATERAL (#{allowed.select('1').offset(0).limit(1).to_sql}) allowed_project")
+    end
 
     scope :in_merge_request, ->(merge_request_id) do
       joins(:pipeline).where(Ci::Pipeline.arel_table[:merge_request_id].eq(merge_request_id))
@@ -525,17 +553,8 @@ module Ci
       GraphqlTriggers.ci_stage_updated(self)
     end
 
-    def ci_job_processed_rate_limited?
-      Gitlab::ApplicationRateLimiter.throttled?(
-        :ci_job_processed_subscription,
-        scope: { project: project }
-      )
-    end
-
     def trigger_job_processed_subscriptions
       return unless Feature.enabled?(:ci_job_created_subscription, project)
-
-      return if ci_job_processed_rate_limited?
 
       GraphqlTriggers.ci_job_processed(self)
       GraphqlTriggers.ci_job_processed_with_artifacts(self)
@@ -904,28 +923,16 @@ module Ci
     # `artifacts:paths:` has no archive, so a build/archive-level
     # `:read_job_artifacts` check would wrongly treat a maintainer-only report as
     # public. These are exactly the artifacts #collect_test_reports! reads.
-    def test_report_readable_by?(user, authz_cache = {})
-      report_readable_by?(:test, user, authz_cache)
+    def test_report_readable_by?(user)
+      report_readable_by?(:test, user)
     end
 
     # Whether `user` may read every `report_type` report artifact on this build.
-    # Ci::JobArtifactPolicy (`:read_job_artifacts`) is the single source of truth
-    # for report-artifact access across all report types.
-    def report_readable_by?(report_type, user, authz_cache = {})
+    def report_readable_by?(report_type, user)
       artifacts = job_artifacts_for_types(::Ci::JobArtifact.file_types_for_report(report_type))
       return false if artifacts.blank?
 
-      artifacts.all? do |artifact|
-        # Memoize the authorization on every attribute Ci::JobArtifactPolicy's
-        # `read_job_artifacts` rules read - the user, the project, the artifact
-        # accessibility, and the file type (the security-report branch keys off
-        # file_type) - so the policy is evaluated once per distinct combination
-        # instead of once per artifact across a large pipeline. Extend the key if
-        # a new policy condition reads another subject attribute.
-        authz_cache.fetch([user&.id, artifact.project_id, artifact.accessibility, artifact.file_type]) do |key|
-          authz_cache[key] = Ability.allowed?(user, :read_job_artifacts, artifact)
-        end
-      end
+      artifacts.all? { |artifact| Ability.allowed?(user, :read_job_artifacts, artifact) }
     end
 
     # The [accessibility, file_type] of every `report_type` report artifact on this build.
@@ -935,7 +942,11 @@ module Ci
     end
 
     def ensure_trace_metadata!
-      Ci::BuildTraceMetadata.find_or_upsert_for!(id, partition_id, project_id)
+      Ci::BuildTraceMetadata.find_or_upsert_for!(id, partition_id, project_id).tap do |metadata|
+        # The record was looked up by this build's ids, so `validates :build, presence: true`
+        # must not re-read the whole row when the metadata is updated.
+        metadata.association(:build).target = self
+      end
     end
 
     def needs_touch?

@@ -41,10 +41,112 @@ RSpec.describe Ci::Workloads::Workload, feature_category: :continuous_integratio
     end
   end
 
+  describe '#pipeline' do
+    let(:pipeline_queries) do
+      ids = workloads.map(&:id)
+
+      ActiveRecord::QueryRecorder.new { described_class.id_in(ids).preload(:pipeline).to_a }
+        .log.grep(/FROM "p_ci_pipelines"/)
+    end
+
+    context 'with workloads in one partition' do
+      let(:workloads) { create_list(:ci_workload, 2) }
+
+      it 'preloads the pipelines with one query bounded by partition_id' do
+        expect(pipeline_queries.size).to eq(1)
+        expect(pipeline_queries.first).to include(%("partition_id" = #{workloads.first.partition_id}))
+      end
+    end
+
+    context 'with workloads in different partitions' do
+      let(:other_pipeline) { create(:ci_pipeline, partition_id: workload.partition_id + 1) }
+      let(:workloads) { [workload, create(:ci_workload, pipeline: other_pipeline)] }
+
+      it 'preloads one query per partition and returns each workload its own pipeline' do
+        loaded = described_class.id_in(workloads).preload(:pipeline).index_by(&:id)
+
+        expect(pipeline_queries.size).to eq(2)
+        expect(loaded.transform_values { |w| w.pipeline.id }).to eq(
+          workloads[0].id => workload.pipeline.id, workloads[1].id => other_pipeline.id
+        )
+      end
+    end
+  end
+
   context 'with loose foreign key on ci_stages.project_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let!(:parent) { create(:project) }
       let!(:model) { create(:ci_workload, project: parent) }
+    end
+  end
+
+  describe '#failure_reason' do
+    context 'when the pipeline has no job' do
+      it 'returns nil' do
+        expect(workload.failure_reason).to be_nil
+      end
+    end
+
+    context 'when the last job succeeded' do
+      let!(:job) { create(:ci_build, :success, pipeline: workload.pipeline) }
+
+      it 'returns nil' do
+        expect(workload.failure_reason).to be_nil
+      end
+    end
+
+    context 'when the last job failed' do
+      let!(:job) { create(:ci_build, :failed, pipeline: workload.pipeline, failure_reason: :script_failure) }
+
+      it 'returns its failure reason' do
+        expect(workload.failure_reason).to eq('script_failure')
+      end
+    end
+
+    context 'when an earlier job failed but the last one succeeded' do
+      let!(:failed_job) { create(:ci_build, :failed, pipeline: workload.pipeline, failure_reason: :script_failure) }
+      let!(:successful_job) { create(:ci_build, :success, pipeline: workload.pipeline) }
+
+      it 'returns nil' do
+        expect(workload.failure_reason).to be_nil
+      end
+    end
+  end
+
+  describe '#runtime_status' do
+    before do
+      workload.pipeline.update_columns(status: :failed)
+    end
+
+    it 'returns the status of the runtime executing the workload' do
+      expect(workload.runtime_status).to eq('failed')
+    end
+  end
+
+  describe '#duration' do
+    before do
+      workload.pipeline.update_columns(duration: 42)
+    end
+
+    it 'returns how long the workload ran for' do
+      expect(workload.duration).to eq(42)
+    end
+  end
+
+  describe '#log_context' do
+    let!(:job) { create(:ci_build, pipeline: workload.pipeline, runner: create(:ci_runner)) }
+
+    before do
+      workload.pipeline.update_columns(status: :failed, duration: 42)
+    end
+
+    it 'exposes the runtime details consumers log' do
+      expect(workload.log_context).to eq(
+        pipeline_id: workload.pipeline.id,
+        pipeline_status: 'failed',
+        pipeline_duration: 42,
+        runner_id: job.runner_id
+      )
     end
   end
 

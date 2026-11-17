@@ -33,7 +33,6 @@ module MergeRequests
       merge_request_activity_counter.track_mr_including_ci_config(user: current_user, merge_request: merge_request)
 
       notification_service.new_merge_request(merge_request, current_user)
-      write_diffs_cache(merge_request)
       merge_request.create_cross_references!(current_user)
       todo_service.new_merge_request(merge_request, current_user)
       merge_request.persist_merge_request_issues!(current_user)
@@ -45,12 +44,6 @@ module MergeRequests
       )
 
       link_lfs_objects(merge_request)
-    end
-
-    # The diffs highlight/stats cache is display-only and not required for the MR
-    # to be prepared, so it can be warmed off the critical path. See #417973.
-    def write_diffs_cache(merge_request)
-      MergeRequests::WriteDiffsCacheWorker.perform_async(merge_request.id)
     end
 
     def link_lfs_objects(merge_request)

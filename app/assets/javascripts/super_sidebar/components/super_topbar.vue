@@ -51,7 +51,7 @@ export default {
     skipToMainContent: __('Skip to main content'),
     adminArea: s__('Navigation|Admin'),
     searchBtnText: __('Search or go to…'),
-    analyticsDashboardsBtnText: s__('AnalyticsDashboards|View analytics dashboards'),
+    analyticsDashboardsBtnText: s__('Analytics|View GitLab Intelligence'),
   },
   inject: ['isSaas'],
   provide() {
@@ -177,9 +177,10 @@ export default {
       @dragover.prevent
     >
       <gl-icon name="search" class="gl-shrink-0" />
-      <span class="topbar-search-button-placeholder !gl-min-w-[20vw] gl-truncate gl-text-left">{{
-        $options.i18n.searchBtnText
-      }}</span>
+      <span
+        class="topbar-search-button-placeholder !gl-w-[40vw] !gl-max-w-[400px] gl-truncate gl-text-left md:!gl-max-w-[28vw] lg:!gl-max-w-[400px]"
+        >{{ $options.i18n.searchBtnText }}</span
+      >
       <kbd class="gl-mr-1 gl-hidden gl-shrink-0 gl-rounded-base gl-shadow-none md:gl-block">/</kbd>
     </gl-button>
 

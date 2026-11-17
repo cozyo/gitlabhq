@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GLQL display types
 ---
 
@@ -64,6 +64,18 @@ the view, not the full result set.
 A table can describe its result. This requires [analytics mode](_index.md#analytics-mode). Set
 `description` under `displayConfig`, and set `hiddenMetrics` to keep a metric out of the columns.
 See [Dynamic descriptions](#dynamic-descriptions) for placeholder syntax and rules.
+
+To keep column boundaries in place when the rows change, for example between pages, set
+`columnWidths` under `displayConfig`. It maps column names to a percentage of the table width,
+from 1 to 100. Columns without a width share the remaining space. Text that does not fit a sized
+column is truncated, and you can hover over it to see the full text.
+
+```yaml
+displayConfig:
+  columnWidths:
+    group: 35
+    project: 25
+```
 
 ### Example
 
@@ -129,6 +141,7 @@ query: type = Issue AND project = "gitlab-org/gitlab" AND assignee = currentUser
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241395) in GitLab 19.2.
 - `compact` display option [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/23470) in GitLab 19.5.
 - Dynamic descriptions [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255287) in GitLab 19.5.
+- Time bucket dimension [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/633019) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -140,7 +153,14 @@ A single stat requires:
 - Analytics mode, set with `mode: analytics`.
 - One or more metrics, set with the `metrics` parameter. The stat displays the value of the first
   metric and ignores the rest, unless the description references them.
-- No `dimensions`.
+- No `dimensions`, or exactly one time bucket dimension, such as `created(granularity=30d)`.
+
+With a time bucket dimension, the stat displays the value of the latest bucket. The stat orders
+the buckets by date, so `sort` has no effect on which bucket is the latest. The bucket before it
+becomes the previous period, shown as a trend badge. Use this for a metric that compares periods,
+such as `churnedUsersCount`. Such a metric is computed against the bucket before each one, so the
+earliest bucket in the result is only its baseline: the stat shows the trend badge only when the
+result holds a bucket before the previous period too.
 
 Values format automatically based on the metric. For example, counts use thousands separators and
 rates display as percentages. To render numbers in compact notation
@@ -275,7 +295,8 @@ A bar chart also accepts these options under `displayConfig`:
   sum of the rows shown, so the shares always add up to 100% of what is displayed. The share is
   only meaningful when each item falls in exactly one category. For example, with `usersCount`, a
   user who is active in several categories is counted once in each row, so the share is not a
-  share of users. When the query uses a `limit`, the total covers only the rows that are shown.
+  share of users. When the query uses a `limit`, the total covers only the rows on the current
+  page.
 - `colorBy: category` gives each bar its own solid shade from a blue scale, instead of one color
   for the series. The top bar gets the boldest shade, darkest in light mode and lightest in dark,
   so bars stay readable either way. Requires one dimension and one metric, and is ignored otherwise.
@@ -367,7 +388,8 @@ bar.
 Some metrics cannot drop their dimension. A metric that compares one time bucket against the
 previous one, such as `returningUsersCount`, requires the date dimension. To get one row per
 metric from a query that has one, set `metricRows: true` under `displayConfig`. Values come
-from the first row of the response, so sort the query to put the row you want first.
+from the first row of the response, so sort the query to put the row you want first. To show one
+such metric as a single number, use a [single stat](#single-stat) instead.
 
 With dimensions, the `maxRows` option under `displayConfig` sets how many rows each page shows.
 The default is six, and rows are ranked by value, highest first.
@@ -806,11 +828,18 @@ displayConfig:
 {{< history >}}
 
 - Automatic pagination for analytics mode visualizations [introduced](https://gitlab.com/gitlab-org/glql/-/work_items/170) in GitLab 19.5.
+- **Previous** and **Next** paging for analytics mode tables [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/633584) in GitLab 19.6.
+- `columnWidths` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262111) in GitLab 19.6.
+- **Previous** and **Next** controls for analytics mode charts with a `limit` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264152) in GitLab 19.6.
 
 {{< /history >}}
 
 Display types available in any mode display the first page of results and provide a **Load more**
 action to fetch additional pages. For more information, see [pagination](_index.md#pagination).
+
+Tables in analytics mode show one page of `limit` rows (20 by default) with **Previous** and
+**Next** controls. **Next** fetches the following page, and **Previous** returns to a page that was
+already fetched. Sorting by a column sorts the rows on the current page.
 
 Analytics mode aggregated visualizations such as charts and stats don't provide a **Load more**
 action. They fetch every page of aggregated results automatically, up to a maximum of 1,000 rows.
@@ -818,5 +847,17 @@ action. They fetch every page of aggregated results automatically, up to a maxim
 If your query returns more than 1,000 aggregated rows, the visualization shows the first 1,000 rows.
 To see all your data, add filters to the query or group by fewer dimensions.
 
-To show a single page instead, set `limit` in the block. The visualization then shows at most that
-many rows, up to a maximum of 100.
+### Page through a chart
+
+Set `limit` on a column, line, bar, area, or diverging bar chart to show that many values of the
+first dimension at a time.
+**Previous** and **Next** controls page through the rest.
+Each page shows every row for its values, so with two dimensions a bar always shows its full
+breakdown.
+With two dimensions, the legend lists every series on every page, so each series keeps its color.
+The controls page through rows that are already fetched, so turning a page fetches nothing new and
+paging covers at most the first 1,000 rows.
+When every value fits on one page, no controls are shown.
+
+For `stat`, `barList`, and `heatMap`, `limit` fetches a single page of that many rows instead, up to a maximum
+of 100.

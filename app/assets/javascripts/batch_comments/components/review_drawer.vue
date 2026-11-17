@@ -10,7 +10,7 @@ import {
   GlFormInput,
   GlForm,
 } from '@gitlab/ui';
-import { __, sprintf } from '~/locale';
+import { __, n__, sprintf } from '~/locale';
 import { createAlert, VARIANT_WARNING } from '~/alert';
 import PreviewItem from '~/batch_comments/components/preview_item.vue';
 import { useBatchComments } from '~/batch_comments/store';
@@ -107,6 +107,7 @@ export default {
       'getCurrentUserLastNote',
       'getUserData',
       'openState',
+      'notesById',
     ]),
     getDrawerHeaderHeight() {
       if (!this.drawerOpened) return '0';
@@ -131,6 +132,14 @@ export default {
       if (!currentUserId) return false;
 
       return this.reviewers.some((reviewer) => getIdFromGraphQLId(reviewer.id) === currentUserId);
+    },
+    currentUserHasApproved() {
+      const currentUserId = this.getUserData?.id;
+      const approvers = this.mergeRequest.approvedBy?.nodes ?? [];
+
+      if (!currentUserId) return false;
+
+      return approvers.some((approver) => getIdFromGraphQLId(approver.id) === currentUserId);
     },
     currentUserIsAuthor() {
       const currentUserId = this.getUserData?.id;
@@ -184,6 +193,12 @@ export default {
             </p>`,
           ].join('<br />'),
           value: REVIEW_STATES.REQUESTED_CHANGES,
+          disabled:
+            // canApprove is false once you've approved, but an approver can still request changes.
+            (!this.userPermissions.updateMergeRequest &&
+              !this.userPermissions.canApprove &&
+              !this.currentUserHasApproved) ||
+            this.openState === STATUS_MERGED,
         },
       ];
     },
@@ -219,14 +234,32 @@ export default {
           this.draftsCount > 0
             ? await this.publishReviewInBatches(this.noteData)
             : await this.publishReview({ ...this.noteData });
-
+        const summaryNoteId = response?.summary_note_id;
         const approvalRefused = Boolean(response?.reviewer_state_error);
+        const unpublishedDraftsCount = response?.unpublished_drafts?.length || 0;
+        const hasUnpublishedDrafts = unpublishedDraftsCount > 0;
 
         if (approvalRefused) {
+          const message =
+            reviewerState === REVIEW_STATES.REQUESTED_CHANGES
+              ? __('Your review was submitted, but changes were not requested: %{reason}')
+              : __('Your review was submitted, but the merge request was not approved: %{reason}');
+
+          createAlert({
+            message: sprintf(message, { reason: response.reviewer_state_error }),
+            variant: VARIANT_WARNING,
+          });
+        }
+
+        if (hasUnpublishedDrafts) {
           createAlert({
             message: sprintf(
-              __('Your review was submitted, but the merge request was not approved: %{reason}'),
-              { reason: response.reviewer_state_error },
+              n__(
+                'Your review was submitted, but %{count} comment is still pending.',
+                'Your review was submitted, but %{count} comments are still pending.',
+                unpublishedDraftsCount,
+              ),
+              { count: unpublishedDraftsCount },
             ),
             variant: VARIANT_WARNING,
           });
@@ -240,19 +273,21 @@ export default {
 
         if (note) {
           this.userLastNoteWatcher = this.$watch(
-            'getCurrentUserLastNote',
-            () => {
-              if (note) {
-                window.location.hash = `note_${this.getCurrentUserLastNote.id}`;
-              }
+            () => (summaryNoteId ? this.notesById[summaryNoteId] : this.getCurrentUserLastNote),
+            (scrollNote) => {
+              if (!scrollNote) return;
+
+              window.location.hash = `note_${scrollNote.id}`;
 
               window.mrTabs?.tabShown('show');
 
               setTimeout(() => {
-                scrollToElement(document.getElementById(`note_${this.getCurrentUserLastNote.id}`));
+                scrollToElement(document.getElementById(`note_${scrollNote.id}`));
 
-                this.clearDrafts();
-                this.setDrawerOpened(false);
+                if (!hasUnpublishedDrafts) {
+                  this.clearDrafts();
+                  this.setDrawerOpened(false);
+                }
                 this.isSubmitting = false;
               });
 
@@ -265,8 +300,10 @@ export default {
             window.mrTabs?.tabShown('show');
           }
 
-          this.clearDrafts();
-          this.setDrawerOpened(false);
+          if (!hasUnpublishedDrafts) {
+            this.clearDrafts();
+            this.setDrawerOpened(false);
+          }
           this.isSubmitting = false;
         }
 
@@ -392,7 +429,8 @@ export default {
                 <markdown-header-divider class="gl-ml-2" />
                 <summarize-my-review
                   :id="getNoteableData.id"
-                  v-model="summarizeReviewLoading"
+                  :summarize-review-loading="summarizeReviewLoading"
+                  @loading="summarizeReviewLoading = $event"
                   @input="updateNote"
                 />
               </template>

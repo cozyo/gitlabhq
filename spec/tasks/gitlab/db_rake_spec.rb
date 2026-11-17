@@ -787,9 +787,8 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
       [
         instance_double(inconsistency_class, display: 'index_statement_1', type: 'wrong_indexes'),
         instance_double(inconsistency_class, display: 'index_statement_2', type: 'missing_indexes'),
-        instance_double(inconsistency_class, display: 'table_statement_1', type: 'extra_tables',
-          table_name: 'test_replication'),
-        instance_double(inconsistency_class, display: 'trigger_statement', type: 'missing_triggers',
+        instance_double(inconsistency_class, display: 'trigger_statement',
+          type: Gitlab::Schema::Validation::Validators::MissingTriggers.name,
           object_name: 'gitlab_schema_write_trigger_for_users')
       ]
     end
@@ -817,6 +816,10 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
 
         expect { run_schema_checker }
           .to output(a_string_including('index_statement_1', 'index_statement_2', diagnostic_message)).to_stdout
+      end
+
+      it 'does not print the ignored trigger' do
+        expect { run_schema_checker }.not_to output(/trigger_statement/).to_stdout
       end
     end
 
@@ -866,6 +869,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
   end
 
   describe 'validate_schema' do
+    let(:environment_task) { Rake::Task['environment'] }
     let(:schema_checker_task) { Rake::Task['gitlab:db:schema_checker:run'] }
 
     before do
@@ -876,6 +880,30 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
       expect(schema_checker_task).to receive(:invoke).with(:stable)
 
       run_rake_task('gitlab:db:validate_schema')
+    end
+
+    context 'when the Rails environment fails to boot' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:boot_error) do
+        [StandardError, LoadError]
+      end
+
+      with_them do
+        before do
+          allow(environment_task).to receive(:invoke).and_raise(boot_error, 'boot failed')
+          allow(Rails.application).to receive(:initialized?).and_return(false)
+        end
+
+        it 'exits with code 2 without running the schema checker or tracking the error' do
+          expect(schema_checker_task).not_to receive(:invoke)
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+          expect { run_rake_task('gitlab:db:validate_schema') }
+            .to output(/Schema validation failed: boot failed/).to_stderr
+            .and raise_error(SystemExit) { |error| expect(error.status).to eq(2) }
+        end
+      end
     end
 
     context 'when the schema checker exits due to inconsistencies' do
@@ -1503,7 +1531,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
       end
 
       it 'delegates syncing of partitions without limiting databases or analyzing default-interval tables' do
-        expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).with(no_args)
+        expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).with(no_args).and_return([[], true])
 
         run_rake_task('gitlab:db:create_dynamic_partitions')
       end
@@ -1516,7 +1544,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
 
       context 'when running the multi-database variant' do
         it 'delegates syncing of partitions without limiting databases' do
-          expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).with(no_args)
+          expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).with(no_args).and_return([[], true])
 
           run_rake_task('gitlab:db:create_dynamic_partitions')
         end
@@ -1525,6 +1553,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
       context 'when running a single-database variant' do
         it 'delegates syncing of partitions for the chosen database' do
           expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).with(only_on: 'main')
+            .and_return([[], true])
 
           run_rake_task('gitlab:db:create_dynamic_partitions:main')
         end
@@ -1533,7 +1562,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
 
     context 'when partitions are synced' do
       it 'prints nothing' do
-        expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).and_return(true)
+        expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).and_return([[], true])
 
         expect { run_rake_task('gitlab:db:create_dynamic_partitions') }.not_to output.to_stdout
       end
@@ -1569,6 +1598,32 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
       it 'prints a note naming the flag' do
         expect { run_rake_task('gitlab:db:create_dynamic_partitions') }
           .to output(/disallow_database_ddl_feature_flags feature is currently enabled/).to_stdout
+      end
+    end
+
+    context 'when the flag for one database is disabled' do
+      before do
+        skip_if_shared_database(:ci)
+
+        stub_feature_flags(partition_manager_sync_partitions_ci: false)
+      end
+
+      it 'prints a note naming the flag for that database' do
+        expect { run_rake_task('gitlab:db:create_dynamic_partitions:ci') }
+          .to output(/partition_manager_sync_partitions_ci feature is currently disabled/).to_stdout
+      end
+
+      it 'prints a note for the skipped database when syncing all databases' do
+        expect(Gitlab::Database::Partitioning).to receive(:sync_partitions)
+          .and_return([[:partition_manager_sync_partitions_ci], false])
+
+        expect { run_rake_task('gitlab:db:create_dynamic_partitions') }
+          .to output(/partition_manager_sync_partitions_ci feature is currently disabled/).to_stdout
+      end
+
+      it 'prints no note for the other databases' do
+        expect { run_rake_task('gitlab:db:create_dynamic_partitions:main') }
+          .not_to output(/feature is currently disabled/).to_stdout
       end
     end
 
@@ -1899,7 +1954,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
         subject { run_rake_task("gitlab:db:migration_testing:up:#{db}") }
 
         let(:migrations_id_runner) do
-          instance_double('Gitlab::Database::Migrations::BatchedMigrationLastId', store: true)
+          instance_double(Gitlab::Database::Migrations::BatchedMigrationLastId, store: true)
         end
 
         before do
@@ -1961,8 +2016,8 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
 
     let(:runners) do
       {
-        main: instance_double('Gitlab::Database::BackgroundMigration::BatchedMigrationRunner'),
-        ci: instance_double('Gitlab::Database::BackgroundMigration::BatchedMigrationRunner')
+        main: instance_double(Gitlab::Database::BackgroundMigration::BatchedMigrationRunner),
+        ci: instance_double(Gitlab::Database::BackgroundMigration::BatchedMigrationRunner)
       }
     end
 
@@ -1974,7 +2029,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
     end
 
     before do
-      each_database = class_double('Gitlab::Database::EachDatabase').as_stubbed_const
+      each_database = class_double(Gitlab::Database::EachDatabase).as_stubbed_const
 
       allow(each_database).to receive(:each_connection)
         .and_yield(connections[:main], 'main')

@@ -230,10 +230,24 @@ class ProjectTeam
 
   def purge_member_access_cache_for_user_id(user_id)
     project.purge_resource_id_from_request_store(User, user_id)
+    Authz::UserProjectGrants.forget_memberships(user_id)
   end
 
+  # Shares the request cache with max_member_access_for_user_ids, so levels preloaded for many users are reused.
+  # Levels not cached yet come from memberships for users with resolve_project_access_from_memberships.
   def max_member_access(user_id)
-    max_member_access_for_user_ids([user_id])[user_id]
+    Gitlab::Instrumentation::Authz.measure do
+      next max_member_access_for_user_ids([user_id])[user_id] unless Authz::UserProjectGrants.enabled_for?(user_id)
+
+      Gitlab::SafeRequestLoader.execute(
+        resource_key: project.max_member_access_for_resource_key(User),
+        resource_ids: [user_id],
+        default_value: Gitlab::Access::NO_ACCESS
+      ) do
+        levels = Authz::UserProjectGrants.new(user_id).max_access_levels([project])
+        { user_id => levels.fetch(project.id, Gitlab::Access::NO_ACCESS) }
+      end[user_id]
+    end
   end
 
   # Return the highest access level for a user
@@ -248,15 +262,17 @@ class ProjectTeam
   def max_member_access_for_user(user, only_concrete_membership: false)
     return ProjectMember::NO_ACCESS unless user
 
-    # This check does not require any additional queries
-    return ProjectMember::OWNER if !only_concrete_membership && user.can_admin_all_resources?
+    Gitlab::Instrumentation::Authz.measure do
+      # This check does not require any additional queries
+      next ProjectMember::OWNER if !only_concrete_membership && user.can_admin_all_resources?
 
-    # This check is next since it is more efficient than the organization ownership check
-    return ProjectMember::OWNER if personal_namespace_owner?(user)
+      # This check is next since it is more efficient than the organization ownership check
+      next ProjectMember::OWNER if personal_namespace_owner?(user)
 
-    return ProjectMember::OWNER if !only_concrete_membership && user.can_update_organization?(project.organization)
+      next ProjectMember::OWNER if !only_concrete_membership && user.can_update_organization?(project.organization)
 
-    max_member_access(user.id)
+      max_member_access(user.id)
+    end
   end
 
   def contribution_check_for_user_ids(user_ids)

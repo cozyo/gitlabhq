@@ -380,7 +380,8 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
 
         it 'returns unauthorized' do
           allow(controller).to receive(:current_user).and_return(user)
-          allow(user).to receive(:can?).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :import_projects, anything).and_return(false)
 
           post :create, format: :json
         end

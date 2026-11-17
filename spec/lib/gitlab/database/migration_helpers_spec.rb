@@ -1099,7 +1099,6 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
     before do
       stub_const('Plan', Class.new(ActiveRecord::Base))
       stub_const('PlanLimits', Class.new(ActiveRecord::Base))
-      stub_const('Plan::PLAN_NAME_UID_LIST', { free: 2, premium: 5 }.freeze)
 
       Plan.class_eval do
         self.table_name = 'plans'
@@ -1124,6 +1123,40 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
       it 'does not create any plan limits' do
         expect { model.create_or_update_plan_limit('project_hooks', 'premium', 10) }
           .not_to change { PlanLimits.count }
+      end
+    end
+
+    context 'when plan name is unknown' do
+      it 'raises an error' do
+        expect { model.create_or_update_plan_limit('project_hooks', 'unknown', 10) }
+          .to raise_error(ArgumentError, /Unknown plan_name "unknown"/)
+      end
+    end
+
+    context 'when plan name is nil' do
+      it 'raises an error' do
+        expect { model.create_or_update_plan_limit('project_hooks', nil, 10) }
+          .to raise_error(ArgumentError, /Unknown plan_name nil/)
+      end
+    end
+
+    context 'when an instance plan has no plans row' do
+      it 'creates the plans row from the fixed item and its plan limits', :aggregate_failures do
+        expect { model.create_or_update_plan_limit('project_hooks', 'default', 10) }
+          .to change { Plan.where(name: 'default', title: 'Default', plan_name_uid: 1).count }.from(0).to(1)
+
+        expect(PlanLimits.pluck(:project_hooks, :plan_name_uid)).to contain_exactly([10, 1])
+      end
+    end
+
+    context 'when an instance plan already has a plans row' do
+      let!(:plan) { Plan.create!(name: 'default', title: 'Default', plan_name_uid: 1) }
+
+      it 'keeps the row and upserts its plan limits', :aggregate_failures do
+        expect { model.create_or_update_plan_limit('project_hooks', 'default', 10) }
+          .not_to change { Plan.count }
+
+        expect(PlanLimits.pluck(:plan_id, :project_hooks)).to contain_exactly([plan.id, 10])
       end
     end
 
@@ -1495,16 +1528,16 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
           .to have_attributes(
             sql_type: 'bigint',
             null: false,
-            default: '0',
             array: false
           )
+        expect(column_default(:id_convert_to_bigint)).to eq('0')
         expect(context.column_for(table_name, :namespace_id_convert_to_bigint))
           .to have_attributes(
             sql_type: 'bigint',
             null: false,
-            default: '0',
             array: false
           )
+        expect(column_default(:namespace_id_convert_to_bigint)).to eq('0')
         expect(context.column_for(table_name, :traversal_ids_convert_to_bigint))
           .to have_attributes(
             sql_type: 'bigint',
@@ -1585,6 +1618,9 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
         db_migration = migration_class.new.extend(Gitlab::Database::MigrationHelpers::Swapping)
         db_migration.add_index(table_name, :id_convert_to_bigint, name: :idx, unique: true)
         db_migration.swap_primary_key(table_name, :_test_table_pkey, :idx)
+        # The shared stub reports no open transaction, which `swap_columns` requires. Stubbed
+        # after `swap_primary_key`, since `with_lock_retries` refuses to run inside one.
+        allow(db_migration).to receive(:transaction_open?).and_return(true)
         db_migration.swap_columns(table_name, :id, :id_convert_to_bigint)
         db_migration.swap_columns_default(table_name, :id, :id_convert_to_bigint)
         db_migration.swap_columns(table_name, :namespace_id, :namespace_id_convert_to_bigint)
@@ -1666,16 +1702,16 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
           .to have_attributes(
             sql_type: 'integer',
             null: false,
-            default: '0',
             array: false
           )
+        expect(column_default(:id_convert_to_bigint)).to eq('0')
         expect(context.column_for(table_name, :namespace_id_convert_to_bigint))
           .to have_attributes(
             sql_type: 'integer',
             null: false,
-            default: '0',
             array: false
           )
+        expect(column_default(:namespace_id_convert_to_bigint)).to eq('0')
         expect(context.column_for(table_name, :traversal_ids_convert_to_bigint))
           .to have_attributes(
             sql_type: 'integer',
@@ -1756,9 +1792,9 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
             .to have_attributes(
               sql_type: 'bigint',
               null: false,
-              default: '0',
               array: false
             )
+          expect(column_default(:namespace_id_convert_to_bigint)).to eq('0')
           expect(context.column_for(table_name, :traversal_ids_convert_to_bigint))
             .to have_attributes(
               sql_type: 'bigint',
@@ -1822,6 +1858,8 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
 
           # Swap columns
           db_migration = migration_class.new.extend(Gitlab::Database::MigrationHelpers::Swapping)
+          # The shared stub reports no open transaction, which `swap_columns` requires.
+          allow(db_migration).to receive(:transaction_open?).and_return(true)
           db_migration.swap_columns(table_name, :namespace_id, :namespace_id_convert_to_bigint)
           db_migration.swap_columns_default(table_name, :namespace_id, :namespace_id_convert_to_bigint)
           db_migration.swap_columns(table_name, :traversal_ids, :traversal_ids_convert_to_bigint)
@@ -1916,9 +1954,9 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
             .to have_attributes(
               sql_type: 'bigint',
               null: false,
-              default: '0',
               array: false
             )
+          expect(column_default(:namespace_id_convert_to_bigint)).to eq('0')
           expect(context.column_for(table_name, :traversal_ids_convert_to_bigint))
             .to have_attributes(
               sql_type: 'bigint',
@@ -1984,6 +2022,8 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
             )
 
           db_migration = migration_class.new.extend(Gitlab::Database::MigrationHelpers::Swapping)
+          # The shared stub reports no open transaction, which `swap_columns` requires.
+          allow(db_migration).to receive(:transaction_open?).and_return(true)
           # Change the integer columns to bigint for self-managed
           db_migration.change_column(table_name, :namespace_id, :bigint, null: false)
           db_migration.change_column(table_name, :traversal_ids, :bigint, null: false, array: true, default: [])
@@ -2141,6 +2181,12 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
 
     def all_column_names
       context.columns(table_name).map(&:name)
+    end
+
+    # Rails 8.1 type-casts column defaults, so an integer default reads back
+    # as 0 rather than "0". Compare them by value, not by type.
+    def column_default(column_name)
+      context.column_for(table_name, column_name).default&.to_s
     end
   end
 end

@@ -380,7 +380,7 @@ export default {
       :checkbox-checked="allIssuablesChecked"
       :show-friendly-text="showFilteredSearchFriendlyText"
       terms-as-tokens
-      class="row-content-block gl-top-2 gl-z-3 gl-grow gl-border-t-0 @sm/panel:gl-flex @md/panel:gl-sticky"
+      class="gl-border-b gl-top-0 gl-z-3 gl-grow gl-bg-default gl-px-0 gl-py-3 @sm/panel:gl-flex @md/panel:gl-sticky"
       data-testid="issuable-search-container"
       @checked-input="handleAllIssuablesCheckedInput"
       @on-filter="$emit('filter', $event)"

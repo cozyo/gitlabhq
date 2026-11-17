@@ -4,9 +4,11 @@ import {
   GLQL_ERROR_INVALID_QUERY,
   GLQL_ERROR_NO_ACCESS,
   GLQL_ERROR_NOT_CONFIGURED,
+  GLQL_ERROR_QUERY_PAUSED,
   GLQL_ERROR_RATE_LIMITED,
   GLQL_ERROR_TIMEOUT,
   GLQL_ERROR_UNAVAILABLE,
+  retryAfterSeconds,
 } from '~/glql/utils/error_classifier';
 
 describe('classifyGlqlError', () => {
@@ -22,6 +24,7 @@ describe('classifyGlqlError', () => {
     ${'the Siphon unavailable code'}        | ${withCode('SIPHON_REPLICATION_DISABLED')} | ${GLQL_ERROR_UNAVAILABLE}
     ${'the ClickHouse configuration code'}  | ${withCode('CLICKHOUSE_NOT_CONFIGURED')}   | ${GLQL_ERROR_NOT_CONFIGURED}
     ${'an HTTP 503 (query timeout)'}        | ${{ networkError: { statusCode: 503 } }}   | ${GLQL_ERROR_TIMEOUT}
+    ${'an HTTP 429 (rate limited)'}         | ${{ networkError: { statusCode: 429 } }}   | ${GLQL_ERROR_RATE_LIMITED}
     ${'an HTTP 500'}                        | ${{ networkError: { statusCode: 500 } }}   | ${GLQL_ERROR_GENERIC}
   `('classifies $description as $category', ({ error, category }) => {
     expect(classifyGlqlError(error)).toBe(category);
@@ -34,14 +37,14 @@ describe('classifyGlqlError', () => {
       networkError: { statusCode: 403, result: { errors: [{ message }] } },
     });
 
-    it('classifies the rate-limit lock as rate limited', () => {
+    it('classifies the repeated-timeout lock as a paused query', () => {
       expect(
         classifyGlqlError(
           forbidden(
             'Query temporarily blocked due to repeated timeouts. Please try again later or narrow your search scope.',
           ),
         ),
-      ).toBe(GLQL_ERROR_RATE_LIMITED);
+      ).toBe(GLQL_ERROR_QUERY_PAUSED);
     });
 
     it.each([
@@ -71,5 +74,37 @@ describe('classifyGlqlError', () => {
     };
 
     expect(classifyGlqlError(error)).toBe(GLQL_ERROR_UNAVAILABLE);
+  });
+});
+
+describe('retryAfterSeconds', () => {
+  const withRetryAfter = (value) => ({
+    networkError: {
+      statusCode: 429,
+      response: { headers: { get: (name) => (name === 'Retry-After' ? value : null) } },
+    },
+  });
+
+  it.each`
+    description                | value                              | seconds
+    ${'a short delay'}         | ${'5'}                             | ${5}
+    ${'a long delay'}          | ${'900'}                           | ${900}
+    ${'zero'}                  | ${'0'}                             | ${0}
+    ${'no header'}             | ${null}                            | ${null}
+    ${'an HTTP date'}          | ${'Wed, 21 Oct 2026 07:28:00 GMT'} | ${null}
+    ${'a negative number'}     | ${'-1'}                            | ${null}
+    ${'a fractional number'}   | ${'1.5'}                           | ${null}
+    ${'an empty header value'} | ${''}                              | ${null}
+  `('reads $description as $seconds', ({ value, seconds }) => {
+    expect(retryAfterSeconds(withRetryAfter(value))).toBe(seconds);
+  });
+
+  it.each`
+    description             | error
+    ${'no error'}           | ${undefined}
+    ${'no network error'}   | ${new Error('boom')}
+    ${'no response object'} | ${{ networkError: { statusCode: 429 } }}
+  `('returns null for $description', ({ error }) => {
+    expect(retryAfterSeconds(error)).toBe(null);
   });
 });

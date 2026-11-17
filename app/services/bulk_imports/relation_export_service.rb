@@ -60,7 +60,7 @@ module BulkImports
         error: nil
       )
 
-      export.batches.destroy_all if export.batches.any? # rubocop:disable Cop/DestroyAll
+      export.remove_existing_batches!
     end
 
     def finish_export!

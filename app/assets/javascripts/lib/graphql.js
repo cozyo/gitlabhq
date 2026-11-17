@@ -1,8 +1,8 @@
 import { ApolloClient, InMemoryCache, ApolloLink, HttpLink } from '@apollo/client/core';
 import { BatchHttpLink } from '@apollo/client/link/batch-http';
 import { createUploadLink } from 'apollo-upload-client';
-import { persistCache } from 'apollo3-cache-persist';
 import ActionCableLink from '~/actioncable_link';
+import { apolloSessionExpiryLink } from '~/authentication/sessions/apollo_session_expiry_link';
 import { apolloCaptchaLink } from '~/captcha/apollo_captcha_link';
 import possibleTypes from '~/graphql_shared/possible_types.json';
 import { GRAPHQL_GET_QUERY_PARAM_KEYS } from '~/graphql_shared/constants';
@@ -19,9 +19,9 @@ import { getInstrumentationLink } from './apollo/instrumentation_link';
 import { getSuppressNetworkErrorsDuringNavigationLink } from './apollo/suppress_network_errors_during_navigation_link';
 import { getPersistLink } from './apollo/persist_link';
 import { getOperationFinishedLink } from './apollo/operation_finished_link';
-import { persistenceMapper } from './apollo/persistence_mapper';
 import { sentryBreadcrumbLink } from './apollo/sentry_breadcrumb_link';
 import { correlationIdLink } from './apollo/correlation_id_link';
+import { backgroundRequestLink } from './apollo/background_request_link';
 import { createEtagFetch } from './apollo/etag_fetch';
 
 export const ERROR_POLICY_ALL = 'all';
@@ -51,6 +51,9 @@ export const typePolicies = {
   TimelogConnection: {
     merge: true,
   },
+  AiFlowTriggerConnection: {
+    merge: true,
+  },
   BranchList: {
     merge: true,
   },
@@ -61,6 +64,9 @@ export const typePolicies = {
     merge: true,
   },
   DesignCollection: {
+    merge: true,
+  },
+  DuoWorkflowEnablement: {
     merge: true,
   },
   TreeEntry: {
@@ -150,8 +156,7 @@ export const stripWhitespaceFromQuery = (url, path) => {
     return url;
   }
 
-  const decoded = decodeURIComponent(params);
-  const paramsObj = queryToObject(decoded, {
+  const paramsObj = queryToObject(params, {
     preservePlusForKeys: GRAPHQL_GET_QUERY_PARAM_KEYS,
   });
 
@@ -313,10 +318,12 @@ function createApolloClient(resolvers = {}, config = {}) {
         ...links,
         getSuppressNetworkErrorsDuringNavigationLink(),
         getInstrumentationLink(),
+        backgroundRequestLink,
         sentryBreadcrumbLink,
         correlationIdLink,
         operationCounterLink,
         performanceBarLink,
+        apolloSessionExpiryLink,
         new StartupJSLink(),
         apolloCaptchaLink,
         persistLink,
@@ -344,37 +351,6 @@ function createApolloClient(resolvers = {}, config = {}) {
   registerApolloClient(ac);
 
   return { client: ac, cache: newCache };
-}
-
-export async function createApolloClientWithCaching(resolvers = {}, config = {}) {
-  const { localCacheKey = null } = config;
-  const { client, cache } = createApolloClient(resolvers, config);
-
-  if (localCacheKey) {
-    let storage;
-
-    // Test that we can use IndexedDB. If not, no persisting for you!
-    try {
-      const { IndexedDBPersistentStorage } = await import(
-        /* webpackChunkName: 'indexed_db_persistent_storage' */ './apollo/indexed_db_persistent_storage'
-      );
-
-      storage = await IndexedDBPersistentStorage.create();
-    } catch (error) {
-      return client;
-    }
-
-    await persistCache({
-      cache,
-      // we leave NODE_ENV here temporarily for visibility so developers can easily see caching happening in dev mode
-      debug: process.env.NODE_ENV === 'development',
-      storage,
-      key: localCacheKey,
-      persistenceMapper,
-    });
-  }
-
-  return client;
 }
 
 export default (resolvers = {}, config = {}) => {

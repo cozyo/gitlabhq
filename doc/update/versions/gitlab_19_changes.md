@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab 19 upgrade notes
 ---
 
@@ -41,13 +41,33 @@ Each list item points to a specific section that holds more information.
 Items marked with an installation method, like `(Geo)` or `(Linux package)`,
 apply only to that method. All other items apply to all installation methods.
 
+### Upgrade to 19.6
+
+Before upgrading to GitLab 19.6, review the following:
+
+- [19.6.0] - [Geo upload replication by upload type enabled by default](#geo-upload-replication-by-upload-type-enabled-by-default) (Geo)
+- [19.6.0] - [OpenBao policy for GitLab Secrets Manager](#openbao-policy-for-gitlab-secrets-manager) (Linux package, Helm chart)
+- [19.6.0] - [NGINX update might break custom NGINX configuration](#nginx-update-might-break-custom-nginx-configuration) (Linux package, Docker)
+- [19.6.0] - [Geo secondary sites store the location of synced files](#geo-secondary-sites-store-the-location-of-synced-files) (Geo)
+- [19.6.0] - [Service Ping internal API secret on multi-node installations](#service-ping-internal-api-secret-on-multi-node-installations) (Linux package)
+
+Also review the [GitLab 19.6 release notes](../../releases/19/gitlab-19-6-released/index.md)
+and the [deprecations and removals for GitLab 19.6](../deprecations.md#gitlab-196).
+
 ### Upgrade to 19.5
+
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
 
 Before upgrading to GitLab 19.5, review the following:
 
 - [19.5.0] - [Agent for Kubernetes address defaults to native gRPC](#agent-for-kubernetes-address-defaults-to-native-grpc) (Linux package, Helm chart)
 - [19.5.0] - [Duo Agent Platform checkpoint migration](#duo-agent-platform-checkpoint-migration)
 - [19.5.0] - [Geo upload checksumming by upload type enabled by default](#geo-upload-checksumming-by-upload-type-enabled-by-default) (Geo)
+
+Also review the [GitLab 19.5 release notes](../../releases/19/gitlab-19-5-released/index.md)
+and the [deprecations and removals for GitLab 19.5](../deprecations.md#gitlab-195).
 
 ### Upgrade to 19.4
 
@@ -56,6 +76,9 @@ Before upgrading to GitLab 19.4, review the following:
 - [19.4.0] - [Geo SSH proxying enabled by default](#geo-ssh-proxying-enabled-by-default)
 - [19.4.0] - [Restores that use `SKIP_REPOSITORIES_PATHS` keep existing repositories](#restores-that-use-skip_repositories_paths-keep-existing-repositories)
 - [19.4.0] - [Untrusted group SAML identities are restored to trusted](#untrusted-group-saml-identities-are-restored-to-trusted)
+- [19.4.0 - 19.4.3] - [Audit event streaming jobs fill Redis for CI/CD job token requests](#audit-event-streaming-jobs-fill-redis-for-cicd-job-token-requests)
+
+Also review the [GitLab 19.4 release notes](../../releases/19/gitlab-19-4-released/index.md).
 
 ### Upgrade to 19.3
 
@@ -63,13 +86,26 @@ Before upgrading to GitLab 19.3, review the following:
 
 - [19.3.0 - 19.3.1] - [New groups require SHA parameter for merge requests API calls](#new-groups-require-sha-parameter-for-merge-requests-api-calls)
 - [19.3.0] - [Geo verification concurrency limit applied as a global total](#geo-verification-concurrency-limit-applied-as-a-global-total)
+- [19.3.0] - [Dry run mode no longer logs to `auth.log`](#dry-run-mode-no-longer-logs-to-authlog)
+- [19.3.0] - [Requests from allowlisted users not marked with `throttle_user_allowlist`](#requests-from-allowlisted-users-not-marked-with-throttle_user_allowlist)
+- [19.3.0 - 19.3.7] - [Audit event streaming jobs fill Redis for CI/CD job token requests](#audit-event-streaming-jobs-fill-redis-for-cicd-job-token-requests)
+
+Also review the [GitLab 19.3 release notes](../../releases/19/gitlab-19-3-released/index.md)
+and the [deprecations and removals for GitLab 19.3](../deprecations.md#gitlab-193).
 
 ### Upgrade to 19.2
+
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
 
 Before upgrading to GitLab 19.2, review the following:
 
 - [19.2.0] - [GitLab Duo Self-Hosted AI Gateway URLs cleared after upgrade](#gitlab-duo-self-hosted-ai-gateway-urls-cleared-after-upgrade) (Linux package)
 - [19.2.0 - 19.2.5] - [New groups require SHA parameter for merge requests API calls](#new-groups-require-sha-parameter-for-merge-requests-api-calls)
+
+Also review the [GitLab 19.2 release notes](../../releases/19/gitlab-19-2-released/index.md)
+and the [deprecations and removals for GitLab 19.2](../deprecations.md#gitlab-192).
 
 ### Upgrade to 19.0
 
@@ -90,9 +126,263 @@ Before upgrading to GitLab 19.0, review the following:
 - [19.0.0 - 19.0.1] - [Geo container repository sync silently skips OCI image index tags](#geo-container-repository-sync-silently-skips-oci-image-index-tags) (Geo)
 - [16.0.0 - 19.0.1] - [Geo design management replication `NoMethodError` when project is `nil`](#geo-design-management-replication-nomethoderror-when-project-is-nil) (Geo)
 
+Also review the [GitLab 19.0 release notes](../../releases/19/gitlab-19-0-released/index.md)
+and the [deprecations and removals for GitLab 19.0](../deprecations.md#gitlab-190).
+
 ## Upgrade notes
 
 Specific upgrade notes for GitLab 19.
+
+### Geo upload replication by upload type enabled by default
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+
+{{< /details >}}
+
+- Affects: Geo
+- Affected versions: 19.6.0
+
+In GitLab 19.6, Geo replicates and verifies uploads through the upload data types added in GitLab 19.5,
+for example project uploads and group uploads.
+The `geo_upload_replication` and `geo_upload_force_primary_checksumming` feature flags of the legacy
+uploads data type are disabled by default.
+If you set either flag explicitly, the new default does not apply.
+To use the default, remove the stored values in a Rails console on the primary site:
+
+```ruby
+Feature.remove(:geo_upload_replication)
+Feature.remove(:geo_upload_force_primary_checksumming)
+```
+
+#### Before you upgrade
+
+Wait until the primary site finishes the checksumming that started in GitLab 19.5.
+To check the progress, run the following command in a
+[Rails console](../../administration/operations/rails_console.md#starting-a-rails-console-session) on the primary site:
+
+```ruby
+lines = Gitlab::Geo::REPLICATOR_CLASSES.select { |r| r.model < ::Upload }.map do |r|
+  name = r.replicable_name.delete_suffix('_upload')
+  next format('%-45s disabled', name) unless r.replication_enabled?
+
+  done = r.checksummed_count + r.checksum_failed_count
+  total = r.primary_total_count
+  format('%-45s %10d / %-10d %s', name, done, total, done == total ? 'done' : 'pending')
+end
+
+puts lines
+```
+
+Checksumming is done when every upload data type shows `done`.
+If an upload data type shows `disabled`, its `geo_<name>_upload_replication` feature flag is off,
+where `<name>` is the name in the output.
+Geo does not replicate that data type after the upgrade.
+To replicate it, turn on the feature flag before you upgrade, then run the command again.
+
+If you upgrade before checksumming finishes, no data is lost.
+Secondary sites verify the remaining uploads as the primary site checksums them.
+Until then, verification alerts can fire.
+Before a planned failover, wait until uploads are verified.
+
+#### After you upgrade
+
+On each secondary site, Geo starts tracking every upload in the new data types:
+
+- Sidekiq runs one sync job for each upload, so expect a temporary increase in Sidekiq jobs
+  proportional to the number of uploads.
+- Uploads that the legacy data type already verified on the secondary site are not downloaded again.
+  Geo downloads and checksums all other uploads.
+- The first verification of each upload reuses the primary site's checksum.
+  After that, each reverification reads the file on both sites,
+  at the reverification interval of the primary site.
+
+Other changes:
+
+- The **Geo Sites** page shows one **Uploads** row for each site, which you can expand to show each
+  upload data type.
+  On secondary sites, progress starts at 0% and increases as the uploads sync.
+- In the [Geo site status](../../api/geo_sites.md#retrieve-a-geo-site-status), the `gitlab:geo:status`
+  Rake task, and [Prometheus](../../administration/monitoring/prometheus/gitlab_metrics.md#geo-metrics),
+  the `uploads_*` fields and `geo_uploads_*` metrics report the sum of all upload data types, so
+  existing dashboards and alerts keep working.
+  The `<name>_uploads_*` fields and `geo_<name>_uploads_*` metrics report each upload data type.
+- The **Uploads** replication details page of each site and the **Uploads** page in **Data management**
+  list the upload data types, with a link to each one.
+- In the GraphQL API, the [`uploadRegistries`](../../api/graphql/reference/objects.md#geonode)
+  field returns the registries of all upload data types:
+  - The `id` of each registry changes to the upload ID, the same value as `fileId`.
+    Registry IDs saved before the upgrade no longer match the same uploads.
+  - The experimental `geoRegistriesUpdate` and `geoRegistriesBulkUpdate` mutations return an
+    error for `UPLOAD_REGISTRY`.
+    Use the registry class of each upload data type instead, such as `PROJECT_UPLOAD_REGISTRY`.
+
+To return to the legacy uploads data type,
+[enable both feature flags](../../administration/feature_flags/_index.md#how-to-enable-and-disable-features-behind-flags):
+
+```ruby
+Feature.enable(:geo_upload_replication)
+Feature.enable(:geo_upload_force_primary_checksumming)
+```
+
+Secondary sites then resume the legacy data type
+and catch up on uploads created while the flags were disabled.
+
+### OpenBao policy for GitLab Secrets Manager
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+
+{{< /details >}}
+
+- Affects: Linux package, Helm chart
+- Affected versions: 19.6.0 and later
+
+GitLab 19.6 includes a restricted `secrets_manager` OpenBao policy.
+This policy controls what GitLab can do in OpenBao when GitLab provisions secrets managers.
+The restricted policy grants access only to the paths that GitLab uses.
+Upgrading GitLab does not change the policy on an existing OpenBao installation, because OpenBao
+creates the policy only when OpenBao initializes for the first time.
+
+After you upgrade, apply the restricted policy with the
+`gitlab:secrets_management:openbao:secrets_manager_policy:update` Rake task.
+For more information, see
+[update the OpenBao policy for GitLab](../../administration/secrets_manager/maintenance.md#update-the-openbao-policy-for-gitlab).
+
+### NGINX update might break custom NGINX configuration
+
+- Affects: Linux package, Docker
+- Affected versions: 19.6.0 and later
+
+GitLab 19.6 updates the NGINX version bundled in the Linux package from 1.31.4 to 1.31.7.
+The update fixes five security issues: CVE-2026-15176, CVE-2026-93479, CVE-2026-95101,
+CVE-2026-97629, and CVE-2026-97205.
+
+The NGINX configuration that the Linux package generates is not affected by these changes.
+You are affected only if:
+
+- You added your own NGINX configuration, for example with
+  `nginx['custom_gitlab_server_config']` or `nginx['custom_nginx_config']`.
+- You use hand-written NGINX configuration files.
+
+The two changes that can break customized configuration:
+
+- NGINX now rejects zero-size buffers.
+  Setting any `*_buffer_size` directive to `0`, for example `proxy_buffer_size 0;`, is now a configuration error.
+  NGINX 1.31.4 accepted it, but a zero-size buffer never worked.
+  NGINX 1.31.7 rejects the configuration, and `nginx -t` reports an error.
+  To fix this issue, you must remove the directive or set it to a positive size.
+- NGINX now verifies certificates by IP address more strictly.
+  When `proxy_ssl_verify` is `on` and `proxy_pass` or `proxy_ssl_name` uses an IP address,
+  NGINX now matches the certificate only against IP subject alternative name (SAN) entries.
+  Certificates that have the IP address only in the common name or in a DNS SAN passed before and now fail verification.
+  NGINX returns a `502` error for these certificates.
+  Certificates with an IP SAN now pass.
+  The Linux package does not turn on `proxy_ssl_verify`.
+  To fix this issue, you must add the IP address as an IP SAN in the backend certificate,
+  or use a hostname in `proxy_ssl_name` that matches the certificate.
+
+Before you upgrade:
+
+1. Check whether your instance uses either setting. For example, search the rendered NGINX
+   configuration:
+
+   ```shell
+   sudo grep -rnE '_buffer_size[[:space:]]+0[[:space:]]*;|proxy_ssl_verify[[:space:]]+on' /var/opt/gitlab/nginx/conf/
+   ```
+
+1. Check any additional NGINX configuration files that you include with `custom_nginx_config`.
+1. If you locate configuration impacted by the upgrade, make the required changes to the
+   configuration.
+
+After you upgrade:
+
+1. Run `sudo gitlab-ctl reconfigure`.
+1. Confirm that NGINX is running by running `sudo gitlab-ctl status nginx`.
+
+This change does not affect the GitLab Helm chart, because the Helm chart does not use the NGINX bundled in the Linux package.
+
+### Geo secondary sites store the location of synced files
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+
+{{< /details >}}
+
+- Affects: Geo
+- Affected versions: 19.6.0
+
+In GitLab 19.6 and later, Geo secondary sites store the location of each file they sync.
+After the upgrade, background jobs on each secondary site store the location of files that were synced earlier.
+The jobs process each data type once, then stop.
+
+The jobs read the GitLab database and write to the Geo tracking database, but do not read or transfer files.
+They run in addition to file sync jobs, up to half the {{< ui text="Geo|File synchronization concurrency limit" >}} at a time.
+If database load on a secondary site is too high while the jobs run, you can lower that limit.
+For more information, see [tuning Geo](../../administration/geo/replication/tuning.md#changing-the-syncverification-concurrency-values).
+
+### Service Ping internal API secret on multi-node installations
+
+- Affects: Linux package
+- Affected versions: 19.6.0 and later
+
+In GitLab 19.6, `gitlab-ctl reconfigure` generates a shared secret for the Service Ping internal API
+when `gitlab_rails['service_ping_secret']` is not set in `/etc/gitlab/gitlab.rb`.
+The secret is stored in `/etc/gitlab/gitlab-secrets.json` and written to
+`/var/opt/gitlab/gitlab-rails/etc/gitlab_service_ping_secret`.
+Services that report Service Ping on behalf of the instance, such as the Service Ping exporter,
+authenticate with this secret.
+
+On a multi-node installation, each node that runs Puma or Sidekiq generates its own secret
+the first time you reconfigure the node on 19.6.
+The secret must be the same on every node, otherwise requests to the
+Service Ping internal API fail with `401 Unauthorized`
+when the node that receives the request has a different secret.
+No stored data depends on this secret, so a mismatch does not affect existing data.
+
+Helm chart installations are not affected, because the chart generates one Kubernetes Secret that
+all pods share.
+
+To give every node the same secret, set the secret before you upgrade, or repair the secret after the upgrade.
+Reconfigure restarts Puma and Sidekiq when the secret file changes, so no separate restart is needed.
+To rotate the secret later, see
+[Set or rotate the Service Ping internal API secret](../../administration/settings/usage_statistics.md#set-or-rotate-the-service-ping-internal-api-secret).
+
+#### Set the secret before you upgrade
+
+Before you upgrade, on every node that runs Puma or Sidekiq:
+
+1. Edit `/etc/gitlab/gitlab.rb` and set the same value on every node.
+   The value must be a Base64-encoded 32-byte string.
+   For example, use the output of `openssl rand -base64 32`:
+
+   ```ruby
+   gitlab_rails['service_ping_secret'] = '<base64-encoded 32-byte value>'
+   ```
+
+1. Upgrade the nodes as usual.
+
+#### Repair the secret after the upgrade
+
+If you already upgraded every node and the secrets differ:
+
+1. Select one node that runs Puma or Sidekiq as the reference node.
+1. On every other node that runs Puma or Sidekiq, back up the existing configuration:
+
+   ```shell
+   sudo gitlab-ctl backup-etc
+   ```
+
+1. Copy `/etc/gitlab/gitlab-secrets.json` from the reference node to every other node, and replace the
+   file of the same name.
+1. Reconfigure every node that received the file:
+
+   ```shell
+   sudo gitlab-ctl reconfigure
+   ```
 
 ### Agent for Kubernetes address defaults to native gRPC
 
@@ -150,6 +440,31 @@ to check the status and how to finish the migration manually, see
 
 The time the migration takes depends on how many sessions the instance stored in the last 30
 days. Each processed checkpoint can be several megabytes.
+
+The migration copies data and does not delete rows from `p_duo_workflows_checkpoints`, so
+PostgreSQL disk usage increases while the migration runs. The space used by the old table is
+freed only when its daily partitions pass the 30-day retention period and are dropped.
+On instances with many sessions, disk usage can increase by several gigabytes an hour.
+
+Before you upgrade to GitLab 19.5:
+
+1. Check the size of the old table. In a PostgreSQL console, for example `sudo gitlab-psql`
+   on Linux package installations, run:
+
+   ```sql
+   SELECT pg_size_pretty(sum(pg_total_relation_size(relid)))
+   FROM pg_partition_tree('p_duo_workflows_checkpoints')
+   WHERE isleaf;
+   ```
+
+1. Ensure the PostgreSQL data volume has at least this much free space, plus room for the
+   write-ahead log (WAL) that the migration generates. If you use database replicas or
+   WAL archiving, check the free space on those volumes as well.
+
+If disk space runs low while the migration runs, [pause the migration](../background_migrations.md#pause-a-migration),
+add disk space, then resume the migration. You can also pause and resume the migration with the
+[batched background migrations API](../../api/admin/batched_background_migrations.md).
+You can pause only migrations with an `active` status.
 
 ### Geo upload checksumming by upload type enabled by default
 
@@ -245,6 +560,59 @@ sets `trusted_extern_uid` back to `true` for every group SAML identity, so affec
 in with SAML single sign-on again.
 
 For more information, see [issue 608236](https://gitlab.com/gitlab-org/gitlab/-/issues/608236).
+
+### Audit event streaming jobs fill Redis for CI/CD job token requests
+
+{{< details >}}
+
+- Tier: Ultimate
+
+{{< /details >}}
+
+- Affects: All installation methods
+- Affected versions:
+
+  | Release | Affected patch releases | Fixed patch level |
+  | ------- | ----------------------- | ----------------- |
+  | 19.3    | 19.3.0 - 19.3.7         | 19.3.8            |
+  | 19.4    | 19.4.0 - 19.4.3         | 19.4.5            |
+
+GitLab 19.3 turns on a new rate limiter by default.
+For each request that authenticates with a [CI/CD job token](../../ci/jobs/ci_job_token.md),
+the rate limiter identifies the user before the endpoint does.
+Each identification creates a `user_authenticated_using_job_token` audit event,
+so GitLab streams this event more than once for each request.
+If an administrator turned on the authenticated or unauthenticated [API rate limits](../../administration/settings/user_and_ip_rate_limits.md),
+the `Rack::Attack` rate limiter also creates these events, also in versions before 19.3.
+
+An instance is affected if an active [streaming destination](../../administration/compliance/audit_event_streaming.md)
+of the instance or of a top-level group streams the `user_authenticated_using_job_token` event type.
+A destination with no event type filter streams all event types.
+On an affected instance, every running CI/CD job adds many `AuditEvents::AuditEventStreamingWorker`
+jobs to Sidekiq, because the runner uses the job token to send the job log.
+If the jobs are queued faster than Sidekiq processes them, Redis memory grows until Redis is full,
+and GitLab stops working.
+
+To fix this issue, upgrade to GitLab 19.3.8 or later, or GitLab 19.4.5 or later.
+
+If you cannot upgrade, do one of the following on every active streaming destination:
+
+- Set an event type filter that lists the event types you need, without
+  `user_authenticated_using_job_token`.
+  For more information, see
+  [update event filters for an instance](../../administration/compliance/audit_event_streaming.md#update-event-filters)
+  or [for a top-level group](../../user/compliance/audit_event_streaming.md#update-event-filters).
+- Deactivate the streaming destination for an
+  [instance](../../administration/compliance/audit_event_streaming.md#deactivate-a-streaming-destination)
+  or for a [top-level group](../../user/compliance/audit_event_streaming.md#deactivate-a-streaming-destination).
+
+An event type filter is an allowlist.
+A filter that contains only `user_authenticated_using_job_token` streams only that event type,
+and does not fix this issue.
+A denylist entry on a group destination also does not fix this issue,
+because GitLab queues the streaming job before it checks the denylist.
+
+For more information, see [issue 631338](https://gitlab.com/gitlab-org/gitlab/-/work_items/631338).
 
 ### GitLab Duo Self-Hosted AI Gateway URLs cleared after upgrade
 
@@ -346,7 +714,12 @@ For more information, see
 ### Container registry S3 storage driver replaced by s3_v2
 
 - Affects: Linux package, self-compiled
-- Affected versions: 19.0.0
+- Affected versions:
+
+  | Change                                                                  | Release        | Affected patch releases | Fixed patch level        |
+  | ----------------------------------------------------------------------- | -------------- | ----------------------- | ------------------------ |
+  | `s3` driver replaced by `s3_v2`                                         | 19.0 and later | All patch releases      | N/A (intentional change) |
+  | `checksum_disabled` does not remove the `DeleteObjects` checksum header | 19.0 - 19.1    | All patch releases      | 19.2.0                   |
 
 In GitLab 19.0, the legacy `s3` container registry storage driver (AWS SDK v1) is removed.
 The `s3` and `s3aws` driver names are now aliases for the `s3_v2` driver (AWS SDK v2).
@@ -385,17 +758,21 @@ The `s3_v2` driver introduces two breaking changes for non-AWS S3-compatible bac
   versions, OVH S3, and other S3-compatible backends may reject these with HTTP 400
   (`XAmzContentSHA256Mismatch`). Add `'checksum_disabled' => true` to disable this behavior.
 
-  The `checksum_disabled` setting only suppresses checksums on upload (`PutObject`) calls.
-  The `DeleteObjects` code path also sends a CRC32 checksum header that some S3-compatible
-  backends do not support. If your backend rejects this header, image pushes that trigger
-  blob deletions fail with a `MissingContentMD5` or `InvalidRequest` error even when
-  `checksum_disabled` is set to `true`.
+  In GitLab 19.0 and 19.1, `checksum_disabled` does not remove the checksum header from `DeleteObjects` calls.
+  On those versions, the registry sends a CRC32 checksum header on `DeleteObjects` calls
+  even when `checksum_disabled` is `true`, and no `gitlab.rb` setting changes this.
+  If your backend rejects this header, image pushes that trigger blob deletions fail
+  with a `MissingContentMD5` or `InvalidRequest` error.
 
-  To resolve this issue, upgrade your S3-compatible storage backend to a version that
-  supports CRC32 checksum headers. Consult your storage provider's documentation for
-  the minimum version required.
+  GitLab 19.2.0 fixes this issue with container registry `v4.40.2-gitlab`.
+  When `checksum_disabled` is `true`, the registry sends a `Content-MD5` header
+  instead of a checksum header on `DeleteObjects` calls.
 
-  No `gitlab.rb` configuration workaround exists for the `DeleteObjects` code path.
+  To resolve this issue, set `checksum_disabled` to `true` and upgrade to GitLab 19.2.0 or later.
+  On self-compiled installations, also upgrade the registry to `v4.40.2-gitlab` or later.
+  If you cannot upgrade, upgrade your S3-compatible storage backend to a version that supports
+  CRC32 checksum headers.
+  For the minimum version, see your storage provider's documentation.
   For more information, see
   [issue 2309](https://gitlab.com/gitlab-org/container-registry/-/issues/2309).
 
@@ -416,7 +793,8 @@ registry['storage'] = {
 ```
 
 For more information, see
-[the container registry object storage documentation](../../administration/packages/container_registry.md#use-object-storage).
+[the container registry object storage documentation](../../administration/packages/container_registry.md#use-object-storage)
+and the [deprecation notice](../deprecations.md#s3-storage-driver-aws-sdk-v1-for-the-container-registry).
 
 #### Presigned URL hostnames on AWS S3
 
@@ -480,6 +858,8 @@ The minimum supported version of PostgreSQL is now version 17. Before installing
   [upgrade the packaged PostgreSQL server](https://docs.gitlab.com/omnibus/settings/database.html#upgrade-packaged-postgresql-server).
 - If you use an [external PostgreSQL](../../administration/postgresql/external.md) instance,
   upgrade it to PostgreSQL 17.
+
+For more information, see the [deprecation notice](../deprecations.md#support-for-postgresql-16).
 
 ### Webhook payload timestamps changed to ISO 8601 format
 
@@ -561,6 +941,38 @@ value to match.
 
 For more information, see [issue 596579](https://gitlab.com/gitlab-org/gitlab/-/work_items/596579).
 
+### Dry run mode no longer logs to `auth.log`
+
+- Affects: All installation methods
+- Affected versions: 19.3.0 and later
+
+In GitLab 19.3 and later, the LabKit rate limiter enforces [user and IP rate limits](../../administration/settings/user_and_ip_rate_limits.md)
+instead of the `Rack::Attack` rate limiter. In [dry run mode](../../administration/settings/user_and_ip_rate_limits.md#try-out-throttling-settings-before-enforcing-them),
+GitLab no longer writes a message with `env` set to `track` to `auth.log` or `auth_json.log`
+when a request would hit a limit.
+
+- In GitLab 19.3 and 19.4, only Prometheus metrics count these requests, without the user or IP address:
+  `gitlab_labkit_rate_limiter_calls_total` with `action="log"` in GitLab 19.3,
+  and `gitlab_labkit_rate_limiter_rule_evaluations_total` with `result="log"` in GitLab 19.4.
+- In GitLab 19.5 and later, check the `rate_limit_state` field in the per-request structured logs.
+
+For more information, see [issue 635754](https://gitlab.com/gitlab-org/gitlab/-/work_items/635754).
+
+### Requests from allowlisted users not marked with `throttle_user_allowlist`
+
+- Affects: All installation methods
+- Affected versions: 19.3.0 and later
+
+In GitLab 19.3 and later, requests from users in the [user allowlist](../../administration/settings/user_and_ip_rate_limits.md#allow-specific-users-to-bypass-authenticated-request-rate-limiting)
+still bypass the rate limiter. However, `production_json.log` and `api_json.log` mark these requests with
+`"throttle_safelist":"labkit_fully_enforced"`, the value most other requests also carry,
+instead of `"throttle_safelist":"throttle_user_allowlist"`.
+
+In GitLab 19.5 and later, the `rate_limit_state` field records these requests with a `skip` result
+for the `user_allowlist` rule, for example `rack_request:user_allowlist:skip`.
+
+For more information, see [issue 635759](https://gitlab.com/gitlab-org/gitlab/-/work_items/635759).
+
 ### Linux package support for Ubuntu 20.04 discontinued
 
 - Affects: Linux package
@@ -570,6 +982,8 @@ Ubuntu 20.04 reached end of standard support in May 2025. From GitLab 19.0, Linu
 longer provided for Ubuntu 20.04. GitLab 18.11 is the last release with packages for this
 distribution. Before upgrading to GitLab 19.0, migrate to Ubuntu 22.04 or another
 [supported operating system](../../install/package/_index.md#supported-platforms).
+
+For more information, see the [deprecation notice](../deprecations.md#linux-package-support-for-ubuntu-2004).
 
 ### Redis 6 support removed
 
@@ -581,6 +995,8 @@ to Redis 7.0 or higher, or Valkey 7.2, before upgrading. Redis 7.2 or Valkey 7.2
 Redis 7.0 has reached end-of-life (EOL) upstream, but in some cases is actively maintained by
 vendors, such as Amazon ElastiCache for Redis 7.1. The bundled Redis included with the Linux
 package has used Redis 7 since GitLab 16.2 and is not affected.
+
+For more information, see the [deprecation notice](../deprecations.md#support-for-redis-6).
 
 ### Mattermost removed from the Linux package
 
@@ -614,6 +1030,8 @@ RuntimeError: Removed configurations found in gitlab.rb. Aborting reconfigure.
 >   - Upgrade to 18.11.9 or later before upgrading to 19.0.
 >   - Apply the [manual workaround](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/10001#workaround).
 
+For more information, see the [deprecation notice](../deprecations.md#mattermost-bundled-with-linux-package).
+
 ### Linux package support for SUSE distributions discontinued
 
 - Affects: Linux package
@@ -623,6 +1041,8 @@ Linux package support for SUSE distributions ends in GitLab 19.0, which affects 
 SUSE Linux Enterprise Server 12.5, and SUSE Linux Enterprise Server 15.6. GitLab 18.11 is the last
 version with Linux packages for these distributions. To continue to use SUSE distributions, migrate
 to a [Docker deployment of GitLab](../../install/docker/installation.md).
+
+For more information, see the [deprecation notice](../deprecations.md#linux-package-support-for-suse-distributions).
 
 ### Spamcheck removed from Linux package and GitLab Helm chart
 
@@ -634,6 +1054,8 @@ GitLab Helm chart in GitLab 19.0. Customers not currently using Spamcheck are no
 use the bundled Spamcheck, you can deploy it separately using
 [Docker](https://gitlab.com/gitlab-org/gl-security/security-engineering/security-automation/spam/spamcheck).
 No data migration is required.
+
+For more information, see the [deprecation notice](../deprecations.md#spamcheck-support-in-the-linux-package-and-gitlab-helm-chart).
 
 ### NGINX Ingress replaced by Gateway API with Envoy Gateway
 
@@ -650,6 +1072,8 @@ Gateway API controller.
 For detailed migration steps, see the
 [Helm chart 10.0 upgrade notes](https://docs.gitlab.com/charts/releases/10_0/).
 
+For more information, see the [deprecation notice](../deprecations.md#support-for-nginx-ingress).
+
 ### Bundled PostgreSQL, Redis, and MinIO removed from GitLab Helm chart
 
 - Affects: Helm chart
@@ -661,6 +1085,8 @@ for proof-of-concept and test environments and are not recommended for productio
 instance with any of these bundled services, follow the
 [migration guide](https://docs.gitlab.com/charts/installation/migration/bundled_chart_migration/)
 to configure external services before upgrading to GitLab 19.0.
+
+For more information, see the [deprecation notice](../deprecations.md#support-for-bundled-postgresql-redis-and-minio-in-gitlab-helm-chart).
 
 ### Orphaned `.agents` and `.claude` directories on Linux package RPM installs
 

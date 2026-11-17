@@ -44,10 +44,57 @@ RSpec.describe Packages::Nuget::Package, feature_category: :package_registry do
       '1.0.7'       | false | []
       '1.0.7+r3456' | true  | [ref(:nuget_package)]
       '1.0.7+r3456' | false | [ref(:nuget_package)]
+      '1.0.7.0'     | false | []
+      '1.0.7+other' | false | []
     end
 
     with_them do
       it { is_expected.to match_array(expected) }
+    end
+  end
+
+  describe '.order_exact_version_first' do
+    let_it_be(:four_parts) { create(:nuget_package, name: 'MyPackage', version: '3.0.0.0', created_at: 2.days.ago) }
+    let_it_be(:two_parts) { create(:nuget_package, name: 'MyPackage', version: '3.0', created_at: 1.day.ago) }
+    let_it_be(:three_parts) { create(:nuget_package, name: 'MyPackage', version: '3.0.0', created_at: 3.days.ago) }
+
+    subject { described_class.id_in([four_parts, two_parts, three_parts]).order_exact_version_first(version) }
+
+    where(:version, :expected) do
+      '3.0.0.0' | [ref(:four_parts), ref(:two_parts), ref(:three_parts)]
+      '3.0.0'   | [ref(:three_parts), ref(:two_parts), ref(:four_parts)]
+      '3.0'     | [ref(:two_parts), ref(:four_parts), ref(:three_parts)]
+      '3.00'    | [ref(:two_parts), ref(:four_parts), ref(:three_parts)]
+    end
+
+    with_them do
+      it { is_expected.to eq(expected) }
+    end
+
+    context 'with build metadata' do
+      let_it_be(:prerelease) do
+        create(:nuget_package, name: 'MyPackage', version: '2.0.0-alpha', created_at: 3.days.ago)
+      end
+
+      let_it_be(:with_metadata) do
+        create(:nuget_package, name: 'MyPackage', version: '2.0.0-alpha+Build', created_at: 2.days.ago)
+      end
+
+      let_it_be(:longer_label) do
+        create(:nuget_package, name: 'MyPackage', version: '2.0.0-alphabet', created_at: 1.day.ago)
+      end
+
+      subject { described_class.id_in([prerelease, with_metadata, longer_label]).order_exact_version_first(version) }
+
+      where(:version, :expected) do
+        '2.0.0-alpha'       | [ref(:with_metadata), ref(:prerelease), ref(:longer_label)]
+        '2.0.0-ALPHA'       | [ref(:with_metadata), ref(:prerelease), ref(:longer_label)]
+        '2.0.0-alpha+build' | [ref(:with_metadata), ref(:longer_label), ref(:prerelease)]
+      end
+
+      with_them do
+        it { is_expected.to eq(expected) }
+      end
     end
   end
 
@@ -95,6 +142,27 @@ RSpec.describe Packages::Nuget::Package, feature_category: :package_registry do
     subject { package.normalized_nuget_version }
 
     it { is_expected.to eq(normalized_version) }
+  end
+
+  describe '#nuget_file_name' do
+    let(:package) { build(:nuget_package, name: 'MyPackage', version: version) }
+
+    subject { package.nuget_file_name(pushed_version, symbol: symbol) }
+
+    where(:version, :pushed_version, :symbol, :expected) do
+      '1.0.0'      | '1.0.0'      | false | 'mypackage.1.0.0.nupkg'
+      '1.0.0'      | '1.0.0'      | true  | 'mypackage.1.0.0.snupkg'
+      '1.0.0'      | '1.0.0.0'    | false | 'mypackage.1.0.0.nupkg'
+      '1.0.0.0'    | '1.0'        | true  | 'mypackage.1.0.0.0.snupkg'
+      '1.0.0'      | '1.0.0+Meta' | false | 'mypackage.1.0.0.nupkg'
+      '1.0-RC.1'   | '1.0-rc.1'   | false | 'mypackage.1.0-rc.1.nupkg'
+      '1.0-rc.1.0' | '1.0-rc.1'   | false | 'mypackage.1.0-rc.1.nupkg'
+      '1.0-beta'   | '1.0-beta.0' | true  | 'mypackage.1.0-beta.0.snupkg'
+    end
+
+    with_them do
+      it { is_expected.to eq(expected) }
+    end
   end
 
   describe '.installable_statuses' do

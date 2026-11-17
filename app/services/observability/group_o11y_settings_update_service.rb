@@ -33,6 +33,7 @@ module Observability
 
     def set_url(params)
       service_name = params.delete(:o11y_service_name)
+      return params if params[:o11y_service_url].present?
       return params unless service_name.present?
 
       raise InvalidServiceNameError unless service_name.match?(SERVICE_NAME_REGEX)

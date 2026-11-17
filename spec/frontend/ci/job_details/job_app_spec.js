@@ -3,13 +3,14 @@ import VueApollo from 'vue-apollo';
 import { createMockSubscription } from 'mock-apollo-client';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
-import { GlAlert, GlLoadingIcon } from '@gitlab/ui';
+import { GlAlert } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
 import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import DetailLayoutSkeleton from '~/vue_shared/components/detail_layout_skeleton.vue';
 import DetailLayout from '~/vue_shared/components/detail_layout.vue';
 import BaseLayout from '~/vue_shared/components/base_layout.vue';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
@@ -118,7 +119,7 @@ describe('Job App', () => {
     await nextTick();
   };
 
-  const findLoadingComponent = () => wrapper.findComponent(GlLoadingIcon);
+  const findLoadingSkeleton = () => wrapper.findComponent(DetailLayoutSkeleton);
   const findSidebar = () => wrapper.findComponent(Sidebar);
   const findSidebarHeader = () => wrapper.findComponent(SidebarHeader);
   const findStuckBlockComponent = () => wrapper.findComponent(StuckBlock);
@@ -159,8 +160,13 @@ describe('Job App', () => {
       createComponent();
     });
 
+    it('renders a log-shaped skeleton inside the detail layout skeleton', () => {
+      expect(findLoadingSkeleton().props('sidebar')).toBe(true);
+      expect(findLoadingSkeleton().find('[data-testid="job-log-skeleton"]').exists()).toBe(true);
+    });
+
     it('renders the layout in a loading state without the job log', () => {
-      expect(findLoadingComponent().exists()).toBe(true);
+      expect(findLoadingSkeleton().exists()).toBe(true);
       expect(findDetailLayout().props('loading')).toBe(true);
       expect(findJobLog().exists()).toBe(false);
     });
@@ -294,6 +300,28 @@ describe('Job App', () => {
 
         expect(heading.element.tagName).toBe('H1');
         expect(heading.find('[data-testid="job-name"]').exists()).toBe(true);
+      });
+
+      describe('while the header query loads after the job log', () => {
+        beforeEach(async () => {
+          await setupAndMount({ jobQueryResponse: new Promise(() => {}) });
+        });
+
+        it('renders the content with heading and description skeletons', () => {
+          expect(findDetailLayout().props('loading')).toBe(false);
+          expect(wrapper.findByTestId('job-heading-skeleton').exists()).toBe(true);
+          expect(wrapper.findByTestId('job-description-skeleton').exists()).toBe(true);
+          expect(findJobName().exists()).toBe(false);
+        });
+      });
+
+      it('replaces the header skeletons with the job header once loaded', async () => {
+        await setupAndMount();
+        await waitForPromises();
+
+        expect(wrapper.findByTestId('job-heading-skeleton').exists()).toBe(false);
+        expect(wrapper.findByTestId('job-description-skeleton').exists()).toBe(false);
+        expect(wrapper.findByTestId('job-header-content').exists()).toBe(true);
       });
 
       it('does not render the job name when the header query returns no job', async () => {
@@ -649,6 +677,44 @@ describe('Job App', () => {
         setupAndMount({ jobData: { has_trace: true } }).then(() => {
           expect(findEmptyState().exists()).toBe(false);
         }));
+    });
+
+    describe('empty state retry button variant', () => {
+      const emptyStateStatus = {
+        group: 'pending',
+        icon: 'status_pending',
+        label: 'pending',
+        text: 'pending',
+        details_path: 'path',
+        illustration: {
+          image: 'path',
+          size: '340',
+          title: 'Empty State',
+          content: 'This is an empty state',
+        },
+        action: {
+          button_title: 'Retry job',
+          method: 'post',
+          path: '/path',
+        },
+      };
+
+      it.each`
+        recoverable  | variant      | description
+        ${undefined} | ${'confirm'} | ${'a job that is not a failure, where recoverable is absent'}
+        ${false}     | ${'default'} | ${'an unrecoverable failure'}
+        ${true}      | ${'confirm'} | ${'a recoverable failure'}
+      `('passes the $variant variant for $description', ({ recoverable, variant }) =>
+        setupAndMount({
+          jobData: {
+            has_trace: false,
+            status: emptyStateStatus,
+            ...(recoverable !== undefined && { recoverable }),
+          },
+        }).then(() => {
+          expect(findEmptyState().props('variant')).toBe(variant);
+        }),
+      );
     });
 
     describe('sidebar', () => {

@@ -6,11 +6,12 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :small_repo) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+  let_it_be(:build_stage) { create(:ci_stage, pipeline: pipeline, name: 'build') }
 
   before_all do
-    create(:ci_build, pipeline: pipeline, stage: 'build')
-    create(:ci_bridge, pipeline: pipeline, stage: 'build')
-    create(:generic_commit_status, pipeline: pipeline, stage: 'build')
+    create(:ci_build, pipeline: pipeline, ci_stage: build_stage)
+    create(:ci_bridge, pipeline: pipeline, ci_stage: build_stage)
+    create(:generic_commit_status, pipeline: pipeline, ci_stage: build_stage)
 
     project.add_developer(user)
   end
@@ -24,19 +25,18 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
       get_pipelines_index
 
       create_pipelines
+      create_manual_pipeline
 
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
         get_pipelines_index
       end
 
       create_pipelines
-      manual_pipeline = create(:ci_pipeline, project: project, status: :success)
-      manual_stage = create(:ci_stage, name: 'manual', status: 'skipped', pipeline: manual_pipeline)
-      create(:ci_build, :manual, stage: manual_stage)
+      create_manual_pipeline
 
       expect { get_pipelines_index }.to issue_same_number_of_queries_as(control)
       expect(response).to have_gitlab_http_status(:ok)
-      expect(json_response['pipelines'].count).to eq(12)
+      expect(json_response['pipelines'].count).to eq(13)
     end
 
     def create_pipelines
@@ -44,6 +44,12 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
         pipeline = create(:ci_pipeline, project: project, status: status)
         create(:ci_build, :failed, pipeline: pipeline)
       end
+    end
+
+    def create_manual_pipeline
+      manual_pipeline = create(:ci_pipeline, project: project, status: :success)
+      manual_stage = create(:ci_stage, name: 'manual', status: 'skipped', pipeline: manual_pipeline)
+      create(:ci_build, :manual, pipeline: manual_pipeline, ci_stage: manual_stage)
     end
 
     def get_pipelines_index
@@ -56,19 +62,24 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
 
   describe "GET stages.json" do
     it 'does not execute N+1 queries' do
+      # A failed job renders a troubleshooting link through `help_page_path`,
+      # which resolves the organization data context once per request. Keep one
+      # in the control so the comparison measures per-job queries only.
+      create(:ci_build, pipeline: pipeline, ci_stage: build_stage, status: :failed)
+
       request_build_stage
 
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
         request_build_stage
       end
 
-      create(:ci_build, pipeline: pipeline, stage: 'build')
+      create(:ci_build, pipeline: pipeline, ci_stage: build_stage)
 
       2.times do |i|
         create(:ci_build,
           name: "test retryable #{i}",
           pipeline: pipeline,
-          stage: 'build',
+          ci_stage: build_stage,
           status: :failed)
       end
 
@@ -78,7 +89,7 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
     end
 
     it 'does not set Last-Modified' do
-      create(:ci_build, :retried, :failed, pipeline: pipeline, stage: 'build')
+      create(:ci_build, :retried, :failed, pipeline: pipeline, ci_stage: build_stage)
 
       request_build_stage
 
@@ -89,7 +100,7 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
 
     context 'with retried builds' do
       it 'does not execute N+1 queries' do
-        create(:ci_build, :retried, :failed, pipeline: pipeline, stage: 'build')
+        create(:ci_build, :retried, :failed, pipeline: pipeline, ci_stage: build_stage)
 
         request_build_stage(retried: true)
 
@@ -97,8 +108,8 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
           request_build_stage(retried: true)
         end
 
-        create(:ci_build, :retried, :failed, pipeline: pipeline, stage: 'build')
-        create(:ci_build, :failed, pipeline: pipeline, stage: 'build')
+        create(:ci_build, :retried, :failed, pipeline: pipeline, ci_stage: build_stage)
+        create(:ci_build, :failed, pipeline: pipeline, ci_stage: build_stage)
 
         expect { request_build_stage(retried: true) }.not_to exceed_all_query_limit(control)
 
@@ -106,11 +117,11 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
       end
 
       it 'returns retried builds in the correct order' do
-        create(:ci_build, :retried, :failed, pipeline: pipeline, stage: 'build', name: 'retried_job_1')
-        create(:ci_build, :retried, :success, pipeline: pipeline, stage: 'build', name: 'retried_job_2')
-        create(:ci_build, :retried, :running, pipeline: pipeline, stage: 'build', name: 'retried_job_3')
-        create(:ci_build, :retried, :canceled, pipeline: pipeline, stage: 'build', name: 'retried_job_4')
-        create(:ci_build, :retried, :pending, pipeline: pipeline, stage: 'build', name: 'retried_job_5')
+        create(:ci_build, :retried, :failed, pipeline: pipeline, ci_stage: build_stage, name: 'retried_job_1')
+        create(:ci_build, :retried, :success, pipeline: pipeline, ci_stage: build_stage, name: 'retried_job_2')
+        create(:ci_build, :retried, :running, pipeline: pipeline, ci_stage: build_stage, name: 'retried_job_3')
+        create(:ci_build, :retried, :canceled, pipeline: pipeline, ci_stage: build_stage, name: 'retried_job_4')
+        create(:ci_build, :retried, :pending, pipeline: pipeline, ci_stage: build_stage, name: 'retried_job_5')
 
         request_build_stage(retried: true)
 

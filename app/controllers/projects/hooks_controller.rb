@@ -4,9 +4,13 @@ class Projects::HooksController < Projects::ApplicationController
   include ::WebHooks::HookActions
 
   # Authorize
-  before_action :authorize_read_hook!, only: [:index, :show]
-  before_action :authorize_admin_hook!, except: [:index, :show]
+  before_action :authorize_read_hook!, only: :index
+  before_action :authorize_create_hook!, only: :create
+  before_action :authorize_update_hook!, only: [:edit, :update]
+  before_action :authorize_delete_hook!, only: :destroy
+  before_action :authorize_test_hook!, only: :test
   before_action -> { check_rate_limit!(:web_hook_test, scope: { project: @project, user: current_user }) }, only: :test
+  before_action :set_hide_search_settings
 
   respond_to :html
 
@@ -23,6 +27,10 @@ class Projects::HooksController < Projects::ApplicationController
   end
 
   private
+
+  def set_hide_search_settings
+    @hide_search_settings = true
+  end
 
   def relation
     @project.hooks
@@ -48,11 +56,23 @@ class Projects::HooksController < Projects::ApplicationController
     ProjectHook.triggers.values
   end
 
-  def authorize_admin_hook!
-    render_404 unless can?(current_user, :admin_web_hook, project)
+  def authorize_read_hook!
+    render_404 unless can?(current_user, :read_webhook, project)
   end
 
-  def authorize_read_hook!
-    render_404 unless can?(current_user, :read_web_hook, project)
+  def authorize_create_hook!
+    render_404 unless can?(current_user, :create_webhook, project)
+  end
+
+  def authorize_update_hook!
+    render_404 unless can?(current_user, :update_webhook, project)
+  end
+
+  def authorize_delete_hook!
+    render_404 unless can?(current_user, :delete_webhook, project)
+  end
+
+  def authorize_test_hook!
+    render_404 unless can?(current_user, :test_webhook, project)
   end
 end

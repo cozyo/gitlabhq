@@ -36,15 +36,22 @@ module Resolvers
         current_user = context[:current_user]
 
         super &&
-          (current_user&.can?(:read_user_groups, user) ||
-            current_user&.can?(:read_user_groups, context[:current_organization]))
+          (Ability.allowed?(current_user, :read_user_groups, user) ||
+            Ability.allowed?(current_user, :read_user_groups, context[:current_organization]))
       end
 
       private
 
       def resolve_groups(**args)
-        args = { **args, organization: context[:current_organization] }
+        args[:organization] = context[:current_organization] if args[:solo_owned] || access_through_organization?
         ::Groups::UserGroupsFinder.new(current_user, object, args).execute
+      end
+
+      # Organization owners can read another user's groups, but only those in their organization.
+      # Direct access (the user or an admin) takes precedence, so their groups are not limited.
+      def access_through_organization?
+        !Ability.allowed?(current_user, :read_user_groups, object) &&
+          Ability.allowed?(current_user, :read_user_groups, context[:current_organization])
       end
     end
   end

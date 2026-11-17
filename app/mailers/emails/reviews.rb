@@ -7,7 +7,7 @@ module Emails
 
       # NOTE: We must not send any internal notes to users who are not supposed to be able to see it.
       #   Also, we don't want to send an empty email the review only contains internal notes.
-      unless @recipient.can?(:read_internal_note, @project)
+      unless Ability.allowed?(@recipient, :read_internal_note, @project)
         @notes = @notes.reject(&:internal?)
 
         return if @notes.blank?

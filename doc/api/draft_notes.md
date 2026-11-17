@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for draft notes (unpublished comments) in GitLab.
 title: Draft Notes API
 ---
@@ -17,6 +17,9 @@ Use this API to manage draft notes. These notes are pending, unpublished comment
 Draft notes can start a discussion, or continue an existing discussion as a reply.
 
 Before publishing, draft notes are visible only to the author.
+
+When you publish a draft note, GitLab might change its body.
+For more information, see [note body normalization](notes.md#note-body-normalization).
 
 ## List all merge request draft notes
 
@@ -232,7 +235,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/draft_notes/bulk_publish
 | `merge_request_iid` | integer           | yes      | The IID of a project merge request. |
 | `note`              | string            | no       | Text of a summary note to add to the merge request. |
 | `internal`          | boolean           | no       | If `true`, the summary note is internal. |
-| `reviewer_state`    | string            | no       | If defined, sets the review state after publishing. Does not record a formal approval. Possible values: `requested_changes`, `reviewed`. |
+| `reviewer_state`    | string            | no       | If defined, sets the review state after publishing. Does not record a formal approval. Possible values: `requested_changes`, `reviewed`. If you can't request changes, sets `reviewed` instead. |
 
 ```shell
 curl --request POST \

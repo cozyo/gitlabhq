@@ -4,6 +4,7 @@ import DiffDiscussions from '~/rapid_diffs/app/discussions/diff_discussions.vue'
 import DraftNote from '~/rapid_diffs/app/discussions/draft_note.vue';
 import BaseImageDiffOverlay from '~/diffs/components/base_image_diff_overlay.vue';
 import NoteForm from '~/rapid_diffs/app/discussions/note_form.vue';
+import { showQuickActionMessages } from '~/rapid_diffs/app/discussions/quick_actions';
 import { clearDraft } from '~/lib/utils/autosave';
 
 export default {
@@ -89,7 +90,9 @@ export default {
       this.commentForm = null;
     },
     async saveNote(noteBody) {
-      await this.store.createImageDiscussion({ position: this.commentPosition(), noteBody });
+      showQuickActionMessages(
+        await this.store.createImageDiscussion({ position: this.commentPosition(), noteBody }),
+      );
       this.closeForm();
     },
     async saveDraft(noteBody) {
@@ -117,21 +120,23 @@ export default {
         />
       </template>
     </image-viewer>
-    <diff-discussions :discussions="publishedDiscussions" counter-badge-visible />
-    <draft-note v-for="discussion in drafts" :key="discussion.id" :draft="discussion.draft" />
-    <div v-if="commentForm" class="gl-px-5 gl-py-4">
-      <note-form
-        :autosave-key="autosaveKey"
-        autofocus
-        :note-body="commentForm.noteBody"
-        :save-note="saveNote"
-        :save-draft="canStartReview ? saveDraft : null"
-        :has-drafts="Boolean(store.hasDrafts)"
-        :save-button-title="__('Comment')"
-        restore-from-autosave
-        @input="commentForm.noteBody = $event"
-        @cancel="commentForm = null"
-      />
+    <div class="rd-image-discussions-list">
+      <diff-discussions :discussions="publishedDiscussions" counter-badge-visible />
+      <draft-note v-for="discussion in drafts" :key="discussion.id" :draft="discussion.draft" />
+      <div v-if="commentForm" class="gl-px-4 gl-py-4">
+        <note-form
+          :autosave-key="autosaveKey"
+          autofocus
+          :note-body="commentForm.noteBody"
+          :save-note="saveNote"
+          :save-draft="canStartReview ? saveDraft : null"
+          :has-drafts="Boolean(store.hasDrafts)"
+          :save-button-title="__('Comment')"
+          restore-from-autosave
+          @input="commentForm.noteBody = $event"
+          @cancel="commentForm = null"
+        />
+      </div>
     </div>
   </div>
 </template>

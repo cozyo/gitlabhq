@@ -25,6 +25,12 @@ module Gitlab
       # handle_error first tries to handle the error as a detailed error, if no mapping found,
       # it falls back to handling it as a default error according to the error code.
       def handle_error(exception)
+        # Match before unwrapping: ListCommitsError wraps detail types that other RPCs map differently.
+        # Compare the type URL because the gitaly gem does not define Gitaly::ListCommitsError yet.
+        if exception.to_rpc_status&.details&.first&.type_url == 'type.googleapis.com/gitaly.ListCommitsError'
+          raise Gitlab::Git::Repository::CommitNotFound, exception
+        end
+
         error = Gitlab::GitalyClient.unwrap_detailed_error(exception)
         handle_detailed_error(error, exception) || handle_default_error(exception)
       end

@@ -102,7 +102,7 @@ module Tooling
           jest\.config\.js |
           package\.json |
           yarn\.lock |
-          config/.+\.js
+          config/.+\.[cm]?js
         )\z}x => :frontend,
 
         %r{(\A|/)(
@@ -181,7 +181,7 @@ module Tooling
           \.(md|txt)\z |
           \.markdownlint\.json
         )}x => :none, # To reinstate roulette for documentation, set to `:docs`.
-        %r{\.js\z} => :frontend
+        %r{\.[cm]?js\z} => :frontend
       }.freeze
 
       def file_lines(filename)

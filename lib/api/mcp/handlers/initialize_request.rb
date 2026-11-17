@@ -55,11 +55,14 @@ module API
             serverInfo: {
               name: 'Official GitLab MCP Server',
               version: Gitlab::VERSION
-            }
-          }
+            },
+            instructions: server_instructions
+          }.compact
         end
 
         private
+
+        def server_instructions; end
 
         def log_initialize(client_version, negotiated_version)
           ::Gitlab::Mcp::Logger.build.conditional_info(
@@ -69,6 +72,7 @@ module API
             ai_component: 'mcp_server',
             requested_protocol_version: client_version,
             protocol_version: negotiated_version,
+            server_instructions_sent: server_instructions.present?,
             **client_fields,
             **declared_client_fields
           )
@@ -100,3 +104,5 @@ module API
     end
   end
 end
+
+API::Mcp::Handlers::InitializeRequest.prepend_mod

@@ -132,7 +132,6 @@ export default {
   },
   safeHtmlConfig: { ADD_TAGS: ['gl-emoji'] },
   i18n: {
-    editButton: __('Edit release'),
     editButtonAriaLabel: (title) => sprintf(__('Edit release (%{title})'), { title }),
   },
   commonCssClasses: 'gl-border-b-1 gl-pb-5 gl-border-b-solid gl-border-default',
@@ -171,7 +170,7 @@ export default {
         :aria-label="$options.i18n.editButtonAriaLabel(release.name)"
         :href="editLink"
       >
-        {{ $options.i18n.editButton }}
+        {{ __('Edit release') }}
       </gl-button>
     </template>
 

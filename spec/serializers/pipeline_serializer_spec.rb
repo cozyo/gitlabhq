@@ -22,7 +22,7 @@ RSpec.describe PipelineSerializer, feature_category: :continuous_integration do
         end
 
         context 'when a single object is being serialized' do
-          let(:resource) { build_stubbed(:ci_empty_pipeline, project: project) }
+          let(:resource) { build_stubbed(:ci_pipeline, project: project) }
 
           it 'serializers the pipeline object' do
             expect(subject[:id]).to eq resource.id
@@ -54,7 +54,7 @@ RSpec.describe PipelineSerializer, feature_category: :continuous_integration do
 
         context 'when resource is not paginatable' do
           context 'when a single pipeline object is being serialized' do
-            let(:resource) { build_stubbed(:ci_empty_pipeline, project: project) }
+            let(:resource) { build_stubbed(:ci_pipeline, project: project) }
             let(:query) { { page: 1, per_page: 1 } }
 
             it 'raises error' do
@@ -70,7 +70,7 @@ RSpec.describe PipelineSerializer, feature_category: :continuous_integration do
 
           context 'when a single pipeline object is present in relation' do
             before do
-              create(:ci_empty_pipeline, project: project)
+              create(:ci_pipeline, project: project)
             end
 
             it 'serializes pipeline relation' do
@@ -80,7 +80,7 @@ RSpec.describe PipelineSerializer, feature_category: :continuous_integration do
 
           context 'when a multiple pipeline objects are being serialized' do
             before_all do
-              create_list(:ci_empty_pipeline, 3, project: project)
+              create_list(:ci_pipeline, 3, project: project)
             end
 
             it 'serializes appropriate number of objects' do
@@ -171,7 +171,8 @@ RSpec.describe PipelineSerializer, feature_category: :continuous_integration do
 
           it 'verifies number of queries', :request_store do
             recorded = ActiveRecord::QueryRecorder.new { subject }
-            expected_queries = Gitlab.ee? ? 33 : 31
+            # +4: resolve_project_access_from_memberships looks up memberships and shares (!263759).
+            expected_queries = Gitlab.ee? ? 37 : 35
 
             expect(recorded.count).to be_within(3).of(expected_queries)
             expect(recorded.cached_count).to eq(0)
@@ -195,7 +196,8 @@ RSpec.describe PipelineSerializer, feature_category: :continuous_integration do
             # pipeline. With the same ref this check is cached but if refs are
             # different then there is an extra query per ref
             # https://gitlab.com/gitlab-org/gitlab-foss/issues/46368
-            expected_queries = Gitlab.ee? ? 36 : 34
+            # +4: resolve_project_access_from_memberships looks up memberships and shares (!263759).
+            expected_queries = Gitlab.ee? ? 40 : 38
 
             expect(recorded.count).to be_within(3).of(expected_queries)
             expect(recorded.cached_count).to eq(0)
@@ -279,18 +281,20 @@ RSpec.describe PipelineSerializer, feature_category: :continuous_integration do
 
         def create_pipeline(status)
           create(
-            :ci_empty_pipeline,
+            :ci_pipeline,
             project: project,
             status: status,
             name: 'Build pipeline',
             ref: 'feature'
           ).tap do |pipeline|
+            stage = create(:ci_stage, name: status, pipeline: pipeline)
+
             Ci::Build::AVAILABLE_STATUSES.each do |build_status|
-              create_build(pipeline, status, build_status)
+              create_build(pipeline, stage, build_status)
               # create multiple failed builds to verify no N+1 for failed builds or job definitions
               create_list(:ci_build, 3,
                 :tags, :triggered, :artifacts,
-                pipeline: pipeline, stage: 'test',
+                pipeline: pipeline,
                 name: 'test', status: 'failed', ref: pipeline.ref
               )
             end
@@ -300,8 +304,8 @@ RSpec.describe PipelineSerializer, feature_category: :continuous_integration do
         def create_build(pipeline, stage, status)
           create(
             :ci_build, :tags, :triggered, :artifacts,
-            pipeline: pipeline, stage: stage,
-            name: stage, status: status, ref: pipeline.ref
+            pipeline: pipeline, ci_stage: stage,
+            name: stage.name, status: status, ref: pipeline.ref
           )
         end
       end
@@ -310,7 +314,7 @@ RSpec.describe PipelineSerializer, feature_category: :continuous_integration do
     describe '#represent_status' do
       context 'when represents only status' do
         let(:resource) { build_stubbed(:ci_pipeline) }
-        let(:status) { resource.detailed_status(instance_double('User')) }
+        let(:status) { resource.detailed_status(instance_double(User)) }
 
         subject { serializer.represent_status(resource) }
 

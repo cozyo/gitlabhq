@@ -16,6 +16,7 @@ Gitlab::Application.config.to_prepare do
       AuditEvents::GroupAuditEvent,
       AuditEvents::ProjectAuditEvent,
       AuditEvents::InstanceAuditEvent,
+      Authz::ProjectAuthorizations::RefreshEvent,
       BatchedGitRefUpdates::Deletion,
       Ci::BuildName,
       Ci::BuildNeed,
@@ -73,6 +74,7 @@ Gitlab::Application.config.to_prepare do
         Search::Zoekt::Task,
         Utilization::BillableUsage::DailyNamespaceAggregate,
         Ai::UsageEvent,
+        Ai::TokenDailyUsage,
         Geo::PipelineArtifactState,
         GitlabSubscriptions::TrialUsage,
         Vulnerabilities::Archive,
@@ -99,7 +101,8 @@ Gitlab::Application.config.to_prepare do
         Ai::DuoWorkflows::CheckpointBlob,
         Ai::DuoWorkflows::CheckpointHeader,
         Analytics::KnowledgeGraph::CodeIndexingTask,
-        AuditEvents::AiAuditEvent
+        AuditEvents::AiAuditEvent,
+        MergeRequests::AiSuggestedReviewer
       ])
   else
     Gitlab::Database::Partitioning.register_tables(

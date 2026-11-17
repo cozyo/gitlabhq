@@ -3,7 +3,6 @@ import {
   GlButton,
   GlModal,
   GlModalDirective,
-  GlTooltipDirective,
   GlEmptyState,
   GlTab,
   GlTabs,
@@ -49,7 +48,6 @@ export default {
     Markdown,
   },
   directives: {
-    GlTooltip: GlTooltipDirective,
     GlModal: GlModalDirective,
   },
   mixins: [Tracking.mixin()],

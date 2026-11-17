@@ -65,6 +65,7 @@ describe('ReviewDrawer', () => {
     canApprove = true,
     canUpdate = true,
     reviewers = [],
+    approvedBy = [],
     allowsMultipleReviewers = true,
     author = { id: 'gid://gitlab/User/99' },
   } = {}) => {
@@ -86,6 +87,9 @@ describe('ReviewDrawer', () => {
                   },
                   reviewers: {
                     nodes: reviewers,
+                  },
+                  approvedBy: {
+                    nodes: approvedBy,
                   },
                 },
               },
@@ -436,20 +440,48 @@ describe('ReviewDrawer', () => {
     },
   );
 
-  it('disables the approve option when the merge request is merged', async () => {
-    useNotes().noteableData = { ...useNotes().noteableData, state: 'merged' };
-    useBatchComments().drawerOpened = true;
+  it.each`
+    canApprove | canUpdate | approvedBy                         | disabled
+    ${true}    | ${false}  | ${[]}                              | ${undefined}
+    ${false}   | ${true}   | ${[]}                              | ${undefined}
+    ${false}   | ${false}  | ${[{ id: 'gid://gitlab/User/1' }]} | ${undefined}
+    ${false}   | ${false}  | ${[{ id: 'gid://gitlab/User/2' }]} | ${'disabled'}
+    ${false}   | ${false}  | ${[]}                              | ${'disabled'}
+  `(
+    'sets request changes disabled to $disabled when canApprove is $canApprove, canUpdate is $canUpdate, and approvedBy is $approvedBy',
+    async ({ canApprove, canUpdate, approvedBy, disabled }) => {
+      useNotes().userData = { id: 1 };
+      useBatchComments().drawerOpened = true;
 
-    createComponent({ canApprove: true });
+      createComponent({ canApprove, canUpdate, approvedBy });
 
-    await findPlaceholderField().vm.$emit('focus');
+      await findPlaceholderField().vm.$emit('focus');
 
-    await waitForPromises();
+      await waitForPromises();
 
-    expect(wrapper.find('.custom-control-input[value="approved"]').attributes('disabled')).toBe(
-      'disabled',
-    );
-  });
+      expect(
+        wrapper.find('.custom-control-input[value="requested_changes"]').attributes('disabled'),
+      ).toBe(disabled);
+    },
+  );
+
+  it.each(['approved', 'requested_changes'])(
+    'disables the %s option when the merge request is merged',
+    async (value) => {
+      useNotes().noteableData = { ...useNotes().noteableData, state: 'merged' };
+      useBatchComments().drawerOpened = true;
+
+      createComponent({ canApprove: true });
+
+      await findPlaceholderField().vm.$emit('focus');
+
+      await waitForPromises();
+
+      expect(wrapper.find(`.custom-control-input[value="${value}"]`).attributes('disabled')).toBe(
+        'disabled',
+      );
+    },
+  );
 
   describe('when the review was published but the approval was refused', () => {
     beforeEach(async () => {
@@ -489,6 +521,34 @@ describe('ReviewDrawer', () => {
 
     it('does not switch to the overview tab', () => {
       expect(window.mrTabs.tabShown).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when the review was published but changes were not requested', () => {
+    beforeEach(async () => {
+      useBatchComments().drafts = [];
+      useBatchComments().drawerOpened = true;
+      useBatchComments().publishReview.mockResolvedValue({
+        review_id: 1,
+        reviewer_state_error: 'You must be able to approve this merge request to request changes.',
+      });
+
+      createComponent();
+
+      await waitForPromises();
+      await wrapper.find('.custom-control-input[value="requested_changes"]').trigger('change');
+
+      submitDrawerForm();
+
+      await waitForPromises();
+    });
+
+    it('shows a warning', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message:
+          'Your review was submitted, but changes were not requested: You must be able to approve this merge request to request changes.',
+        variant: 'warning',
+      });
     });
   });
 
@@ -577,6 +637,60 @@ describe('ReviewDrawer', () => {
     findForm().vm.$emit('submit', { preventDefault: jest.fn() });
 
     expect(useBatchComments().publishReviewInBatches).toHaveBeenCalled();
+  });
+
+  it('navigates to the summary note when the publish response has a summary note id', async () => {
+    useBatchComments().drafts = [];
+    useBatchComments().drawerOpened = true;
+    useBatchComments().publishReview.mockResolvedValue({ summary_note_id: 10 });
+    useNotes().userData = { id: 1 };
+
+    createComponent();
+
+    await submitForm();
+    await waitForPromises();
+
+    useDiscussions().discussions = [
+      { id: 'a', notes: [{ id: 10, author: { id: 1 } }] },
+      { id: 'b', notes: [{ id: 20, author: { id: 1 } }] },
+    ];
+    await waitForPromises();
+
+    expect(window.location.hash).toBe('#note_10');
+  });
+
+  describe('when some drafts fail to publish', () => {
+    beforeEach(async () => {
+      useBatchComments().drafts = [{ id: 1 }];
+      useBatchComments().drawerOpened = true;
+      useBatchComments().publishReviewInBatches.mockResolvedValue({
+        unpublished_drafts: [
+          { id: 1, errors: ['boom'] },
+          { id: 2, errors: ['bang'] },
+        ],
+      });
+
+      createComponent();
+      await waitForPromises();
+
+      submitDrawerForm();
+      await waitForPromises();
+    });
+
+    it('shows a warning with the number of pending comments', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'Your review was submitted, but 2 comments are still pending.',
+        variant: 'warning',
+      });
+    });
+
+    it('keeps the unpublished drafts', () => {
+      expect(useBatchComments().clearDrafts).not.toHaveBeenCalled();
+    });
+
+    it('keeps the drawer open', () => {
+      expect(useBatchComments().setDrawerOpened).not.toHaveBeenCalledWith(false);
+    });
   });
 
   describe('failed batch publish', () => {

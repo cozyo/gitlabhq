@@ -24,6 +24,28 @@ Permissions are referenced by [role definition YAML files](role_definitions.md) 
 [assignable permission groups](granular_access/rest_api_implementation_guide.md#step-4-create-or-update-assignable-permissions)
 (for granular PAT scoping).
 
+## Directing non-human accounts
+
+When a feature lets a user configure or direct a non-human account (service account, bot, or agent)
+that already holds permissions, that user must not, by doing so, gain effective access beyond
+their own role and permissions on the affected resources.
+
+If we intentionally want a lower-privileged user to direct a higher-privileged account, a
+higher-privileged owner must explicitly grant both the account's role and the right for that user
+or role to direct what the account does. The UI must make that delegation and its consequences clear.
+
+Starting predefined work isn't the same as directing an account. For example, a feature can let a
+lower-privileged user trigger a security policy pipeline on specific resources. Without explicit
+delegation, that user must not be able to change the privileged commands or point them at other
+resources, including through pipeline inputs.
+
+Composite identity paths and autonomous paths are different:
+
+- Composite identity: the account acts on behalf of a user, so it can only do what both the account
+  and the user are allowed to do.
+- Autonomous: the account acts with its own permissions, so the feature must check that every user
+  who can configure or direct the account has the access they need, or an explicit delegation.
+
 ## Naming Permissions
 
 Our goal is for all permissions to follow a consistent pattern: `action_resource(_subresource)`. These guidelines apply to both Assignable Permissions and Raw Permissions, but must be most strictly followed with Assignable Permissions as they are public facing.
@@ -75,7 +97,8 @@ A new action may be introduced when:
 
 The resource (and optional subresource) in a permission name should always:
 
-1. Use the singular form (e.g., `read_project` instead of `read_projects`)
+1. Use the singular form (e.g., `read_project` instead of `read_projects`).
+   For a quantity that is counted or used up, use the plural form instead, for example `read_compute_minutes`.
 1. Match the domain object being acted upon. (e.g., if an action is being evaluated against an `Issue` the permission name should be in the format `{action}_issue`.)
 1. Use user-facing domain terminology instead of exposing implementation details. (e.g., if a customer would have no way of knowing about your resource, it probably shouldn't be in the permission name)
 

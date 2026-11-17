@@ -101,6 +101,19 @@ describe('DuoReadinessRow', () => {
     expect(findNote().exists()).toBe(false);
   });
 
+  it('renders the body slot under the text, outside the control column', () => {
+    createComponent({}, { body: '<ul data-testid="list"></ul>' });
+
+    expect(wrapper.findByTestId('readiness-row-body').find('ul').exists()).toBe(true);
+    expect(findRowControl().find('ul').exists()).toBe(false);
+  });
+
+  it('renders no body wrapper without body content', () => {
+    createComponent();
+
+    expect(wrapper.findByTestId('readiness-row-body').exists()).toBe(false);
+  });
+
   it('indents a nested row so it reads as qualifying the row above it', () => {
     createComponent({ nested: true });
 

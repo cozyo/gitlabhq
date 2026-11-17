@@ -6,7 +6,6 @@ import {
   GlFormInputGroup,
   GlModal,
   GlModalDirective,
-  GlTooltipDirective,
 } from '@gitlab/ui';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
 import { getHTTPProtocol } from '~/lib/utils/url_utility';
@@ -30,7 +29,6 @@ export default {
   },
   directives: {
     GlModal: GlModalDirective,
-    GlTooltip: GlTooltipDirective,
   },
   inject: {
     cloneSshUrl: { default: null },

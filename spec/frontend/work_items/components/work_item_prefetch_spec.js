@@ -20,14 +20,13 @@ describe('WorkItemPrefetch component', () => {
 
   Vue.use(VueApollo);
 
-  const createComponent = (workItemFullPath = undefined, glFeatures = {}) => {
+  const createComponent = (workItemFullPath = undefined) => {
     const mockApollo = createMockApollo([[workItemByIidQuery, getWorkItemQueryHandler]]);
 
     wrapper = shallowMountExtended(WorkItemPrefetch, {
       apolloProvider: mockApollo,
       provide: {
         fullPath: 'group/project',
-        glFeatures,
       },
       propsData: {
         workItemIid: '1',
@@ -96,27 +95,13 @@ describe('WorkItemPrefetch component', () => {
     });
   });
 
-  it('does not include workItemFeaturesField in the query variables when the feature flag is disabled', async () => {
-    createComponent(undefined, { workItemFeaturesField: false });
+  it('passes useWorkItemFeatures to the query', async () => {
+    createComponent();
 
     await triggerQuery();
 
     expect(getWorkItemQueryHandler).toHaveBeenCalledWith(
-      expect.objectContaining({
-        useWorkItemFeatures: false,
-      }),
-    );
-  });
-
-  it('includes workItemFeaturesField in the query variables when the feature flag is enabled', async () => {
-    createComponent(undefined, { workItemFeaturesField: true });
-
-    await triggerQuery();
-
-    expect(getWorkItemQueryHandler).toHaveBeenCalledWith(
-      expect.objectContaining({
-        useWorkItemFeatures: true,
-      }),
+      expect.objectContaining({ useWorkItemFeatures: true }),
     );
   });
 });

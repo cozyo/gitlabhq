@@ -639,6 +639,60 @@ RSpec.describe API::BulkImports, :with_current_organization, feature_category: :
       end
     end
 
+    context 'when the migration is started' do
+      let(:import) { create(:bulk_import, :started, user: user) }
+
+      it 'cancels the migration and its entities' do
+        entity = create(:bulk_import_entity, :started, bulk_import: import)
+
+        post api("/bulk_imports/#{import.id}/cancel", user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['status']).to eq('canceled')
+        expect(entity.reload).to be_canceled
+      end
+    end
+
+    context 'when the migration has already ended' do
+      where(state: %i[finished failed timeout canceled])
+
+      with_them do
+        let(:import) do
+          create(
+            :bulk_import,
+            :with_configuration,
+            user: user,
+            status: BulkImport.state_machines[:status].states[state].value
+          )
+        end
+
+        let!(:entity) { create(:bulk_import_entity, :finished, bulk_import: import) }
+
+        it 'returns 200 and leaves the migration unchanged' do
+          expect(Import::BulkImports::ConfigurationPurgeWorker).not_to receive(:perform_in)
+
+          expect { post api("/bulk_imports/#{import.id}/cancel", user) }
+            .not_to trigger_internal_events('cancel_gitlab_migration')
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['status']).to eq(state.to_s)
+          expect(import.reload.status_name).to eq(state)
+          expect(entity.reload).to be_finished
+        end
+
+        it 'cancels entities that are still running' do
+          running_entity = create(:bulk_import_entity, :started, bulk_import: import)
+
+          post api("/bulk_imports/#{import.id}/cancel", user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(import.reload.status_name).to eq(state)
+          expect(running_entity.reload).to be_canceled
+          expect(entity.reload).to be_finished
+        end
+      end
+    end
+
     context 'when user is trying to cancel a migration they have not created' do
       it 'returns an error' do
         import = create(:bulk_import)

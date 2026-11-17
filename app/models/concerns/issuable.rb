@@ -766,6 +766,14 @@ module Issuable
   def old_time_change(assoc)
     @_old_time_change ||= assoc.fetch(:time_change, time_change)
   end
+
+  private
+
+  # Matches `participant :author` and `participant :assignees`. Assignees are
+  # only checked when loaded, so a miss adds no query before the full check.
+  def direct_participant?(user)
+    author == user || (assignees.try(:loaded?) && assignees.include?(user))
+  end
 end
 
 Issuable.prepend_mod_with('Issuable')

@@ -2,7 +2,6 @@
 import { GlIcon, GlLink } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { s__ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import workItemLinkedResourcesQuery from '../graphql/work_item_linked_resources.query.graphql';
 import workItemLinkedResourcesUpdatedSubscription from '../graphql/work_item_linked_resources.subscription.graphql';
@@ -15,7 +14,6 @@ export default {
     GlIcon,
     GlLink,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     fullPath: {
       type: String,
@@ -39,7 +37,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -63,7 +61,7 @@ export default {
         variables() {
           return {
             id: this.workItem.id,
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           };
         },
         skip() {

@@ -1,7 +1,9 @@
-import { GlSkeletonLoader } from '@gitlab/ui';
+import { GlKeysetPagination, GlSkeletonLoader } from '@gitlab/ui';
+import { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import DivergingBarChartPresenter from '~/glql/components/presenters/diverging_bar_chart.vue';
-import DivergingBarChart from '~/analytics/analytics_dashboards/components/visualizations/diverging_bar_chart.vue';
+import DimensionRoutedChart from '~/glql/components/presenters/chart/dimension_routed_chart.vue';
+import DivergingBarChart from '~/explore/analytics_dashboards/components/visualizations/diverging_bar_chart.vue';
 import {
   MOCK_AGGREGATED_FIELDS_ONE_DIM_ONE_METRIC,
   MOCK_AGGREGATED_FIELDS_ONE_DIM_TWO_METRICS,
@@ -15,6 +17,7 @@ describe('DivergingBarChartPresenter', () => {
 
   const findChart = () => wrapper.findComponent(DivergingBarChart);
   const findSkeleton = () => wrapper.findComponent(GlSkeletonLoader);
+  const findPagination = () => wrapper.findComponent(GlKeysetPagination);
   const errorMessages = () => (wrapper.emitted('error') ?? []).map(([error]) => error.message);
 
   const createWrapper = (props = {}, provide = {}) => {
@@ -25,6 +28,9 @@ describe('DivergingBarChartPresenter', () => {
         fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_TWO_METRICS,
         ...props,
       },
+      // Render the real routing shell (validation, loading and paging covered in
+      // dimension_routed_chart_spec.js) while the chart stays stubbed.
+      stubs: { DimensionRoutedChart },
     });
   };
 
@@ -67,6 +73,46 @@ describe('DivergingBarChartPresenter', () => {
     it('renders a skeleton instead of the chart', () => {
       expect(findSkeleton().exists()).toBe(true);
       expect(findChart().exists()).toBe(false);
+    });
+  });
+
+  describe('with a page size', () => {
+    const names = () =>
+      findChart()
+        .props('data')
+        .map(({ name }) => name);
+
+    it('renders no controls without a page size', () => {
+      createWrapper();
+
+      expect(findPagination().exists()).toBe(false);
+    });
+
+    it('pages the rows forward and back', async () => {
+      createWrapper({ pageSize: 2 });
+
+      expect(names()).toEqual(['ruby', 'python']);
+      expect(findPagination().props()).toMatchObject({
+        hasPreviousPage: false,
+        hasNextPage: true,
+      });
+
+      findPagination().vm.$emit('next');
+      await nextTick();
+
+      expect(names()).toEqual(['go']);
+      expect(findPagination().props('hasNextPage')).toBe(false);
+
+      findPagination().vm.$emit('prev');
+      await nextTick();
+
+      expect(names()).toEqual(['ruby', 'python']);
+    });
+
+    it('renders no controls while loading', () => {
+      createWrapper({ pageSize: 2, loading: true });
+
+      expect(findPagination().exists()).toBe(false);
     });
   });
 
@@ -116,18 +162,14 @@ describe('DivergingBarChartPresenter', () => {
     it('rejects a single metric', () => {
       createWrapper({ fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_ONE_METRIC });
 
-      expect(errorMessages()).toEqual([
-        'divergingBarChart display type requires exactly 2 metrics',
-      ]);
+      expect(errorMessages()).toEqual(['divergingBarChart requires exactly 2 metrics']);
       expect(findChart().exists()).toBe(false);
     });
 
     it('rejects two dimensions', () => {
       createWrapper({ fields: MOCK_AGGREGATED_FIELDS_TWO_DIMS_TWO_METRICS });
 
-      expect(errorMessages()).toEqual([
-        'divergingBarChart display type requires exactly 1 dimension',
-      ]);
+      expect(errorMessages()).toEqual(['divergingBarChart supports exactly one dimension']);
       expect(findChart().exists()).toBe(false);
     });
 
@@ -138,9 +180,7 @@ describe('DivergingBarChartPresenter', () => {
         ),
       });
 
-      expect(errorMessages()).toEqual([
-        'divergingBarChart display type requires exactly 1 dimension',
-      ]);
+      expect(errorMessages()).toEqual(['divergingBarChart requires at least one dimension']);
     });
 
     // An empty field set is not an error, but it is not a chart either.

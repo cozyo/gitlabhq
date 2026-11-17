@@ -79,21 +79,170 @@ RSpec.describe MergeRequests::MergeabilityCheckService, :clean_gitlab_redis_shar
       expect(merge_request).to be_unchecked
     end
 
-    it 'enqueues MergeRequestMergeabilityCheckWorker' do
-      expect(MergeRequestMergeabilityCheckWorker).to receive(:perform_async)
+    it 'enqueues MergeRequestMergeabilityCheckWorker with the project root namespace in context' do
+      expect(MergeRequestMergeabilityCheckWorker).to receive(:perform_async).with(merge_request.id) do
+        expect(Gitlab::ApplicationContext.current)
+          .to include('meta.root_namespace' => project.root_namespace.full_path)
+      end
 
       described_class.new(merge_request).async_execute
     end
 
     context 'when read-only DB' do
       before do
-        allow(Gitlab::Database).to receive(:read_only?) { true }
+        allow(Gitlab::Database).to receive(:read_only?).and_return(true)
       end
 
       it 'does not enqueue MergeRequestMergeabilityCheckWorker' do
         expect(MergeRequestMergeabilityCheckWorker).not_to receive(:perform_async)
 
         described_class.new(merge_request).async_execute
+      end
+    end
+
+    context 'when another check holds the lease' do
+      before do
+        merge_request.update_column(:merge_status, merge_status)
+
+        Gitlab::ExclusiveLease.skipping_transaction_check do
+          Gitlab::ExclusiveLease.new("mergeability_check:#{merge_request.id}", timeout: 1.minute).try_obtain
+        end
+      end
+
+      context 'when the status has not moved since that check started' do
+        where(merge_status: %w[checking cannot_be_merged_rechecking])
+
+        with_them do
+          it 'does not enqueue MergeRequestMergeabilityCheckWorker' do
+            expect(MergeRequestMergeabilityCheckWorker).not_to receive(:perform_async)
+
+            described_class.new(merge_request).async_execute
+          end
+        end
+
+        context 'when mergeability_check_skip_enqueue_while_running is disabled' do
+          let(:merge_status) { 'checking' }
+
+          before do
+            stub_feature_flags(mergeability_check_skip_enqueue_while_running: false)
+          end
+
+          it 'enqueues MergeRequestMergeabilityCheckWorker' do
+            expect(MergeRequestMergeabilityCheckWorker).to receive(:perform_async).with(merge_request.id)
+
+            described_class.new(merge_request).async_execute
+          end
+        end
+      end
+
+      context 'when a push reset the status while that check runs' do
+        where(merge_status: %w[unchecked cannot_be_merged_recheck])
+
+        with_them do
+          it 'enqueues MergeRequestMergeabilityCheckWorker' do
+            expect(MergeRequestMergeabilityCheckWorker).to receive(:perform_async).with(merge_request.id)
+
+            described_class.new(merge_request).async_execute
+          end
+        end
+      end
+    end
+
+    context 'when the status is checking but no check holds the lease' do
+      before do
+        merge_request.update_column(:merge_status, 'checking')
+      end
+
+      it 'enqueues MergeRequestMergeabilityCheckWorker to replace the check that died' do
+        expect(MergeRequestMergeabilityCheckWorker).to receive(:perform_async).with(merge_request.id)
+
+        described_class.new(merge_request).async_execute
+      end
+    end
+
+    # Reads skip enqueuing while the running check holds the lease, and a source push
+    # then makes it discard its result, so a check for the new source must still be queued.
+    # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267363#note_4157570417
+    context 'when the source moves while a check runs' do
+      let(:id) { merge_request.id }
+
+      before do
+        project.add_developer(merge_request.author)
+      end
+
+      def run_check
+        interleaved = false
+
+        allow_next_instance_of(described_class) do |service|
+          allow(service).to receive(:merge_to_ref).and_wrap_original do |original|
+            unless interleaved
+              interleaved = true
+              yield
+            end
+
+            original.call
+          end
+        end
+
+        Gitlab::ExclusiveLease.skipping_transaction_check do
+          MergeRequestMergeabilityCheckWorker.new.perform(id)
+        end
+      end
+
+      def reload_diff
+        MergeRequest.find(id).create_merge_request_diff
+      end
+
+      def uncheck
+        MergeRequest.batch_mark_as_unchecked([id])
+      end
+
+      def read
+        MergeRequest.find(id).check_mergeability(async: true)
+      end
+
+      def queued_checks
+        MergeRequestMergeabilityCheckWorker.jobs.count { |job| job['args'] == [id] }
+      end
+
+      context 'when another job cannot take the lease' do
+        it 'leaves the merge request unchecked with a check queued' do
+          run_check do
+            reload_diff
+            uncheck
+            MergeRequestMergeabilityCheckWorker.new.perform(id)
+            read
+          end
+
+          expect(MergeRequest.find(id)).to be_unchecked
+          expect(queued_checks).to eq(1)
+        end
+      end
+
+      context 'when the batch worker cannot take the lease' do
+        it 'leaves the merge request unchecked with a check queued' do
+          run_check do
+            reload_diff
+            uncheck
+            MergeRequests::MergeabilityCheckBatchWorker.new.perform([id], merge_request.author_id)
+            read
+          end
+
+          expect(MergeRequest.find(id)).to be_unchecked
+          expect(queued_checks).to eq(1)
+        end
+      end
+
+      context 'when a read lands before the push unchecks the merge request' do
+        it 'queues a check' do
+          run_check do
+            reload_diff
+            read
+            uncheck
+          end
+
+          expect(queued_checks).to eq(1)
+        end
       end
     end
   end
@@ -127,6 +276,56 @@ RSpec.describe MergeRequests::MergeabilityCheckService, :clean_gitlab_redis_shar
     end
 
     it_behaves_like 'mergeable merge request'
+
+    it 'does not queue another check' do
+      expect(MergeRequestMergeabilityCheckWorker).not_to receive(:perform_async)
+
+      subject
+    end
+
+    context 'when mark_as_checking is true' do
+      subject { described_class.new(merge_request).execute(retry_lease: false, mark_as_checking: true) }
+
+      it 'marks the merge request as checking once it holds the lease' do
+        expect(MergeRequest).to receive(:batch_mark_as_checking).with([merge_request.id])
+          .and_wrap_original do |original, ids|
+            expect(Gitlab::ExclusiveLease.get_uuid("mergeability_check:#{merge_request.id}")).to be_present
+
+            original.call(ids)
+          end
+
+        subject
+      end
+
+      context 'when another check holds the lease' do
+        before do
+          Gitlab::ExclusiveLease.skipping_transaction_check do
+            Gitlab::ExclusiveLease.new("mergeability_check:#{merge_request.id}", timeout: 1.minute).try_obtain
+          end
+        end
+
+        it 'leaves the merge request unchecked' do
+          subject
+
+          expect(merge_request.reload).to be_unchecked
+        end
+      end
+
+      context 'when the loaded merge request is not awaiting a check' do
+        # The caller loaded a decided merge request, and a push unchecked the row since. This check
+        # writes nothing, so marking the row checking would make reads skip with nothing to follow.
+        before do
+          merge_request.update_column(:merge_status, 'can_be_merged')
+          MergeRequest.batch_mark_as_unchecked([merge_request.id])
+        end
+
+        it 'leaves the merge request unchecked' do
+          subject
+
+          expect(merge_request.reload).to be_unchecked
+        end
+      end
+    end
 
     context 'when concurrent calls' do
       it 'waits first lock and returns "cached" result in subsequent calls' do
@@ -171,7 +370,7 @@ RSpec.describe MergeRequests::MergeabilityCheckService, :clean_gitlab_redis_shar
 
     context 'when broken' do
       before do
-        expect(merge_request).to receive(:broken?) { true }
+        expect(merge_request).to receive(:broken?).and_return(true)
       end
 
       it_behaves_like 'unmergeable merge request'
@@ -204,6 +403,19 @@ RSpec.describe MergeRequests::MergeabilityCheckService, :clean_gitlab_redis_shar
         expect(result.error?).to be(true)
         expect(result.message).to eq('Merge request is not mergeable')
         expect(result.reason).to eq(:merge_status_race)
+      end
+    end
+
+    context 'when the row has no latest diff id but the merge request has a diff' do
+      # Every check reads the newest diff and so discards its result, so requeuing would loop.
+      before do
+        merge_request.update_column(:latest_merge_request_diff_id, nil)
+      end
+
+      it 'discards the merge status without queuing another check' do
+        expect(MergeRequestMergeabilityCheckWorker).not_to receive(:perform_async)
+
+        expect(subject.reason).to eq(described_class::STALE_MERGE_STATUS_DISCARDED)
       end
     end
 
@@ -246,6 +458,51 @@ RSpec.describe MergeRequests::MergeabilityCheckService, :clean_gitlab_redis_shar
         expect(AutoMergeProcessWorker).not_to receive(:perform_async)
 
         subject
+      end
+
+      it 'does not queue another check, because the row already has a status for its inputs' do
+        expect(MergeRequestMergeabilityCheckWorker).not_to receive(:perform_async)
+
+        subject
+      end
+
+      context 'when the row still awaits a check' do
+        before do
+          MergeRequest.where(id: merge_request.id).update_all(merge_status: 'unchecked')
+        end
+
+        it 'queues the next check once the lease is released' do
+          expect(MergeRequestMergeabilityCheckWorker).to receive(:perform_async).with(merge_request.id) do
+            expect(Gitlab::ExclusiveLease.get_uuid("mergeability_check:#{merge_request.id}")).to be(false)
+          end
+
+          subject
+        end
+
+        context 'when the merge request is deleted before the next check is queued' do
+          before do
+            allow(MergeRequest).to receive(:find_by_id).and_call_original
+            allow(MergeRequest).to receive(:find_by_id).with(merge_request.id).and_return(nil)
+          end
+
+          it 'does not queue another check' do
+            expect(MergeRequestMergeabilityCheckWorker).not_to receive(:perform_async)
+
+            subject
+          end
+        end
+
+        context 'when mergeability_check_skip_enqueue_while_running is disabled' do
+          before do
+            stub_feature_flags(mergeability_check_skip_enqueue_while_running: false)
+          end
+
+          it 'does not queue another check' do
+            expect(MergeRequestMergeabilityCheckWorker).not_to receive(:perform_async)
+
+            subject
+          end
+        end
       end
 
       context 'when the merge request is broken' do
@@ -366,7 +623,7 @@ RSpec.describe MergeRequests::MergeabilityCheckService, :clean_gitlab_redis_shar
 
     context 'when read-only DB' do
       it 'returns ServiceResponse.error' do
-        allow(Gitlab::Database).to receive(:read_only?) { true }
+        allow(Gitlab::Database).to receive(:read_only?).and_return(true)
 
         result = subject
 
@@ -422,7 +679,7 @@ RSpec.describe MergeRequests::MergeabilityCheckService, :clean_gitlab_redis_shar
           # Making sure that we don't touch the merge-status after
           # the MR is not opened any longer. Source branch might
           # have been removed, etc.
-          allow(merge_request).to receive(:broken?) { true }
+          allow(merge_request).to receive(:broken?).and_return(true)
           merge_request.mark_as_mergeable!
           merge_request.close!
         end

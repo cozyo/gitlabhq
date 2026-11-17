@@ -1,15 +1,18 @@
-import { GlFormCheckbox, GlFormInput } from '@gitlab/ui';
+import { GlFormCheckbox } from '@gitlab/ui';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import WorkItemAssigneesCell from '~/work_items/table/components/work_item_assignees_cell.vue';
+import WorkItemLabelsCell from '~/work_items/table/components/work_item_labels_cell.vue';
 import WorkItemTableCell from '~/work_items/table/components/work_item_table_cell.vue';
 import WorkItemTableRow from '~/work_items/table/components/work_item_table_row.vue';
 import WorkItemTitleCell from '~/work_items/table/components/work_item_title_cell.vue';
 import {
   COLUMN_ASSIGNEES,
+  COLUMN_LABELS,
   COLUMN_REFERENCE,
   COLUMN_TITLE,
   TABLE_COLUMNS,
 } from '~/work_items/table/constants';
-import { buildAssigneesWidget, buildWorkItemNode, mockAssignees } from '../../board/mock_data';
+import { buildWorkItemNode } from '../../board/mock_data';
 
 describe('WorkItemTableRow', () => {
   let wrapper;
@@ -26,7 +29,8 @@ describe('WorkItemTableRow', () => {
 
   const createComponent = ({ mountFn = shallowMountExtended, props = {} } = {}) => {
     wrapper = mountFn(WorkItemTableRow, {
-      propsData: { item, columns, rootPageFullPath: 'group', ...props },
+      propsData: { item, columns, ...props },
+      provide: { rootPageFullPath: 'group' },
     });
   };
 
@@ -46,6 +50,30 @@ describe('WorkItemTableRow', () => {
     });
   });
 
+  describe('when a column has a cell component of its own', () => {
+    beforeEach(() => {
+      createComponent({
+        props: {
+          columns: TABLE_COLUMNS.filter(({ key }) =>
+            [COLUMN_TITLE, COLUMN_ASSIGNEES, COLUMN_LABELS].includes(key),
+          ),
+        },
+      });
+    });
+
+    it.each`
+      column              | component
+      ${COLUMN_ASSIGNEES} | ${WorkItemAssigneesCell}
+      ${COLUMN_LABELS}    | ${WorkItemLabelsCell}
+    `('renders the $column cell with the work item', ({ component }) => {
+      expect(wrapper.findComponent(component).props('item')).toBe(item);
+    });
+
+    it('does not render the shared cell for it', () => {
+      expect(findCells()).toHaveLength(0);
+    });
+  });
+
   describe('title', () => {
     beforeEach(() => {
       createComponent();
@@ -61,58 +89,18 @@ describe('WorkItemTableRow', () => {
       createComponent({ props: { detailPanelEnabled: true } });
     });
 
-    it('asks for the work item to be opened in the panel', async () => {
-      await findRow().trigger('click');
-
-      expect(wrapper.emitted('set-active-item')).toEqual([[item]]);
+    it('passes detailPanelEnabled to title cell', () => {
+      expect(findTitleCell().props('detailPanelEnabled')).toBe(true);
     });
 
-    it.each(['metaKey', 'ctrlKey', 'shiftKey'])(
-      'leaves a %s click to the browser, so the link opens in a new tab',
-      async (modifier) => {
-        await findRow().trigger('click', { [modifier]: true });
+    it('passes isActive to title cell', () => {
+      createComponent({ props: { detailPanelEnabled: true, activeItem: item } });
 
-        expect(wrapper.emitted('set-active-item')).toBeUndefined();
-      },
-    );
-
-    it('leaves clicks on the other links in a row to those links', async () => {
-      // The assignee name links to a profile, and the row must not hijack it. The avatar
-      // next to it is no substitute here: UserAvatarLink stops the click itself, so it
-      // never reaches the row and the guard under test never runs.
-      wrapper = mountExtended(WorkItemTableRow, {
-        attachTo: document.body,
-        propsData: {
-          item: buildWorkItemNode(1, { widgets: [buildAssigneesWidget([mockAssignees[0]])] }),
-          columns: TABLE_COLUMNS.filter(({ key }) => key === COLUMN_ASSIGNEES),
-          rootPageFullPath: 'group',
-          detailPanelEnabled: true,
-        },
-      });
-
-      // Records what the row left the event at, then stops jsdom following the href. It
-      // follows it on a timer that lands after this test has finished, where the
-      // unsupported navigation is logged against whichever spec is running by then.
-      let preventedByRow;
-      document.addEventListener(
-        'click',
-        (event) => {
-          preventedByRow = event.defaultPrevented;
-          event.preventDefault();
-        },
-        { once: true },
-      );
-
-      await wrapper.findByTestId('assignee-name-link').trigger('click');
-
-      expect(preventedByRow).toBe(false);
-      expect(wrapper.emitted('set-active-item')).toBeUndefined();
+      expect(findTitleCell().props('isActive')).toBe(true);
     });
 
-    it('opens the panel from the title link rather than following it', async () => {
-      createComponent({ mountFn: mountExtended, props: { detailPanelEnabled: true } });
-
-      await wrapper.findByTestId('work-item-link').trigger('click');
+    it('emits set-active-item when title cell emits it', () => {
+      findTitleCell().vm.$emit('set-active-item', item);
 
       expect(wrapper.emitted('set-active-item')).toEqual([[item]]);
     });
@@ -126,34 +114,6 @@ describe('WorkItemTableRow', () => {
         expect(findRow().attributes('aria-current')).toBe('true');
         expect(findRow().classes()).toContain('!gl-bg-strong');
       });
-
-      it('closes the panel when the row is clicked again', async () => {
-        await findRow().trigger('click');
-
-        expect(wrapper.emitted('set-active-item')).toEqual([[null]]);
-      });
-
-      it('does not close the panel when clicking inside the title input while editing', async () => {
-        createComponent({
-          mountFn: mountExtended,
-          props: { detailPanelEnabled: true, activeItem: item },
-        });
-
-        await wrapper.findByTestId('edit-title-button').trigger('click');
-        await wrapper.findComponent(GlFormInput).trigger('click');
-        expect(wrapper.emitted('set-active-item')).toBeUndefined();
-      });
-    });
-
-    it('does not open the panel when clicking inside the title input while editing', async () => {
-      createComponent({
-        mountFn: mountExtended,
-        props: { detailPanelEnabled: true },
-      });
-
-      await wrapper.findByTestId('edit-title-button').trigger('click');
-      await wrapper.findComponent(GlFormInput).trigger('click');
-      expect(wrapper.emitted('set-active-item')).toBeUndefined();
     });
   });
 
@@ -162,11 +122,8 @@ describe('WorkItemTableRow', () => {
       createComponent();
     });
 
-    it('leaves the row click to the title link', async () => {
-      await findRow().trigger('click');
-
-      expect(wrapper.emitted('set-active-item')).toBeUndefined();
-      expect(findRow().classes()).not.toContain('gl-cursor-pointer');
+    it('passes detailPanelEnabled as false to title cell', () => {
+      expect(findTitleCell().props('detailPanelEnabled')).toBe(false);
     });
   });
 
@@ -207,17 +164,8 @@ describe('WorkItemTableRow', () => {
         });
       });
 
-      it('does not open the work item when the checkbox cell is clicked', () => {
-        findCheckboxCell().trigger('click');
-
-        expect(wrapper.emitted('set-active-item')).toBeUndefined();
-      });
-
-      it('does not open the work item when the row is clicked', async () => {
-        await findRow().trigger('click');
-
-        expect(wrapper.emitted('set-active-item')).toBeUndefined();
-        expect(findRow().classes()).not.toContain('gl-cursor-pointer');
+      it('does not open the side panel during bulk edit', () => {
+        expect(findTitleCell().props('detailPanelEnabled')).toBe(false);
       });
     });
 

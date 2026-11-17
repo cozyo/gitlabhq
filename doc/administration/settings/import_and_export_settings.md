@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Import and export settings
 description: "Configure settings for import sources, export limits, file sizes, user mapping, and placeholder users on your GitLab Self-Managed instance."
@@ -83,7 +83,7 @@ The same setting
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/588971) in GitLab 19.3
-  [with a feature flag](../../administration/feature_flags/_index.md) named `offline_transfer_exports`. Disabled by default.
+  [with a feature flag](../feature_flags/_index.md) named `offline_transfer_exports`. Disabled by default.
 
 {{< /history >}}
 
@@ -117,7 +117,7 @@ The same setting
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/588971) in GitLab 19.3
-  [with a feature flag](../../administration/feature_flags/_index.md) named `offline_transfer_imports`. Disabled by default.
+  [with a feature flag](../feature_flags/_index.md) named `offline_transfer_imports`. Disabled by default.
 
 {{< /history >}}
 
@@ -150,7 +150,7 @@ The same setting
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/579705) in GitLab 18.9
-  [with a feature flag](../../administration/feature_flags/_index.md) named `offline_transfer_exports`. Disabled by default.
+  [with a feature flag](../feature_flags/_index.md) named `offline_transfer_exports`. Disabled by default.
 
 {{< /history >}}
 
@@ -184,7 +184,7 @@ To allow S3-compatible object storage for offline transfer:
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/8985) as an [experiment](../../policy/development_stages_support.md#experiment) in GitLab 19.3 [with feature flags](../../administration/feature_flags/_index.md) named `offline_transfer_exports`, `offline_transfer_imports`, and `offline_transfer_ui`. Disabled by default.
+- [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/8985) as an [experiment](../../policy/development_stages_support.md#experiment) in GitLab 19.3 [with feature flags](../feature_flags/_index.md) named `offline_transfer_exports`, `offline_transfer_imports`, and `offline_transfer_ui`. Disabled by default.
 
 {{< /history >}}
 
@@ -416,9 +416,9 @@ To modify the maximum decompressed file size for imports in GitLab:
 
 Every import job holds a Sidekiq thread for its entire duration. The workers that
 orchestrate an import (file-based project and group imports, direct transfer, and the
-stage jobs for the GitHub, Bitbucket Cloud, and Bitbucket Server importers) can run for a
-long time, so if too many run at once they can occupy the whole Sidekiq thread pool and
-block other background work.
+stage jobs for the GitHub, Bitbucket Cloud, Bitbucket Server, and Jira importers) can
+run for a long time, so if too many run at once they can occupy the whole Sidekiq
+thread pool and block other background work.
 
 The `import_jobs_concurrency_limit` setting caps how many of these long-running jobs run
 at the same time. The limit applies independently to each worker type, not as a
@@ -487,7 +487,7 @@ For more information, see [application settings API](../../api/settings.md).
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/599092) in GitLab 19.4
-  [with a feature flag](../../administration/feature_flags/_index.md) named `limit_concurrent_project_exports`. Disabled by default.
+  [with a feature flag](../feature_flags/_index.md) named `limit_concurrent_project_exports`. Disabled by default.
 
 {{< /history >}}
 

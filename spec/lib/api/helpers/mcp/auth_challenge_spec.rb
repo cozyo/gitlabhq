@@ -2,6 +2,8 @@
 
 require 'fast_spec_helper'
 require 'grape'
+require 'action_controller'
+require_relative '../../../../../lib/gitlab/auth/auth_finders'
 
 RSpec.describe API::Helpers::Mcp::AuthChallenge, feature_category: :mcp_server do
   let(:request) { instance_double(Grape::Request, path: request_path) }
@@ -109,6 +111,51 @@ RSpec.describe API::Helpers::Mcp::AuthChallenge, feature_category: :mcp_server d
         'Bearer realm="GitLab", error="insufficient_scope", error_description="Higher privileges.", ' \
           'resource_metadata="https://gitlab.example.com/.well-known/oauth-protected-resource/api/v4/mcp"'
       )
+    end
+  end
+
+  describe '#find_current_user!' do
+    let(:request_path) { '/api/v4/mcp' }
+
+    # The finders raise UnauthorizedError for a token they cannot find.
+    let(:instance) do
+      finders = Module.new do
+        def find_current_user!
+          raise ::Gitlab::Auth::UnauthorizedError
+        end
+      end
+
+      Class.new do
+        include finders
+        include API::Helpers::Mcp::AuthChallenge
+
+        attr_reader :request
+
+        def initialize(request, token_present)
+          @request = request
+          @token_present = token_present
+        end
+
+        def authentication_token_present?
+          @token_present
+        end
+      end.new(request, token_present)
+    end
+
+    context 'when the request carries a token' do
+      let(:token_present) { true }
+
+      it 'raises TokenNotFoundError, which the guard answers with invalid_token' do
+        expect { instance.find_current_user! }.to raise_error(::Gitlab::Auth::TokenNotFoundError)
+      end
+    end
+
+    context 'when the request carries no token' do
+      let(:token_present) { false }
+
+      it 'raises the UnauthorizedError again' do
+        expect { instance.find_current_user! }.to raise_error(::Gitlab::Auth::UnauthorizedError)
+      end
     end
   end
 end

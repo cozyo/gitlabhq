@@ -111,6 +111,7 @@ export default {
         :current-user-todos="currentUserDesignTodos"
         :is-updating="isTodoUpdating"
         todos-button-type="tertiary"
+        size="medium"
         @toggle="$emit('toggle-todo')"
       />
       <gl-button

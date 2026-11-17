@@ -80,6 +80,20 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
     end
   end
 
+  describe '#ungovernable?' do
+    it 'returns false by default' do
+      expect(api_tool.ungovernable?).to be(false)
+    end
+
+    context 'when the route marks the tool ungovernable' do
+      let(:mcp_settings) { { params: [:param1, :param2], tool_name: 'test_tool', ungovernable: true } }
+
+      it 'returns true' do
+        expect(api_tool.ungovernable?).to be(true)
+      end
+    end
+  end
+
   describe '#unlisted?' do
     it 'returns false when the route does not opt in' do
       expect(api_tool.unlisted?).to be(false)
@@ -124,6 +138,22 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
         schema = api_tool.input_schema
 
         expect(schema[:properties]['param3'][:type]).to eq('boolean')
+      end
+    end
+
+    context 'with Date type' do
+      let(:mcp_settings) { { params: [:param_date] } }
+
+      let(:route_params) do
+        {
+          'param_date' => { required: false, type: 'Date', desc: 'Date parameter' }
+        }
+      end
+
+      it 'converts Date to a string' do
+        schema = api_tool.input_schema
+
+        expect(schema[:properties]['param_date'][:type]).to eq('string')
       end
     end
 
@@ -251,7 +281,6 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
         result = api_tool.execute(request: request, params: params)
 
         expect(request_env['grape.routing_args']).to include(param1: 'value1', param2: 42)
-        expect(request_env[Rack::REQUEST_METHOD]).to eq('POST')
         expect(result).to eq({
           content: [
             {
@@ -262,8 +291,28 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
           isError: false,
           structuredContent: {
             "result" => "success"
-          }
+          },
+          described_class::ROUTE_STATUS_KEY => 200
         })
+      end
+
+      it 'marks the env as dispatched by the MCP server only for the duration of the call' do
+        expect(app).to receive(:call).with(request_env) do |env|
+          expect(env[described_class::DISPATCH_ENV_KEY]).to be(true)
+          [200, {}, ['{}']]
+        end
+
+        api_tool.execute(request: request, params: params)
+
+        expect(request_env).not_to have_key(described_class::DISPATCH_ENV_KEY)
+      end
+
+      it 'restores a dispatch marker that was already set before the call' do
+        request_env[described_class::DISPATCH_ENV_KEY] = :outer
+
+        api_tool.execute(request: request, params: params)
+
+        expect(request_env[described_class::DISPATCH_ENV_KEY]).to eq(:outer)
       end
     end
 
@@ -296,10 +345,80 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
         allow(app).to receive(:call).with(request_env).and_return([200, {}, ['{"result": "success"}']])
       end
 
-      it 'sets the correct request method in environment' do
+      it 'sets the route request method in the environment while the route runs' do
+        method_during_call = nil
+        allow(app).to receive(:call).with(request_env) do |env|
+          method_during_call = env[Rack::REQUEST_METHOD]
+          [200, {}, ['{"result": "success"}']]
+        end
+
         api_tool.execute(request: request, params: params)
 
-        expect(request_env[Rack::REQUEST_METHOD]).to eq('GET')
+        expect(method_during_call).to eq('GET')
+      end
+    end
+
+    context 'when restoring the request environment' do
+      let(:route) do
+        instance_double(Grape::Router::Route,
+          app: app,
+          description: 'Test API endpoint',
+          params: route_params,
+          request_method: 'GET')
+      end
+
+      let(:original_input) { StringIO.new('{"jsonrpc":"2.0"}') }
+      let(:request_env) do
+        {
+          'grape.routing_args' => {},
+          Rack::REQUEST_METHOD => 'POST',
+          'api.format' => :json,
+          Rack::RACK_INPUT => original_input
+        }
+      end
+
+      let(:skip_key) { described_class::SKIP_REQUEST_LOGGING_ENV_KEY }
+
+      context 'when the route runs successfully' do
+        before do
+          allow(app).to receive(:call).with(request_env).and_return([200, {}, ['{"result": "success"}']])
+        end
+
+        it 'restores the original request method, format and input', :aggregate_failures do
+          api_tool.execute(request: request, params: params)
+
+          expect(request_env[Rack::REQUEST_METHOD]).to eq('POST')
+          expect(request_env['api.format']).to eq(:json)
+          expect(request_env[Rack::RACK_INPUT]).to be(original_input)
+        end
+
+        it 'flags the route call to skip request logging only for the duration of the call', :aggregate_failures do
+          flag_during_call = nil
+          allow(app).to receive(:call).with(request_env) do |env|
+            flag_during_call = env[skip_key]
+            [200, {}, ['{}']]
+          end
+
+          api_tool.execute(request: request, params: params)
+
+          expect(flag_during_call).to be(true)
+          expect(request_env).not_to have_key(skip_key)
+        end
+      end
+
+      context 'when the route raises' do
+        before do
+          allow(app).to receive(:call).with(request_env).and_raise(StandardError, 'boom')
+        end
+
+        it 'propagates the error and restores the environment', :aggregate_failures do
+          expect { api_tool.execute(request: request, params: params) }.to raise_error(StandardError, 'boom')
+
+          expect(request_env[Rack::REQUEST_METHOD]).to eq('POST')
+          expect(request_env['api.format']).to eq(:json)
+          expect(request_env[Rack::RACK_INPUT]).to be(original_input)
+          expect(request_env).not_to have_key(skip_key)
+        end
       end
     end
 
@@ -311,9 +430,8 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
       it 'returns error response with parsed message' do
         result = api_tool.execute(request: request, params: params)
 
-        expect(request_env[Rack::REQUEST_METHOD]).to eq('POST')
         expect(result).to eq(Mcp::Tools::Base::Response.error('Bad request', { 'error' => 'Bad request' },
-          reason: :bad_request))
+          reason: :bad_request).merge(described_class::ROUTE_STATUS_KEY => 400))
       end
     end
 
@@ -334,7 +452,7 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
             'This endpoint has been requested too many times. Try again later.',
             retry_after: '60',
             limit: 'search_rate_limit'
-          )
+          ).merge(described_class::ROUTE_STATUS_KEY => 429)
         )
         expect(result[:structuredContent][:error]).to include(
           type: 'rate_limited', retry_after_seconds: 60, limit: 'search_rate_limit'
@@ -424,7 +542,7 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
         result = api_tool.execute(request: request, params: params)
 
         expected = Mcp::Tools::Base::Response.error('Validation failed', { 'message' => 'Validation failed' },
-          reason: :bad_request)
+          reason: :bad_request).merge(described_class::ROUTE_STATUS_KEY => 422)
         expect(result).to eq(expected)
       end
     end
@@ -438,7 +556,7 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
         result = api_tool.execute(request: request, params: params)
 
         expect(result).to eq(Mcp::Tools::Base::Response.error('HTTP 500', { 'details' => 'Internal error' },
-          reason: :error))
+          reason: :error).merge(described_class::ROUTE_STATUS_KEY => 500))
       end
     end
 
@@ -453,7 +571,8 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
         result = api_tool.execute(request: request, params: params)
 
         expect(result).to eq(
-          Mcp::Tools::Base::Response.error(expected_error_message, { 'message' => '404 Not Found' }, reason: :not_found)
+          Mcp::Tools::Base::Response.error(expected_error_message, { 'message' => '404 Not Found' },
+            reason: :not_found).merge(described_class::ROUTE_STATUS_KEY => 404)
         )
       end
     end
@@ -491,7 +610,8 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
         result = api_tool.execute(request: request, params: params)
 
         expect(result).to eq(
-          Mcp::Tools::Base::Response.error('HTTP 404', { 'details' => 'extra info' }, reason: :not_found)
+          Mcp::Tools::Base::Response.error('HTTP 404', { 'details' => 'extra info' },
+            reason: :not_found).merge(described_class::ROUTE_STATUS_KEY => 404)
         )
       end
     end
@@ -510,7 +630,7 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
 
         expect(result).to eq(
           Mcp::Tools::Base::Response.error('404 Project Not Found', { 'message' => '404 Project Not Found' },
-            reason: :not_found)
+            reason: :not_found).merge(described_class::ROUTE_STATUS_KEY => 404)
         )
       end
     end
@@ -529,7 +649,7 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
 
         expect(result).to eq(
           Mcp::Tools::Base::Response.error('Validation failed', { 'message' => 'Validation failed' },
-            reason: :bad_request)
+            reason: :bad_request).merge(described_class::ROUTE_STATUS_KEY => 422)
         )
       end
     end
@@ -567,6 +687,7 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
       let(:params) { {} }
 
       before do
+        request_env[Rack::REQUEST_METHOD] = 'POST'
         allow(app).to receive(:call).with(request_env).and_return([200, {}, [{ 'result' => 'success' }.to_json]])
       end
 
@@ -582,7 +703,8 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
             }
           ],
           isError: false,
-          structuredContent: { "result" => "success" }
+          structuredContent: { "result" => "success" },
+          described_class::ROUTE_STATUS_KEY => 200
         })
       end
     end
@@ -599,6 +721,27 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
 
         expect(request_env['grape.routing_args']).to eq(param1: 'value1', param2: 42)
         expect(request_env['grape.routing_args']).not_to have_key(:unauthorized_param)
+      end
+    end
+
+    context 'when the request body carries the JSON-RPC envelope' do
+      let(:envelope) { '{"jsonrpc":"2.0","id":"leaks-into-route","params":{"name":"save_project"}}' }
+      let(:original_input) { StringIO.new(envelope) }
+      let(:request_env) { { 'grape.routing_args' => {}, Rack::RACK_INPUT => original_input } }
+      let(:input_seen_by_route) { [] }
+
+      before do
+        allow(app).to receive(:call) do |env|
+          input_seen_by_route << env[Rack::RACK_INPUT].read
+          [200, {}, ['{"result": "success"}']]
+        end
+      end
+
+      it 'hides the body from the inner route and restores the original input' do
+        api_tool.execute(request: request, params: params)
+
+        expect(input_seen_by_route).to eq([''])
+        expect(request_env[Rack::RACK_INPUT]).to be(original_input)
       end
     end
   end
@@ -670,101 +813,28 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
   end
 
   describe '#annotations' do
-    context 'with GET request method' do
-      let(:route) do
-        instance_double(Grape::Router::Route,
-          app: app,
-          description: 'Test GET endpoint',
-          params: route_params,
-          request_method: 'GET')
-      end
-
-      it 'returns readOnlyHint annotation' do
-        expect(api_tool.annotations).to eq({ readOnlyHint: true })
-      end
+    let(:route) do
+      instance_double(Grape::Router::Route, app: app, description: 'Test GET endpoint',
+        params: route_params, request_method: 'GET')
     end
 
-    context 'with POST request method' do
-      let(:route) do
-        instance_double(Grape::Router::Route,
-          app: app,
-          description: 'Test POST endpoint',
-          params: route_params,
-          request_method: 'POST')
-      end
+    it 'does not infer readOnlyHint from a GET route' do
+      expect(api_tool.annotations).to eq({})
+    end
+
+    context 'with explicit empty annotations' do
+      let(:mcp_settings) { { params: [:param1, :param2], annotations: {} } }
 
       it 'returns empty annotations' do
         expect(api_tool.annotations).to eq({})
       end
     end
 
-    context 'with PUT request method' do
-      let(:route) do
-        instance_double(Grape::Router::Route,
-          app: app,
-          description: 'Test PUT endpoint',
-          params: route_params,
-          request_method: 'PUT')
-      end
+    context 'with declared annotations that omit readOnlyHint' do
+      let(:mcp_settings) { { params: [:param1, :param2], annotations: { destructiveHint: false } } }
 
-      it 'returns empty annotations' do
-        expect(api_tool.annotations).to eq({})
-      end
-    end
-
-    context 'with DELETE request method' do
-      let(:route) do
-        instance_double(Grape::Router::Route,
-          app: app,
-          description: 'Test DELETE endpoint',
-          params: route_params,
-          request_method: 'DELETE')
-      end
-
-      it 'returns empty annotations' do
-        expect(api_tool.annotations).to eq({})
-      end
-    end
-
-    context 'with explicit annotations in settings' do
-      let(:mcp_settings) do
-        {
-          params: [:param1, :param2],
-          annotations: { readOnlyHint: true, destructiveHint: false }
-        }
-      end
-
-      let(:route) do
-        instance_double(Grape::Router::Route,
-          app: app,
-          description: 'Test endpoint with explicit annotations',
-          params: route_params,
-          request_method: 'POST')
-      end
-
-      it 'returns explicit annotations overriding auto-detection' do
-        expect(api_tool.annotations).to eq({ readOnlyHint: true, destructiveHint: false })
-      end
-    end
-
-    context 'with explicit empty annotations in settings' do
-      let(:mcp_settings) do
-        {
-          params: [:param1, :param2],
-          annotations: {}
-        }
-      end
-
-      let(:route) do
-        instance_double(Grape::Router::Route,
-          app: app,
-          description: 'Test GET endpoint with empty explicit annotations',
-          params: route_params,
-          request_method: 'GET')
-      end
-
-      it 'uses auto-detection when explicit annotations are empty' do
-        expect(api_tool.annotations).to eq({ readOnlyHint: true })
+      it 'returns them unchanged' do
+        expect(api_tool.annotations).to eq({ destructiveHint: false })
       end
     end
   end
@@ -813,6 +883,13 @@ RSpec.describe Mcp::Tools::Base::ApiTool, feature_category: :ai_agents do
 
     before do
       allow(app).to receive(:route_setting).with(:authorization).and_return(authorization)
+    end
+
+    context 'when the tool is ungovernable' do
+      let(:authorization) { { permissions: :read_user, boundary_type: :user } }
+      let(:mcp_settings) { { params: [:param1, :param2], tool_name: 'test_tool', ungovernable: true } }
+
+      it { is_expected.to eq({}) }
     end
 
     context 'when the route declares a project boundary' do

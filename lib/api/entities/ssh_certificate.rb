@@ -8,7 +8,8 @@ module API
       expose :key, documentation: { type: 'String' }
       expose :fingerprint, documentation: {
         type: 'String',
-        desc: 'SHA256 fingerprint of the SSH certificate authority public key',
+        desc: 'SHA256 fingerprint of the SSH certificate authority public key. ' \
+          '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/629633) in GitLab 19.5.',
         example: 'SHA256:1CrrRznEotAVn+wfXVzYlDCaVcGoTvHIup4eNWBPK2k'
       } do |certificate|
         Gitlab::SSHPublicKey.with_sha256_prefix(certificate.fingerprint)

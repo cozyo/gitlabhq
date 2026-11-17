@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure Gitaly Cluster (Praefect)
 ---
 
@@ -19,8 +19,11 @@ Configure Gitaly Cluster (Praefect) using either:
 Smaller GitLab installations may need only [Gitaly itself](../_index.md).
 
 > [!note]
-> Gitaly Cluster (Praefect) is not yet supported in Kubernetes, Amazon ECS, or similar container environments. For more information, see
-> [epic 6127](https://gitlab.com/groups/gitlab-org/-/work_items/6127).
+> On Kubernetes, Gitaly Cluster (Praefect) is in beta and is for non-production evaluation only.
+> On Amazon ECS or similar container environments, Gitaly Cluster (Praefect) is not supported.
+> GitLab has de-prioritized this configuration in favor of a new Gitaly storage backend.
+> For details of alternatives to using Gitaly Cluster (Praefect) on Kubernetes and available options, see
+> [deployment options](../kubernetes.md#deployment-options).
 
 ## Requirements
 
@@ -1243,7 +1246,6 @@ For more information on Gitaly server configuration, see our
      1. Copy `/etc/gitlab/gitlab-secrets.json` from the Gitaly client to the same path on the Gitaly
         servers and any other Gitaly clients.
      1. [Reconfigure GitLab](../../restart_gitlab.md#reconfigure-a-linux-package-installation) on Gitaly servers.
-
    - Method 2:
 
      1. Edit `/etc/gitlab/gitlab.rb`.
@@ -1474,7 +1476,6 @@ Particular attention should be shown to:
      1. Copy `/etc/gitlab/gitlab-secrets.json` from the Gitaly client to the same path on the Gitaly
         servers and any other Gitaly clients.
      1. [Reconfigure GitLab](../../restart_gitlab.md#reconfigure-a-linux-package-installation) on Gitaly servers.
-
    - Method 2:
 
      1. Edit `/etc/gitlab/gitlab.rb`.

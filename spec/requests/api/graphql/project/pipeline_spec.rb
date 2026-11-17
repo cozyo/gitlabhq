@@ -9,9 +9,10 @@ RSpec.describe 'getting pipeline information nested in a project', feature_categ
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
   let_it_be(:pipeline_2) { create(:ci_pipeline, project: project, sha: 'sha') }
   let_it_be(:current_user) { create(:user) }
-  let_it_be(:build_job) { create(:ci_build, :trace_with_sections, name: 'build-a', pipeline: pipeline, stage_idx: 0, stage: 'build') }
-  let_it_be(:failed_build) { create(:ci_build, :failed, name: 'failed-build', pipeline: pipeline, stage_idx: 0, stage: 'build') }
-  let_it_be(:bridge) { create(:ci_bridge, name: 'ci-bridge-example', pipeline: pipeline, stage_idx: 0, stage: 'build') }
+  let_it_be(:build_stage) { create(:ci_stage, position: 0, name: 'build', project: project, pipeline: pipeline) }
+  let_it_be(:build_job) { create(:ci_build, :trace_with_sections, name: 'build-a', pipeline: pipeline, ci_stage: build_stage) }
+  let_it_be(:failed_build) { create(:ci_build, :failed, name: 'failed-build', pipeline: pipeline, ci_stage: build_stage) }
+  let_it_be(:bridge) { create(:ci_bridge, name: 'ci-bridge-example', pipeline: pipeline, ci_stage: build_stage) }
 
   let(:path) { %i[project pipeline] }
   let(:pipeline_graphql_data) { graphql_data_at(*path) }
@@ -117,8 +118,7 @@ RSpec.describe 'getting pipeline information nested in a project', feature_categ
         :retried,
         name: build_job.name,
         pipeline: pipeline,
-        stage_idx: 0,
-        stage: build_job.stage_name
+        ci_stage: build_stage
       )
     end
 
@@ -437,8 +437,9 @@ RSpec.describe 'getting pipeline information nested in a project', feature_categ
     it 'does not generate N+1 queries', :request_store, :use_sql_query_cache do
       # create extra statuses
       external_stage = create(:ci_stage, position: 10, name: 'external', project: project, pipeline: pipeline)
+      deploy_stage = create(:ci_stage, position: 2, name: 'deploy', project: project, pipeline: pipeline)
       create(:generic_commit_status, :pending, name: 'generic-build-a', pipeline: pipeline, ci_stage: external_stage)
-      create(:ci_bridge, :failed, name: 'deploy-a', pipeline: pipeline, stage_idx: 2, stage: 'deploy')
+      create(:ci_bridge, :failed, name: 'deploy-a', pipeline: pipeline, ci_stage: deploy_stage)
 
       # warm up
       post_graphql(query, current_user: current_user)
@@ -449,10 +450,10 @@ RSpec.describe 'getting pipeline information nested in a project', feature_categ
       end
 
       create(:generic_commit_status, :pending, name: 'generic-build-b', pipeline: pipeline, ci_stage: external_stage)
-      create(:ci_build, :failed, name: 'test-a', pipeline: pipeline, stage_idx: 1, stage: 'test')
-      create(:ci_build, :running, name: 'test-b', pipeline: pipeline, stage_idx: 1, stage: 'test')
-      create(:ci_build, :pending, name: 'deploy-b', pipeline: pipeline, stage_idx: 2, stage: 'deploy')
-      create(:ci_bridge, :failed, name: 'deploy-c', pipeline: pipeline, stage_idx: 2, stage: 'deploy')
+      create(:ci_build, :failed, name: 'test-a', pipeline: pipeline, stage_idx: 1)
+      create(:ci_build, :running, name: 'test-b', pipeline: pipeline, stage_idx: 1)
+      create(:ci_build, :pending, name: 'deploy-b', pipeline: pipeline, ci_stage: deploy_stage)
+      create(:ci_bridge, :failed, name: 'deploy-c', pipeline: pipeline, ci_stage: deploy_stage)
 
       expect do
         post_graphql(query, current_user: current_user)

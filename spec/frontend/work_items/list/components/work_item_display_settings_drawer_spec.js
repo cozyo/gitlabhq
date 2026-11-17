@@ -1,5 +1,6 @@
 import { GlDrawer } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { assertProps } from 'helpers/assert_props';
 import {
   DISPLAY_SETTINGS_PAGE_GROUP_BY,
   DISPLAY_SETTINGS_PAGE_ROOT,
@@ -26,6 +27,7 @@ const SORT_OPTIONS = [
 ];
 
 const DEFAULT_PROPS = {
+  isSignedIn: true,
   open: false,
   fullPath: 'gitlab-org/gitlab',
   workItemTypeId: 'gid://gitlab/WorkItems::Type/8',
@@ -45,18 +47,24 @@ describe('WorkItemDisplaySettingsDrawer', () => {
   const findEmptyGroups = () => wrapper.findComponent(WorkItemDisplaySettingsEmptyGroups);
   const findTitle = () => wrapper.find('h2');
 
-  const createComponent = ({ props = {}, provide = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(WorkItemDisplaySettingsDrawer, {
       propsData: {
         ...DEFAULT_PROPS,
         ...props,
       },
-      provide: {
-        glFeatures: { planningViewBoards: true },
-        ...provide,
-      },
     });
   };
+
+  it.each([
+    WorkItemDisplaySettingsDrawer,
+    WorkItemDisplaySettingsMetadata,
+    WorkItemDisplaySettingsUserPreferences,
+  ])('requires sign-in state in $name', (component) => {
+    const { isSignedIn, ...props } = DEFAULT_PROPS;
+
+    expect(() => assertProps(component, props)).toThrow('Missing required prop: "isSignedIn"');
+  });
 
   it('passes the open prop through to GlDrawer', () => {
     createComponent({ props: { open: true } });
@@ -102,24 +110,20 @@ describe('WorkItemDisplaySettingsDrawer', () => {
   });
 
   describe('display settings metadata section', () => {
-    it('renders the metadata component with respective props', () => {
+    it.each([true, false])('passes isSignedIn=%s to the metadata component', (isSignedIn) => {
       const namespacePreferences = { hiddenMetadataKeys: ['weight'] };
       createComponent({
         props: {
           namespacePreferences,
           isServiceDeskList: false,
-          isSavedView: true,
-          sortKey: 'CREATED_DESC',
+          isSignedIn,
         },
       });
 
       expect(findMetadata().props()).toMatchObject({
         namespacePreferences,
-        fullPath: 'gitlab-org/gitlab',
         isServiceDeskList: false,
-        isSavedView: true,
-        workItemTypeId: 'gid://gitlab/WorkItems::Type/8',
-        sortKey: 'CREATED_DESC',
+        isSignedIn,
       });
     });
 
@@ -136,14 +140,26 @@ describe('WorkItemDisplaySettingsDrawer', () => {
   describe('user preferences section', () => {
     it('renders the user preferences component with respective props', () => {
       const commonPreferences = { shouldOpenItemsInSidePanel: false };
-      createComponent({ props: { commonPreferences, isSavedView: true } });
+      createComponent({
+        props: { commonPreferences, isSavedView: true, isSignedIn: false },
+      });
 
       expect(findUserPreferences().props()).toMatchObject({
         commonPreferences,
         fullPath: 'gitlab-org/gitlab',
         isSavedView: true,
+        isSignedIn: false,
         workItemTypeId: 'gid://gitlab/WorkItems::Type/8',
       });
+    });
+
+    it('re-emits update-common-settings from the user preferences component', () => {
+      createComponent();
+
+      const payload = { shouldOpenItemsInSidePanel: false };
+      findUserPreferences().vm.$emit('update-common-settings', payload);
+
+      expect(wrapper.emitted('update-common-settings')).toEqual([[payload]]);
     });
   });
 
@@ -154,8 +170,7 @@ describe('WorkItemDisplaySettingsDrawer', () => {
       expect(findGroupByRow().exists()).toBe(false);
     });
 
-    // CE has no board view mode (it needs status, which is EE-only), so the row never
-    // renders here regardless of feature flags. See ee/spec for the board-enabled cases.
+    // The board is off unless the parent enables it. See ee/spec for the board-enabled cases.
     it('does not render the group by row in board view mode', () => {
       createComponent({ props: { viewMode: VIEW_MODE_BOARD } });
 
@@ -215,8 +230,7 @@ describe('WorkItemDisplaySettingsDrawer', () => {
       expect(findEmptyGroups().exists()).toBe(false);
     });
 
-    // CE has no board view mode (it needs status, which is EE-only), so the row never
-    // renders here regardless of feature flags. See ee/spec for the board-enabled cases.
+    // The board is off unless the parent enables it. See ee/spec for the board-enabled cases.
     it('does not render the row in board view mode', () => {
       createComponent({ props: { viewMode: VIEW_MODE_BOARD } });
 

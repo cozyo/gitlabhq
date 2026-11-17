@@ -39,7 +39,7 @@ module Gitlab
         git.with_clean_state do
           keeps.each do |keep_class|
             printer.running_keep(keep_class)
-            keep = keep_class.new(logger: logger, filter_identifiers: filter_identifiers)
+            keep = keep_class.new(logger: logger, filter_identifiers: filter_identifiers, target_branch: target_branch)
             keep.each_identified_change do |change|
               mrs_created_count += 1 if process_change(change, keep, keep_class)
               break if mrs_created_count >= max_mrs

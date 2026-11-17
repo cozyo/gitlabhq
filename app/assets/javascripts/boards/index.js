@@ -79,7 +79,7 @@ function mountBoardApp(el) {
 
   const boardType = el.dataset.parent;
 
-  initVueApp({
+  return initVueApp({
     el,
     name: 'BoardAppRoot',
     router: new VueRouter(),
@@ -152,5 +152,5 @@ export default () => {
     }
   });
 
-  mountBoardApp($boardApp);
+  return mountBoardApp($boardApp);
 };

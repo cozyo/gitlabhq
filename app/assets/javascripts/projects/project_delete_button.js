@@ -26,15 +26,17 @@ export default (selector = '#js-project-delete-button') => {
     forksCount,
     starsCount,
     buttonText,
+    buttonCategory,
     markedForDeletion,
     permanentDeletionDate,
+    triggerDeleteLocation = 'setting',
   } = el.dataset;
 
   initVueApp({
     el,
     name: 'DeleteButtonRoot',
     apolloProvider,
-    provide: { triggerDeleteLocation: 'setting' },
+    provide: { triggerDeleteLocation },
     component: DeleteButton,
     props: {
       confirmPhrase,
@@ -46,6 +48,7 @@ export default (selector = '#js-project-delete-button') => {
       forksCount: parseInt(forksCount, 10),
       starsCount: parseInt(starsCount, 10),
       buttonText,
+      buttonCategory,
       markedForDeletion: parseBoolean(markedForDeletion),
       permanentDeletionDate,
     },

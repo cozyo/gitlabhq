@@ -130,7 +130,11 @@ module Gitlab
       def validate_type(type)
         return error_msg(:not_found) unless type.present?
         return error_msg(:same_type) if quick_action_target.work_item_type == type
-        return error_msg(:forbidden) unless current_user.can?(:"create_#{type.base_type}", quick_action_target)
+        return error_msg(:not_convertible) unless type.can_be_conversion_target?
+
+        unless Ability.allowed?(current_user, :"create_#{type.base_type}", quick_action_target)
+          return error_msg(:forbidden)
+        end
 
         nil
       end
@@ -147,7 +151,7 @@ module Gitlab
       def validate_promote_to(type)
         return error_msg(:not_found, action: 'promote') unless type && supports_promote_to?(type.name)
         return error_msg(:forbidden, action: 'promote') unless promotion_allowed?
-        return if current_user.can?(:"create_#{type.base_type}", quick_action_target)
+        return if Ability.allowed?(current_user, :"create_#{type.base_type}", quick_action_target)
 
         error_msg(:forbidden, action: 'promote')
       end
@@ -161,7 +165,7 @@ module Gitlab
       end
 
       def promotion_allowed?
-        current_user.can?(:update_work_item, quick_action_target)
+        Ability.allowed?(current_user, :update_work_item, quick_action_target)
       end
 
       def type_change_allowed?
@@ -180,7 +184,8 @@ module Gitlab
         message = {
           not_found: 'Provided type is not supported',
           forbidden: 'You have insufficient permissions',
-          same_type: 'Types are the same'
+          same_type: 'Types are the same',
+          not_convertible: 'Work items cannot be converted to this type'
         }.freeze
 
         format(_("Failed to %{action} this work item: %{reason}."),
@@ -214,11 +219,11 @@ module Gitlab
       end
 
       def can_admin_link?
-        current_user.can?(:admin_issue_link, quick_action_target)
+        Ability.allowed?(current_user, :admin_issue_link, quick_action_target)
       end
 
       def can_admin_set_relation?
-        current_user.can?(:admin_issue_relation, quick_action_target)
+        Ability.allowed?(current_user, :admin_issue_relation, quick_action_target)
       end
 
       # rubocop:disable Gitlab/ModuleWithInstanceVariables -- @updates is already defined and part of
@@ -262,7 +267,7 @@ module Gitlab
         child_work_item = fetch_child_work_item(child)
 
         # If the parent doesn't exist, or the current user can't access it
-        unless parent && current_user.can?(:read_work_item, parent)
+        unless parent && Ability.allowed?(current_user, :read_work_item, parent)
           return _("This parent item does not exist or you don't have sufficient permission.")
         end
 

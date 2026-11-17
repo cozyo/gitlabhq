@@ -7,6 +7,8 @@ module Types
       graphql_name 'InheritedCiVariable'
       description 'CI/CD variables a project inherits from its parent group and ancestors.'
 
+      authorize_granular_token parent_authorizes: :read_variable
+
       include Gitlab::Utils::StrongMemoize
 
       field :id, GraphQL::Types::ID,

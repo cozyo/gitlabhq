@@ -21,6 +21,20 @@ RSpec.describe WorkItems::Widgets::Development, feature_category: :team_planning
     it { is_expected.to eq(:development) }
   end
 
+  describe '#project' do
+    let(:work_item) { build_stubbed(:work_item) }
+
+    subject { described_class.new(work_item).project }
+
+    it { is_expected.to eq(work_item.project) }
+
+    context 'when the work item is at the group level' do
+      let(:work_item) { build_stubbed(:work_item, :group_level) }
+
+      it { is_expected.to be_nil }
+    end
+  end
+
   describe '#closing_merge_requests' do
     let(:work_item) { build_stubbed(:work_item) }
 

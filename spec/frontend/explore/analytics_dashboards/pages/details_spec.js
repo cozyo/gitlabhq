@@ -1,6 +1,13 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlDashboardLayout, GlEmptyState, GlTabs, GlTab } from '@gitlab/ui';
+import {
+  GlAlert,
+  GlDashboardLayout,
+  GlEmptyState,
+  GlExperimentBadge,
+  GlTabs,
+  GlTab,
+} from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -10,8 +17,8 @@ import { TEST_HOST } from 'helpers/test_constants';
 import ExploreAnalyticsDashboard from '~/explore/analytics_dashboards/pages/details.vue';
 import DashboardFilters from '~/explore/analytics_dashboards/components/dashboard_filters.vue';
 import DashboardLoader from '~/explore/analytics_dashboards/components/dashboard_loader.vue';
-import SectionHeader from '~/analytics/analytics_dashboards/components/section_header.vue';
-import AnalyticsDashboardPanel from '~/analytics/shared/components/analytics_dashboard_panel.vue';
+import SectionHeader from '~/explore/analytics_dashboards/components/section_header.vue';
+import AnalyticsDashboardPanel from '~/explore/analytics_dashboards/components/analytics_dashboard_panel.vue';
 import { createAlert } from '~/alert';
 import {
   EXPLORE_DASHBOARD_MARK_PANELS_IN_VIEW_LOADED,
@@ -91,14 +98,18 @@ describe('ExploreAnalyticsDashboardDetails', () => {
 
   // Emits `loaded` the way the real loader does, so the page seeds its filters from the
   // dashboard's own filter config.
-  const filtersLoaderStubFor = (config = { panels: [] }) => ({
+  const filtersLoaderStubFor = (
+    config = { panels: [] },
+    errors = [],
+    isSystemDashboard = true,
+  ) => ({
     template: `
       <div>
-        <slot name="dashboard" :config="dashboardConfig" :cell-height="undefined" :min-cell-height="undefined" :has-panels="false" :is-system-dashboard="true" />
+        <slot name="dashboard" :config="dashboardConfig" :errors="errors" :cell-height="undefined" :min-cell-height="undefined" :has-panels="false" :is-system-dashboard="isSystemDashboard" />
       </div>
     `,
     data() {
-      return { dashboardConfig: config };
+      return { dashboardConfig: config, errors, isSystemDashboard };
     },
     mounted() {
       this.$emit('loaded', { config });
@@ -159,6 +170,61 @@ describe('ExploreAnalyticsDashboardDetails', () => {
       `${end}T00:00:00.000Z`,
     ]);
   };
+
+  describe('invalid dashboard configuration', () => {
+    const errors = [
+      "property '/panels/0' is missing required keys: visualization",
+      'root is missing required keys: title',
+    ];
+    const alertStub = stubComponent(GlAlert, { template: '<div><slot></slot></div>' });
+    const findInvalidConfigAlert = () =>
+      wrapper.findComponentByTestId('dashboard-invalid-config-alert');
+
+    it('renders a non-dismissible danger alert listing every error', async () => {
+      await createWithFilters(filtersLoaderStubFor({ panels: [] }, errors), {
+        stubs: { GlAlert: alertStub },
+      });
+
+      expect(findInvalidConfigAlert().props()).toMatchObject({
+        variant: 'danger',
+        dismissible: false,
+        title: 'Invalid dashboard configuration',
+        primaryButtonText: 'Learn more',
+        primaryButtonLink: '/help/user/analytics/analytics_dashboards',
+      });
+      expect(
+        findInvalidConfigAlert()
+          .findAll('li')
+          .wrappers.map((li) => li.text()),
+      ).toEqual(errors);
+    });
+
+    it('keeps rendering the dashboard layout under the alert', async () => {
+      await createWithFilters(filtersLoaderStubFor({ panels: [] }, errors));
+
+      expect(findDashboardLayout().exists()).toBe(true);
+    });
+
+    it('leaves the tile of a panel without a visualization empty once a group is selected', async () => {
+      const panels = [
+        { title: 'No visualization', gridAttributes: { xPos: 0, yPos: 0, width: 6, height: 10 } },
+      ];
+      await createWithFilters(filtersLoaderStubFor({ panels }, errors), {
+        stubs: { GlDashboardLayout: panelLayoutStub },
+      });
+      await selectGroup();
+
+      expect(findInvalidConfigAlert().exists()).toBe(true);
+      expect(wrapper.findComponent(AnalyticsDashboardPanel).exists()).toBe(false);
+      expect(wrapper.findComponent(SectionHeader).exists()).toBe(false);
+    });
+
+    it('renders no alert for a valid dashboard', async () => {
+      await createWithFilters();
+
+      expect(findInvalidConfigAlert().exists()).toBe(false);
+    });
+  });
 
   describe('dashboard filters', () => {
     beforeEach(() => createWithFilters());
@@ -290,6 +356,29 @@ describe('ExploreAnalyticsDashboardDetails', () => {
 
       expect(findSlotProbe().text()).toBe('||30d|0|true');
     });
+
+    describe('with a custom date range', () => {
+      const findDateProbe = () => wrapper.findByTestId('filter-actions-date-probe');
+
+      beforeEach(async () => {
+        await createWithFilters(undefined, {
+          scopedSlots: {
+            'filter-actions': `<span data-testid="filter-actions-date-probe">{{ props.filters.startDate && props.filters.startDate.toISOString() }}|{{ props.filters.endDate && props.filters.endDate.toISOString() }}</span>`,
+          },
+        });
+        // The picker hands over local midnight, which carries an offset outside GMT. The time
+        // stands in for that offset, since the specs run in GMT.
+        await selectDateRange({
+          dateRangeOption: 'custom',
+          startDate: new Date('2026-01-01T10:00:00Z'),
+          endDate: new Date('2026-01-31T10:00:00Z'),
+        });
+      });
+
+      it('exposes the range in whole UTC days, as the panels query it', () => {
+        expect(findDateProbe().text()).toBe('2026-01-01T00:00:00.000Z|2026-01-31T00:00:00.000Z');
+      });
+    });
   });
 
   describe('the description-append slot', () => {
@@ -320,6 +409,46 @@ describe('ExploreAnalyticsDashboardDetails', () => {
       await createWithDescription();
 
       expect(findDescription().text()).toBe('What this dashboard shows.');
+    });
+  });
+
+  describe('the status badge', () => {
+    const findTitle = () => wrapper.findByTestId('title');
+    const findStatusBadge = () => wrapper.findComponent(GlExperimentBadge);
+    // Like GlDashboardLayout, falls back to the plain title when the slot is not filled.
+    const titleLayoutStub = {
+      props: ['config'],
+      template: `<div><slot name="title"><h2 data-testid="title">{{ config.title }}</h2></slot></div>`,
+    };
+
+    const createWithStatus = ({ status, isSystemDashboard = true } = {}) =>
+      createWithFilters(
+        filtersLoaderStubFor({ title: 'Dashboard', status, panels: [] }, [], isSystemDashboard),
+        { stubs: { GlDashboardLayout: titleLayoutStub } },
+      );
+
+    it.each(['beta', 'experiment'])(
+      'renders a %s badge next to the title of a system dashboard',
+      async (status) => {
+        await createWithStatus({ status });
+
+        expect(findTitle().text()).toBe('Dashboard');
+        expect(findStatusBadge().props('type')).toBe(status);
+      },
+    );
+
+    it('does not render a badge for a system dashboard without a status', async () => {
+      await createWithStatus();
+
+      expect(findTitle().text()).toBe('Dashboard');
+      expect(findStatusBadge().exists()).toBe(false);
+    });
+
+    it('does not render a badge for a custom dashboard', async () => {
+      await createWithStatus({ status: 'beta', isSystemDashboard: false });
+
+      expect(findTitle().text()).toBe('Dashboard');
+      expect(findStatusBadge().exists()).toBe(false);
     });
   });
 
@@ -390,6 +519,16 @@ describe('ExploreAnalyticsDashboardDetails', () => {
       );
 
       expect(findDashboardLayout().props('filters')).toMatchObject({ dateRangeOption: '30d' });
+    });
+
+    it('keeps the reset button disabled for an unknown option', async () => {
+      await createWithFilters(
+        filtersLoaderStubFor(
+          configWithDateRange({ enabled: true, defaultOption: 'last-fortnight' }),
+        ),
+      );
+
+      expect(findResetButton().props('disabled')).toBe(true);
     });
 
     it('seeds nothing when the dashboard turns the filter off', async () => {
@@ -1025,6 +1164,21 @@ describe('ExploreAnalyticsDashboardDetails', () => {
 
       it('renders when no group or project is selected', () => {
         expect(findEmptyState().props('title')).toBe('Select a group or project');
+      });
+
+      describe('when the scope picker has no qualifying group to offer', () => {
+        beforeEach(async () => {
+          findDashboardFilters().vm.$emit('no-qualifying-groups');
+          await nextTick();
+        });
+
+        it('explains why, in place of asking for a group or project', () => {
+          expect(findEmptyState().props()).toMatchObject({
+            title: 'No groups available',
+            description:
+              'This dashboard needs a group where GitLab Duo Agent Platform is turned on and you can view AI analytics.',
+          });
+        });
       });
 
       describe('when the selected group is cleared', () => {

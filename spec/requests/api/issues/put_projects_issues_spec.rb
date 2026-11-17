@@ -617,4 +617,88 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       expect(json_response['start_date']).to eq(start_date)
     end
   end
+
+  describe 'PUT /projects/:id/issues/:issue_iid when the user reaches the work item update limit',
+    :freeze_time, :clean_gitlab_redis_rate_limiting do
+    before do
+      stub_application_setting(work_item_update_limit: 1)
+    end
+
+    it 'returns 429 and keeps the issue unchanged' do
+      put api_for_user, params: { title: 'first title' }
+      expect(response).to have_gitlab_http_status(:ok)
+
+      put api_for_user, params: { title: 'second title' }
+
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+      expect(json_response['message']['error'])
+        .to eq('This endpoint has been requested too many times. Try again later.')
+      expect(issue.reload.title).to eq('first title')
+    end
+
+    it 'does not throttle another user' do
+      put api_for_user, params: { title: 'first title' }
+      put api(issue_path, owner), params: { title: 'second title' }
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    context 'when the work_item_update_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(work_item_update_rate_limit: false)
+      end
+
+      it 'counts the updates in log mode without throttling', :aggregate_failures do
+        states = []
+        allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_wrap_original do |original, *args|
+          original.call(*args)
+          states.concat(Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, []))
+        end
+
+        put api_for_user, params: { title: 'first title' }
+        put api_for_user, params: { title: 'second title' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(issue.reload.title).to eq('second title')
+        expect(states).to include('applimiter_work_item_update:limit_work_item_updates_by_user_log:log')
+      end
+    end
+
+    context 'when an agent updates the issue for the user through a composite identity token' do
+      let_it_be(:service_account) do
+        create(:user, :service_account, composite_identity_enforced: true, developer_of: project)
+      end
+
+      let_it_be(:token) { create(:oauth_access_token, user: service_account, scopes: [:api, "user:#{user.id}"]) }
+
+      let(:api_for_agent) { api(issue_path, oauth_access_token: token) }
+
+      it 'charges the user behind the token' do
+        put api_for_agent, params: { title: 'agent title' }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        put api_for_user, params: { title: 'second title' }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(issue.reload.title).to eq('agent title')
+      end
+
+      it 'rejects the agent once the user is at the limit' do
+        put api_for_user, params: { title: 'first title' }
+        put api_for_agent, params: { title: 'agent title' }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(issue.reload.title).to eq('first title')
+      end
+
+      it 'does not charge the service account' do
+        ::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: service_account })
+
+        put api_for_agent, params: { title: 'agent title' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(issue.reload.title).to eq('agent title')
+      end
+    end
+  end
 end

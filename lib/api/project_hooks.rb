@@ -6,10 +6,6 @@ module API
 
     project_hooks_tags = %w[hooks]
     before { authenticate! }
-    before do
-      ability = route.request_method == 'GET' ? :read_web_hook : :admin_web_hook
-      authorize! ability, user_project
-    end
 
     feature_category :webhooks
     urgency :low
@@ -22,6 +18,11 @@ module API
       end
 
       def hook_container
+        user_project
+      end
+
+      # The subject the endpoints mounted from API::Hooks authorize against.
+      def hook_authorization_subject
         user_project
       end
 
@@ -89,6 +90,8 @@ module API
       end
       route_setting :authorization, permissions: :read_webhook, boundary_type: :project
       get ":id/hooks" do
+        authorize! :read_webhook, user_project
+
         present paginate(user_project.hooks), with: Entities::ProjectHook, with_url_variables: false, with_custom_headers: false
       end
 
@@ -109,12 +112,15 @@ module API
         end
         route_setting :authorization, permissions: :read_webhook, boundary_type: :project
         get do
+          authorize! :read_webhook, user_project
+
           hook = user_project.hooks.find(params[:hook_id])
           present hook, with: Entities::ProjectHook
         end
 
         desc 'Update a project webhook' do
-          detail 'Updates a specified webhook for a project.'
+          detail 'Updates a specified webhook for a project. Setting `duo_flow_callback_enabled` to `false` is ' \
+            'always accepted.'
           success Entities::ProjectHook
           failure [
             { code: 400, message: 'Validation error' },
@@ -130,12 +136,15 @@ module API
         end
         route_setting :authorization, permissions: :update_webhook, boundary_type: :project
         put do
+          authorize! :update_webhook, user_project
+
           update_hook(entity: Entities::ProjectHook)
         end
 
         desc 'Delete a project webhook' do
-          detail 'Deletes a specified webhook for a project.'
-          success Entities::ProjectHook
+          detail 'Deletes a specified webhook for a project. If the webhook was already deleted, returns ' \
+            '`404 Not found`.'
+          success code: 204
           failure [
             { code: 404, message: 'Not found' }
           ]
@@ -146,6 +155,8 @@ module API
         end
         route_setting :authorization, permissions: :delete_webhook, boundary_type: :project
         delete do
+          authorize! :delete_webhook, user_project
+
           hook = find_hook
 
           destroy_conditionally!(hook) do
@@ -157,12 +168,16 @@ module API
       end
 
       desc 'Add a webhook to a project' do
-        detail 'Adds a webhook to a specified project.'
+        detail 'Adds a webhook to a specified project. This endpoint has a rate limit of five requests per ' \
+          'minute for each authenticated user for a given project. On GitLab Self-Managed and GitLab Dedicated, ' \
+          'an administrator can change this limit in the application settings. Setting ' \
+          '`duo_flow_callback_enabled` to `false` is always accepted.'
         success Entities::ProjectHook
         failure [
           { code: 400, message: 'Validation error' },
           { code: 404, message: 'Not found' },
-          { code: 422, message: 'Unprocessable entity' }
+          { code: 422, message: 'Unprocessable entity' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags project_hooks_tags
       end
@@ -172,6 +187,10 @@ module API
       end
       route_setting :authorization, permissions: :create_webhook, boundary_type: :project
       post ":id/hooks" do
+        authorize! :create_webhook, user_project
+
+        check_rate_limit!(:project_hooks_create, scope: { project: user_project, user: current_user })
+
         hook_params = create_hook_params
 
         result = WebHooks::CreateService.new(current_user).execute(hook_params, hook_scope)

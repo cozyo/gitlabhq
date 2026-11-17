@@ -4,19 +4,21 @@ import {
   GlBadge,
   GlButtonGroup,
   GlButton,
+  GlIcon,
   GlSearchBoxByType,
 } from '@gitlab/ui';
 import { mapActions, mapState } from 'pinia';
 import micromatch from 'micromatch';
-import { s__, sprintf } from '~/locale';
+import { __, n__, s__, sprintf } from '~/locale';
 import { RecycleScroller } from 'vendor/vue-virtual-scroller';
 import { isElementClipped } from '~/lib/utils/common_utils';
+import { highCountTrim } from '~/lib/utils/text_utility';
 import { MR_FOCUS_FILE_BROWSER } from '~/behaviors/shortcuts/keybindings';
 import { useCodeReview } from '~/diffs/stores/code_review';
 import { useFileBrowser } from '~/diffs/stores/file_browser';
 import FileRow from '~/vue_shared/components/file_row.vue';
 import FileRowStats from '~/diffs/components/file_row_stats.vue';
-import ChangedFileIcon from '~/vue_shared/components/changed_file_icon.vue';
+import { CONFLICT_TEXT } from '~/diffs/i18n';
 
 export default {
   name: 'TreeList',
@@ -24,14 +26,17 @@ export default {
     GlTooltip: GlTooltipDirective,
   },
   components: {
-    ChangedFileIcon,
     FileRowStats,
     GlBadge,
     GlButtonGroup,
     GlButton,
+    GlIcon,
     FileRow,
     RecycleScroller,
     GlSearchBoxByType,
+  },
+  inject: {
+    unresolvedThreads: { default: null },
   },
   props: {
     hideFileStats: {
@@ -68,7 +73,7 @@ export default {
       default: null,
     },
   },
-  emits: ['click-file', 'toggle-folder'],
+  emits: ['click-file', 'select-file', 'toggle-folder'],
   data() {
     return {
       search: '',
@@ -242,6 +247,41 @@ export default {
       if (item.isHeader || item.type === 'tree') return false;
       return Boolean(this.loadedFiles) && !this.loadedFiles[item.fileHash];
     },
+    showStats(item) {
+      return (
+        !this.hideFileStats && item.type === 'blob' && Boolean(item.addedLines || item.removedLines)
+      );
+    },
+    changeIcon(item) {
+      if (item.type !== 'blob') return null;
+      if (item.tempFile) return this.$options.changeIcons.added;
+      if (item.deleted) return this.$options.changeIcons.deleted;
+      if (item.filePaths.old !== item.filePaths.new) return this.$options.changeIcons.renamed;
+      return null;
+    },
+    unresolvedThreadsCount(item) {
+      if (!this.unresolvedThreads || item.type !== 'blob') return 0;
+      return this.unresolvedThreads.count(item);
+    },
+    unresolvedThreadsLabel(item) {
+      return n__(
+        'MergeRequest|%d unresolved thread',
+        'MergeRequest|%d unresolved threads',
+        this.unresolvedThreadsCount(item),
+      );
+    },
+    highCountTrim,
+    goToFirstUnresolvedThread(item) {
+      this.$emit('select-file', item);
+      this.unresolvedThreads.goToFirst(item);
+    },
+    conflictLabel(item) {
+      if (!item.conflictType) return null;
+      return sprintf(s__('MergeRequest|%{fileName}, %{conflictText}'), {
+        fileName: item.name,
+        conflictText: CONFLICT_TEXT[item.conflictType],
+      });
+    },
     isViewed(item) {
       return this.reviewedIds[item.codeReviewId] ?? this.reviewedIds[item.id];
     },
@@ -257,6 +297,12 @@ export default {
       };
     },
   },
+  changeIcons: {
+    added: { name: 'file-addition', variant: 'success', ariaLabel: __('File added') },
+    deleted: { name: 'file-deletion', variant: 'danger', ariaLabel: __('File deleted') },
+    renamed: { name: 'file-renamed', variant: 'info', ariaLabel: __('File moved') },
+  },
+  CONFLICT_TEXT,
   searchPlaceholder: sprintf(s__('MergeRequest|Search (e.g. *.vue) (%{SHORTCUT})'), {
     SHORTCUT: MR_FOCUS_FILE_BROWSER.defaultKeys[0].toUpperCase(),
   }),
@@ -343,18 +389,47 @@ export default {
             }"
             :tabindex="isLoading(item) ? -1 : 0"
             :bold-text="item.type === 'blob' && !isViewed(item)"
+            :aria-label="conflictLabel(item)"
             class="diff-file-row gl-relative"
             :data-file-row="item.fileHash"
             @click-tree="$emit('toggle-folder', item.path)"
             @click-file="!isLoading(item) && $emit('click-file', item)"
             @click-submodule="!isLoading(item) && $emit('click-file', item)"
           >
-            <file-row-stats
-              v-if="!hideFileStats && item.type === 'blob'"
-              :file="item"
-              class="gl-mr-2"
-            />
-            <changed-file-icon :file="item" :size="16" :show-tooltip="true" :as-button="false" />
+            <template v-if="item.conflictType && !isLoading(item)" #icon>
+              <gl-icon
+                v-gl-tooltip.right="$options.CONFLICT_TEXT[item.conflictType]"
+                name="error"
+                variant="danger"
+                :size="16"
+                class="gl-relative gl-z-1 gl-mr-2 gl-shrink-0"
+                data-testid="file-conflict-icon"
+              />
+            </template>
+            <template #actions>
+              <div v-if="item.type === 'blob'" class="gl-flex gl-items-center gl-gap-2 gl-pr-3">
+                <gl-button
+                  v-if="unresolvedThreadsCount(item)"
+                  :aria-label="unresolvedThreadsLabel(item)"
+                  icon="comment"
+                  size="small"
+                  category="tertiary"
+                  class="gl-relative gl-shrink-0 !gl-px-2 !gl-text-sm gl-font-semibold gl-tracking-tight"
+                  :class="{ '-gl-mr-2': !showStats(item) && !changeIcon(item) }"
+                  data-testid="file-unresolved-threads-count"
+                  @click="goToFirstUnresolvedThread(item)"
+                >
+                  {{ highCountTrim(unresolvedThreadsCount(item)) }}
+                </gl-button>
+                <file-row-stats v-if="showStats(item)" :file="item" />
+                <gl-icon
+                  v-if="changeIcon(item)"
+                  v-bind="changeIcon(item)"
+                  class="gl-pointer-events-none -gl-mr-1 gl-shrink-0"
+                  data-testid="file-change-icon"
+                />
+              </div>
+            </template>
           </file-row>
         </template>
         <template #after>

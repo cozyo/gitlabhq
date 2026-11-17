@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 플로우가 CI/CD에서 어떻게 실행되는지 구성하는 에이전트 구성 파일의 지원되는 키에 대한 참고자료입니다.
 title: 에이전트 구성 파일 구문
 ---

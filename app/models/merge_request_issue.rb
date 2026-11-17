@@ -67,7 +67,7 @@ class MergeRequestIssue < ApplicationRecord
 
     def closing_merge_requests(ids, current_user)
       base = with_issues(ids).link_type_closes
-      return base if current_user&.admin?
+      return base if current_user&.can_admin_all_resources?
       return base.with_merge_requests_enabled if current_user.blank?
 
       base.accessible_by(current_user)

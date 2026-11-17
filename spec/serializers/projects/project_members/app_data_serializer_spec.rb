@@ -79,9 +79,10 @@ RSpec.describe Projects::ProjectMembers::AppDataSerializer, feature_category: :g
     it 'seeds `direct_members` pagination with the count from the same finder that loads the tab rows' do
       finder_count = MembersFinder
         .new(project, current_user)
-        .execute(include_relations: [:direct])
+        .execute(include_relations: [:direct], resolve_effective_access_level: true)
         .non_invite
-        .count
+        .page(1)
+        .total_count
 
       expect(app_data[:direct_members][:pagination][:total_items]).to eq(finder_count)
     end
@@ -99,6 +100,33 @@ RSpec.describe Projects::ProjectMembers::AppDataSerializer, feature_category: :g
       end
 
       it 'seeds `direct_members` pagination with the filtered count' do
+        expect(app_data[:direct_members][:pagination][:total_items]).to eq(1)
+      end
+    end
+
+    context 'when a role filter matches a direct member only through the role that applies' do
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- The count resolves roles against persisted project_authorizations
+      let_it_be(:guest) { create(:user) }
+      let_it_be(:invited_group) { create(:group) }
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+      let(:serializer) do
+        described_class.new(
+          project,
+          current_user: current_user,
+          members: present_members(members_collection),
+          direct_members_filter_params: { search: nil, max_role: 'static-30' }
+        )
+      end
+
+      before_all do
+        invited_group.add_developer(guest)
+        create(:project_group_link, project: project, group: invited_group, group_access: Gitlab::Access::DEVELOPER) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Grants the role that applies
+        project.add_guest(guest)
+        AuthorizedProjectUpdate::ProjectRecalculateService.new(project).execute
+      end
+
+      it 'counts the direct Guest who holds Developer through an invited group' do
         expect(app_data[:direct_members][:pagination][:total_items]).to eq(1)
       end
     end

@@ -10,8 +10,9 @@ excluded_path: scripts/lint/keela_excluded.yml
 
 directory_patterns:
   - "{ee/,}app/**/*.%<ext>s"
-  - "config/**/*.%<ext>s"
+  - "{ee/,}config/**/*.%<ext>s"
   - "{ee/,}lib/**/*.%<ext>s"
+  - "domains/*/{ee/,}{app,lib}/**/*.%<ext>s"
 
 extensions:
   - rb
@@ -19,3 +20,24 @@ extensions:
   - erb
   - builder
   - rake
+
+strategies:
+  methods:
+    definition_paths:
+      - app/helpers
+      - app/models
+      - app/services
+
+  # render_helpers teaches the partials strategy that these GitLab wrappers
+  # render a partial from an explicit string path, so the partials they render
+  # are not false-flagged as unused. keela recognizes only render/
+  # render_to_string/render_to_body by default. Matched for explicit paths
+  # only, never bareword-relative resolution.
+  #
+  partials:
+    render_helpers:
+      - render_if_exists
+      - dispensable_render
+      - dispensable_render_if_exists
+      - view_to_html_string
+      - tabs_json

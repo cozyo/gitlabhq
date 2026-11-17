@@ -109,7 +109,7 @@ RSpec.describe ProfilesHelper, feature_category: :user_profile do
     with_them do
       let(:key) { build(:personal_key) }
 
-      it do
+      it 'returns the key errors, or nil when there are none, regardless of expiry' do
         key.expires_at = expired ? 2.days.ago : 2.days.from_now
         key.errors.add(:base, error_message) if error
 

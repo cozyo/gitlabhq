@@ -15,6 +15,7 @@ module Mcp
           'reply_discussion' => { required: %i[body discussion_id], optional: [] },
           'create_diff_note' => { required: %i[body], optional: %i[old_path new_path old_line new_line] },
           'resolve_discussion' => { required: %i[discussion_id resolved], optional: [] },
+          'update_note' => { required: %i[body], optional: %i[note_id] },
           'submit_review' => { required: %i[comments], optional: %i[verdict summary summary_internal] },
           'post_duo_review' => { required: [], optional: [] },
           'approve' => { required: [], optional: %i[sha] },
@@ -28,14 +29,18 @@ module Mcp
           description: 'Write merge request review artifacts as the authenticated user. ' \
             'Exactly one method per call: create_note adds a top-level comment; reply_discussion ' \
             'replies within an existing discussion; create_diff_note comments on a specific diff line; ' \
-            'resolve_discussion resolves or unresolves a discussion; submit_review posts multiple diff ' \
+            'resolve_discussion resolves or unresolves a discussion; update_note replaces the text of ' \
+            'an existing note; submit_review posts multiple diff ' \
             'comments plus an optional summary in one call; post_duo_review asks GitLab Duo to review ' \
             'the merge request; approve records your approval (pass sha to avoid approving stale ' \
             'content); unapprove removes your approval. Identify the merge request by url, or by ' \
             'project_id and merge_request_iid. Each parameter below names the methods that use it.',
           annotations: {
+            title: 'Comment on or review merge request',
             readOnlyHint: false,
-            destructiveHint: false
+            destructiveHint: true,
+            idempotentHint: false,
+            openWorldHint: true
           },
           input_schema: {
             type: 'object',
@@ -55,13 +60,13 @@ module Mcp
               method: {
                 type: 'string',
                 enum: %w[create_note reply_discussion create_diff_note resolve_discussion
-                  submit_review post_duo_review approve unapprove],
+                  update_note submit_review post_duo_review approve unapprove],
                 description: 'The write operation to perform. Fill only the parameters listed for the ' \
                   'chosen method; other parameters are rejected.'
               },
               body: {
                 type: 'string',
-                description: 'Note text (create_note, reply_discussion, create_diff_note; max ' \
+                description: 'Note text (create_note, reply_discussion, create_diff_note, update_note; max ' \
                   "#{Concerns::Constants::MARKDOWN_TEXT_MAX_LENGTH} characters). Lines that begin with " \
                   '"/" are rejected to avoid triggering quick actions such as /merge.',
                 maxLength: Concerns::Constants::MARKDOWN_TEXT_MAX_LENGTH
@@ -72,10 +77,17 @@ module Mcp
                   'global ID (gid://gitlab/Discussion/<id>) or the bare <id> returned by ' \
                   'get_merge_request with include: ["discussions"].'
               },
+              note_id: {
+                type: 'integer',
+                description: 'Note to act on (update_note). Accepts the integer note ID returned by ' \
+                  'create_note. You can omit this when url includes the comment anchor (#note_<id>). To ' \
+                  'edit a note found with get_merge_request include: ["notes"], pass its webUrl as url. The ' \
+                  'note must belong to the identified merge request; comments on its commits are not supported.'
+              },
               internal: {
                 type: 'boolean',
                 description: 'Mark the note as internal, visible only to users who can see internal ' \
-                  'notes (create_note). Default is false.'
+                  'notes (create_note).'
               },
               resolved: {
                 type: 'boolean',
@@ -138,16 +150,18 @@ module Mcp
               },
               verdict: {
                 type: 'string',
-                description: 'Overall review verdict, prefixed to the summary note (submit_review).'
+                description: 'Overall review verdict, prefixed to the summary note (submit_review). ' \
+                  'Lines that begin with "/" are rejected.'
               },
               summary: {
                 type: 'string',
-                description: 'Summary note posted after the diff comments (submit_review). When both ' \
-                  'summary and verdict are omitted, only the diff comments are posted.'
+                description: 'Summary note posted after the diff comments (submit_review). ' \
+                  'Lines that begin with "/" are rejected. When both summary and verdict are omitted, ' \
+                  'only the diff comments are posted.'
               },
               summary_internal: {
                 type: 'boolean',
-                description: 'Mark the summary note as internal (submit_review). Default is false.'
+                description: 'Mark the summary note as internal (submit_review).'
               },
               sha: {
                 type: 'string',
@@ -211,8 +225,13 @@ module Mcp
           raise ArgumentError, "Parameters not valid for method '#{method}': #{extra.join(', ')}"
         end
 
+        def resolve_merge_request!(args)
+          super.tap { |merge_request| validate_url_identification!(args, merge_request) }
+        end
+
         def perform_approve(arguments)
           merge_request = resolve_merge_request!(arguments)
+          authorize_merge_request_token!(merge_request, :approve_merge_request)
 
           # Idempotency before the sha guard: a retry with a cached, now-stale sha must
           # report the standing approval, not fail. The guard only protects new approvals.
@@ -234,10 +253,11 @@ module Mcp
 
         def perform_unapprove(arguments)
           merge_request = resolve_merge_request!(arguments)
+          authorize_merge_request_token!(merge_request, :unapprove_merge_request)
 
           # RemoveApprovalService performs no permission check; mirror the REST endpoint,
           # which authorizes :approve_merge_request before calling it.
-          unless current_user.can?(:approve_merge_request, merge_request)
+          unless Ability.allowed?(current_user, :approve_merge_request, merge_request)
             return ::Mcp::Tools::Base::Response.error(
               'You are not allowed to unapprove this merge request.',
               reason: ::Mcp::Tools::Base::Response::Reason::UNAUTHORIZED
@@ -258,6 +278,11 @@ module Mcp
           ::Mcp::Tools::Base::Response.error(unapprove_failure_message(merge_request))
         end
 
+        def authorize_merge_request_token!(merge_request, permission)
+          authorize_granular_token!(merge_request.project, [permission],
+            not_found_message: 'Merge request not found or inaccessible')
+        end
+
         def check_approval_sha!(merge_request, sha)
           return if sha.blank? || merge_request.diff_head_sha == sha
 
@@ -269,7 +294,7 @@ module Mcp
             return ::Mcp::Tools::Base::Response.error('Cannot approve: the merge request is already merged.')
           end
 
-          unless current_user.can?(:approve_merge_request, merge_request)
+          unless Ability.allowed?(current_user, :approve_merge_request, merge_request)
             return ::Mcp::Tools::Base::Response.error(
               'You are not allowed to approve this merge request.',
               reason: ::Mcp::Tools::Base::Response::Reason::UNAUTHORIZED
@@ -316,6 +341,8 @@ module Mcp
           raise ArgumentError, 'comments must contain at least one entry' if comments.empty?
 
           validate_review_comments!(comments)
+          validate_no_quick_actions!(arguments[:summary], field_name: 'summary')
+          validate_no_quick_actions!(arguments[:verdict], field_name: 'verdict')
 
           # Resolve once and pass the results through the fan-out, so N comments
           # don't re-run the project/MR finders and authorization N times.

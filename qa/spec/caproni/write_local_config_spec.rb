@@ -22,10 +22,34 @@ RSpec.describe WriteLocalConfig do
         .to include('extends' => ['caproni.relative-url.yaml'])
     end
 
-    it 'extends the OAuth fragment only for the OAuth scenario' do
+    it 'extends the OAuth fragments only for the OAuth scenario' do
       expect(described_class.build(domain: domain, qa_scenario: 'Test::Integration::OAuth'))
-        .to include('extends' => ['caproni.github-oauth.yaml'])
+        .to include('extends' => ['caproni.github-oauth.yaml', 'caproni.oidc-consumer.yaml'])
       expect(described_class.build(domain: domain, qa_scenario: 'Test::Instance::All'))
+        .not_to have_key('extends')
+    end
+
+    it 'extends the OpenBao fragment only for the SecretsManager scenario' do
+      expect(described_class.build(domain: domain, qa_scenario: 'Test::Integration::SecretsManager'))
+        .to include('extends' => ['caproni.openbao.yaml'])
+    end
+
+    it 'extends the Duo Agent Platform fragment only for the DuoAgentPlatform scenario' do
+      expect(described_class.build(domain: domain, qa_scenario: described_class::DUO_AGENT_PLATFORM_SCENARIO))
+        .to include('extends' => ['caproni.duo-agent-platform.yaml'])
+    end
+
+    it 'extends the Coverband fragment only when Coverband is enabled' do
+      expect(described_class.build(domain: domain, coverband_enabled: 'true'))
+        .to include('extends' => ['caproni.coverband.yaml'])
+      expect(described_class.build(domain: domain, coverband_enabled: 'false'))
+        .not_to have_key('extends')
+    end
+
+    it 'extends the Istanbul fragment only when BABEL_ENV is istanbul' do
+      expect(described_class.build(domain: domain, babel_env: 'istanbul'))
+        .to include('extends' => ['caproni.istanbul.yaml'])
+      expect(described_class.build(domain: domain, babel_env: ''))
         .not_to have_key('extends')
     end
 
@@ -35,7 +59,7 @@ RSpec.describe WriteLocalConfig do
       )
 
       expect(config['extends']).to contain_exactly(
-        'caproni.github-oauth.yaml', 'caproni.relative-url.yaml'
+        'caproni.github-oauth.yaml', 'caproni.oidc-consumer.yaml', 'caproni.relative-url.yaml'
       )
     end
   end

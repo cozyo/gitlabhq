@@ -14,7 +14,7 @@ module Gitlab
     def self.validate_project_settings!(project, user: nil, configuration_check: true)
       if user
         raise Projects::ImportService::Error, _('Cannot import because issues are not available in this project.') unless project.feature_available?(:issues, user)
-        raise Projects::ImportService::Error, _('You do not have permissions to run the import.') unless user.can?(:admin_project, project)
+        raise Projects::ImportService::Error, _('You do not have permissions to run the import.') unless Ability.allowed?(user, :admin_project, project)
       end
 
       return unless configuration_check

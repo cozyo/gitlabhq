@@ -16,6 +16,7 @@ module Projects
 
         if result[:status] == :success
           flash[:notice] = format(_("Project '%{project_name}' was successfully updated."), project_name: @project.name)
+          flash_update_warnings(result)
           redirect_to project_settings_merge_requests_path(@project)
         else
           flash[:alert] = result[:message]

@@ -82,7 +82,7 @@ class GetCommitService < Base::GraphqlService
       **Mcp::Tools::Concerns::CursorPagination.input_schema_params(
         items: 'notes', prefix: 'notes_', applies_to: 'notes is in include')
     } },
-    annotations: { readOnlyHint: true }
+    annotations: { title: 'Get commit', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }
   # graphql_tool_class → GetCommitTool; perform_v0_1_0/perform_default → execute_graphql_tool
 end

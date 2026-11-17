@@ -26,6 +26,11 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to render_template :show
     end
+
+    it_behaves_like 'pushes frontend feature flag', :junit_test_report_search do
+      let(:make_request) { get param, params: { namespace_id: project.namespace, project_id: project, id: pipeline } }
+      let(:feature_args) { [project] }
+    end
   end
 
   describe 'GET index.json' do
@@ -235,7 +240,7 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
     def create_pipeline(status, sha, merge_request: nil)
       user = create(:user)
       pipeline = create(
-        :ci_empty_pipeline,
+        :ci_pipeline,
         status: status,
         project: project,
         sha: sha.id,
@@ -283,6 +288,12 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
   describe 'GET #show' do
     def get_pipeline_html
       get :show, params: { namespace_id: project.namespace, project_id: project, id: pipeline }, format: :html
+    end
+
+    it_behaves_like 'pushes frontend feature flag', :junit_test_report_search do
+      let(:pipeline) { create(:ci_pipeline, project: project) }
+      let(:make_request) { get_pipeline_html }
+      let(:feature_args) { [project] }
     end
 
     context 'when the project is public' do
@@ -362,7 +373,7 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
       let(:project) { create(:project, :repository) }
 
       let(:pipeline) do
-        create(:ci_empty_pipeline, project: project, user: user, sha: project.commit.id)
+        create(:ci_pipeline, project: project, user: user, sha: project.commit.id)
       end
 
       let(:build_stage) { create(:ci_stage, name: 'build', pipeline: pipeline) }
@@ -577,7 +588,7 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
       end
 
       def create_pipeline(project)
-        create(:ci_empty_pipeline, project: project).tap do |pipeline|
+        create(:ci_pipeline, project: project).tap do |pipeline|
           create(:ci_build, pipeline: pipeline, ci_stage: create(:ci_stage, name: 'test', pipeline: pipeline), name: 'rspec')
         end
       end
@@ -631,6 +642,11 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to render_template :show
+      end
+
+      it_behaves_like 'pushes frontend feature flag', :junit_test_report_search do
+        let(:make_request) { get :failures, params: { namespace_id: project.namespace, project_id: project, id: pipeline } }
+        let(:feature_args) { [project] }
       end
     end
 
@@ -1460,7 +1476,7 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
 
   describe 'GET downloadable_artifacts.json' do
     context 'when pipeline is empty' do
-      let(:pipeline) { create(:ci_empty_pipeline) }
+      let(:pipeline) { create(:ci_pipeline) }
 
       it 'returns status not_found' do
         get_downloadable_artifacts_json

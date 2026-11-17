@@ -29,7 +29,7 @@ module Admin
     end
 
     def organization_edit_actions
-      @actions << 'edit' if current_user.can?(:update_organization_user, organization_user(@user))
+      @actions << 'edit' if Ability.allowed?(current_user, :update_organization_user, organization_user(@user))
     end
 
     def instance_admin_actions
@@ -129,7 +129,7 @@ module Admin
     end
 
     def remove_from_organization_actions
-      return unless current_user.can?(:delete_organization_user, organization_user(@user))
+      return unless Ability.allowed?(current_user, :delete_organization_user, organization_user(@user))
 
       @actions << 'remove_from_organization'
     end

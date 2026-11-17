@@ -13,6 +13,7 @@ import {
   GlPopover,
 } from '@gitlab/ui';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import CiEnvironmentsDropdown from '~/ci/common/private/ci_environments_dropdown';
 import CiVariableDrawer from '~/ci/ci_variable_list/components/ci_variable_drawer.vue';
@@ -30,6 +31,7 @@ import {
   variableTypes,
 } from '~/ci/ci_variable_list/constants';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
+import SecretsManagerCtaInVariables from 'ee_component/ci/ci_variable_list/components/secrets_manager_cta_in_variables.vue';
 import { mockTracking } from 'helpers/tracking_helper';
 import { mockVariablesWithScopes } from '../mocks';
 
@@ -38,6 +40,13 @@ describe('CI Variable Drawer', () => {
   let trackingSpy;
 
   const itif = (condition) => (condition ? it : it.skip);
+
+  // In FOSS, `ee_component` resolves to an empty component that declares no props.
+  // Stub it with the props the drawer passes, so the CTA specs run in both editions.
+  const SecretsManagerCtaInVariablesStub = stubComponent(SecretsManagerCtaInVariables, {
+    props: ['entity', 'visible'],
+  });
+  const secretsManagerCtaStubs = { SecretsManagerCtaInVariables: SecretsManagerCtaInVariablesStub };
 
   const mockProjectVariable = mockVariablesWithScopes(projectString)[0];
   const mockProjectVariableFileType = mockVariablesWithScopes(projectString)[1];
@@ -67,6 +76,7 @@ describe('CI Variable Drawer', () => {
     environmentScopeLink: '/help/environments',
     maskableRawRegex,
     maskableRegex,
+    secretsManagerCtaInVariables: { secretsManagerAvailable: false, canStartTrial: true },
   };
 
   const createComponent = ({
@@ -101,12 +111,16 @@ describe('CI Variable Drawer', () => {
   const findKeyField = () => wrapper.findComponent(GlFormCombobox);
   const findVisibilityRadioButtons = () => wrapper.findAllComponents(GlFormRadio);
   const findVisibilityRadioGroup = () => wrapper.findComponent(GlFormRadioGroup);
+  const findMaskedAndHiddenRadio = () =>
+    wrapper.findComponentByTestId('ci-variable-masked-and-hidden-radio');
   const findProtectedCheckbox = () =>
     wrapper.findComponentByTestId('ci-variable-protected-checkbox');
   const findValueField = () => wrapper.findComponentByTestId('ci-variable-value');
   const findInvalidMaskedValueErrorsWrapper = () => wrapper.find('.invalid-feedback');
   const findInvalidMaskedValueErrorList = () => findInvalidMaskedValueErrorsWrapper().find('ul');
   const findHiddenVariableTip = () => wrapper.findByTestId('hidden-variable-tip');
+  const findSecretsManagerCtaInVariables = () =>
+    wrapper.findComponent(SecretsManagerCtaInVariables);
   const findTitle = () => findDrawer().find('h2');
   const findTypeDropdown = () => wrapper.findComponent(GlCollapsibleListbox);
   const findVariablesPrecedenceDocsLink = () =>
@@ -393,6 +407,108 @@ describe('CI Variable Drawer', () => {
         expect(findVisibilityRadioButtons()).toHaveLength(3);
       });
 
+      describe('secrets manager CTA', () => {
+        describe('in add mode', () => {
+          beforeEach(() => {
+            createComponent({
+              props: { areHiddenVariablesAvailable: true },
+              stubs: secretsManagerCtaStubs,
+            });
+          });
+
+          it('is shown for the masked visibility', () => {
+            expect(findVisibilityRadioGroup().attributes('checked')).toBe(VISIBILITY_MASKED);
+            expect(findSecretsManagerCtaInVariables().props('visible')).toBe(true);
+          });
+
+          it('is shown for the masked and hidden visibility', async () => {
+            findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_HIDDEN);
+            await nextTick();
+
+            expect(findSecretsManagerCtaInVariables().props('visible')).toBe(true);
+          });
+
+          it('is hidden for the visible visibility', async () => {
+            findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_VISIBLE);
+            await nextTick();
+
+            expect(findSecretsManagerCtaInVariables().props('visible')).toBe(false);
+          });
+
+          it('stays mounted when the visibility changes, so it is not counted as a new view', async () => {
+            const cta = findSecretsManagerCtaInVariables();
+
+            findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_VISIBLE);
+            await nextTick();
+            findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_MASKED);
+            await nextTick();
+
+            expect(findSecretsManagerCtaInVariables().vm).toBe(cta.vm);
+          });
+        });
+
+        describe('without CTA data', () => {
+          it('is not rendered', () => {
+            createComponent({ provide: { secretsManagerCtaInVariables: null } });
+
+            expect(findSecretsManagerCtaInVariables().exists()).toBe(false);
+          });
+        });
+
+        describe('in edit mode', () => {
+          it.each`
+            description            | masked   | hidden   | visible
+            ${'masked'}            | ${true}  | ${false} | ${true}
+            ${'masked and hidden'} | ${true}  | ${true}  | ${true}
+            ${'visible'}           | ${false} | ${false} | ${false}
+          `('shows: $visible for a $description variable', ({ masked, hidden, visible }) => {
+            createComponent({
+              props: {
+                mode: EDIT_VARIABLE_ACTION,
+                selectedVariable: { ...mockProjectVariable, masked, hidden },
+              },
+              stubs: secretsManagerCtaStubs,
+            });
+
+            expect(findSecretsManagerCtaInVariables().props('visible')).toBe(visible);
+          });
+        });
+
+        describe('when the card opens its modal', () => {
+          beforeEach(() => {
+            createComponent({
+              props: { areHiddenVariablesAvailable: true },
+              stubs: secretsManagerCtaStubs,
+            });
+          });
+
+          it('closes the drawer on ESC when no modal is open', () => {
+            findDrawer().vm.$emit('close');
+
+            expect(wrapper.emitted('close-form')).toHaveLength(1);
+          });
+
+          it('keeps the drawer open on ESC while the modal is open, so the variable is not lost', async () => {
+            findSecretsManagerCtaInVariables().vm.$emit('modal-toggle', true);
+            await nextTick();
+
+            findDrawer().vm.$emit('close');
+
+            expect(wrapper.emitted('close-form')).toBeUndefined();
+          });
+
+          it('closes the drawer on ESC again once the modal is dismissed', async () => {
+            findSecretsManagerCtaInVariables().vm.$emit('modal-toggle', true);
+            findSecretsManagerCtaInVariables().vm.$emit('modal-toggle', false);
+            await nextTick();
+
+            findDrawer().vm.$emit('close');
+
+            expect(wrapper.emitted('close-form')).toHaveLength(1);
+          });
+        });
+      });
+
       describe('radio button behavior', () => {
         beforeEach(() => {
           createComponent({ props: { areHiddenVariablesAvailable: true } });
@@ -451,6 +567,19 @@ describe('CI Variable Drawer', () => {
         });
 
         expect(findVisibilityRadioGroup().attributes().disabled).toBe('true');
+      });
+
+      it('disables only the masked and hidden option when editing an existing non-hidden variable', () => {
+        createComponent({
+          props: {
+            areHiddenVariablesAvailable: true,
+            selectedVariable: { ...mockProjectVariable, masked: true, hidden: false },
+            mode: EDIT_VARIABLE_ACTION,
+          },
+        });
+
+        expect(findVisibilityRadioGroup().attributes().disabled).toBeUndefined();
+        expect(findMaskedAndHiddenRadio().props('disabled')).toBe(true);
       });
     });
 

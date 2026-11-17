@@ -275,42 +275,23 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::Limiters, feature_category: 
   # cohort flags default OFF in the test env, so this drives the limiter directly with
   # every rule present.
   describe 'classification selection', :clean_gitlab_redis_rate_limiting do
+    include_context 'with labkit rate limit classification facts'
+
     let(:general) { described_class.all.fetch(registry::GENERAL) }
     let(:protected_limiter) { described_class.all.fetch(registry::PROTECTED) }
+    let(:mcp_limiter) { described_class.all.fetch(registry::MCP) }
 
-    # Representative request paths that match each throttle's path regex.
+    # Representative request paths for each throttle.
     paths = {
       collector: '/-/collector/i',
       api: '/api/v4/projects',
-      packages: '/api/v4/projects/1/packages/npm/foo',
+      packages: '/api/v4/projects/1/packages',
       files: '/api/v4/projects/1/repository/files/app.rb',
+      mcp: '/api/v4/mcp',
       git: '/gitlab-org/gitlab.git/info/refs',
+      git_without_suffix: '/gitlab-org/gitlab/info/refs',
       git_lfs: '/gitlab-org/gitlab.git/info/lfs/objects/batch'
     }
-
-    # All facts false/absent except the overrides, so each row states exactly the
-    # facts a representative request of that throttle carries. Keys come from the
-    # classifier, so a renamed fact surfaces here too.
-    def facts(**overrides)
-      request = Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest.new(Rack::MockRequest.env_for('/'))
-      identity = request.send(:identity_facts).keys
-      # Identity facts are Strings or nil in production and must not default to
-      # false: labkit's regex matcher stringifies, so /./ would match "false".
-      # Everything else is a boolean predicate, so false is the right default.
-      request.labkit_facts.keys.excluding(*identity).index_with { false }
-        .merge(identity.index_with(nil))
-        .merge(ip: '1.2.3.4', path: '/', method: 'GET', **overrides)
-    end
-
-    # The rule that terminated evaluation. An enforced throttle terminates on its
-    # claim skip (the counting rule itself never terminates under labkit's
-    # evaluate-all semantics), so the claim suffix is stripped: the selection
-    # under test is the throttle, not the mechanism. Synthetic skips (bypass,
-    # skip_*, runner_jobs) and dry-run bypasses keep their own names.
-    def selected_in(limiter, **overrides)
-      result = limiter.check(facts(**overrides))
-      result.rule.name.delete_suffix('_claim') if result.matched?
-    end
 
     # The git rows carry web_or_frontend: true (a git path is a web request) with the
     # matching web throttle setting on, so they also assert the git rules are ordered
@@ -320,17 +301,17 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::Limiters, feature_category: 
     general_cases = {
       'product_analytics_collector' => { path: paths[:collector], aid: 'app-1' },
       'unauthenticated_packages_api' => {
-        path: paths[:packages], setting_unauthenticated_packages: true
+        path: paths[:packages], packages_api: true, setting_unauthenticated_packages: true
       },
       'authenticated_packages_api' => {
-        path: paths[:packages], setting_authenticated_packages: true,
+        path: paths[:packages], packages_api: true, setting_authenticated_packages: true,
         requester_type: 'user', requester_id: '1'
       },
       'unauthenticated_files_api' => {
-        path: paths[:files], setting_unauthenticated_files: true
+        path: paths[:files], setting_unauthenticated_files: true, enforce_files_api_rate_limit: true
       },
       'authenticated_files_api' => {
-        path: paths[:files], setting_authenticated_files: true,
+        path: paths[:files], setting_authenticated_files: true, enforce_files_api_rate_limit: true,
         requester_type: 'user', requester_id: '1'
       },
       'unauthenticated_deprecated_api' => {
@@ -353,16 +334,16 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::Limiters, feature_category: 
         requester_type: 'user', requester_id: '1'
       },
       'unauthenticated_git_http' => {
-        path: paths[:git], web_or_frontend: true, git_http: true, git_http_non_lfs: true,
+        path: paths[:git], web_or_frontend: true, git_http_non_lfs: true,
         setting_unauthenticated_git_http: true, setting_unauthenticated_web: true
       },
       'authenticated_git_http' => {
-        path: paths[:git], web_or_frontend: true, git_http: true, git_http_non_lfs: true,
+        path: paths[:git], web_or_frontend: true, git_http_non_lfs: true,
         setting_authenticated_git_http: true, setting_authenticated_web: true,
         requester_type: 'user', requester_id: '1'
       },
       'authenticated_git_lfs' => {
-        path: paths[:git_lfs], web_or_frontend: true, git_http: true, git_http_non_lfs: false,
+        path: paths[:git_lfs], web_or_frontend: true, git_http_non_lfs: false,
         setting_authenticated_git_lfs: true, setting_authenticated_web: true,
         requester_type: 'user', requester_id: '1'
       }
@@ -374,19 +355,26 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::Limiters, feature_category: 
       end
     end
 
-    # Rack::Attack's git exclusions are unconditional, so turning the claiming git
-    # throttle off must not push the request into a wider throttle. Each row is the
-    # facts, the setting gating the claiming throttle, that throttle, and where the
-    # request lands once the setting is off. Every row names the wider throttle's own
+    # A claim carries its setting as a match fact, so turning the setting off stops the
+    # claim and the request keeps walking the list. Each row is the facts, the setting
+    # gating the claiming throttle, that throttle, and where the request lands once the
+    # setting is off. A row naming a wider throttle also sets that throttle's own
     # setting, so the fall-through it asserts is reachable.
-    git_exclusion_cases = {
+    settings_off_cases = {
+      # Rack::Attack's git exclusions are unconditional, so turning a claiming git
+      # throttle off must not push the request into a wider throttle.
       'unauthenticated web excludes every git path' => [
-        { path: paths[:git], web_or_frontend: true, git_http: true, git_http_non_lfs: true,
+        { path: paths[:git], web_or_frontend: true, git_http_non_lfs: true,
+          setting_unauthenticated_web: true },
+        :setting_unauthenticated_git_http, 'unauthenticated_git_http', nil
+      ],
+      'unauthenticated web excludes info/refs without .git' => [
+        { path: paths[:git_without_suffix], web_or_frontend: true, git_http_non_lfs: true,
           setting_unauthenticated_web: true },
         :setting_unauthenticated_git_http, 'unauthenticated_git_http', nil
       ],
       'authenticated web excludes non-LFS git' => [
-        { path: paths[:git], web_or_frontend: true, git_http: true, git_http_non_lfs: true,
+        { path: paths[:git], web_or_frontend: true, git_http_non_lfs: true,
           setting_authenticated_web: true, requester_type: 'user', requester_id: '1' },
         :setting_authenticated_git_http, 'authenticated_git_http', nil
       ],
@@ -394,14 +382,82 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::Limiters, feature_category: 
       # through rather than going uncounted. setting_authenticated_git_http stays on
       # to assert the git http rule still does not claim an LFS path.
       'authenticated git http excludes LFS' => [
-        { path: paths[:git_lfs], web_or_frontend: true, git_http: true, git_http_non_lfs: false,
+        { path: paths[:git_lfs], web_or_frontend: true, git_http_non_lfs: false,
           setting_authenticated_web: true, setting_authenticated_git_http: true,
           requester_type: 'user', requester_id: '1' },
         :setting_authenticated_git_lfs, 'authenticated_git_lfs', 'authenticated_web'
+      ],
+      # The specialized API throttles are ordered above the general API rules, so a
+      # specialized request falls into the general rule for its own auth state.
+      'unauthenticated packages falls into the unauthenticated API throttle' => [
+        { path: paths[:packages], packages_api: true, setting_unauthenticated_api: true },
+        :setting_unauthenticated_packages, 'unauthenticated_packages_api', 'unauthenticated_api'
+      ],
+      'authenticated packages falls into the authenticated API throttle' => [
+        { path: paths[:packages], packages_api: true, setting_authenticated_api: true,
+          requester_type: 'user', requester_id: '1' },
+        :setting_authenticated_packages, 'authenticated_packages_api', 'authenticated_api'
+      ],
+      'unauthenticated files falls into the unauthenticated API throttle (setting off)' => [
+        { path: paths[:files], setting_unauthenticated_api: true, enforce_files_api_rate_limit: true },
+        :setting_unauthenticated_files, 'unauthenticated_files_api', 'unauthenticated_api'
+      ],
+      'authenticated files falls into the authenticated API throttle (setting off)' => [
+        { path: paths[:files], setting_authenticated_api: true, enforce_files_api_rate_limit: true,
+          requester_type: 'user', requester_id: '1' },
+        :setting_authenticated_files, 'authenticated_files_api', 'authenticated_api'
+      ],
+      'unauthenticated files falls into the unauthenticated API throttle (flag off)' => [
+        { path: paths[:files], setting_unauthenticated_files: true, setting_unauthenticated_api: true },
+        :enforce_files_api_rate_limit, 'unauthenticated_files_api', 'unauthenticated_api'
+      ],
+      'authenticated files falls into the authenticated API throttle (flag off)' => [
+        { path: paths[:files], setting_authenticated_files: true, setting_authenticated_api: true,
+          requester_type: 'user', requester_id: '1' },
+        :enforce_files_api_rate_limit, 'authenticated_files_api', 'authenticated_api'
+      ],
+      # The deprecated rules match on the fact alone, so these rows carry an API path
+      # for the general rule below them to claim.
+      'unauthenticated deprecated falls into the unauthenticated API throttle' => [
+        { deprecated: true, path: paths[:api], setting_unauthenticated_api: true },
+        :setting_unauthenticated_deprecated, 'unauthenticated_deprecated_api', 'unauthenticated_api'
+      ],
+      'authenticated deprecated falls into the authenticated API throttle' => [
+        { deprecated: true, path: paths[:api], setting_authenticated_api: true,
+          requester_type: 'user', requester_id: '1' },
+        :setting_authenticated_deprecated, 'authenticated_deprecated_api', 'authenticated_api'
+      ],
+      # A dependency proxy path is a web path, which is why the rule is ordered above
+      # the web throttles rather than next to the other API ones.
+      'the dependency proxy falls into the authenticated web throttle' => [
+        { dependency_proxy: true, web_or_frontend: true, setting_authenticated_web: true,
+          requester_type: 'user', requester_id: '1' },
+        :setting_authenticated_dependency_proxy, 'authenticated_dependency_proxy', 'authenticated_web'
+      ],
+      # Each row switches on the API settings below it, so the nil shows those rules
+      # reject the request: /dashboard is not an API path, and the authenticated API
+      # rule needs a requester. authenticated_api is last, so its row needs neither.
+      'the unauthenticated web throttle has nothing below it' => [
+        { path: '/dashboard', web_or_frontend: true,
+          setting_unauthenticated_api: true, setting_authenticated_api: true },
+        :setting_unauthenticated_web, 'unauthenticated_web', nil
+      ],
+      'the unauthenticated API throttle has nothing below it' => [
+        { path: paths[:api], setting_authenticated_api: true },
+        :setting_unauthenticated_api, 'unauthenticated_api', nil
+      ],
+      'the authenticated API throttle has nothing below it' => [
+        { path: paths[:api], requester_type: 'user', requester_id: '1' },
+        :setting_authenticated_api, 'authenticated_api', nil
+      ],
+      'the authenticated web throttle has nothing below it' => [
+        { path: '/dashboard', web_or_frontend: true, requester_type: 'user', requester_id: '1',
+          setting_unauthenticated_api: true, setting_authenticated_api: true },
+        :setting_authenticated_web, 'authenticated_web', nil
       ]
     }
 
-    git_exclusion_cases.each do |name, (request_facts, claiming_setting, claiming_throttle, fall_through)|
+    settings_off_cases.each do |name, (request_facts, claiming_setting, claiming_throttle, fall_through)|
       context "when #{name}" do
         it 'selects the claiming throttle while its setting is on' do
           expect(selected_in(general, **request_facts, claiming_setting => true)).to eq(claiming_throttle)
@@ -457,6 +513,17 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::Limiters, feature_category: 
         method: 'POST', path: paths[:api], protected_path: true, setting_protected_paths: true,
         requester_type: 'user', requester_id: '1'
       },
+      'authenticated_protected_paths_web' => {
+        method: 'POST', path: '/dashboard', protected_path: true, setting_protected_paths: true,
+        requester_type: 'user', requester_id: '1'
+      },
+      'unauthenticated_get_protected_paths' => {
+        method: 'GET', protected_path: true, setting_protected_paths: true
+      },
+      'authenticated_get_protected_paths_api' => {
+        method: 'GET', path: paths[:api], protected_path: true, setting_protected_paths: true,
+        requester_type: 'user', requester_id: '1'
+      },
       'authenticated_get_protected_paths_web' => {
         method: 'GET', path: '/dashboard', protected_path: true, setting_protected_paths: true,
         requester_type: 'user', requester_id: '1'
@@ -467,6 +534,24 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::Limiters, feature_category: 
       it "selects #{throttle} in the protected-paths limiter" do
         expect(selected_in(protected_limiter, **request_facts)).to eq(throttle)
       end
+
+      # One setting gates all six protected rules, so its own limiter empties out.
+      # The request is still counted by the general throttles, which match separately.
+      it "leaves #{throttle} unmatched once the protected-paths setting is off" do
+        expect(selected_in(protected_limiter, **request_facts, setting_protected_paths: false)).to be_nil
+      end
+    end
+
+    it 'counts an MCP request in the general limiter too', :aggregate_failures do
+      mcp = { path: paths[:mcp], requester_type: 'user', requester_id: '1' }
+
+      expect(selected_in(mcp_limiter, **mcp, setting_authenticated_mcp: true)).to eq('authenticated_mcp')
+      expect(selected_in(mcp_limiter, **mcp, setting_authenticated_mcp: false)).to be_nil
+
+      # An MCP path is also an API path, so the general limiter counts it too. This is
+      # not the git shape, where nothing counted it.
+      expect(selected_in(general, **mcp, setting_authenticated_api: true, setting_authenticated_mcp: false))
+        .to eq('authenticated_api')
     end
 
     it 'skips an unauthenticated internal/health/registry request before any throttle' do
@@ -505,12 +590,6 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::Limiters, feature_category: 
         setting_unauthenticated_api: true, setting_authenticated_api: true)).to be_nil
     end
 
-    it 'falls through to general API when the packages throttle is disabled' do
-      expect(selected_in(general,
-        path: paths[:packages], setting_unauthenticated_api: true,
-        setting_unauthenticated_packages: false)).to eq('unauthenticated_api')
-    end
-
     context 'when a specialized throttle is in dry-run mode' do
       before do
         stub_env('GITLAB_THROTTLE_DRY_RUN', 'throttle_unauthenticated_packages_api')
@@ -522,15 +601,9 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::Limiters, feature_category: 
       # !throttle_packages? exclusion holds whether or not packages is tracked.
       it 'short-circuits the packages request on its bypass instead of the general API rule' do
         expect(selected_in(general,
-          path: paths[:packages], setting_unauthenticated_api: true,
+          path: paths[:packages], packages_api: true, setting_unauthenticated_api: true,
           setting_unauthenticated_packages: true)).to eq('unauthenticated_packages_api_dry_run_bypass')
       end
-    end
-
-    it 'lets authenticated web claim a git-lfs request when the lfs throttle is disabled (fallthrough)' do
-      expect(selected_in(general,
-        path: paths[:git_lfs], web_or_frontend: true, requester_type: 'user', requester_id: '1',
-        setting_authenticated_web: true, setting_authenticated_git_lfs: false)).to eq('authenticated_web')
     end
 
     it 'selects nothing when no rule classification holds' do

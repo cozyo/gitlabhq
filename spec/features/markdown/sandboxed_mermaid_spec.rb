@@ -68,16 +68,6 @@ RSpec.describe 'Sandboxed Mermaid rendering', :js, feature_category: :markdown d
     end
 
     it_behaves_like 'renders flowchart layouts'
-
-    context 'when use_mermaid_v12 is disabled' do
-      let(:sandbox_path) { sandbox_mermaid_v11_path }
-
-      before do
-        stub_feature_flags(use_mermaid_v12: false)
-      end
-
-      it_behaves_like 'renders flowchart layouts'
-    end
   end
 
   context 'in a merge request' do
@@ -134,50 +124,6 @@ RSpec.describe 'Sandboxed Mermaid rendering', :js, feature_category: :markdown d
       visit(group_milestone_path(group_milestone.group, group_milestone))
 
       expect(page).to have_css(mermaid_frame_selector)
-    end
-  end
-
-  describe 'use_mermaid_v12 feature flag' do
-    shared_examples 'uses the sandbox at' do |path_helper|
-      let(:sandbox_path) { public_send(path_helper) }
-
-      it "uses #{path_helper}" do
-        visit project_issue_path(project, issue)
-
-        expect(page).to have_css(mermaid_frame_selector)
-      end
-    end
-
-    context 'when disabled' do
-      before do
-        stub_feature_flags(use_mermaid_v12: false)
-      end
-
-      it_behaves_like 'uses the sandbox at', :sandbox_mermaid_v11_path
-    end
-
-    context 'when enabled for the project' do
-      before do
-        stub_feature_flags(use_mermaid_v12: project)
-      end
-
-      it_behaves_like 'uses the sandbox at', :sandbox_mermaid_v12_path
-    end
-
-    context 'when enabled for the immediate group' do
-      before do
-        stub_feature_flags(use_mermaid_v12: subgroup)
-      end
-
-      it_behaves_like 'uses the sandbox at', :sandbox_mermaid_v12_path
-    end
-
-    context 'when enabled for an ancestor group' do
-      before do
-        stub_feature_flags(use_mermaid_v12: group)
-      end
-
-      it_behaves_like 'uses the sandbox at', :sandbox_mermaid_v12_path
     end
   end
 end

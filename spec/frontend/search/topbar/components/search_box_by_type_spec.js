@@ -193,4 +193,16 @@ describe('search box by type component', () => {
       expect(regexButtonHandlerSpy).toHaveBeenCalled();
     });
   });
+
+  describe.each([true, false])('regular expression button with state %s', (regexButtonState) => {
+    beforeEach(() => {
+      createComponent({ regexButtonIsVisible: true, regexButtonState });
+    });
+
+    it('sets aria-pressed to match the state', () => {
+      expect(findRegulareExpressionToggle().attributes('aria-pressed')).toBe(
+        String(regexButtonState),
+      );
+    });
+  });
 });

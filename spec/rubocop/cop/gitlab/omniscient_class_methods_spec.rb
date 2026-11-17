@@ -117,7 +117,7 @@ RSpec.describe RuboCop::Cop::Gitlab::OmniscientClassMethods, feature_category: :
   it 'registers an offense for baseline methods that the class no longer defines' do
     expect_offense(<<~RUBY)
       class Project < ApplicationRecord
-            ^^^^^^^ Remove methods that `Project` no longer defines from rubocop/cop/gitlab/config/omniscient_classes_baseline.yml: existing_method, self.existing_class_method
+            ^^^^^^^ Remove methods that `Project` no longer defines from rubocop/cop/gitlab/config/omniscient_classes/project/: existing_method, self.existing_class_method
         def intrinsic_method; end
       end
     RUBY
@@ -130,13 +130,39 @@ RSpec.describe RuboCop::Cop::Gitlab::OmniscientClassMethods, feature_category: :
 
     it 'loads intrinsic and legacy methods for each class' do
       expect(described_class.baseline.keys)
-        .to contain_exactly('Project', 'EE::Project', 'Group', 'EE::Group', 'User', 'EE::User')
+        .to include('Project', 'EE::Project', 'Group', 'EE::Group', 'User', 'EE::User')
       expect(described_class.baseline.values).to all(be_a(Set).and(all(be_a(String))))
     end
   end
 
+  describe '.directory_name' do
+    it 'converts the class name to a directory name' do
+      expect(described_class.directory_name('EE::Ci::Pipeline')).to eq('ee_ci_pipeline')
+      expect(described_class.directory_name('SecurityPolicy')).to eq('security_policy')
+    end
+  end
+
+  describe '.method_names_by_class' do
+    it 'returns the methods keyed by owning class, ignoring other receivers' do
+      source = RuboCop::ProcessedSource.new(<<~RUBY, RUBY_VERSION.to_f)
+        class Project
+          def foo; end
+          def self.bar; end
+          def Other.baz; end
+
+          class Nested
+            def qux; end
+          end
+        end
+      RUBY
+
+      expect(described_class.method_names_by_class(source.ast))
+        .to eq('Project' => %w[foo self.bar], 'Project::Nested' => %w[qux])
+    end
+  end
+
   describe '.external_dependency_checksum' do
-    it 'returns a SHA256 hex digest of the baseline file' do
+    it 'returns a SHA256 hex digest of the baseline files' do
       expect(described_class.external_dependency_checksum).to match(/\A[a-f0-9]{64}\z/)
     end
   end

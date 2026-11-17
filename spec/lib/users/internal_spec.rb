@@ -193,6 +193,7 @@ RSpec.describe Users::Internal, feature_category: :user_profile do
   it_behaves_like 'bot users', :automation_bot, 'automation-bot', 'automation@example.com', 'support-bot.png'
   it_behaves_like 'bot users', :duo_code_review_bot, 'GitLabDuo', 'gitlab-duo@example.com', 'duo-bot.png'
   it_behaves_like 'bot users', :admin_bot, 'GitLab-Admin-Bot', 'admin-bot@example.com', 'admin-bot.png'
+  it_behaves_like 'bot users', :orbit_bot, 'GitLab-Orbit', 'gitlab-orbit@example.com', 'orbit-bot.png'
 
   describe '.support_bot_id' do
     context 'when organization is not used' do

@@ -518,21 +518,9 @@ export const pinsPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userCalendarPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserCalendarPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"calendar"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userCalendarPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"calendar"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserCalendarPath(organizationPath, ...routeArgs);
-  }
-
-  return _userCalendarPath(...routeArgs);
-};
+export const userCalendarPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"calendar"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -544,21 +532,9 @@ export const userCalendarPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userCalendarActivitiesPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserCalendarActivitiesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"calendar_activities"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userCalendarActivitiesPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"calendar_activities"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserCalendarActivitiesPath(organizationPath, ...routeArgs);
-  }
-
-  return _userCalendarActivitiesPath(...routeArgs);
-};
+export const userCalendarActivitiesPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"calendar_activities"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -570,21 +546,37 @@ export const userCalendarActivitiesPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userGroupsPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserGroupsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"groups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userGroupsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"groups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+export const userGroupsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"groups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/users/:username/groups/member(.:format)`
+ * - Path helper: `user_groups_member_path`
+ * - URL helper: `user_groups_member_url`
+ * - controller#action: `users#groups`
+ *
+ * @param {any} username
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const userGroupsMemberPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[6,"member"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
-  if (organizationPath) {
-    return _organizationUserGroupsPath(organizationPath, ...routeArgs);
-  }
-
-  return _userGroupsPath(...routeArgs);
-};
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/users/:username/groups/inactive(.:format)`
+ * - Path helper: `user_groups_inactive_path`
+ * - URL helper: `user_groups_inactive_url`
+ * - controller#action: `users#groups`
+ *
+ * @param {any} username
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const userGroupsInactivePath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[6,"inactive"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -596,21 +588,9 @@ export const userGroupsPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userProjectsPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserProjectsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"projects"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userProjectsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"projects"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserProjectsPath(organizationPath, ...routeArgs);
-  }
-
-  return _userProjectsPath(...routeArgs);
-};
+export const userProjectsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"projects"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -622,21 +602,9 @@ export const userProjectsPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userContributedProjectsPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserContributedProjectsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"contributed"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userContributedProjectsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"contributed"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserContributedProjectsPath(organizationPath, ...routeArgs);
-  }
-
-  return _userContributedProjectsPath(...routeArgs);
-};
+export const userContributedProjectsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"contributed"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -648,21 +616,9 @@ export const userContributedProjectsPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userStarredProjectsPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserStarredProjectsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"starred"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userStarredProjectsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"starred"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserStarredProjectsPath(organizationPath, ...routeArgs);
-  }
-
-  return _userStarredProjectsPath(...routeArgs);
-};
+export const userStarredProjectsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"starred"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -674,21 +630,9 @@ export const userStarredProjectsPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userProjectsContributedPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserProjectsContributedPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[6,"contributed"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
-  const _userProjectsContributedPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[6,"contributed"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserProjectsContributedPath(organizationPath, ...routeArgs);
-  }
-
-  return _userProjectsContributedPath(...routeArgs);
-};
+export const userProjectsContributedPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[6,"contributed"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -700,21 +644,9 @@ export const userProjectsContributedPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userProjectsStarredPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserProjectsStarredPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[6,"starred"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
-  const _userProjectsStarredPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[6,"starred"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserProjectsStarredPath(organizationPath, ...routeArgs);
-  }
-
-  return _userProjectsStarredPath(...routeArgs);
-};
+export const userProjectsStarredPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[6,"starred"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -726,21 +658,9 @@ export const userProjectsStarredPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userSnippetsPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserSnippetsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"snippets"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userSnippetsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"snippets"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserSnippetsPath(organizationPath, ...routeArgs);
-  }
-
-  return _userSnippetsPath(...routeArgs);
-};
+export const userSnippetsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"snippets"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -752,21 +672,9 @@ export const userSnippetsPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userFollowersPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserFollowersPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"followers"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userFollowersPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"followers"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserFollowersPath(organizationPath, ...routeArgs);
-  }
-
-  return _userFollowersPath(...routeArgs);
-};
+export const userFollowersPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"followers"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -778,21 +686,9 @@ export const userFollowersPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userFollowingPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserFollowingPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"following"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userFollowingPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"following"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserFollowingPath(organizationPath, ...routeArgs);
-  }
-
-  return _userFollowingPath(...routeArgs);
-};
+export const userFollowingPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"following"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -804,21 +700,9 @@ export const userFollowingPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userExistsPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserExistsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"exists"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userExistsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"exists"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserExistsPath(organizationPath, ...routeArgs);
-  }
-
-  return _userExistsPath(...routeArgs);
-};
+export const userExistsPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"exists"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -830,21 +714,9 @@ export const userExistsPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userActivityPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserActivityPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"activity"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userActivityPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"activity"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserActivityPath(organizationPath, ...routeArgs);
-  }
-
-  return _userActivityPath(...routeArgs);
-};
+export const userActivityPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"activity"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -856,21 +728,9 @@ export const userActivityPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userFollowPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserFollowPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"follow"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userFollowPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"follow"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserFollowPath(organizationPath, ...routeArgs);
-  }
-
-  return _userFollowPath(...routeArgs);
-};
+export const userFollowPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"follow"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -882,21 +742,9 @@ export const userFollowPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userUnfollowPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserUnfollowPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"unfollow"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userUnfollowPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"unfollow"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserUnfollowPath(organizationPath, ...routeArgs);
-  }
-
-  return _userUnfollowPath(...routeArgs);
-};
+export const userUnfollowPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"unfollow"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -908,21 +756,9 @@ export const userUnfollowPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userGpgKeysPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserGpgKeysPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[3,"username"],[2,[8,"."],[2,[6,"gpg"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
-  const _userGpgKeysPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[3,"username"],[2,[8,"."],[2,[6,"gpg"],[1,[2,[8,"."],[3,"format"]]]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserGpgKeysPath(organizationPath, ...routeArgs);
-  }
-
-  return _userGpgKeysPath(...routeArgs);
-};
+export const userGpgKeysPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[3,"username"],[2,[8,"."],[2,[6,"gpg"],[1,[2,[8,"."],[3,"format"]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -934,19 +770,7 @@ export const userGpgKeysPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} username
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const userPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[3,"username"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-  const _userPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[3,"username"],[1,[2,[8,"."],[3,"format"]]]]]);
-
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
-
-  if (organizationPath) {
-    return _organizationUserPath(organizationPath, ...routeArgs);
-  }
-
-  return _userPath(...routeArgs);
-};
+export const userPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[3,"username"],[1,[2,[8,"."],[3,"format"]]]]]);
 

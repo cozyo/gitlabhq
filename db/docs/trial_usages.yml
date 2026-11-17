@@ -6,9 +6,11 @@ feature_categories:
 - acquisition
 description: >
   Point-in-time snapshot of the seats, compute minutes and GitLab Credits a namespace used
-  during a trial, captured around day 30 of the trial. Insert-only, one row per namespace
-  per trial end date, read by the post-trial usage card on the group Billing page.
-  Range-partitioned monthly by trial_ends_on; partitions older than 24 months are dropped.
+  during a trial, captured on each of the last two days before trial_ends_on and updated in
+  place. Compute minutes are stored as a 30-day rate extrapolated from the month in
+  compute_minutes_month. One row per namespace per trial end date, read by the post-trial
+  usage card on the group Billing page. Range-partitioned monthly by trial_ends_on; partitions
+  older than 24 months are dropped.
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257608
 milestone: '19.5'
 gitlab_schema: gitlab_main_org

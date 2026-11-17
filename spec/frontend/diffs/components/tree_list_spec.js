@@ -1,11 +1,13 @@
 import Vue, { nextTick } from 'vue';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
-import { GlSearchBoxByType } from '@gitlab/ui';
+import { GlIcon, GlSearchBoxByType } from '@gitlab/ui';
 import TreeList from '~/diffs/components/tree_list.vue';
 import FileRow from '~/vue_shared/components/file_row.vue';
+import FileRowStats from '~/diffs/components/file_row_stats.vue';
 import { stubComponent } from 'helpers/stub_component';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { globalAccessorPlugin } from '~/pinia/plugins';
 import { useCodeReview } from '~/diffs/stores/code_review';
 import { useFileBrowser } from '~/diffs/stores/file_browser';
@@ -21,10 +23,12 @@ describe('Diffs tree list component', () => {
   const getScroller = () => wrapper.findComponent({ name: 'RecycleScroller' });
   const findDiffTreeSearch = () => wrapper.findComponentByTestId('diff-tree-search');
 
-  const createComponent = ({ hideFileStats = false, ...rest } = {}, { stubs } = {}) => {
+  const createComponent = ({ hideFileStats = false, ...rest } = {}, { stubs, provide } = {}) => {
     wrapper = shallowMountExtended(TreeList, {
       pinia,
+      provide,
       propsData: { hideFileStats, rowHeight: 30, ...rest },
+      directives: { GlTooltip: createMockDirective('gl-tooltip') },
       stubs: {
         // eslint will fail if we import the real component
         RecycleScroller: stubComponent(
@@ -40,6 +44,9 @@ describe('Diffs tree list component', () => {
           },
         ),
         GlSearchBoxByType: stubComponent(GlSearchBoxByType, { methods: { focusInput: jest.fn() } }),
+        FileRow: stubComponent(FileRow, {
+          template: '<div><slot name="icon"></slot><slot></slot><slot name="actions"></slot></div>',
+        }),
         ...stubs,
       },
     });
@@ -236,6 +243,176 @@ describe('Diffs tree list component', () => {
       const rows = wrapper.findAllComponents(FileRow).wrappers.map((row) => row.props('file'));
       const viewedFile = rows.find((file) => file.codeReviewId === 12345);
       expect(viewedFile?.viewed).toBe(true);
+    });
+  });
+
+  describe('change type', () => {
+    beforeEach(() => {
+      useFileBrowser().setTreeData([
+        { new_path: 'kept.rb', old_path: 'kept.rb', file_hash: 'kept' },
+        { new_path: 'added.rb', old_path: 'added.rb', file_hash: 'added', new_file: true },
+        { new_path: 'gone.rb', old_path: 'gone.rb', file_hash: 'gone', deleted_file: true },
+        { new_path: 'moved.rb', old_path: 'lib/old.rb', file_hash: 'moved' },
+        {
+          new_path: 'edited.rb',
+          old_path: 'lib/edited.rb',
+          file_hash: 'edited',
+          added_lines: 2,
+          removed_lines: 1,
+        },
+      ]);
+      createComponent();
+    });
+
+    const findRow = (hash) =>
+      wrapper
+        .findAllComponents(FileRow)
+        .wrappers.find((row) => row.props('file').fileHash === hash);
+
+    it.each`
+      hash        | icon               | variant      | label
+      ${'added'}  | ${'file-addition'} | ${'success'} | ${'File added'}
+      ${'gone'}   | ${'file-deletion'} | ${'danger'}  | ${'File deleted'}
+      ${'moved'}  | ${'file-renamed'}  | ${'info'}    | ${'File moved'}
+      ${'edited'} | ${'file-renamed'}  | ${'info'}    | ${'File moved'}
+    `('renders a $icon icon for the $hash file', ({ hash, icon, variant, label }) => {
+      const changeIcon = findRow(hash).findComponent(GlIcon);
+
+      expect(changeIcon.props()).toMatchObject({ name: icon, variant, ariaLabel: label });
+    });
+
+    it('does not render a change icon for the modified file', () => {
+      expect(findRow('kept').find('[data-testid="file-change-icon"]').exists()).toBe(false);
+    });
+  });
+
+  describe('conflicts', () => {
+    const conflictText = 'Conflict: This file was modified in both the source and target branches.';
+    const findConflictIcons = () => wrapper.findAllComponentsByTestId('file-conflict-icon');
+    const findRow = (hash) =>
+      wrapper
+        .findAllComponents(FileRow)
+        .wrappers.find((row) => row.props('file').fileHash === hash);
+
+    beforeEach(() => {
+      useFileBrowser().setTreeData([
+        { new_path: 'clean.rb', file_hash: 'clean' },
+        { new_path: 'conflicted.rb', file_hash: 'conflicted', conflict_type: 'both_modified' },
+      ]);
+    });
+
+    it('replaces the file icon with an error icon only for files with conflicts', () => {
+      createComponent();
+
+      expect(findConflictIcons()).toHaveLength(1);
+      expect(findConflictIcons().at(0).props()).toMatchObject({ name: 'error', variant: 'danger' });
+    });
+
+    it('explains the conflict in a tooltip', () => {
+      createComponent();
+
+      expect(getBinding(findConflictIcons().at(0).element, 'gl-tooltip').value).toBe(conflictText);
+    });
+
+    it('adds the conflict to the row accessible name', () => {
+      createComponent();
+
+      expect(findRow('conflicted').props('ariaLabel')).toBe(`conflicted.rb, ${conflictText}`);
+      expect(findRow('clean').props('ariaLabel')).toBe(null);
+    });
+
+    it('keeps the loading icon while the conflicted file loads', () => {
+      createComponent({ loadedFiles: { clean: true } });
+
+      expect(findConflictIcons()).toHaveLength(0);
+    });
+  });
+
+  it('does not render stats for files without line counts', () => {
+    useFileBrowser().setTreeData([
+      { new_path: 'empty.rb', file_hash: 'empty' },
+      { new_path: 'changed.rb', file_hash: 'changed', added_lines: 2 },
+    ]);
+    createComponent();
+
+    const statsFiles = wrapper
+      .findAllComponents(FileRowStats)
+      .wrappers.map((stats) => stats.props('file').fileHash);
+    expect(statsFiles).toEqual(['changed']);
+  });
+
+  describe('unresolved threads count', () => {
+    const findThreadButtons = () =>
+      wrapper.findAllComponentsByTestId('file-unresolved-threads-count');
+
+    const createWithThreads = ({ count, goToFirst = jest.fn() } = {}) => {
+      createComponent({}, { provide: count ? { unresolvedThreads: { count, goToFirst } } : {} });
+    };
+
+    beforeEach(() => {
+      useFileBrowser().setTreeData([{ new_path: 'a.rb', file_hash: 'a', added_lines: 2 }]);
+    });
+
+    it('does not render a count when no counter is provided', () => {
+      createWithThreads();
+
+      expect(findThreadButtons()).toHaveLength(0);
+    });
+
+    it('does not render a count for files without unresolved threads', () => {
+      createWithThreads({ count: () => 0 });
+
+      expect(findThreadButtons()).toHaveLength(0);
+    });
+
+    it('renders the count with an accessible label', () => {
+      createWithThreads({ count: () => 3 });
+
+      const button = findThreadButtons().at(0);
+      expect(button.text()).toBe('3');
+      expect(button.attributes('aria-label')).toBe('3 unresolved threads');
+    });
+
+    it('uses singular label for one thread', () => {
+      createWithThreads({ count: () => 1 });
+
+      expect(findThreadButtons().at(0).attributes('aria-label')).toBe('1 unresolved thread');
+    });
+
+    it('caps large counts while keeping the exact count in the label', () => {
+      createWithThreads({ count: () => 1234 });
+
+      const button = findThreadButtons().at(0);
+      expect(button.text()).toBe('99+');
+      expect(button.attributes('aria-label')).toBe('1234 unresolved threads');
+    });
+
+    it('renders the count before the file stats', () => {
+      createWithThreads({ count: () => 3 });
+
+      const button = findThreadButtons().at(0).element;
+      const stats = wrapper.findComponent(FileRowStats).element;
+      expect(button.compareDocumentPosition(stats)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('renders a count only for files with unresolved threads', () => {
+      setupFilesInState();
+      createWithThreads({ count: ({ fileHash }) => (fileHash === 'app-index' ? 3 : 0) });
+
+      expect(findThreadButtons()).toHaveLength(1);
+      expect(findThreadButtons().at(0).text()).toBe('3');
+    });
+
+    it('selects the file and goes to its first unresolved thread on click', async () => {
+      const goToFirst = jest.fn();
+      createWithThreads({ count: () => 3, goToFirst });
+
+      await findThreadButtons().at(0).vm.$emit('click');
+
+      expect(goToFirst).toHaveBeenCalledWith(expect.objectContaining({ fileHash: 'a' }));
+      expect(wrapper.emitted('select-file')).toStrictEqual([
+        [expect.objectContaining({ fileHash: 'a' })],
+      ]);
     });
   });
 

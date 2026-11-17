@@ -1136,6 +1136,29 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
             it_behaves_like 'unauthorized request'
           end
+
+          context 'when its own group is allowlisted with fine-grained permissions' do
+            before do
+              project.update!(ci_inbound_job_token_scope_enabled: true)
+              create(:ci_job_token_group_scope_link, source_project: project, target_group: group,
+                job_token_policies: %w[read_packages], default_permissions: false)
+            end
+
+            it_behaves_like 'successful artifact download'
+
+            context 'when ci_job_token_skip_group_entries_for_own_project is disabled' do
+              before do
+                stub_feature_flags(ci_job_token_skip_group_entries_for_own_project: false)
+              end
+
+              it 'responds with forbidden', :aggregate_failures do
+                download_artifact
+
+                expect(response).to have_gitlab_http_status(:forbidden)
+                expect(json_response['message']).to include('The following token permission is required: read_jobs')
+              end
+            end
+          end
         end
 
         context 'when using token belonging to another job created by another project member' do

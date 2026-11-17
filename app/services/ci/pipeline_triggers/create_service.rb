@@ -4,6 +4,7 @@ module Ci
   module PipelineTriggers
     class CreateService
       include Gitlab::Allowable
+      include Ci::PipelineTriggerRateLimitable
 
       attr_reader :project, :current_user, :description, :expires_at
 
@@ -15,6 +16,8 @@ module Ci
       end
 
       def execute
+        throttled = rate_limited_response(project, payload: { trigger: nil })
+
         unless can?(current_user, :manage_trigger, project)
           return ServiceResponse.error(
             message: _('The current user is not authorized to create a pipeline trigger token'),
@@ -22,6 +25,8 @@ module Ci
             reason: :forbidden
           )
         end
+
+        return throttled if throttled
 
         trigger = project.triggers.create(**create_params)
 

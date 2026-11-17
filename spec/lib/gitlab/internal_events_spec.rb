@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_analytics do
+RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :application_instrumentation do
   include TrackingHelpers
   include SnowplowHelpers
 
@@ -131,7 +131,7 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
   let_it_be(:project) { build(:project, id: 3, namespace: project_namespace) }
   let_it_be(:additional_properties) { {} }
 
-  let(:redis) { instance_double('Redis') }
+  let(:redis) { instance_double(Redis) }
   let(:event_definition) { instance_double(Gitlab::Tracking::EventDefinition) }
   let(:event_selection_rules) do
     [
@@ -530,8 +530,8 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
           allow(Gitlab).to receive_messages(com?: false, dev_or_test_env?: false)
         end
 
-        it 'logs warning without raising exception' do
-          expect(Gitlab::AppLogger).to receive(:warn)
+        it 'logs the exception without raising' do
+          expect(Gitlab::ErrorTracking).to receive(:log_exception)
             .with(
               error,
               hash_including(
@@ -540,11 +540,11 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
                 additional_properties: {},
                 kwargs: hash_including(user: user.id, project: project.id)
               )
-            )
+            ).and_call_original
 
           expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
 
-          described_class.track_event(event_name, **params)
+          expect { described_class.track_event(event_name, **params) }.not_to raise_error
         end
       end
     end

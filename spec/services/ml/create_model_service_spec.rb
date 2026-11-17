@@ -102,6 +102,8 @@ RSpec.describe ::Ml::CreateModelService, feature_category: :mlops do
         expect(model_payload.name).to eq(name)
         expect(Gitlab::Audit::Auditor).to have_received(:audit).with(audit_context)
         expect(model_payload.metadata.count).to be 2
+        expect(model_payload.metadata.find_by(name: 'key1')).to have_attributes(value: 'value1', project_id: project.id)
+        expect(model_payload.metadata.pluck(:created_at, :updated_at).flatten).to all(be_present)
       end
     end
 

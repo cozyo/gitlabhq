@@ -80,9 +80,7 @@ RSpec.describe Gitlab::Template::Finders::GlobalTemplateFinder do
         expect(finder.find('Bar/test-template')).to be_present
       end
 
-      # NOTE: This spec fails, the template Bar/test-template is found
-      # See Gitlab issue: https://gitlab.com/gitlab-org/gitlab/issues/205719
-      xit 'does not find the template without a prefix' do
+      it 'does not find the template without a prefix', skip: 'https://gitlab.com/gitlab-org/gitlab/issues/205719' do
         expect(finder.find('test-template')).to be_nil
       end
 
@@ -107,9 +105,7 @@ RSpec.describe Gitlab::Template::Finders::GlobalTemplateFinder do
           expect(finder.find('Bar/test-template')).to be_nil
         end
 
-        # NOTE: This spec fails, the template Bar/test-template is found
-        # See Gitlab issue: https://gitlab.com/gitlab-org/gitlab/issues/205719
-        xit 'does not find the template without a prefix' do
+        it 'does not find the template without a prefix', skip: 'https://gitlab.com/gitlab-org/gitlab/issues/205719' do
           expect(finder.find('test-template')).to be_nil
         end
 

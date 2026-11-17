@@ -472,17 +472,17 @@ RSpec.describe Issuable, feature_category: :team_planning do
         allow(issue).to receive(:participants).with(user).and_return([])
       end
 
-      it 'returns false when no subcription exists' do
+      it 'returns false when no subscription exists' do
         expect(issue.subscribed?(user, project)).to be_falsey
       end
 
-      it 'returns true when a subcription exists and subscribed is true' do
+      it 'returns true when a subscription exists and subscribed is true' do
         issue.subscriptions.create!(user: user, project: project, subscribed: true)
 
         expect(issue.subscribed?(user, project)).to be_truthy
       end
 
-      it 'returns false when a subcription exists and subscribed is false' do
+      it 'returns false when a subscription exists and subscribed is false' do
         issue.subscriptions.create!(user: user, project: project, subscribed: false)
 
         expect(issue.subscribed?(user, project)).to be_falsey
@@ -494,17 +494,17 @@ RSpec.describe Issuable, feature_category: :team_planning do
         allow(issue).to receive(:participant?).with(user).and_return(true)
       end
 
-      it 'returns false when no subcription exists' do
+      it 'returns false when no subscription exists' do
         expect(issue.subscribed?(user, project)).to be_truthy
       end
 
-      it 'returns true when a subcription exists and subscribed is true' do
+      it 'returns true when a subscription exists and subscribed is true' do
         issue.subscriptions.create!(user: user, project: project, subscribed: true)
 
         expect(issue.subscribed?(user, project)).to be_truthy
       end
 
-      it 'returns false when a subcription exists and subscribed is false' do
+      it 'returns false when a subscription exists and subscribed is false' do
         issue.subscriptions.create!(user: user, project: project, subscribed: false)
 
         expect(issue.subscribed?(user, project)).to be_falsey

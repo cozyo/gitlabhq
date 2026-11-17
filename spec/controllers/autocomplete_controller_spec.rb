@@ -363,7 +363,7 @@ RSpec.describe AutocompleteController do
       before do
         authorized_project.add_guest(user)
 
-        expect(user.can?(:admin_issue, authorized_project)).to be(false)
+        expect(Ability.allowed?(user, :admin_issue, authorized_project)).to be(false)
       end
 
       describe 'GET #projects with project ID' do

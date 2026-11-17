@@ -140,7 +140,7 @@ module Nav
         )
       end
 
-      if current_user.can_create_group?
+      if can?(current_user, :create_group)
         menu_items.push(
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'general_new_group',
@@ -151,7 +151,7 @@ module Nav
       end
 
       if !organization_scoped && ::Organizations::Release.enabled?(:org_creation, current_user) &&
-          current_user.can?(:create_organization)
+          Ability.allowed?(current_user, :create_organization)
         menu_items.push(
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'general_new_organization',
@@ -161,7 +161,7 @@ module Nav
         )
       end
 
-      if !organization_scoped && current_user.can?(:create_snippet)
+      if !organization_scoped && Ability.allowed?(current_user, :create_snippet)
         menu_items.push(
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'general_new_snippet',
@@ -185,9 +185,8 @@ module Nav
 
     def organization_path_options(organization)
       return { organization_path: nil } unless organization_scoped_new_dropdown?
-      return { organization_path: nil } unless organization&.scoped_paths?
 
-      { organization_path: organization.path }
+      { organization_path: organization&.scoped_path }
     end
 
     def invite_members_menu_item(partial:)

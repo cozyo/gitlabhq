@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Discussions API
 ---
 
@@ -29,6 +29,9 @@ Not all discussion types are equally available in the API:
 - DiscussionNote: An individual item in a discussion on an issue, merge request,
   commit, or snippet. Items of type `DiscussionNote` are not returned as part of the Note API.
   Not available in the [Events API](events.md).
+
+GitLab might change a note body before saving it.
+For more information, see [note body normalization](notes.md#note-body-normalization).
 
 ## Discussions pagination
 
@@ -71,6 +74,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the 
 | `notes[].noteable_type` | string  | The type of the noteable object. |
 | `notes[].project_id`    | integer | The ID of the project. |
 | `notes[].resolvable`    | boolean | If `true`, the note can be resolved. |
+{.sortable}
 
 Example request:
 
@@ -235,6 +239,7 @@ Supported attributes:
 | `id`            | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `issue_iid`     | integer           | Yes      | The IID of an issue. |
 | `created_at`    | string            | No       | Date time string, ISO 8601 formatted, such as `2016-03-11T03:45:40Z`. Requires administrator or project/group owner rights. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the created note object.
 
@@ -263,6 +268,7 @@ Supported attributes:
 | `id`            | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `issue_iid`     | integer           | Yes      | The IID of an issue. |
 | `note_id`       | integer           | Yes      | The ID of a thread note. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the updated note object.
 
@@ -481,6 +487,7 @@ Supported attributes:
 | `id`            | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `snippet_id`    | integer           | Yes      | The ID of a snippet. |
 | `created_at`    | string            | No       | Date time string, ISO 8601 formatted, such as `2016-03-11T03:45:40Z`. Requires administrator or project/group owner rights. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the created note object.
 
@@ -509,6 +516,7 @@ Supported attributes:
 | `id`            | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `note_id`       | integer        | Yes      | The ID of a thread note. |
 | `snippet_id`    | integer        | Yes      | The ID of a snippet. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the updated note object.
 
@@ -748,6 +756,7 @@ Supported attributes:
 | `epic_id`       | integer           | Yes      | The ID of an epic. |
 | `id`            | integer or string | Yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group. |
 | `created_at`    | string            | No       | Date time string, ISO 8601 formatted, such as `2016-03-11T03:45:40Z`. Requires administrator or project/group owner rights. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the created note object.
 
@@ -776,6 +785,7 @@ Supported attributes:
 | `epic_id`       | integer           | Yes      | The ID of an epic. |
 | `id`            | integer or string | Yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group. |
 | `note_id`       | integer           | Yes      | The ID of a thread note. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the updated note object.
 
@@ -854,6 +864,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the 
 | `notes[].resolved_at`   | string  | When the note was resolved (ISO 8601 format). |
 | `notes[].position`      | object  | Position information for diff notes. |
 | `notes[].suggestions`   | array   | Array of suggestion objects for the note. |
+{.sortable}
 
 Diff comments also contain position information:
 
@@ -1088,6 +1099,7 @@ Supported attributes for all comments:
 | `position[height]`        | integer           | No                                   | For `image` diff notes, height of the image. |
 | `position[x]`             | float             | No                                   | For `image` diff notes, X coordinate. |
 | `position[y]`             | float             | No                                   | For `image` diff notes, Y coordinate. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the created discussion object.
 
@@ -1163,16 +1175,17 @@ Supported attributes for multiline comments only:
 
 | Attribute                                | Type    | Required | Description |
 |------------------------------------------|---------|----------|-------------|
-| `position[line_range][end][line_code]`   | string  | Yes      | [Line code](#line-code) for the end line. |
-| `position[line_range][end][type]`        | string  | Yes      | Use `new` for lines added by this commit, otherwise `old`. |
+| `position[line_range][end][line_code]`   | string  | No       | [Line code](#line-code) for the end line. |
+| `position[line_range][end][type]`        | string  | No       | Use `new` for an added line and `old` for a removed line. Omit for an unchanged line. |
 | `position[line_range][end][old_line]`    | integer | No       | Old line number of the end line. |
 | `position[line_range][end][new_line]`    | integer | No       | New line number of the end line. |
-| `position[line_range][start][line_code]` | string  | Yes      | [Line code](#line-code) for the start line. |
-| `position[line_range][start][type]`      | string  | Yes      | Use `new` for lines added by this commit, otherwise `old`. |
+| `position[line_range][start][line_code]` | string  | No       | [Line code](#line-code) for the start line. |
+| `position[line_range][start][type]`      | string  | No       | Use `new` for an added line and `old` for a removed line. Omit for an unchanged line. |
 | `position[line_range][start][old_line]`  | integer | No       | Old line number of the start line. |
 | `position[line_range][start][new_line]`  | integer | No       | New line number of the start line. |
 | `position[line_range][end]`              | hash    | No       | Multiline note ending line. |
 | `position[line_range][start]`            | hash    | No       | Multiline note starting line. |
+{.sortable}
 
 The `old_line` and `new_line` parameters inside the `line_range` attribute display the range for
 multi-line comments. For example, "Comment on lines +296 to +297".
@@ -1260,6 +1273,7 @@ Supported attributes:
 | `id`                | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | integer           | Yes      | The IID of a merge request. |
 | `created_at`        | string            | No       | Date time string, ISO 8601 formatted, such as `2016-03-11T03:45:40Z`. Requires administrator or project/group owner rights. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the created note object.
 
@@ -1289,6 +1303,7 @@ Supported attributes:
 | `note_id`           | integer           | Yes      | The ID of a thread note. |
 | `body`              | string            | No       | The content of the note or reply. Exactly one of `body` or `resolved` must be set. |
 | `resolved`          | boolean           | No       | Resolve or reopen the note. Exactly one of `body` or `resolved` must be set. If `resolved` is sent with an empty value, the note is returned unchanged. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the updated note object.
 
@@ -1542,10 +1557,12 @@ Supported attributes:
 | `position[new_line]`      | integer           | No                               | Line number after change. |
 | `position[old_path]`      | string            | No                               | File path before change. |
 | `position[old_line]`      | integer           | No                               | Line number before change. |
+| `position[line_range]`    | hash              | No                               | Line range for a multi-line diff note. For more information, see [parameters for multiline comments](#parameters-for-multiline-comments). |
 | `position[height]`        | integer           | No                               | For `image` diff notes, image height. |
 | `position[width]`         | integer           | No                               | For `image` diff notes, image width. |
 | `position[x]`             | integer           | No                               | For `image` diff notes, X coordinate. |
 | `position[y]`             | integer           | No                               | For `image` diff notes, Y coordinate. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the created discussion object.
 
@@ -1582,6 +1599,7 @@ Supported attributes:
 | `discussion_id` | string            | Yes      | The ID of a thread. |
 | `id`            | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `created_at`    | string            | No       | Date time string, ISO 8601 formatted, such as `2016-03-11T03:45:40Z`. Requires administrator or project/group owner rights. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the created note object.
 
@@ -1610,6 +1628,7 @@ Supported attributes:
 | `discussion_id` | string            | Yes      | The ID of a thread. |
 | `id`            | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `note_id`       | integer           | Yes      | The ID of a thread note. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the updated note object.
 

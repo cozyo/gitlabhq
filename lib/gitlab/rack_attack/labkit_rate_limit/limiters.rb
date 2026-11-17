@@ -12,9 +12,14 @@ module Gitlab
       #                                  own counters
       #   rack_request_mcp             - the MCP throttle, which overlaps the
       #                                  general API one
+      #   rack_request_git_project     - the per-project Git override, which
+      #                                  overlaps the general git throttles for
+      #                                  the same reason
       #
-      # The limiters are built straight from the registry, so an added limiter needs
-      # no change here.
+      # (EE adds one more for the incident-management throttle, which likewise
+      # overlaps the general web throttle.) The limiters are built straight from
+      # the registry, so an added limiter needs no change here -- except in
+      # #synthetic_rules, which names the limiters that take the skip rules.
       #
       # Every rule is always built, regardless of cohort: cohort gates enforcement
       # (whether a matched block becomes a 429, decided in the middleware), not
@@ -125,10 +130,16 @@ module Gitlab
           # the general limiter, whose authenticated API throttle excludes runner-
           # and job-token-authenticated requests on the runner-jobs path (the
           # runner_jobs fact).
+          #
+          # GIT_PROJECT takes the skips because its rules shadow GENERAL's git
+          # rules: a request GENERAL skips must not be blocked by the stricter
+          # per-project companion of a throttle that did not count it. EE's
+          # skip_geo is the case that bites -- verified Geo replication is exempt
+          # there, and without this it would 429 on an overridden project.
           def synthetic_rules(limiter_name)
             rules = [skip_rule(BYPASS_RULE_NAME, { bypass: true }), user_allowlist_rule].compact
 
-            if [ThrottleRegistry::GENERAL, ThrottleRegistry::PROTECTED].include?(limiter_name)
+            if [ThrottleRegistry::GENERAL, ThrottleRegistry::PROTECTED, ThrottleRegistry::GIT_PROJECT].include?(limiter_name)
               ThrottleRegistry.skip_matches.each do |name, match|
                 rules << skip_rule(name, match)
               end
@@ -192,14 +203,14 @@ module Gitlab
           end
 
           def throttle_rule(entry, action)
-            options = entry.definition.options
+            options = entry.options
 
             ::Labkit::RateLimit::Rule.new(
               name: entry.rule_name,
               match: entry.match,
               characteristics: entry.characteristics,
-              limit: ->(_context) { resolve_option(options[:limit]) },
-              period: ->(_context) { resolve_option(options[:period]) },
+              limit: proc { |context| resolve_option(options[:limit], context) },
+              period: proc { |context| resolve_option(options[:period], context) },
               action: action
             )
           end
@@ -219,12 +230,16 @@ module Gitlab
           end
 
           # Rack::Attack options carry either a plain value (e.g. the hardcoded
-          # product-analytics limit) or a proc taking the Rack request and
-          # reading application settings. The procs ignore the request argument,
-          # so passing nil resolves the live setting; labkit coerces the result
-          # to an Integer (periods arrive as ActiveSupport::Duration).
-          def resolve_option(option)
-            value = option.respond_to?(:call) ? option.call(nil) : option
+          # product-analytics limit) or a proc reading application settings;
+          # labkit coerces the result to an Integer (periods arrive as
+          # ActiveSupport::Duration).
+          #
+          # The context is the request's Labkit facts. Most procs ignore it; the
+          # per-project Git ones read their override fact out of it, which is how
+          # a rule resolves a limit that varies per request without rebuilding the
+          # Rule.
+          def resolve_option(option, context = nil)
+            value = option.respond_to?(:call) ? option.call(context) : option
             value.to_i
           end
         end

@@ -17,18 +17,27 @@ module Mcp
         # - Grape::API::Boolean is a boolean
         # - [Integer] is an array of integers
         # - [String] represents a comma-separated string
-        # - DateTime is passed over the wire as an ISO 8601 string
+        # - Date and DateTime are passed over the wire as an ISO 8601 string
         TYPE_CONVERSIONS = {
           '[String, Integer]' => 'string',
           'Grape::API::Boolean' => 'boolean',
           '[Integer]' => { type: 'array', items: { type: 'integer' } },
           '[String]' => 'string',
+          'Date' => 'string',
           'DateTime' => 'string'
         }.freeze
 
         ARRAY_TYPE_PATTERN = /^Array\[(\w+)\]$/
 
         GENERIC_NOT_FOUND_MESSAGE = '404 Not Found'
+
+        # Marks a route call as dispatched by the MCP server. Rack only puts headers in the
+        # env under `HTTP_` keys, so an external request can't set this one.
+        DISPATCH_ENV_KEY = 'gitlab.mcp.tool_dispatch'
+        # Set around the in-process route call so the request logger skips it.
+        SKIP_REQUEST_LOGGING_ENV_KEY = ::Gitlab::GrapeLogging::Middleware::RequestLogger::SKIP_ENV_KEY
+        # Internal result metadata for the route's HTTP status.
+        ROUTE_STATUS_KEY = :route_status
 
         def initialize(name:, route:)
           @name = name
@@ -37,8 +46,17 @@ module Mcp
           @version = @settings[:version] || "0.1.0"
         end
 
+        override :ungovernable?
+        def ungovernable?
+          return true if settings[:ungovernable]
+
+          super
+        end
+
         override :container_arguments
         def container_arguments
+          return {} if ungovernable?
+
           base = case route_boundary_type
                  when :project then { project: :id }
                  when :group then { group: :id }
@@ -93,16 +111,11 @@ module Mcp
           args = params[:arguments]&.slice(*settings[:params]) || {}
           decode_container_arguments!(args)
           request.env[Grape::Env::GRAPE_ROUTING_ARGS].merge!(args)
-          request.env[Rack::REQUEST_METHOD] = route.request_method
           request.env[::Gitlab::Auth::ScopeValidator::MCP_TOOL_CALL_ENV_KEY] = true
 
-          original_format = request.env['api.format']
-          begin
-            status, headers, body = route.app.call(request.env)
-          ensure
-            request.env['api.format'] = original_format
-          end
-          process_response(status, Array(body)[0], headers)
+          status, headers, body = execute_route(request)
+
+          process_response(status, Array(body)[0], headers).merge(ROUTE_STATUS_KEY => status)
         end
 
         def tool_aliases
@@ -110,11 +123,7 @@ module Mcp
         end
 
         def annotations
-          return settings[:annotations] if settings[:annotations].present?
-
-          auto_annotations = {}
-          auto_annotations[:readOnlyHint] = true if route.request_method == 'GET'
-          auto_annotations
+          settings[:annotations] || {}
         end
 
         def toolset
@@ -130,6 +139,40 @@ module Mcp
         end
 
         private
+
+        def execute_route(request)
+          env = request.env
+
+          original_method = env[Rack::REQUEST_METHOD]
+          original_format = env['api.format']
+          original_input = env[Rack::RACK_INPUT]
+          original_dispatch = env[DISPATCH_ENV_KEY]
+
+          env[Rack::REQUEST_METHOD] = route.request_method
+
+          begin
+            # The body is the JSON-RPC envelope; without this, its keys (such as `id`) end up in the route's params.
+            env[Rack::RACK_INPUT] = StringIO.new
+            env[DISPATCH_ENV_KEY] = true
+            env[SKIP_REQUEST_LOGGING_ENV_KEY] = true
+
+            route.app.call(env)
+          ensure
+            env.delete(SKIP_REQUEST_LOGGING_ENV_KEY)
+            env[Rack::REQUEST_METHOD] = original_method
+            env['api.format'] = original_format
+            env[Rack::RACK_INPUT] = original_input
+            restore_env(env, DISPATCH_ENV_KEY, original_dispatch)
+          end
+        end
+
+        def restore_env(env, key, original)
+          if original.nil?
+            env.delete(key)
+          else
+            env[key] = original
+          end
+        end
 
         # Rack percent-decodes path segments before Grape sees them; this in-process call
         # skips Rack, so the URL-encoded path the route docs advertise is decoded here.

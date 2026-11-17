@@ -96,7 +96,7 @@ export default {
         <resource-parent-link :event="event" />
       </template>
     </gl-sprintf>
-    <template v-if="!ref.is_removed" #additional-info>
+    <template v-if="!ref.is_removed && commit" #additional-info>
       <div>
         <gl-link :href="commit.path" class="gl-font-monospace">{{ commit.truncated_sha }}</gl-link>
         <template v-if="commit.title">

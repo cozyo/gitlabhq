@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Organizations::OrganizationUser, type: :model, feature_category: :organization do
+RSpec.describe Organizations::OrganizationUser, feature_category: :organization do
   using RSpec::Parameterized::TableSyntax
 
   describe 'associations' do
@@ -50,6 +50,21 @@ RSpec.describe Organizations::OrganizationUser, type: :model, feature_category: 
           expect { owner.update!(access_level: 'default') }.not_to raise_error
         end
       end
+
+      context 'when the only other owner belongs to a user who cannot sign in' do
+        let_it_be(:blocked_owner) do
+          create(:organization_owner, organization: owner.organization, user: create(:user, :blocked))
+        end
+
+        it 'raises validation error, because that owner cannot hold the organization' do
+          error_message = _(
+            'Validation failed: You cannot change the access of the last owner from the organization'
+          )
+
+          expect { owner.update!(access_level: 'default') }
+            .to raise_error(ActiveRecord::RecordInvalid, error_message)
+        end
+      end
     end
 
     context 'on destroy' do
@@ -57,20 +72,47 @@ RSpec.describe Organizations::OrganizationUser, type: :model, feature_category: 
 
       subject(:organization_user) { create(:organization_user, user: user) }
 
-      it 'prevents user leaving all organizations' do
+      it 'prevents user leaving their home organization' do
         expect { organization_user.destroy! }.to raise_error(ActiveRecord::RecordNotDestroyed)
 
         expect(described_class.exists?(organization_user.id)).to be(true)
-        expect(organization_user.errors[:base]).to include(_('A user must associate with at least one organization'))
+        expect(organization_user.errors[:base]).to include(_('You cannot delete a user from their home organization'))
       end
 
       context 'when user is in multiple organizations' do
         let!(:other_organization_user) { create(:organization_user, organization: create(:organization), user: user) }
 
-        it 'does not prevent user from leaving organization' do
-          organization_user.destroy!
+        it 'prevents user leaving their home organization' do
+          expect { organization_user.destroy! }.to raise_error(ActiveRecord::RecordNotDestroyed)
 
-          expect(organization_user.errors[:base]).to be_empty
+          expect(organization_user.errors[:base]).to include(_('You cannot delete a user from their home organization'))
+        end
+
+        it 'does not prevent user from leaving another organization' do
+          organization_user
+
+          other_organization_user.destroy!
+
+          expect(described_class.exists?(other_organization_user.id)).to be(false)
+          expect(other_organization_user.errors[:base]).to be_empty
+        end
+      end
+
+      context 'when the user is not loaded' do
+        it 'does not block the destroy' do
+          organization_user.user = nil
+
+          expect { organization_user.destroy! }.not_to raise_error
+        end
+      end
+
+      context 'when the home organization record is missing' do
+        subject(:organization_user) { create(:organization_user, :without_common_organization, user: user) }
+
+        it 'prevents user leaving all organizations' do
+          expect { organization_user.destroy! }.to raise_error(ActiveRecord::RecordNotDestroyed)
+
+          expect(organization_user.errors[:base]).to include(_('A user must associate with at least one organization'))
         end
       end
 

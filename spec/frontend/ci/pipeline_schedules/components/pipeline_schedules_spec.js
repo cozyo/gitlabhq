@@ -24,6 +24,7 @@ import takeOwnershipMutation from '~/ci/pipeline_schedules/graphql/mutations/tak
 import getPipelineSchedulesQuery from '~/ci/pipeline_schedules/graphql/queries/get_pipeline_schedules.query.graphql';
 import pipelineScheduleStatusUpdatedSubscription from '~/ci/pipeline_schedules/graphql/subscriptions/ci_pipeline_schedule_status_updated.subscription.graphql';
 import { SCHEDULES_PER_PAGE, TABLE_SORT_STORAGE_KEY } from '~/ci/pipeline_schedules/constants';
+import { reportToSentry } from '~/ci/utils';
 import {
   mockGetPipelineSchedulesGraphQLResponse,
   mockPipelineScheduleNodes,
@@ -44,6 +45,8 @@ Vue.use(VueApollo);
 const $toast = {
   show: jest.fn(),
 };
+
+jest.mock('~/ci/utils');
 
 describe('Pipeline schedules app', () => {
   let wrapper;
@@ -73,6 +76,24 @@ describe('Pipeline schedules app', () => {
   const takeOwnershipMutationHandlerFailed = jest
     .fn()
     .mockRejectedValue(new Error('GraphQL error'));
+  const mutationErrorMessage = 'This endpoint has been requested too many times. Try again later.';
+  const deleteMutationHandlerWithErrors = jest.fn().mockResolvedValue({
+    data: {
+      pipelineScheduleDelete: {
+        ...deleteMutationResponse.data.pipelineScheduleDelete,
+        errors: [mutationErrorMessage],
+      },
+    },
+  });
+  const takeOwnershipMutationHandlerWithErrors = jest.fn().mockResolvedValue({
+    data: {
+      pipelineScheduleTakeOwnership: {
+        ...takeOwnershipMutationResponse.data.pipelineScheduleTakeOwnership,
+        pipelineSchedule: null,
+        errors: [mutationErrorMessage],
+      },
+    },
+  });
 
   const createMockApolloProvider = (
     requestHandlers = [
@@ -194,6 +215,24 @@ describe('Pipeline schedules app', () => {
       expect(findAlert().text()).toBe('There was a problem deleting the pipeline schedule.');
     });
 
+    it('shows the mutation error message without reporting to Sentry', async () => {
+      createComponent([
+        [getPipelineSchedulesQuery, successHandler],
+        [deletePipelineScheduleMutation, deleteMutationHandlerWithErrors],
+        [pipelineScheduleStatusUpdatedSubscription, subscriptionHandler],
+      ]);
+
+      await waitForPromises();
+
+      findDeleteModal().vm.$emit('delete-schedule');
+
+      await waitForPromises();
+
+      expect(findAlert().text()).toBe(mutationErrorMessage);
+      expect(reportToSentry).not.toHaveBeenCalled();
+      expect($toast.show).not.toHaveBeenCalled();
+    });
+
     it('deletes pipeline schedule and refetches query', async () => {
       createComponent([
         [getPipelineSchedulesQuery, successHandler],
@@ -300,6 +339,24 @@ describe('Pipeline schedules app', () => {
       expect(findAlert().text()).toBe(
         'There was a problem taking ownership of the pipeline schedule.',
       );
+    });
+
+    it('shows the mutation error message without reporting to Sentry', async () => {
+      createComponent([
+        [getPipelineSchedulesQuery, successHandler],
+        [takeOwnershipMutation, takeOwnershipMutationHandlerWithErrors],
+        [pipelineScheduleStatusUpdatedSubscription, subscriptionHandler],
+      ]);
+
+      await waitForPromises();
+
+      findTakeOwnershipModal().vm.$emit('take-ownership');
+
+      await waitForPromises();
+
+      expect(findAlert().text()).toBe(mutationErrorMessage);
+      expect(reportToSentry).not.toHaveBeenCalled();
+      expect($toast.show).not.toHaveBeenCalled();
     });
 
     it('takes ownership of pipeline schedule and refetches query', async () => {

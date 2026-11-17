@@ -40,7 +40,7 @@ module Ci
 
     def runner_jobs
       return unless runner
-      raise Gitlab::Access::AccessDeniedError unless can?(current_user, :read_builds, runner)
+      raise Gitlab::Access::AccessDeniedError unless can?(current_user, :read_runner_job, runner)
 
       return jobs_by_type(runner, type).relevant unless params[:match_compatible_runner_only]
 
@@ -106,9 +106,9 @@ module Ci
     end
 
     def filter_by_with_artifacts(builds)
-      return builds.with_any_artifacts if params[:with_artifacts]
+      return builds unless params[:with_artifacts]
 
-      builds
+      builds.with_any_artifacts_lateral
     end
 
     def filter_by_statuses!(builds)

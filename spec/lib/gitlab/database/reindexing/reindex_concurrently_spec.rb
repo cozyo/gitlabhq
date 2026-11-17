@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Database::Reindexing::ReindexConcurrently, '#perform' do
+RSpec.describe Gitlab::Database::Reindexing::ReindexConcurrently, '#perform', feature_category: :database do
   using RSpec::Parameterized::TableSyntax
 
   subject { described_class.new(index, logger: logger).perform }
@@ -70,14 +70,19 @@ RSpec.describe Gitlab::Database::Reindexing::ReindexConcurrently, '#perform' do
     end
   end
 
-  it 'recreates the index using REINDEX with a long statement timeout' do
-    expect_to_execute_in_order(
-      "SET statement_timeout TO '86400s'",
-      "REINDEX INDEX CONCURRENTLY \"public\".\"#{index.name}\"",
-      "RESET statement_timeout"
-    )
+  it 'recreates the index with a raised statement timeout and restores the previous value' do
+    timeout_while_reindexing = nil
 
-    subject
+    allow(connection).to receive(:execute).and_call_original
+    allow(connection).to receive(:execute)
+      .with("REINDEX INDEX CONCURRENTLY \"public\".\"#{index.name}\"")
+      .and_wrap_original do |original, sql|
+        timeout_while_reindexing = connection.select_value('SHOW statement_timeout')
+        original.call(sql.sub(/CONCURRENTLY/, ''))
+      end
+
+    expect { subject }.not_to change { connection.select_value('SHOW statement_timeout') }
+    expect(timeout_while_reindexing).to eq('1d')
   end
 
   it 'raises the transaction timeout to match the statement timeout while reindexing' do
@@ -106,9 +111,7 @@ RSpec.describe Gitlab::Database::Reindexing::ReindexConcurrently, '#perform' do
       it 'drops the dangling indexes while controlling lock_timeout' do
         expect_to_execute_in_order(
           # Regular index rebuild
-          "SET statement_timeout TO '86400s'",
           "REINDEX INDEX CONCURRENTLY \"public\".\"#{index_name}\"",
-          "RESET statement_timeout",
           # Drop _ccnew index
           "SET lock_timeout TO '60000ms'",
           "DROP INDEX CONCURRENTLY IF EXISTS \"public\".\"#{iname(index_name, '_ccnew')}\"",

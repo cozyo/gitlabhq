@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker do
+RSpec.describe Gitlab::DependencyLinker, feature_category: :source_code_management do
   describe '.link' do
     it 'links using GemfileLinker' do
       blob_name = 'Gemfile'

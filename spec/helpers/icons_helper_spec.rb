@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IconsHelper do
+RSpec.describe IconsHelper, feature_category: :design_system do
   let(:icons_path) { ActionController::Base.helpers.image_path("icons.svg") }
   let(:illustrations_full_path) { ActionController::Base.helpers.image_path("illustrations.svg") }
 

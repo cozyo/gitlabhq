@@ -1,3 +1,4 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
@@ -13,7 +14,7 @@ export default () => {
     return false;
   }
 
-  const { activityPath, lastPushEvent } = el.dataset;
+  const { activityPath, lastPushEvent, showUseGitlabLocallyWidget } = el.dataset;
 
   // Parse lastPushEvent - it's already JSON string from backend
   const parsedLastPushEvent = lastPushEvent ? JSON.parse(lastPushEvent) : null;
@@ -28,6 +29,7 @@ export default () => {
     props: {
       activityPath,
       lastPushEvent: parsedLastPushEvent,
+      showUseGitlabLocallyWidget: parseBoolean(showUseGitlabLocallyWidget),
     },
   });
 };

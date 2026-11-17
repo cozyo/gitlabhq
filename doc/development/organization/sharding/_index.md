@@ -67,7 +67,9 @@ The following are examples of a valid sharding key:
     group_id: namespaces
   ```
 
-- (Only for `gitlab_main_user`) The table entries belong only to a user:
+- (Only for `gitlab_main_user`) The table entries belong only to a user.
+  As much as possible, user-scoped data should be limited to only identity,
+  meaning the data that establishes who the user is:
 
   ```yaml
   sharding_key:
@@ -238,7 +240,7 @@ Cross schema references are not allowed, in general.
 When an organization moves to a different cell, all its data stored in organization-level tables must be transferred. This means:
 
 - Organization data cannot depend on cell-local data unless that dependency is consistent or self-healing.
-- Cell-local data can reference organization data because organization data is stable and moves with the organization.
+- Cell-local data (`gitlab_main_cell_local`, but not `gitlab_main_cell_setting`) can reference organization data because organization data is stable and moves with the organization.
 
 ### Acceptable patterns
 
@@ -248,6 +250,10 @@ These cross-schema references are permitted:
 |---|---|---|
 | `gitlab_main_cell_local` | `gitlab_main_org` | Cell-local data can safely reference org data; org data moves with the organization. |
 | `gitlab_ci_cell_local` | `gitlab_ci` | CI/CD cell-local data can reference CI/CD org data. |
+
+It is not safe to reference organization data from `gitlab_main_cell_setting` tables.
+Settings must outlive any one organization, so tables in that schema must not have foreign keys to
+organization or user tables.
 
 ### Implementation guidance
 
@@ -271,9 +277,9 @@ The application must either:
 - Gracefully handle missing or stale references
 - Validate and repair references as part of the migration process
 
-**If cell-local data needs to reference organization data:**
+**If cell-local data (`gitlab_main_cell_local`) needs to reference organization data:**
 
-Use a regular foreign key.
+Use a regular foreign key. This does not apply to `gitlab_main_cell_setting` tables. See [Acceptable patterns](#acceptable-patterns).
 
 ```ruby
 class AddForeignKeyToCellLocalTable < Gitlab::Database::Migration[2.2]
@@ -298,6 +304,8 @@ If it fails with a cross-database foreign key error, either:
 
 1. Use a Loose Foreign Key (recommended for org → cell-local references).
 1. Add to `allowed_cross_database_foreign_keys` with an issue number (pre-existing FKs only).
+   Never add a new foreign key from a `gitlab_main_cell_setting` table. Those pre-existing ones
+   are in `legacy_cell_setting_foreign_keys` and must only shrink.
 
 ### Lesson learned: Avoid unstable identifiers in organization data
 
@@ -311,12 +319,8 @@ When organization data references external sources (like Gitaly), don't persist 
 
 If organization data (like `repository_languages`) persists these unstable IDs, the data becomes inconsistent across cells and cannot be reliably migrated.
 
-**Solutions:**
-
-1. **Use globally stable identifiers**: If organization data must reference external data, use identifiers that are consistent across all cells (for example, from a pre-defined list).
-1. **Don't persist computed data**: If the data is computed on-the-fly and doesn't need to move with the organization, don't persist the IDs in organization tables.
-1. **Make references self-healing**: If you must persist references to cell-local data, ensure they can be regenerated or validated after migration.
-1. **Use Loose Foreign Keys**: For references from organization data to cell-local data, use Loose Foreign Keys so migrations aren't blocked.
+Rather, **use globally stable identifiers**: If organization data must reference external data,
+use identifiers that are consistent across all cells (for example, from a pre-defined list).
 
 See [issue 519895](https://gitlab.com/gitlab-org/gitlab/-/work_items/519895) for a detailed case study.
 
@@ -470,7 +474,6 @@ The keep file contains code that:
 1. If dry run looks good then run the same command without -d flag:
 
    - `bundle exec gitlab-housekeeper -k Keeps::BackfillDesiredShardingKeySmallTable`
-
    - Running the above command will create an MR with the changes 🎉
 
 > Follow the same methods for large tables and use the large table keep. The only difference is that the table won't have a FK for performance reasons.
@@ -747,7 +750,7 @@ When you omit a foreign key for this reason, add the column to `allowed_to_be_mi
    - Set to `no_work_needed` if the table requires no changes for organization transfers.
    - For existing tables where transfer support is not yet implemented, set to a tracking issue
      URL in the format `https://gitlab.com/gitlab-org/gitlab/-/issues/<id>` or `/-/work_items/<id>`.
-     New tables must use `supported`.
+     Do not use a tracking issue for new tables.
 
    Add an entry in alphabetical order:
 
@@ -765,6 +768,71 @@ When you omit a foreign key for this reason, add the column to `allowed_to_be_mi
      update_organization_id_for(YourModel) { |relation| relation.where(user_id: user_ids) }
    end
    ```
+
+#### Choose the service by ownership, not by association
+
+A group transfers independently of its users.
+The two services run at different times and move different rows, so choose the one that matches
+what owns the row.
+
+- `Organizations::Transfer::GroupsService` moves rows owned by a namespace, project, or other
+  group-scoped parent.
+  Scope those rows by that parent.
+- `Organizations::Transfer::UsersService` moves rows owned by a user.
+  Choose this service when a change of user ownership, rather than a group transfer, moves
+  the row.
+  For more information, see
+  [issue 635597](https://gitlab.com/gitlab-org/gitlab/-/issues/635597).
+
+A `created_by_id`, `updated_by_id`, or `author_id` column records who acted, not who owns the row.
+A row moved by one of those columns is detached from its real parent, because the parent moves
+with its group while the row follows an unrelated user.
+Transfer these rows in `GroupsService`, scoped by the parent.
+
+#### Exclude a model that must not follow the user
+
+`UsersService` discovers some models automatically, from their associations rather than from an
+explicit entry.
+Discovery can match the wrong association, so do not rely on it to transfer your model.
+For more information, see
+[issue 635815](https://gitlab.com/gitlab-org/gitlab/-/work_items/635815).
+
+If your model must not follow the user, add it to `skipped_transfer_models` in
+`app/services/organizations/transfer/users_service.rb`, with a comment that explains why:
+
+```ruby
+# Workforce::Person belongs to the tenant that imported the hierarchy, not to the
+# GitLab user it happens to be matched to.
+"Workforce::Person"
+```
+
+#### Tables sharded by both a group and an organization
+
+Some tables have both a `group_id` and an `organization_id` sharding key, where a check constraint
+or an `ExactlyOnePresentValidator` allows only one of the two to be set.
+Check both variants before you record a status, because `no_work_needed` is a claim about the
+whole table.
+
+When `group_id` is set, which is the GitLab.com case for these tables, `organization_id` is `NULL`.
+The group carries the row to the new organization, and `update_organization_id_for` scopes to
+`organization_id = <old organization>`, so it matches no rows.
+
+When `organization_id` is set instead, the organization is the tenant and owns the row directly.
+No group or user transfer moves the row, because the row stays with its organization.
+
+When both variants hold, register the table as `no_work_needed` and record the reason.
+
+#### Verify the registration
+
+`spec/lib/gitlab/organizations/organization_transfer_support_spec.rb` runs every transfer spec and
+compares the tables that are written against the registry.
+The spec fails CI when:
+
+- A table marked `supported` does not have its organization column (such as `organization_id`) written by a transfer service during the transfer specs.
+- A transfer service writes a table's organization column, but the table is not marked `supported` or `no_work_needed`.
+
+The comparison runs only in EE and skips `no_work_needed` entries, so confirm those by hand.
+Run this spec after you change either the registry or a transfer service.
 
 ### Use common organization in factories
 

@@ -254,7 +254,7 @@ RSpec.describe PagesDomain, feature_category: :pages do
   end
 
   describe 'default values' do
-    it do
+    it 'has wildcard and auto SSL disabled, project scope, and pages usage' do
       is_expected.to have_attributes(
         wildcard: false,
         auto_ssl_enabled: false,

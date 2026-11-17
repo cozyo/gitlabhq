@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Manage users and seats associated with your GitLab subscription.
 title: Manage seats
 ---
@@ -175,6 +175,7 @@ For more information, see [issue 441504](https://gitlab.com/gitlab-org/gitlab/-/
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/523468) in GitLab 18.0.
 - Group sharing settings [changed](https://gitlab.com/gitlab-org/gitlab/-/issues/488451) in GitLab 18.7.
 - Automatic restricted access for GitLab Self-Managed [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240092) in GitLab 19.1 [with a feature flag](../administration/feature_flags/_index.md) named `auto_enable_restricted_access_on_self_managed`. Enabled by default.
+- Automatic restricted access for GitLab Self-Managed [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/603259) in GitLab 19.6. Feature flag `auto_enable_restricted_access_on_self_managed` removed.
 
 {{< /history >}}
 
@@ -303,7 +304,7 @@ To buy seats for a subscription:
 
 1. Sign in to the [Customers Portal](https://customers.gitlab.com/).
 1. Go to the **Subscriptions & purchases** page.
-1. Select **Add seats** on the relevant subscription card.
+1. By the relevant subscription, select **Add seats**.
 1. Enter the number of additional users.
 1. Review the **Purchase summary** section. The system lists the total price for all users on the system and a credit for what you've already paid. You are only charged for the net change.
 1. Enter your payment information.

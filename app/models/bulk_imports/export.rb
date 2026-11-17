@@ -3,6 +3,7 @@
 module BulkImports
   class Export < ApplicationRecord
     include Gitlab::Utils::StrongMemoize
+    include FastDestroyAll::Helpers
 
     PENDING = -2
     STARTED = 0
@@ -10,6 +11,7 @@ module BulkImports
     FAILED = -1
     IN_PROGRESS_STATUSES = [PENDING, STARTED].freeze
     MAX_CONCURRENT_RELATION_EXPORTS = 5
+    BATCHES_BATCH_SIZE = 1000
 
     self.table_name = 'bulk_import_exports'
 
@@ -26,6 +28,10 @@ module BulkImports
     validates :relation, :status, presence: true
 
     validate :portable_relation?
+
+    # The FK cascade removes the export uploads without running their callbacks,
+    # which leaves their Upload rows and files behind.
+    before_destroy :remove_uploads
 
     scope :for_status, ->(status) { where(status: status) }
     scope :for_user, ->(user) { where(user: user) }
@@ -111,6 +117,16 @@ module BulkImports
       upload.save!
     end
 
+    def remove_existing_batches!
+      batches.each_batch(of: BATCHES_BATCH_SIZE, column: :batch_number) do |batch_chunk|
+        export_uploads = ExportUpload.for_batches(batch_chunk)
+
+        Upload.destroy_for_associations!(export_uploads, ExportUploader)
+        export_uploads.delete_all
+        batch_chunk.delete_all
+      end
+    end
+
     def relation_has_user_contributions?
       config.relation_has_user_contributions?(relation)
     end
@@ -133,6 +149,29 @@ module BulkImports
 
     def flag_failure_on_offline_export
       offline_export.update_has_failures!
+    end
+
+    private
+
+    # Runs inside the destroy transaction, so file deletion waits for the commit.
+    # remove_existing_batches! runs outside one and deletes the files right away.
+    def remove_uploads
+      batches.each_batch(of: BATCHES_BATCH_SIZE, column: :batch_number) do |batch_chunk|
+        fast_destroy_export_uploads(ExportUpload.for_batches(batch_chunk))
+        batch_chunk.delete_all
+      end
+
+      fast_destroy_export_uploads(ExportUpload.without_batch.where(export_id: id))
+    end
+
+    def fast_destroy_export_uploads(export_uploads)
+      uploads = Upload
+        .for_model_type_and_id(ExportUpload, export_uploads.pluck_primary_key)
+        .for_uploader(ExportUploader)
+
+      perform_fast_destroy(uploads)
+      uploads.delete_all
+      export_uploads.delete_all
     end
   end
 end

@@ -48,14 +48,14 @@ RSpec.describe Mutations::Ci::JobTokenScope::RemoveProject, feature_category: :c
           target_project.add_guest(current_user)
         end
 
-        let(:service) { instance_double('Ci::JobTokenScope::RemoveProjectService') }
+        let(:service) { instance_double(Ci::JobTokenScope::RemoveProjectService) }
 
         context 'with no direction specified' do
           it 'defaults to asking the RemoveProjectService to remove the inbound link' do
             expect(::Ci::JobTokenScope::RemoveProjectService)
               .to receive(:new).with(project, current_user).and_return(service)
             expect(service).to receive(:execute).with(target_project, :inbound)
-              .and_return(instance_double('ServiceResponse', success?: true, payload: link))
+              .and_return(instance_double(ServiceResponse, success?: true, payload: link))
 
             subject
           end
@@ -70,14 +70,14 @@ RSpec.describe Mutations::Ci::JobTokenScope::RemoveProject, feature_category: :c
             expect(::Ci::JobTokenScope::RemoveProjectService)
               .to receive(:new).with(project, current_user).and_return(service)
             expect(service).to receive(:execute).with(target_project, 'inbound')
-              .and_return(instance_double('ServiceResponse', success?: true, payload: link))
+              .and_return(instance_double(ServiceResponse, success?: true, payload: link))
 
             subject
           end
         end
 
         context 'when the service returns an error' do
-          let(:service) { instance_double('Ci::JobTokenScope::RemoveProjectService') }
+          let(:service) { instance_double(Ci::JobTokenScope::RemoveProjectService) }
 
           it 'returns an error response' do
             expect(::Ci::JobTokenScope::RemoveProjectService).to receive(:new).with(project, current_user).and_return(service)

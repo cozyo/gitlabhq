@@ -6,6 +6,12 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
   subject(:definitions) { described_class.definitions }
 
   describe 'verify all definitions' do
+    it 'does not configure loose foreign keys for transient build tables' do
+      child_tables = definitions.map(&:from_table)
+
+      expect(child_tables).not_to include('ci_pending_builds', 'ci_running_builds')
+    end
+
     it 'all definitions have assigned a known gitlab_schema and on_delete' do
       is_expected.to all(
         have_attributes(
@@ -51,6 +57,18 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
           worker_classes = definitions.map { |definition| definition.options[:worker_class] }.uniq
           expect(worker_classes).to be_one, error
         end
+      end
+    end
+
+    it 'assigns runner parent tables to the dedicated CI cleanup worker' do
+      runner_tables = %w[ci_runner_machines ci_runners]
+
+      runner_tables.each do |table|
+        worker_classes = described_class.definitions_by_table.fetch(table).map do |definition|
+          definition.options[:worker_class]
+        end
+
+        expect(worker_classes).to all(eq(LooseForeignKeys::CiRunnersCleanupCronWorker))
       end
     end
 

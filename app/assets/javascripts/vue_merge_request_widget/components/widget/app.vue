@@ -61,8 +61,11 @@ export default {
     isGrouped() {
       return Boolean(this.glFeatures.mergeRequestReportsWidgetGroup && this.mr.reportsTabPath);
     },
+    reportWidgets() {
+      return this.widgets.filter((widget) => !this.emptyWidgets[widget]);
+    },
     hasReportRows() {
-      return this.widgets.some((widget) => !this.emptyWidgets[widget]);
+      return this.reportWidgets.length > 0;
     },
   },
   methods: {
@@ -76,14 +79,19 @@ export default {
 <template>
   <section
     v-if="widgets.length"
-    v-show="!isGrouped || hasReportRows"
+    v-show="hasReportRows"
     role="region"
     :aria-label="__('Merge request reports')"
     data-testid="mr-widget-app"
     class="mr-section-container"
   >
     <div data-testid="reports-widgets-container" class="reports-widgets-container">
-      <merge-reports-widget v-if="isGrouped" :mr="mr" class="mr-widget-section">
+      <merge-reports-widget
+        v-if="isGrouped"
+        :mr="mr"
+        :report-keys="reportWidgets"
+        class="mr-widget-section"
+      >
         <template #reports="{ onReportLoaded, isReportVisible }">
           <component
             :is="widget"
@@ -105,6 +113,7 @@ export default {
         :mr="mr"
         class="mr-widget-section"
         :class="{ 'gl-border-t gl-border-t-section': index > 0 }"
+        @empty="(isEmpty) => onEmpty(widget, isEmpty)"
       />
     </div>
   </section>

@@ -72,6 +72,16 @@ module Gitlab
         Array(script).map(&:to_s)
       end
 
+      def reference_repository_path
+        return unless config_present?
+
+        git_strategy = @config['git_strategy']
+        return unless git_strategy.is_a?(Hash)
+
+        path = git_strategy['reference_repository_path']
+        path if path.is_a?(String) && path.present?
+      end
+
       def cache_config
         return unless config_present?
 
@@ -145,10 +155,20 @@ module Gitlab
       end
 
       def load_config
-        return {} unless file_content
+        content = file_content
+        return {} if content.blank?
 
-        YAML.safe_load(file_content)
-      rescue Psych::SyntaxError => e
+        ::Gitlab::Config::Loader::Yaml.new(content).load_raw!
+      rescue ::Gitlab::Config::Loader::Yaml::DataTooLargeError => e
+        Gitlab::AppLogger.warn(
+          Labkit::Fields::LOG_MESSAGE => 'Duo agent config ignored',
+          Labkit::Fields::ERROR_MESSAGE => e.message,
+          Labkit::Fields::GL_PROJECT_ID => project.id
+        )
+        {}
+      rescue ::Gitlab::Config::Loader::Yaml::NotHashError
+        {}
+      rescue ::Gitlab::Config::Loader::FormatError => e
         Gitlab::ErrorTracking.track_exception(e, project_id: project.id)
         {}
       end
@@ -158,10 +178,7 @@ module Gitlab
         # reporting no blob, and an empty repository has no resolvable revision.
         return if project.empty_repo?
 
-        @file_content ||= candidate_file_content || project.repository.blob_data_at(
-          project.default_branch,
-          CONFIG_FILE_NAME
-        )
+        @file_content ||= candidate_file_content || config_file_content(CONFIG_FILE_NAME)
       end
 
       # Returning nil when the candidate is absent lets file_content fall back, so enabling
@@ -170,7 +187,19 @@ module Gitlab
       def candidate_file_content
         return unless candidate?
 
-        project.repository.blob_data_at(project.default_branch, CANDIDATE_CONFIG_FILE_NAME)
+        config_file_content(CANDIDATE_CONFIG_FILE_NAME)
+      end
+
+      # Reads at most the CI YAML size limit, so an oversized file costs one capped Gitaly read
+      # and is rejected before parsing; Loader::Yaml applies the same limit to what was read.
+      def config_file_content(path)
+        limit = Gitlab::CurrentSettings.max_yaml_size_bytes
+        blob = project.repository.blob_at(project.default_branch, path, limit: limit)
+        return unless blob
+
+        raise ::Gitlab::Config::Loader::Yaml::DataTooLargeError, "#{path} exceeds #{limit} bytes" if blob.size > limit
+
+        blob.data
       end
 
       def candidate?

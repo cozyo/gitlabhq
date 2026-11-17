@@ -28,7 +28,7 @@ describe('CompareVersions', () => {
   const targetBranchName = 'tmp-wine-dev';
   const { commit } = getDiffWithCommit;
 
-  const createWrapper = ({ props = {}, commitArgs = {}, createCommit = true } = {}) => {
+  const createWrapper = ({ commitArgs = {}, createCommit = true } = {}) => {
     if (createCommit) {
       useLegacyDiffs().commit = { ...useLegacyDiffs().commit, ...commitArgs };
     }
@@ -37,7 +37,6 @@ describe('CompareVersions', () => {
     wrapper = mount(CompareVersionsComponent, {
       propsData: {
         toggleFileTreeVisible: true,
-        ...props,
       },
       pinia,
     });

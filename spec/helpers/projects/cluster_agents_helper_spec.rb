@@ -25,7 +25,7 @@ RSpec.describe Projects::ClusterAgentsHelper, feature_category: :deployment_mana
 
     subject { helper.js_cluster_agent_details_data(agent_name, project) }
 
-    it do
+    it 'returns the agent details data with stringified permissions' do
       is_expected.to match({
         agent_name: agent_name,
         project_path: project.full_path,

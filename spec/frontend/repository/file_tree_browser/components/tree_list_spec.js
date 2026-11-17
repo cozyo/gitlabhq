@@ -22,6 +22,7 @@ import { visitUrl } from '~/lib/utils/url_utility';
 import { scrollUp } from '~/lib/utils/scroll_utils';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { useFileTreeBrowserVisibility } from '~/repository/stores/file_tree_browser_visibility';
+import { FTB_FETCH_CONCURRENCY } from '~/repository/constants';
 import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import { mockResponse } from '../mock_data';
 
@@ -47,6 +48,15 @@ describe('Tree List', () => {
   let getQueryHandlerSuccess;
   let userCalloutDismissSpy;
 
+  const createMockApolloWithRef = (handlers) => {
+    const provider = createMockApollo(handlers);
+    provider.defaultClient.cache.writeQuery({
+      query: refQuery,
+      data: { ref: 'main', escapedRef: 'main' },
+    });
+    return provider;
+  };
+
   const { trigger: triggerIntersection } = useMockIntersectionObserver();
   const triggerIntersectionForAll = () => {
     const listItems = wrapper.element.querySelectorAll('[data-item-id]');
@@ -56,18 +66,13 @@ describe('Tree List', () => {
   };
 
   const createComponent = async (apiResponse = mockResponse, options = {}) => {
-    const currentRef = 'main';
     getQueryHandlerSuccess = jest.fn().mockResolvedValue(apiResponse);
     userCalloutDismissSpy = jest.fn();
 
-    apolloProvider = createMockApollo([
+    apolloProvider = createMockApolloWithRef([
       [paginatedTreeQuery, getQueryHandlerSuccess],
       ...(options.blobQueryHandler ? [[blobInfoQuery, options.blobQueryHandler]] : []),
     ]);
-    apolloProvider.defaultClient.cache.writeQuery({
-      query: refQuery,
-      data: { ref: currentRef, escapedRef: currentRef },
-    });
     wrapper = shallowMountExtended(TreeList, {
       apolloProvider,
       pinia,
@@ -202,9 +207,12 @@ describe('Tree List', () => {
       delete window.gon.organization_path;
     });
 
-    it('matches the router base in file row hrefs', () => {
+    // Project paths are not organization scoped. A project in a non-default
+    // organization carries the prefix in its own path instead, so it reaches
+    // the helper as part of projectPath.
+    it('does not nest file row hrefs under the organization', () => {
       expect(findFileRows().at(1).props('file').href).toBe(
-        'http://test.host/o/my-org/group/project/-/blob/main/dir_1/file.txt?ref_type=heads',
+        'http://test.host/group/project/-/blob/main/dir_1/file.txt?ref_type=heads',
       );
     });
   });
@@ -263,6 +271,87 @@ describe('Tree List', () => {
     expect(treeItems.at(1).attributes('aria-posinset')).toBe('2');
   });
 
+  describe('when two folders end in the same entry', () => {
+    const page = ({ trees = [], blobs = [], hasNextPage = false }) => {
+      const response = cloneDeep(mockResponse);
+      const { paginatedTree } = response.data.project.repository;
+      const [node] = paginatedTree.nodes;
+      const [tree] = node.trees.nodes;
+      const [blob] = node.blobs.nodes;
+      // Apollo caches tree entries by webPath, so each entry needs its own
+      const entry = (template, [path, id]) => ({
+        ...template,
+        id,
+        path,
+        flatPath: path,
+        webPath: path,
+      });
+      paginatedTree.pageInfo.hasNextPage = hasNextPage;
+      node.trees.nodes = trees.map((t) => entry(tree, t));
+      node.blobs.nodes = blobs.map((b) => entry(blob, b));
+      return response;
+    };
+
+    beforeEach(async () => {
+      await createComponent(
+        page({
+          trees: [
+            ['a', 'gid://a'],
+            ['b', 'gid://b'],
+          ],
+        }),
+      );
+      getQueryHandlerSuccess
+        .mockResolvedValueOnce(
+          page({
+            blobs: [
+              ['a/one.txt', 'gid://one'],
+              ['a/.gitkeep', 'gid://empty'],
+            ],
+            hasNextPage: true,
+          }),
+        )
+        .mockResolvedValueOnce(page({ blobs: [['b/.gitkeep', 'gid://empty']], hasNextPage: true }));
+
+      findFileRows().at(0).vm.$emit('click-tree');
+      await waitForPromises();
+      findFileRows()
+        .wrappers.find((row) => row.props('file').path === '/b')
+        .vm.$emit('click-tree');
+      await waitForPromises();
+    });
+
+    it('counts each show more button within its own folder', () => {
+      const showMoreItems = findTreeItems().wrappers.filter((item) =>
+        item.attributes('data-item-id').endsWith('gid://empty-show-more'),
+      );
+      expect(showMoreItems.map((item) => item.attributes('data-item-id'))).toEqual([
+        '/a-gid://empty-show-more',
+        '/b-gid://empty-show-more',
+      ]);
+      expect(
+        showMoreItems.map((item) => [
+          item.attributes('aria-setsize'),
+          item.attributes('aria-posinset'),
+        ]),
+      ).toEqual([
+        ['3', '3'],
+        ['2', '2'],
+      ]);
+    });
+
+    it('loads more into the folder of the show more button selected with the keyboard', async () => {
+      getQueryHandlerSuccess.mockResolvedValueOnce(page({ blobs: [['b/two.txt', 'gid://two']] }));
+      findTree().trigger('keydown', { key: 'End' });
+      findTree().trigger('keydown', { key: 'Enter' });
+      await waitForPromises();
+
+      expect(getQueryHandlerSuccess).toHaveBeenLastCalledWith(
+        expect.objectContaining({ path: 'b', nextPageCursor: 'cursor123' }),
+      );
+    });
+  });
+
   it('renders a gl-hover-load directive on file rows', () => {
     const fileRow = findFileRows().at(0); // tree item (type: 'tree')
     const hoverLoadDirective = getBinding(fileRow.element, 'gl-hover-load');
@@ -288,6 +377,11 @@ describe('Tree List', () => {
 
     it('renders a show more button when hasNextPage is true', () => {
       expect(findFileRows().at(2).props('file')).toMatchObject({ isShowMore: true });
+    });
+
+    it('counts the show more button as the last sibling', () => {
+      expect(findTreeItems().at(2).attributes('aria-setsize')).toBe('3');
+      expect(findTreeItems().at(2).attributes('aria-posinset')).toBe('3');
     });
 
     it('fetches the next page', async () => {
@@ -416,6 +510,28 @@ describe('Tree List', () => {
         const files = findFileRows().wrappers.map((w) => w.props('file'));
         expect(files.some((f) => f.isSkeleton)).toBe(false);
       });
+
+      it('renders the show more button after the expanded directory contents', async () => {
+        const subdirResponse = cloneDeep(mockResponse);
+        const [node] = subdirResponse.data.project.repository.paginatedTree.nodes;
+        const [blob] = node.blobs.nodes;
+        const path = 'dir_1/dir_2/child.txt';
+        node.trees.nodes = [];
+        node.blobs.nodes = [{ ...blob, path, flatPath: path, webPath: `/${path}` }];
+        getQueryHandlerSuccess.mockResolvedValueOnce(subdirResponse);
+
+        findFileRows().at(0).vm.$emit('click-tree');
+        await waitForPromises();
+        triggerIntersectionForAll();
+        await nextTick();
+
+        const files = findFileRows().wrappers.map((w) => w.props('file'));
+        expect(files.map((f) => (f.isShowMore ? 'show more' : f.path))).toEqual([
+          '/dir_1/dir_2',
+          '/dir_1/dir_2/child.txt',
+          'show more',
+        ]);
+      });
     });
 
     describe('when last item is a submodule', () => {
@@ -507,7 +623,7 @@ describe('Tree List', () => {
         .mockResolvedValueOnce(dir100Contents); // dir_100 contents
 
       wrapper = shallowMountExtended(TreeList, {
-        apolloProvider: createMockApollo([[paginatedTreeQuery, getQueryHandlerSuccess]]),
+        apolloProvider: createMockApolloWithRef([[paginatedTreeQuery, getQueryHandlerSuccess]]),
         propsData: { projectPath: 'group/project', currentRef: 'main' },
         mocks: { $route: { params: { path: 'dir_100/file.txt' } } },
         stubs: {
@@ -539,7 +655,7 @@ describe('Tree List', () => {
       }
 
       wrapper = shallowMountExtended(TreeList, {
-        apolloProvider: createMockApollo([[paginatedTreeQuery, getQueryHandlerSuccess]]),
+        apolloProvider: createMockApolloWithRef([[paginatedTreeQuery, getQueryHandlerSuccess]]),
         propsData: { projectPath: 'group/project', currentRef: 'main' },
         mocks: { $route: { params: { path: 'dir_99/file.txt' } } },
         stubs: {
@@ -557,7 +673,7 @@ describe('Tree List', () => {
       const deepPath = Array.from({ length: 30 }, (_, i) => `dir_${i}`).join('/');
 
       wrapper = shallowMountExtended(TreeList, {
-        apolloProvider: createMockApollo([[paginatedTreeQuery, getQueryHandlerSuccess]]),
+        apolloProvider: createMockApolloWithRef([[paginatedTreeQuery, getQueryHandlerSuccess]]),
         propsData: { projectPath: 'group/project', currentRef: 'main' },
         mocks: { $route: { params: { path: deepPath } } },
         UserCalloutDismisser: makeMockUserCalloutDismisser({
@@ -581,7 +697,7 @@ describe('Tree List', () => {
       // eslint-disable-next-line no-restricted-properties
       const route = Vue.observable({ params: {} });
       wrapper = shallowMountExtended(TreeList, {
-        apolloProvider: createMockApollo([[paginatedTreeQuery, getQueryHandlerSuccess]]),
+        apolloProvider: createMockApolloWithRef([[paginatedTreeQuery, getQueryHandlerSuccess]]),
         pinia,
         propsData: { projectPath: 'group/project', currentRef: 'main' },
         mocks: { $router: { push: jest.fn() }, $route: route },
@@ -833,6 +949,117 @@ describe('Tree List', () => {
       expect(findTreeItems().at(0).attributes('tabindex')).toBe('0');
     });
 
+    describe('* key with many siblings', () => {
+      const siblingCount = FTB_FETCH_CONCURRENCY + 2;
+      const emptyResponse = cloneDeep(mockResponse);
+      emptyResponse.data.project.repository.paginatedTree.nodes[0].trees.nodes = [];
+      emptyResponse.data.project.repository.paginatedTree.nodes[0].blobs.nodes = [];
+      let pendingResponses;
+      const requestedPaths = () =>
+        getQueryHandlerSuccess.mock.calls.map(([variables]) => variables.path);
+      const findSkeletonRows = () =>
+        findFileRows().filter((fileRow) => fileRow.props('file').isSkeleton);
+      const resolvePendingResponses = async () => {
+        getQueryHandlerSuccess.mockResolvedValue(emptyResponse);
+        pendingResponses.forEach(({ resolve }) => resolve());
+        await waitForPromises();
+      };
+
+      beforeEach(async () => {
+        const response = cloneDeep(mockResponse);
+        const treeNode = response.data.project.repository.paginatedTree.nodes[0];
+        const baseTree = treeNode.trees.nodes[0];
+        treeNode.trees.nodes = Array.from({ length: siblingCount }, (_, index) => ({
+          ...baseTree,
+          id: `gid://gitlab/Tree/${index + 1}`,
+          name: `dir_${index + 1}`,
+          path: `dir_${index + 1}`,
+          flatPath: `dir_${index + 1}`,
+          webPath: `/dir_${index + 1}`,
+        }));
+        treeNode.blobs.nodes = [];
+        await createComponent(response);
+
+        pendingResponses = [];
+        getQueryHandlerSuccess.mockClear();
+        getQueryHandlerSuccess.mockImplementation(
+          () =>
+            new Promise((resolve, reject) => {
+              pendingResponses.push({ resolve: () => resolve(emptyResponse), reject });
+            }),
+        );
+
+        findTree().trigger('keydown', { key: '*' });
+        await waitForPromises();
+      });
+
+      it('expands all siblings but fetches only a few at a time', async () => {
+        expect(getQueryHandlerSuccess).toHaveBeenCalledTimes(FTB_FETCH_CONCURRENCY);
+        expect(findSkeletonRows()).toHaveLength(siblingCount);
+
+        await resolvePendingResponses();
+
+        expect(getQueryHandlerSuccess).toHaveBeenCalledTimes(siblingCount);
+        expect(findSkeletonRows()).toHaveLength(0);
+      });
+
+      it('starts the next queued sibling as soon as one finishes, top to bottom', async () => {
+        expect(requestedPaths()).toEqual(['dir_1', 'dir_2', 'dir_3', 'dir_4']);
+
+        pendingResponses[0].resolve();
+        await waitForPromises();
+
+        expect(requestedPaths()).toEqual(['dir_1', 'dir_2', 'dir_3', 'dir_4', 'dir_5']);
+      });
+
+      describe('when a queued sibling is collapsed before its turn', () => {
+        beforeEach(async () => {
+          findFileRows()
+            .wrappers.find((fileRow) => fileRow.props('file').name === 'dir_5')
+            .vm.$emit('toggle-tree', { stopPropagation: jest.fn() });
+          await resolvePendingResponses();
+        });
+
+        it('does not fetch it', () => {
+          expect(requestedPaths()).toEqual(['dir_1', 'dir_2', 'dir_3', 'dir_4', 'dir_6']);
+        });
+      });
+
+      describe('when a fetch fails', () => {
+        beforeEach(async () => {
+          pendingResponses[0].reject(new Error('Request failed'));
+          await waitForPromises();
+          await resolvePendingResponses();
+        });
+
+        it('does not fetch the remaining queued siblings', () => {
+          expect(requestedPaths()).toEqual(['dir_1', 'dir_2', 'dir_3', 'dir_4']);
+          expect(findSkeletonRows()).toHaveLength(0);
+        });
+
+        it('closes the queued siblings so they can be retried', () => {
+          const isOpened = (name) =>
+            findFileRows()
+              .wrappers.find((fileRow) => fileRow.props('file').name === name)
+              .props('file').opened;
+
+          expect(isOpened('dir_5')).toBe(false);
+          expect(isOpened('dir_6')).toBe(false);
+        });
+      });
+
+      describe('when the tree is destroyed', () => {
+        beforeEach(async () => {
+          wrapper.destroy();
+          await resolvePendingResponses();
+        });
+
+        it('does not fetch queued siblings', () => {
+          expect(getQueryHandlerSuccess).toHaveBeenCalledTimes(FTB_FETCH_CONCURRENCY);
+        });
+      });
+    });
+
     describe('ArrowRight', () => {
       it('opens closed node', async () => {
         await createComponent();
@@ -1061,7 +1288,7 @@ describe('Tree List', () => {
   describe('intersection observer', () => {
     it('renders placeholders before intersection and FileRows after', async () => {
       getQueryHandlerSuccess = jest.fn().mockResolvedValue(mockResponse);
-      apolloProvider = createMockApollo([[paginatedTreeQuery, getQueryHandlerSuccess]]);
+      apolloProvider = createMockApolloWithRef([[paginatedTreeQuery, getQueryHandlerSuccess]]);
 
       wrapper = shallowMountExtended(TreeList, {
         apolloProvider,
@@ -1088,6 +1315,15 @@ describe('Tree List', () => {
 
       expect(findFileRows()).toHaveLength(2);
       expect(findFileRowPlaceholders()).toHaveLength(0);
+    });
+
+    it('renders a placeholder again when a row leaves the viewport', async () => {
+      const [firstItem] = wrapper.element.querySelectorAll('[data-item-id]');
+      triggerIntersection(firstItem, { entry: { isIntersecting: false } });
+      await nextTick();
+
+      expect(findFileRows()).toHaveLength(1);
+      expect(findFileRowPlaceholders()).toHaveLength(1);
     });
   });
 
@@ -1169,6 +1405,7 @@ describe('Tree List', () => {
     const webUrl = 'https://example.com/submodule-project';
     beforeEach(async () => {
       const response = cloneDeep(mockResponse);
+      response.data.project.repository.paginatedTree.pageInfo.hasNextPage = true;
       response.data.project.repository.paginatedTree.nodes[0].submodules.nodes.push({
         __typename: 'Submodule',
         id: 'gid://Submodule123',
@@ -1212,6 +1449,10 @@ describe('Tree List', () => {
       expect(fileRows.at(0).props('file').path).toBe('/dir_1/dir_2');
       expect(fileRows.at(1).props('file').path).toBe('/submodule-project');
       expect(fileRows.at(2).props('file').path).toBe('/dir_1/file.txt');
+    });
+
+    it('renders the show more button after the files', () => {
+      expect(findFileRows().at(3).props('file')).toMatchObject({ isShowMore: true });
     });
   });
 
@@ -1376,7 +1617,7 @@ describe('Tree List', () => {
     ];
 
     wrapper = shallowMountExtended(TreeList, {
-      apolloProvider: createMockApollo([
+      apolloProvider: createMockApolloWithRef([
         [paginatedTreeQuery, jest.fn().mockResolvedValueOnce(response)],
       ]),
       pinia,

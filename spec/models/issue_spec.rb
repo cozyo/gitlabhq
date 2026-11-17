@@ -620,6 +620,26 @@ RSpec.describe Issue, feature_category: :team_planning do
         expect(result).not_to include(issue_in_archived_project)
       end
     end
+
+    context 'with an archived ancestor group' do
+      let_it_be(:archived_group) { create(:group, :archived) }
+      let_it_be(:subgroup) { create(:group, parent: archived_group) }
+      let_it_be(:project_in_subgroup) { create(:project, group: subgroup) }
+
+      let_it_be(:issue_in_subgroup_project) { create(:issue, project: project_in_subgroup) }
+      let_it_be(:group_level_issue_in_archived_group) { create(:issue, :group_level, namespace: archived_group) }
+      let_it_be(:group_level_issue_in_subgroup) { create(:issue, :group_level, namespace: subgroup) }
+
+      it 'excludes project and group-level issues under the archived group' do
+        expect(described_class.non_archived).to contain_exactly(issue_in_active_project, group_level_issue)
+      end
+
+      it 'excludes them when the project join already exists' do
+        result = described_class.left_joins(:project).non_archived(use_existing_join: true)
+
+        expect(result).to contain_exactly(issue_in_active_project, group_level_issue)
+      end
+    end
   end
 
   describe '.order_severity' do
@@ -691,6 +711,26 @@ RSpec.describe Issue, feature_category: :team_planning do
 
       expect(project.issues.order_by_relative_position)
         .to match [issue4, issue3, issue1, issue2]
+    end
+
+    context 'with a positioning root' do
+      let(:root) { project.project_namespace.work_item_positioning_root }
+
+      before do
+        WorkItems::Position.where(work_item_id: issue1.id).delete_all
+      end
+
+      it 'filters by the root in WHERE, dropping issues without a positions row' do
+        expect(project.issues.order_by_relative_position(root))
+          .to match [issue3, issue4, issue2]
+      end
+
+      context 'when not walking the positions index' do
+        it 'filters by the root in the join, keeping issues without a positions row last' do
+          expect(project.issues.order_by_relative_position(root, walk_positions_index: false))
+            .to match [issue3, issue4, issue2, issue1]
+        end
+      end
     end
 
     context 'when read_relative_positions_from_work_item_positions is disabled' do
@@ -1707,7 +1747,9 @@ RSpec.describe Issue, feature_category: :team_planning do
           middle.save!
         end
 
-        shift = recorder.log.find { |q| q.match?(/UPDATE "issues".*IN \(SELECT.*work_item_positions/m) }
+        # Rails 8 writes `update_all` over a join as `UPDATE ... FROM` instead of
+        # an `IN (SELECT ...)` subquery.
+        shift = recorder.log.find { |q| q.match?(/UPDATE "issues".*(IN \(SELECT|FROM).*work_item_positions/m) }
 
         expect(shift).to be_present
         expect(shift).to match(/"work_item_positions"\."relative_position" (=|BETWEEN)/)
@@ -2074,6 +2116,21 @@ RSpec.describe Issue, feature_category: :team_planning do
     end
   end
 
+  describe 'reference extraction context' do
+    let_it_be(:issue_group) { create(:group) }
+
+    it 'extracts references from a group level issue in the context of its group' do
+      issue = create(:issue, :group_level, namespace: issue_group)
+
+      expect_next_instance_of(Gitlab::ReferenceExtractor) do |extractor|
+        expect(extractor).to receive(:analyze).with(anything, hash_including(group: issue_group))
+          .at_least(:once).and_call_original
+      end
+
+      issue.all_references(create(:user))
+    end
+  end
+
   describe 'banzai_render_context' do
     let(:project) { build(:project_empty_repo) }
     let(:issue) { build :issue, project: project }
@@ -2143,7 +2200,7 @@ RSpec.describe Issue, feature_category: :team_planning do
       it 'uses the default work item type' do
         non_persisted_issue = build(:issue, work_item_type: nil)
 
-        expect(non_persisted_issue.issue_type).to eq(WorkItems::TypesFramework::Provider.new.default_issue_type.name.downcase)
+        expect(non_persisted_issue.issue_type).to eq(build(:work_item_system_defined_type, :issue).name.downcase)
       end
     end
   end
@@ -2359,7 +2416,78 @@ RSpec.describe Issue, feature_category: :team_planning do
   describe '#work_item_type_with_default' do
     subject { described_class.new.work_item_type_with_default }
 
-    it { is_expected.to eq(WorkItems::TypesFramework::Provider.new.default_issue_type) }
+    it { is_expected.to eq(build(:work_item_system_defined_type, :issue)) }
+  end
+
+  describe '#work_item_type' do
+    let_it_be(:project_issue) { create(:issue, project: reusable_project) }
+
+    context 'when the project and its namespace are loaded' do
+      it 'hands the loaded project to the namespace' do
+        issue = described_class.preload(:project, :namespace).find(project_issue.id)
+
+        issue.work_item_type
+
+        expect(issue.namespace.project).to be(issue.project)
+      end
+    end
+
+    context 'when only the namespace is loaded' do
+      it 'does not load the project' do
+        issue = described_class.preload(:namespace).find(project_issue.id)
+
+        issue.work_item_type
+
+        expect(issue.association(:project)).not_to be_loaded
+      end
+    end
+  end
+
+  describe '#share_loaded_project_with_namespace' do
+    let_it_be(:project_issue) { create(:issue, project: reusable_project) }
+
+    context 'when the project and its namespace are loaded' do
+      it 'links the project and the namespace both ways' do
+        issue = described_class.preload(:project, :namespace).find(project_issue.id)
+
+        issue.share_loaded_project_with_namespace
+
+        expect(issue.namespace.project).to be(issue.project)
+        expect(issue.project.project_namespace).to be(issue.namespace)
+      end
+    end
+
+    context 'when only the namespace is loaded' do
+      it 'does not load the project' do
+        issue = described_class.preload(:namespace).find(project_issue.id)
+
+        issue.share_loaded_project_with_namespace
+
+        expect(issue.association(:project)).not_to be_loaded
+        expect(issue.namespace.association(:project)).not_to be_loaded
+      end
+    end
+
+    context 'when the project does not own the namespace' do
+      it 'does not link them' do
+        issue = described_class.preload(:project, :namespace).find(project_issue.id)
+        issue.project = Project.find(create(:project).id)
+
+        issue.share_loaded_project_with_namespace
+
+        expect(issue.namespace.association(:project)).not_to be_loaded
+        expect(issue.project.association(:project_namespace)).not_to be_loaded
+      end
+    end
+
+    context 'when the issue belongs to a group' do
+      it 'does not raise' do
+        group_issue = create(:issue, :group_level)
+        issue = described_class.preload(:project, :namespace).find(group_issue.id)
+
+        expect { issue.share_loaded_project_with_namespace }.not_to raise_error
+      end
+    end
   end
 
   describe '#update_search_data!' do
@@ -2429,7 +2557,7 @@ RSpec.describe Issue, feature_category: :team_planning do
   end
 
   describe '#has_widget?' do
-    let(:work_item_type) { create(:work_item_system_defined_type, :task) }
+    let(:work_item_type) { build(:work_item_system_defined_type, :task) }
     let(:issue) { create(:issue, project: reusable_project, work_item_type: work_item_type) }
 
     # Setting a fixed widget here so we don't get a licensed widget from the list as that could break the specs.

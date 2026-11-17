@@ -33,13 +33,13 @@ export const dedupeByFlatPathAndId = (arr) => {
 
 /**
  * Generates a show more item for the file-row component.
- * @param {string} id - Unique id for the entry
+ * @param {string} id - Id of the folder's last loaded entry, which can repeat across folders
  * @param {string} parentPath - The path of the parent directory
  * @param {number} level - Level used for indentation in rendering the tree
  * @returns {Object} Show more item object with id, level, parentPath, and isShowMore properties
  */
 export const generateShowMoreItem = (id, parentPath, level) => ({
-  id: `${id}-show-more`,
+  id: `${parentPath}-${id}-show-more`,
   level,
   parentPath,
   isShowMore: true,

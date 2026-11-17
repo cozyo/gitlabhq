@@ -57,6 +57,14 @@ class GroupMember < Member
     source
   end
 
+  override :hook_prerequisites_met?
+  def hook_prerequisites_met?
+    # Deleting a group cascades through `member_namespace_id`, but `source` is loaded through `source_id`,
+    # which has no foreign key. When the two diverge, a member can outlive the group it points at, and
+    # there is nothing to put in the hook payload. See https://gitlab.com/gitlab-org/gitlab/-/issues/329841.
+    super && group.present?
+  end
+
   # Because source_type is `Namespace`...
   def real_source_type
     Group.sti_name
@@ -84,7 +92,7 @@ class GroupMember < Member
     # callback on Group. In this case, there is no need to refresh the
     # authorizations, because whenever a Group is being destroyed,
     # its projects are also destroyed, so the removal of project_authorizations
-    # will happen behind the scenes via DB foreign keys anyway.
+    # will happen behind the scenes via loose foreign keys anyway.
     return if destroyed_by_association.present?
 
     super

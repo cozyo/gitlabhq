@@ -19,6 +19,8 @@ module Gitlab
             thresholds: {
               type: :integer,
               array: true,
+              required: true,
+              max_size: MAX_THRESHOLDS,
               description: 'Ascending tier boundaries. Values below the first threshold map to `tier_0`, ' \
                 'values at or above the last threshold map to the highest tier.'
             }
@@ -30,7 +32,7 @@ module Gitlab
 
           def to_outer_arel(context)
             bucketed_column = super
-            thresholds = instance_parameter(:thresholds, context[name])
+            thresholds = context[name][:thresholds]
 
             # `Integer()` re-coercion keeps the interpolation injection-safe even
             # when a caller bypasses plan validation.
@@ -42,26 +44,12 @@ module Gitlab
             context[:scope].func('multiIf', arguments)
           end
 
-          def validate_part(part)
-            super
+          def validate_parameters(set)
+            return if valid_thresholds?(set[:thresholds])
 
-            thresholds = instance_parameter(:thresholds, part.configuration)
-
-            if thresholds.blank?
-              return part.errors.add(:thresholds,
-                s_("AggregationEngine|parameter `thresholds` is required"))
-            end
-
-            if thresholds.size > MAX_THRESHOLDS
-              return part.errors.add(:thresholds,
-                format(s_("AggregationEngine|parameter `thresholds` supports at most %{max} values"),
-                  max: MAX_THRESHOLDS))
-            end
-
-            return if valid_thresholds?(thresholds)
-
-            part.errors.add(:thresholds,
-              s_("AggregationEngine|parameter `thresholds` must be strictly ascending positive integers"))
+            set.errors.add(:base,
+              format(s_("AggregationEngine|Parameter `thresholds` of `%{owner}` must be strictly ascending " \
+                "positive integers"), owner: identifier))
           end
 
           private

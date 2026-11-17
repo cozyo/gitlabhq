@@ -46,6 +46,9 @@ export default {
 
       return versions;
     },
+    hasVersions() {
+      return this.formattedSourceVersions.length > 0 && this.formattedTargetVersions.length > 0;
+    },
     isViewingContextCommits() {
       return Boolean(this.contextCommits?.selected);
     },
@@ -119,7 +122,10 @@ export default {
 </script>
 
 <template>
-  <div class="gl-max-w-[max-content] gl-flex-1 gl-py-2 @sm/panel:gl-flex @sm/panel:gl-items-center">
+  <div
+    v-if="hasVersions"
+    class="gl-max-w-[max-content] gl-flex-1 gl-py-2 @sm/panel:gl-flex @sm/panel:gl-items-center"
+  >
     <gl-sprintf :message="$options.i18n.compareMessage">
       <template #target="{ content }">
         <span class="gl-inline-flex gl-items-center gl-whitespace-nowrap">

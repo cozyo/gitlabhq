@@ -1,20 +1,20 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Code Review 플로우
 ---
 
 {{< details >}}
 
 - 티어:  [Free](../../../../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
 {{< collapsible title="모델 정보" >}}
 
-- LLM: Anthropic Claude Sonnet 5 Vertex
+- LLM: Anthropic Claude Sonnet 5.5 Gemini Enterprise Agent Platform
 - GitLab 19.0 이전 버전용 LLM: [기본 LLM](../../../../gitlab_duo/model_selection.md#default-models)(비에이전틱 버전)인 GitLab Duo 코드 검토
 - GitLab.com에서는 **에이전틱 코드 검토** 설정을 사용하여 [다른 모델을 선택](../../../model_selection.md#select-a-model-for-a-feature)할 수 있습니다.
 - GitLab Self-Managed 및 GitLab Dedicated에서는 GitLab 버전에 맞는 설정을 사용하여 [다른 모델을 선택](../../../../../administration/gitlab_duo/model_selection.md#select-a-model-for-code-review-flow)할 수 있습니다.
@@ -29,6 +29,7 @@ title: Code Review 플로우
 - GitLab 18.10부터 GitLab.com의 Free 티어에서 GitLab Credits를 사용하여 이용 가능합니다.
 - LLM이 2026년 5월 20일 Claude Sonnet 4.6 Vertex로 [업데이트](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/5555)되었습니다.
 - LLM이 2026년 8월 6일 Claude Sonnet 5 Vertex로 [업데이트](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/6422)되었습니다.
+- LLM이 2026년 10월 5일에 Claude Sonnet 5.5 Gemini Enterprise Agent Platform으로 [업데이트](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7238)되었습니다.
 
 {{< /history >}}
 
@@ -40,7 +41,7 @@ title: Code Review 플로우
 >
 > 이 페이지는 에이전트 버전을 설명합니다.
 >
-> 두 기능이 어떻게 비교되는지, GitLab Duo Enterprise 사용자를 위해 Code Review 플로우를 켜는 방법에 대한 자세한 내용은 [GitLab Duo를 사용하여 코드 검토](../../../../project/merge_requests/duo_in_merge_requests.md#use-gitlab-duo-to-review-your-code)를 참조하세요.
+> 두 기능의 비교 및 GitLab Duo Enterprise 사용자를 위해 Code Review 플로우를 켜는 방법에 대한 자세한 내용은 [GitLab Duo를 사용하여 코드 검토](../../../../project/merge_requests/duo_in_merge_requests.md#use-gitlab-duo-to-review-your-code)를 참조하세요.
 
 Code Review 플로우는 에이전트 AI로 코드 검토를 간소화하는 데 도움이 됩니다.
 
@@ -51,13 +52,14 @@ Code Review 플로우는 에이전트 AI로 코드 검토를 간소화하는 데
 - 실행 가능한 피드백이 포함된 상세한 검토 주석을 제공합니다.
 - 프로젝트에 맞게 조정된 사용자 지정 검토 지침을 지원합니다.
 
-## 사전 요구 사항 {#prerequisites}
+## 전제 조건 {#prerequisites}
 
-- [GitLab Duo Agent Platform 전제 조건](../../../_index.md#prerequisites)을 충족해야 합니다.
+- [GitLab Duo Agent Platform 사전 요구 사항](../../../_index.md#prerequisites)을 충족합니다.
 - **기본 플로우 허용**과 **코드 리뷰**를 [최상위 그룹](../_index.md#turn-foundational-flows-on-or-off)에 대해 켭니다.
 - 프로젝트에 대한 Developer, Maintainer 또는 Owner 역할이 있어야 합니다.
 - 여러 GitLab Duo 네임스페이스에 속한 경우 [기본 GitLab Duo 네임스페이스 설정](../../../../profile/preferences.md#set-a-default-gitlab-duo-namespace)합니다.
 - [자신의 러너 구성](../../execution/_index.md#configure-runners-to-execute-flows)을 수행하고 `gitlab--duo` 태그 및 Docker 이미지를 지원하는 실행기를 사용하거나, 프로젝트에 [GitLab 호스팅 러너](../../../../../ci/runners/hosted_runners/_index.md)를 켭니다. Code Review 플로우는 CI/CD 작업으로 실행되며 실행을 위해 러너가 필요합니다.
+- 권장하는 방식입니다. 플로우가 프로젝트의 도구 모음 및 종속성에 액세스할 수 있도록 [에이전트 구성 파일](../../execution/_index.md#create-the-agent-configuration-file)을 생성합니다.
 
 ## 플로우 사용 {#use-the-flow}
 
@@ -67,16 +69,14 @@ Code Review 플로우는 GitLab UI 및 REST API를 통해 이용할 수 있습�
 
 {{< history >}}
 
-- GitLab 19.2에서 GitLab Duo Agentic Chat 대화의 플로우 사용이 `agentic_foundational_flow_tool` [기능 플래그](../../../../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/groups/gitlab-org/-/work_items/20484)되었습니다. 기본적으로 활성화되었습니다.
+- GitLab 19.2에서 GitLab Duo Agentic Chat 대화의 플로우 사용이 `agentic_foundational_flow_tool` [기능 플래그](../../../../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/groups/gitlab-org/-/work_items/20484)되었습니다. 기본적으로 활성화되어 있습니다.
+- GitLab 19.5에서 [일반적으로 제공됩니다](https://gitlab.com/gitlab-org/gitlab/-/work_items/605446). 기능 플래그 `agentic_foundational_flow_tool`가 제거되었습니다.
 
 {{< /history >}}
 
-> [!flag]
-> 이 기능의 사용 가능성은 기능 플래그로 제어합니다. 자세한 내용은 기록을 참조하세요.
-
 GitLab UI에서 검토를 요청하려면:
 
-1. 왼쪽 사이드바에서 **코드** > **병합 요청**를 선택하고 병합 요청을 찾습니다.
+1. 왼쪽 사이드바에서 **코드** > **머지 리퀘스트**를 선택하고 머지 리퀘스트를 찾습니다.
 1. 다음 방법 중 하나를 사용하여 검토를 요청합니다.
    - `@GitLabDuo`을 검토자로 할당합니다.
    - 주석 상자에 빠른 작업 `/assign_reviewer @GitLabDuo`을 입력합니다.
@@ -92,7 +92,7 @@ GitLab UI에서 검토를 요청하려면:
 
 {{< details >}}
 
-- 상태:  실험적 기능
+- 상태:  실험
 
 {{< /details >}}
 
@@ -130,6 +130,126 @@ curl --request POST \
 
 자세한 내용은 [GitLab Duo와 상호작용](../../../../project/merge_requests/duo_in_merge_requests.md#interact-with-gitlab-duo)을 참조하세요.
 
+## 승인 및 변경 요청 {#approvals-and-change-requests}
+
+{{< details >}}
+
+- 상태:  베타
+
+{{< /details >}}
+
+{{< history >}}
+
+- GitLab 19.5에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254981)된 [베타](../../../../../policy/development_stages_support.md#beta) [기능 플래그](../../../../../administration/feature_flags/_index.md) `duo_code_review_decisions`로 명명되었습니다. 기본적으로 비활성화되었습니다.
+
+{{< /history >}}
+
+> [!flag]
+> 이 기능의 가용성은 기능 플래그로 제어됩니다. 자세한 내용은 기록을 참조하세요.
+
+GitLab Duo는 검토 결과에 따라 머지 리퀘스트에 대해 승인하거나 변경 요청을 할 수 있습니다:
+
+- GitLab Duo가 댓글할 내용이 없으면 머지 리퀘스트를 승인합니다. GitLab Duo의 승인은 필수 승인에 포함되지 않습니다.
+
+- GitLab Duo가 댓글할 내용을 찾으면 변경 요청을 합니다. 사용자의 변경 요청이 프로젝트의 머지 리퀘스트를 차단하면, GitLab Duo의 요청도 동일한 효과를 갖습니다. GitLab Duo가 후속 검토에서 승인하거나 사용자가 [변경 요청을 무시](../../../../project/merge_requests/reviews/_index.md#bypass-a-request-for-changes)할 때까지 변경 요청이 유지됩니다.
+
+[이슈 634068](https://gitlab.com/gitlab-org/gitlab/-/work_items/634068)에서 이 기능에 대한 피드백을 제공하세요.
+
+프로젝트, 그룹 또는 인스턴스에 대해 이 설정을 켤 수 있습니다.
+
+{{< tabs >}}
+
+{{< tab title="프로젝트" >}}
+
+전제 조건:
+
+- 프로젝트에 대한 Maintainer 또는 Owner 역할.
+
+프로젝트에 대해 GitLab Duo 승인 및 변경 요청을 켜려면:
+
+1. 상단 바에서 **검색 또는 이동**을 선택하고 프로젝트를 찾습니다.
+1. 왼쪽 사이드바에서 **설정** > **머지 리퀘스트**를 선택합니다.
+1. **GitLab Duo 코드 리뷰** 섹션에서 **GitLab Duo가 승인 및 변경 요청 가능**을 선택합니다.
+1. **변경 사항 저장**을 선택합니다.
+
+{{< /tab >}}
+
+{{< tab title="그룹" >}}
+
+전제 조건:
+
+- 그룹의 Owner 역할.
+
+그룹에 대해 GitLab Duo 승인 및 변경 요청을 켜려면:
+
+1. 상단 바에서 **검색 또는 이동**을 선택하고 그룹을 찾습니다.
+1. 왼쪽 사이드바에서 **설정** > **일반**을 선택합니다.
+1. **머지 리퀘스트** 섹션을 확장합니다.
+1. **GitLab Duo 코드 리뷰** 섹션에서 **GitLab Duo가 승인 및 변경 요청 가능**을 선택합니다.
+1. **변경 사항 저장**을 선택합니다.
+
+설정은 그룹에서 프로젝트로 계단식으로 전달됩니다. 더 구체적인 설정이 더 광범위한 설정을 무시합니다.
+
+{{< /tab >}}
+
+{{< tab title="인스턴스" >}}
+
+전제 조건:
+
+- 관리자 액세스
+
+인스턴스에 대해 GitLab Duo 승인 및 변경 요청을 켜려면:
+
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
+1. 왼쪽 사이드바에서 **설정** > **일반**을 선택합니다.
+1. **GitLab Duo 코드 리뷰** 섹션에서 **GitLab Duo가 승인 및 변경 요청 가능**을 선택합니다.
+1. **변경 사항 저장**을 선택합니다.
+
+설정은 인스턴스에서 그룹, 프로젝트 순으로 계단식으로 적용됩니다. 더 구체적인 설정이 더 광범위한 설정을 무시합니다.
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+## 후속 검토 {#follow-up-reviews}
+
+{{< history >}}
+
+- GitLab 19.4에서 `duo_code_review_previous_discussions` [기능 플래그](../../../../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/work_items/608172)되었습니다. 기본적으로 비활성화되었습니다.
+- GitLab 19.5에서 [일반적으로 제공됩니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258170). 기능 플래그 `duo_code_review_previous_discussions`가 제거되었습니다.
+
+{{< /history >}}
+
+후속 검토를 시작하려면 GitLab Duo에 머지 리퀘스트를 다시 검토하도록 요청하세요. [**푸시 시 새 검토 시작**](#start-a-new-review-on-push)이 켜져 있으면 새 변경 사항을 푸시하면 후속 검토도 시작됩니다.
+
+GitLab Duo가 머지 리퀘스트를 다시 검토할 때 이전 검토의 컨텍스트를 사용하여 새로운 변경 사항을 평가합니다.
+
+### 이전 검토의 컨텍스트 {#context-from-earlier-reviews}
+
+후속 검토는 다음 컨텍스트를 사용합니다:
+
+- 모든 답글 및 스레드 해결 여부를 포함하여 GitLab Duo가 이전 검토에서 시작한 인라인 댓글 스레드입니다.
+- GitLab Duo가 인라인 검토 댓글을 남긴 가장 최근의 커밋입니다.
+
+GitLab Duo는 전체 diff를 읽고 댓글을 달 때 다음 규칙을 따릅니다:
+
+- 마지막으로 댓글을 달은 커밋 이후에 추가된 라인에 댓글을 배치합니다.
+- 해당 커밋 이후에 추가된 라인이 없으면 diff의 어디든지 댓글을 배치합니다.
+- 버그, 보안 취약성 또는 데이터 손실과 같은 정확성 문제를 식별하면 diff의 어디든지 댓글을 배치합니다.
+- 스레드가 해결된 경우에도 이전 스레드에서 이미 제시한 요점을 반복하지 않습니다.
+
+후속 검토는 사용자가 시작한 스레드, 일반 머지 리퀘스트 댓글 또는 이전 요약 댓글을 사용하지 않습니다. GitLab Duo의 이전 인라인 댓글이 없으면 다음 검토는 전체 첫 번째 검토입니다.
+
+### 후속 검토와 함께 작업 {#work-with-follow-up-reviews}
+
+GitLab Duo는 이전 스레드에 응답하거나 해결하지 않습니다.
+
+후속 검토에서 최대한 활용하려면:
+
+- 스레드에 댓글을 달아 코드가 올바른 이유를 설명합니다. GitLab Duo는 설명을 수락하고 다시는 그 요점을 제시하지 않습니다. 답글이 없으면 스레드가 해결되어도 GitLab Duo는 검토 요약에서 발견 사항을 미해결로 나열합니다.
+- 수정 사항을 푸시하고 GitLab Duo가 다음 검토에서 확인하도록 합니다.
+- GitLab Duo 발견 사항에 대한 토론을 해당 스레드에 유지합니다. 후속 검토는 GitLab Duo 스레드 외부의 댓글을 읽지 않습니다.
+
 ## 문맥적 인식 {#contextual-awareness}
 
 Code Review 플로우는 두 개의 스테이지에서 실행됩니다.
@@ -143,6 +263,7 @@ Code Review 플로우는 두 개의 스테이지에서 실행됩니다.
    - 머지 리퀘스트 diff입니다.
    - 파일의 원본 버전입니다.
    - 파일 이름입니다.
+   - 후속 검토에서 답글을 포함한 이전 GitLab Duo 검토의 댓글 스레드입니다.
    - 사용자 지정 검토 지침입니다.
 
 제외할 콘텐츠를 지정하려면 [GitLab Duo에서 문맥 제외](../../../context.md#exclude-context-from-gitlab-duo)를 참조하세요.
@@ -185,8 +306,12 @@ Code Review 플로우는 `AGENTS.md`과 `SKILL.md` 파일을 참조하지 않습
 - GitLab 18.4에서 그룹에 대한 자동 검토를 [베타](../../../../../policy/development_stages_support.md#beta)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/554070)했으며 `cascading_auto_duo_code_review_settings` [기능 플래그](../../../../../administration/feature_flags/_index.md)가 있습니다. 기본적으로 비활성화되었습니다.
 - GitLab 18.7에서 `cascading_auto_duo_code_review_settings` 기능 플래그가 [제거](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/213240)되었습니다.
 - GitLab 19.1에서 GitLab.com의 새로운 GitLab Duo 평가판에 대해 그룹 및 애플리케이션에 대한 자동 검토가 [기본적으로 설정](https://gitlab.com/gitlab-org/gitlab/-/work_items/592822)됩니다.
+- 자동 검토는 그룹이 GitLab.com의 GitLab 19.5에서 첫 번째 GitLab Duo 추가 기능을 추가할 때 [기본적으로 켜집니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255855) [기능 플래그](../../../../../administration/feature_flags/_index.md) `auto_enable_duo_code_review_on_duo_add_on_purchase`로 명명되었습니다. 기본적으로 비활성화되었습니다.
 
 {{< /history >}}
+
+> [!flag]
+> 이 기능의 가용성은 기능 플래그로 제어됩니다. 자세한 내용은 기록을 참조하세요.
 
 GitLab Duo의 자동 검토는 프로젝트 또는 그룹의 모든 머지 리퀘스트가 초기 검토를 받도록 합니다.
 
@@ -196,15 +321,18 @@ GitLab Duo의 자동 검토는 프로젝트 또는 그룹의 모든 머지 리�
 - 변경 사항이 없습니다. GitLab Duo가 머지 리퀘스트를 검토하려면 변경 사항을 추가합니다.
 - 설정한 하나 이상의 제외 규칙과 일치합니다. GitLab Duo가 머지 리퀘스트를 검토하도록 하려면 수동으로 검토를 요청합니다.
 
-GitLab 19.1 이상에서 GitLab.com의 새로운 GitLab Duo 평가판의 경우 그룹에 대한 자동 검토가 기본적으로 켜져 있습니다.
+자동 검토는 기본적으로 그룹에 대해 켜져 있습니다:
+
+- GitLab.com의 GitLab 19.1 이후에서 새로운 GitLab Duo 평가판.
+- GitLab.com의 GitLab 19.5 이후에서 새로운 Premium 및 Ultimate 구독을 포함한 첫 번째 [GitLab Duo 추가 기능](../../../../../subscriptions/subscription-add-ons.md)을 추가하는 그룹입니다.
 
 {{< tabs >}}
 
 {{< tab title="프로젝트" >}}
 
-사전 요구 사항:
+전제 조건:
 
-- 프로젝트에 대한 유지 관리자 또는 소유자 역할입니다.
+- 프로젝트에 대한 Maintainer 또는 Owner 역할.
 
 프로젝트에 대한 자동 검토를 켜려면:
 
@@ -217,7 +345,7 @@ GitLab 19.1 이상에서 GitLab.com의 새로운 GitLab Duo 평가판의 경우 
 
 {{< tab title="그룹" >}}
 
-사전 요구 사항:
+전제 조건:
 
 - 그룹의 Owner 역할.
 
@@ -239,12 +367,71 @@ GitLab 19.1 이상에서 GitLab.com의 새로운 GitLab Duo 평가판의 경우 
 
 자동 검토에 대한 크레딧 사용이 어떻게 귀속되는지에 대한 정보는 [실행되는 코드 검토 기능 결정](../../../../project/merge_requests/duo_in_merge_requests.md#determine-which-review-feature-runs)을 참조하세요.
 
+### 푸시 시 새 검토 시작 {#start-a-new-review-on-push}
+
+{{< history >}}
+
+- [도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254523) \- GitLab 19.5에서 도입되었습니다.
+
+{{< /history >}}
+
+사용자가 머지 리퀘스트의 소스 브랜치로 푸시할 때 다음의 모든 조건이 참이면 GitLab Duo는 [후속 검토](#follow-up-reviews)를 시작합니다:
+
+- 프로젝트에 대해 자동 검토가 켜져 있습니다.
+- Code Review 플로우가 아닌 GitLab Duo 코드 리뷰가 머지 리퀘스트 작성자에 대해 실행됩니다.
+- 머지 리퀘스트가 열려 있고 초안이 아닙니다.
+- GitLab Duo는 이미 머지 리퀘스트의 검토자입니다.
+- 푸시가 diff를 변경합니다.
+
+콘텐츠 변경 없이 리베이스하는 것과 같이 diff를 변경하지 않는 푸시는 새 검토를 시작하지 않습니다. 푸시가 발생할 때 GitLab Duo 검토가 진행 중이면 GitLab은 해당 검토를 중지하고 새 검토를 시작합니다.
+
+**푸시 시 새 검토 시작**은 기본적으로 켜져 있습니다. 프로젝트 또는 그룹에 대해 이 기능을 끌 수 있습니다.
+
+{{< tabs >}}
+
+{{< tab title="프로젝트" >}}
+
+전제 조건:
+
+- 프로젝트에 대한 Maintainer 또는 Owner 역할.
+- 자동 검토가 켜져 있습니다.
+
+프로젝트에 대해 이 설정을 변경하려면:
+
+1. 상단 바에서 **검색 또는 이동**을 선택하고 프로젝트를 찾습니다.
+1. 왼쪽 사이드바에서 **설정** > **머지 리퀘스트**를 선택합니다.
+1. **GitLab Duo 코드 리뷰** 섹션에서 **푸시 시 새 검토 시작**을 선택하거나 선택을 해제합니다.
+1. **변경 사항 저장**을 선택합니다.
+
+{{< /tab >}}
+
+{{< tab title="그룹" >}}
+
+전제 조건:
+
+- 그룹의 Owner 역할.
+- 자동 검토가 켜져 있습니다.
+
+그룹에 대해 이 설정을 변경하려면:
+
+1. 상단 바에서 **검색 또는 이동**을 선택하고 그룹을 찾습니다.
+1. 왼쪽 사이드바에서 **설정** > **일반**을 선택합니다.
+1. **머지 리퀘스트** 섹션을 확장합니다.
+1. **GitLab Duo 코드 리뷰** 섹션에서 **푸시 시 새 검토 시작**을 선택하거나 선택을 해제합니다.
+1. **변경 사항 저장**을 선택합니다.
+
+설정은 그룹에서 프로젝트로 계단식으로 전달됩니다. 더 구체적인 설정이 더 광범위한 설정을 무시합니다.
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
 ### 프로젝트에 대한 머지 리퀘스트 제외 {#exclude-merge-requests-for-a-project}
 
 {{< history >}}
 
-- GitLab 19.2에서 `duo_code_review_automated_rules` [플래그](../../../../../administration/feature_flags/_index.md)의 [베타](../../../../../policy/development_stages_support.md#beta)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240236)되었습니다. 기본적으로 활성화되었습니다.
-- GitLab 19.3에서 [일반 공개](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245852)되었습니다. `duo_code_review_automated_rules` 기능 플래그가 제거되었습니다.
+- GitLab 19.2에서 `duo_code_review_automated_rules` [플래그](../../../../../administration/feature_flags/_index.md)의 [베타](../../../../../policy/development_stages_support.md#beta)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240236)되었습니다. 기본적으로 활성화되어 있습니다.
+- GitLab 19.3에서 [일반 공개](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245852)되었습니다. 기능 플래그 `duo_code_review_automated_rules`가 제거되었습니다.
 
 {{< /history >}}
 
@@ -299,7 +486,7 @@ GitLab Duo는 그룹 템플릿 프로젝트의 제외 규칙과 개별 프로젝
 > [!note]
 > 이미 그룹에 대해 [사용자 지정 검토 지침](../../../customize/review_instructions.md#configure-custom-review-instructions-for-a-group)을 저장하도록 프로젝트를 구성했다면 `mr-review-automated-rules.yaml`을(를) 같은 프로젝트에 저장합니다. 그룹에 대한 코드 검토를 커스터마이징할 프로젝트는 하나만 지정할 수 있으므로 GitLab이 자동으로 해당 프로젝트에서 제외 규칙도 확인합니다. 아래의 단계를 다시 따를 필요가 없습니다.
 
-사전 요구 사항:
+전제 조건:
 
 - 그룹의 Owner 역할.
 - 그룹의 프로젝트에 설정할 제외 규칙이 포함되어 있습니다.

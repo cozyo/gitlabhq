@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Types::PermissionTypes::Environment, feature_category: :continuous_delivery do
-  it do
+  it 'exposes the update, destroy, and stop environment permissions' do
     expected_permissions = [
       :update_environment, :destroy_environment, :stop_environment
     ]

@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Webhook events
 description: "List of GitLab webhook events and payloads. Includes JSON examples."
 ---
@@ -551,6 +551,10 @@ Payload example:
 
 ### Comment on a merge request
 
+The `merge_request` object in the payload has the same fields as the
+[`object_attributes` field](#object_attributes-field) of merge request events,
+except `action`, `actioned_at`, `oldrev`, and `system_action`.
+
 Request header:
 
 ```plaintext
@@ -981,6 +985,7 @@ The following fields are deprecated and included for backward compatibility only
 - `actioned_at` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/224849) in GitLab 18.10.
 - `merged_at` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235360) in GitLab 19.1.
 - `target_branch_protected` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/480576) in GitLab 19.2.
+- `added_lines`, `deleted_lines`, `changed_lines`, and `file_count` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268317) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -991,14 +996,18 @@ It includes the following fields:
 |---------------------------------|---------|-------------|
 | `action`                        | String  | The action that triggered the webhook. For example, `open`, `update`, or `merge`. |
 | `actioned_at`                   | String  | When the action that triggered the webhook occurred. |
+| `added_lines`                   | Integer | Number of lines added by the merge request (EE only). See [line counts](#line-counts). |
 | `approval_rules`                | Array   | Array of approval rule objects (EE only). |
 | `assignee_ids`                  | Array   | Array of assignee IDs. |
 | `author_id`                     | Integer | The ID of the merge request author. |
 | `blocking_discussions_resolved` | Boolean | Whether blocking discussions are resolved. |
+| `changed_lines`                 | Integer | Sum of `added_lines` and `deleted_lines` (EE only). See [line counts](#line-counts). |
 | `created_at`                    | String  | When the merge request was created. |
+| `deleted_lines`                 | Integer | Number of lines removed by the merge request (EE only). See [line counts](#line-counts). |
 | `description`                   | String  | The merge request description. |
 | `detailed_merge_status`         | String  | Detailed merge status information. For a list of potential values, see [merge status](../../../api/merge_requests.md#merge-status). |
 | `draft`                         | Boolean | Whether the merge request is a draft. |
+| `file_count`                    | Integer | Number of files changed in the latest diff of the merge request. `0` if the merge request has no diff yet. When the diff exceeds the [diff limits](../../../administration/diff_limits.md), files beyond the limits are not counted. |
 | `first_contribution`            | Boolean | Whether this is the author's first contribution. |
 | `head_pipeline_id`              | Integer | The ID of the head pipeline. |
 | `human_time_change`             | String  | Human-readable time change. |
@@ -1040,6 +1049,17 @@ It includes the following fields:
 | `updated_at`                    | String  | When the merge request was last updated. |
 | `updated_by_id`                 | Integer | The ID of the user who last updated it. |
 | `url`                           | String  | The URL to the merge request. |
+
+#### Line counts
+
+The `added_lines`, `deleted_lines`, and `changed_lines` fields:
+
+- Are `null` until the merge request is merged. GitLab stores the line counts when the
+  merge request is merged, to avoid computing them for every event. To get the size of
+  an open merge request, use the [merge request diffs API](../../../api/merge_requests.md#list-merge-request-diffs).
+- Can be `null` in the `merge` event if GitLab cannot compute the line counts in time.
+- Exclude files beyond the [diff limits](../../../administration/diff_limits.md).
+  For larger diffs, they are lower than the actual size of the merge request.
 
 ### `changes` field
 
@@ -1434,6 +1454,10 @@ recommended alternatives, see [deprecated fields](#deprecated-fields).
         "created_at": "2026-01-16T05:56:22.000Z"
       }
     ],
+    "added_lines": null,
+    "deleted_lines": null,
+    "changed_lines": null,
+    "file_count": 3,
     "action": "open",
     "actioned_at": "2026-01-16T05:56:26.000Z"
   },
@@ -1558,6 +1582,7 @@ Payload example:
 - `object_attributes.default_branch` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606357) in GitLab 19.3.
 - `object_attributes.root_pipeline_id`, `bridges`, and `source_pipeline.bridge_id` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241952) in GitLab 19.2 [with a feature flag](../../../administration/feature_flags/_index.md) named `ci_pipeline_otlp_trace_correlation`. Disabled by default.
 - `object_attributes.root_pipeline_id`, `bridges`, and `source_pipeline.bridge_id` [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260524) in GitLab 19.5. Feature flag `ci_pipeline_otlp_trace_correlation` removed.
+- `builds[].exit_code` and `bridges[].exit_code` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/637131) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -1573,9 +1598,13 @@ The payload also includes these attributes for pipeline relationships:
   If the pipeline is not a child pipeline, the value is the ID of the pipeline itself.
 - `bridges`: The trigger jobs in the pipeline.
   Each entry has the same attributes as a `builds` entry, except `artifacts_file`, and includes `"bridge": true`.
+  For bridges, `runner` and `exit_code` are always `null`.
 - `source_pipeline.bridge_id`: The ID of the upstream trigger job that created the pipeline.
   The value is `null` if the upstream job is not a trigger job.
   `source_pipeline` is included only when the pipeline has an upstream pipeline.
+- `builds[].exit_code`: The exit code that GitLab stored when the job failed.
+  GitLab stores values from 0 to 32767, so a larger exit code is stored as 32767.
+  The value is `null` if the job didn't fail or the runner reported no exit code.
 
 Request header:
 
@@ -1676,6 +1705,7 @@ Payload example:
       "duration": null,
       "queued_duration": null,
       "failure_reason": null,
+      "exit_code": null,
       "when": "manual",
       "manual": true,
       "allow_failure": false,
@@ -1708,6 +1738,7 @@ Payload example:
       "duration": 17.0,
       "queued_duration": 196.0,
       "failure_reason": null,
+      "exit_code": null,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1747,6 +1778,7 @@ Payload example:
       "duration": 17.0,
       "queued_duration": 196.0,
       "failure_reason": "script_failure",
+      "exit_code": 137,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1785,6 +1817,7 @@ Payload example:
       "duration": 17.0,
       "queued_duration": 196.0,
       "failure_reason": null,
+      "exit_code": null,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1823,6 +1856,7 @@ Payload example:
       "duration": null,
       "queued_duration": null,
       "failure_reason": null,
+      "exit_code": null,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1857,6 +1891,7 @@ Payload example:
       "duration": 100.0,
       "queued_duration": 1.0,
       "failure_reason": null,
+      "exit_code": null,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1892,6 +1927,11 @@ Job events are triggered when the status of a job changes. Trigger jobs are excl
 The `commit.id` in the payload is the ID of the pipeline, not the ID of the commit.
 
 Job events triggered by blocked users are not processed.
+
+When the `sidekiq_concurrency_limit_use_free_slots_Ci::ExecuteBuildHooksWorker` feature flag is enabled, events might arrive out of order.
+The flag is disabled by default.
+Under high load, an event for a later status can arrive before an event for an earlier status of the same job.
+The `build_status` field describes the job's status when the event occurred, not necessarily its current status.
 
 Request header:
 
@@ -2765,6 +2805,10 @@ The available values for `object_attributes.action` in the payload are:
 
 - `award` to add a reaction
 - `revoke` to remove a reaction
+
+For a merge request or a comment on a merge request, the `merge_request` object in the payload
+has the same fields as the [`object_attributes` field](#object_attributes-field) of merge request events,
+except `action`, `actioned_at`, `oldrev`, and `system_action`.
 
 Request header:
 

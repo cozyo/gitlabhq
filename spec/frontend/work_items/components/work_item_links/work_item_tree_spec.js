@@ -34,12 +34,11 @@ import * as utils from '~/work_items/utils';
 import {
   mockRolledUpCountsByType,
   namespaceWorkItemTypesQueryResponse,
-  workItemHierarchyTreeResponse,
-  workItemHierarchyPaginatedTreeResponse,
-  workItemHierarchyTreeEmptyResponse,
-  workItemHierarchyNoUpdatePermissionResponse,
-  workItemHierarchyTreeSingleClosedItemResponse,
-  buildFeaturesTreeResponse,
+  workItemHierarchyTreeFeaturesResponse,
+  workItemHierarchyPaginatedTreeFeaturesResponse,
+  workItemHierarchyTreeEmptyFeaturesResponse,
+  workItemHierarchyNoUpdatePermissionFeaturesResponse,
+  workItemHierarchyTreeSingleClosedItemFeaturesResponse,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 jest.mock('~/alert');
@@ -52,7 +51,7 @@ describe('WorkItemTree', () => {
 
   const workItemHierarchyTreeResponseHandler = jest
     .fn()
-    .mockResolvedValue(workItemHierarchyTreeResponse);
+    .mockResolvedValue(workItemHierarchyTreeFeaturesResponse);
   const namespaceWorkItemTypesQueryHandler = jest
     .fn()
     .mockResolvedValue(namespaceWorkItemTypesQueryResponse);
@@ -81,7 +80,6 @@ describe('WorkItemTree', () => {
     workItemHierarchyTreeHandler = workItemHierarchyTreeResponseHandler,
     shouldWaitForPromise = true,
     closedChildrenCount = 0,
-    workItemFeaturesField = false,
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemTree, {
       propsData: {
@@ -109,7 +107,6 @@ describe('WorkItemTree', () => {
       provide: {
         hasSubepicsFeature,
         closedChildrenCount,
-        glFeatures: { workItemFeaturesField },
       },
       stubs: { CrudComponent },
     });
@@ -148,7 +145,9 @@ describe('WorkItemTree', () => {
 
   it('displays empty state if there are no children', async () => {
     await createComponent({
-      workItemHierarchyTreeHandler: jest.fn().mockResolvedValue(workItemHierarchyTreeEmptyResponse),
+      workItemHierarchyTreeHandler: jest
+        .fn()
+        .mockResolvedValue(workItemHierarchyTreeEmptyFeaturesResponse),
     });
 
     expect(findEmptyState().exists()).toBe(true);
@@ -194,13 +193,13 @@ describe('WorkItemTree', () => {
     async ({ formType, childType }) => {
       createComponent();
 
-      wrapper.vm.showAddForm(formType, childType);
+      wrapper.vm.showAddForm(formType, { id: 'gid://gitlab/WorkItems::Type/1', name: childType });
       await nextTick();
 
       expect(findForm().exists()).toBe(true);
       expect(findForm().props()).toMatchObject({
         formType,
-        childrenType: childType,
+        childrenType: expect.objectContaining({ name: childType }),
         parentWorkItemType: 'Objective',
         parentConfidential: false,
       });
@@ -217,13 +216,13 @@ describe('WorkItemTree', () => {
       async ({ formType, childType }) => {
         createComponent({ hasSubepicsFeature: false, workItemType: 'Epic' });
 
-        wrapper.vm.showAddForm(formType, childType);
+        wrapper.vm.showAddForm(formType, { id: 'gid://gitlab/WorkItems::Type/1', name: childType });
         await nextTick();
 
         expect(findForm().exists()).toBe(true);
         expect(findForm().props()).toMatchObject({
           formType,
-          childrenType: childType,
+          childrenType: expect.objectContaining({ name: childType }),
         });
       },
     );
@@ -241,13 +240,13 @@ describe('WorkItemTree', () => {
       async ({ formType, childType }) => {
         createComponent({ hasSubepicsFeature: true, workItemType: 'Epic' });
 
-        wrapper.vm.showAddForm(formType, childType);
+        wrapper.vm.showAddForm(formType, { id: 'gid://gitlab/WorkItems::Type/1', name: childType });
         await nextTick();
 
         expect(findForm().exists()).toBe(true);
         expect(findForm().props()).toMatchObject({
           formType,
-          childrenType: childType,
+          childrenType: expect.objectContaining({ name: childType }),
         });
       },
     );
@@ -260,7 +259,7 @@ describe('WorkItemTree', () => {
         canUpdateChildren: false,
         workItemHierarchyTreeHandler: jest
           .fn()
-          .mockResolvedValue(workItemHierarchyNoUpdatePermissionResponse),
+          .mockResolvedValue(workItemHierarchyNoUpdatePermissionFeaturesResponse),
       });
     });
 
@@ -280,7 +279,7 @@ describe('WorkItemTree', () => {
     beforeEach(async () => {
       workItemTreeQueryHandler = jest
         .fn()
-        .mockResolvedValue(workItemHierarchyPaginatedTreeResponse);
+        .mockResolvedValue(workItemHierarchyPaginatedTreeFeaturesResponse);
 
       await createComponent({
         workItemHierarchyTreeHandler: workItemTreeQueryHandler,
@@ -304,24 +303,13 @@ describe('WorkItemTree', () => {
       expect(workItemTreeQueryHandler).toHaveBeenCalled();
     });
 
-    // Covered for both data paths so appending stays agnostic of the
-    // `work_item_features_field` flag: `widgets[]` (off) and `features` (on).
-    describe.each`
-      dataPath       | workItemFeaturesField
-      ${'widgets[]'} | ${false}
-      ${'features'}  | ${true}
-    `('with the $dataPath data path', ({ workItemFeaturesField }) => {
+    describe('with a second page of children', () => {
       const secondPageChildId = 'gid://gitlab/WorkItem/99999';
       let initialChildIds;
 
-      // When the flag is on the tree reads children from `features.hierarchy`
-      // instead of `widgets[]`, so reshape the fixtures to match that path.
-      const toResponse = (widgetsResponse) =>
-        workItemFeaturesField ? buildFeaturesTreeResponse(widgetsResponse) : widgetsResponse;
-
       beforeEach(async () => {
         // A distinct second page so we can tell "append" from "replace".
-        const secondPageSource = cloneDeep(workItemHierarchyPaginatedTreeResponse);
+        const secondPageSource = cloneDeep(workItemHierarchyPaginatedTreeFeaturesResponse);
         const hierarchyWidget = utils.findHierarchyWidget(secondPageSource.data.workItem);
         hierarchyWidget.children.nodes = [
           { ...hierarchyWidget.children.nodes[0], id: secondPageChildId, iid: '99999' },
@@ -334,12 +322,11 @@ describe('WorkItemTree', () => {
 
         const paginatedHandler = jest
           .fn()
-          .mockResolvedValueOnce(toResponse(workItemHierarchyPaginatedTreeResponse))
-          .mockResolvedValueOnce(toResponse(secondPageSource));
+          .mockResolvedValueOnce(workItemHierarchyPaginatedTreeFeaturesResponse)
+          .mockResolvedValueOnce(secondPageSource);
 
         await createComponent({
           workItemHierarchyTreeHandler: paginatedHandler,
-          workItemFeaturesField,
         });
 
         initialChildIds = findWorkItemLinkChildrenWrapper()
@@ -383,7 +370,10 @@ describe('WorkItemTree', () => {
   it('emits `addChild` event when form emits `addChild` event', async () => {
     createComponent();
 
-    wrapper.vm.showAddForm(FORM_TYPES.create, WORK_ITEM_TYPE_NAME_OBJECTIVE);
+    wrapper.vm.showAddForm(FORM_TYPES.create, {
+      id: 'gid://gitlab/WorkItems::Type/1',
+      name: WORK_ITEM_TYPE_NAME_OBJECTIVE,
+    });
     await nextTick();
     findForm().vm.$emit('add-child');
 
@@ -524,7 +514,7 @@ describe('WorkItemTree', () => {
       await createComponent({
         workItemHierarchyTreeHandler: jest
           .fn()
-          .mockResolvedValue(workItemHierarchyTreeSingleClosedItemResponse),
+          .mockResolvedValue(workItemHierarchyTreeSingleClosedItemFeaturesResponse),
       });
       await findMoreActions().vm.$emit('toggle-show-closed');
     });
@@ -546,7 +536,7 @@ describe('WorkItemTree', () => {
     await createComponent({
       workItemHierarchyTreeHandler: jest
         .fn()
-        .mockResolvedValue(workItemHierarchyTreeSingleClosedItemResponse),
+        .mockResolvedValue(workItemHierarchyTreeSingleClosedItemFeaturesResponse),
     });
 
     expect(wrapper.findByTestId('work-item-no-child-items-open').exists()).toBe(false);
@@ -562,7 +552,9 @@ describe('WorkItemTree', () => {
 
   it('does not render the component if there are no children and user does not have permission to update children', async () => {
     await createComponent({
-      workItemHierarchyTreeHandler: jest.fn().mockResolvedValue(workItemHierarchyTreeEmptyResponse),
+      workItemHierarchyTreeHandler: jest
+        .fn()
+        .mockResolvedValue(workItemHierarchyTreeEmptyFeaturesResponse),
       canUpdateChildren: false,
     });
 
@@ -685,7 +677,7 @@ describe('WorkItemTree', () => {
       await createComponent({
         workItemHierarchyTreeHandler: jest
           .fn()
-          .mockResolvedValue(workItemHierarchyTreeEmptyResponse),
+          .mockResolvedValue(workItemHierarchyTreeEmptyFeaturesResponse),
       });
 
       expect(findCrudComponent().props('collapsed')).toBe(true);

@@ -972,6 +972,22 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
 
       it_behaves_like '#user_cherry_pick with a gRPC error'
     end
+
+    context 'when the commit is not found' do
+      let(:raised_error) { GRPC::NotFound.new('cherry-pick: commit lookup: commit not found') }
+      let(:expected_error) { Gitlab::Git::Repository::CommitNotFound }
+      let(:expected_error_message) { nil }
+
+      it_behaves_like '#user_cherry_pick with a gRPC error'
+    end
+
+    context 'when a different NOT_FOUND error is raised' do
+      let(:raised_error) { GRPC::NotFound.new('repository not found') }
+      let(:expected_error) { GRPC::NotFound }
+      let(:expected_error_message) { nil }
+
+      it_behaves_like '#user_cherry_pick with a gRPC error'
+    end
   end
 
   shared_examples '#user_revert with a gRPC error' do
@@ -1120,6 +1136,20 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
       it_behaves_like '#user_revert with a gRPC error'
     end
 
+    context 'when the commit is not found' do
+      let(:raised_error) { GRPC::NotFound.new('revert commit lookup: commit not found') }
+      let(:expected_error) { Gitlab::Git::Repository::CommitNotFound }
+
+      it_behaves_like '#user_revert with a gRPC error'
+    end
+
+    context 'when a different NOT_FOUND error is raised' do
+      let(:raised_error) { GRPC::NotFound.new('repository not found') }
+      let(:expected_error) { GRPC::NotFound }
+
+      it_behaves_like '#user_revert with a gRPC error'
+    end
+
     context 'with expected_old_oid' do
       let(:target_sha) { '6d394385cf567f80a8fd85055db1ab4c5295806f' }
       let(:request_with_expected_old_oid) do
@@ -1232,6 +1262,46 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
           }
 
         expect { subject }.to raise_error(RuntimeError, 'expected response stream to finish')
+      end
+
+      context 'when a composite identity service account is linked to the user', :request_store do
+        let_it_be(:service_account) { create(:user, :service_account, composite_identity_enforced: true) }
+
+        before do
+          ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, user, context: link_context)
+        end
+
+        context 'with the authentication context' do
+          let(:link_context) { :authentication }
+
+          it 'runs as the service account but keeps the user as committer', :aggregate_failures do
+            expect(Gitaly::UserRebaseConfirmableRequest::Header).to receive(:new)
+              .with(hash_including(user: an_object_having_attributes(
+                gl_id: Gitlab::GlId.gl_id(service_account),
+                gl_username: service_account.username,
+                name: user.name,
+                email: user.commit_email_or_default
+              )))
+              .and_call_original
+
+            rebased_commit = Gitlab::Git::Commit.find(repository, subject)
+
+            expect(rebased_commit.committer_email).to eq(user.commit_email_or_default)
+            expect(rebased_commit.committer_name).to eq(user.name)
+          end
+        end
+
+        context 'with the permission check context' do
+          let(:link_context) { :permission_check }
+
+          it 'runs as the user' do
+            expect(Gitaly::UserRebaseConfirmableRequest::Header).to receive(:new)
+              .with(hash_including(user: gitaly_user))
+              .and_call_original
+
+            subject
+          end
+        end
       end
 
       shared_examples '#rebase with an error' do

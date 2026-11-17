@@ -17,9 +17,9 @@ RSpec.describe 'projects/settings/repository/_protected_branches', feature_categ
     allow(view).to receive_messages(project_protected_branch_path: 'http://protected-branch-url.com', paginate: '')
   end
 
-  context 'when a user has admin_protected_branch allowed' do
+  context 'when a user has update_protected_branch allowed' do
     before do
-      allow(view).to receive(:can?).with(user, :admin_protected_branch, project).and_return(true)
+      allow(view).to receive(:can?).with(user, :update_protected_branch, project).and_return(true)
     end
 
     it 'renders the section titles' do
@@ -34,9 +34,9 @@ RSpec.describe 'projects/settings/repository/_protected_branches', feature_categ
     end
   end
 
-  context 'when a user does not have admin_protected_branch allowed' do
+  context 'when a user does not have update_protected_branch allowed' do
     before do
-      allow(view).to receive(:can?).with(user, :admin_protected_branch, project).and_return(false)
+      allow(view).to receive(:can?).with(user, :update_protected_branch, project).and_return(false)
     end
 
     it 'does not render the section titles' do

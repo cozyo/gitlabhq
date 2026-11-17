@@ -1,6 +1,6 @@
 ---
-source_checksum: 776499c268c36544
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: 5f71a9683ac184d1
+distilled_at_sha: 0598d6c1b5bb294276c7c644f29291505d54c4c1
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -100,8 +100,9 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 ### Code Comments
 
 - Focus comments on the "why" (rationale, constraints, edge cases), not the "what" or "how".
+- Keep comment prose within three lines and move longer rationale to the MR description or issue. The `Gitlab/CommentLength` cop excludes YARD tag lines and `@example` blocks, blank lines, magic comments, RuboCop directives, and the comment directly above a class or module.
 - Add a link to a tracking issue in any comment describing a follow-up action or technical debt.
-- Document every new or updated method with a short description of what it does; use YARD syntax (`@param` for each argument, `@return` for methods with an explicit return value), separate the description from YARD tags with a blank line, and use linkable references (e.g., `{Order#order_ids_by_email}`) when referring to other methods or classes.
+- Document every new or updated method with YARD tags (`@param` for each argument and `@return` for an explicit return value); add a one-line description only when the name and signature do not explain the method, and separate it from the tags with a blank line. Use linkable references (e.g., `{Order#order_ids_by_email}`) when referring to other methods or classes.
 - Annotate methods whose return value should not be used with `@return [void]` and explicitly `return nil` at the end.
 
 ### Gotchas
@@ -143,4 +144,3 @@ For the full picture, see:
 - doc/development/rails_initializers.md
 - doc/development/code_comments.md
 - doc/development/rubocop_development_guide.md
-

@@ -356,6 +356,19 @@ describe('copyGLQLNodeAsGFM', () => {
     expect(el.innerHTML).toBe('<time title="Jan 1, 2026">1 day ago</time>');
   });
 
+  it('leaves out elements marked data-gfm-ignore from both formats', async () => {
+    mockSecureContext();
+    const el = createMockElement();
+    el.innerHTML = '<span>Shown</span><span data-gfm-ignore>Hidden</span>';
+
+    await copyGLQLNodeAsGFM(el);
+
+    const [copied] = CopyAsGFM.nodeToGFM.mock.calls.at(-1);
+    expect(copied.innerHTML).toBe('<span>Shown</span>');
+    expect((await writtenFormats()).html).toBe('<div><span>Shown</span></div>');
+    expect(el.innerHTML).toBe('<span>Shown</span><span data-gfm-ignore="">Hidden</span>');
+  });
+
   it('prepends a given label to both formats', async () => {
     mockSecureContext();
 

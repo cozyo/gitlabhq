@@ -22,6 +22,10 @@ module Gitlab
             Gitlab::Graphql::Pagination::ExternallyPaginatedArrayConnection)
 
           schema.connections.add(
+            Gitlab::Graphql::WindowedArray,
+            Gitlab::Graphql::Pagination::WindowedArrayConnection)
+
+          schema.connections.add(
             Array,
             Gitlab::Graphql::Pagination::ArrayConnection)
 

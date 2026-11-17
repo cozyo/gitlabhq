@@ -10,10 +10,6 @@ prepare-as-if-foss-branch:
   stage: prepare
   needs: []
   timeout: 10m
-  variables:
-    # The script replaces .git with a FOSS clone. Depth 20 on a stable branch
-    # also auto-follows release tags, a second full fetch that exceeds the timeout.
-    GIT_DEPTH: "1"
   environment:
     name: "as-if-foss/${CI_MERGE_REQUEST_IID}"
     auto_stop_in: 2 weeks
@@ -26,15 +22,9 @@ prepare-as-if-foss-branch:
     - mv gitlab-foss/.git .
     - rm -r gitlab-foss
   script:
-    # See: https://gitlab.com/gitlab-org/merge-train/-/blob/041d942ae1b5615703b7a786982340b61620e7c5/bin/merge-train#L228-239
+    # Same steps as merge-train's gitlab-foss sync.
     - git checkout VERSION
-    - rm -rf ee
-    - rm -rf qa/spec/ee
-    - rm -rf qa/qa/specs/features/ee
-    - rm -rf qa/qa/ee
-    - rm -f qa/qa/ee.rb
-    - rm -f CHANGELOG-EE.md
-    - rm -f changelogs/*-ee.md
+    - sh scripts/remove-ee-only-paths.sh
     - git add -A
     # --allow-empty accounts for the edge case where FOSS matchess EE repository
     # and a merge request only contains EE related changes.
@@ -81,6 +71,7 @@ start-as-if-foss:
       - GITLAB_LARGE_RUNNER_OPTIONAL
       - GLCI_MEDIUM_RUNNER_REQUIRED
       - GLCI_PRODUCTION_ASSETS_RUNNER_OPTIONAL
+      - GLCI_BUILDX_RUNNER_OPTIONAL
       - GLCI_PUSH_RAILS_TEST_FAILURE_ISSUES_TO_GCS
       - GLCI_EXPORT_TEST_METRICS
       # Forward the parent's Ruby version selection, like as-if-jh does.
@@ -95,6 +86,7 @@ start-as-if-foss:
     GITLAB_LARGE_RUNNER_OPTIONAL: $GITLAB_LARGE_RUNNER_OPTIONAL
     GLCI_MEDIUM_RUNNER_REQUIRED: $GLCI_MEDIUM_RUNNER_REQUIRED
     GLCI_PRODUCTION_ASSETS_RUNNER_OPTIONAL: $GLCI_PRODUCTION_ASSETS_RUNNER_OPTIONAL
+    GLCI_BUILDX_RUNNER_OPTIONAL: $GLCI_BUILDX_RUNNER_OPTIONAL
     # Variables for `detect-tests` to work in FOSS
     FIND_CHANGES_MERGE_REQUEST_PROJECT_PATH: $FIND_CHANGES_MERGE_REQUEST_PROJECT_PATH
     FIND_CHANGES_MERGE_REQUEST_IID: $FIND_CHANGES_MERGE_REQUEST_IID

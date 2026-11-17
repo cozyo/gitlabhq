@@ -1,7 +1,7 @@
 <script>
 import { GlModal, GlSprintf, GlLink, GlButton } from '@gitlab/ui';
 import SafeHtml from '~/vue_shared/directives/safe_html';
-import { glEmojiTag } from '~/emoji';
+import { buildGlEmojiTag } from '~/emoji/gl_emoji_tag';
 import { s__, sprintf } from '~/locale';
 import Tracking from '~/tracking';
 import { getHideAlertModalCookie, setHideAlertModalCookie } from '../utils';
@@ -69,7 +69,7 @@ export default {
   },
   computed: {
     alertEmoji() {
-      return glEmojiTag('rotating_light');
+      return buildGlEmojiTag('rotating_light');
     },
     // Guards against a stale response recommending the version already running.
     recommendedStableVersions() {

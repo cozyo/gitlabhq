@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: DAP Repository Flows
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Code Suggestions helps you write code in GitLab more efficiently by using AI to suggest code as you type.
 title: Code Suggestions
 ---
@@ -9,7 +9,7 @@ title: Code Suggestions
 {{< details >}}
 
 - Tier: [Free](../../../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
-- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
 
 {{< /details >}}
 
@@ -26,10 +26,10 @@ title: Code Suggestions
 - [Changed](https://gitlab.com/gitlab-org/fulfillment/meta/-/issues/2031) to require the GitLab Duo Pro add-on on February 15, 2024. Previously, this feature was included with Premium and Ultimate subscriptions.
 - [Changed](https://gitlab.com/gitlab-org/fulfillment/meta/-/issues/2031) to require the GitLab Duo Pro or GitLab Duo Enterprise add-on for all supported GitLab versions starting October 17, 2024.
 - [Introduced support for Fireworks AI-hosted Qwen2.5 code completion model](https://gitlab.com/groups/gitlab-org/-/work_items/15850) in GitLab 17.6, with a flag named `fireworks_qwen_code_completion`.
-- [Removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/187397) support for Qwen2.5 code completion model in GitLab 17.11.
+- [Removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/525573) support for Qwen2.5 code completion model in GitLab 17.11. Feature flag `fireworks_qwen_code_completion` removed.
 - Enabled Fireworks hosted `Codestral` by default via the feature flag `use_fireworks_codestral_code_completion` in GitLab 17.11.
 - Changed to include GitLab Duo Core in GitLab 18.0.
-- Enabled Fireworks hosted `Codestral` as the default model in GitLab 18.1.
+- Enabled Fireworks hosted `Codestral` as the default model in GitLab 18.1. Feature flag `use_fireworks_codestral_code_completion` removed.
 - [Changed](https://gitlab.com/gitlab-org/gitlab/-/issues/545489) the default model for code generation to Claude Sonnet 4 in GitLab 18.2.
 - [Removed](https://gitlab.com/gitlab-org/gitlab/-/issues/462750) feature flag `code_suggestions_context` in GitLab 18.6.
 - Available on the Free tier on GitLab.com with GitLab Credits in GitLab 18.10.
@@ -186,7 +186,7 @@ in memory by the model vendor.
 Prompt caching significantly improves latency by avoiding the re-processing of
 cached prompt and input data. The cached data is never logged to any persistent storage.
 
-You can [turn off prompt caching](../../../gitlab_duo/data_usage.md#turn-off-prompt-caching):
+You can [turn prompt caching on or off](../../../gitlab_duo/data_usage.md#turn-prompt-caching-on-or-off):
 
 - On GitLab.com: For a top-level group.
 - On GitLab Self-Managed: For an instance.
@@ -207,6 +207,10 @@ For this direct connection to work, the IDE must be able to connect to `https://
 possible (for example, because of network restrictions), you can disable direct connections for all users. If you do this,
 code completion requests are sent indirectly through the GitLab Self-Managed instance, which in turn sends the requests
 to the AI Gateway. This might result in your requests having higher latency.
+
+Direct connections are not available when code completion uses a self-hosted model.
+In that case, code completion requests are always sent through the GitLab Self-Managed instance,
+and you cannot select a connection method.
 
 Editor extensions use the GitLab Language Server to communicate with the AI Gateway for code suggestions.
 

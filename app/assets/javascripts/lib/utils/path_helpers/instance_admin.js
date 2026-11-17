@@ -1423,6 +1423,45 @@ export const lfkBacklogCheckResultsAdminDatabaseDiagnosticsPath = /*#__PURE__*/ 
 /**
  * Generates the Rails route:
  *
+ * - href: `/admin/database_diagnostics/active_session_history(.:format)`
+ * - Path helper: `active_session_history_admin_database_diagnostics_path`
+ * - URL helper: `active_session_history_admin_database_diagnostics_url`
+ * - controller#action: `admin/database_diagnostics#active_session_history`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const activeSessionHistoryAdminDatabaseDiagnosticsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"database_diagnostics"],[2,[7,"/"],[2,[6,"active_session_history"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/admin/database_diagnostics/active_session_history_queries(.:format)`
+ * - Path helper: `active_session_history_queries_admin_database_diagnostics_path`
+ * - URL helper: `active_session_history_queries_admin_database_diagnostics_url`
+ * - controller#action: `admin/database_diagnostics#active_session_history_queries`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const activeSessionHistoryQueriesAdminDatabaseDiagnosticsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"database_diagnostics"],[2,[7,"/"],[2,[6,"active_session_history_queries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/admin/database_diagnostics/active_session_history_timeline(.:format)`
+ * - Path helper: `active_session_history_timeline_admin_database_diagnostics_path`
+ * - URL helper: `active_session_history_timeline_admin_database_diagnostics_url`
+ * - controller#action: `admin/database_diagnostics#active_session_history_timeline`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const activeSessionHistoryTimelineAdminDatabaseDiagnosticsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"database_diagnostics"],[2,[7,"/"],[2,[6,"active_session_history_timeline"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
  * - href: `/admin/database_diagnostics(.:format)`
  * - Path helper: `admin_database_diagnostics_path`
  * - URL helper: `admin_database_diagnostics_url`
@@ -1432,6 +1471,19 @@ export const lfkBacklogCheckResultsAdminDatabaseDiagnosticsPath = /*#__PURE__*/ 
  * @returns {string} route path
  */
 export const adminDatabaseDiagnosticsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"database_diagnostics"],[1,[2,[8,"."],[3,"format"]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/admin/database_pre_upgrade_checks(.:format)`
+ * - Path helper: `admin_database_pre_upgrade_checks_path`
+ * - URL helper: `admin_database_pre_upgrade_checks_url`
+ * - controller#action: `admin/database_pre_upgrade_checks#index`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const adminDatabasePreUpgradeChecksPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"database_pre_upgrade_checks"],[1,[2,[8,"."],[3,"format"]]]]]]]);
 
 /**
  * Generates the Rails route:

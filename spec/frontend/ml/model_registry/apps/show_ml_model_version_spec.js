@@ -6,6 +6,7 @@ import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_help
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { visitUrlWithAlerts } from '~/lib/utils/url_utility';
 import { createAlert } from '~/alert';
+import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import { ShowMlModelVersion } from '~/ml/model_registry/apps';
 import ModelVersionDetail from '~/ml/model_registry/components/model_version_detail.vue';
 import ModelVersionPerformance from '~/ml/model_registry/components/model_version_performance.vue';
@@ -57,6 +58,7 @@ jest.mock('~/ml/model_registry/components/model_version_artifacts.vue', () => {
 });
 
 jest.mock('~/alert');
+jest.mock('~/lib/utils/copy_to_clipboard');
 jest.mock('~/lib/utils/url_utility', () => ({
   ...jest.requireActual('~/lib/utils/url_utility'),
   visitUrlWithAlerts: jest.fn(),
@@ -198,6 +200,14 @@ describe('ml/model_registry/apps/show_model_version.vue', () => {
       it('shows the copy mlflow id button', () => {
         expect(findCopyMlflowIdButton().exists()).toBe(true);
         expect(findCopyMlflowIdButton().props('icon')).toBe('copy-to-clipboard');
+      });
+
+      it('copies the mlflow id when the copy button is clicked', async () => {
+        await findCopyMlflowIdButton().vm.$emit('click');
+
+        expect(copyToClipboard).toHaveBeenCalledWith(
+          modelVersionWithCandidateAndAuthor.candidate.eid,
+        );
       });
 
       it('shows the mlflow label string', () => {

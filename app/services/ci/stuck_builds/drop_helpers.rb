@@ -5,8 +5,8 @@ module Ci
     module DropHelpers
       BATCH_SIZE = 100
 
-      def drop(builds, failure_reason:)
-        fetch(builds) do |build|
+      def drop(builds, failure_reason:, runtime_limiter: nil)
+        fetch(builds, runtime_limiter: runtime_limiter) do |build|
           drop_build :outdated, build, failure_reason
         end
       end
@@ -39,7 +39,8 @@ module Ci
         end
       end
 
-      def fetch(builds)
+      # The block must change each build so it leaves the result set, or this never ends.
+      def fetch(builds, runtime_limiter: nil)
         loop do
           jobs = builds.includes(:job_definition, :runner, project: [:namespace, :route])
             .limit(BATCH_SIZE)
@@ -50,8 +51,13 @@ module Ci
           preload_pending_states(jobs)
 
           jobs.each do |job|
+            # Checked per build, not per batch: dropping is slow enough that a batch can run for minutes.
+            break if runtime_limiter&.over_time?
+
             Gitlab::ApplicationContext.with_context(project: job.project) { yield(job) }
           end
+
+          break if runtime_limiter&.over_time?
         end
       end
       # rubocop: enable CodeReuse/ActiveRecord

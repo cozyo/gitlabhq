@@ -28,7 +28,7 @@ module WebHooks
 
       log_data['request_headers']['X-Gitlab-Token'] = _('[REDACTED]') if hook.token?
 
-      WebHookLog.insert_log!(web_hook: hook, **log_data)
+      WebHookLog.insert_log!({ web_hook: hook, **log_data })
     end
 
     def mask_response_headers
@@ -43,10 +43,15 @@ module WebHooks
       end
     end
 
-    # Perform this operation within an `Gitlab::ExclusiveLease` lock to make it
+    # Perform state writes within an `Gitlab::ExclusiveLease` lock to make it
     # safe to be called concurrently from different workers.
     def update_hook_failure_state
       return unless hook.auto_disabling_enabled?
+
+      if healthy_success?
+        hook.parent.update_last_webhook_failure(hook) if hook.parent
+        return
+      end
 
       in_lock(lock_name, ttl: LOCK_TTL, sleep_sec: LOCK_SLEEP, retries: LOCK_RETRY) do |_retried|
         hook.reset # Reload within the lock so properties are guaranteed to be current.
@@ -71,6 +76,23 @@ module WebHooks
       # To avoid WebHookLog being created twice in case an exception is raised
       # when updating the hook status and the job retried.
       Gitlab::ErrorTracking.track_exception(e, hook_id: hook.id)
+    end
+
+    def healthy_success?
+      response_category == :ok &&
+        hook.recent_failures == 0 &&
+        hook.disabled_until.nil? &&
+        Feature.enabled?(:skip_web_hook_failure_state_lock_when_healthy, feature_flag_actor)
+    end
+
+    def feature_flag_actor
+      if hook.project_id
+        ::Project.actor_from_id(hook.project_id)
+      elsif hook.group_id
+        ::Group.actor_from_id(hook.group_id)
+      else
+        Feature.current_request
+      end
     end
 
     def lock_name

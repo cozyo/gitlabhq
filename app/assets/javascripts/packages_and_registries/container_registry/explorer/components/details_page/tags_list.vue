@@ -20,6 +20,7 @@ import {
   ALERT_SUCCESS_TAGS,
   ALERT_DANGER_TAGS,
   REMOVE_TAGS_BUTTON_TITLE,
+  REMOVE_TAG_DISABLED_FOR_ARCHIVED,
   TAGS_LIST_TITLE,
   GRAPHQL_PAGE_SIZE,
   GRAPHQL_PAGE_SIZE_METADATA_ENABLED,
@@ -64,10 +65,16 @@ export default {
       default: false,
       required: false,
     },
+    showArchivedHint: {
+      type: Boolean,
+      default: false,
+      required: false,
+    },
   },
   emits: ['delete'],
   i18n: {
     REMOVE_TAGS_BUTTON_TITLE,
+    REMOVE_TAG_DISABLED_FOR_ARCHIVED,
     TAGS_LIST_TITLE,
   },
   apollo: {
@@ -108,6 +115,10 @@ export default {
     },
     hideBulkDelete() {
       return this.hasNoTags || this.tags.length === this.unSelectableItemIds.length;
+    },
+    // On archived projects, show the delete actions disabled with a hint instead of hiding them.
+    showDeleteActions() {
+      return !this.hideBulkDelete || this.showArchivedHint;
     },
     unSelectableItemIds() {
       return this.tags
@@ -160,6 +171,13 @@ export default {
     },
   },
   methods: {
+    archivedHintFor(tag) {
+      if (!this.showArchivedHint) return '';
+      const { immutable, minimumAccessLevelForDelete } = tag.protection ?? {};
+      return immutable || minimumAccessLevelForDelete === 'ADMIN'
+        ? ''
+        : this.$options.i18n.REMOVE_TAG_DISABLED_FOR_ARCHIVED;
+    },
     deleteTags(toBeDeleted) {
       this.itemsToBeDeleted = toBeDeleted;
       this.track('click_button');
@@ -250,7 +268,7 @@ export default {
       />
       <template v-else>
         <registry-list
-          :hidden-delete="hideBulkDelete"
+          :hidden-delete="!showDeleteActions"
           :items="tags"
           :un-selectable-item-ids="unSelectableItemIds"
           id-property="name"
@@ -263,7 +281,8 @@ export default {
               :disabled="disabled"
               :selected="isSelected(item)"
               :selectable="isSelectable(item)"
-              :can-delete="!hideBulkDelete"
+              :can-delete="showDeleteActions"
+              :disabled-tooltip="archivedHintFor(item)"
               @select="selectItem(item)"
               @delete="deleteTags([item])"
             />

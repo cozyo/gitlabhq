@@ -1,5 +1,6 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { cloneDeep } from 'lodash-es';
 import { GlCollapsibleListbox, GlModal, GlPopover, GlSprintf } from '@gitlab/ui';
 import { sprintf } from '~/locale';
 import * as util from '~/lib/utils/url_utility';
@@ -94,6 +95,7 @@ describe('View branch rules', () => {
 
   const createComponent = async ({
     canAdminProtectedBranches = true,
+    canDeleteCustomBranchRule = true,
     canReadProtectedBranches = true,
     squashOptionsFeatureAvailable = true,
     canReadSquashOption = true,
@@ -122,6 +124,7 @@ describe('View branch rules', () => {
         protectedBranchesPath,
         branchRulesPath,
         canAdminProtectedBranches,
+        canDeleteCustomBranchRule,
         canReadProtectedBranches,
         squashOptionsFeatureAvailable,
         canReadSquashOption,
@@ -321,7 +324,7 @@ describe('View branch rules', () => {
 
     it('closes drawer and refetches data after successful update', async () => {
       await createComponent();
-      jest.spyOn(wrapper.vm.$apollo.queries.squashOption, 'refetch').mockResolvedValue({});
+      jest.spyOn(wrapper.vm.$apollo.queries.squashOptions, 'refetch').mockResolvedValue({});
 
       findSquashSettingSection().vm.$emit('edit');
       await nextTick();
@@ -331,7 +334,57 @@ describe('View branch rules', () => {
       await waitForPromises();
 
       expect(drawer.props('isOpen')).toBe(false);
-      expect(wrapper.vm.$apollo.queries.squashOption.refetch).toHaveBeenCalledTimes(1);
+      expect(wrapper.vm.$apollo.queries.squashOptions.refetch).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when another branch rule with the same name is listed first', () => {
+      const doNotAllowSquashOption = {
+        option: 'Do not allow',
+        helpText: 'Squashing is never performed and the checkbox is hidden.',
+        __typename: 'SquashOption',
+      };
+
+      const buildSquashOptionResponse = (squashOption) => {
+        const response = cloneDeep(squashOptionMockResponse);
+        const { nodes } = response.data.project.branchRules;
+        const [selectedRule] = nodes;
+
+        if (squashOption) selectedRule.squashOption = squashOption;
+        nodes.unshift({
+          ...selectedRule,
+          id: 'gid://gitlab/Projects/BranchRule/10',
+          squashOption: null,
+        });
+
+        return response;
+      };
+
+      it('renders the squash option of the selected branch rule', async () => {
+        await createComponent({
+          squashOptionQueryHandler: jest.fn().mockResolvedValue(buildSquashOptionResponse()),
+        });
+
+        expect(findSquashSettingSection().text()).toContain('Encourage');
+        expect(findSquashSettingsDrawer().props('selectedOption')).toBe('Encourage');
+      });
+
+      it('renders the updated squash option after it is edited', async () => {
+        const squashOptionQueryHandler = jest
+          .fn()
+          .mockResolvedValueOnce(buildSquashOptionResponse())
+          .mockResolvedValue(buildSquashOptionResponse(doNotAllowSquashOption));
+
+        await createComponent({ squashOptionQueryHandler });
+
+        expect(findSquashSettingSection().text()).toContain('Encourage');
+
+        findSquashSettingSection().vm.$emit('edit');
+        await nextTick();
+        findSquashSettingsDrawer().vm.$emit('submit', 'NEVER');
+        await waitForPromises();
+
+        expect(findSquashSettingSection().text()).toContain('Do not allow');
+      });
     });
 
     it('renders squash settings section', () => {
@@ -623,11 +676,46 @@ describe('View branch rules', () => {
       });
     });
 
+    describe('when canDeleteCustomBranchRule is false', () => {
+      beforeEach(async () => {
+        await createComponent({ canDeleteCustomBranchRule: false });
+      });
+
+      it('renders delete rule button for a protected branch rule', () => {
+        expect(findDeleteRuleButton().exists()).toBe(true);
+      });
+    });
+
     it('does not render delete rule button when target is All branches', () => {
       jest.spyOn(util, 'getParameterByName').mockReturnValueOnce('All branches');
       createComponent();
 
       expect(findDeleteRuleButton().exists()).toBe(false);
+    });
+
+    describe('when target is All protected branches', () => {
+      describe.each`
+        canAdminProtectedBranches | canDeleteCustomBranchRule | buttonExists
+        ${true}                   | ${false}                  | ${false}
+        ${false}                  | ${true}                   | ${true}
+        ${true}                   | ${true}                   | ${true}
+      `(
+        'when canAdminProtectedBranches is $canAdminProtectedBranches and canDeleteCustomBranchRule is $canDeleteCustomBranchRule',
+        ({ canAdminProtectedBranches, canDeleteCustomBranchRule, buttonExists }) => {
+          beforeEach(async () => {
+            jest.spyOn(util, 'getParameterByName').mockReturnValueOnce('All protected branches');
+            await createComponent({
+              canAdminProtectedBranches,
+              canDeleteCustomBranchRule,
+              branchRulesQueryHandler: predefinedBranchRulesMockRequestHandler,
+            });
+          });
+
+          it(`${buttonExists ? 'renders' : 'does not render'} delete rule button`, () => {
+            expect(findDeleteRuleButton().exists()).toBe(buttonExists);
+          });
+        },
+      );
     });
 
     it('renders delete rule button', () => {
@@ -689,6 +777,31 @@ describe('View branch rules', () => {
         captureError: true,
         message: 'Something went wrong while deleting branch rule.',
         error: expect.any(Error),
+      });
+    });
+
+    describe('when the delete mutation returns an error', () => {
+      beforeEach(async () => {
+        const errorResponseHandler = jest.fn().mockResolvedValue({
+          data: {
+            branchRuleDelete: {
+              errors: ['Failed to delete approval rules.'],
+              __typename: 'BranchRuleDeletePayload',
+            },
+          },
+        });
+        await createComponent({ deleteMutationHandler: errorResponseHandler });
+        findDeleteRuleModal().vm.$emit('ok');
+        await waitForPromises();
+      });
+
+      it('shows the error message and captures it as an Error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Failed to delete approval rules.',
+          captureError: true,
+          error: expect.objectContaining({ message: 'Failed to delete approval rules.' }),
+        });
+        expect(createAlert.mock.calls[0][0].error).toBeInstanceOf(Error);
       });
     });
 

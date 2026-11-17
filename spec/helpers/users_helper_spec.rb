@@ -712,7 +712,7 @@ RSpec.describe UsersHelper, feature_category: :user_management do
 
         access_queries = ActiveRecord::QueryRecorder.new do
           projects.each do |project|
-            user.can?(:read_code, project)
+            Ability.allowed?(user, :read_code, project)
           end
         end
 
@@ -799,6 +799,67 @@ RSpec.describe UsersHelper, feature_category: :user_management do
       end
 
       it_behaves_like 'user cannot report'
+    end
+  end
+
+  describe '#user_readme_data' do
+    let_it_be(:readme_user) { create(:user, :with_namespace) }
+    let_it_be(:project) do
+      create(:project, :repository, :public, namespace: readme_user.namespace, path: readme_user.username)
+    end
+
+    subject(:data) { helper.user_readme_data(readme_user) }
+
+    it 'returns the data needed to render the README preview' do
+      expect(data).to eq(
+        project_path: project.full_path,
+        ref: 'master',
+        escaped_ref: 'master',
+        name: 'README.md',
+        path: 'README.md',
+        web_path: "/#{project.full_path}/-/blob/master/README.md"
+      )
+    end
+  end
+
+  describe '#show_user_readme?' do
+    let_it_be_with_refind(:readme_user) { create(:user, :with_namespace) }
+    let_it_be(:current_user) { create(:user) }
+
+    subject { helper.show_user_readme?(readme_user) }
+
+    before do
+      allow(helper).to receive(:current_user).and_return(current_user)
+    end
+
+    it { is_expected.to be(false) }
+
+    context 'when the profile project has a README' do
+      let_it_be_with_reload(:project) do
+        create(:project, :repository, :public, namespace: readme_user.namespace, path: readme_user.username)
+      end
+
+      it { is_expected.to be(true) }
+
+      context 'when the repository is limited to project members' do
+        before do
+          project.project_feature.update!(
+            repository_access_level: ProjectFeature::PRIVATE,
+            merge_requests_access_level: ProjectFeature::PRIVATE,
+            builds_access_level: ProjectFeature::PRIVATE
+          )
+        end
+
+        it { is_expected.to be(false) }
+
+        context 'when the current user is a project member' do
+          before_all do
+            project.add_reporter(current_user)
+          end
+
+          it { is_expected.to be(true) }
+        end
+      end
     end
   end
 

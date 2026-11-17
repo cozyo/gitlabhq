@@ -84,6 +84,7 @@ module API
 
             targets = collection.map(&:target)
             options[type] = { issuable_metadata: Gitlab::IssuableMetadata.new(current_user, targets).data, include_subscribed: false }
+            options[type][:batched_branch_heads] = true if type == 'MergeRequest'
           end
         end
 
@@ -103,6 +104,7 @@ module API
         detail 'Lists all to-do items. When no filter is applied, it returns all pending to-do items for the current ' \
           'user. Different filters allow the user to refine the request.'
         success Entities::Todo
+        is_array true
         tags %w[to-dos]
       end
       params do
@@ -110,6 +112,10 @@ module API
       end
       route_setting :authorization, permissions: :read_todo, boundary_type: :user
       get do
+        if Feature.enabled?(:todos_list_api_rate_limit, current_user)
+          check_rate_limit!(:todos_list_api, scope: { user: current_user })
+        end
+
         Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/408576')
 
         track_bot_user if current_user.bot?

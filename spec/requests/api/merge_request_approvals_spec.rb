@@ -59,6 +59,14 @@ RSpec.describe API::MergeRequestApprovals, feature_category: :source_code_manage
           expect(response).to have_gitlab_http_status(:created)
         end
 
+        it 'does not check the notes_create limit' do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:notes_create, any_args)
+
+          approve
+
+          expect(response).to have_gitlab_http_status(:created)
+        end
+
         it_behaves_like 'authorizing granular token permissions', :approve_merge_request do
           let(:boundary_object) { project }
           let(:request) do
@@ -97,6 +105,81 @@ RSpec.describe API::MergeRequestApprovals, feature_category: :source_code_manage
             approve(publish_review: true)
 
             expect(response).to have_gitlab_http_status(:internal_server_error)
+          end
+        end
+
+        context 'when only some draft notes are published' do
+          it 'approves the merge request', :aggregate_failures do
+            expect_next_instance_of(::DraftNotes::PublishService) do |service|
+              expect(service).to receive(:execute).and_return(
+                status: :success, review_id: 1, summary_note_id: nil,
+                unpublished_drafts: [{ id: non_existing_record_id, errors: ["Line code can't be blank"] }]
+              )
+            end
+
+            approve(publish_review: true)
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(merge_request.approved_by_users).to include(approver)
+          end
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :notes_create, use_second_scope: false do
+          let(:current_user) { approver }
+
+          def request
+            approve(publish_review: true)
+          end
+        end
+
+        context 'when the notes_create limit is exceeded' do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:notes_create, any_args).and_return(true)
+          end
+
+          it 'does not start the approve_merge_request experience' do
+            expect { approve(publish_review: true) }
+              .not_to start_user_experience(:approve_merge_request)
+          end
+        end
+
+        context 'when rate limiting notes_create', :clean_gitlab_redis_rate_limiting do
+          let(:one_more_draft_note) { create(:draft_note, merge_request: merge_request, author: approver) }
+
+          before do
+            create_list(:draft_note, 2, merge_request: merge_request, author: approver)
+          end
+
+          context 'when the draft notes fit within the limit' do
+            before do
+              stub_application_setting(notes_create_limit: 2)
+            end
+
+            it 'charges one unit per draft note' do
+              approve(publish_review: true)
+              expect(response).to have_gitlab_http_status(:created)
+
+              one_more_draft_note
+              approve(publish_review: true)
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+            end
+          end
+
+          context 'when the draft notes outnumber the limit' do
+            before do
+              stub_application_setting(notes_create_limit: 1)
+            end
+
+            it 'charges at most the limit so the review can still be published' do
+              approve(publish_review: true)
+              expect(response).to have_gitlab_http_status(:created)
+
+              one_more_draft_note
+              approve(publish_review: true)
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+            end
           end
         end
       end
@@ -376,27 +459,6 @@ RSpec.describe API::MergeRequestApprovals, feature_category: :source_code_manage
           merge_request.reload
           expect(response).to have_gitlab_http_status(:unauthorized)
           expect(merge_request.approvals.pluck(:user_id)).to contain_exactly(user2.id)
-        end
-
-        it 'does not call log_approval_deletion_on_merged_or_locked_mr' do
-          expect_next_found_instance_of(MergeRequest) do |mr|
-            expect(mr).not_to receive(:log_approval_deletion_on_merged_or_locked_mr)
-          end
-
-          put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/reset_approvals", bot)
-        end
-      end
-
-      context 'when the MR is open' do
-        it 'calls log_approval_deletion_on_merged_or_locked_mr after authorization' do
-          expect_next_found_instance_of(MergeRequest) do |mr|
-            expect(mr).to receive(:log_approval_deletion_on_merged_or_locked_mr).with(
-              source: 'API::MergeRequestApprovals#reset_approvals',
-              current_user: bot
-            )
-          end
-
-          put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/reset_approvals", bot)
         end
       end
 

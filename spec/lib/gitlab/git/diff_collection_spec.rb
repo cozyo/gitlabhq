@@ -545,12 +545,15 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           limits: limits,
           expanded: expanded,
           generated_files: generated_files,
+          collapse_deleted_files: collapse_deleted_files,
           offset_index: offset_index,
           skip_charset_detection: skip_charset_detection
         )
       end
 
-      let(:iterator) { Gitlab::GitalyClient::DiffStitcher.new(diff_params, lookahead: true) }
+      let(:collapse_deleted_files) { false }
+
+      let(:iterator) { Gitlab::GitalyClient::DiffStitcher.new(diff_params) }
       let(:diff_params) { [diff_1, diff_2, diff_3] }
       let(:diff_1) do
         OpenStruct.new(
@@ -664,6 +667,145 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         end
       end
 
+      context 'with a deleted file' do
+        let(:generated_files) { nil }
+        let(:expanded) { false }
+        let(:deleted_diff) { diff_1.dup.tap { |d| d.to_id = Gitlab::Git::SHA1_BLANK_SHA } }
+        let(:diff_params) { [deleted_diff, diff_2] }
+
+        it 'does not collapse it' do
+          expect(collection.map { |d| [d.deleted_file, d.collapsed?] }).to eq([[true, false], [false, false]])
+        end
+
+        context 'when collapse_deleted_files is set' do
+          let(:collapse_deleted_files) { true }
+
+          it 'collapses only the deleted file and marks it as collapsed for deletion', :aggregate_failures do
+            expect(collection.map { |d| [d.deleted_file, d.collapsed?] }).to eq([[true, true], [false, false]])
+            expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false])
+          end
+
+          context 'when the deleted file is over the safe size limit' do
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.patch = d.raw_patch_data = 'a' * 100
+              end
+            end
+
+            before do
+              allow(Gitlab::Git::Diff).to receive(:patch_hard_limit_bytes).and_return(500)
+            end
+
+            it 'marks it as collapsed for deletion' do
+              expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false])
+            end
+          end
+
+          context 'when Gitaly marks the deleted file as too large' do
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.patch = d.raw_patch_data = ''
+                d.too_large = true
+              end
+            end
+
+            it 'leaves it as too large', :aggregate_failures do
+              expect(collection.first.too_large?).to be(true)
+              expect(collection.first.collapsed_for_deletion?).to be(false)
+            end
+          end
+
+          context 'when the deleted file is a submodule' do
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.old_mode = 0o160000
+              end
+            end
+
+            it 'does not collapse it' do
+              expect(collection.map(&:collapsed?)).to eq([false, false])
+            end
+          end
+
+          context 'when the deleted file is binary' do
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.patch = d.raw_patch_data = "Binary files a/logo.png and /dev/null differ\n"
+              end
+            end
+
+            it 'does not collapse it' do
+              expect(collection.map(&:collapsed?)).to eq([false, false])
+            end
+          end
+
+          context 'when Gitaly already collapsed the deleted file' do
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.patch = d.raw_patch_data = ''
+                d.collapsed = true
+              end
+            end
+
+            it 'keeps it collapsed for the limits', :aggregate_failures do
+              expect(collection.first.collapsed?).to be(true)
+              expect(collection.first.collapsed_for_deletion?).to be(false)
+            end
+          end
+
+          context 'when building the diff leaves its patch as invalid UTF-8' do
+            before do
+              allow(Gitlab::Git::Diff).to receive(:new).and_wrap_original do |method, raw, **options|
+                method.call(raw, **options).tap { raw.patch = (+"\xFF").force_encoding(Encoding::UTF_8) }
+              end
+            end
+
+            it 'does not read the patch again', :aggregate_failures do
+              expect { collection.to_a }.not_to raise_error
+              expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false])
+            end
+          end
+
+          context 'when the deleted file is stored in LFS' do
+            let(:lfs_pointer_patch) do
+              "@@ -1,3 +0,0 @@\n-version https://git-lfs.github.com/spec/v1\n-oid sha256:#{'a' * 64}\n-size 1000\n"
+            end
+
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.patch = d.raw_patch_data = lfs_pointer_patch
+              end
+            end
+
+            it 'does not collapse it' do
+              expect(collection.map(&:collapsed?)).to eq([false, false])
+            end
+          end
+
+          context 'when it is the only file' do
+            let(:diff_params) { [deleted_diff] }
+
+            it 'collapses it rather than auto-expanding' do
+              expect(collection.map(&:collapsed?)).to eq([true])
+            end
+          end
+
+          context 'when expansion was requested' do
+            let(:expanded) { true }
+
+            it 'does not collapse it' do
+              expect(collection.map(&:collapsed?)).to eq([false, false])
+            end
+          end
+        end
+      end
+
       # The generated precedence lives in both the expand_diff? fast path and
       # legacy_expand_diff?, so pin that the two agree.
       context 'when charset detection is not skipped' do
@@ -733,7 +875,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
             block.call(patches.shift) while patches.any?
           end
 
-          Gitlab::GitalyClient::DiffStitcher.new(stream, lookahead: true)
+          Gitlab::GitalyClient::DiffStitcher.new(stream)
         end
 
         it 'yields every patch exactly once when iteration resumes' do
@@ -872,6 +1014,141 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
 
           it 'auto-expands it' do
             expect(collection.map { |d| [d.generated, d.collapsed?] }).to eq([[false, false]])
+          end
+        end
+      end
+    end
+
+    context 'with a deleted file in the hash' do
+      let(:deleted_diff) { { diff: "-a\n" * 50, deleted_file: true } }
+      let(:changed_diff) { { diff: "+a\n" * 40, deleted_file: false } }
+      let(:small_diff) { { diff: "+a\n" * 10, deleted_file: false } }
+      let(:iterator) { [deleted_diff, changed_diff, small_diff] }
+      let(:collapse_deleted_files) { false }
+      let(:expanded) { false }
+
+      let(:collection) do
+        described_class.new(
+          iterator,
+          max_lines: 1000,
+          expanded: expanded,
+          collapse_deleted_files: collapse_deleted_files,
+          skip_charset_detection: skip_charset_detection
+        )
+      end
+
+      before do
+        allow(described_class)
+          .to receive(:default_limits)
+          .and_return({ max_files: max_files, max_lines: 80 })
+      end
+
+      it 'counts the deleted file towards the safe limits', :aggregate_failures do
+        expect(collection.map(&:collapsed?)).to eq([false, false, true])
+        expect(collection.map(&:collapsed_for_deletion?)).to eq([false, false, false])
+        expect(collection.collapsed_safe_lines?).to be(true)
+      end
+
+      context 'when collapse_deleted_files is set' do
+        let(:collapse_deleted_files) { true }
+
+        it 'collapses the deleted file and keeps it out of the safe limits', :aggregate_failures do
+          expect(collection.map(&:collapsed?)).to eq([true, false, false])
+          expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false, false])
+          expect(collection.line_count).to eq(50)
+          expect(collection.collapsed_safe_lines?).to be(false)
+        end
+
+        context 'when it is the only file' do
+          let(:iterator) { [deleted_diff] }
+
+          it 'collapses it rather than auto-expanding' do
+            expect(collection.map(&:collapsed?)).to eq([true])
+          end
+        end
+
+        context 'when expansion was requested' do
+          let(:expanded) { true }
+
+          it 'does not collapse it' do
+            expect(collection.map(&:collapsed?)).to eq([false, false, false])
+          end
+        end
+
+        context 'when charset detection is not skipped' do
+          let(:skip_charset_detection) { false }
+
+          it 'collapses the deleted file and keeps it out of the safe limits' do
+            expect(collection.map(&:collapsed?)).to eq([true, false, false])
+            expect(collection.line_count).to eq(50)
+          end
+
+          context 'when it is the only file' do
+            let(:iterator) { [deleted_diff] }
+
+            it 'collapses it rather than auto-expanding' do
+              expect(collection.map(&:collapsed?)).to eq([true])
+            end
+          end
+        end
+
+        context 'when the deleted file is empty' do
+          let(:iterator) { [{ diff: '', deleted_file: true }] }
+
+          it 'does not collapse it' do
+            expect(collection.map(&:collapsed?)).to eq([false])
+          end
+        end
+
+        context 'when the deleted file is over the safe size limit' do
+          before do
+            allow(Gitlab::Git::Diff).to receive(:patch_hard_limit_bytes).and_return(1000)
+          end
+
+          it 'marks it as collapsed for deletion and keeps it out of the safe limits', :aggregate_failures do
+            expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false, false])
+            expect(collection.collapsed_safe_lines?).to be(false)
+          end
+        end
+
+        context 'when the deleted file is a submodule' do
+          let(:deleted_diff) { { diff: "-Subproject commit #{'a' * 40}\n", deleted_file: true, a_mode: '160000' } }
+
+          it 'does not collapse it' do
+            expect(collection.first.collapsed?).to be(false)
+          end
+        end
+
+        context 'when the deleted file is binary' do
+          let(:deleted_diff) { { diff: "Binary files a/logo.png and /dev/null differ\n", deleted_file: true } }
+
+          it 'does not collapse it' do
+            expect(collection.first.collapsed?).to be(false)
+          end
+        end
+
+        context 'when building the diff leaves its patch as invalid UTF-8' do
+          before do
+            allow(Gitlab::Git::Diff).to receive(:new).and_wrap_original do |method, raw, **options|
+              method.call(raw, **options).tap { raw[:diff] = (+"\xFF").force_encoding(Encoding::UTF_8) }
+            end
+          end
+
+          it 'does not read the patch again', :aggregate_failures do
+            expect { collection.to_a }.not_to raise_error
+            expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false, false])
+          end
+        end
+
+        context 'when the deleted file is stored in LFS' do
+          let(:lfs_pointer_patch) do
+            "@@ -1,3 +0,0 @@\n-version https://git-lfs.github.com/spec/v1\n-oid sha256:#{'a' * 64}\n-size 1000\n"
+          end
+
+          let(:deleted_diff) { { diff: lfs_pointer_patch, deleted_file: true } }
+
+          it 'does not collapse it' do
+            expect(collection.first.collapsed?).to be(false)
           end
         end
       end
@@ -1268,7 +1545,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
       end
 
       let(:diff_params) { [diff_1] }
-      let(:iterator) { Gitlab::GitalyClient::DiffStitcher.new(diff_params, lookahead: true) }
+      let(:iterator) { Gitlab::GitalyClient::DiffStitcher.new(diff_params) }
 
       it 'sets @collapsed_safe_limits' do
         subject.to_a

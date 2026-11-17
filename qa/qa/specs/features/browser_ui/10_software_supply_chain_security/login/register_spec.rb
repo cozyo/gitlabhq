@@ -44,9 +44,7 @@ module QA
         end
 
         context "with user deletion" do
-          # Hard delete so the record (and its username/email) is removed rather than ghosted,
-          # which lets the recreation test reliably reuse the same credentials. See gitlab-org/gitlab#594514.
-          let(:user) { create(:user, :hard_delete) }
+          let(:user) { create(:user) }
 
           it "allows to delete user account" do
             Flow::Login.sign_in(as: user)
@@ -68,25 +66,6 @@ module QA
 
             expect(account_scheduled_for_removal).to be_truthy,
               "Expected page to show 'Account scheduled for removal.' after deleting the account"
-          end
-
-          it "allows to recreate deleted user with same credentials" do
-            user.remove_via_api!
-            # make sure user is deleted - async deletion can exceed two minutes under CI load
-            Support::Waiter.wait_until(max_duration: 180, sleep_interval: 3) { !user.exists? }
-
-            # The user was just deleted, so this sign-in is expected to be rejected. Pass
-            # raise_on_invalid_login: false so the flow surfaces the rejection on the page for us to
-            # assert on, instead of raising InvalidCredentialsError. See gitlab-org/gitlab#594514.
-            Flow::Login.sign_in(as: user, skip_page_validation: true, raise_on_invalid_login: false)
-            expect(page).to have_text("Invalid login or password")
-
-            Resource::User.fabricate_via_browser_ui! do |resource|
-              resource.name = user.name
-              resource.username = user.username
-              resource.email = user.email
-            end
-            expect(Page::Main::Menu.perform(&:signed_in?)).to be_truthy, "Expected user to be recreated successfully"
           end
         end
       end

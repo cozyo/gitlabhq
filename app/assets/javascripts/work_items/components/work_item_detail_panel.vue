@@ -1,5 +1,6 @@
 <script>
 import { defineAsyncComponent } from 'vue';
+import { isEmpty } from 'lodash-es';
 import { GlLink, GlButton, GlTooltipDirective } from '@gitlab/ui';
 import { MountingPortal } from 'portal-vue';
 import { __ } from '~/locale';
@@ -8,11 +9,13 @@ import { TYPE_ISSUE } from '~/issues/constants';
 import {
   DETAIL_VIEW_QUERY_PARAM_NAME,
   DETAIL_VIEW_DESIGN_VERSION_PARAM_NAME,
+  ROUTES,
   WORK_ITEM_TYPE_ROUTE_WORK_ITEM,
 } from '~/work_items/constants';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import {
   visitUrl,
+  mergeUrlParams,
   setUrlParams,
   updateHistory,
   removeParams,
@@ -22,6 +25,7 @@ import {
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import DynamicPanel from '~/vue_shared/components/dynamic_panel.vue';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import { pendingNonDedupedOperations } from '~/lib/graphql_pending_requests';
 import {
   makeDetailPanelItemFullPath,
   makeDetailPanelUrlParam,
@@ -56,6 +60,8 @@ export default {
   provide() {
     return {
       viewContext: this.viewContext,
+      // Lets content in the panel open the item on its own page, for example the workplan.
+      openDetailPanelItemPage: (query) => this.openItemPage(query),
     };
   },
   inheritAttrs: false,
@@ -160,11 +166,15 @@ export default {
       }
     },
     redirectToWorkItem(e) {
-      const workItem = this.activeItem;
       if (e.metaKey || e.ctrlKey) {
         return;
       }
       e.preventDefault();
+      this.openItemPage();
+    },
+    openItemPage(query = {}) {
+      const workItem = this.activeItem;
+      const hasQuery = !isEmpty(query);
       const shouldRouterNav =
         !this.preventRouterNav &&
         !this.isBoard &&
@@ -178,14 +188,15 @@ export default {
 
       if (shouldRouterNav) {
         this.$router.push({
-          name: 'workItem',
+          name: ROUTES.workItem,
           params: {
             iid: workItem.iid,
             type: WORK_ITEM_TYPE_ROUTE_WORK_ITEM,
           },
+          ...(hasQuery && { query }),
         });
       } else {
-        visitUrl(this.itemWebUrl);
+        visitUrl(mergeUrlParams(query, this.itemWebUrl));
       }
     },
     handleCopyToClipboard() {
@@ -201,17 +212,16 @@ export default {
     },
     setDetailPanelParams() {
       const params = makeDetailPanelUrlParam(this.activeItem, this.fullPath, this.issuableType);
+      if (getRequestedPanel() === params) return;
+
       updateHistory({
         // we're using `show` to match the modal view parameter
         url: setUrlParams({ [DETAIL_VIEW_QUERY_PARAM_NAME]: params }),
       });
     },
     handleClose(isClickedOutside, bypassPendingRequests = false) {
-      const { queryManager } = this.$apollo.provider.clients.defaultClient;
       // We only need this check when the user is on a board and the mutation is pending.
-      this.isWaitingForMutation =
-        this.isBoard &&
-        window.pendingApolloRequests - queryManager.inFlightLinkObservables.size > 0;
+      this.isWaitingForMutation = this.isBoard && pendingNonDedupedOperations() > 0;
 
       /* Do not close when a modal is open, or when the user is focused in an editor/input.
        */
@@ -255,8 +265,10 @@ export default {
         }, 100);
       }
     },
-    handleKeydown({ key }) {
-      if (key === 'Escape' && this.open) {
+    handleKeydown({ key, target }) {
+      // A modal can be torn down before this listener runs, which defeats the
+      // `modal-open` check in handleClose, so check where the key came from instead.
+      if (key === 'Escape' && this.open && !target.closest?.('.modal')) {
         this.handleClose();
       }
     },
@@ -272,7 +284,6 @@ export default {
   <mounting-portal v-if="open" mount-to="#contextual-panel-portal" append>
     <!-- eslint-disable local-rules/vue-no-web-url -->
     <dynamic-panel
-      class="work-item-detail-panel"
       data-testid="work-item-detail-panel"
       :maximize-url="itemWebUrl"
       @close="handleClose"
@@ -312,7 +323,6 @@ export default {
           :work-item-full-path="activeItemFullPath"
           :is-board="isBoard"
           is-detail-panel
-          class="work-item-detail-panel-content"
           @delete-work-item="deleteWorkItem"
           @work-item-updated="handleWorkItemUpdated"
           @work-item-type-changed="$emit('work-item-type-changed', $event)"

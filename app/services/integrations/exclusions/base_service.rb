@@ -26,7 +26,7 @@ module Integrations
       end
 
       def allowed?
-        user.can?(:admin_all_resources)
+        Ability.allowed?(user, :admin_all_resources)
       end
 
       def instance_specific_integration?

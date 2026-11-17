@@ -24,12 +24,11 @@ import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue
 import WorkItemStateToggle from '~/work_items/components/work_item_state_toggle.vue';
 import {
   workItemByIidResponseFactory,
-  workItemEmailParticipantsResponse,
-  workItemEmailParticipantsEmptyResponse,
-  workItemBlockedByLinkedItemsResponse,
-  workItemNoBlockedByLinkedItemsResponse,
-  mockOpenChildrenCount,
-  mockNoOpenChildrenCount,
+  workItemEmailParticipantsFeaturesResponse,
+  workItemBlockedByLinkedItemsResponseWithFeatures,
+  workItemNoBlockedByLinkedItemsResponseWithFeatures,
+  mockOpenChildrenCountWithFeatures,
+  mockNoOpenChildrenCountWithFeatures,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 Vue.use(VueApollo);
@@ -63,16 +62,35 @@ describe('Work item comment form component', () => {
 
   const emailParticipantsSuccessHandler = jest
     .fn()
-    .mockResolvedValue(workItemEmailParticipantsResponse);
-  const emailParticipantsEmptyHandler = jest
-    .fn()
-    .mockResolvedValue(workItemEmailParticipantsEmptyResponse);
+    .mockResolvedValue(workItemEmailParticipantsFeaturesResponse);
+  const emailParticipantsEmptyHandler = jest.fn().mockResolvedValue({
+    data: {
+      namespace: {
+        ...workItemEmailParticipantsFeaturesResponse.data.namespace,
+        workItem: {
+          ...workItemEmailParticipantsFeaturesResponse.data.namespace.workItem,
+          features: {
+            __typename: 'WorkItemFeatures',
+            emailParticipants: {
+              type: 'EMAIL_PARTICIPANTS',
+              emailParticipants: { nodes: [], __typename: 'EmailParticipantTypeConnection' },
+              __typename: 'WorkItemWidgetEmailParticipants',
+            },
+          },
+        },
+      },
+    },
+  });
   const errorHandler = jest.fn().mockRejectedValue('Error');
 
-  const noBlockedByHandler = jest.fn().mockResolvedValue(workItemNoBlockedByLinkedItemsResponse);
-  const blockedByHandler = jest.fn().mockResolvedValue(workItemBlockedByLinkedItemsResponse);
-  const noOpenChildrenHandler = jest.fn().mockResolvedValue(mockNoOpenChildrenCount);
-  const openChildrenHandler = jest.fn().mockResolvedValue(mockOpenChildrenCount);
+  const noBlockedByHandler = jest
+    .fn()
+    .mockResolvedValue(workItemNoBlockedByLinkedItemsResponseWithFeatures);
+  const blockedByHandler = jest
+    .fn()
+    .mockResolvedValue(workItemBlockedByLinkedItemsResponseWithFeatures);
+  const noOpenChildrenHandler = jest.fn().mockResolvedValue(mockNoOpenChildrenCountWithFeatures);
+  const openChildrenHandler = jest.fn().mockResolvedValue(mockOpenChildrenCountWithFeatures);
 
   beforeEach(() => {
     detectAndConfirmSensitiveTokens.mockReturnValue(true);
@@ -99,6 +117,7 @@ describe('Work item comment form component', () => {
     workItemState = STATE_OPEN,
     workItemType = 'Task',
     hasReplies = false,
+    isReplyForm = false,
     isDiscussionResolved = false,
     isDiscussionResolvable = false,
     hasEmailParticipantsWidget = false,
@@ -110,6 +129,7 @@ describe('Work item comment form component', () => {
     isGroupWorkItem = false,
     workItemLinkedItemsHandler = noBlockedByHandler,
     workItemOpenChildCountHandler = noOpenChildrenHandler,
+    threadParticipants,
   } = {}) => {
     workItemResponse = workItemByIidResponseFactory({
       canMarkNoteAsInternal,
@@ -143,10 +163,12 @@ describe('Work item comment form component', () => {
         isDiscussionResolvable,
         isDiscussionResolved,
         hasReplies,
+        isReplyForm,
         hasEmailParticipantsWidget,
         parentId,
         hideFullscreenMarkdownButton,
         isGroupWorkItem,
+        threadParticipants,
       },
       directives: {
         GlTooltip: createMockDirective('gl-tooltip'),
@@ -160,6 +182,12 @@ describe('Work item comment form component', () => {
     expect(findMarkdownEditor().props('renderMarkdownPath')).toBe(
       '/group/project/preview_markdown?target_type=WorkItem',
     );
+  });
+
+  it('passes the thread participants to markdown editor', () => {
+    createComponent({ threadParticipants: ['arlie'] });
+
+    expect(findMarkdownEditor().props('threadParticipants')).toEqual(['arlie']);
   });
 
   it('disables table of contents in markdown editor', () => {
@@ -267,9 +295,13 @@ describe('Work item comment form component', () => {
       it('calls the email participants query and passes participants to CommentFieldLayout', async () => {
         await createComponentWithEmailParticipantsWidget();
 
-        expect(emailParticipantsSuccessHandler).toHaveBeenCalled();
+        expect(emailParticipantsSuccessHandler).toHaveBeenCalledWith({
+          fullPath,
+          iid: '1',
+          useWorkItemFeatures: true,
+        });
         expect(findCommentFieldLayout().props('noteableData').issue_email_participants).toEqual([
-          { __typename: 'EmailParticipantType', email: 'user@example.com' },
+          { __typename: 'EmailParticipantType', email: 'feature-user@example.com' },
         ]);
       });
 
@@ -575,6 +607,35 @@ describe('Work item comment form component', () => {
       });
 
       expect(findToggleResolveCheckbox().exists()).toBe(true);
+    });
+
+    it('renders when replying to a resolvable discussion without replies', () => {
+      createComponent({
+        isReplyForm: true,
+        isDiscussionResolvable: true,
+      });
+
+      expect(findToggleResolveCheckbox().exists()).toBe(true);
+    });
+
+    it.each`
+      description                                          | props
+      ${'editing a note in a thread without replies'}      | ${{ isDiscussionResolvable: true }}
+      ${'replying to a discussion that is not resolvable'} | ${{ isReplyForm: true }}
+    `('does not render when $description', ({ props }) => {
+      createComponent(props);
+
+      expect(findToggleResolveCheckbox().exists()).toBe(false);
+    });
+
+    it('renders "Reopen thread" when replying to a resolved discussion', () => {
+      createComponent({
+        isReplyForm: true,
+        isDiscussionResolvable: true,
+        isDiscussionResolved: true,
+      });
+
+      expect(findToggleResolveCheckbox().text()).toBe('Reopen thread');
     });
 
     it('emits the `toggle-resolve-discussion` event on submit-form when resolved', async () => {

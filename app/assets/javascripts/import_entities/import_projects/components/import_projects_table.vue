@@ -61,6 +61,7 @@ export default {
       optionalStagesSelection: Object.fromEntries(
         this.optionalStages.map(({ name, selected }) => [name, selected]),
       ),
+      isAdvancedSettingsExpanded: this.isAdvancedSettingsPanelInitiallyExpanded,
     };
   },
 
@@ -165,8 +166,8 @@ export default {
       v-if="optionalStages && optionalStages.length"
       v-model="optionalStagesSelection"
       :stages="optionalStages"
-      :is-initially-expanded="isAdvancedSettingsPanelInitiallyExpanded"
-      class="gl-mb-5"
+      :expanded="isAdvancedSettingsExpanded"
+      @update:expanded="isAdvancedSettingsExpanded = $event"
     />
     <gl-modal
       ref="importAllModal"
@@ -184,19 +185,19 @@ export default {
       }}
     </gl-modal>
     <div v-if="repositories.length" class="table-responsive gl-w-full">
-      <table class="table gl-table">
+      <table class="table gl-table gl-min-w-88 gl-table-fixed">
         <thead>
           <tr>
-            <th class="gl-w-1/2">
+            <th>
               {{ fromHeaderText }}
             </th>
-            <th class="gl-w-1/2">
+            <th>
               {{ __('To GitLab') }}
             </th>
             <th>
               {{ __('Status') }}
             </th>
-            <th></th>
+            <th class="gl-w-28"></th>
           </tr>
         </thead>
         <tbody>

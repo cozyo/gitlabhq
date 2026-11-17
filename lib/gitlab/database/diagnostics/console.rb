@@ -11,7 +11,8 @@ module Gitlab
         VIEWS = {
           'search_path' => Views::SchemaResolution,
           'timeouts' => Views::Timeouts,
-          'autovacuum_settings' => Views::AutovacuumSettings
+          'autovacuum_settings' => Views::AutovacuumSettings,
+          'planner_statistics' => Views::PlannerStatistics
         }.freeze
 
         UnknownCheckError = Class.new(ArgumentError)

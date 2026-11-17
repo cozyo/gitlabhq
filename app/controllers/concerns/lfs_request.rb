@@ -146,9 +146,11 @@ module LfsRequest
     Gitlab::ExternalAuthorization.allow_deploy_tokens_and_deploy_keys?
   end
 
+  # LFS objects are the same for every reader of the repository, so a token that only the
+  # public access rule admits may download them, as a clone with that token may.
   def user_can_download_code?
     has_authentication_ability?(:download_code) &&
-      access_token_authorized?(project, :download_code) &&
+      access_token_authorized?(project, :download_code, allow_public_access: true) &&
       can?(user, :download_code, project)
   end
 

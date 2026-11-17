@@ -65,7 +65,7 @@ class ProcessCommitWorker
     closed_issues = find_closing_issues ? issues_to_close(project, commit, user) : []
 
     close_issues(project, user, commit, closed_issues) if closed_issues.any?
-    commit.create_cross_references!(user, closed_issues)
+    commit.create_cross_references!(user, closed_issues, apply_budget: false)
     track_time_from_commit_message(project, commit, user)
   end
 

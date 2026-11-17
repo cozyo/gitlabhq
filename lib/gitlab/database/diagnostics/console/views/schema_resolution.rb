@@ -13,6 +13,10 @@ module Gitlab
               'Search path'
             end
 
+            def self.collector
+              SearchPathInformation
+            end
+
             private
 
             def print_database(database_name, payload)

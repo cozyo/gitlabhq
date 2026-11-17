@@ -37,9 +37,18 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
       end
     end
 
-    context 'when SystemHook' do
+    context 'when SystemHook in the default organization' do
       let(:setting_name) { :allow_local_requests_from_system_hooks }
-      let(:hook) { described_class.new(build(:system_hook), data, :system_hook) }
+      let(:organization) { build_stubbed(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- instance admin hooks live in the default organization
+      let(:hook) { described_class.new(build(:system_hook, organization: organization), data, :system_hook) }
+
+      include_examples 'respects outbound network setting'
+    end
+
+    context 'when SystemHook in another organization' do
+      let(:setting_name) { :allow_local_requests_from_web_hooks_and_services }
+      let(:organization) { build_stubbed(:organization) }
+      let(:hook) { described_class.new(build(:system_hook, organization: organization), data, :system_hook) }
 
       include_examples 'respects outbound network setting'
     end
@@ -1199,6 +1208,24 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
           expect_to_perform_worker(other_hook)
 
           described_class.new(other_hook, data, :push_hooks).async_execute
+        end
+      end
+
+      context 'with a system hook' do
+        let_it_be(:organization) { create(:organization) }
+
+        it 'does not queue a worker when the organization is throttled' do
+          system_hook = create(:system_hook, organization: organization)
+
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:organization_web_hook_calls, scope: { organization: organization }, threshold: threshold)
+            .and_return(true)
+          expect(WebHookWorker).not_to receive(:perform_async)
+          expect(Gitlab::AuthLogger).to receive(:error).with(
+            include(message: 'Webhook rate limit exceeded', hook_id: system_hook.id, hook_type: 'SystemHook')
+          )
+
+          described_class.new(system_hook, data, :push_hooks).async_execute
         end
       end
     end

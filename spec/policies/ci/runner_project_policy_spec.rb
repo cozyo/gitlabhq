@@ -104,4 +104,14 @@ RSpec.describe Ci::RunnerProjectPolicy, feature_category: :runner_core do
       end
     end
   end
+
+  context 'when the assigned project is archived' do
+    let_it_be(:archived_project) { create(:project, :archived, owners: owner) }
+    let_it_be(:shared_runner) { create(:ci_runner, :project, projects: [project, archived_project]) }
+
+    let(:user) { owner }
+    let(:runner_project) { shared_runner.runner_projects.find_by(project: archived_project) }
+
+    it { is_expected.to be_allowed(:unassign_runner) }
+  end
 end

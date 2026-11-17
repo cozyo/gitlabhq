@@ -119,10 +119,6 @@ RSpec.describe SandboxController, feature_category: :shared do
     end
   end
 
-  describe 'GET #mermaid_v11' do
-    it_behaves_like 'mermaid sandbox endpoint', :sandbox_mermaid_v11_path
-  end
-
   describe 'GET #mermaid_v12' do
     it_behaves_like 'mermaid sandbox endpoint', :sandbox_mermaid_v12_path
   end

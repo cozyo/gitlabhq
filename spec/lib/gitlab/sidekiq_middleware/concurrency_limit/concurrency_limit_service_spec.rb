@@ -30,6 +30,39 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitServ
     stub_const(worker_class_name, worker_class)
   end
 
+  describe '.enqueue_limit' do
+    it 'delegates to enqueue-specific limit resolution' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).to receive(:enqueue_limit).and_return(5)
+      end
+
+      expect(described_class.enqueue_limit(worker_class_name)).to eq(5)
+    end
+  end
+
+  describe '.over_the_limit? with an enqueue limit' do
+    it 'uses the supplied limit without resolving an execution-time default' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).not_to receive(:current_limit)
+        expect(instance).to receive(:concurrent_worker_count).and_return(5)
+      end
+
+      expect(described_class.over_the_limit?(worker_class_name, limit: 5)).to be(true)
+    end
+  end
+
+  describe '.free_slot_over_the_limit? with an enqueue limit' do
+    it 'uses the supplied limit and the resumer reserve without resolving an execution-time default' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).not_to receive(:current_limit)
+        expect(instance).to receive(:free_slot_admission_limit).with(5).and_return(4)
+        expect(instance).to receive(:concurrent_worker_count).and_return(4)
+      end
+
+      expect(described_class.free_slot_over_the_limit?(worker_class_name, limit: 5)).to be(true)
+    end
+  end
+
   describe '.drop_matching_jobs!' do
     let(:other_worker_class) do
       Class.new do
@@ -158,15 +191,31 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitServ
     end
   end
 
+  describe '.estimated_queue_size' do
+    it 'reports the estimated queue size' do
+      service.add_to_queue!(job, worker_context)
+
+      expect(described_class.estimated_queue_size(worker_class_name)).to eq(1)
+    end
+  end
+
   describe '.track_execution_start' do
     subject(:track_execution_start) { described_class.track_execution_start(worker_class_name) }
 
     it 'calls an instance method' do
       expect_next_instance_of(described_class) do |instance|
-        expect(instance).to receive(:track_execution_start)
+        expect(instance).to receive(:track_execution_start).with(nil, reserved_jid: nil)
       end
 
       track_execution_start
+    end
+
+    it 'passes the scope key and the reserved job' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).to receive(:track_execution_start).with('namespace:1', reserved_jid: 'j1')
+      end
+
+      described_class.track_execution_start(worker_class_name, 'namespace:1', reserved_jid: 'j1')
     end
   end
 
@@ -175,10 +224,18 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitServ
 
     it 'calls an instance method' do
       expect_next_instance_of(described_class) do |instance|
-        expect(instance).to receive(:track_execution_end)
+        expect(instance).to receive(:track_execution_end).with(nil)
       end
 
       track_execution_end
+    end
+
+    it 'passes the scope key' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).to receive(:track_execution_end).with('namespace:1')
+      end
+
+      described_class.track_execution_end(worker_class_name, 'namespace:1')
     end
   end
 
@@ -266,6 +323,73 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitServ
     end
   end
 
+  describe '.adaptive_limit' do
+    it 'calls an instance method' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).to receive(:adaptive_limit)
+      end
+
+      described_class.adaptive_limit(worker_class_name)
+    end
+  end
+
+  describe '.override_active?' do
+    it 'calls an instance method' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).to receive(:override_active?)
+      end
+
+      described_class.override_active?(worker_class_name)
+    end
+  end
+
+  describe 'override class methods' do
+    it 'delegates .set_override_limit! with the limit and TTL' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).to receive(:set_override_limit!).with(20, ttl: 60)
+      end
+
+      described_class.set_override_limit!(worker_class_name, limit: 20, ttl: 60)
+    end
+
+    it 'defaults the TTL for .set_override_limit!' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).to receive(:set_override_limit!)
+          .with(20, ttl: Gitlab::SidekiqMiddleware::ConcurrencyLimit::LimitManager::TTL.to_i)
+      end
+
+      described_class.set_override_limit!(worker_class_name, limit: 20)
+    end
+
+    it 'delegates .clear_override_limit!' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).to receive(:clear_override_limit!)
+      end
+
+      described_class.clear_override_limit!(worker_class_name)
+    end
+
+    it 'delegates .override_status' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).to receive(:override_status)
+      end
+
+      described_class.override_status(worker_class_name)
+    end
+
+    it 'round-trips an override through the service', :aggregate_failures do
+      allow(worker_class).to receive(:get_concurrency_limit).and_return(10)
+      stub_feature_flags(disable_sidekiq_concurrency_limit_middleware_DummyWorker: false)
+
+      described_class.set_override_limit!(worker_class_name, limit: 20, ttl: 60)
+      expect(described_class.current_limit(worker_class_name)).to eq(20)
+      expect(described_class.override_status(worker_class_name)).to include(limit: 20, ttl: be_between(1, 60))
+
+      described_class.clear_override_limit!(worker_class_name)
+      expect(described_class.current_limit(worker_class_name)).to eq(10)
+    end
+  end
+
   describe '.over_the_limit?' do
     subject(:over_the_limit?) { described_class.over_the_limit?(worker_class_name) }
 
@@ -285,6 +409,168 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitServ
       end
 
       expect(over_the_limit?).to be(false)
+    end
+  end
+
+  describe 'scoped limits' do
+    include ConcurrencyLimitHelpers
+
+    let(:scope) { Gitlab::SidekiqMiddleware::ConcurrencyLimit::Scope.for(worker_class) }
+
+    before do
+      worker_class.concurrency_limit -> { 4 }
+      stub_feature_flags(disable_sidekiq_concurrency_limit_scope_DummyWorker: false)
+      worker_class.concurrency_limit_scope(:root_namespace, enabled: -> { true }, max_percentage: 0.5)
+    end
+
+    def executing(*values)
+      values.each_with_index { |value, i| track_executing(worker_class_name, "p:tid:#{i}", value) }
+    end
+
+    describe '.track_scoped_execution_start' do
+      subject(:reason) { described_class.track_scoped_execution_start(worker_class_name, scope, 'namespace:1') }
+
+      it 'returns :scope when the scope is at its share of the limit' do
+        executing('1|namespace:1', '1|namespace:1')
+
+        expect(reason).to eq(:scope)
+      end
+
+      it 'does not count a scope key that is a prefix of another' do
+        executing('1|namespace:12', '1|namespace:12')
+
+        expect(reason).to be_nil
+      end
+
+      it 'tracks the job without checking it when the worker has no limit' do
+        worker_class.concurrency_limit -> { 0 }
+        executing('1|namespace:1', '1|namespace:1')
+        expect_next_instance_of(described_class) do |instance|
+          expect(instance).to receive(:track_execution_start).with('namespace:1', reserved_jid: nil)
+        end
+
+        expect(reason).to be_nil
+      end
+
+      context 'without a scope key' do
+        subject(:reason) { described_class.track_scoped_execution_start(worker_class_name, scope, nil) }
+
+        it 'only applies the worker limit' do
+          executing('1|namespace:1', '1|namespace:1', '1')
+
+          expect(reason).to be_nil
+        end
+      end
+    end
+
+    describe '.reserve_resumed_jobs' do
+      it 'reserves within the current limit and the scope share' do
+        executing('1|namespace:1')
+
+        expect(described_class.reserve_resumed_jobs(worker_class_name, %w[j1 j2 j3], scope, 'namespace:1')).to eq(1)
+        expect(described_class.concurrent_counts_by_scope(worker_class_name)).to eq('namespace:1' => 2)
+      end
+
+      it 'never lets all scopes together exceed the worker limit' do
+        executing('1|namespace:2', '1|namespace:3')
+        described_class.reserve_resumed_jobs(worker_class_name, %w[a1 a2], scope, 'namespace:1')
+
+        expect(described_class.reserve_resumed_jobs(worker_class_name, %w[b1], scope, 'namespace:4')).to eq(0)
+        expect(described_class.track_scoped_execution_start(worker_class_name, scope, 'namespace:5')).to eq(:limit)
+        expect(service.concurrent_worker_count).to eq(4)
+      end
+    end
+  end
+
+  describe 'free slots' do
+    include ConcurrencyLimitHelpers
+
+    before do
+      worker_class.concurrency_limit -> { 4 }
+    end
+
+    describe '.free_slot_over_the_limit?' do
+      subject(:over_the_limit?) { described_class.free_slot_over_the_limit?(worker_class_name) }
+
+      it 'is false below the limit' do
+        fill_executing_slots(worker_class_name, 3)
+
+        expect(over_the_limit?).to be(false)
+      end
+
+      it 'is true at the limit' do
+        fill_executing_slots(worker_class_name, 4)
+
+        expect(over_the_limit?).to be(true)
+      end
+
+      it 'is false when the worker has no limit' do
+        worker_class.concurrency_limit -> { 0 }
+        fill_executing_slots(worker_class_name, 4)
+
+        expect(over_the_limit?).to be(false)
+      end
+
+      it 'counts reserved slots' do
+        fill_executing_slots(worker_class_name, 3)
+        described_class.reserve_resumed_jobs(worker_class_name, %w[j1], nil, nil)
+
+        expect(over_the_limit?).to be(true)
+      end
+
+      it 'is true once only the reserve is free and the oldest queued job is past the age cap' do
+        defer_job(worker_class_name, deferred_at: 6.minutes.ago)
+        fill_executing_slots(worker_class_name, 3)
+
+        expect(over_the_limit?).to be(true)
+      end
+    end
+
+    describe '.track_free_slot_execution_start' do
+      subject(:reason) { described_class.track_free_slot_execution_start(worker_class_name) }
+
+      it 'returns nil and tracks the job below the limit' do
+        fill_executing_slots(worker_class_name, 3)
+
+        expect(reason).to be_nil
+      end
+
+      it 'returns :limit at the limit' do
+        fill_executing_slots(worker_class_name, 4)
+
+        expect(reason).to eq(:limit)
+      end
+
+      it 'returns nil when the worker has no limit' do
+        worker_class.concurrency_limit -> { 0 }
+        fill_executing_slots(worker_class_name, 4)
+
+        expect(reason).to be_nil
+      end
+
+      it 'admits against the limit minus the reserve once the oldest queued job is past the age cap' do
+        defer_job(worker_class_name, deferred_at: 6.minutes.ago)
+        fill_executing_slots(worker_class_name, 3)
+
+        expect(reason).to eq(:limit)
+      end
+
+      it 'admits a resumed job holding a reservation at the limit', :aggregate_failures do
+        fill_executing_slots(worker_class_name, 3)
+        described_class.reserve_resumed_jobs(worker_class_name, %w[j1], nil, nil)
+
+        expect(described_class.track_free_slot_execution_start(worker_class_name, reserved_jid: 'j1')).to be_nil
+        expect(service.concurrent_worker_count).to eq(3)
+      end
+    end
+
+    describe '.reserve_resumed_jobs' do
+      it 'reserves within the current limit without a scope', :aggregate_failures do
+        fill_executing_slots(worker_class_name, 2)
+
+        expect(described_class.reserve_resumed_jobs(worker_class_name, %w[j1 j2 j3], nil, nil)).to eq(2)
+        expect(service.concurrent_worker_count).to eq(4)
+      end
     end
   end
 

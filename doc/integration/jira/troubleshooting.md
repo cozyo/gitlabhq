@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Resolve issue linking and comment permission errors with the Jira issues integration.
 title: Troubleshooting Jira issues integration
 ---
@@ -55,7 +55,7 @@ In the following example, Jira responds with a `404 Not Found`. This error might
   "client_path": "/rest/api/2/issue/ALPHA-1",
   "client_status": "404",
   "exception.class": "JIRA::HTTPError",
-  "exception.message": "Not Found",
+  "exception.message": "Not Found"
 }
 ```
 
@@ -159,7 +159,7 @@ This error might also appear in the [`integrations_json.log`](../../administrati
   "integration_class":"Integrations::Jira",
   "message":"Error sending message",
   "exception.class":"OpenSSL::SSL::SSLError",
-  "exception.message":"SSL_connect returned=1 errno=0 peeraddr=x.x.x.x:443 state=error: certificate verify failed (unable to get local issuer certificate)",
+  "exception.message":"SSL_connect returned=1 errno=0 peeraddr=x.x.x.x:443 state=error: certificate verify failed (unable to get local issuer certificate)"
 }
 ```
 

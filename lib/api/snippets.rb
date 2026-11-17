@@ -126,7 +126,9 @@ module API
       end
 
       desc 'Create a snippet' do
-        detail 'Creates a snippet.'
+        detail 'Creates a snippet. The user must have permission to create snippets. Creating snippets is rate ' \
+          'limited to 300 requests every hour for each authenticated user. The limit is shared between this ' \
+          'endpoint, creating a project snippet, and the `createSnippet` GraphQL mutation.'
         success Entities::PersonalSnippet
         failure [
           { code: 400, message: 'Validation error' },
@@ -172,7 +174,7 @@ module API
       end
 
       desc 'Update snippet' do
-        detail 'Updates a specified snippet.'
+        detail 'Updates a specified snippet. The user must have permission to change the snippet.'
         success Entities::PersonalSnippet
         failure [
           { code: 400, message: 'Validation error' },
@@ -183,9 +185,10 @@ module API
       end
       params do
         requires :id, type: Integer, desc: 'ID of the snippet.'
-        optional :content, type: String, allow_blank: false, desc: 'The content of a snippet'
+        optional :content, type: String, allow_blank: false,
+          desc: 'The content of a snippet. Deprecated. Use `files` instead.'
         optional :description, type: String, desc: 'Description of the snippet.'
-        optional :file_name, type: String, desc: 'The name of a snippet file'
+        optional :file_name, type: String, desc: 'The name of a snippet file. Deprecated. Use `files` instead.'
         optional :title, type: String, allow_blank: false, desc: 'Title of the snippet.'
         optional :visibility, type: String,
           values: Gitlab::VisibilityLevel.string_values,
@@ -244,7 +247,7 @@ module API
         snippet = snippets_for_current_user.find_by_id(params.delete(:id))
         break not_found!('Snippet') unless snippet
 
-        authorize! :admin_snippet, snippet
+        authorize! :delete_snippet, snippet
 
         destroy_conditionally!(snippet) do |snippet|
           service = ::Snippets::DestroyService.new(current_user, snippet)
@@ -297,7 +300,7 @@ module API
       end
 
       desc 'Retrieve user agent details for a snippet' do
-        detail 'Retrieves user agent details for a specified snippet.'
+        detail 'Retrieves user agent details for a specified snippet. Available only for administrators.'
         success Entities::UserAgentDetail
         failure [
           { code: 404, message: 'Not found' }

@@ -8,7 +8,7 @@ module Gitlab
           return unless [:add, :remove].include?(action)
 
           # rubocop:disable Gitlab/NoCodeCoverageComment -- false positive as link_type is restricted to blocks/relates_to by model
-          # :nocov:
+          # simplecov:disable
           base_event = if link.link_type == 'relates_to'
                          'RELATED_ITEM'
                        elsif link.link_type == 'blocks'
@@ -21,7 +21,7 @@ module Gitlab
 
           return unless base_event
 
-          # :nocov:
+          # simplecov:enable
           # rubocop:enable Gitlab/NoCodeCoverageComment
 
           const_get("#{base_event}_#{action.to_s.upcase}", false)
@@ -45,6 +45,11 @@ module Gitlab
         CREATE_GLOBAL_NAV = 'work_item_create_global_nav'
         CREATE_VULNERABILITY = 'work_item_create_vulnerability'
         CREATE_WORK_ITEM_LIST = 'work_item_create_work_item_list'
+        DECISION_ARCHIVE = 'work_item_decision_archive'
+        DECISION_CREATE = 'work_item_decision_create'
+        DECISION_DESTROY_UNRESOLVED = 'work_item_decision_destroy_unresolved'
+        DECISION_RESOLVE = 'work_item_decision_resolve'
+        DECISION_UPDATE = 'work_item_decision_update'
         DESCRIPTION_UPDATE = 'work_item_description_update'
         DESIGN_CREATE = 'work_item_design_create'
         DESIGN_DESTROY = 'work_item_design_destroy'
@@ -52,6 +57,7 @@ module Gitlab
         DESIGN_NOTE_CREATE = 'work_item_design_note_create'
         DESIGN_NOTE_DESTROY = 'work_item_design_note_destroy'
         DUE_DATE_UPDATE = 'work_item_due_date_update'
+        DUO_QUESTION_CREATE = 'work_item_duo_question_create'
         HEALTH_STATUS_UPDATE = 'work_item_health_status_update'
         ITERATION_UPDATE = 'work_item_iteration_update'
         LABELS_UPDATE = 'work_item_labels_update'
@@ -78,6 +84,7 @@ module Gitlab
         TITLE_UPDATE = 'work_item_title_update'
         UNLOCK = 'work_item_unlock'
         WEIGHT_UPDATE = 'work_item_weight_update'
+        WORKPLAN_RESUME = 'work_item_workplan_resume'
 
         WORK_ITEM_EVENTS = [
           AGENT_PLAN_CREATE,
@@ -98,6 +105,11 @@ module Gitlab
           CREATE_GLOBAL_NAV,
           CREATE_VULNERABILITY,
           CREATE_WORK_ITEM_LIST,
+          DECISION_ARCHIVE,
+          DECISION_CREATE,
+          DECISION_DESTROY_UNRESOLVED,
+          DECISION_RESOLVE,
+          DECISION_UPDATE,
           DESCRIPTION_UPDATE,
           DESIGN_CREATE,
           DESIGN_DESTROY,
@@ -105,6 +117,7 @@ module Gitlab
           DESIGN_NOTE_CREATE,
           DESIGN_NOTE_DESTROY,
           DUE_DATE_UPDATE,
+          DUO_QUESTION_CREATE,
           HEALTH_STATUS_UPDATE,
           ITERATION_UPDATE,
           LABELS_UPDATE,
@@ -124,7 +137,8 @@ module Gitlab
           TIME_SPENT_UPDATE,
           TITLE_UPDATE,
           UNLOCK,
-          WEIGHT_UPDATE
+          WEIGHT_UPDATE,
+          WORKPLAN_RESUME
         ].freeze
 
         def self.valid_work_item_event?(event)

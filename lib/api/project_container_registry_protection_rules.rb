@@ -6,7 +6,6 @@ module API
 
     after_validation do
       authenticate!
-      authorize! :admin_container_image, user_project
     end
 
     params do
@@ -27,20 +26,23 @@ module API
         end
         route_setting :authorization, permissions: :read_container_repository_protection_rule, boundary_type: :project
         get do
+          authorize! :read_container_repository_protection_rule, user_project
+
           present user_project.container_registry_protection_rules,
             with: Entities::Projects::ContainerRegistry::Protection::Rule
         end
 
         desc 'Create a container repository protection rule' do
           detail 'Creates a container repository protection rule for a specified project to control who can push or ' \
-            'delete container images.'
+            'delete container images. This feature was introduced in GitLab 17.2.'
           success Entities::Projects::ContainerRegistry::Protection::Rule
           failure [
             { code: 400, message: 'Bad Request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not Found' },
-            { code: 422, message: 'Unprocessable Entity' }
+            { code: 422, message: 'Protection rule could not be created, for example because the ' \
+                           '`repository_path_pattern` is already taken' }
           ]
           tags %w[projects]
         end
@@ -60,6 +62,8 @@ module API
         end
         route_setting :authorization, permissions: :create_container_repository_protection_rule, boundary_type: :project
         post do
+          authorize! :create_container_repository_protection_rule, user_project
+
           response =
             ::ContainerRegistry::Protection::CreateRuleService
               .new(project: user_project, current_user: current_user, params: declared_params)
@@ -77,14 +81,16 @@ module API
         end
         resource ':protection_rule_id' do
           desc 'Update a container repository protection rule' do
-            detail 'Updates a container repository protection rule for a specified project.'
+            detail 'Updates a container repository protection rule for a specified project. This feature was ' \
+              'introduced in GitLab 17.2.'
             success Entities::Projects::ContainerRegistry::Protection::Rule
             failure [
               { code: 400, message: 'Bad Request' },
               { code: 401, message: 'Unauthorized' },
               { code: 403, message: 'Forbidden' },
               { code: 404, message: 'Not Found' },
-              { code: 422, message: 'Unprocessable Entity' }
+              { code: 422, message: 'Protection rule could not be updated, for example because the ' \
+                             '`repository_path_pattern` is already taken' }
             ]
             tags %w[projects]
           end
@@ -106,6 +112,8 @@ module API
           route_setting :authorization, permissions: :update_container_repository_protection_rule,
             boundary_type: :project
           patch do
+            authorize! :update_container_repository_protection_rule, user_project
+
             protection_rule = user_project.container_registry_protection_rules.find(params[:protection_rule_id])
             response = ::ContainerRegistry::Protection::UpdateRuleService.new(protection_rule,
               current_user: current_user, params: declared_params(include_missing: false)).execute
@@ -117,7 +125,8 @@ module API
           end
 
           desc 'Delete a container repository protection rule' do
-            detail 'Deletes a specified container repository protection rule.'
+            detail 'Deletes a specified container repository protection rule. This feature was introduced in ' \
+              'GitLab 17.4.'
             success code: 204, message: '204 No Content'
             failure [
               { code: 400, message: 'Bad Request' },
@@ -130,6 +139,8 @@ module API
           route_setting :authorization, permissions: :delete_container_repository_protection_rule,
             boundary_type: :project
           delete do
+            authorize! :delete_container_repository_protection_rule, user_project
+
             protection_rule = user_project.container_registry_protection_rules.find(params[:protection_rule_id])
 
             destroy_conditionally!(protection_rule) do |protection_rule|

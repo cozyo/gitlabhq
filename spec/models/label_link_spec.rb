@@ -47,12 +47,12 @@ RSpec.describe LabelLink do
     describe 'namespace presence' do
       subject { build(:label_link) }
 
-      it { is_expected.to validate_presence_of(:namespace) }
+      it { is_expected.to validate_presence_of(:namespace_id) }
 
       context 'when importing' do
         subject { build(:label_link, importing: true) }
 
-        it { is_expected.to validate_presence_of(:namespace) }
+        it { is_expected.to validate_presence_of(:namespace_id) }
       end
     end
   end

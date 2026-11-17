@@ -25,13 +25,14 @@ describe('releases_empty_state.vue', () => {
     createComponent();
 
     expect(findEmptyState().props()).toMatchObject({
-      title: ReleasesEmptyState.i18n.emptyStateTitle,
+      title: 'Getting started with releases',
       svgPath: illustrationPath,
-      description: ReleasesEmptyState.i18n.emptyStateText,
+      description:
+        "Releases are based on Git tags and mark specific points in a project's development history. They can contain information about the type of changes and can also deliver binaries, like compiled versions of your software.",
       primaryButtonLink: newReleasePath,
-      primaryButtonText: ReleasesEmptyState.i18n.newRelease,
+      primaryButtonText: 'Create a new release',
       secondaryButtonLink: documentationPath,
-      secondaryButtonText: ReleasesEmptyState.i18n.releasesDocumentation,
+      secondaryButtonText: 'Learn more about releases',
     });
   });
 

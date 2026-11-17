@@ -111,7 +111,7 @@ npx -y @modelcontextprotocol/inspector npx
 
 ### Helpful links
 
-- [Model Context Protocol (MCP) tools specifications](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)
+- [Model Context Protocol (MCP) tools specifications](https://modelcontextprotocol.io/specification/latest/server/tools)
 - [mcp-remote documentation](https://www.npmjs.com/package/mcp-remote)
 
 ### Adding a new tool
@@ -172,8 +172,7 @@ work as a project or group argument for any tool that resolves it through `Resou
 `ApiTool`. The MCP boundary percent-decodes the value before it reaches lookup logic: in
 `ResourceFinder#find_project!` and `#find_group!` for GraphQL-backed and custom tools, and in
 `ApiTool#execute` for REST-backed tools, mirroring the decoding Rack applies to a path segment in
-a REST request. A tool that passes a path straight to GraphQL (for example `search_labels` or
-`list_vulnerabilities`) skips both decode sites and takes the plain form only.
+a REST request.
 
 Use the plain full path in examples and in a tool's own `input_schema` description. The decode
 exists only so that Grape-derived descriptions copied from REST routes, which advertise the
@@ -199,13 +198,18 @@ after calling these finders. If you need a non-default ability, pass it with the
 optional parameter the same as an omitted key, so a caller that fills in every schema property
 still passes validation for an optional `enum` parameter.
 
+**No stated defaults:** do not state a default in a tool description, a parameter description, or
+as a `default` key in the input schema. GPT-based MCP clients copy a stated default into every
+call, which adds filters the user didn't ask for and overwrites fields on updates. Describe the
+behavior when the parameter is omitted instead, for example "Returns open issues unless `state` is
+set". `spec/services/mcp/tools/schema_defaults_spec.rb` fails when a tool states a default.
+
 **Reads (single vs. collection):**
 
 - Facets scoped to one parent object fold into that object's `get_` tool through an `include`
   parameter rather than separate `list_*` tools (for example `get_merge_request` with
-  `include: ["diffs"]`). Valid values are `diffs`, `commits`, `notes`, `pipelines`, and
-  `discussions`. Declare `include` as an array of enum values even when only one facet per call is
-  supported, and bound it with `maxItems`. Raising that cap later is additive, whereas changing the
+  `include: ["diffs"]`). Declare `include` as an array of enum values even when only one facet per
+  call is supported, and bound it with `maxItems`. Raising that cap later is additive, whereas changing the
   parameter from a string to an array breaks existing callers. See `get_pipeline`
   (`include: ["jobs"]`/`["downstream_pipelines"]`/`["bridge_jobs"]`) for a worked example of this
   pattern, including a filter (`job_status`) scoped to a single facet.
@@ -276,14 +280,21 @@ This [merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20183
 Adding the following `route_setting` to an API route definition:
 
 ```ruby
-route_setting :mcp, tool_name: :get_issue, params: [:id, :issue_iid], resource_name: "issue"
+route_setting :mcp, tool_name: :get_issue, params: [:id, :issue_iid],
+  annotations: { title: 'Get issue', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  resource_name: "issue"
 ```
 
 - Adds a `get_issue` tool to the list of tools and enables its execution
 - The tool and parameters description is taken from the OpenAPI route definition
 - The accepted parameters are filtered by the `params` argument. For example, only `id` and `issue_iid` are advertised and accepted
 - When the tool is called, the route code is executed directly with the passed parameters
+- The route runs inside the MCP request, so it does not write its own `api_json.log` line.
+  The MCP request is logged once, as a `POST` to `/api/:version/mcp`.
+  The tool's `mcp.log` line records its `status` (the HTTP status the route returned),
+  duration, and database counters.
 - The optional `resource_name` field provides a resource-specific 404 error message (for example, `"404 Issue Not Found"` instead of a generic `"404 Not Found"`). Use a lowercase string such as `"issue"` or `"merge request"`. The first letter is capitalized in the rendered message.
+- Declare the required annotations in the `annotations` hash. See [Declaring annotations](#declaring-annotations).
 
 This [merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/203055) provides more examples.
 
@@ -342,6 +353,7 @@ module Mcp
 
       register_version '0.1.0', {
         description: 'My example aggregated tool',
+        annotations: { title: 'Example title', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
         input_schema: {
           type: 'object',
           properties: {},
@@ -390,6 +402,18 @@ route_setting :mcp, tool_name: :example_tool_for_project, params: [:id], aggrega
 
 1. The `Mcp::Tools::Manager` automatically discovers aggregated tools by scanning routes with
    `aggregators` specified and instantiates the aggregator class with the collected tools.
+
+**Record the dispatched sub-tool:**
+
+`AggregatedService#perform_default` calls `record_dispatch` after the selected sub-tool runs.
+The hook attaches the sub-tool name to the response. `API::Mcp::Handlers::CallTool` logs it as
+`dispatched_tool_name` in `mcp.log`, adds it to the `finish_mcp_tool_call` event, and removes it
+from the response sent to the client. If your aggregator overrides `perform_default` without
+calling `super`, pass the response through `record_dispatch(response, tool)`. If it calls `super`
+and then builds a new response, copy the `DISPATCH_KEY` entry onto the new response, as
+`StartDuoSessionService` does.
+`spec/services/mcp/tools/base/aggregated_service_descendants_spec.rb` fails for any aggregator
+that does not record the dispatched sub-tool. Add dispatch arguments for a new aggregator to that spec.
 
 #### Implement a GraphQL-based tool
 
@@ -455,9 +479,9 @@ module Mcp
 end
 ```
 
-A tool doesn't have to name a project and a group separately. `search_labels` accepts one
-argument, `full_path`, that can point at either, so it declares a single `:project_or_group`
-entry instead:
+A tool doesn't have to name a project and a group separately. `search_labels` accepts
+`full_path`, which can point at either, alongside the default `project_id`/`group_id`, so it
+overrides only the `:project_or_group` key and keeps the other two defaults:
 
 ```ruby
 class SearchService < Base::GraphqlService
@@ -465,7 +489,9 @@ class SearchService < Base::GraphqlService
 end
 ```
 
-**Recognized container kinds.** `resolve_governance_containers` only reads the following keys.
+This resolves to `{ project: :project_id, group: :group_id, project_or_group: :full_path }`.
+
+**Recognized container kinds.** Besides `record:`, `governed_containers` only reads the following keys.
 Any other key is ignored, so the tool resolves nothing and is never governed:
 
 | Kind | Resolves as |
@@ -491,6 +517,8 @@ is governed by the source project from its boundary and by the namespace it fork
 ```ruby
 route_setting :mcp, tool_name: :fork_repository, toolset: :repository,
   params: [:id, :namespace_id, :namespace_path, :name, :path, :description, :visibility],
+  annotations: { title: 'Fork project', readOnlyHint: false, destructiveHint: false,
+    idempotentHint: false, openWorldHint: false },
   container_arguments: {
     record: {
       namespace_id: ->(id) { ::Namespace.without_project_namespaces.find_by_id(id) },
@@ -536,6 +564,9 @@ class GetServerVersionService < Base::CustomService
 end
 ```
 
+For a route-backed tool, set `ungovernable: true` on `route_setting :mcp`
+instead. `list_user_events` uses it, because its only identifier is a user.
+
 **Tools reached through a record.** When an argument names a record rather than a project or
 group, declare it under the `record:` kind and attach the lookup. The resolver runs it and
 counts the argument for you, so no override is needed:
@@ -550,8 +581,8 @@ end
 
 The lookup can return a project, a group, or a namespace. The resolver turns a project
 namespace into its project. A personal namespace is not counted, because no tool rules apply
-to it. A lookup that returns `nil` still counts the argument, so a call that names a record
-that doesn't exist is refused instead of served ungoverned.
+to it. A lookup that returns `nil` adds no container, so the call is not governed by that
+argument and the tool returns its own error.
 
 **The guardrail.** `ee/spec/lib/ai/tool_rules/governable_tools_container_spec.rb` asserts, for
 every governed tool:
@@ -570,6 +601,67 @@ tool `ungovernable!` if nothing on it names a container.
 ### Implement a custom tool
 
 For tools with distinct functionality that should remain separate from API exposure, you can define a standalone class (see [this example](https://gitlab.com/gitlab-org/gitlab/-/blob/5d394a38c3dc20a247473d5334d71dab15d26a4b/app/services/mcp/tools/manager.rb#L7) for reference).
+
+#### Authorize fine-grained tokens
+
+Fine-grained tokens can call the MCP endpoint if they grant the `execute_mcp_tool` permission at
+the user level. This includes fine-grained personal access tokens, and fine-grained OAuth tokens
+when the `granular_oauth_tokens` feature flag is enabled. Each tool then checks its own permissions.
+In a top-level group that enforces fine-grained tokens, legacy personal access tokens go through
+the same checks and are denied.
+
+`CustomService#execute` checks the token after the `auth_ability` check in `authorize!`.
+Override these methods to define the check:
+
+- `granular_permissions`: The permissions the token needs on the target's boundary.
+  The default is an empty list, which denies every fine-grained token, so a new tool must declare
+  its permissions. Use the assignable permission that the matching REST endpoint checks,
+  not the `auth_ability` policy ability. The names often differ. For example, `GetJobService`
+  checks the `read_build` ability and the `read_job` permission. A name that is not an assignable
+  permission makes every call fail with `Tool execution failed`.
+- `granular_boundary(target)`: Resolves the boundary from the object `auth_target` returns.
+  Resolve the same project or group that the tool's `container_arguments` names, so tool rules
+  and the token check apply to the same container. The default handles projects, groups, and
+  objects that respond to `project`. Override it for other targets. Return a `Project` or `Group`,
+  or the `:user` or `:instance` symbol. A `User` or `:all_memberships` resolves to a boundary
+  that no token scope matches, so every fine-grained token is denied. For any other value,
+  every fine-grained token gets a not found error.
+- `skip_granular_token_authorization?`: Return `true` only for tools that return no user data,
+  such as `GetServerVersionService`. Marking a tool `ungovernable!` does not exempt it from the check.
+
+```ruby
+def auth_ability
+  :read_build
+end
+
+def granular_permissions
+  [:read_job]
+end
+```
+
+The check fails with an access denied error when the service has no access token.
+In service specs, set one with `service.set_cred(current_user: user, access_token: token)`.
+
+Cover the check with the `an MCP custom tool authorizing granular tokens` shared example.
+It requires `service`, `tool_params`, `current_user`, and `boundary_resource`:
+
+```ruby
+describe 'granular token authorization' do
+  let(:service) { described_class.new(name: 'get_job', version: '0.1.0') }
+  let(:current_user) { user }
+  let(:boundary_resource) { project }
+  let(:tool_params) { { name: 'get_job', arguments: { id: project.full_path, job_id: job.id } } }
+
+  it_behaves_like 'an MCP custom tool authorizing granular tokens', :read_job
+end
+```
+
+Also add a context for the tool to `spec/requests/api/mcp/granular_token_authorization_spec.rb`.
+It calls the tool through the MCP endpoint with a fine-grained token.
+The token grants `execute_mcp_tool` at the user level and adds the tool's permissions with `additional_scopes`.
+
+GraphQL-based tools rely on GraphQL directives instead.
+For more information, see [Fine-grained token checks](graphql_integration.md#fine-grained-token-checks).
 
 #### Risks of tool proliferation in AI agent architecture
 
@@ -613,19 +705,8 @@ For tools with distinct functionality that should remain separate from API expos
 
 ### Modifying an existing tool
 
-MCP tools use semantic versioning to avoid breaking changes for consumers. When modifying a tool,
-use the versioning system introduced
-in [this merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/205914).
-
-**Why versioning matters:**
-
-LLMs and AI agents cache tool schemas and build workflows around specific tool behaviors. Changes to
-tool parameters, descriptions, or output formats can break existing integrations. Versioning allows
-safe evolution while maintaining backward compatibility.
-
-**Version registration pattern:**
-
-For aggregated API, custom, and GraphQL tools, register versions using `register_version`:
+Every aggregated API, custom, and GraphQL tool registers its version with `register_version`.
+API tools default to version `0.1.0`.
 
 ```ruby
 module Mcp
@@ -633,6 +714,8 @@ module Mcp
     class GetServerVersionService < Base::CustomService
       register_version '0.1.0', {
         description: 'Get the current version of MCP server.',
+        annotations: { title: 'Get MCP server version', readOnlyHint: true, idempotentHint: true,
+          openWorldHint: false },
         input_schema: {
           type: 'object',
           properties: {},
@@ -655,75 +738,54 @@ module Mcp
 end
 ```
 
-**Adding a new version:**
+Do not register a new version to change an existing tool.
+A client can pin a version, but a client that doesn't gets the newest registered version.
+Most clients don't pin, so a new version changes the tool for them as soon as it is deployed.
 
-When you need to modify a tool's behavior:
+MCP clients cache tool schemas and build workflows around how a tool behaves.
+When you change a tool:
 
-1. Register the new version with updated metadata:
+- Make additive changes, such as a new optional parameter or a new field in the output.
+  Existing calls keep working, and the fields they already read keep their meaning.
+- Treat any other change as a [breaking change](../../deprecation_guidelines/_index.md).
+  Breaking changes include removing a parameter, making a parameter required, and changing what
+  an existing parameter, default, or output field does.
+  To change what a tool does without a break, add an opt-in parameter instead.
 
-```ruby
-register_version '0.2.0', {
-  description: 'Get version with additional metadata.',
-  input_schema: {
-    type: 'object',
-    properties: {
-      include_metadata: {
-        type: 'boolean',
-        description: 'Include additional metadata'
-      }
-    },
-    required: []
-  }
+#### Pin a tool version
+
+To ask for a version, add a `com.gitlab/tool_requirements` object to the `_meta` field of the
+`tools/call` request parameters. Map the tool name to the version you want:
+
+```json
+{
+  "name": "get_pipeline",
+  "_meta": {
+    "com.gitlab/tool_requirements": {
+      "get_pipeline": "0.1.0"
+    }
+  },
+  "arguments": {}
 }
 ```
 
-1. Implement the version-specific method:
+The name key can be the name the tool was advertised under in `tools/list` (including any
+configured tool name prefix), its canonical name, or the alias the client called. Requirements
+that name other tools are ignored.
 
-```ruby
-def perform_v0_2_0(arguments = {})
-  data = {
-    version: Gitlab::VERSION,
-    revision: Gitlab.revision
-  }
+The `tools/list` response reports each tool's version in `_meta["com.gitlab/version"]`, so a
+client can see which version it gets by default.
 
-  if arguments[:include_metadata]
-    data[:metadata] = { build_date: Time.current }
-  end
+Only exact versions are supported. A range such as `^0.1.0` is rejected, because resolving a range
+on the server would bring back the silent version changes that pinning is meant to prevent. Asking
+for a version that isn't registered returns an `invalid_params` error that lists the versions the
+tool does support.
 
-  formatted_content = [{ type: 'text', text: data[:version] }]
-  ::Mcp::Tools::Base::Response.success(formatted_content, data)
-end
-```
-
-1. Update `perform_default` to use the latest version:
-
-```ruby
-override :perform_default
-def perform_default(arguments = {})
-  perform_v0_2_0(arguments)
-end
-```
-
-**For API tools:**
-
-API tools automatically default to version `0.1.0`. The version can be specified in the route
-setting if needed:
-
-```ruby
-route_setting :mcp, tool_name: :get_issue,
-  params: [:id, :issue_iid],
-  version: '1.0.0'
-```
-
-> [!note]
-> API tools from routes use a single version per tool. For tools requiring multiple versions, consider implementing as a custom tool instead.
-
-**Version support policy:**
-
-The framework automatically uses the latest version when no version is specified. Consumers can
-request specific versions during tool calls.
-Follow [multi-version compatibility guidelines](../../multi_version_compatibility.md)
-when deprecating versions.
+The MCP specification has no tool version field, so the requirements go in `_meta`, the
+specification's extension point. The object follows the shape proposed in
+[SEP-1575](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1575), a Model
+Context Protocol proposal for tool versioning. If the specification adds a version field, GitLab
+can support it and keep the `_meta` key as a deprecated alias.
 
 ### Renaming a tool
 
@@ -769,6 +831,7 @@ so aliases must be per-route:
 ```ruby
 route_setting :mcp, tool_name: :new_name,
   params: [:id],
+  annotations: { title: 'New name', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   tool_aliases: [:old_name]
 ```
 
@@ -792,6 +855,16 @@ route_setting :mcp, tool_name: :new_name,
   aliases come from the aggregator class's `self.tool_aliases`
 - The alias resolution happens in `Manager#resolve_alias` which checks all tool registries
 
+**An MCP tool that does the same thing as a GitLab Duo Agent Platform tool**
+
+If a new MCP tool does the same thing as a
+[GitLab Duo Agent Platform tool](../../../user/duo_agent_platform/agents/tools.md),
+declare that tool's name in `tool_aliases`, using the steps in this section.
+For example, `save_merge_request` declares `create_merge_request` and `update_merge_request`.
+The MCP tool then has no row of its own on the **Tool management** tab.
+The rules on the aliased tools govern it.
+Without the alias, the MCP tool gets its own row, and an administrator must configure it separately.
+
 **When can I remove an alias?**
 
 Not yet. Aliases currently serve two purposes:
@@ -804,6 +877,15 @@ allow rules for that tool. Until a dedicated identity mechanism decouples
 governance from rename aliases
 ([work item 609451](https://gitlab.com/gitlab-org/gitlab/-/work_items/609451)), keep
 every alias in place.
+
+**Known limitation: tools that stop being served**
+
+If an administrator sets a rule on an MCP-only tool that later stops being served, the rule stays in the
+database. The rule no longer has any effect, but it cannot be edited or removed. The
+`UpdateAiToolRule` mutation rejects any tool name that the server does not serve. That includes
+a request to unset a rule's access types, which is how a rule is otherwise deleted.
+An alias can't carry the rule over for a tool that only the GitLab MCP server serves.
+Aliases keep a tool under an existing rule only when they name a GitLab Duo Agent Platform tool.
 
 ### Categorizing tool errors
 
@@ -884,11 +966,18 @@ You can find these sessions in the following places:
 
 | Where | How to filter |
 | --- | --- |
-| GitLab database | In the `duo_workflows_workflows` table, use `source_type = 2`, the value of `mcp`. In Rails, use `Ai::DuoWorkflows::Workflow.source_mcp`. |
+| GitLab database | In the `duo_workflows_workflows` table, use `source_type = 2`, the value of `mcp`. In Rails, use `Ai::DuoWorkflows::Workflow.source_mcp`. The `source_client_name` and `source_client_version` columns hold the MCP client that created the session, from the `clientInfo` in the request `_meta`, or else the `User-Agent`. |
 | Snowflake | Use the `agent_platform_session_created` event with `source` = `mcp`. The event `value` is the session ID. |
 | Kibana | Search `mcp.log` for `event_name` = `duo_session_created`. For example: `json.subcomponent: "mcp" and json.event_name: "duo_session_created"`. |
 
 The `correlation_id` links the `duo_session_created` line to the `tool_call` line of the tool that started the session.
+
+Agent Platform sessions call MCP tools through Workhorse, which sends the session ID in the `X-Gitlab-Duo-Workflow-Id` header.
+The `tool_call` line logs it as `meta.duo_workflow_id`. The `duo_session_created` line has the same ID in `duo_workflow_id`.
+
+Restarting a session creates a new session that keeps the `source_type` and the MCP client of the original.
+It sends the `agent_platform_session_created` event and the `duo_session_created` line again, and nothing on them marks a restart.
+To count only sessions that the client started, leave out sessions that have a `source` row in `duo_workflows_workflow_workflows`.
 
 The `duo_session_created` line also records which flow or agent the session runs.
 The `agent_platform_session_created` event has the same fields as additional properties.
@@ -909,9 +998,11 @@ For example, to find sessions that run the `developer` flow, use this query in K
 
 ### Identify the MCP client
 
-The `initialize_mcp_connection`, `start_mcp_tool_call`, and `finish_mcp_tool_call` events
+The `initialize_mcp_connection`, `start_mcp_tool_call`, `finish_mcp_tool_call`,
+`deny_mcp_server_access`, and `register_oauth_dynamic_application` events
 record the client in the `mcp_client_name` and `mcp_client_version` additional properties.
 The `initialize` and `tool_call` lines in `mcp.log` have fields with the same names.
+For sessions started over MCP, the `agent_platform_session_created` event and the `duo_session_created` line have them too.
 
 These are not the `client_name` and `client_type` fields of the standard context.
 Those come from [client identity](../../internal_analytics/internal_event_instrumentation/client_identity.md),
@@ -925,6 +1016,9 @@ MCP clients report free-text names, so they are kept in separate properties.
 Both sources can be present on every request, so `initialize` and `tools/call` from the same
 client get the same value. The server is stateless and has no session to link the two requests.
 
+`register_oauth_dynamic_application` is unauthenticated and has no JSON-RPC body,
+so it resolves the client from the `User-Agent` only.
+
 The `clientInfo` that a handshake-revision client sends on `initialize` is recorded separately,
 as `declared_client_name` and `declared_client_version`. These are additional properties of the
 `initialize_mcp_connection` event and fields on the `initialize` line in `mcp.log`.
@@ -934,6 +1028,21 @@ For example, GitLab Duo Agent Platform sessions declare `mcp-client` but send th
 
 All values are reported by the client. Only the name and version are kept. Control characters
 are removed, and each value is truncated to 64 characters.
+
+### Measure toolset adoption
+
+The `list_mcp_tools` event and the `tools_list` line in `mcp.log` record the toolset selection of each
+`tools/list` request:
+
+| Field | Meaning |
+| --- | --- |
+| `toolset_source` | `default` when the `X-Gitlab-Enabled-Mcp-Server-Toolsets` header is absent or blank, `all` when it includes `all`, and `explicit` otherwise. |
+| `requested_toolsets` | The requested toolset names, sorted, de-duplicated, and comma-separated. Set only when `toolset_source` is `explicit`. |
+| `tools_header_present` | `'true'` when the `X-Gitlab-Enabled-Mcp-Server-Tools` header names any tools, and `'false'` otherwise. The tool names are not recorded. |
+
+A request with an unknown toolset name fails with `400 Bad Request` and is not recorded,
+so `requested_toolsets` holds only valid toolset names.
+GitLab Duo Agent Platform sends the tools header for agents that have tools configured.
 
 ### Gating a tool's availability
 
@@ -1003,7 +1112,9 @@ end
 For API tools, set `unlisted` in the route setting:
 
 ```ruby
-route_setting :mcp, tool_name: :example_tool, params: [:id], unlisted: true
+route_setting :mcp, tool_name: :example_tool, params: [:id],
+  annotations: { title: 'Example tool', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  unlisted: true
 ```
 
 The default is `false`, so existing tools remain listed until they opt in.
@@ -1011,6 +1122,85 @@ The default is `false`, so existing tools remain listed until they opt in.
 > [!note]
 > Keep `unlisted?` static. Do not drive it from a per-user or credential-dependent check, because
 > the AI Catalog picker cannot evaluate one.
+
+### Declaring annotations
+
+Every tool must declare four annotations: `title`, `readOnlyHint`, `idempotentHint`, and
+`openWorldHint`.
+A write tool also declares `destructiveHint`.
+
+| Annotation        | Value |
+|-------------------|-------|
+| `title`           | A human-readable name in sentence case, such as `'List to-do items'` or `'Search GitLab'`. |
+| `readOnlyHint`    | `true` for a tool that only reads data, `false` for a tool that writes it. |
+| `destructiveHint` | Write tools only. `true` if any action closes, deletes, replaces, or clears state, or lets an agent continue without further confirmation. `false` only when every action is additive, like creating a branch or forking a project. |
+| `idempotentHint`  | `true` for read-only tools. For write tools, `true` only when a repeated call has no extra effect, otherwise `false`. |
+| `openWorldHint`   | `true` when one call can start or complete a CI pipeline or an agent session, otherwise `false`. |
+
+`title`, `idempotentHint`, and `openWorldHint` are informational for MCP clients and do not
+affect governance or pre-approval.
+`Mcp::Tools::Base::ApiTool#annotations` does not infer `readOnlyHint` from the route's HTTP
+method, so a `GET` route gets no automatic hint.
+`readOnlyHint` and `destructiveHint` drive governance classification, see
+[Tool governance classification](#tool-governance-classification).
+`spec/services/mcp/tools/annotation_coverage_spec.rb` asserts every registered tool, listed or
+unlisted, declares `title`, `readOnlyHint`, `idempotentHint`, and `openWorldHint`, so a missing
+declaration fails CI rather than surfacing as a governance gap.
+
+For custom, GraphQL, and aggregated tools, add `annotations` to the `register_version` metadata:
+
+```ruby
+register_version '0.1.0', {
+  annotations: { title: 'Example tool', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  description: 'Example description',
+  # ...
+}
+```
+
+For API tools, add `annotations` to the `route_setting :mcp`:
+
+```ruby
+route_setting :mcp, tool_name: :example_tool, params: [:id],
+  annotations: { title: 'Example tool', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+```
+
+For a write tool, also declare `destructiveHint`. Set it to `true` if any action the tool
+supports closes, deletes, replaces, or clears state, or lets an agent continue without further
+confirmation. Set it to `false` only when every action is additive, like creating a branch or
+forking a project.
+
+### Tool governance classification
+
+The annotations a tool declares decide how
+[tool governance](../../../user/ai-governance/tool-governance.md#gitlab-mcp-server-tools)
+classifies it as Read, Write, or Destroy. The classification also sets the tool's default rule.
+`Ai::ToolRules::GovernedMcpTools` (`action_type_for_tool`, in
+`ee/lib/ai/tool_rules/governed_mcp_tools.rb`) is the source of truth for the mapping:
+
+| Declared annotations    | Classification | Default rule |
+|-------------------------|----------------|--------------|
+| `destructiveHint: true` | Destroy        | Always ask   |
+| `readOnlyHint: true`    | Read           | Always allow |
+| `readOnlyHint: false`   | Write          | Always ask   |
+| None                    | Destroy        | Always ask   |
+
+`destructiveHint: true` takes precedence over `readOnlyHint`, so a tool that declares both is
+classified as Destroy.
+
+A tool whose `tool_aliases` name a GitLab Duo Agent Platform tool has no row of its own on the
+**Tool management** tab.
+The rules on those tools govern it, with their classifications and default rules.
+For example, `save_merge_request` declares `destructiveHint: true`,
+but the `create_merge_request` and `update_merge_request` rules govern it as Write.
+
+A tool that doesn't declare `readOnlyHint` is still governed, but as Destroy, even if it declares other annotations.
+Declare `readOnlyHint` so the classification matches what the tool does.
+
+Governance applies to every tool the server can call, so an
+[unlisted tool](#hiding-a-tool-from-discovery) stays governed.
+The only exceptions are tools named in `Ai::ToolRules::Registry::UNGOVERNED_TOOLS`, which holds
+only GitLab Duo Agent Platform tools today. An MCP tool added there gets no row on the
+**Tool management** tab, so an administrator can't set any rule on it, including **Always Deny**.
 
 ### Declaring a toolset
 
@@ -1027,6 +1217,7 @@ metadata:
 register_version '0.1.0', {
   toolset: :work_items,
   description: 'Example description',
+  annotations: { title: 'Example tool', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   # ...
 }
 ```
@@ -1034,8 +1225,12 @@ register_version '0.1.0', {
 For API tools, add `toolset: :symbol` to the `route_setting :mcp`:
 
 ```ruby
-route_setting :mcp, tool_name: :example_tool, toolset: :work_items, params: [:id]
+route_setting :mcp, tool_name: :example_tool, toolset: :work_items,
+  annotations: { title: 'Example tool', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  params: [:id]
 ```
+
+The `tools/list` response sends each tool's toolset as `_meta["com.gitlab/toolset"]`.
 
 Unknown toolset names in the `X-Gitlab-Enabled-Mcp-Server-Toolsets` header return a `400` error
 because toolsets are a closed enum. Unknown tool names in `X-Gitlab-Enabled-Mcp-Server-Tools` are

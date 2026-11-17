@@ -112,7 +112,7 @@ RSpec.describe API::Discussions, feature_category: :team_planning do
   end
 
   context 'when noteable is a Merge Request' do
-    let_it_be(:noteable) do
+    let_it_be_with_reload(:noteable) do
       create(:merge_request_with_diffs, source_project: project, target_project: project, author: user)
     end
 
@@ -184,6 +184,11 @@ RSpec.describe API::Discussions, feature_category: :team_planning do
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
+    end
+
+    it_behaves_like 'a GET that leaves stale markdown caches to the refresh worker' do
+      let(:stale_note) { note }
+      let(:perform_get) { get api("/projects/#{project.id}/merge_requests/#{noteable.iid}/discussions", user) }
     end
 
     context "when creating a note for multiple lines" do

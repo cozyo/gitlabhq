@@ -70,12 +70,6 @@ RSpec.describe MergeRequests::RemoveApprovalService, feature_category: :code_rev
         let_it_be(:merge_request) { create(:merge_request, :merged, source_project: project) }
 
         it_behaves_like 'no-op call'
-
-        it 'does not call log_approval_deletion_on_merged_or_locked_mr' do
-          expect(merge_request).not_to receive(:log_approval_deletion_on_merged_or_locked_mr)
-
-          execute!
-        end
       end
 
       context 'when the merge request is locked' do

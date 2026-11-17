@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SAST rules
 ---
 
@@ -69,6 +69,9 @@ The rules for these scans are defined in the upstream projects for each scanner.
 GitLab updates rules regularly based on customer feedback and internal research.
 Rules are released as part of the container image for each analyzer.
 You automatically receive updated analyzers and rules unless you [manually pin analyzers to a specific version](_index.md#pin-analyzer-image-version).
+
+To identify the rules version bundled with a Semgrep analyzer image, see
+[Identify the bundled Semgrep rules version](analyzers.md#identify-the-bundled-semgrep-rules-version).
 
 Analyzers and their rules are updated [at least monthly](../detect/vulnerability_scanner_maintenance.md) if relevant updates are available.
 

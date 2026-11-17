@@ -377,6 +377,7 @@ export default {
           </div>
         </template>
       </markdown-header>
+      <slot name="before-content"></slot>
     </div>
     <div v-show="!previewMarkdown" class="md-write-holder">
       <div class="zen-backdrop">

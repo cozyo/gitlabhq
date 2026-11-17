@@ -11,6 +11,12 @@ module API
     feature_category :system_access
 
     %w[group project].each do |source_type|
+      minimal_access_note = ''
+      if source_type == 'group'
+        minimal_access_note = ' On Premium and Ultimate, `5` (Minimal access) is also valid when `id` is a ' \
+          'top-level group.'
+      end
+
       params do
         requires :id, type: String,
           desc: "ID or URL-encoded path of the #{source_type}."
@@ -19,6 +25,7 @@ module API
         desc "List all access requests for a #{source_type}" do
           detail "Lists all access requests for a specified #{source_type} that are viewable by the authenticated user."
           success Entities::AccessRequester
+          is_array true
           tags %w[access_requests]
         end
         params do
@@ -75,8 +82,9 @@ module API
           requires :user_id, type: Integer, desc: 'ID of the user requesting access.'
           # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
           optional :access_level, type: Integer,
-            desc: 'Access level to grant to the approved user. For a list of values, see ' \
-              '[roles](https://docs.gitlab.com/user/permissions/#default-roles).',
+            desc: 'Access level to grant to the approved user. Possible values: `10` (Guest), `15` (Planner), ' \
+              '`20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). ' \
+              "For more information, see [roles](https://docs.gitlab.com/user/permissions/#default-roles).#{minimal_access_note}",
             default: 30
           # rubocop:enable API/AccessLevelStringType
         end

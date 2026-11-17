@@ -43,7 +43,7 @@ module Members
       return [] if current_user.nil?
 
       private_invited_groups = private_invited_group_members.map(&:source).uniq
-      Group.groups_user_can(private_invited_groups, current_user, :read_group)
+      Ability.filter_allowed(current_user, :read_group, private_invited_groups)
     end
     strong_memoize_attr(:authorized_groups)
 

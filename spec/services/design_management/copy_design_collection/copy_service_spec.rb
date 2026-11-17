@@ -196,6 +196,13 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
             .and change { target_issue.project.lfs_objects_projects.count }.by(3)
           end
 
+          it 'sets oid on the newly linked rows' do
+            subject
+
+            new_links = target_issue.project.lfs_objects_projects.where(repository_type: :design)
+            expect(new_links.pluck(:oid)).to match_array(new_links.map { |link| link.lfs_object.oid })
+          end
+
           context 'when some LfsObjects are already linked to the design repository' do
             let!(:lfs_objects_project) do
               create(
@@ -324,8 +331,8 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
         attributes = config[:"#{model.downcase}_attributes"] || []
         ignored_attributes = config[:"ignore_#{model.downcase}_attributes"]
 
-        expect(attributes + ignored_attributes).to contain_exactly(
-          *DesignManagement.const_get(model, false).column_names
+        expect(attributes + ignored_attributes).to match_array(
+          DesignManagement.const_get(model, false).column_names
         ), failure_message(model)
       end
     end

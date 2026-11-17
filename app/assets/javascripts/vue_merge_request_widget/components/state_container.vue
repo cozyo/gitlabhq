@@ -2,7 +2,7 @@
 import { GlButton, GlTooltipDirective, GlAnimatedChevronLgDownUpIcon } from '@gitlab/ui';
 import { __ } from '~/locale';
 import { STATUS_CLOSED, STATUS_MERGED } from '~/issues/constants';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
+import { hideGlTooltip } from '~/vue_shared/utils/tooltips';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import StatusIcon from './mr_widget_status_icon.vue';
@@ -75,7 +75,7 @@ export default {
   },
   methods: {
     hideTooltips() {
-      this.$root.$emit(BV_HIDE_TOOLTIP);
+      hideGlTooltip(this);
     },
   },
 };
@@ -136,7 +136,7 @@ export default {
             size="small"
             class="btn-icon"
             data-testid="widget-toggle"
-            @mouseout="hideTooltips"
+            @mouseleave="hideTooltips"
             @click="() => $emit('toggle')"
           >
             <gl-animated-chevron-lg-down-up-icon :is-on="!collapsed" />

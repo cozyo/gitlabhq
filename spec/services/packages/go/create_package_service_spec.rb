@@ -24,7 +24,7 @@ RSpec.describe Packages::Go::CreatePackageService, feature_category: :package_re
   shared_examples 'creates a package file' do |type|
     it "returns a package with a #{type} file" do
       file_name = "#{version.name}.#{type}"
-      expect(subject.package_files.map { |f| f.file_name }).to include(file_name)
+      expect(subject.package_files.map(&:file_name)).to include(file_name)
 
       file = subject.package_files.with_file_name(file_name).first
       expect(file).not_to be_nil
@@ -39,7 +39,7 @@ RSpec.describe Packages::Go::CreatePackageService, feature_category: :package_re
     context 'with FIPS mode', :fips_mode do
       it 'does not generate file_md5' do
         file_name = "#{version.name}.#{type}"
-        expect(subject.package_files.map { |f| f.file_name }).to include(file_name)
+        expect(subject.package_files.map(&:file_name)).to include(file_name)
 
         file = subject.package_files.with_file_name(file_name).first
         expect(file).not_to be_nil

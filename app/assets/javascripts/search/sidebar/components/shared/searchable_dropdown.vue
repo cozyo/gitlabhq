@@ -114,8 +114,9 @@ export default {
         },
       ].filter((group) => group.options.length > 0);
 
-      // "Any" is a reset option, not a section: render it flat (no group header) above the groups.
-      return [anyOption, ...groups];
+      // "Any" is a reset option, not a section: hide its header. The listbox does not accept
+      // a flat option next to groups.
+      return [{ text: ANY_OPTION.name, textSrOnly: true, options: [anyOption] }, ...groups];
     },
     search(search) {
       this.searchText = search;

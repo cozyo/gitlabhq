@@ -21,6 +21,18 @@ namespace :admin do
           post :reset
         end
       end
+
+      resources :hooks, only: [:index, :create, :edit, :update, :destroy] do
+        member do
+          post :test
+        end
+
+        resources :hook_logs, only: [:show] do
+          member do
+            post :retry
+          end
+        end
+      end
     end
   end
 end

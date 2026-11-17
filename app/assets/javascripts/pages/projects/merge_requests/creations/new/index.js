@@ -6,7 +6,9 @@ import MergeRequest from '~/merge_request';
 import { initPipelineCountListener } from '~/commit/pipelines/utils';
 import { createRapidDiffsApp } from '~/rapid_diffs';
 import { initMarkdownEditor } from 'ee_else_ce/pages/projects/merge_requests/init_markdown_editor';
+import { showAlertFromLocalStorage } from '~/lib/utils/local_storage_alert';
 
+showAlertFromLocalStorage();
 GpgBadges.fetch();
 
 const mrNewCompareNode = document.querySelector('.js-merge-request-new-compare');

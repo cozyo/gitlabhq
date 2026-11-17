@@ -58,6 +58,20 @@ describe('TwoDimensionsAreaChart', () => {
     ]);
   });
 
+  it('draws one page of groups, keeping every series', () => {
+    createComponent({
+      data: { nodes: [...DATA.nodes, { week: '2026-W25', language: 'go', totalCount: 1 }] },
+      page: 1,
+      pageSize: 2,
+    });
+
+    expect(findChart().props('data')).toEqual([
+      { name: 'ruby', stack: 'secondary-dimension', data: [['2026-W25', 0]] },
+      { name: 'python', stack: 'secondary-dimension', data: [['2026-W25', 0]] },
+      { name: 'go', stack: 'secondary-dimension', data: [['2026-W25', 1]] },
+    ]);
+  });
+
   it('labels the axes from both dimensions and the metric', () => {
     expect(findChart().props('option').xAxis).toMatchObject({
       name: 'Week by Language',

@@ -214,6 +214,19 @@ RSpec.describe Tooling::Mappings::GraphqlBaseTypeMappings, feature_category: :to
       end
     end
 
+    context 'when the file is in a domain whose name contains app' do
+      let(:filename)               { 'domains/app_config/app/graphql/types/foo_type.rb' }
+      let(:expected_spec_filename) { 'domains/app_config/spec/graphql/types/foo_type_spec.rb' }
+
+      before do
+        allow(File).to receive(:exist?).with(expected_spec_filename).and_return(true)
+      end
+
+      it 'replaces the app folder, not the domain name' do
+        is_expected.to eq(expected_spec_filename)
+      end
+    end
+
     context 'when the spec file does not exist' do
       before do
         allow(File).to receive(:exist?).with(expected_spec_filename).and_return(false)

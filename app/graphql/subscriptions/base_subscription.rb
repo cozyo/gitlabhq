@@ -9,6 +9,20 @@ module Subscriptions
 
     UNAUTHORIZED_ERROR_MESSAGE = 'Unauthorized subscription'
 
+    class_attribute :rate_limit_policy, :coalesce_policy, instance_accessor: false, instance_predicate: false
+
+    # Gitlab::Graphql::Subscriptions::ActionCableWithLoadBalancing#trigger enforces it.
+    def self.rate_limit(key, scope:)
+      self.rate_limit_policy = Gitlab::Graphql::Subscriptions::RateLimitPolicy.new(key, scope)
+    end
+
+    # Only for subscriptions whose payload is the current state of one record: within `window`, the websocket
+    # node sends the first update for that record and then only the newest one. See
+    # Gitlab::Graphql::Subscriptions::Coalescer.
+    def self.coalesce(window: 0.5.seconds)
+      self.coalesce_policy = Gitlab::Graphql::Subscriptions::CoalescePolicy.new(window)
+    end
+
     def initialize(object:, context:, field:)
       super
 
@@ -17,13 +31,8 @@ module Subscriptions
       access_token.reset if access_token.respond_to?(:reset)
     end
 
-    # We override graphql-ruby's default `subscribe` since it returns
-    # :no_response instead, which leads to empty hashes rendered out
-    # to the caller which has caused problems in the client.
-    #
-    # Eventually, we should move to an approach where the caller receives
-    # a response here upon subscribing, but we don't need this currently
-    # because Vue components also perform an initial fetch query.
+    # Subscriptions return no initial payload; Vue components fetch initial
+    # state with a query. GraphqlChannel does not transmit this empty result.
     # See https://gitlab.com/gitlab-org/gitlab/-/issues/402614
     def subscribe(*)
       nil

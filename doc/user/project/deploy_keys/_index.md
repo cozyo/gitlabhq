@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Deploy keys
 description: Public SSH keys, repository access, bot users, and read-only access.
 ---
@@ -79,7 +79,7 @@ As with all sensitive information, you should ensure only those who need access 
 For human interactions, use credentials tied to users such as personal access tokens.
 
 To help detect a potential secret leak, you can use the
-[audit event](../../compliance/audit_event_schema.md#example-audit-event-payloads-for-git-over-ssh-events-with-deploy-key) feature.
+[audit event](../../compliance/audit_event_schema.md#git-operation-fields) feature.
 
 ## View deploy keys
 

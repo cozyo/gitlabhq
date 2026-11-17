@@ -40,7 +40,7 @@ RSpec.describe Gitlab::GithubImport::Importer::ProtectedBranchImporter, feature_
     )
   end
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
 
   subject(:importer) { described_class.new(github_protected_branch, project, client) }
 
@@ -49,7 +49,7 @@ RSpec.describe Gitlab::GithubImport::Importer::ProtectedBranchImporter, feature_
   end
 
   describe '#execute', :clean_gitlab_redis_shared_state do
-    let(:create_service) { instance_double('ProtectedBranches::CreateService') }
+    let(:create_service) { instance_double(ProtectedBranches::CreateService) }
 
     shared_examples 'create branch protection by the strictest ruleset' do
       let(:expected_ruleset) do
@@ -64,7 +64,7 @@ RSpec.describe Gitlab::GithubImport::Importer::ProtectedBranchImporter, feature_
       end
 
       it 'calls service with the correct arguments' do
-        valid_protected_branch = instance_double('ProtectedBranch',
+        valid_protected_branch = instance_double(ProtectedBranch,
           validate!: true,
           push_access_levels: []
         )
@@ -75,7 +75,8 @@ RSpec.describe Gitlab::GithubImport::Importer::ProtectedBranchImporter, feature_
           expected_ruleset
         ).and_return(create_service)
 
-        expect(create_service).to receive(:execute).with(skip_authorization: true).and_return(valid_protected_branch)
+        expect(create_service).to receive(:execute).with(skip_authorization: true, skip_rate_limit: true)
+          .and_return(valid_protected_branch)
         importer.execute
       end
 

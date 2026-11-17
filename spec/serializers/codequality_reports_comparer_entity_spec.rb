@@ -23,7 +23,7 @@ RSpec.describe CodequalityReportsComparerEntity do
         expect(subject[:status]).to eq(Gitlab::Ci::Reports::CodequalityReportsComparer::STATUS_FAILED)
         expect(subject[:resolved_errors].first).to include(:description, :severity, :file_path, :line)
         expect(subject[:new_errors].first).to include(:description, :severity, :file_path, :line)
-        expect(subject[:existing_errors]).to be_empty
+        expect(subject).not_to have_key(:existing_errors)
         expect(subject[:summary]).to include(total: 1, resolved: 1, errored: 1)
       end
     end

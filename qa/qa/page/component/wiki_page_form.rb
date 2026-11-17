@@ -32,16 +32,8 @@ module QA
         end
 
         def set_path(path)
-          if has_css?('#wiki-page-options', wait: 1)
-            find('#wiki-page-options').click
-
-            if has_element?('wiki-path-textbox', wait: 1)
-              fill_element('wiki-path-textbox', path)
-              return
-            end
-          end
-
-          set_title(path)
+          find('#wiki-page-options').click
+          fill_element('wiki-path-textbox', path)
         end
 
         def set_title(title)

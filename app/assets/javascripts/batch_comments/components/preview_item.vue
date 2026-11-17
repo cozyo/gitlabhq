@@ -76,6 +76,15 @@ export default {
     saveButtonTitle() {
       return this.draft.internal ? __('Save internal note') : __('Save comment');
     },
+    publishErrorTitle() {
+      if (!this.draft.publish_errors?.length) return null;
+
+      return sprintf(
+        __('This comment could not be published: %{reasons}'),
+        { reasons: this.draft.publish_errors.join(', ') },
+        false,
+      );
+    },
   },
   watch: {
     'draft.note_html': {
@@ -188,6 +197,17 @@ export default {
           {{ __('Direct comment') }}
         </span>
         <div class="gl-ml-auto gl-flex gl-shrink-0 gl-items-center gl-gap-2">
+          <gl-badge
+            v-if="publishErrorTitle"
+            v-gl-tooltip
+            variant="danger"
+            icon="error"
+            tabindex="0"
+            data-testid="preview-item-publish-error"
+            :title="publishErrorTitle"
+          >
+            {{ __('Not published') }}
+          </gl-badge>
           <gl-badge
             v-if="draft.internal"
             v-gl-tooltip

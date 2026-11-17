@@ -6,9 +6,10 @@ require 'tty-prompt'
 RSpec.describe Gitlab::Database::Diagnostics::Console::Runner, feature_category: :database do
   let(:buffer) { StringIO.new }
 
-  def build_view(title, counts: {}, raises: nil, body: nil)
+  def build_view(title, counts: {}, raises: nil, body: nil, collector: Gitlab::Database::DatabaseInformation)
     Class.new do
       define_singleton_method(:title) { title }
+      define_singleton_method(:collector) { collector }
 
       define_method(:initialize) do |databases:, printer:|
         @databases = databases
@@ -48,10 +49,54 @@ RSpec.describe Gitlab::Database::Diagnostics::Console::Runner, feature_category:
       ])
     end
 
-    it 'collects the payload once for every view' do
+    it 'collects each payload once for every view' do
       expect(Gitlab::Database::DatabaseInformation).to receive(:execute).once.and_return({ databases: {} })
+      expect(Gitlab::Database::SearchPathInformation).to receive(:execute).once.and_return({ databases: {} })
 
-      run([build_view('One'), build_view('Two')])
+      run([
+        build_view('One'),
+        build_view('Two'),
+        build_view('Three', collector: Gitlab::Database::SearchPathInformation),
+        build_view('Four', collector: Gitlab::Database::SearchPathInformation)
+      ])
+    end
+
+    it "passes every view its own collector's payload" do
+      payload = { databases: { 'main' => { search_path: 'public' } } }
+      allow(Gitlab::Database::SearchPathInformation)
+        .to receive(:execute).with(database_names: %w[main ci]).and_return(payload)
+      view = build_view('Search path', collector: Gitlab::Database::SearchPathInformation)
+
+      expect(view).to receive(:new).with(databases: payload[:databases], printer: anything).and_call_original
+
+      run([build_view('Other'), view])
+    end
+
+    context 'with the search path view' do
+      let(:check_result) do
+        {
+          current_user: 'gitlab',
+          search_path: '"$user", public',
+          schemas: [],
+          findings: [{ severity: 'error', message: 'Split across schemas.' }],
+          severity: 'error',
+          counts: { 'error' => 1 }
+        }
+      end
+
+      it 'reports the findings of the search path check', :aggregate_failures do
+        expect_next_instance_of(Gitlab::Database::Diagnostics::Checks::SchemaResolution) do |check|
+          expect(check).to receive(:execute).and_return(check_result)
+        end
+
+        result = described_class.new(
+          database_names: %w[main], output: buffer,
+          views: [Gitlab::Database::Diagnostics::Console::Views::SchemaResolution]
+        ).run
+
+        expect(result).to eq('error')
+        expect(rendered).to include('Search path ... 1 error', 'main ... 1 error', '   Current user: gitlab')
+      end
     end
 
     context 'when every view is clean' do

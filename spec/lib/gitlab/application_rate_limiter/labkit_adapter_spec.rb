@@ -110,6 +110,35 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
       )
     end
 
+    context 'with an ip characteristic' do
+      let(:limiter) { instance_double(Labkit::RateLimit::Limiter, check: Labkit::RateLimit::Result.new) }
+
+      before do
+        allow(supported_rate_limits).to receive(:limiter_for).with(:autocomplete_users_unauthenticated)
+          .and_return(limiter)
+      end
+
+      it 'counts an IPv6 address by its network' do
+        described_class.run!(:autocomplete_users_unauthenticated, scope: { ip: '2001:db8:1:2:3:4:5:6' })
+
+        expect(limiter).to have_received(:check)
+          .with(hash_including(ip: '2001:db8:1:2::'), cost: 1, rule_context: {})
+      end
+
+      context 'when rate_limiter_bucket_ipv6_by_prefix is disabled' do
+        before do
+          stub_feature_flags(rate_limiter_bucket_ipv6_by_prefix: false)
+        end
+
+        it 'counts an IPv6 address exactly' do
+          described_class.run!(:autocomplete_users_unauthenticated, scope: { ip: '2001:db8:1:2:3:4:5:6' })
+
+          expect(limiter).to have_received(:check)
+            .with(hash_including(ip: '2001:db8:1:2:3:4:5:6'), cost: 1, rule_context: {})
+        end
+      end
+    end
+
     context 'with bypass_header in the context' do
       it 'copies bypass_header onto the identifier alongside rule_context' do
         result = Labkit::RateLimit::Result.new
@@ -221,28 +250,33 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
 
     context 'with a polymorphic-scope key' do
       let_it_be(:group) { create(:group) }
+      let_it_be(:organization) { create(:organization) }
 
-      it 'routes Project and Group scopes to disjoint counters' do
+      it 'routes Project, Group, and Organization scopes to disjoint counters' do
         described_class.run!(:web_hook_test, scope: { project: project, user: user })
         described_class.run!(:web_hook_test, scope: { group: group, user: user })
+        described_class.run!(:web_hook_test, scope: { organization: organization, user: user })
 
         project_key = "labkit:rl:{applimiter_web_hook_test:limit_web_hook_tests_by_parent_user" \
-          ":project:#{project.id}:group:_unknown_:user:#{user.id}}"
+          ":project:#{project.id}:group:_unknown_:organization:_unknown_:user:#{user.id}}"
         group_key = "labkit:rl:{applimiter_web_hook_test:limit_web_hook_tests_by_parent_user" \
-          ":project:_unknown_:group:#{group.id}:user:#{user.id}}"
+          ":project:_unknown_:group:#{group.id}:organization:_unknown_:user:#{user.id}}"
+        organization_key = "labkit:rl:{applimiter_web_hook_test:limit_web_hook_tests_by_parent_user" \
+          ":project:_unknown_:group:_unknown_:organization:#{organization.id}:user:#{user.id}}"
 
         Gitlab::Redis::RateLimiting.with do |r|
           expect(r.get(project_key).to_i).to eq(1)
           expect(r.get(group_key).to_i).to eq(1)
+          expect(r.get(organization_key).to_i).to eq(1)
         end
       end
     end
 
     context 'with a key whose actor can be a User or an IP string' do
       it 'keys a user-characteristic scope on the user slot' do
-        described_class.run!(:expanded_diff_files, scope: { user: user })
+        described_class.run!(:project_api, scope: { user: user })
 
-        expected_key = "labkit:rl:{applimiter_expanded_diff_files:limit_expanded_diff_files_by_user_or_ip" \
+        expected_key = "labkit:rl:{applimiter_project_api:limit_project_api_by_user_or_ip" \
           ":user:#{user.id}:ip:_unknown_}"
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
 
@@ -250,9 +284,9 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
       end
 
       it 'keys an ip-characteristic scope on the ip slot' do
-        described_class.run!(:expanded_diff_files, scope: { ip: '203.0.113.7' })
+        described_class.run!(:project_api, scope: { ip: '203.0.113.7' })
 
-        expected_key = "labkit:rl:{applimiter_expanded_diff_files:limit_expanded_diff_files_by_user_or_ip" \
+        expected_key = "labkit:rl:{applimiter_project_api:limit_project_api_by_user_or_ip" \
           ":user:_unknown_:ip:203.0.113.7}"
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
 
@@ -422,6 +456,46 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(group_key) }
         expect(count.to_i).to eq(1)
       end
+
+      it 'charges an integer batch cost in a single call on a count-mode key' do
+        described_class.run!(:web_hook_calls, scope: { namespace: namespace }, context: { threshold: 100 }, cost: 5)
+
+        count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
+        expect(count.to_i).to eq(5)
+      end
+
+      it 'exceeds in one call when the batch cost tips past the threshold' do
+        result = described_class.run!(:web_hook_calls, scope: { namespace: namespace },
+          context: { threshold: 3 }, cost: 4)
+
+        expect(result).to be(true)
+      end
+    end
+
+    context 'with a threshold_from_caller key (organization_web_hook_calls)' do
+      let_it_be(:organization) { create(:organization) }
+
+      let(:expected_key) do
+        "labkit:rl:{applimiter_organization_web_hook_calls:limit_web_hook_calls_by_organization" \
+          ":organization:#{organization.id}}"
+      end
+
+      it 'increments the organization-keyed labkit counter' do
+        described_class.run!(:organization_web_hook_calls, scope: { organization: organization },
+          context: { threshold: 10 })
+
+        count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
+        expect(count.to_i).to eq(1)
+      end
+
+      it 'resolves the limit from the caller threshold in rule_context' do
+        described_class.run!(:organization_web_hook_calls, scope: { organization: organization },
+          context: { threshold: 1 })
+        result = described_class.run!(:organization_web_hook_calls, scope: { organization: organization },
+          context: { threshold: 1 })
+
+        expect(result).to be(true)
+      end
     end
 
     context 'with a cost-mode key (main_db_duration_limit_per_worker)' do
@@ -465,6 +539,176 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
 
         expect(result).to be(false)
         expect(labkit_cost).to be_nil
+      end
+    end
+  end
+
+  context 'with a staged registry entry' do
+    let(:enforced) { false }
+    let(:gate) { ->(_scope) { enforced } }
+    let(:staged) do
+      supported_rate_limits.staged_rule(
+        enforce: gate,
+        name: 'limit_staged_by_user',
+        characteristics: %i[user],
+        limit: 1,
+        period: 1.minute
+      )
+    end
+
+    before do
+      allow(supported_rate_limits).to receive(:rule_definitions).and_wrap_original do |original|
+        original.call.merge(staged_key: staged)
+      end
+      supported_rate_limits.reset!
+    end
+
+    after do
+      supported_rate_limits.reset!
+    end
+
+    def count_for(rule_name)
+      Gitlab::Redis::RateLimiting.with do |r|
+        r.get("labkit:rl:{applimiter_staged_key:#{rule_name}:user:#{user.id}}")
+      end
+    end
+
+    def exceed_limit
+      described_class.run!(:staged_key, scope: { user: user })
+      described_class.run!(:staged_key, scope: { user: user })
+    end
+
+    context 'with a gate that records its argument' do
+      let(:gate) { instance_double(Proc, call: false, arity: 1) }
+
+      it 'passes the caller scope, not the identifier, to the enforce gate' do
+        described_class.run!(:staged_key, scope: { user: user })
+
+        expect(gate).to have_received(:call).with({ user: user })
+      end
+    end
+
+    context 'when the enforce gate is off' do
+      it 'counts on the log twin and does not throttle over the limit', :aggregate_failures do
+        expect(exceed_limit).to be(false)
+        expect(count_for('limit_staged_by_user_log').to_i).to eq(2)
+        expect(count_for('limit_staged_by_user')).to be_nil
+      end
+
+      it 'records the log twin result in rate_limit_state', :request_store do
+        exceed_limit
+
+        expect(Gitlab::Instrumentation::RateLimitState.payload).to eq(
+          rate_limit_state: %w[
+            applimiter_staged_key:limit_staged_by_user_log:allow
+            applimiter_staged_key:limit_staged_by_user_log:log
+          ]
+        )
+      end
+
+      it 'does not track a key that is not staged', :request_store do
+        described_class.run!(:glql, scope: { query_sha: 'sha-abc123' })
+
+        expect(Gitlab::Instrumentation::RateLimitState.payload).to eq({})
+      end
+
+      context 'with a set-mode staged key' do
+        let(:staged) do
+          supported_rate_limits.staged_rule(
+            enforce: gate, name: 'limit_staged_by_user', characteristics: %i[user],
+            count_distinct: :project_id, limit: 1, period: 1.minute
+          )
+        end
+
+        it 'counts distinct members on the log twin' do
+          [1, 2, 1, 1].each do |id|
+            described_class.run!(:staged_key, scope: { user: user }, context: { resource_id: id })
+          end
+
+          members = Gitlab::Redis::RateLimiting.with do |r|
+            r.smembers("labkit:rl:{applimiter_staged_key:limit_staged_by_user_log:user:#{user.id}}")
+          end
+          expect(members).to contain_exactly('1', '2')
+        end
+      end
+
+      it 'does not throttle on peek over the limit' do
+        exceed_limit
+
+        expect(described_class.run_peek!(:staged_key, scope: { user: user })).to be(false)
+      end
+    end
+
+    context 'when the enforce gate is on' do
+      let(:enforced) { true }
+
+      it 'counts on the main rule and throttles over the limit', :aggregate_failures do
+        expect(exceed_limit).to be(true)
+        expect(count_for('limit_staged_by_user').to_i).to eq(2)
+        expect(count_for('limit_staged_by_user_log')).to be_nil
+      end
+
+      it 'records the enforced result in rate_limit_state', :request_store do
+        exceed_limit
+
+        expect(Gitlab::Instrumentation::RateLimitState.payload).to eq(
+          rate_limit_state: %w[
+            applimiter_staged_key:limit_staged_by_user:allow
+            applimiter_staged_key:limit_staged_by_user:block
+          ]
+        )
+      end
+
+      it 'throttles on peek over the limit' do
+        exceed_limit
+
+        expect(described_class.run_peek!(:staged_key, scope: { user: user })).to be(true)
+      end
+    end
+
+    context 'when the enforce gate returns a truthy value other than true' do
+      let(:enforced) { 'true' }
+
+      it 'stays in log mode and keeps counting', :aggregate_failures do
+        expect(exceed_limit).to be(false)
+        expect(count_for('limit_staged_by_user_log').to_i).to eq(2)
+      end
+    end
+
+    context 'when the enforce gate raises' do
+      let(:error) { StandardError.new('flag store unavailable') }
+      let(:gate) { ->(_scope) { raise error } }
+
+      it 'tracks the error and falls back to log mode', :aggregate_failures do
+        allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+
+        expect(exceed_limit).to be(false)
+        expect(count_for('limit_staged_by_user_log').to_i).to eq(2)
+        expect(Gitlab::ErrorTracking).to have_received(:track_and_raise_for_dev_exception)
+          .with(error, rate_limit_key: 'staged_key').twice
+      end
+    end
+
+    context 'when tracking the state raises' do
+      let(:error) { StandardError.new('request store unavailable') }
+
+      it 'tracks the error and still returns the decision', :aggregate_failures do
+        allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_raise(error)
+        allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+
+        expect(exceed_limit).to be(false)
+        expect(Gitlab::ErrorTracking).to have_received(:track_and_raise_for_dev_exception)
+          .with(error, rate_limit_key: 'staged_key').twice
+      end
+    end
+
+    context 'with the bypass header' do
+      it 'skips both rules without counting', :aggregate_failures do
+        result = described_class.run!(:staged_key, scope: { user: user }, context: { bypass_header: '1' })
+
+        expect(result).to be(false)
+        expect(count_for('limit_staged_by_user')).to be_nil
+        expect(count_for('limit_staged_by_user_log')).to be_nil
       end
     end
   end

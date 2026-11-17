@@ -601,23 +601,24 @@ The list view displays verification status for a selected component.
 {{< history >}}
 
 - Collation health check [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/555916) in GitLab 18.3.
-- Schema health check [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199796) in GitLab 18.3 with missing indexes, tables, foreign keys, and sequences checks.
-- Wrong sequence owners check [added to schema health check](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/197521) in GitLab 18.4.
+- Planner statistics check [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266548) in GitLab 19.6.
+- Schema health check, search path check, and loose foreign keys backlog check [moved](https://gitlab.com/gitlab-org/gitlab/-/work_items/634440) to the [database pre-upgrade checks](#database-pre-upgrade-checks) page in GitLab 19.6.
 
 {{< /history >}}
 
-The database diagnostics page consists of a number of checks that
-attempt to flag common problems with the database:
-
-- Index corruption caused by [change in PostgreSQL collations](https://gitlab.com/groups/gitlab-org/-/work_items/8573)
-- [Schema discrepancies](https://gitlab.com/groups/gitlab-org/-/work_items/3928)
-
-To run each check, select the run button for the check. Selecting the run button
-schedules a background job that will report information from the check to the page.
-
-The page also shows PostgreSQL information that loads with the page, including running vacuums and
-the autovacuum settings in effect. For more information, see
+The database diagnostics page shows PostgreSQL information that loads with the page, including
+timeouts, running vacuums, and the autovacuum settings in effect. For more information, see
 [Monitor autovacuum](postgresql/vacuum.md#monitor-autovacuum).
+
+The page also has the [collation health check](#collation-health-check) and the
+[planner statistics check](#planner-statistics-check). To run the collation health check, select
+the run button for the check. Selecting the run button schedules a background job that reports
+information from the check to the page.
+
+The checks and this information are on the {{< ui text="DatabaseDiagnostics|Checks" >}} tab.
+If `pg_ash` is installed, the {{< ui text="DatabaseDiagnostics|Active session history" >}} tab
+shows the [active session history](monitoring/performance/_index.md#view-active-session-history)
+of the main database.
 
 #### Collation health check
 
@@ -645,6 +646,51 @@ For more information, see [issue 505982](https://gitlab.com/gitlab-org/gitlab/-/
 The dashboard lists the identical information shown in the
 [`gitlab:db:collation_checker` Rake task](raketasks/maintenance.md#detect-postgresql-collation-version-mismatches).
 
+#### Planner statistics check
+
+The planner statistics check runs when the page loads. For each database, the
+{{< ui text="DatabaseDiagnostics|Planner statistics" >}} section lists large tables with no
+planner statistics on record, and large partitioned tables. Each row shows the heap size, the
+estimated row count, the time since the last `ANALYZE`, the interval GitLab expects between
+`ANALYZE` runs on a partitioned table, and a status. A table with a finding is marked
+{{< ui text="DatabaseDiagnostics|Missing" >}} or {{< ui text="DatabaseDiagnostics|Stale" >}},
+and a healthy table {{< ui text="DatabaseDiagnostics|OK" >}}. A table has no statistics after
+a PostgreSQL major version upgrade before PostgreSQL 18 or after a restore from a backup, and
+autovacuum never analyzes a partitioned table.
+
+For the conditions behind each finding and how to fix them, see
+[Planner statistics findings](postgresql/vacuum.md#planner-statistics-findings).
+
+To run the check from the console:
+
+```shell
+sudo gitlab-rake gitlab:db:diagnostics:planner_statistics
+```
+
+The task exits with status `1` when it finds an error.
+
+### Database pre-upgrade checks
+
+{{< history >}}
+
+- Schema health check [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199796) in GitLab 18.3 with missing indexes, tables, foreign keys, and sequences checks.
+- Wrong sequence owners check [added to schema health check](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/197521) in GitLab 18.4.
+- Search path check [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/239913) in GitLab 19.2.
+- Check for GitLab objects outside the search path [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249289) in GitLab 19.3.
+- Checks [moved](https://gitlab.com/gitlab-org/gitlab/-/work_items/634440) from the database diagnostics page to the database pre-upgrade checks page in GitLab 19.6.
+
+{{< /history >}}
+
+The database pre-upgrade checks page flags database problems that can cause an upgrade to fail:
+
+- [Schema discrepancies](https://gitlab.com/groups/gitlab-org/-/work_items/3928)
+- GitLab objects that the [search path](#search-path-check) cannot resolve as expected
+- A backlog of loose foreign key cleanup, which can break migrations that expect the cleanup to be complete
+
+The search path check runs when the page loads. To run any other check, select the run button for
+the check. Selecting the run button schedules a background job that reports information from the
+check to the page.
+
 #### Schema health check
 
 The schema health check compares the state of the database against the target schema and lists detected
@@ -652,6 +698,39 @@ discrepancies. No automated schema repair tool is available.
 
 If you notice any false positives or have any questions about the results of the check, see the
 [feedback issue](https://gitlab.com/gitlab-org/gitlab/-/issues/567561).
+
+#### Search path check
+
+The search path check runs when the page loads. For each database, the **Search path** section
+shows the current user, the PostgreSQL `search_path`, and the schemas in the database.
+
+GitLab uses three schemas:
+
+- One main schema that GitLab accesses through the search path. This schema is usually `public`,
+  but can have a different name.
+- `gitlab_partitions_dynamic` and `gitlab_partitions_static`, which contain partitions. GitLab
+  references these schemas by their full name, so they must not be in the search path.
+
+PostgreSQL resolves an unqualified name against the first schema in the search path that contains
+it. If more than one schema in the search path contains GitLab objects, GitLab can read or change
+the wrong object.
+
+The check reports these findings:
+
+| Severity | Finding | Description |
+|----------|---------|-------------|
+| Error    | More than one schema in the search path contains GitLab objects. | Only the main schema in the search path can contain GitLab objects. Fix this problem before you upgrade GitLab. |
+| Warning  | The search path contains a GitLab partition schema. | Remove `gitlab_partitions_dynamic` and `gitlab_partitions_static` from the search path. |
+| Warning  | More than one schema in the search path contains objects. | This can be intentional, for example for an extension or database administration tools. Unqualified names resolve against the first schema that matches. |
+| Warning  | Schemas outside the search path contain GitLab objects. | GitLab does not use these objects. They can remain from a restore or from an earlier misconfiguration. |
+
+To run the check from the console:
+
+```shell
+sudo gitlab-rake gitlab:db:diagnostics:search_path
+```
+
+The task exits with status `1` when it finds an error.
 
 ### Logs
 

@@ -33,6 +33,8 @@ module API
           end
           route_setting :authorization, permissions: :create_model_version, boundary_type: :project
           post 'create', urgency: :low do
+            check_tags_limit!
+
             result = ::Ml::CreateModelVersionService.new(
               model,
               {

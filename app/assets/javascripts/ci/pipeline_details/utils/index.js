@@ -157,12 +157,3 @@ export const getPipelineDefaultTab = (url) => {
 export const graphqlEtagPipelinePath = (graphqlPath, pipelineId) => {
   return `${graphqlPath}pipelines/id/${pipelineId}`;
 };
-
-export const graphqlEtagMergeRequestPipelines = (graphqlPath, mergeRequestId) => {
-  return `${graphqlPath}merge_requests/id/${mergeRequestId}`;
-};
-
-export const graphqlEtagStagePath = (graphqlPath, stageId) => {
-  // eslint-disable-next-line @gitlab/no-hardcoded-urls -- template literal suffix is an ETag resource identifier, not a navigational URL
-  return `${graphqlPath}/stages/id/${stageId}`;
-};

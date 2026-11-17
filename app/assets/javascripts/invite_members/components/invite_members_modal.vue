@@ -20,7 +20,6 @@ import { n__, sprintf } from '~/locale';
 import {
   memberName,
   groupErrorsByMessage,
-  triggerExternalAlert,
   baseBindingAttributes,
 } from 'ee_else_ce/invite_members/utils/member_utils';
 import { responseFromSuccess } from 'ee_else_ce/invite_members/utils/response_message_parser';
@@ -414,9 +413,7 @@ export default {
       }
     },
     showSuccessMessage() {
-      if (!triggerExternalAlert(this.source)) {
-        this.$toast.show(this.$options.labels.toastMessageSuccessful);
-      }
+      this.$toast.show(this.$options.labels.toastMessageSuccessful);
 
       this.closeModal();
     },

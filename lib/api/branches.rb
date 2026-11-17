@@ -20,6 +20,7 @@ module API
     before do
       require_repository_enabled!
       authorize_read_code!
+      verify_pagination_params!
     end
 
     rescue_from Gitlab::Git::Repository::NoRepository do
@@ -53,7 +54,8 @@ module API
       desc 'List all repository branches' do
         detail 'Lists all repository branches from a specified project, sorted alphabetically by name. Search by ' \
           'name, or use regular expressions to find specific branch patterns. Returns detailed information about the ' \
-          'branch, including its protection status, merge status, and commit details.'
+          'branch, including its protection status, merge status, and commit details. This endpoint can be ' \
+          'accessed without authentication if the repository is publicly accessible.'
         success Entities::Branch
         success code: 200, model: Entities::Branch
         failure [{ code: 404, message: '404 Project Not Found' }]
@@ -74,6 +76,7 @@ module API
         tool_name: :list_branches,
         toolset: :repository,
         params: [:id, :search, :page, :per_page],
+        annotations: { title: 'List branches', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
         resource_name: 'project'
       get ':id/repository/branches', urgency: :low do
         cache_action([user_project, :branches, current_user, declared_params], expires_in: 30.seconds) do
@@ -107,13 +110,14 @@ module API
       end
 
       params do
-        requires :branch, type: String, desc: 'Name of the branch.'
+        requires :branch, type: String, desc: 'URL-encoded name of the branch.'
       end
       resource ':id/repository/branches/:branch', requirements: BRANCH_ENDPOINT_REQUIREMENTS do
         params do
-          requires :branch, type: String, desc: 'Name of the branch.'
+          requires :branch, type: String, desc: 'URL-encoded name of the branch.'
         end
         desc 'Check if a branch exists' do
+          detail 'Checks whether a branch exists in the repository, without returning the branch.'
           success [{ code: 204, message: 'No Content' }]
           failure [{ code: 404, message: 'Not Found' }]
           tags %w[branches]
@@ -123,7 +127,8 @@ module API
           user_project.repository.branch_exists?(params[:branch]) ? no_content! : not_found!
         end
         desc 'Retrieve a repository branch' do
-          detail 'Retrieves a specified project repository branch.'
+          detail 'Retrieves a specified project repository branch. This endpoint can be accessed without ' \
+            'authentication if the repository is publicly accessible.'
           success Entities::Branch
           success code: 200, model: Entities::Branch
           failure [{ code: 404, message: 'Branch Not Found' }, { code: 404, message: 'Project Not Found' }]
@@ -142,6 +147,8 @@ module API
       # in `gitlab-org/gitlab-ce!5081`. The API interface has not been changed (to maintain compatibility),
       # but it works with the changed data model to infer `developers_can_merge` and `developers_can_push`.
       desc 'Protect a single branch' do
+        detail 'Protects a single branch, or updates its protection if it is already protected. Only users with ' \
+          'the Maintainer role can push or merge unless `developers_can_push` or `developers_can_merge` is `true`.'
         success Entities::Branch
         success code: 200, model: Entities::Branch
         failure [{ code: 404, message: '404 Branch Not Found' }]
@@ -185,6 +192,7 @@ module API
 
       # Note: This API will be deprecated in favor of the protected branches API.
       desc 'Unprotect a single branch' do
+        detail 'Removes the protection from a single protected branch.'
         success Entities::Branch
         success code: 200, model: Entities::Branch
         failure [{ code: 404, message: '404 Project Not Found' }, { code: 404, message: '404 Branch Not Found' }]
@@ -236,13 +244,17 @@ module API
       end
 
       desc 'Delete a repository branch' do
-        detail 'Deletes a specified branch from the repository.'
+        detail 'Deletes a specified branch from the repository. If an error occurs, the response includes a ' \
+          'message that explains it. Deleting a branch does not completely erase all related data. Some ' \
+          'information persists to maintain project history and to support recovery processes.'
         success code: 204
         failure [{ code: 404, message: 'Branch Not Found' }]
         tags %w[branches]
       end
       params do
-        requires :branch, type: String, desc: 'Name of the branch.', allow_blank: false
+        requires :branch, type: String, allow_blank: false,
+          desc: 'URL-encoded name of the branch. Cannot be the default branch. Only users with the Maintainer or ' \
+            'Owner role can delete a protected branch.'
       end
       route_setting :authorization, permissions: :delete_branch, boundary_type: :project
       delete ':id/repository/branches/:branch', requirements: BRANCH_ENDPOINT_REQUIREMENTS do
@@ -263,14 +275,19 @@ module API
       end
 
       desc 'Delete all merged branches' do
-        detail 'Deletes all branches that are merged into the default branch for a project.'
+        detail 'Deletes all branches that are merged into the default branch for a project. Protected branches ' \
+          'are not deleted.'
         success code: 202, message: '202 Accepted'
-        failure [{ code: 404, message: '404 Project Not Found' }]
+        failure [
+          { code: 404, message: '404 Project Not Found' },
+          { code: 429, message: '429 Too Many Requests' }
+        ]
         tags %w[branches]
       end
       route_setting :authorization, permissions: :delete_merged_branch, boundary_type: :project
       delete ':id/repository/merged_branches' do
         authorize_push_project
+        check_rate_limit!(:delete_merged_branches, scope: { user: current_user })
 
         ::Branches::DeleteMergedService.new(user_project, current_user).async_execute
 

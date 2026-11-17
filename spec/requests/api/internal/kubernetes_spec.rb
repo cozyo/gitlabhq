@@ -60,8 +60,6 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
     include_examples 'authorization'
 
     context 'is authenticated for an agent' do
-      let!(:agent_token) { create(:cluster_agent_token) }
-
       it 'returns no_content for valid events' do
         counters = { k8s_api_proxy_request: 5 }
         unique_counters = { k8s_api_proxy_requests_unique_users_via_ci_access: [10] }
@@ -239,8 +237,6 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
     include_examples 'authorization'
 
     context 'is authenticated for an agent' do
-      let!(:agent_token) { create(:cluster_agent_token) }
-
       context 'when events are valid' do
         let(:request_count) { 2 }
         let(:users) { create_list(:user, 3).index_by(&:id) }

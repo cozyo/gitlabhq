@@ -31,8 +31,7 @@ RSpec.describe 'Resolve an open thread in a merge request by creating an issue',
         visit project_merge_request_path(project, merge_request)
       end
 
-      # https://gitlab.com/gitlab-org/gitlab/-/issues/285453
-      xit 'does not show a link to create a new issue' do
+      it 'does not show a link to create a new issue', skip: 'https://gitlab.com/gitlab-org/gitlab/-/issues/285453' do
         expect(page).not_to have_css resolve_discussion_selector
       end
     end

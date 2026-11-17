@@ -43,7 +43,6 @@ query getWorkItemsSlim(
   $beforeCursor: String
   $firstPageSize: Int
   $lastPageSize: Int
-  $useWorkItemFeatures: Boolean = false
 ) {
   namespace(fullPath: $fullPath) {
     id
@@ -110,21 +109,8 @@ query getWorkItemsSlim(
         webUrl
         webPath
         state
-        userPermissions {
-          updateWorkItem
-        }
-        widgets(onlyTypes: [LABELS]) @skip(if: $useWorkItemFeatures) {
-          type
-          ... on WorkItemWidgetLabels {
-            allowsScopedLabels
-            labels {
-              nodes {
-                ...Label
-              }
-            }
-          }
-        }
-        features @include(if: $useWorkItemFeatures) {
+
+        features {
           labels {
             allowsScopedLabels
             labels {

@@ -1,5 +1,5 @@
 <script>
-import { GlButton, GlLoadingIcon, GlKeysetPagination, GlTooltipDirective } from '@gitlab/ui';
+import { GlButton, GlLoadingIcon, GlKeysetPagination } from '@gitlab/ui';
 import UsersTable from '~/vue_shared/components/users_table/users_table.vue';
 import UserDetailsDrawer from '~/organizations/users/components/user_details_drawer.vue';
 import {
@@ -23,9 +23,6 @@ export default {
     ),
     successMessage: s__('Organization|Organization role was updated successfully.'),
     disabledRoleListboxTooltipText: s__('Organization|Organizations must have at least one owner.'),
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   components: {
     GlButton,

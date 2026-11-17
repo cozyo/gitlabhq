@@ -15,4 +15,4 @@ gitlab_schema: gitlab_ci
 sharding_key:
   project_id: projects
 table_size: small
-notes: Transient data with daily partitions dropped after 30 days.
+notes: Transient data with daily partitions dropped after 7 days.

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Work item rebalancing', feature_category: :team_planning do
+RSpec.describe 'Work item rebalancing', feature_category: :planning_views do
   include Features::SortingHelpers
 
   let_it_be(:group) { create(:group) }

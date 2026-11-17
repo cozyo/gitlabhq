@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Introduction to Git rebase and force push, methods to resolve merge conflicts through the command line.
 title: Rebase and resolve merge conflicts
 ---
@@ -79,7 +79,6 @@ To use Git to rebase your branch against the target branch:
 
 1. If merge conflicts exist:
    1. Resolve the conflicts in your editor.
-
    1. Stage the changes:
 
       ```shell

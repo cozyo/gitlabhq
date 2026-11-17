@@ -90,8 +90,8 @@ export default {
         this.$emit('artifact-count-update', totalArtifactCount);
 
         const jobNodes = nodes
-          .map(mapArchivesToJobNodes)
-          .map(mapBooleansToJobNodes)
+          .map((jobNode) => mapArchivesToJobNodes(jobNode))
+          .map((jobNode) => mapBooleansToJobNodes(jobNode))
           .map((jobNode) => {
             return {
               ...jobNode,

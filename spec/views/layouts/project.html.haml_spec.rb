@@ -20,6 +20,10 @@ RSpec.describe 'layouts/project', :with_current_organization, feature_category: 
     rendered
   end
 
+  it 'starts with the doctype' do
+    is_expected.to start_with('<!DOCTYPE html>')
+  end
+
   context 'with ability to invite members' do
     it { is_expected.to have_selector('.js-invite-members-modal') }
   end

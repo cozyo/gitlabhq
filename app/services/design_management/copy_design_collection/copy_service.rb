@@ -89,8 +89,8 @@ module DesignManagement
       end
 
       def user_can_copy?
-        current_user.can?(:read_design, design_collection) &&
-          current_user.can?(:admin_issue, target_issue)
+        Ability.allowed?(current_user, :read_design, design_collection) &&
+          Ability.allowed?(current_user, :admin_issue, target_issue)
       end
 
       def with_temporary_branch(&block)
@@ -287,6 +287,7 @@ module DesignManagement
           {
             project_id: target_project.id,
             lfs_object_id: lfs_object.id,
+            oid: lfs_object.oid,
             repository_type: repository_type
           }
         end

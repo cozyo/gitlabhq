@@ -176,5 +176,73 @@ RSpec.describe GroupImportState, feature_category: :importers do
           )
       end
     end
+
+    context 'when the group has relation failures' do
+      let_it_be_with_reload(:group_import_state) { create(:group_import_state, :started) }
+      let_it_be(:group_import_failures) do
+        [
+          ['labels', 'ActiveRecord::StatementInvalid'],
+          ['labels', 'ActiveRecord::RecordNotUnique'],
+          ['milestones', 'ActiveRecord::StatementInvalid'],
+          ['milestones', 'ActiveRecord::RecordNotUnique'],
+          [nil, 'ActiveRecord::RecordNotUnique']
+        ].each do |relation_key, exception_class|
+          create(
+            :import_failure, group: group_import_state.group,
+            relation_key: relation_key, exception_class: exception_class, retry_count: 0
+          )
+
+          create(
+            :import_failure, group: group_import_state.group,
+            relation_key: relation_key, exception_class: exception_class, retry_count: nil
+          )
+        end
+      end
+
+      shared_examples 'tracks rolled-up failed relation events' do |transition|
+        it "fires one fail_import_relation event per relation and exception_class on #{transition}" do
+          properties = {
+            namespace: group_import_state.group,
+            user: group_import_state.user
+          }
+
+          additional_properties = {
+            label: described_class::IMPORT_LABEL,
+            value: 2
+          }
+
+          expect { group_import_state.public_send(:"#{transition}!") }
+            .to trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::StatementInvalid', relation_key: 'labels')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique', relation_key: 'labels')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::StatementInvalid', relation_key: 'milestones')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique', relation_key: 'milestones')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique')).once
+        end
+      end
+
+      it_behaves_like 'tracks rolled-up failed relation events', :finish
+      it_behaves_like 'tracks rolled-up failed relation events', :fail_op
+
+      it 'ignores retried failures' do
+        group_import_state = create(:group_import_state, :created)
+        create(
+          :import_failure, group: group_import_state.group,
+          relation_key: 'badges', exception_class: 'ActiveRecord::QueryCanceled', retry_count: 1
+        )
+
+        expect { group_import_state.fail_op }
+          .not_to trigger_internal_events('fail_import_relation')
+      end
+    end
   end
 end

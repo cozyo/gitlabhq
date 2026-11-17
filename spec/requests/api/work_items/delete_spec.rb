@@ -20,6 +20,13 @@ RSpec.describe API::WorkItems::Delete, feature_category: :portfolio_management d
         expect(response).to have_gitlab_http_status(:no_content)
         expect(WorkItem.find_by_id(work_item.id)).to be_nil
       end
+
+      it 'ignores filter values in the query string' do
+        delete api(api_request_path, owner), params: { state: 'closed', search: 'no-such-title' }
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect(WorkItem.find_by_id(work_item.id)).to be_nil
+      end
     end
 
     context 'when the delete service returns an error' do

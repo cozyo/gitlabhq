@@ -30,9 +30,8 @@ static-analysis:
     SETUP_DB: "true"
     OPENAPI_CHECK_DEBUG: "true"
   script:
-    - yarn_install_script
-    - scripts/install_frontend_islands
-    - fail_on_warnings scripts/static-analysis
+    - otel_span --kind dependency_install -- yarn_install_script
+    - otel_span --kind lint static-analysis -- fail_on_warnings scripts/static-analysis
 
 static-verification-with-database:
   extends:
@@ -72,8 +71,6 @@ generate-apollo-graphql-schema:
     - !reference [.lint-base, needs]
     - job: generate-apollo-graphql-schema
       optional: true
-    - job: compile-fe-islands
-      optional: true
   variables:
     USE_BUNDLE_INSTALL: "false"
     ESLINT_CODE_QUALITY_REPORT: "gl-code-quality-report.json"
@@ -95,31 +92,10 @@ eslint:
     - .eslint-base
     - .frontend:rules:eslint-default
   script:
-    - yarn run lint:eslint:all --format gitlab
-  artifacts:
-    reports:
-      codequality: gl-code-quality-report.json
-
-.eslint:fe-islands:
-  extends:
-    - .eslint-base
-    - .frontend:rules:fe-islands:test
-    - .fe-islands-parallel
-  needs:
-    - cache:fe-islands-hash
-    - job: validate-fe-islands-ci
-      optional: true
-    - job: compile-fe-islands
-      optional: true
-  cache:
-    - !reference [.yarn-cache, cache]
-    - !reference [.fe-islands-yarn-cache, cache]
-  before_script:
-    - !reference [.default-before_script, before_script]
-    - yarn_install_script
-  script:
-    - cd ee/frontend_islands/apps/${FE_APP_DIR}
-    - yarn run lint --format gitlab
+    - ESLINT_GRACE_PERIOD_RULES=$({ grep -v -e '^#' -e '^[[:space:]]*$' .eslint_todo/grace_period_rules.txt || true; } | paste -sd, -)
+    - otel_span --kind lint eslint -- yarn run lint:eslint:all --format gitlab ${ESLINT_GRACE_PERIOD_RULES:+--suppress-rule "${ESLINT_GRACE_PERIOD_RULES}" --suppressions-location tmp/eslint-grace-period-suppressions.json}
+    # Grace-period rules still apply to the files this MR changes.
+    - if [ -n "${ESLINT_GRACE_PERIOD_RULES}" ] && [ -n "${CI_MERGE_REQUEST_IID}" ]; then ./tooling/ci/changed_files.rb eslint; fi
   artifacts:
     reports:
       codequality: gl-code-quality-report.json
@@ -191,10 +167,10 @@ rubocop:
       if [ -z "${CI_MERGE_REQUEST_IID:-$FIND_CHANGES_MERGE_REQUEST_IID}" ] || [ "${RUN_ALL_RUBOCOP}" == "true" ]; then
         if [ "${CI_PIPELINE_SOURCE}" != "schedule" ]; then
           # Silence cop offenses for rules with "grace period".
-          # To avoid frequent notification, unset slack webhook url for everything but scheduled pipelines
-          unset CI_SLACK_WEBHOOK_URL
+          # To avoid frequent notification, unset the slack credentials for everything but scheduled pipelines
+          unset CI_SLACK_WEBHOOK_URL CI_SLACK_BOT_TOKEN
         fi
-        fail_on_warnings bundle exec rake rubocop:check:graceful
+        otel_span --kind lint rubocop -- fail_on_warnings bundle exec rake rubocop:check:graceful
       else
         # detect-tests is an optional dependency, so its list of changed files
         # is missing whenever that job did not run. Leave the target files
@@ -204,7 +180,7 @@ rubocop:
         fi
         # Skip running RuboCop if there's no target files
         if [ -s "${RUBOCOP_TARGET_FILES}" ]; then
-          fail_on_warnings bundle exec rubocop --parallel --force-exclusion $(cat ${RUBOCOP_TARGET_FILES})
+          otel_span --kind lint rubocop -- fail_on_warnings bundle exec rubocop --parallel --force-exclusion $(cat ${RUBOCOP_TARGET_FILES})
         else
           echoinfo "Nothing interesting changed for RuboCop. Skipping."
         fi
@@ -344,17 +320,33 @@ custom-roles-verify:
   script:
     - bundle exec rake gitlab:custom_roles:check_docs
 
+secret-detection-validity-docs-check:
+  variables:
+    SETUP_DB: "false"
+  extends:
+    - .default-retry
+    - .ruby-cache
+    - .default-before_script
+    - .secret-detection-validity-docs:rules:secret-detection-validity-docs-check
+  stage: lint
+  needs:
+    - job: cache:ruby-gems
+      optional: true
+  script:
+    - bundle exec rake gitlab:secret_detection:validity_docs:check
+
 permissions-verify:
   variables:
     SETUP_DB: "false"
-    GIT_DEPTH: "1"
   extends:
     - .default-retry
     - .ruby-cache
     - .default-before_script
     - .permissions:rules:permissions-verify
+    - .repo-from-artifacts
   stage: lint
   needs:
+    - !reference [.repo-from-artifacts, needs]
     - job: cache:ruby-gems
       optional: true
   script:
@@ -363,7 +355,6 @@ permissions-verify:
 ci-job-token-policies-verify:
   variables:
     SETUP_DB: "false"
-    GIT_DEPTH: "1"
   extends:
     - .default-retry
     - .ruby-cache
@@ -501,10 +492,33 @@ skills-version-bump:
     - .skills:rules:skills-version-bump
   needs: []
   variables:
-    GIT_DEPTH: 100
     GIT_SUBMODULE_STRATEGY: none
   before_script:
     - apk add --no-cache bash git
-    - git fetch --depth=100 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+    # The check reads only its baseline commit: the target branch SHA in merged results
+    # pipelines, or the MR diff base in detached ones.
+    - git fetch --depth=1 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"
   script:
     - bash scripts/lint/check-skills-version-bump.sh
+
+openapi-breaking-changes:
+  stage: lint
+  image:
+    # When bumping oasdiff, re-check doc/api/openapi/oasdiff.yaml, which notes how this
+    # release treats some checks.
+    name: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}tufin/oasdiff:v1.35.0
+    entrypoint: [""]
+  extends:
+    - .openapi:rules:openapi-breaking-changes
+  needs: []
+  # Report only, until https://gitlab.com/gitlab-org/gitlab/-/work_items/636465.
+  allow_failure: true
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  before_script:
+    - apk add --no-cache yq-go
+    # The check reads only its base commit: the target branch SHA in merged results
+    # pipelines, or the MR diff base in detached ones.
+    - git fetch --depth=1 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"
+  script:
+    - scripts/lint/check-openapi-breaking-changes.sh "${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"

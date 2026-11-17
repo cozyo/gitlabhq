@@ -131,6 +131,13 @@ class BlobPresenter < Gitlab::View::Presenter::Delegated
     []
   end
 
+  def visible_auxiliary_viewer
+    viewer = auxiliary_viewer
+    return unless viewer&.visible_to?(current_user, commit_id) && viewer.render_error.nil?
+
+    viewer
+  end
+
   def fork_and_edit_path
     fork_path_for_current_user(project, edit_blob_path)
   end

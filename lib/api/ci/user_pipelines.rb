@@ -14,7 +14,11 @@ module API
         desc 'List pipelines triggered by the authenticated user' do
           detail 'Lists recently created pipelines across all projects that were triggered by the authenticated ' \
             'user. By default, child pipelines are not included in the results. To return child pipelines, set ' \
-            '`source` to `parent_pipeline`. This endpoint only supports keyset pagination.'
+            '`source` to `parent_pipeline`. Pipelines from projects the user can no longer access are not ' \
+            'included. The `merge_request` field is included only for merge request pipelines whose merge ' \
+            'request is visible to the user. This endpoint only supports keyset pagination, and returns up to 100 ' \
+            'records per page, 20 by default. To retrieve the next page of results, use the URL in the `Link` ' \
+            'response header. This feature was introduced in GitLab 19.3.'
           success status: 200, model: Entities::Ci::UserPipeline
           failure [
             { code: 401, message: 'Unauthorized' }
@@ -40,7 +44,7 @@ module API
             desc: 'Return pipelines sorted in `desc` order',
             documentation: { example: 'desc' }
           optional :cursor, type: String,
-            desc: 'Cursor for obtaining the next set of records',
+            desc: 'Cursor for obtaining the next set of records, from the `Link` header of a previous response.',
             documentation: { example: 'eyJpZCI6IjE0In0' }
           optional :per_page, type: Integer, default: 20, values: 1..100,
             desc: 'Number of items per page',

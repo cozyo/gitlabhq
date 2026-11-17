@@ -65,6 +65,23 @@ RSpec.describe Organizations::OrganizationUsers::UpdateService, feature_category
         it_behaves_like 'updates the organization user'
       end
 
+      context 'when the only other owner belongs to a user who cannot sign in' do
+        let_it_be(:organization_user) { organization_owner }
+        let_it_be(:blocked_owner) do
+          create(:organization_owner, organization: organization, user: create(:user, :blocked))
+        end
+
+        let(:access_level) { 'default' }
+
+        it 'refuses the demotion, so the organization keeps an active owner' do
+          expect(response).to be_error
+          expect(response.message).to contain_exactly(
+            _('You cannot change the access of the last owner from the organization')
+          )
+          expect(organization_user.reload.access_level_before_type_cast).to eq(Gitlab::Access::OWNER)
+        end
+      end
+
       context 'when the organization user is not updated' do
         it 'returns an error' do
           expect(organization_user).to receive(:update).and_return(false)

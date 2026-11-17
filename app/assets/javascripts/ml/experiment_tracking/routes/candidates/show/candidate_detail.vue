@@ -1,6 +1,7 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import {
+  GlAlert,
   GlAvatarLabeled,
   GlButton,
   GlLink,
@@ -9,7 +10,7 @@ import {
   GlTableLite,
   GlTooltipDirective,
 } from '@gitlab/ui';
-import { isEmpty, maxBy, range } from 'lodash-es';
+import { isEmpty, isNumber, sortBy, uniq } from 'lodash-es';
 import { __, s__, sprintf } from '~/locale';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_PACKAGES_PACKAGE } from '~/graphql_shared/constants';
@@ -18,6 +19,7 @@ import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 export default {
   name: 'CandidateDetail',
   components: {
+    GlAlert,
     GlAvatarLabeled,
     GlButton,
     GlLink,
@@ -65,14 +67,15 @@ export default {
     hasMetrics() {
       return !isEmpty(this.candidate.metrics);
     },
+    metricSteps() {
+      return sortBy(uniq(this.candidate.metrics.map(({ step }) => step).filter(isNumber)));
+    },
     metricsTableFields() {
-      const maxMetric = maxBy(this.candidate.metrics, 'step');
-      const maxStep = maxMetric ? maxMetric.step : 0;
       const rowClass = '!gl-p-3';
 
       const cssClasses = { thClass: rowClass, tdClass: rowClass };
 
-      const fields = range(maxStep + 1).map((step) => ({
+      const fields = this.metricSteps.map((step) => ({
         key: step.toString(),
         label: sprintf(s__('MlExperimentTracking|Step %{step}'), { step }),
         ...cssClasses,
@@ -117,6 +120,9 @@ export default {
     performanceLabel: s__('MlExperimentTracking|Performance'),
     noParametersMessage: s__('MlExperimentTracking|No logged parameters'),
     noMetricsMessage: s__('MlExperimentTracking|No logged metrics'),
+    metricsTruncatedMessage: s__(
+      'MlExperimentTracking|This run has more metric values than the page can show. The table shows the most recently logged values.',
+    ),
     noCiMessage: s__('MlExperimentTracking|Run not linked to a CI build'),
     noArtifactsMessage: s__('MlExperimentTracking|No logged artifacts.'),
     copyMessage: __('Copy MLflow run ID'),
@@ -206,15 +212,26 @@ export default {
         <div v-else class="gl-text-subtle">{{ $options.i18n.noArtifactsMessage }}</div>
       </gl-tab>
       <gl-tab :title="$options.i18n.performanceLabel" class="gl-pt-3" data-testid="metrics">
-        <div v-if="hasMetrics" class="gl-overflow-x-auto">
-          <gl-table-lite
-            :items="metricsTableItems"
-            :fields="metricsTableFields"
-            class="gl-w-100"
-            hover
-            data-testid="metrics-table"
-          />
-        </div>
+        <template v-if="hasMetrics">
+          <gl-alert
+            v-if="candidate.metricsTruncated"
+            variant="info"
+            :dismissible="false"
+            class="gl-mb-3"
+            data-testid="metrics-truncated-alert"
+          >
+            {{ $options.i18n.metricsTruncatedMessage }}
+          </gl-alert>
+          <div class="gl-overflow-x-auto">
+            <gl-table-lite
+              :items="metricsTableItems"
+              :fields="metricsTableFields"
+              class="gl-w-100"
+              hover
+              data-testid="metrics-table"
+            />
+          </div>
+        </template>
         <div v-else class="gl-text-subtle">{{ $options.i18n.noMetricsMessage }}</div>
       </gl-tab>
     </gl-tabs>

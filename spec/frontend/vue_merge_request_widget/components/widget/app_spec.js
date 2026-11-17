@@ -67,21 +67,29 @@ describe('MR Widget App', () => {
 
   describe('report grouping', () => {
     const ReportStub = { props: ['level'], render: () => null };
+    const SecurityReportStub = { render: () => null };
 
     it('renders the widgets as rows of the merge reports widget, which totals what they report', async () => {
       createComponent({
         mr: { reportsTabPath: '/path/to/reports', codequalityReportsPath: '/path/to/cq' },
         glFeatures: { mergeRequestReportsWidgetGroup: true },
-        stubs: { MergeReportsWidget, MrWidget, MrCodeQualityWidget: ReportStub },
+        stubs: {
+          MergeReportsWidget,
+          MrWidget,
+          MrCodeQualityWidget: ReportStub,
+          MrSecurityWidget: SecurityReportStub,
+        },
       });
       await waitForPromises();
 
       const group = wrapper.findComponent(MergeReportsWidget);
-      const row = group.findComponent(ReportStub);
+      const codeQualityRow = group.findComponent(ReportStub);
+      const securityRow = group.findComponent(SecurityReportStub);
 
-      expect(row.props('level')).toBe(2);
+      expect(codeQualityRow.props('level')).toBe(2);
 
-      row.vm.$emit('loaded', 3, 'warning');
+      securityRow.vm.$emit('empty', true);
+      codeQualityRow.vm.$emit('loaded', 3, 'warning');
       await nextTick();
 
       expect(group.findComponent(MrWidget).props('summary').title).toBe(
@@ -89,10 +97,14 @@ describe('MR Widget App', () => {
       );
     });
 
-    it('hides the section while every widget is empty', async () => {
+    it.each`
+      scenario           | glFeatures
+      ${'grouped'}       | ${{ mergeRequestReportsWidgetGroup: true }}
+      ${'flag disabled'} | ${{}}
+    `('hides the section while every widget is empty when $scenario', async ({ glFeatures }) => {
       createComponent({
         mr: { reportsTabPath: '/path/to/reports' },
-        glFeatures: { mergeRequestReportsWidgetGroup: true },
+        glFeatures,
         stubs: { MergeReportsWidget, MrWidget, MrSecurityWidget: ReportStub },
       });
       await waitForPromises();
@@ -105,6 +117,19 @@ describe('MR Widget App', () => {
       expect(wrapper.findByTestId('mr-widget-app').isVisible()).toBe(false);
 
       row.vm.$emit('empty', false);
+      await nextTick();
+
+      expect(wrapper.findByTestId('mr-widget-app').isVisible()).toBe(true);
+    });
+
+    it('shows the ungrouped section when another widget has a report', async () => {
+      createComponent({
+        mr: { codequalityReportsPath: '/path/to/cq' },
+        stubs: { MrSecurityWidget: ReportStub, MrCodeQualityWidget: true },
+      });
+      await waitForPromises();
+
+      wrapper.findComponent(ReportStub).vm.$emit('empty', true);
       await nextTick();
 
       expect(wrapper.findByTestId('mr-widget-app').isVisible()).toBe(true);

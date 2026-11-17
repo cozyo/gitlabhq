@@ -1,7 +1,7 @@
 ---
 name: postgresai
 description: "Run EXPLAIN / EXPLAIN ANALYZE, test indexes, and measure query cost on PostgresAI Database Lab thin clones with the PostgresAI CLI (postgresai, pgai, Joe). Use when asked to explain or optimize a query, check a plan at production scale, try an index on realistic data, or prepare a GitLab database review."
-version: 1.0.3
+version: 1.0.5
 license: MIT
 category: Database
 ---
@@ -16,7 +16,7 @@ from the terminal, not the Joe chat bot.
 - Checking query plans at production scale, or testing an index or migration on a thin clone.
 - Collecting queries and plans as evidence for a database review.
 
-Not for local development databases (GitLab: use `gitlab-psql`).
+Not for local development databases (GitLab: use `gdk psql` against your local GDK database).
 
 ## Install
 

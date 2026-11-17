@@ -19,3 +19,6 @@ replication_targets:
         filters:
           - column: type
             value: Project
+  - name: gcs_parquet_consumer
+    dedup_by:
+      - id

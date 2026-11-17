@@ -50,7 +50,7 @@ RSpec.describe Projects::TerraformHelper do
       let(:current_user) { nil }
 
       it 'indicates the user is not an admin' do
-        expect(subject[:terraform_admin]).to be_nil
+        expect(subject[:terraform_admin]).to be(false)
       end
     end
   end

@@ -2,8 +2,7 @@
 
 require 'spec_helper'
 
-# rubocop:disable RSpec/SpecFilePathFormat -- MCP tools share one endpoint
-RSpec.describe API::Mcp, 'search_labels', :api, feature_category: :mcp_server do
+RSpec.describe 'search_labels', :api, feature_category: :mcp_server do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :public, maintainers: [user]) }
   let_it_be(:label) { create(:label, project: project, title: 'backend-bug') }
@@ -25,6 +24,19 @@ RSpec.describe API::Mcp, 'search_labels', :api, feature_category: :mcp_server do
 
   it 'accepts existing scalar search calls without version selection' do
     result = call_search('bug')
+
+    expect(result['isError']).to be(false)
+    expect(result.dig('structuredContent', 'items')).to include(a_hash_including('id' => label.to_global_id.to_s))
+  end
+
+  it 'accepts project_id instead of full_path and is_project' do
+    post api('/mcp', user, oauth_access_token: access_token), params: {
+      jsonrpc: '2.0', method: 'tools/call', id: '1',
+      params: { name: 'search_labels', arguments: { project_id: project.full_path, search: 'bug' } }
+    }, as: :json
+
+    expect(response).to have_gitlab_http_status(:ok)
+    result = json_response.fetch('result')
 
     expect(result['isError']).to be(false)
     expect(result.dig('structuredContent', 'items')).to include(a_hash_including('id' => label.to_global_id.to_s))
@@ -55,5 +67,40 @@ RSpec.describe API::Mcp, 'search_labels', :api, feature_category: :mcp_server do
     expect(result['isError']).to be(true)
     expect(result['content'].first['text']).to include('search is invalid')
   end
+
+  context 'when the caller cannot read the project or group' do
+    let_it_be(:private_project) { create(:project, :private) }
+    let_it_be(:private_group) { create(:group, :private) }
+
+    before_all do
+      create(:label, project: private_project, title: 'hidden-bug')
+      create(:group_label, group: private_group, title: 'hidden-group-bug')
+    end
+
+    def call_with(arguments)
+      post api('/mcp', user, oauth_access_token: access_token), params: {
+        jsonrpc: '2.0', method: 'tools/call', id: '1',
+        params: { name: 'search_labels', arguments: arguments }
+      }, as: :json
+
+      expect(response).to have_gitlab_http_status(:ok)
+      json_response.fetch('result')
+    end
+
+    it 'answers a private project_id the same way as a missing one' do
+      result = call_with(project_id: private_project.id.to_s, search: 'bug')
+
+      expect(result['isError']).to be(true)
+      expect(result.dig('content', 0, 'text')).to eq("Project '#{private_project.id}' not found or inaccessible")
+      expect(result.to_json).not_to include(private_project.full_path, 'hidden-bug')
+    end
+
+    it 'answers a private group_id the same way as a missing one' do
+      result = call_with(group_id: private_group.id.to_s, search: 'bug')
+
+      expect(result['isError']).to be(true)
+      expect(result.dig('content', 0, 'text')).to eq("Group '#{private_group.id}' not found or inaccessible")
+      expect(result.to_json).not_to include(private_group.full_path, 'hidden-group-bug')
+    end
+  end
 end
-# rubocop:enable RSpec/SpecFilePathFormat

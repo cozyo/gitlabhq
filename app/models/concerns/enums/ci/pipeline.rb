@@ -21,7 +21,8 @@ module Enums
           composite_identity_forbidden: 28,
           pipeline_ref_creation_failure: 29,
           filtered_by_no_pipeline: 30,
-          gitaly_unavailable: 31
+          gitaly_unavailable: 31,
+          seed_timeout: 32
         }
       end
 

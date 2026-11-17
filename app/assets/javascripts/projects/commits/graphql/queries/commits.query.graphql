@@ -37,7 +37,7 @@ query getCommitList(
           title
           titleHtml
           description
-          hasAgentSession @gl_introduced(version: "19.1.0")
+          hasAgentSession
           webPath
           webUrl
           tags
@@ -59,9 +59,20 @@ query getCommitList(
             }
             ... on X509Signature {
               verificationStatus
+              x509Certificate {
+                id
+                subject
+                subjectKeyIdentifier
+                x509Issuer {
+                  id
+                  subject
+                  subjectKeyIdentifier
+                }
+              }
             }
             ... on SshSignature {
               verificationStatus
+              keyFingerprintSha256
             }
           }
           latestPipeline(ref: $pipelineRef) {

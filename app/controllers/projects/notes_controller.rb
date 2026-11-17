@@ -48,7 +48,7 @@ class Projects::NotesController < Projects::ApplicationController
   def unresolve
     return render_404 unless note.resolvable?
 
-    note.unresolve!
+    Notes::UnresolveService.new(project, current_user).execute(note)
 
     render_json_with_notes_serializer
   end

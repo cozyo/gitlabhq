@@ -7,6 +7,7 @@ RSpec.describe Clusters::AgentToken, feature_category: :deployment_management do
 
   it { is_expected.to belong_to(:agent).class_name('Clusters::Agent').required }
   it { is_expected.to belong_to(:created_by_user).class_name('User').optional }
+  it { is_expected.to belong_to(:project).class_name('::Project') }
   it { is_expected.to validate_length_of(:description).is_at_most(1024) }
   it { is_expected.to validate_length_of(:name).is_at_most(255) }
   it { is_expected.to validate_presence_of(:name) }

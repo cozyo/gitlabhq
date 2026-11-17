@@ -681,7 +681,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.change_incident_status' do
-    let(:incident) { instance_double('Issue', project: project) }
+    let(:incident) { instance_double(Issue, project: project) }
 
     context 'with status change reason' do
       let(:reason) { 'reason for status change' }
@@ -732,7 +732,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.add_timeline_event' do
-    let(:timeline_event) { instance_double('IncidentManagement::TimelineEvent', incident: noteable, project: project) }
+    let(:timeline_event) { instance_double(IncidentManagement::TimelineEvent, incident: noteable, project: project) }
 
     it 'calls IncidentsService' do
       expect_next_instance_of(::SystemNotes::IncidentsService) do |service|
@@ -744,7 +744,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.edit_timeline_event' do
-    let(:timeline_event) { instance_double('IncidentManagement::TimelineEvent', incident: noteable, project: project) }
+    let(:timeline_event) { instance_double(IncidentManagement::TimelineEvent, incident: noteable, project: project) }
 
     it 'calls IncidentsService' do
       expect_next_instance_of(::SystemNotes::IncidentsService) do |service|

@@ -150,5 +150,99 @@ namespace :gitlab do
       abort "\nNo seed data for #{unseeded.join(', ')}. Add a fixture in db/fixtures/development/ " \
         "so that migrations touching it are exercised by db:migrate:multi-version-upgrade."
     end
+
+    desc "GitLab | Seed | Report which value classes the seeded rows cover, per column"
+    task :value_class_report, [:tables] => :environment do |t, args|
+      require_relative "../../../tooling/quality/value_class_coverage"
+
+      # Counting every class on every column scans each table, so keep it away from a real install.
+      next puts "\nThis report only runs in development and test" unless Gitlab.dev_or_test_env?
+
+      # Rake splits `[a,b]` into separate arguments, so the rest of the list arrives in `extras`.
+      names = [args.tables, *args.extras].map { |name| name.to_s.strip }.reject(&:empty?)
+      entries = names.any? ? dictionary_table_entries(names) : Gitlab::Database::Dictionary.entries.to_a
+      next puts "\nNo tables to report on" if entries.empty?
+
+      puts "\nValue class coverage for #{entries.size} table(s)"
+
+      entries.group_by { |entry| base_model_for_entry(entry) }.each do |base_model, group|
+        tables = group.map(&:table_name)
+        next puts "  #{tables.join(', ')}: no connection for gitlab_schema, cannot check" unless base_model
+
+        coverage = Quality::ValueClassCoverage.new(tables, connection: base_model.connection)
+        reportable = coverage.findings.reject(&:complete?)
+        # Naming tables asks what their fixture should produce, so the unseeded ones are the
+        # answer. A sweep of everything would instead be buried under the hundreds holding no
+        # rows, which the coverage report already flags.
+        reportable = reportable.reject(&:unseeded?) unless names.any?
+
+        reportable.group_by(&:table).each do |table, findings|
+          puts "  #{table}"
+          findings.each { |finding| puts "    #{finding.summary}" }
+        end
+      end
+    end
+
+    desc "GitLab | Seed | Write value class coverage totals as an OpenMetrics report"
+    task value_class_metrics: :environment do
+      next puts "\nThis report only runs in development and test" unless Gitlab.dev_or_test_env?
+
+      metrics_path = ENV.fetch('METRICS_FILE', 'metrics.txt')
+      report_path = ENV.fetch('FIXTURE_COVERAGE_FILE', 'fixture_coverage.txt')
+
+      begin
+        # Emptied up front so a failure part way through cannot leave a stale report behind, and
+        # so the rescue never has to overwrite one that was already written correctly.
+        File.write(metrics_path, '')
+        File.write(report_path, '')
+
+        require_relative "../../../tooling/quality/value_class_coverage"
+
+        findings = Gitlab::Database::Dictionary.entries.to_a
+          .group_by { |entry| base_model_for_entry(entry) }
+          .flat_map do |base_model, group|
+            unless base_model
+              puts "  no connection for #{group.map(&:gitlab_schema).uniq.sort.join(', ')}, " \
+                "cannot check #{group.size} table(s)"
+              next []
+            end
+
+            Quality::ValueClassCoverage.new(group.map(&:table_name), connection: base_model.connection).findings
+          end
+
+        seeded, unseeded = findings.partition(&:seeded)
+        gaps = seeded.reject(&:complete?)
+
+        # Every checked column, not only the gapped ones: what a column covers today is what says
+        # whether a later run lost it, and an empty table's columns would otherwise vanish entirely.
+        report = findings.map do |finding|
+          state = finding.seeded ? 'seeded' : 'empty'
+          covered = finding.covered.presence&.join(',') || '-'
+          missing = finding.missing.presence&.join(',') || '-'
+
+          "#{finding.table}.#{finding.column} #{finding.type} #{state} #{covered} #{missing}\n"
+        end
+
+        # A table with no rows misses every class on every column, so counting its columns would bury
+        # the ones whose fixture exists but leaves a shape untested. Empty tables are their own metric.
+        metrics = {
+          'dev_fixtures_tables_checked' => findings.map(&:table).uniq.size,
+          'dev_fixtures_tables_empty' => unseeded.map(&:table).uniq.size,
+          'dev_fixtures_columns_checked' => seeded.size,
+          'dev_fixtures_columns_with_gaps' => gaps.size
+        }
+
+        File.write(metrics_path, metrics.map { |name, value| "# TYPE #{name} gauge\n#{name} #{value}\n" }.join)
+        # Sorted so a diff between two runs shows a changed column rather than a changed order.
+        File.write(report_path, report.sort.join)
+
+        puts "\nFixture coverage metrics written to #{metrics_path}"
+        metrics.each { |name, value| puts "  #{name} #{value}" }
+      rescue StandardError, ScriptError => e # LoadError/SyntaxError from a broken install are not StandardErrors
+        # Seeding and the coverage check are what this job exists for, so a measurement that cannot
+        # run leaves empty reports rather than failing the job or publishing a zero.
+        puts "\nFixture coverage metrics skipped: #{e.class}: #{e.message}"
+      end
+    end
   end
 end

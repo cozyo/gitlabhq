@@ -13,3 +13,7 @@ as this month's [Notable Contributor](https://contributors.gitlab.com/notable-co
 
 Dhairya contributed to offline transfer and Organizations support for import,
 so that groups, projects, and their memberships can move between GitLab instances.
+
+Before you upgrade to GitLab 19.5, review the
+[upgrade notes](../../../update/versions/gitlab_19_changes.md#upgrade-to-195)
+and the [deprecations and removals for GitLab 19.5](../../../update/deprecations.md#gitlab-195).

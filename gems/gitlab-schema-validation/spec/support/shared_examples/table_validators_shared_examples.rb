@@ -14,6 +14,10 @@ RSpec.shared_examples "table validators" do |validator, expected_result|
   end
   # rubocop:enable RSpec/VerifiedDoubleReference
 
+  before do
+    allow(connection).to receive(:transaction).and_yield
+  end
+
   let(:schema) { 'public' }
   let(:database) { Gitlab::Schema::Validation::Sources::Database.new(connection) }
   let(:structure_file) { Gitlab::Schema::Validation::Sources::StructureSql.new(structure_file_path, schema) }
@@ -32,6 +36,13 @@ RSpec.shared_examples "table validators" do |validator, expected_result|
         'not_null' => true,
         'data_type' => 'character varying',
         'column_default' => nil
+      },
+      {
+        'table_name' => 'wrong_table',
+        'column_name' => 'id_convert_to_bigint',
+        'not_null' => true,
+        'data_type' => 'bigint',
+        'column_default' => '0'
       },
       {
         'table_name' => 'extra_table',
@@ -74,6 +85,43 @@ RSpec.shared_examples "table validators" do |validator, expected_result|
         'not_null' => true,
         'data_type' => 'bigint',
         'column_default' => 'NOT NULL'
+      },
+      {
+        'table_name' => 'sliding_list_table',
+        'column_name' => 'id',
+        'not_null' => true,
+        'data_type' => 'bigint',
+        'column_default' => nil
+      },
+      {
+        'table_name' => 'sliding_list_table',
+        'column_name' => 'partition',
+        'not_null' => true,
+        'data_type' => 'bigint',
+        'column_default' => '2',
+        'partition_key' => true
+      },
+      {
+        'table_name' => 'wrong_partitioned_table',
+        'column_name' => 'id',
+        'not_null' => true,
+        'data_type' => 'bigint',
+        'column_default' => nil
+      },
+      {
+        'table_name' => 'wrong_partitioned_table',
+        'column_name' => 'partition',
+        'not_null' => true,
+        'data_type' => 'bigint',
+        'column_default' => '2',
+        'partition_key' => true
+      },
+      {
+        'table_name' => 'wrong_partitioned_table',
+        'column_name' => 'name',
+        'not_null' => true,
+        'data_type' => 'text',
+        'column_default' => nil
       }
     ]
   end

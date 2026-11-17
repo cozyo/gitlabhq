@@ -116,6 +116,13 @@ type ObjectStorageParams struct {
 	GoCloudConfig config.GoCloudConfig
 }
 
+// MaximumSizeResponse is the response Rails chooses for an upload over MaximumSize.
+type MaximumSizeResponse struct {
+	StatusCode  int
+	ContentType string
+	Body        string
+}
+
 // RemoteObject represents URLs for getting, deleting and storing objects in an object storage service.
 type RemoteObject struct {
 	// GetURL is an S3 GetObject URL
@@ -169,11 +176,24 @@ type DuoWorkflow struct {
 	// ServerCapabilities is a list of capability strings provided by Rails.
 	ServerCapabilities  []string
 	TimeoutHTTPRequests bool
+	TimeoutMcpSetup     bool
+	// MaxConcurrentActions is how many of the actions workhorse executes
+	// itself (HTTP requests, MCP tool calls, self-hosted tracking) may run at
+	// the same time in one workflow. 0 or 1 runs them one at a time.
+	MaxConcurrentActions int
 	// WorkflowID is the workflow Rails authorized this request for. For
 	// server-side execution workhorse starts that workflow itself rather than
 	// one from the caller's request body; on the WebSocket path the client's
 	// StartWorkflowRequest must name it.
 	WorkflowID string
+	// Detached runs a server-side execution request without holding the
+	// request open: workhorse answers 202 once Duo Workflow Service accepts
+	// the start request and keeps running the workflow on its own.
+	Detached bool
+	// GitlabToken authenticates the HTTP actions workhorse runs against the
+	// GitLab API on the agent's behalf. Workhorse doesn't forward it to Duo
+	// Workflow Service.
+	GitlabToken string
 }
 
 // Response represents a structure containing various GitLab-related environment variables.
@@ -234,10 +254,18 @@ type Response struct {
 	ProcessLsif bool
 	// The maximum accepted size in bytes of the upload
 	MaximumSize int64
+	// MaximumSizeResponse replaces the default 413 response when the upload is over MaximumSize
+	MaximumSizeResponse *MaximumSizeResponse
 	// A list of permitted hash functions. If empty, then all available are permitted.
 	UploadHashFunctions []string
 	// NeedAudit indicates whether git events should be audited to rails.
 	NeedAudit bool `json:"NeedAudit"`
+	// PendingRepositoryCreation means the repository does not exist yet. Workhorse
+	// creates it on the git-receive-pack POST, once the client's object format is known.
+	PendingRepositoryCreation bool
+	// PendingRepositoryDefaultBranch is the branch HEAD points to in a repository
+	// created for PendingRepositoryCreation.
+	PendingRepositoryDefaultBranch string
 	// BundleURIDedicatedRPC routes protocol v2 `command=bundle-uri` requests to Gitaly's
 	// AdvertiseBundleURI RPC instead of PostUploadPackWithSidechannel.
 	BundleURIDedicatedRPC bool
@@ -251,6 +279,8 @@ type Response struct {
 	// Consumed by the oauthproxy package for the gradual rollout of OAuth
 	// handling to the IAM Auth service (gitlab-org/gitlab#594504).
 	Destination string `json:"destination"`
+	// Reason is the register_routing cause, mapped onto the log's reason.
+	Reason string `json:"reason"`
 }
 
 // LocalTempDir returns the directory to use for local temp files.

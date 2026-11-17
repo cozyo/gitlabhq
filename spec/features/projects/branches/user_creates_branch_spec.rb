@@ -8,13 +8,35 @@ RSpec.describe 'User creates branch', :js, feature_category: :source_code_manage
   let_it_be(:group) { create(:group, :public) }
   let_it_be(:user) { create(:user) }
 
+  before do
+    # The cross-document view transition on the redirect logs a console error.
+    stub_feature_flags(view_transitions: false)
+  end
+
   shared_examples 'creates new branch' do
     specify do
       branch_name = "deploy_keys_#{SecureRandom.hex(4)}"
 
       create_branch(branch_name)
 
-      expect(page).to have_content(branch_name)
+      expect(page).to have_current_path(project_tree_path(project, branch_name))
+
+      within_testid('branch-created-alert') do
+        expect(page).to have_content("Branch #{branch_name} was created.")
+        expect(page).to have_link('Create merge request',
+          href: project_new_merge_request_path(project, merge_request: { source_branch: branch_name }))
+      end
+    end
+  end
+
+  shared_examples 'shows only the branch created alert' do
+    specify do
+      branch_name = "deploy_keys_#{SecureRandom.hex(4)}"
+
+      create_branch(branch_name)
+
+      expect(page).to have_testid('branch-created-alert', count: 1)
+      expect(page).not_to have_content('You pushed to')
     end
   end
 
@@ -99,25 +121,45 @@ RSpec.describe 'User creates branch', :js, feature_category: :source_code_manage
 
         it_behaves_like 'creates new branch'
 
-        context 'when branch name is invalid' do
-          it 'does not create new branch' do
-            invalid_branch_name = '1.0 stable'
+        context 'when the user pushed to another branch recently', :use_clean_rails_memory_store_caching do
+          before do
+            event = create(:push_event, project: project, author: user)
+            create(:push_event_payload, event: event, ref: 'feature', action: :created)
+            Users::LastPushEventService.new(user).cache_last_push_event(event)
+          end
 
-            fill_in("branch_name", with: invalid_branch_name)
+          it_behaves_like 'shows only the branch created alert'
+        end
+
+        context 'when branch name is invalid' do
+          it 'does not submit and shows the error inline' do
+            fill_in("branch_name", with: '1.0 stable')
             find('body').click
             click_button("Create branch")
 
-            expect(page).to have_content('Branch name is invalid')
-            expect(page).to have_content("Branch name cannot contain spaces")
-            expect(page).to have_selector('.js-branch-name.is-invalid')
+            expect(page).to have_current_path(new_project_branch_path(project))
+            expect(page).to have_css('#branch_name_error', text: 'Branch name cannot contain spaces')
+            expect(page).to have_css(
+              '#branch_name.is-invalid[aria-invalid="true"][aria-describedby="branch_name_error"]'
+            )
+          end
+        end
+
+        context 'when branch name is empty' do
+          it 'does not submit and shows the error inline' do
+            click_button("Create branch")
+
+            expect(page).to have_current_path(new_project_branch_path(project))
+            expect(page).to have_css('#branch_name_error', text: 'Branch name is required')
           end
         end
 
         context 'when branch name already exists' do
-          it 'does not create new branch' do
+          it 'does not create new branch and shows the error inline' do
             create_branch('master')
 
-            expect(page).to have_content('Branch already exists')
+            expect(page).to have_css('#branch_name_error', text: 'Branch already exists')
+            expect(page).to have_css('#branch_name[aria-invalid="true"]')
           end
         end
       end

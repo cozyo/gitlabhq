@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Value stream analytics
 ---
 
@@ -14,6 +14,8 @@ title: Value stream analytics
 
 Value stream analytics calculates the duration of every stage of your software development process.
 You can measure how much time it takes to go from an idea to production by tracking merge request or issue events.
+
+You can configure value stream analytics for groups and projects.
 
 Use value stream analytics to identify:
 
@@ -79,6 +81,8 @@ If you have a GitLab Premium or Ultimate subscription:
 A value stream is the entire work process that delivers value to customers.
 Value streams are container objects for stages.
 You can have multiple value streams per group, to focus on different aspects of the DevOps lifecycle.
+For the maximum number of value streams and stages you can create, see
+[value stream analytics limits](../../../administration/instance_limits.md#value-stream-analytics-limits).
 
 ## Value stream stages
 
@@ -127,6 +131,8 @@ Value stream analytics supports the following events:
 - Merge request merged
 - Merge request reviewer first assigned
 
+Label events are not available for projects in a personal namespace, because the label must belong to a group.
+
 You can share your ideas or feedback about stage events in
 [issue 520962](https://gitlab.com/gitlab-org/gitlab/-/issues/520962).
 
@@ -159,15 +165,20 @@ The following table gives an overview of the pre-defined stages in value stream 
 
 ### Production environment
 
-Value stream analytics identifies [production environments](../../../ci/environments/_index.md#deployment-tier-of-environments) by looking for project
-[environments](../../../ci/yaml/_index.md#environment) with a name matching any of these patterns:
+Value stream analytics treats an environment as a production environment when its
+[deployment tier](../../../ci/environments/_index.md#deployment-tier-of-environments) is `production`.
+GitLab infers the tier from the environment name, unless you set it with the
+[`deployment_tier` keyword](../../../ci/yaml/_index.md#environmentdeployment_tier).
 
-- `prod` or `prod/*`
-- `production` or `production/*`
+When a production deployment runs from a tag, GitLab sets
+**Merge request first deployed to production** on merge requests that:
 
-These patterns are not case-sensitive.
+- Are merged and have commits in the tag that were not part of the environment's previous deployment.
+- Do not already have this event.
 
-You can change the name of a project environment in your GitLab CI/CD configuration.
+If the environment has no previous deployment, GitLab uses all merged merge requests that
+target the default branch, but only when the default branch contains the tag's commit.
+Otherwise, no merge request gets the event.
 
 ### Example workflow
 
@@ -284,6 +295,12 @@ To view when the data was most recently updated, in the right corner next to **E
 
 ## View value stream analytics
 
+{{< history >}}
+
+- Start date of a custom date range [limited](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268047) to the last two years in GitLab 19.6.
+
+{{< /history >}}
+
 Prerequisites:
 
 - You must have the Reporter, Developer, Maintainer, or Owner role.
@@ -301,6 +318,7 @@ To view value stream analytics for your group or project:
    1. To view metrics in a particular date range, from the dropdown list select a predefined date range or the **Custom** option. With the **Custom** option selected:
 
       - In the **From** field, select a start date.
+        The start date must be within the last two years.
       - In the **To** field, select an end date.
 
       The charts and list display workflow items created during the date range.
@@ -347,7 +365,7 @@ To view lifecycle metrics:
       Based on the filter you select, the dashboard automatically aggregates lifecycle metrics and displays the status of the value stream.
    1. Select a parameter.
    1. Select a value or enter text to refine the results.
-   1. To adjust the date range:
+   1. To adjust the date range, up to a maximum of 180 days:
       - In the **From** field, select a start date.
       - In the **To** field, select an end date.
 
@@ -394,6 +412,7 @@ You can also use the [GraphQL API](../../../api/graphql/value_stream_analytics.m
 The **Tasks by type** chart displays the cumulative number of completed tasks (closed issues and merged merge requests) per day for your group.
 
 The chart uses the global page filters to display data based on the selected group and time frame.
+You can query a maximum of 180 days.
 
 To view tasks by type:
 

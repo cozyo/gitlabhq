@@ -1,6 +1,6 @@
 ---
-source_checksum: 952201bbbd20440d
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: 1d4c7fe766af2b55
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -17,6 +17,9 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Add new exported attributes to `SAFE_MODEL_ATTRIBUTES` or denylist them in `IMPORT_EXPORT_CONFIG` (`excluded_attributes` section) when `AttributeConfigurationSpec` flags them.
 - Add new exported models to `import_export.yml` and to `ce_models_yml` when `ModelConfigurationSpec` flags them.
 - Add sensitive or encrypted columns to `IMPORT_EXPORT_CONFIG` exclusions or to `RelationFactory::TOKEN_RESET_MODELS` (for generated unique tokens) when `ExportFileSpec` flags them.
+- Add a column on a model listed in `lib/gitlab/import_export/project/ignored_exported_attributes.yml` to `included_attributes`, to `excluded_attributes`, or to that file with a `note` (why it must not be exported) or `migrate_issue_url` (issue to export it later), or `AttributeConfigurationSpec` fails.
+- Consider that users can edit an export file before importing it; review the security checks (`AttributeCleaner` and the specs above) before adding a column to `included_attributes`.
+- Use `include_if_exportable` and implement `exportable_association?(association_name, current_user:)` on the resource when exported associations come from outside the project or group, so only associations the exporting user can access are included.
 
 ### Versioning
 

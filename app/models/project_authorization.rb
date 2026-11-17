@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class ProjectAuthorization < ApplicationRecord
-  include EachBatch
   include FromUnion
   include SafelyChangeColumnDefault
 
@@ -19,6 +18,21 @@ class ProjectAuthorization < ApplicationRecord
   scope :for_user, ->(user_ids) { where(user_id: user_ids) }
   scope :non_guests, -> { where('access_level > ?', ::Gitlab::Access::GUEST) }
   scope :owners, -> { where(access_level: ::Gitlab::Access::OWNER) }
+
+  scope :for_project_groups, ->(user_ids, organization: nil) do
+    lateral_query = Project
+      .joins(:namespace)
+      .where('projects.id = project_authorizations.project_id')
+      .where(namespaces: { type: Group.sti_name })
+      .select('namespaces.id')
+      .limit(1)
+
+    lateral_query = lateral_query.where(namespaces: { organization_id: organization }) if organization
+
+    for_user(user_ids)
+      .joins("CROSS JOIN LATERAL (#{lateral_query.to_sql}) g")
+      .select('g.id, project_authorizations.user_id as user_id')
+  end
 
   scope :preload_users, -> { preload(:user) }
 
@@ -48,6 +62,59 @@ class ProjectAuthorization < ApplicationRecord
     for_user(user_id).pluck(:project_id, :access_level) # rubocop: disable Database/AvoidUsingPluckWithoutLimit -- see above
   end
 
+  # The stored levels of one user on the given projects. Lists, because legacy duplicate rows can hold
+  # several levels for one pair.
+  #
+  # @return [Hash{Integer => Array<Integer>}] keyed by project ID, only for projects with rows
+  def self.stored_levels_for_user(user_id, project_ids)
+    where(user_id: user_id, project_id: project_ids)
+      .pluck(:project_id, :access_level) # rubocop: disable Database/AvoidUsingPluckWithoutLimit -- bounded by the project IDs
+      .group_by(&:first).transform_values { |pairs| pairs.map(&:last) }
+  end
+
+  # The stored levels on one project, for the given users or every user.
+  #
+  # @return [Hash{Integer => Array<Integer>}] keyed by user ID, only for users with rows
+  def self.stored_levels_for_project(project_id, user_ids = nil)
+    scope = where(project_id: project_id)
+    scope = scope.where(user_id: user_ids) if user_ids
+
+    scope.pluck(:user_id, :access_level) # rubocop: disable Database/AvoidUsingPluckWithoutLimit -- one project's rows, as a project recalculation reads them
+      .group_by(&:first).transform_values { |pairs| pairs.map(&:last) }
+  end
+
+  # Deletes one user's rows on the given projects, legacy duplicates included.
+  #
+  # @return [Integer] the number of rows deleted
+  def self.delete_for_user(user_id, project_ids)
+    where(user_id: user_id, project_id: project_ids).delete_all
+  end
+
+  # Deletes the given users' rows on one project, legacy duplicates included.
+  #
+  # @return [Integer] the number of rows deleted
+  def self.delete_for_project(project_id, user_ids)
+    where(project_id: project_id, user_id: user_ids).delete_all
+  end
+
+  # Of the given projects, those whose members may still be waiting on the project's
+  # own refresh: projects created since `since`, and projects with an import in progress.
+  def self.project_ids_pending_own_refresh(project_ids, since:)
+    limit = project_ids.size
+
+    # Imports in progress are few, so start from the import state rather than the projects
+    importing = ProjectImportState.where(project_id: project_ids).with_status(:scheduled, :started)
+
+    Project.id_in(project_ids).where(created_at: since..).limit(limit).pluck(:id) |
+      importing.limit(limit).pluck(:project_id)
+  end
+
+  # Of the given projects, those that no longer exist. Loose-foreign-key cleanup removes
+  # their authorizations, so a refresh does not need to.
+  def self.deleted_project_ids(project_ids)
+    project_ids - Project.id_in(project_ids).limit(project_ids.size).pluck(:id)
+  end
+
   # As above, for an already-built relation such as a freshly calculated set.
   #
   # `pluck` is not an option here, unlike in the method above. The relation this
@@ -70,19 +137,38 @@ class ProjectAuthorization < ApplicationRecord
     result.cast_values.to_h
   end
 
+  # Of the given projects, those archived themselves or through an archived ancestor group.
+  #
+  # @param project_ids [Array<Integer>]
+  # @return [Array<Integer>]
+  def self.archived_project_ids(project_ids)
+    Project.id_in(project_ids).self_or_ancestors_archived.limit(project_ids.size).pluck(:id)
+  end
+
   def self.select_from_union(relations)
     from_union(relations)
       .select(['project_id', 'MAX(access_level) AS access_level'])
       .group(:project_id)
   end
 
-  # This method overrides its ActiveRecord's version in order to work correctly
-  # with composite primary keys and fix the tests for Rails 6.1
-  #
-  # Consider using BulkInsertSafe module instead since we plan to refactor it in
-  # https://gitlab.com/gitlab-org/gitlab/-/issues/331264
+  # Postgres only skips conflicts on the index named in ON CONFLICT, this table has three unique indexes,
+  # and Rails' insert_all always names one, so the statement is written here without a target.
+  # Replace with upsert_all after https://gitlab.com/gitlab-org/gitlab/-/work_items/635982
   def self.insert_all(attributes)
-    super(attributes, unique_by: [:project_id, :user_id])
+    return ActiveRecord::Result.empty if attributes.empty?
+
+    keys = attributes.first.keys
+    raise ArgumentError, 'All rows must have the same keys' unless attributes.all? { |row| row.keys == keys }
+
+    columns = keys.map { |key| connection.quote_column_name(key) }.join(',')
+    values = attributes.map { |row| "(#{row.values_at(*keys).map { |value| connection.quote(value) }.join(',')})" }
+
+    # exec_insert_all, unlike exec_query, makes the load balancer stick the session to the primary
+    connection.exec_insert_all(
+      "INSERT INTO #{quoted_table_name} (#{columns}) VALUES #{values.join(',')} " \
+        'ON CONFLICT DO NOTHING RETURNING "user_id","project_id","access_level"',
+      "#{name} Insert"
+    )
   end
 
   def self.find_or_create_authorization_for(user_id, project_id, access_level)

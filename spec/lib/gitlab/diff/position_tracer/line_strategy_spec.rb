@@ -1894,18 +1894,6 @@ RSpec.describe Gitlab::Diff::PositionTracer::LineStrategy, :clean_gitlab_redis_c
           end
         end
 
-        context "when the feature flag is disabled" do
-          let(:old_position) { old_position_with_range(start_line: 2, end_line: 3) }
-
-          before do
-            stub_feature_flags(trace_diff_note_line_range: false)
-          end
-
-          it "keeps the range" do
-            expect_new_position(new_line: 5, line_range: old_position.line_range)
-          end
-        end
-
         context "when a multi-line range ends on another line" do
           let(:old_position) { old_position_with_range(start_line: 1, end_line: 2, line: 3) }
 
@@ -2071,6 +2059,55 @@ RSpec.describe Gitlab::Diff::PositionTracer::LineStrategy, :clean_gitlab_redis_c
 
         it "shrinks the range to the line" do
           expect_new_position(new_line: 2, line_range: { "start" => endpoint(2), "end" => endpoint(2) })
+        end
+      end
+
+      context "when lines were appended below a range past the end of the file" do
+        let(:append_lines_commit) do
+          create_file_commit
+
+          update_file(branch_name, file_name, "A\nB\nC\nD\nE\n")
+        end
+
+        let(:new_diff_refs) { diff_refs(initial_commit, append_lines_commit) }
+        let(:old_position) { old_position_with_range(start_line: 5, end_line: 6, line: 4) }
+
+        it "shrinks the range to the line" do
+          expect_new_position(new_line: 4, line_range: { "start" => endpoint(4), "end" => endpoint(4) })
+        end
+      end
+
+      context "when an unchanged line was removed" do
+        let(:update_line_commit) do
+          create_file_commit
+
+          update_file(branch_name, file_name, "A\nB\nC\nDD\n")
+        end
+
+        let(:delete_line_commit) do
+          update_line_commit
+
+          update_file(branch_name, file_name, "A\nB\nDD\n")
+        end
+
+        let(:old_diff_refs) { diff_refs(create_file_commit, update_line_commit) }
+        let(:new_diff_refs) { diff_refs(create_file_commit, delete_line_commit) }
+        let(:change_diff_refs) { diff_refs(update_line_commit, delete_line_commit) }
+        let(:old_position) do
+          position(
+            old_path: file_name,
+            new_path: file_name,
+            old_line: 3,
+            new_line: 3,
+            line_range: {
+              "start" => endpoint(2).merge("type" => nil, "old_line" => 2),
+              "end" => endpoint(3).merge("type" => nil, "old_line" => 3)
+            }
+          )
+        end
+
+        it "keeps the range of the version the note was left on" do
+          expect_change_position(old_line: 3, new_line: nil, line_range: old_position.line_range)
         end
       end
 

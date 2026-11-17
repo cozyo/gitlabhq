@@ -383,7 +383,7 @@ describe('~/security_configuration/components/app', () => {
           'Learn more about vulnerability management on non-default branches and tags.',
         );
         expect(helpLink.attributes('href')).toBe(
-          '/help/user/application_security/vulnerability_report/_index.md',
+          '/help/user/application_security/vulnerability_report/_index.md#tracking-vulnerabilities-across-contexts',
         );
       });
     });

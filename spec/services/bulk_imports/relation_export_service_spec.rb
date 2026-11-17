@@ -133,6 +133,20 @@ RSpec.describe BulkImports::RelationExportService, feature_category: :importers 
         expect(export.batched?).to be(false)
         expect(export.batches_count).to eq(0)
       end
+
+      it 'removes the uploads and files of the existing batches', :sidekiq_inline, :aggregate_failures do
+        batch_uploads = Array.new(2) do |i|
+          batch = create(:bulk_import_export_batch, batch_number: i + 1, export: export, upload: nil)
+          create(:bulk_import_export_upload, :with_export_file, export: export, batch: batch)
+        end
+
+        uploads = Upload.for_model_type_and_id(BulkImports::ExportUpload, batch_uploads.map(&:id))
+        files = uploads.map(&:absolute_path)
+
+        expect { described_class.new(user, group, relation, jid).execute }
+          .to change { uploads.count }.from(2).to(0)
+          .and change { files.count { |file| File.exist?(file) } }.from(2).to(0)
+      end
     end
 
     context 'with offline_export_id' do

@@ -27,3 +27,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::Ci::Build::Credentials::Factory.prepend_mod

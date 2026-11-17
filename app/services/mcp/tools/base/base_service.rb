@@ -6,6 +6,8 @@ module Mcp
       class BaseService
         include Mcp::Tools::Concerns::GovernanceContainerResolver
 
+        ID_FIELD_PATTERN = /(?:\A|_)i?id\z/
+
         # override this method when renaming tools
         def self.tool_aliases
           []
@@ -31,7 +33,9 @@ module Mcp
           raise NoMethodError
         end
 
-        def execute(request: nil, params: nil) # rubocop: disable Lint/UnusedMethodArgument -- request param to match Mcp::Tools::Base::ApiTool
+        def execute(request: nil, params: nil)
+          @request = request
+
           args = reject_omitted_arguments(params[:arguments])
           validate_arguments!(args)
           perform(args)
@@ -92,13 +96,37 @@ module Mcp
 
         private
 
-        attr_reader :name, :current_user, :access_token
+        attr_reader :name, :current_user, :access_token, :request
 
-        # `null`/`""` should behave like an omitted key, not a present value.
+        # Values a client sends for a field it doesn't mean behave like an omitted key: `null`, `""`, zero or
+        # negative IDs, and `0` on integer fields with a minimum of 1.
         def reject_omitted_arguments(arguments)
           return arguments unless arguments.respond_to?(:reject)
 
-          arguments.reject { |_, value| value.nil? || value == '' }
+          arguments.reject { |key, value| omitted_value?(key, value) }
+        end
+
+        def omitted_value?(key, value)
+          return true if value.nil? || value == ''
+          return true if zero_filled_id?(key, value)
+
+          value == 0 && schema_minimum_one_field?(key)
+        end
+
+        def zero_filled_id?(key, value)
+          value.is_a?(Integer) && value <= 0 && key.to_s.match?(ID_FIELD_PATTERN) &&
+            arguments_where_zero_is_a_value.exclude?(key.to_s)
+        end
+
+        # Override for ID arguments where 0 means something, such as `milestone_id: 0` to remove a milestone.
+        def arguments_where_zero_is_a_value
+          []
+        end
+
+        def schema_minimum_one_field?(key)
+          props = input_schema[:properties] || {}
+          prop = props[key.to_sym] || props[key.to_s]
+          prop.is_a?(Hash) && prop[:type] == 'integer' && prop[:minimum]&.>=(1)
         end
 
         def validate_arguments!(arguments)
@@ -108,35 +136,56 @@ module Mcp
 
           return if errors.empty?
 
-          validations = errors.map do |error|
-            case error['type']
-            when 'required'
-              "#{error['details']['missing_keys'].first} is missing"
-            when 'maxItems'
-              field = error['data_pointer'].sub(%r{^/}, '')
-              "#{field} cannot contain more than #{error['schema']['maxItems']} items"
-            when 'enum'
-              field = error['data_pointer'].sub(%r{^/}, '')
-              "Invalid #{field}: '#{error['data']}'. Must be one of: #{error['schema']['enum'].join(', ')}"
-            else
-              field = error['data_pointer'].sub(%r{^/}, '')
-              "#{field} is invalid"
-            end
-          end.uniq
+          validations = errors.flat_map { |error| format_validation_error(error) }.uniq
 
-          raise ArgumentError, validations.join(', ')
+          validations << accepted_parameter_hint if errors.any? { |error| unknown_parameter_error?(error) }
+
+          raise ArgumentError, validations.join('; ')
+        end
+
+        def format_validation_error(error)
+          field = error['data_pointer'].sub(%r{^/}, '')
+
+          return "#{field} is invalid: unknown parameter" if unknown_parameter_error?(error)
+
+          case error['type']
+          when 'required'
+            error['details']['missing_keys'].map { |key| "#{key} is missing" }
+          when 'maxItems'
+            "#{field} cannot contain more than #{error['schema']['maxItems']} items"
+          when 'enum'
+            "Invalid #{field}: '#{error['data']}'. Must be one of: #{error['schema']['enum'].join(', ')}"
+          else
+            "#{field} is invalid"
+          end
+        end
+
+        def unknown_parameter_error?(error)
+          error['schema_pointer'] == '/additionalProperties' && error['type'] == 'schema'
+        end
+
+        def accepted_parameter_hint
+          accepted = accepted_parameter_names
+          return 'This tool takes no parameters' if accepted.empty?
+
+          "Accepted parameters: #{accepted.join(', ')}"
+        end
+
+        def accepted_parameter_names
+          properties = input_schema[:properties] || input_schema['properties'] || {}
+          properties.keys.map(&:to_s)
         end
 
         def input_schema_pagination_params
           {
             per_page: {
               type: 'integer',
-              description: 'Number of items to list per page. (default: 20)',
+              description: 'Number of items to list per page.',
               minimum: 1
             },
             page: {
               type: 'integer',
-              description: 'Page number to retrieve. (default: 1)',
+              description: 'Page number to retrieve.',
               minimum: 1
             }
           }

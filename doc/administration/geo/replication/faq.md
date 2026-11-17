@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: Geo Frequently Asked Questions
 ---
@@ -41,6 +41,17 @@ the number of concurrent syncs falls below `repos_max_capacity` and there are no
 Geo also has a checksum feature which runs a SHA256 sum across all the Git references to the SHA values.
 If the refs don't match between the primary site and the secondary site, then the secondary site marks that project as dirty and tries to resync it.
 So even if we have an outdated tracking database, the validation should activate and find discrepancies in the repository state and resync.
+
+## Can I upgrade the operating system of a Geo site in place?
+
+Upgrading in place is possible, but the safe procedure depends on whether
+locale data changes between the two operating systems, and on whether your
+database is managed by the Linux package. For more information, see
+[Operating system upgrades](upgrading_the_geo_sites.md#operating-system-upgrades).
+
+You cannot use Geo itself to migrate between operating systems by upgrading a
+secondary site and promoting it. For more information, see
+[Upgrading operating systems for PostgreSQL](../../postgresql/upgrading_os.md).
 
 ## Can you use Geo in a disaster recovery situation?
 

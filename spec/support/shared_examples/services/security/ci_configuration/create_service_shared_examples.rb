@@ -91,6 +91,29 @@ RSpec.shared_examples_for 'services security ci configuration create service' do
         it_behaves_like 'returns the path to create a new merge request'
       end
 
+      context 'when existing ci config uses a feature-flagged interpolation function' do
+        let(:params) { {} }
+        let(:yaml) do
+          <<~YAML
+          spec:
+            inputs:
+              image_tag:
+                default: ''
+          ---
+          test:
+            image: python:$[[ inputs.image_tag | default('latest') ]]
+            script:
+              - python setup.py test
+          YAML
+        end
+
+        before do
+          stub_feature_flags(ci_interpolation_default_function: project)
+        end
+
+        it_behaves_like 'returns the path to create a new merge request'
+      end
+
       it 'raises exception if the user does not have permission to create a new branch' do
         allow(project).to receive(:repository).and_raise(Gitlab::Git::PreReceiveError, "You are not allowed to create protected branches on this project.")
 

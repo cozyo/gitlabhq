@@ -220,6 +220,17 @@ describe('Executor', () => {
       ]);
     });
 
+    // A `batchKey` sends a multiplexed body, and `/api/glql` rate-limits single queries only.
+    it.each(['glql-queue-default', 'glql-queue-dashboard'])(
+      'never batches a request of the %s queue',
+      async (queue) => {
+        await execute(query, {}, { queue });
+
+        expect(queryFn).toHaveBeenCalledTimes(1);
+        expect(queryFn.mock.calls[0][0].context).not.toHaveProperty('batchKey');
+      },
+    );
+
     // The endpoint carries the page's namespace, so a client is only shared within one.
     it('keeps a shared client per namespace', () => {
       setWindowLocation('/groups/gitlab-org/-/analytics/dashboards/dap_impact');

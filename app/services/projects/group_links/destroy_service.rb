@@ -18,11 +18,13 @@ module Projects
 
         link = group_link.destroy
 
-        refresh_project_authorizations_asynchronously(link.project)
+        unless Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+          refresh_project_authorizations_asynchronously(link.project)
 
-        # Low-priority safety net for the specialized refresh above, to catch
-        # authorizations it may have missed.
-        AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker.perform_async(link.group.id)
+          # Low-priority safety net for the specialized refresh above, to catch
+          # authorizations it may have missed.
+          AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker.perform_async(link.group.id)
+        end
 
         ServiceResponse.success(payload: { link: link })
       end

@@ -62,7 +62,7 @@ module Issues
     end
 
     def preload_associations_in_batches?
-      Feature.enabled?(:export_csv_preload_in_batches, resource_parent)
+      true
     end
   end
 end

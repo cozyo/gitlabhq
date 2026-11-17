@@ -5,6 +5,10 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   include ::Authz::RolePermissions
   include ::Authn::SubgroupProvisionedServiceAccountRestriction
 
+  def self.preload_for_batch_checks(groups, user)
+    Preloaders::GroupPolicyPreloader.new(groups, user).execute
+  end
+
   define_role_permissions(:group)
 
   desc "Group is public"
@@ -26,13 +30,13 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   condition(:can_read_group_member) { can_read_group_member? }
 
   desc "User is a project bot"
-  condition(:project_bot) { user&.project_bot? && access_level >= GroupMember::GUEST }
+  condition(:project_bot) { user_is_user? && user.project_bot? && access_level >= GroupMember::GUEST }
 
   condition(:has_projects) do
     # GUEST routes Users through the fast auth-only path
     # (visible_to_user_and_access_level). Non-User actors stay on nil so
     # the finder takes their visibility branches - DeployToken doesn't
-    # respond to authorized_projects, and anonymous needs public_only.
+    # respond to project_authorizations, and anonymous needs public_only.
     min_access_level = ::Gitlab::Access::GUEST if @user.is_a?(User)
     group_projects_for(user: @user, group: @subject, min_access_level: min_access_level).any?
   end
@@ -82,7 +86,7 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   end
 
   condition(:ai_service_account_with_composite_identity) do
-    next false unless @user&.ai_service_account?
+    next false unless @user&.composite_ai_service_account?
 
     identity = ::Gitlab::Auth::Identity.fabricate(@user)
     identity&.linked?
@@ -124,7 +128,7 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   condition(:archived, scope: :subject) { @subject.self_or_ancestors_archived? }
   condition(:group_scheduled_for_deletion, scope: :subject) { @subject.scheduled_for_deletion_in_hierarchy_chain? }
 
-  rule { archived }.policy do
+  rule { archived | group_scheduled_for_deletion }.policy do
     prevent(*Authz::PermissionGroups::Internal.get('group:archived').permissions)
   end
 
@@ -138,14 +142,6 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
 
   rule { admin }.policy do
     enable(*Authz::Role.get(:admin).permissions(:group))
-  end
-
-  rule { archived & ~group_scheduled_for_deletion }.policy do
-    prevent :delete_custom_emoji
-    prevent :destroy_issue
-    prevent :destroy_package
-    prevent :destroy_upload
-    prevent :destroy_user_achievement
   end
 
   rule { can?(:read_group) & design_management_enabled }.policy do
@@ -256,7 +252,8 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   rule { ~crm_enabled }.policy do
     prevent :read_crm_contact
     prevent :read_crm_organization
-    prevent :admin_crm_contact
+    prevent :create_crm_contact
+    prevent :update_crm_contact
     prevent :admin_crm_organization
   end
 
@@ -270,8 +267,6 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
     prevent :read_runners_registration_token
     prevent :update_runners_registration_token
   end
-
-  rule { can?(:admin_runners) }.enable :admin_group_or_admin_runners
 
   rule { can?(:remove_group) | can?(:archive_group) }.enable :view_edit_page
 

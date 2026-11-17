@@ -3,10 +3,9 @@
 - are_close_and_open_buttons_hidden = merge_request_button_hidden?(@merge_request, true) && merge_request_button_hidden?(@merge_request, false)
 - hide_gutter_toggle = local_assigns.fetch(:hide_gutter_toggle, false)
 - show_lock = local_assigns.fetch(:show_lock, true)
-- rapid_diffs_enabled = Feature.enabled?(:rapid_diffs_on_mr_show, current_user, type: :beta)
 - ai_overview_available = ai_overview_available?
 - ai_overview_enabled = ai_overview_enabled?
-- cache_key = [@project, @merge_request, can_update_merge_request, can_reopen_merge_request, are_close_and_open_buttons_hidden, current_user&.preferred_language, "1.10-panel_header_actions", true, hide_gutter_toggle, show_lock, fluid_layout, Gitlab::CurrentSettings.gitpod_enabled, current_user&.gitpod_enabled, rapid_diffs_enabled, ai_overview_available, ai_overview_enabled, issuable_author_is_current_user(@merge_request), current_user&.require_ssh_key?]
+- cache_key = [@project, @merge_request, can_update_merge_request, can_reopen_merge_request, are_close_and_open_buttons_hidden, current_user&.preferred_language, "1.10-panel_header_actions", true, hide_gutter_toggle, show_lock, fluid_layout, Gitlab::CurrentSettings.gitpod_enabled, current_user&.gitpod_enabled, ai_overview_available, ai_overview_enabled, issuable_author_is_current_user(@merge_request), current_user&.require_ssh_key?]
 
 - if @merge_request.closed_or_merged_without_fork?
   = render Pajamas::AlertComponent.new(alert_options: { class: 'gl-mb-5' },
@@ -22,9 +21,6 @@
   = cache(cache_key, expires_in: 1.day) do
     .gl-flex.gl-flex-row.gl-gap-3.gl-w-full.js-issuable-actions{ class: "@sm/panel:gl-w-auto" }
       = render_if_exists "projects/merge_requests/conflicts/resolve_with_ai", merge_request: @merge_request
-      - if rapid_diffs_enabled
-        #js-rapid-diffs-toggle{ class: "!gl-hidden" }
-          .js-rapid-diffs-toggle-mount
       - if @merge_request.source_project
         #js-check-out-modal{ data: how_merge_modal_data(@merge_request) }
 

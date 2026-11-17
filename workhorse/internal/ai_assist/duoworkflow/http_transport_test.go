@@ -236,3 +236,35 @@ func TestNdjsonTransport_SendGoingAway(t *testing.T) {
 func TestNdjsonTransport_ImplementsClientTransport(_ *testing.T) {
 	var _ clientTransport = &ndjsonTransport{}
 }
+
+func TestNdjsonTransport_clientTraffic(t *testing.T) {
+	const bodySize = 321
+
+	sizeLabels := map[string]string{"transport": testTrafficTransport, "event_type": "startRequest"}
+	count, sum := histogramStats(t, "gitlab_workhorse_duo_workflow_client_message_size_bytes", sizeLabels)
+	peaksBefore := snapshotPeaks(t, testTrafficTransport)
+
+	transport, _, cancel := newTestNdjsonTransport(t, newTestStartEvent())
+	transport.startSize = bodySize
+	transport.traffic = newClientTraffic(testTrafficTransport)
+
+	_, err := transport.ReadClientEvent()
+	require.NoError(t, err)
+
+	// What workhorse writes itself, and the blocked second read, are not client messages.
+	require.NoError(t, transport.WriteAction(context.Background(), checkpointAction("req-1")))
+	cancel()
+	_, err = transport.ReadClientEvent()
+	require.ErrorIs(t, err, errClientGone)
+
+	requireClientMessageSize(t, sizeLabels, count, sum, 1, bodySize)
+	requirePeaksUnchanged(t, testTrafficTransport, peaksBefore)
+
+	require.NoError(t, transport.Close())
+	require.NoError(t, transport.Close())
+
+	requirePeaksObserved(t, testTrafficTransport, peaksBefore,
+		map[string]int{"1s": 1, "10s": 1, "60s": 1},
+		map[string]int{"1s": bodySize, "10s": bodySize, "60s": bodySize},
+	)
+}

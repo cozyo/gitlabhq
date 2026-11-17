@@ -5,6 +5,12 @@ module Types
     graphql_name 'Namespace'
 
     authorize :read_namespace
+    authorize_granular_token permissions: :read_namespace,
+      boundaries: [
+        { boundary: :project, boundary_type: :project },
+        { boundary: :itself, boundary_type: :group },
+        { boundary: :user, boundary_type: :user }
+      ]
 
     def self.authorization_scopes
       super + [:ai_workflows]
@@ -97,7 +103,9 @@ module Types
       null: true,
       description: "Achievements for the namespace.",
       extras: [:lookahead],
-      resolver: ::Resolvers::Achievements::AchievementsResolver
+      resolver: ::Resolvers::Achievements::AchievementsResolver,
+      directives: granular_scope_directive(
+        permissions: :read_achievement, boundary: :itself, boundary_type: :group)
 
     field :achievements_path, GraphQL::Types::String,
       null: true,
@@ -136,6 +144,13 @@ module Types
       scopes: [:api, :read_api, :ai_workflows],
       resolver: Resolvers::WorkItems::TypesResolver,
       experiment: { milestone: '17.2' },
+      directives: granular_scope_directive(
+        permissions: :read_work_item_type,
+        boundaries: [
+          { boundary: :project, boundary_type: :project },
+          { boundary: :itself, boundary_type: :group }
+        ]
+      ),
       description: 'Work item types available to the namespace.'
 
     field :work_item_move_targets, [Types::WorkItems::MoveTargetType],

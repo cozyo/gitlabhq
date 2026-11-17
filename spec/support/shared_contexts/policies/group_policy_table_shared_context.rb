@@ -4,6 +4,7 @@ RSpec.shared_context 'for GroupPolicyTable context' do
   using RSpec::Parameterized::TableSyntax
 
   include AdminModeHelper
+  include PermissionTableHelpers
 
   # group_visibility_level, :membership, :admin_mode, :expected_count
   def permission_table_for_epics_access # rubocop:disable Metrics/AbcSize -- needed for visibility specs

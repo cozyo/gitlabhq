@@ -4,6 +4,7 @@ import Vuex from 'vuex';
 import { GlLoadingIcon, GlCard } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import ZoektBlobResults from '~/search/results/components/zoekt_blob_results.vue';
+import BlobHeader from '~/search/results/components/blob_header.vue';
 import waitForPromises from 'helpers/wait_for_promises';
 import * as scrollUtils from '~/lib/utils/scroll_utils';
 import * as panels from '~/lib/utils/panels';
@@ -24,11 +25,10 @@ describe('ZoektBlobResults', () => {
   const defaultState = { ...MOCK_QUERY, query: { scope: 'blobs' }, searchType: 'zoekt' };
   const defaultProps = { hasResults: true, isLoading: false, blobSearch: {} };
 
-  const createComponent = ({ initialState = {}, propsData = {} } = {}) => {
+  const createComponent = ({ propsData = {} } = {}) => {
     const store = new Vuex.Store({
       state: {
         ...defaultState,
-        ...initialState,
       },
       getters: getterSpies,
     });
@@ -45,6 +45,7 @@ describe('ZoektBlobResults', () => {
   };
 
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
+  const findBlobHeaders = () => wrapper.findAllComponents(BlobHeader);
 
   beforeEach(() => {
     // Fake timers are needed for the debounced scroll handler in the component
@@ -84,6 +85,11 @@ describe('ZoektBlobResults', () => {
     it(`renders component properly`, async () => {
       await nextTick();
       expect(wrapper.element).toMatchSnapshot();
+    });
+
+    it('passes the 1-based result position to each blob-header', () => {
+      expect(findBlobHeaders().at(0).props('position')).toBe(1);
+      expect(findBlobHeaders().at(1).props('position')).toBe(2);
     });
   });
 

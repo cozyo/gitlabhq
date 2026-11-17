@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: How to configure the Diffblue Cover GitLab integration - Cover Pipeline for GitLab
 title: Diffblue Cover
 ---
@@ -21,7 +21,7 @@ The Diffblue Cover Pipeline for GitLab integration allows you to automatically:
 - Update existing unit tests in your code.
 - Remove existing unit tests in your code when they're no longer required.
 
-![The Cover pipeline for a basic GitLab merge request process.](img/diffblue_cover_workflow_after_v16_8.png)
+![Workflow for the Diffblue Cover pipeline in a GitLab merge request.](img/diffblue_cover_workflow_after_v16_8.png)
 
 ## Configure the integration
 

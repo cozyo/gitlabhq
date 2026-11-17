@@ -53,7 +53,7 @@ module SearchArguments
         This endpoint has been requested with the search argument too many times. Try again later.
       ERR
 
-      raise_resource_not_available_error! error_msg
+      raise ::Gitlab::Graphql::Errors::RateLimitedError.new(error_msg, limit: rate_limiter_key)
     end
   end
 

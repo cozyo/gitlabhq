@@ -33,7 +33,7 @@ module API
               end
 
               desc 'The NuGet Metadata Service - Package name level' do
-                detail 'This feature was introduced in GitLab 12.8'
+                detail 'Retrieves metadata for a specified package. This feature was introduced in GitLab 12.8'
                 success code: 200, model: ::API::Entities::Nuget::PackagesMetadata
                 failure [
                   { code: 401, message: 'Unauthorized' },
@@ -50,7 +50,7 @@ module API
               end
 
               desc 'The NuGet Metadata Service - Package name and version level' do
-                detail 'This feature was introduced in GitLab 12.8'
+                detail 'Retrieves metadata for a specified package version. This feature was introduced in GitLab 12.8'
                 success code: 200, model: ::API::Entities::Nuget::PackageMetadata
                 failure [
                   { code: 401, message: 'Unauthorized' },
@@ -87,7 +87,8 @@ module API
               end
 
               desc 'The NuGet Search Service' do
-                detail 'This feature was introduced in GitLab 12.8'
+                detail 'Searches for NuGet packages in the repository based on a specified query. ' \
+                  'This feature was introduced in GitLab 12.8'
                 success code: 200, model: ::API::Entities::Nuget::SearchResults
                 failure [
                   { code: 401, message: 'Unauthorized' },

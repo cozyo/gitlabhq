@@ -74,3 +74,19 @@ columns:
   compression_codec: CODEC(ZSTD(1))
 - name: agent_identity_id
   type: Nullable(Int64)
+- name: glab_version
+  type: Nullable(String)
+- name: agent_version
+  type: Nullable(String)
+- name: sync_type
+  type: Nullable(Int16)
+- name: environment
+  type: Nullable(Int16)
+- name: private_messaging
+  type: Bool
+  default_kind: DEFAULT
+  default_expression: 'false'
+- name: trigger_event_type
+  type: Nullable(Int16)
+- name: parent_external_xid
+  type: Nullable(String)

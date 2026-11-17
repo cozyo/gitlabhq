@@ -27,7 +27,7 @@ include:
       # report is still uploaded but no bot comment is posted.
       allure_mr_update_type: ""
   - project: gitlab-org/quality/pipeline-common
-    ref: 13.1.1
+    ref: 13.2.2
     file:
       - /ci/notify-slack.gitlab-ci.yml
       - /ci/qa-report.gitlab-ci.yml
@@ -58,7 +58,8 @@ stages:
     BUNDLE_SUPPRESS_INSTALL_USING_MESSAGES: "true"
     BUNDLE_SILENCE_ROOT_WARNING: "true"
   before_script:
-    - cd qa && bundle install
+    - source $CI_PROJECT_DIR/scripts/utils.sh
+    - cd qa && otel_span --kind dependency_install bundle-install -- bundle install
 
 .docker-in-docker:
   services:
@@ -73,7 +74,8 @@ stages:
     GL_DOCKER_REGISTRY_MIRROR: mirror.gcr.io
     GL_DOCKER_REGISTRY_MIRROR_ENDPOINT: https://${GL_DOCKER_REGISTRY_MIRROR}
     GL_DOCKER_DIND_OPTIONS: "--registry-mirror=$GL_DOCKER_REGISTRY_MIRROR_ENDPOINT"
-    HEALTHCHECK_TCP_PORT: "2375"
+    # With TLS on, dockerd listens only on 2376
+    HEALTHCHECK_TCP_PORT: "2376"
 
 .e2e-test-variables:
   variables:

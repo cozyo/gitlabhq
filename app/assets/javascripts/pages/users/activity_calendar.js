@@ -263,7 +263,7 @@ export default class ActivityCalendar {
       .text((date) => this.monthNames[date.month]);
   }
 
-  clickDay(stamp) {
+  clickDay(event, stamp) {
     if (this.currentSelectedDate !== stamp.date) {
       this.currentSelectedDate = stamp.date;
 
@@ -283,7 +283,6 @@ export default class ActivityCalendar {
       this.svg.selectAll('.user-contrib-cell.is-active').classed('is-active', false);
 
       // Add is-active class to the clicked cell
-      // eslint-disable-next-line no-restricted-globals
       d3.select(event.currentTarget).classed('is-active', true);
 
       $(this.activitiesContainer)

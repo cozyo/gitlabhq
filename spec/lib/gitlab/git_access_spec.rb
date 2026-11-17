@@ -195,7 +195,7 @@ RSpec.describe Gitlab::GitAccess, :aggregate_failures, feature_category: :system
             end
           end
 
-          context 'when the the deploy token is restricted with external_authorization' do
+          context 'when the deploy token is restricted with external_authorization' do
             before do
               allow(Gitlab::ExternalAuthorization).to receive(:allow_deploy_tokens_and_deploy_keys?).and_return(false)
             end
@@ -485,8 +485,6 @@ RSpec.describe Gitlab::GitAccess, :aggregate_failures, feature_category: :system
         let(:project) { create(:project, :repository, group: group) }
 
         before do
-          stub_feature_flags(granular_personal_access_tokens_enforcement_saas: group)
-
           group.namespace_settings.update!(
             enforce_granular_tokens: true,
             granular_tokens_enforced_after: Date.current
@@ -606,6 +604,21 @@ RSpec.describe Gitlab::GitAccess, :aggregate_failures, feature_category: :system
       let(:personal_access_token) { create(:granular_pat, user: user, boundary: boundary, permissions: permissions) }
 
       it_behaves_like 'granular token git access checks', 'personal access token'
+
+      context 'when the project is public and the token has no code permissions' do
+        let_it_be(:project) { create(:project, :public, :repository) }
+        let(:permissions) { [] }
+
+        it 'allows git pull, as anonymous users can' do
+          expect { pull_access_check }.not_to raise_error
+        end
+
+        it 'denies git push' do
+          expect { push_access_check }.to raise_error(described_class::ForbiddenError,
+            'Access denied: This operation requires a fine-grained personal access token ' \
+            "with the following project permissions: [Code: Push].")
+        end
+      end
     end
 
     context 'with a granular OAuth access token' do
@@ -650,8 +663,6 @@ RSpec.describe Gitlab::GitAccess, :aggregate_failures, feature_category: :system
         let(:project) { create(:project, :repository, group: group) }
 
         before do
-          stub_feature_flags(granular_personal_access_tokens_enforcement_saas: group)
-
           group.namespace_settings.update!(
             enforce_granular_tokens: true,
             granular_tokens_enforced_after: Date.current
@@ -1845,7 +1856,7 @@ RSpec.describe Gitlab::GitAccess, :aggregate_failures, feature_category: :system
         allow(user).to receive(:ci_job_token_scope).and_return(user.set_ci_job_token_scope!(job))
       end
 
-      context 'when push to repositry is allowed by project settings' do
+      context 'when push to repository is allowed by project settings' do
         let(:ci_push_repository_for_job_token_allowed) { true }
 
         it "doesn't block push" do
@@ -1871,7 +1882,7 @@ RSpec.describe Gitlab::GitAccess, :aggregate_failures, feature_category: :system
         end
       end
 
-      context 'when push to repositry is not allowed by project settings' do
+      context 'when push to repository is not allowed by project settings' do
         let(:ci_push_repository_for_job_token_allowed) { false }
 
         it 'raises forbidden exception on push' do

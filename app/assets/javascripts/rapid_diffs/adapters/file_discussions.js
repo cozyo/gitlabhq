@@ -1,7 +1,8 @@
-import Vue, { watch } from 'vue';
-import { MOUNTED } from '~/rapid_diffs/adapter_events';
+import { watch } from 'vue';
+import { EXPAND_FILE, MOUNTED } from '~/rapid_diffs/adapter_events';
 import DiffFileDiscussions from '~/rapid_diffs/app/discussions/diff_file_discussions.vue';
 import { apolloProvider } from '~/graphql_shared/issuable_client';
+import { initVueApp, unmountVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 
 function provideAppData(appData) {
   return {
@@ -26,10 +27,13 @@ function mountFileDiscussionsApp({
   if (container.destroyApp) return;
   const mountTarget = document.createElement('div');
   container.appendChild(mountTarget);
-  const instance = new Vue({
+  const instance = initVueApp({
     el: mountTarget,
+    component: DiffFileDiscussions,
     apolloProvider,
     name: 'DiffFileDiscussionsRoot',
+    // The comment form focuses itself on mount; a plain move into place would drop that focus.
+    mountsNextToTarget: true,
     provide() {
       return {
         store,
@@ -45,18 +49,14 @@ function mountFileDiscussionsApp({
         showWhitespace,
       };
     },
-    render(h) {
-      return h(DiffFileDiscussions, {
-        on: {
-          empty() {
-            instance.$destroy();
-            Object.assign(container, { destroyApp: undefined, innerHTML: '' });
-          },
-        },
-      });
+    events: {
+      empty() {
+        unmountVueApp(instance);
+        Object.assign(container, { destroyApp: undefined, innerHTML: '' });
+      },
     },
   });
-  Object.assign(container, { destroyApp: () => instance.$destroy() });
+  Object.assign(container, { destroyApp: () => unmountVueApp(instance) });
 }
 
 function focusForm(id) {
@@ -97,6 +97,8 @@ export const createFileDiscussionsAdapter = (store) => ({
   clicks: {
     fileComment() {
       const { oldPath, newPath, diffRefs } = this.data;
+      // Expand first; otherwise the form mounts inside the collapsed body and stays hidden.
+      this.trigger(EXPAND_FILE);
       const existingFormId = store.addNewFileDiscussionForm({ oldPath, newPath, diffRefs });
       if (existingFormId) focusForm(existingFormId);
     },

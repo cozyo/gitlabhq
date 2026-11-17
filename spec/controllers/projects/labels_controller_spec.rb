@@ -125,7 +125,8 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
 
         # some n+1 queries still exist
         # calls to get max project authorization access level
-        expect { list_labels }.not_to exceed_all_query_limit(control).with_threshold(25)
+        # 25 -> 40: resolve_project_access_from_memberships looks up memberships and shares per call (!263759).
+        expect { list_labels }.not_to exceed_all_query_limit(control).with_threshold(40)
         expect(assigns(:labels).count).to eq(10)
       end
     end
@@ -385,7 +386,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
       end
 
       shared_examples 'allows setting lock_on_merge' do
-        it do
+        it 'sets lock_on_merge on the label and redirects to the labels index' do
           update_request
 
           expect(response).to redirect_to(namespace_project_labels_path)
@@ -443,6 +444,41 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
           delete :destroy, params: { namespace_id: group.to_param, project_id: project.to_param, id: label.to_param }
 
           expect(response).to redirect_to(project_labels_path(project))
+        end
+      end
+
+      context 'when the user reaches the label delete limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(label_delete_limit: 1)
+        end
+
+        it 'returns 429 and keeps the label' do
+          label = create(:label, project: project)
+          other_label = create(:label, project: project)
+
+          delete :destroy, params: { namespace_id: group.to_param, project_id: project.to_param, id: other_label.to_param }
+          expect(response).to redirect_to(project_labels_path(project))
+
+          delete :destroy, params: { namespace_id: group.to_param, project_id: project.to_param, id: label.to_param }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(label.reload).to be_persisted
+        end
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :label_delete do
+        let_it_be(:other_user) { create(:user, maintainer_of: project) }
+
+        let(:current_user) { user }
+
+        def request
+          sign_in(user)
+          delete :destroy, params: { namespace_id: group.to_param, project_id: project.to_param, id: create(:label, project: project).to_param }
+        end
+
+        def request_with_second_scope
+          sign_in(other_user)
+          delete :destroy, params: { namespace_id: group.to_param, project_id: project.to_param, id: create(:label, project: project).to_param }
         end
       end
     end

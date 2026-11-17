@@ -1,9 +1,10 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Project visibility, search, badges, layout.
 title: Organize work with projects
+layout: landing
 ---
 
 In GitLab, a project is a broad container for all aspects of your development work. Projects

@@ -12,6 +12,7 @@ RSpec.describe Gitlab::Schema::Validation::Validators::ExtraIndexes, feature_cat
     bigint_idx_manual
     relocated_partition_index
     renamed_partition_index
+    invalid_index_ccnew
   ]
 
   include_examples 'index validators', described_class, extra_indexes

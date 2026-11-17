@@ -59,6 +59,7 @@ module Tasks
         def require_policy_files
           Dir["./app/policies/**/*.rb"].each { |file| require file }
           Dir["./ee/app/policies/**/*.rb"].each { |file| require file }
+          Dir["./domains/*/{,ee/}app/policies/**/*.rb"].each { |file| require file }
         end
 
         def validate_permission(permission_name)

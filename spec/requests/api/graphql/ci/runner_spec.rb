@@ -76,6 +76,7 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         created_at: runner.created_at&.iso8601,
         contacted_at: runner.contacted_at&.iso8601,
         short_sha: runner.short_sha,
+        uuid: runner.uuid,
         locked: false,
         active: runner.active,
         paused: !runner.active,
@@ -280,6 +281,47 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
                   a_graphql_entity_for(runner_manager2_2), a_graphql_entity_for(runner_manager2_1)
                 ]))
             ))
+          end
+        end
+
+        context 'fetching the job execution status of managers of several runners' do
+          let(:query) do
+            %(
+              query {
+                runner1: runner(id: "#{runner.to_global_id}") { managers { nodes { id jobExecutionStatus } } }
+                runner2: runner(id: "#{runner2.to_global_id}") { managers { nodes { id jobExecutionStatus } } }
+              }
+            )
+          end
+
+          before_all do
+            create(:ci_build, :picked, runner_manager: runner_manager2_1)
+          end
+
+          shared_examples 'job execution status of managers' do
+            it 'returns the status of each manager' do
+              post_graphql(query, current_user: user)
+
+              expect(graphql_data).to match(
+                'runner1' => { 'managers' => { 'nodes' => [
+                  a_graphql_entity_for(runner_manager, job_execution_status: 'IDLE')
+                ] } },
+                'runner2' => { 'managers' => { 'nodes' => [
+                  a_graphql_entity_for(runner_manager2_2, job_execution_status: 'IDLE'),
+                  a_graphql_entity_for(runner_manager2_1, job_execution_status: 'ACTIVE')
+                ] } }
+              )
+            end
+          end
+
+          it_behaves_like 'job execution status of managers'
+
+          context 'when ci_runner_manager_job_status_by_runner is disabled' do
+            before do
+              stub_feature_flags(ci_runner_manager_job_status_by_runner: false)
+            end
+
+            it_behaves_like 'job execution status of managers'
           end
         end
 
@@ -533,6 +575,76 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
           ])
         end
       end
+
+      context 'with the statuses argument', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(runner_job_list_completed_statuses_limit_per_user: 1)
+        end
+
+        it 'rate limits each user once a completed status is requested past the limit', :aggregate_failures do
+          post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: user)
+
+          expect(graphql_errors).to be_nil
+
+          post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: user)
+
+          expect(graphql_errors).to contain_exactly(
+            a_hash_including('message' => Gitlab::ApplicationRateLimiter.throttled_error_message)
+          )
+          # The error is on the jobs field only, so the rest of the query still resolves
+          expect(graphql_data_at(:runner, :id)).to eq(project_runner.to_global_id.to_s)
+
+          post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: another_admin)
+
+          expect(graphql_errors).to be_nil
+        end
+
+        it 'does not rate limit requests without a completed status' do
+          2.times { post_graphql(jobs_query('[RUNNING]'), current_user: user) }
+
+          expect(graphql_errors).to be_nil
+        end
+
+        context 'when ci_rate_limit_runner_job_list_completed_statuses is disabled' do
+          before do
+            stub_feature_flags(ci_rate_limit_runner_job_list_completed_statuses: false)
+          end
+
+          it 'does not rate limit' do
+            2.times { post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: user) }
+
+            expect(graphql_errors).to be_nil
+          end
+        end
+
+        context 'when ci_enforce_runner_job_list_completed_statuses_limit is disabled' do
+          before do
+            stub_feature_flags(ci_enforce_runner_job_list_completed_statuses_limit: false)
+          end
+
+          it 'does not rate limit' do
+            2.times { post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: user) }
+
+            expect(graphql_errors).to be_nil
+          end
+        end
+
+        context 'when the limit is 0' do
+          before do
+            stub_application_setting(runner_job_list_completed_statuses_limit_per_user: 0)
+          end
+
+          it 'does not rate limit' do
+            2.times { post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: user) }
+
+            expect(graphql_errors).to be_nil
+          end
+        end
+
+        def jobs_query(statuses)
+          %(query { runner(id: "#{project_runner.to_global_id}") { id jobs(statuses: #{statuses}) { nodes { id } } } })
+        end
+      end
     end
 
     describe 'maintenanceNote' do
@@ -580,7 +692,8 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         create(:ci_build, :failed, runner: project_runner)
         create(:ci_runner_machine, runner: project_runner, version: '16.4.1')
 
-        expect { post_graphql(query, **args) }.not_to exceed_all_query_limit(control)
+        # Issue to fix N+1 - https://gitlab.com/gitlab-org/gitlab/-/issues/638841
+        expect { post_graphql(query, **args) }.not_to exceed_all_query_limit(control).with_threshold(3)
       end
     end
   end
@@ -1115,6 +1228,23 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         end
       end
     end
+
+    context 'when requesting readJobArtifacts' do
+      let(:field) { 'userPermissions { readJobArtifacts }' }
+
+      it 'does not load the pipeline once per job', :enable_admin_mode, :use_sql_query_cache do
+        pipeline_queries = -> do
+          ActiveRecord::QueryRecorder.new(skip_cached: false) { post_graphql(query, current_user: user) }
+            .log.grep(/FROM "p_ci_pipelines"/).size
+        end
+
+        control = pipeline_queries.call
+
+        create_list(:ci_build, 2, runner: project_runner2, pipeline: create(:ci_pipeline, project: project1))
+
+        expect(pipeline_queries.call).to eq(control)
+      end
+    end
   end
 
   describe 'sorting and pagination' do
@@ -1218,6 +1348,44 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         let(:user) { create(:user, maintainer_of: project1) }
         let(:boundary_object) { project1 }
         let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      end
+    end
+
+    context 'with the jobs of a project runner' do
+      let_it_be(:job) do
+        create(:ci_build, :success, runner: active_project_runner, pipeline: create(:ci_pipeline, project: project1))
+      end
+
+      let(:user) { create(:user, maintainer_of: project1) }
+      let(:query) do
+        <<~GRAPHQL
+          query {
+            runner(id: "#{active_project_runner.to_global_id}") {
+              jobs {
+                nodes {
+                  id
+                }
+              }
+            }
+          }
+        GRAPHQL
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_runner, :read_runner_job] do
+        let(:boundary_object) { project1 }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      end
+
+      context 'when the token can read runners and jobs' do
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project1), permissions: %i[read_runner read_job])
+        end
+
+        it 'returns the runner jobs' do
+          post_graphql(query, token: { personal_access_token: pat })
+
+          expect(graphql_data_at(:runner, :jobs, :nodes)).to contain_exactly(a_graphql_entity_for(job))
+        end
       end
     end
 

@@ -1,37 +1,47 @@
 <script>
 import { defineAsyncComponent } from 'vue';
-import { GlButton, GlLoadingIcon, GlSkeletonLoader, GlToastMixin } from '@gitlab/ui';
-import { isEmpty, omit } from 'lodash-es';
-import { convertToSearchQuery } from 'ee_else_ce/work_items/list/utils';
+import {
+  GlButton,
+  GlKeysetPagination,
+  GlLoadingIcon,
+  GlSkeletonLoader,
+  GlToastMixin,
+} from '@gitlab/ui';
+import { isEmpty } from 'lodash-es';
 import IssuableBulkEditSidebar from '~/vue_shared/issuable/list/components/issuable_bulk_edit_sidebar.vue';
 import { evictNamespaceWorkItems } from '~/work_items/list/graphql/cache_updates';
 import getWorkItemsQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_full.query.graphql';
 import getWorkItemsSlimQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_slim.query.graphql';
 import getWorkItemsRestQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_rest.query.graphql';
-import { STATUS_OPEN } from '~/issues/constants';
 import { CREATED_DESC } from '~/work_items/list/constants';
-import { formatNumber, s__, sprintf } from '~/locale';
+import { scrollUp } from '~/lib/utils/scroll_utils';
+import { s__, sprintf } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { DEFAULT_PAGE_SIZE, DEFAULT_SKELETON_COUNT } from '~/vue_shared/issuable/list/constants';
 import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { getParameterByName, removeParams, updateHistory } from '~/lib/utils/url_utility';
 import { DETAIL_VIEW_QUERY_PARAM_NAME } from '../constants';
+import { orderByIds, reorderIds } from '../utils/ordering';
 import {
   combineWorkItemLists,
   findDetailPanelWorkItem,
   getSortedWorkItems,
   getWorkItemsConnection,
 } from '../utils';
-import { CURSOR_VARIABLES, TABLE_COLUMNS } from './constants';
+import { COLUMN_DIRECTION, TABLE_COLUMNS } from './constants';
+import WorkItemTableColumnActions from './components/work_item_table_column_actions.vue';
 import WorkItemTableRow from './components/work_item_table_row.vue';
 
 export default {
   name: 'TableView',
+  COLUMN_DIRECTION,
   components: {
     GlButton,
+    GlKeysetPagination,
     GlLoadingIcon,
     GlSkeletonLoader,
     IssuableBulkEditSidebar,
+    WorkItemTableColumnActions,
     WorkItemTableRow,
     WorkItemBulkEditSidebar: defineAsyncComponent(
       () => import('~/work_items/list/components/work_item_bulk_edit_sidebar.vue'),
@@ -46,6 +56,11 @@ export default {
     'isGroup',
     'workItemType',
   ],
+  provide() {
+    return {
+      rootPageFullPath: this.rootPageFullPath,
+    };
+  },
   // The list and table views share a prop contract, and the table doesn't use every list-only
   // prop, so keep the rest from landing on the root element.
   inheritAttrs: false,
@@ -59,9 +74,7 @@ export default {
     },
     workItemsSlim() {
       const query = this.useRestApi ? getWorkItemsRestQuery : getWorkItemsSlimQuery;
-      // The full query is skipped in REST mode, so only the slim one is guaranteed to run —
-      // that's why it's the one tracking pagination state.
-      return this.createWorkItemQuery(query, { tracksPageInfo: true });
+      return this.createWorkItemQuery(query);
     },
   },
   props: {
@@ -93,17 +106,8 @@ export default {
       required: false,
       default: DEFAULT_PAGE_SIZE,
     },
-    filterTokens: {
-      type: Array,
-      required: false,
-      default: () => [],
-    },
     isSortKeyInitialized: {
       type: Boolean,
-      required: true,
-    },
-    state: {
-      type: String,
       required: true,
     },
     workItemsCount: {
@@ -126,14 +130,22 @@ export default {
       required: false,
       default: () => [],
     },
+    canManageColumns: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: [
     'namespace-data-loaded',
+    'page-info',
     'refetch-data',
     'set-active-item',
     'set-checked-issuable-ids',
     'set-error',
+    'set-page-params',
     'toggle-bulk-edit-sidebar',
+    'update-table-settings',
     'work-items-changed',
   ],
   data() {
@@ -144,40 +156,33 @@ export default {
       bulkEditInProgress: false,
       namespaceId: null,
       pageInfo: {},
-      afterCursor: null,
-      previousPagesSlim: [],
-      previousPagesFull: [],
-      pendingPageQueries: 0,
-      loadMoreError: false,
+      announcement: '',
     };
   },
   computed: {
     useRestApi() {
       return Boolean(this.glFeatures.workItemRestApiFrontendUsers);
     },
-    firstPageVariables() {
-      return { ...omit(this.queryVariables, CURSOR_VARIABLES), firstPageSize: this.pageSize };
-    },
-    pageVariables() {
-      return this.afterCursor
-        ? { ...this.firstPageVariables, afterCursor: this.afterCursor }
-        : this.firstPageVariables;
-    },
-    // Earlier pages are kept in component state rather than the Apollo cache. The slim and full
-    // queries write the same cache entry with different fields, so merging there would let one
-    // query overwrite the other's data with gaps.
     workItems() {
-      const combined = combineWorkItemLists(
-        [...this.previousPagesSlim, ...this.workItemsSlim],
-        [...this.previousPagesFull, ...this.workItemsFull],
-        !this.useRestApi && Boolean(this.glFeatures.workItemFeaturesField),
-      );
+      const combined = combineWorkItemLists(this.workItemsSlim, this.workItemsFull);
       return getSortedWorkItems(combined, this.queryVariables.sort || CREATED_DESC);
     },
+    // Includes hidden columns, so a move can slot the new order around them and they keep
+    // their spot when shown again.
+    orderedColumns() {
+      const licensed = TABLE_COLUMNS.filter((column) => this.isColumnLicensed(column));
+      const movable = orderByIds({
+        order: this.displaySettings?.namespacePreferences?.tableColumnOrder,
+        values: licensed.filter((column) => !column.fixed),
+        getId: (column) => column.key,
+      });
+      return [...licensed.filter((column) => column.fixed), ...movable];
+    },
     columns() {
-      return TABLE_COLUMNS.filter(
-        (column) => this.isColumnLicensed(column) && !this.isColumnHidden(column),
-      );
+      return this.orderedColumns.filter((column) => !this.isColumnHidden(column));
+    },
+    movableColumns() {
+      return this.columns.filter((column) => !column.fixed);
     },
     hiddenMetadataKeys() {
       return this.displaySettings?.namespacePreferences?.hiddenMetadataKeys || [];
@@ -188,85 +193,30 @@ export default {
     checkedIssuables() {
       return this.workItems.filter((workItem) => this.checkedIssuableIds.includes(workItem.id));
     },
-    // Stays true until both queries return, since a work item isn't complete until its slim
-    // and full halves are combined.
-    fetchNextPageInProgress() {
-      return this.pendingPageQueries > 0;
-    },
-    // Apollo's loading flag is also true while fetching an extra page with "Load more", but
-    // that shouldn't trigger the full-table skeleton, only an actual (re)load should.
     isLoading() {
-      return this.$apollo.queries.workItemsSlim.loading && !this.fetchNextPageInProgress;
+      return this.$apollo.queries.workItemsSlim.loading;
     },
-    hasNextPage() {
-      return Boolean(this.pageInfo.hasNextPage && this.pageInfo.endCursor);
-    },
-    // The button doubles as the retry for a page that failed, so it stays put after a failure
-    // even when the page that did load reported nothing more to fetch.
-    showLoadMoreButton() {
-      return this.hasNextPage || this.loadMoreError || this.fetchNextPageInProgress;
-    },
-    // The full query fills in metadata for the page on screen, and archiving that page before it
-    // arrives would lose those fields for good, so the next page has to wait for it.
-    detailLoading() {
-      return !this.useRestApi && this.$apollo.queries.workItemsFull.loading;
-    },
-    showPaginationFooter() {
-      return !this.isLoading && this.workItems.length > 0;
-    },
-    paginationText() {
-      return sprintf(s__('WorkItem|Showing 1-%{loaded} of %{total}'), {
-        loaded: formatNumber(this.workItems.length),
-        total: formatNumber(this.workItemsCount),
-      });
+    showPaginationControls() {
+      return !this.isLoading && (this.pageInfo.hasNextPage || this.pageInfo.hasPreviousPage);
     },
     shouldLoad() {
       return !this.isInitialLoadComplete || (!this.isSortKeyInitialized && !this.error);
     },
-    // The table keeps its header on screen while a page loads, so rows are swapped for
-    // skeletons rather than hiding the whole table.
-    hasRows() {
-      return this.isLoading || this.workItems.length > 0;
-    },
     skeletonRowCount() {
-      return this.workItemsCount > 0
-        ? Math.min(this.pageSize, this.workItemsCount)
-        : DEFAULT_SKELETON_COUNT;
-    },
-    // How many skeleton rows to show: a full page while (re)loading, or just the size of the
-    // next page while "Load more" is in flight.
-    pendingRowCount() {
-      if (this.isLoading) {
-        return this.skeletonRowCount;
+      const { workItemsCount, pageSize } = this;
+      if (!workItemsCount) {
+        return DEFAULT_SKELETON_COUNT;
       }
-      if (!this.fetchNextPageInProgress) {
-        return 0;
-      }
-      const remaining = this.workItemsCount - this.workItems.length;
-      return remaining > 0 ? Math.min(this.pageSize, remaining) : this.pageSize;
+      return Math.min(workItemsCount, pageSize);
     },
     showListEmptyState() {
       return !this.isLoading && !this.error && this.workItems.length === 0;
     },
-    hasSearch() {
-      return Boolean(convertToSearchQuery(this.filterTokens));
-    },
-    isOpenTab() {
-      return this.state === STATUS_OPEN;
-    },
   },
   watch: {
-    // New filters, sort or page size mean a different result set, so paging starts over.
-    firstPageVariables() {
-      this.afterCursor = null;
-      this.previousPagesSlim = [];
-      this.previousPagesFull = [];
-      this.pendingPageQueries = 0;
-      this.loadMoreError = false;
-    },
     workItems: {
       handler(value) {
-        if (!this.shouldLoad && this.workItemsSlim.length > 0) {
+        if (!this.shouldLoad && !this.isLoading) {
           this.checkDetailPanelParams();
         }
         this.$emit('work-items-changed', {
@@ -285,14 +235,14 @@ export default {
     },
   },
   methods: {
-    createWorkItemQuery(query, { tracksPageInfo = false } = {}) {
+    createWorkItemQuery(query) {
       return {
         query,
         context: {
           featureCategory: 'portfolio_management',
         },
         variables() {
-          return this.pageVariables;
+          return this.queryVariables;
         },
         update(data) {
           return getWorkItemsConnection(data, this.useRestApi)?.nodes ?? [];
@@ -301,41 +251,22 @@ export default {
           return isEmpty(this.queryVariables) || this.skipQuery;
         },
         result({ data }) {
-          this.handleTableDataResults(data, tracksPageInfo);
+          this.handleTableDataResults(data);
         },
         error(error) {
-          Sentry.captureException(error);
-
-          // A failed "Load more" leaves already-loaded rows on screen, so this reports the
-          // specific failure instead of the generic error. `loadMoreError` stops the second
-          // query (slim or full) from overwriting that message when both fail for one page.
-          if (this.fetchNextPageInProgress || this.loadMoreError) {
-            this.pendingPageQueries = 0;
-            this.loadMoreError = true;
-            this.$emit(
-              'set-error',
-              s__('WorkItem|An error occurred while fetching more work items.'),
-            );
-            return;
-          }
-          this.isInitialLoadComplete = true;
           this.$emit(
             'set-error',
             s__('WorkItem|Something went wrong when fetching work items. Please try again.'),
           );
+          Sentry.captureException(error);
         },
       };
     },
-    handleTableDataResults(data, tracksPageInfo) {
-      const connection = getWorkItemsConnection(data, this.useRestApi);
-      // Don't overwrite pageInfo with an empty result on failure — keeping the last real cursor
-      // lets the failed page be retried instead of silently skipped.
-      if (tracksPageInfo && connection) {
-        this.pageInfo = connection.pageInfo ?? {};
-      }
-      if (this.pendingPageQueries > 0) {
-        this.pendingPageQueries -= 1;
-      }
+    handleTableDataResults(data) {
+      this.pageInfo = getWorkItemsConnection(data, this.useRestApi)?.pageInfo ?? {};
+      this.$emit('page-info', this.pageInfo);
+      this.namespaceId = data?.namespace?.id;
+
       if (data?.namespace) {
         this.namespaceId = data.namespace.id;
         this.$emit('namespace-data-loaded', { namespaceName: data.namespace.name, data });
@@ -397,50 +328,87 @@ export default {
         useRestApi: this.useRestApi,
       });
     },
-    fetchNextPage() {
-      if (this.fetchNextPageInProgress || this.detailLoading) {
-        return;
-      }
-      if (!this.hasNextPage && !this.loadMoreError) {
-        return;
-      }
-
-      // A failed attempt can leave the page half fetched, with the slim query's rows in hand
-      // but not the full query's (or the other way round), so this click fetches the same page
-      // again rather than moving on and leaving a gap in the table.
-      const isRetry = this.loadMoreError;
-      if (isRetry) {
-        this.$emit('set-error', undefined);
-        this.loadMoreError = false;
-      }
-      this.pendingPageQueries = this.pageQueries().length;
-
-      if (isRetry) {
-        this.refetchPage();
-        return;
-      }
-
-      this.previousPagesSlim = [...this.previousPagesSlim, ...this.workItemsSlim];
-      this.previousPagesFull = [...this.previousPagesFull, ...this.workItemsFull];
-      this.workItemsSlim = [];
-      this.workItemsFull = [];
-      this.afterCursor = this.pageInfo.endCursor;
+    handleNextPage() {
+      this.$emit('set-page-params', {
+        afterCursor: this.pageInfo.endCursor,
+        firstPageSize: this.pageSize,
+      });
+      scrollUp();
     },
-    // The queries a page is fetched with: the REST query stands in for both GraphQL ones, so
-    // a page is one request in that mode and two in the other.
-    pageQueries() {
-      const { workItemsSlim, workItemsFull } = this.$apollo.queries;
-      return this.useRestApi ? [workItemsSlim] : [workItemsSlim, workItemsFull];
-    },
-    refetchPage() {
-      // Swallow the rejection here, the error() hook on each query already reports it.
-      this.pageQueries().forEach((query) => query.refetch().catch(() => {}));
+    handlePreviousPage() {
+      this.$emit('set-page-params', {
+        beforeCursor: this.pageInfo.startCursor,
+        lastPageSize: this.pageSize,
+      });
+      scrollUp();
     },
     isColumnLicensed(column) {
       return !column.licensedFeature || Boolean(this[column.licensedFeature]);
     },
     isColumnHidden(column) {
       return Boolean(column.metadataKey) && this.hiddenMetadataKeys.includes(column.metadataKey);
+    },
+    movableIndex(column) {
+      return this.movableColumns.findIndex(({ key }) => key === column.key);
+    },
+    canMoveColumn(column, direction) {
+      const target = this.movableIndex(column) + direction;
+      return !column.fixed && target >= 0 && target < this.movableColumns.length;
+    },
+    async onColumnMove(column, direction) {
+      if (!this.canMoveColumn(column, direction)) {
+        return;
+      }
+
+      const visibleKeys = this.movableColumns.map(({ key }) => key);
+      const index = this.movableIndex(column);
+      visibleKeys.splice(index, 1);
+      visibleKeys.splice(index + direction, 0, column.key);
+
+      this.$emit('update-table-settings', {
+        tableColumnOrder: reorderIds({
+          visibleIds: visibleKeys,
+          currentOrder: this.orderedColumns.filter(({ fixed }) => !fixed).map(({ key }) => key),
+        }),
+      });
+
+      const message =
+        direction === COLUMN_DIRECTION.LEFT
+          ? s__('WorkItem|Moved %{field} left')
+          : s__('WorkItem|Moved %{field} right');
+      this.notify(sprintf(message, { field: column.label }, false));
+      await this.$nextTick();
+      this.focusColumnActions(column.key);
+    },
+    async onColumnHide(column) {
+      // Columns can share a metadataKey (Start date and Due date), so they hide together.
+      const position = this.movableIndex(column);
+      const remaining = this.movableColumns.filter(
+        ({ metadataKey }) => metadataKey !== column.metadataKey,
+      );
+      const neighbour =
+        remaining.find((other) => this.movableIndex(other) > position) ?? remaining.at(-1);
+
+      this.$emit('update-table-settings', {
+        hiddenMetadataKeys: [...this.hiddenMetadataKeys, column.metadataKey],
+      });
+
+      this.notify(sprintf(s__('WorkItem|%{field} hidden'), { field: column.label }, false));
+      await this.$nextTick();
+      if (neighbour) {
+        this.focusColumnActions(neighbour.key);
+      }
+    },
+    focusColumnActions(key) {
+      this.$el
+        .querySelector(`[data-column-key="${key}"] [data-testid="table-column-actions"] button`)
+        ?.focus();
+    },
+    async notify(message) {
+      this.$toast.show(message);
+      this.announcement = '';
+      await this.$nextTick();
+      this.announcement = message;
     },
   },
 };
@@ -450,6 +418,9 @@ export default {
   <gl-loading-icon v-if="shouldLoad" class="gl-mt-5" size="lg" />
 
   <div v-else class="issuable-list-container" data-testid="table-view">
+    <div class="gl-sr-only" aria-live="polite" data-testid="table-announcement">
+      {{ announcement }}
+    </div>
     <issuable-bulk-edit-sidebar :expanded="showBulkEditSidebar">
       <template #bulk-edit-actions>
         <gl-button
@@ -480,7 +451,10 @@ export default {
       </template>
     </issuable-bulk-edit-sidebar>
 
-    <div v-if="hasRows" class="gl-border gl-overflow-x-auto gl-rounded-lg">
+    <div
+      v-if="workItems.length > 0 || isLoading"
+      class="gl-border gl-overflow-x-auto gl-rounded-lg"
+    >
       <table
         class="gl-min-w-full gl-table-fixed gl-border-collapse gl-text-sm"
         data-testid="work-item-table"
@@ -504,29 +478,28 @@ export default {
               v-for="column in columns"
               :key="column.key"
               scope="col"
-              class="gl-border-r gl-truncate gl-px-4 gl-py-3 gl-text-left gl-font-normal gl-text-strong last:gl-border-r-0"
+              :data-column-key="column.key"
+              class="gl-group gl-border-r gl-py-3 gl-pl-4 last:gl-border-r-0"
+              :class="canManageColumns && !column.fixed ? 'gl-pr-3' : 'gl-pr-4'"
             >
-              {{ column.label }}
+              <div class="gl-flex gl-items-center gl-gap-2">
+                <span class="gl-min-w-0 gl-grow gl-truncate">{{ column.label }}</span>
+                <work-item-table-column-actions
+                  v-if="canManageColumns && !column.fixed"
+                  class="-gl-my-2 gl-shrink-0 gl-opacity-0 gl-transition-opacity focus-within:gl-opacity-10 group-hover:gl-opacity-10"
+                  :column-label="column.label"
+                  :can-move-left="canMoveColumn(column, $options.COLUMN_DIRECTION.LEFT)"
+                  :can-move-right="canMoveColumn(column, $options.COLUMN_DIRECTION.RIGHT)"
+                  :can-hide="Boolean(column.metadataKey)"
+                  @move-column="onColumnMove(column, $event)"
+                  @hide-column="onColumnHide(column)"
+                />
+              </div>
             </th>
           </tr>
         </thead>
-        <tbody :aria-busy="isLoading || fetchNextPageInProgress">
-          <template v-if="!isLoading">
-            <work-item-table-row
-              v-for="workItem in workItems"
-              :key="workItem.id"
-              :item="workItem"
-              :columns="columns"
-              :root-page-full-path="rootPageFullPath"
-              :active-item="activeItem"
-              :detail-panel-enabled="workItemDetailPanelEnabled"
-              :show-checkbox="showBulkEditSidebar"
-              :checked="isIssuableChecked(workItem)"
-              @set-active-item="handleSetActiveItem"
-              @checked-input="updateCheckedIssuableIds(workItem, $event)"
-            />
-          </template>
-          <tr v-for="row in pendingRowCount" :key="`skeleton-${row}`" class="gl-border-b">
+        <tbody v-if="isLoading" :aria-busy="isLoading">
+          <tr v-for="row in skeletonRowCount" :key="`skeleton-${row}`" class="gl-border-b">
             <td v-if="showBulkEditSidebar" class="gl-border-r gl-px-4 gl-py-3"></td>
             <td
               v-for="column in columns"
@@ -537,31 +510,32 @@ export default {
             </td>
           </tr>
         </tbody>
+        <tbody v-else>
+          <work-item-table-row
+            v-for="workItem in workItems"
+            :key="workItem.id"
+            :item="workItem"
+            :columns="columns"
+            :active-item="activeItem"
+            :detail-panel-enabled="workItemDetailPanelEnabled"
+            :show-checkbox="showBulkEditSidebar"
+            :checked="isIssuableChecked(workItem)"
+            @set-active-item="handleSetActiveItem"
+            @checked-input="updateCheckedIssuableIds(workItem, $event)"
+          />
+        </tbody>
       </table>
     </div>
 
-    <div v-if="showPaginationFooter" class="gl-mt-4 gl-flex gl-items-center gl-gap-3">
-      <gl-button
-        v-if="showLoadMoreButton"
-        size="small"
-        :loading="fetchNextPageInProgress"
-        :disabled="detailLoading"
-        data-testid="load-more-button"
-        @click="fetchNextPage"
-      >
-        {{ s__('WorkItem|Load more') }}
-      </gl-button>
-      <span v-if="workItemsCount > 0" class="gl-text-sm gl-text-subtle" data-testid="page-summary">
-        {{ paginationText }}
-      </span>
+    <div v-if="showPaginationControls" class="gl-mt-6 gl-flex gl-justify-center">
+      <gl-keyset-pagination
+        :has-next-page="pageInfo.hasNextPage"
+        :has-previous-page="pageInfo.hasPreviousPage"
+        @next="handleNextPage"
+        @prev="handlePreviousPage"
+      />
     </div>
 
-    <slot
-      v-if="showListEmptyState"
-      name="list-empty-state"
-      :has-search="hasSearch"
-      :is-open-tab="isOpenTab"
-      :with-tabs="false"
-    ></slot>
+    <slot v-if="showListEmptyState" name="list-empty-state"></slot>
   </div>
 </template>

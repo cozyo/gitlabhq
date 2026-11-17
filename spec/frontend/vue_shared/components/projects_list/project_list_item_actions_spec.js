@@ -139,6 +139,18 @@ describe('ProjectListItemActions', () => {
           ACTION_DELETE,
           ACTION_TRANSFER,
         ],
+        icon: 'ellipsis_v',
+        size: 'medium',
+      });
+    });
+
+    describe('when icon and size props are passed', () => {
+      beforeEach(() => {
+        createComponent({ props: { icon: 'ellipsis_h', size: 'small' } });
+      });
+
+      it('passes them to the actions dropdown', () => {
+        expect(findListActions().props()).toMatchObject({ icon: 'ellipsis_h', size: 'small' });
       });
     });
   });

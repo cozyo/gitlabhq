@@ -15,7 +15,8 @@ RSpec.describe Projects::CommitsController, feature_category: :source_code_manag
     context 'when private project' do
       let_it_be(:private_project) { create(:project, :small_repo, :private) }
 
-      it_behaves_like 'authenticates sessionless user for the request spec', 'show atom', public_resource: false, ignore_metrics: true do
+      it_behaves_like 'authenticates sessionless user for the request spec', 'show atom', public_resource: false,
+        ignore_metrics: true do
         let(:url) { project_commits_url(private_project, private_project.default_branch, format: :atom) }
 
         before do
@@ -71,13 +72,202 @@ RSpec.describe Projects::CommitsController, feature_category: :source_code_manag
 
   describe 'GET show' do
     let_it_be_with_reload(:project) { create(:project, :repository) }
-    let_it_be(:user) { create(:user, maintainer_of: project) }
+    let_it_be(:public_project) { create(:project, :repository, :public) }
+    let_it_be(:user) { create(:user, :with_namespace, maintainer_of: project) }
 
     let(:repository) { project.repository }
     let(:id) { 'master/README.md' }
+    let(:current_user) { user }
 
     before do
-      sign_in(user)
+      sign_in(current_user) if current_user
+    end
+
+    context 'without file path' do
+      let(:project) { public_project }
+
+      before do
+        get project_commits_path(project, 'master')
+      end
+
+      context 'when signed in' do
+        it 'is successful' do
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when signed out' do
+        let(:current_user) { nil }
+
+        it 'is successful' do
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+    end
+
+    context 'with file path' do
+      let(:ref_type) { nil }
+      let(:do_request) { get project_commits_path(project, id, ref_type: ref_type) }
+
+      context 'with ambiguous ref detection' do
+        include_context 'with ambiguous refs for controllers'
+
+        before do
+          do_request
+        end
+
+        context 'when the ref is ambiguous' do
+          let(:id) { 'ambiguous_ref/README.md' }
+
+          context 'when the ref_type is nil' do
+            let(:ref_type) { nil }
+
+            it 'flags the ref as ambiguous' do
+              expect(response.body).to have_css('#js-ambiguous-ref-modal[data-ambiguous="true"]')
+            end
+          end
+
+          context 'when the ref_type is empty' do
+            let(:ref_type) { '' }
+
+            it 'flags the ref as ambiguous' do
+              expect(response.body).to have_css('#js-ambiguous-ref-modal[data-ambiguous="true"]')
+            end
+          end
+
+          context 'when the ref_type is present' do
+            let(:ref_type) { 'heads' }
+
+            it 'does not flag the ref as ambiguous' do
+              expect(response.body).to have_css('#js-ambiguous-ref-modal[data-ambiguous="false"]')
+            end
+          end
+        end
+
+        context 'when the ref is not ambiguous' do
+          let(:id) { 'master/README.md' }
+
+          it 'does not flag the ref as ambiguous' do
+            expect(response.body).to have_css('#js-ambiguous-ref-modal[data-ambiguous="false"]')
+          end
+        end
+      end
+
+      context 'with branch and file validation' do
+        let(:require_login_for_commit_tree) { true }
+
+        before do
+          # Stubbed here because hooks in nested contexts run after the request.
+          stub_feature_flags(require_login_for_commit_tree: require_login_for_commit_tree)
+
+          do_request
+        end
+
+        context 'valid branch, valid file' do
+          let(:id) { 'master/README.md' }
+
+          context 'when private project' do
+            context 'when signed in' do
+              it 'is successful' do
+                expect(response).to be_successful
+              end
+            end
+
+            context 'when signed out' do
+              let(:current_user) { nil }
+
+              it 'redirects to sign in' do
+                expect(response).to redirect_to(new_user_session_path)
+              end
+            end
+          end
+
+          context 'when public project' do
+            let(:project) { public_project }
+
+            context 'when signed in' do
+              it 'is successful' do
+                expect(response).to be_successful
+              end
+            end
+
+            context 'when "require_login_for_commit_tree" FF is enabled' do
+              let(:require_login_for_commit_tree) { true }
+
+              context 'when signed out' do
+                let(:current_user) { nil }
+
+                it 'redirects to sign in' do
+                  expect(response).to redirect_to(new_user_session_path)
+                end
+              end
+            end
+
+            context 'when "require_login_for_commit_tree" FF is disabled' do
+              let(:require_login_for_commit_tree) { false }
+
+              context 'when signed out' do
+                let(:current_user) { nil }
+
+                it 'is successful' do
+                  expect(response).to be_successful
+                end
+              end
+            end
+          end
+        end
+
+        context 'HEAD, valid file' do
+          let(:id) { 'HEAD/README.md' }
+
+          it 'is successful' do
+            expect(response).to be_successful
+          end
+        end
+
+        context 'valid branch, invalid file' do
+          let(:id) { 'master/invalid-path.rb' }
+
+          context 'when signed in' do
+            it 'redirects to the tree root' do
+              expect(response).to redirect_to project_tree_path(project, 'master', '/')
+            end
+          end
+
+          context 'when signed out' do
+            let(:current_user) { nil }
+
+            it 'redirects to sign in' do
+              expect(response).to redirect_to(new_user_session_path)
+            end
+          end
+
+          context 'when signed out of a public project' do
+            let(:project) { public_project }
+            let(:current_user) { nil }
+
+            it 'redirects to the tree root' do
+              expect(response).to redirect_to project_tree_path(project, 'master', '/')
+            end
+          end
+        end
+
+        context 'invalid branch, valid file' do
+          let(:id) { 'invalid-branch/README.md' }
+
+          it 'returns not found' do
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+
+        context 'branch with invalid format, valid file' do
+          let(:id) { 'branch with space/README.md' }
+
+          it 'returns not found' do
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+      end
     end
 
     context 'valid branch, whitespace-only file that exists' do
@@ -338,79 +528,6 @@ RSpec.describe Projects::CommitsController, feature_category: :source_code_manag
         get project_commits_root_path(project)
 
         expect(response).to redirect_to project_commits_path(project)
-      end
-    end
-  end
-
-  describe 'GET /commits/:id/signatures' do
-    let_it_be_with_reload(:project) { create(:project, :repository) }
-    let_it_be(:user) { create(:user, maintainer_of: project) }
-
-    let(:repository) { project.repository }
-
-    before do
-      sign_in(user)
-    end
-
-    def send_request
-      expect(::Gitlab::GitalyClient).to receive(:allow_ref_name_caching).and_call_original unless id.include?(' ')
-
-      # Markdown-rendering commits on 'master' trips the Gitaly N+1 guard.
-      # Remove once https://gitlab.com/gitlab-org/gitlab/-/work_items/631496 is fixed.
-      stub_const('Gitlab::GitalyClient::MAXIMUM_GITALY_CALLS', 31)
-
-      get project_signatures_path(project, id: id, format: :json)
-    end
-
-    context 'valid branch' do
-      let(:id) { 'master' }
-
-      it 'returns a successful response' do
-        send_request
-
-        expect(response).to be_successful
-      end
-    end
-
-    context 'invalid branch format' do
-      let(:id) { 'some branch' }
-
-      it 'returns a not found response' do
-        send_request
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-    end
-
-    context 'with signature message' do
-      let(:id) { 'master' }
-      let(:commit) { repository.commit('5937ac0a7beb003549fc5fd26fc247adbce4a52e') }
-      let(:signature) { json_response['signatures'].find { |s| s['commit_sha'] == commit.id } }
-
-      it 'returns a signature message' do
-        send_request
-
-        expect(signature).to be_present
-
-        expect(signature['html']).to include('GPG Key ID')
-        expect(signature['html']).to include('This commit was signed with an unverified signature')
-      end
-
-      context 'when commit has an unsupported signature type' do
-        before do
-          allow(Gitlab::Gpg::Commit).to receive(:new).and_call_original
-        end
-
-        it 'returns a unsupported signature message' do
-          expect_next_instance_of(Gitlab::Gpg::Commit, commit) do |gpg_commit|
-            expect(gpg_commit).to receive(:signature).and_return(nil)
-          end
-
-          send_request
-
-          expect(signature).to be_present
-          expect(signature['html']).to include('Unsupported signature')
-        end
       end
     end
   end

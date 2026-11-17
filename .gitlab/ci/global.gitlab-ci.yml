@@ -5,12 +5,18 @@
       - api_failure
       - data_integrity_failure
       - runner_system_failure
+      # GitLab 19.1 split `runner_system_failure` into `runner_external_dependency_failure`
+      # and `runner_interrupted`, so those two must be listed to keep retrying what
+      # `runner_system_failure` alone used to cover. See
+      # https://gitlab.com/gitlab-org/quality/analytics/team/-/work_items/763.
+      - runner_external_dependency_failure
+      - runner_interrupted
       - scheduler_failure
       - stuck_or_timeout_failure
       - unknown_failure
     # See https://docs.gitlab.com/development/pipelines/internals/#custom-exit-codes
-    # `.rspec-base` in .gitlab/ci/rails/shared.gitlab-ci.yml restates this list.
-    # When you add a code here, add it there too.
+    # `.rspec-base` in .gitlab/ci/rails/shared.gitlab-ci.yml and `.fast-no-clone-job`
+    # below restate this list. When you add a code here, add it there too.
     exit_codes:
       - 112  # known flaky test detected, retry the whole job
       - 201  # low free disk space
@@ -18,7 +24,8 @@
 .default-utils-before_script:
   before_script:
     - echo $FOSS_ONLY
-    - '[ "$FOSS_ONLY" = "1" ] && rm -rf ee/ qa/spec/ee/ qa/qa/specs/features/ee/ qa/qa/ee/ qa/qa/ee.rb'
+    # `sh` because .fast-no-clone-job downloads files without the executable bit.
+    - '[ "$FOSS_ONLY" = "1" ] && sh scripts/remove-ee-only-paths.sh'
     - export GOPATH=$CI_PROJECT_DIR/.go
     - mkdir -p $GOPATH
     - (command -v git &> /dev/null && git config --global http.https://gitlab.com/gitlab-org/gitlab.proactiveAuth basic) || true
@@ -33,8 +40,8 @@
 .repo-from-artifacts:
   variables:
     GIT_STRATEGY: "${CI_FETCH_REPO_GIT_STRATEGY}"
-    # The git object pool hook skips jobs that don't fetch, so the pool path doesn't exist.
-    GIT_ALTERNATE_OBJECT_DIRECTORIES: ""
+    # Only used when CI_FETCH_REPO_GIT_STRATEGY is "clone": match clone-gitlab-repo's depth.
+    GIT_DEPTH: "2"
     # If the job extending this also defines `needs`, make sure to update
     # its `needs` to include `clone-gitlab-repo` because it'll be overridden.
   needs:
@@ -180,7 +187,7 @@
 
 .es8-services:
   services:
-    - name: elasticsearch:8.19.22
+    - name: elasticsearch:8.19.23
 
 .es8-variables:
   variables:
@@ -408,13 +415,21 @@
 .fast-no-clone-job:
   variables:
     GIT_STRATEGY: none  # We will download the required files for the job from the API
+  retry:
+    max: 2
+    # Deep merge replaces arrays, so jobs that also extend .default-retry keep its
+    # codes only because they are restated here.
+    exit_codes:
+      - 22   # curl -f got an HTTP status >= 400 from the Files API after its own retries
+      - 112  # known flaky test detected, retry the whole job
+      - 201  # low free disk space
   before_script:
     # Logic taken from scripts/utils.sh in download_files function
     - |
       url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/files/scripts%2Futils.sh/raw?ref=${CI_COMMIT_SHA}"
       curl -f --retry 2 --header "Private-Token: ${PROJECT_TOKEN_FOR_CI_SCRIPTS_API_USAGE}" "${url}" --create-dirs --output scripts/utils.sh
     - source scripts/utils.sh
-    - download_files ${FILES_TO_DOWNLOAD}
+    - download_files Gemfile.lock ${FILES_TO_DOWNLOAD}
 
 .with_secret:
   id_tokens:
@@ -444,6 +459,19 @@
     - vendor/ruby/
   policy: pull
 
+# Gems installed by `bundler/inline` in tooling/bin scripts, which have no lockfile.
+# Use with GEM_HOME set to ${CI_PROJECT_DIR}/vendor/tooling-gems.
+# Gemfile.lock is in the key so the cache picks up new gem versions when they're bumped there.
+.tooling-inline-gems-cache:
+  key:
+    files:
+      - tooling/bin/predictive_test_metrics
+      - Gemfile.lock
+    prefix: "tooling-inline-gems-${BUILD_OS}-${OS_VERSION}-ruby-${RUBY_VERSION}"
+  paths:
+    - vendor/tooling-gems/
+  policy: pull-push
+
 .gitaly-binaries-cache: &gitaly-binaries-cache
   key:
     files:
@@ -470,42 +498,13 @@
     - node_modules/
   policy: pull
 
-.fe-islands-node-modules-cache: &fe-islands-node-modules-cache
-  key:
-    files:
-      - ee/frontend_islands/yarn.lock
-      - ee/frontend_islands/**/package.json
-    prefix: fe-islands-node-modules-${BUILD_OS}-${OS_VERSION}-${NODE_ENV}-node-${NODE_VERSION}
-  paths:
-    - ee/frontend_islands/node_modules/
-  policy: pull
-
 .assets-cache: &assets-cache
-  key: "assets-${NODE_ENV}-${GLCI_ASSETS_TARGET}-${BUILD_OS}-${OS_VERSION}-ruby-${RUBY_VERSION}-node-${NODE_VERSION}-vue-${VUE_VERSION}-gemfile-${BUNDLE_GEMFILE}-${GLCI_GITLAB_ASSETS_HASH}"
+  key: "assets-${NODE_ENV}-${GLCI_ASSETS_TARGET}-${BUILD_OS}-${OS_VERSION}-ruby-${RUBY_VERSION}-node-${NODE_VERSION}-vue-${VUE_VERSION}-compiler-${VUE_COMPILER_VERSION}-gemfile-${BUNDLE_GEMFILE}-${GLCI_GITLAB_ASSETS_HASH}"
   paths:
     - app/assets/javascripts/locale/**/app.js
     - public/assets/
     - ${GLCI_GITLAB_ASSETS_HASH_FILE}
   policy: pull-push
-
-.fe-islands-dist-cache: &fe-islands-dist-cache
-  key: fe-islands-dist-${BUILD_OS}-${OS_VERSION}-node-${NODE_VERSION}-${GLCI_FE_ISLAND_HASH}
-  paths:
-    - ee/frontend_islands/apps/**/dist/main.js
-  policy: pull-push
-
-# unlike rubocop, webpack cache does not have built in cleanup so it's not safe to use in pull-push configuration
-# add periodic cache invalidation based on checksum of config file and dependency lock file until migration to Vite is complete
-.assets-tmp-cache: &assets-tmp-cache
-  key:
-    files:
-      - config/webpack.config.js
-      - yarn.lock
-    prefix: "partial-assets-cache-${NODE_ENV}-${OS_VERSION}-node-${NODE_VERSION}-vue-${VUE_VERSION}-${GLCI_ASSETS_BUNDLER}"
-  paths:
-    - tmp/cache
-  policy: pull
-  unprotect: true # push this cache from master pipelines to reuse as partial cache in mr pipelines
 
 .storybook-node-modules-cache: &storybook-node-modules-cache
   key:
@@ -572,7 +571,6 @@
     - !reference [.ruby-gems-cache]
     - *node-modules-cache
     - *rubocop-cache
-    - *fe-islands-node-modules-cache
 
 .rubocop-job-cache:
   cache:
@@ -610,28 +608,13 @@
 .assets-compile-cache:
   cache:
     - !reference [.ruby-gems-cache]
-    - !reference [.assets-tmp-cache] # use reference to be able to override via overrides/assets-tmp-cache.yml
     - *node-modules-cache
-    - !reference [.assets-cache] # use reference to be able to override via overrides/assets-cache.yml
+    - !reference [.assets-cache] # use reference to be able to override via overrides/assets-caches.merge-request.yml
 
 .assets-compile-cache-pull:
   cache:
     - <<: *assets-cache
       policy: pull
-
-.fe-islands-compile-cache:
-  cache:
-    - *fe-islands-node-modules-cache
-    - *fe-islands-dist-cache
-
-.fe-islands-yarn-cache:
-  cache:
-    - <<: *fe-islands-node-modules-cache
-
-.fe-islands-yarn-pull-push-cache:
-  cache:
-    - <<: *fe-islands-node-modules-cache
-      policy: pull-push
 
 .storybook-yarn-cache:
   cache:

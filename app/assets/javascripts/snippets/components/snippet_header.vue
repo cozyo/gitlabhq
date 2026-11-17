@@ -144,8 +144,8 @@ export default {
           : newSnippetPath(),
       };
     },
-    hasAdminSnippetPermission() {
-      return Boolean(this.snippet.userPermissions?.adminSnippet);
+    hasDeleteSnippetPermission() {
+      return Boolean(this.snippet.userPermissions?.deleteSnippet);
     },
     hasUpdateSnippetPermission() {
       return Boolean(this.snippet.userPermissions?.updateSnippet);
@@ -155,7 +155,7 @@ export default {
         this.hasUpdateSnippetPermission ||
         this.canCreateSnippet ||
         this.canReportSpaCheck ||
-        this.hasAdminSnippetPermission
+        this.hasDeleteSnippetPermission
       );
     },
     hasPersonalSnippetActions() {
@@ -351,11 +351,11 @@ export default {
           <gl-disclosure-dropdown-item v-if="hasUpdateSnippetPermission" :item="editItem" />
           <gl-disclosure-dropdown-item v-if="canCreateSnippet" :item="newSnippetItem" />
           <gl-disclosure-dropdown-group
-            v-if="canReportSpaCheck || hasAdminSnippetPermission"
+            v-if="canReportSpaCheck || hasDeleteSnippetPermission"
             bordered
           >
             <gl-disclosure-dropdown-item v-if="canReportSpaCheck" :item="spamItem" />
-            <gl-disclosure-dropdown-item v-if="hasAdminSnippetPermission" :item="deleteItem" />
+            <gl-disclosure-dropdown-item v-if="hasDeleteSnippetPermission" :item="deleteItem" />
           </gl-disclosure-dropdown-group>
         </gl-disclosure-dropdown>
       </div>

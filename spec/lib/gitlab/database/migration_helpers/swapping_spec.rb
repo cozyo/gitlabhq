@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::Swapping, feature_category: :
       .extend(Gitlab::Database::MigrationHelpers)
   end
 
-  let(:service_instance) { instance_double('Gitlab::Database::Migrations::SwapColumns', execute: nil) }
+  let(:service_instance) { instance_double(Gitlab::Database::Migrations::SwapColumns, execute: nil) }
 
   describe '#swap_columns' do
     let(:table) { :ci_pipeline_variables }
@@ -23,10 +23,27 @@ RSpec.describe Gitlab::Database::MigrationHelpers::Swapping, feature_category: :
         migration_context: migration_context,
         table: table,
         column1: column1,
-        column2: column2
+        column2: column2,
+        skip_check_constraint_verification: [],
+        swap_check_constraint_names: true
       ).and_return(service_instance)
 
       migration_context.swap_columns(table, column1, column2)
+    end
+
+    it 'passes the check constraint options to the service' do
+      expect(::Gitlab::Database::Migrations::SwapColumns).to receive(:new).with(
+        migration_context: migration_context,
+        table: table,
+        column1: column1,
+        column2: column2,
+        skip_check_constraint_verification: %w[check_abc123],
+        swap_check_constraint_names: false
+      ).and_return(service_instance)
+
+      migration_context.swap_columns(table, column1, column2,
+        skip_check_constraint_verification: %w[check_abc123],
+        swap_check_constraint_names: false)
     end
   end
 

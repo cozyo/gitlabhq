@@ -7,6 +7,18 @@ RSpec.describe Gitlab::Import::RequestChannel, feature_category: :importers do
     let(:request) { instance_double(ActionDispatch::Request, user_agent: user_agent) }
 
     context 'when the user agent identifies Congregate' do
+      let(:user_agent) { 'GitLabCongregate' }
+
+      it { expect(described_class.detect(request)).to eq(:congregate) }
+
+      context 'with a version suffix' do
+        let(:user_agent) { 'GitLabCongregate/8.6.0' }
+
+        it { expect(described_class.detect(request)).to eq(:congregate) }
+      end
+    end
+
+    context 'when the user agent is the gitlab-ps-utils default sent by older Congregate versions' do
       let(:user_agent) { 'GitLabApiClient' }
 
       it { expect(described_class.detect(request)).to eq(:congregate) }
@@ -16,6 +28,12 @@ RSpec.describe Gitlab::Import::RequestChannel, feature_category: :importers do
 
         it { expect(described_class.detect(request)).to eq(:congregate) }
       end
+    end
+
+    context 'when the user agent starts with a lowercase congregate' do
+      let(:user_agent) { 'congregate-community-mirror-sync' }
+
+      it { expect(described_class.detect(request)).to eq(:api) }
     end
 
     context 'when the user agent is any other API client' do

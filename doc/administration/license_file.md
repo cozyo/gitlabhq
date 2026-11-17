@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
-group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Entitlements
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Activate GitLab Enterprise Edition
 description: Activate GitLab Enterprise Edition with a license file or key.
 ---
@@ -63,7 +63,7 @@ If you have a license, you can also import it when you install GitLab.
 
 If you use a license file or key to activate your instance in an offline environment, you are encouraged to submit your license
 usage data monthly to simplify future purchases and renewals.
-To submit the data, [export your license usage](license_usage.md#export-license-usage)
+To submit the data, [export your license usage](license_usage.md#export-a-license-usage-file)
 and send it by email to the renewals service, `renewals-service@customers.gitlab.com`. **You must not open the license
 usage file before you send it**. Otherwise, the file's content could be manipulated by the used program (for example,
 timestamps could be converted to another format) and cause failures when the file is being processed.
@@ -76,7 +76,13 @@ following month after you submit your license usage data.
 
 ## What happens when your license expires
 
-Fifteen days before the license expires, a notification banner with the upcoming expiration
+{{< history >}}
+
+- Expiration notification banner [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266547) from 15 to 30 days before the license expires in GitLab 19.6.
+
+{{< /history >}}
+
+Thirty days before the license expires, a notification banner with the upcoming expiration
 date displays to GitLab administrators.
 
 Licenses expire at the start of the expiration date, 00:00 server time.
@@ -96,7 +102,7 @@ To remove the read-only state and resume functionality, [renew your subscription
 
 If the license has been expired for more than 30 days, you must purchase a [new subscription](../subscriptions/manage_subscription.md) to resume functionality.
 
-To go back to Free features, [delete all expired licenses](#remove-a-license).
+To go back to Free features, remove all expired licenses.
 
 ## Remove a license
 
@@ -235,7 +241,7 @@ It is safe to run more than once.
 
 ### Remove licenses
 
-To clean up the [License History table](#view-license-details-and-history):
+To clean up the license history table:
 
 ```ruby
 TYPE = :trial?

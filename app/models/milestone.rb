@@ -9,7 +9,6 @@ class Milestone < ApplicationRecord
   include Importable
   include IidRoutes
   include UpdatedAtFilterable
-  include EachBatch
   include Spammable
   include AfterCommitQueue
 

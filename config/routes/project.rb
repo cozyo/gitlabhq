@@ -492,11 +492,10 @@ constraints(Projects::ProjectUrlConstraint.new) do
               get :promote
             end
           end
-          resources :models, only: [:index, :show, :edit, :destroy, :new], controller: 'models', param: :model_id do
+          resources :models, only: [:index, :show, :edit, :new], controller: 'models', param: :model_id do
             resources :versions, only: [:new], controller: 'model_versions'
             resources :versions, only: [:show, :edit], controller: 'model_versions', param: :model_version_id
           end
-          post :preview_markdown
         end
 
         namespace :service_desk do

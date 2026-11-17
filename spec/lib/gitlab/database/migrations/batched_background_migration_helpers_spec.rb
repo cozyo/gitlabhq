@@ -14,7 +14,7 @@ RSpec.describe Gitlab::Database::Migrations::BatchedBackgroundMigrationHelpers, 
   end
 
   describe '#queue_batched_background_migration' do
-    let(:pgclass_info) { instance_double('Gitlab::Database::PgClass', cardinality_estimate: 42) }
+    let(:pgclass_info) { instance_double(Gitlab::Database::PgClass, cardinality_estimate: 42) }
     let(:job_class) do
       Class.new(Gitlab::BackgroundMigration::BatchedMigrationJob) do
         def self.name

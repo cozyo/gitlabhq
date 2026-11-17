@@ -3,6 +3,7 @@ import VueApollo from 'vue-apollo';
 import { GlEmptyState, GlIcon, GlLoadingIcon, GlTableLite, GlTruncate } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import CiResourceComponents from '~/ci/catalog/components/details/ci_resource_components.vue';
+import Markdown from '~/vue_shared/components/markdown/non_gfm_markdown.vue';
 import getCiCatalogResourceComponents from '~/ci/catalog/graphql/queries/get_ci_catalog_resource_components.query.graphql';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -53,7 +54,14 @@ describe('CiResourceComponents', () => {
   const findUsageCounts = () => wrapper.findAllByTestId('usage-count');
   const findInputCodeBlock = () => wrapper.findAllByTestId('input-code-block');
   const findInputDefault = () => wrapper.findAllByTestId('input-default');
+  const findInputTypes = () => wrapper.findAllByTestId('input-type');
+  const findInputRequirements = () => wrapper.findAllByTestId('input-required');
+  const findInputOptions = () => wrapper.findAllByTestId('input-option');
+  const findInputRulesNotes = () => wrapper.findAllByTestId('input-rules-note');
+  const findInputRulesHelpLink = () => wrapper.findByTestId('input-rules-help-link');
+  const findInputRegexes = () => wrapper.findAllByTestId('input-regex');
   const findComponentDescriptions = () => wrapper.findAllByTestId('component-description');
+  const findInputDescriptions = () => wrapper.findAllByTestId('input-description');
 
   beforeEach(() => {
     mockComponentsResponse = jest.fn();
@@ -221,6 +229,9 @@ describe('CiResourceComponents', () => {
       });
 
       describe('inputs', () => {
+        const allInputs = components.flatMap((component) => component.inputs);
+        const inputWithOptions = allInputs.find((input) => input.options);
+
         it('renders the help link', () => {
           expect(findInputHelpLink().exists()).toBe(true);
           expect(findInputHelpLink().attributes('href')).toBe(
@@ -235,6 +246,65 @@ describe('CiResourceComponents', () => {
 
         it('renders the component parameter attributes', () => {
           expect(wrapper.findComponent(GlTableLite).exists()).toBe(true);
+        });
+
+        describe('when input has a description', () => {
+          it('renders it as markdown', () => {
+            const markdown = findInputDescriptions().at(0).findComponent(Markdown);
+
+            expect(markdown.props('markdown')).toBe(components[0].inputs[0].description);
+          });
+        });
+
+        describe('when input has no description', () => {
+          it('renders an empty cell', () => {
+            expect(findInputDescriptions().at(1).exists()).toBe(true);
+            expect(findInputDescriptions().at(1).findComponent(Markdown).exists()).toBe(false);
+          });
+        });
+
+        it('renders the type of an input in lower case', () => {
+          expect(findInputTypes().at(0).text()).toBe(allInputs[0].type.toLowerCase());
+        });
+
+        it('marks an input flagged as required with the required label', () => {
+          expect(findInputRequirements().at(0).text()).toBe('required');
+        });
+
+        it('marks an input with a default as optional', () => {
+          expect(findInputRequirements().at(1).text()).toBe('optional');
+        });
+
+        it('renders the options of the only input that declares them', () => {
+          expect(findInputOptions().wrappers.map((option) => option.text())).toEqual(
+            inputWithOptions.options,
+          );
+        });
+
+        describe('when an input takes its options from rules', () => {
+          it('renders a note', () => {
+            expect(findInputRulesNotes()).toHaveLength(1);
+            expect(findInputRulesNotes().at(0).text()).toBe('Options depend on other input values');
+          });
+
+          it('does not render options', () => {
+            expect(findInputOptions()).toHaveLength(inputWithOptions.options.length);
+          });
+
+          it('renders a link to the rules documentation', () => {
+            expect(findInputRulesHelpLink().attributes('href')).toBe(
+              '/help/ci/inputs/_index.md#define-conditional-input-options-with-specinputsrules',
+            );
+          });
+        });
+
+        describe('when an input declares a regex', () => {
+          it('renders the regex with a label', () => {
+            expect(findInputRegexes()).toHaveLength(2);
+            expect(findInputRegexes().at(0).text()).toContain('Must match regex:');
+            expect(findInputRegexes().at(0).find('code').text()).toBe('^\\d+\\.\\d+\\.\\d+$');
+            expect(findInputRegexes().at(1).find('code').text()).toBe('^v\\d+$');
+          });
         });
       });
     });

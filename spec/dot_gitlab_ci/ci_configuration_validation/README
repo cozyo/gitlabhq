@@ -42,8 +42,9 @@
 #   MR Labeled with pipeline:run-with-ruby-next Changing app/models/user.rb
 #   MR Labeled with pipeline:run-in-ruby3_3 Changing app/models/user.rb
 #   Ruby version resolution (RUBY_VERSION_DEFAULT vs RUBY_VERSION_NEXT) for
-#     unlabeled, database, Community contribution, pipeline:run-with-ruby-next,
-#     and merge train MRs
+#     unlabeled, database, Community contribution, merge train, as-if-foss,
+#     pipeline:run-in-ruby3_3, pipeline:run-with-rails-next,
+#     pipeline:run-with-ruby-next, and stable branch MRs
 #
 # Automated MR
 #   MR Created from release-tools/update-gitaly Source Branch Changing GITALY_SERVER_VERSION

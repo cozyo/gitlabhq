@@ -13,6 +13,7 @@ import DeleteAgentButton from '~/clusters_list/components/delete_agent_button.vu
 import ConnectToAgentModal from '~/clusters_list/components/connect_to_agent_modal.vue';
 import { CONNECT_MODAL_ID, MAX_LIST_COUNT } from '~/clusters_list/constants';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import { getTableHeaderLabel } from 'helpers/gl_table_helper';
 import { stubComponent } from 'helpers/stub_component';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import timeagoMixin from '~/vue_shared/mixins/timeago';
@@ -45,8 +46,7 @@ describe('AgentTable', () => {
   const findProject = (at) => wrapper.findAllByTestId('cluster-agent-project-link').at(at);
   const findDeleteAgentButtons = () => wrapper.findAllComponents(DeleteAgentButton);
   const findTableRow = (at) => wrapper.findComponent(GlTable).find('tbody').findAll('tr').at(at);
-  const findTableHeaders = () =>
-    wrapper.findAll('thead th').wrappers.map((x) => x.text().split('\n')[0].trim());
+  const findTableHeaders = () => wrapper.findAll('thead th').wrappers.map(getTableHeaderLabel);
   const findSharedBadgeByRow = (at) => findTableRow(at).findComponent(GlBadge);
   const findDeleteAgentButtonByRow = (at) => findTableRow(at).findComponent(DeleteAgentButton);
   const findPagination = () => wrapper.findComponent(GlKeysetPagination);
@@ -61,7 +61,7 @@ describe('AgentTable', () => {
   };
 
   const findHeader = (label) =>
-    wrapper.findAll('thead th').wrappers.find((th) => th.text().split('\n')[0].trim() === label);
+    wrapper.findAll('thead th').wrappers.find((th) => getTableHeaderLabel(th) === label);
 
   const clickHeader = async (label) => {
     await findHeader(label).trigger('click');
@@ -132,6 +132,13 @@ describe('AgentTable', () => {
         ({ status, iconName, lineNumber }) => {
           expect(findStatusText(lineNumber).text()).toBe(status);
           expect(findStatusIcon(lineNumber).props('name')).toBe(iconName);
+        },
+      );
+
+      it.each([0, 1, 2])(
+        'makes the connection status at line %i keyboard focusable to open its tooltip or popover',
+        (lineNumber) => {
+          expect(findStatusText(lineNumber).attributes('tabindex')).toBe('0');
         },
       );
 
@@ -216,7 +223,7 @@ describe('AgentTable', () => {
 
       it('displays agent project link', () => {
         expect(findProject(0).text()).toBe('path/to/project');
-        expect(findProject(0).attributes('href')).toBe('https://gdk.test/path/to/project');
+        expect(findProject(0).attributes('href')).toBe('/path/to/project');
       });
     });
 
@@ -243,6 +250,10 @@ describe('AgentTable', () => {
         });
 
         if (showWarning) {
+          it('makes the version keyboard focusable to open the popover', () => {
+            expect(findVersionText(0).attributes('tabindex')).toBe('0');
+          });
+
           it('shows the correct title for the popover', () => {
             expect(popover().props('title')).toBe(title);
           });
@@ -255,6 +266,10 @@ describe('AgentTable', () => {
           it("doesn't show a warning icon with a popover", () => {
             expect(findVersionText(0).findComponent(GlIcon).exists()).toBe(false);
             expect(popover().exists()).toBe(false);
+          });
+
+          it('does not make the version keyboard focusable', () => {
+            expect(findVersionText(0).attributes('tabindex')).toBeUndefined();
           });
         }
       },
@@ -402,9 +417,9 @@ describe('AgentTable', () => {
 
       describe('at group level', () => {
         const groupAgents = [
-          { ...sortableAgents[0], project: { fullPath: 'group/zebra', webUrl: '/zebra' } },
+          { ...sortableAgents[0], project: { fullPath: 'group/zebra', webPath: '/zebra' } },
           { ...sortableAgents[1], project: null },
-          { ...sortableAgents[2], project: { fullPath: 'group/alpha', webUrl: '/alpha' } },
+          { ...sortableAgents[2], project: { fullPath: 'group/alpha', webPath: '/alpha' } },
         ];
 
         beforeEach(() => {

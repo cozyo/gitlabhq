@@ -198,6 +198,7 @@ RSpec.describe Gitlab::Ci::Build::Releaser, feature_category: :continuous_integr
         let(:job) { create(:ci_build, options: { release: config[:release] }, runner: runner, runner_manager: runner_manager) }
 
         it 'logs the runner information' do
+          allow(Gitlab::AppJsonLogger).to receive(:info).and_call_original
           expect(Gitlab::AppJsonLogger).to receive(:info).with(
             class: described_class.to_s,
             message: 'The release script for the release build is being prepared.',

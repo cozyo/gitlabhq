@@ -57,17 +57,6 @@ export const MR_DIFFS_MEASURE_FILE_TREE_DONE = 'mr-diffs-measure-file-tree-done'
 export const MR_DIFFS_MEASURE_DIFF_FILES_DONE = 'mr-diffs-measure-diff-files-done';
 
 //
-// Commit Diffs namespace
-//
-
-// Marks
-export const COMMIT_DIFFS_MARK_START_LOADING = 'commit-diffs-start-loading';
-export const COMMIT_DIFFS_MARK_DIFF_FILES_SHOWN = 'commit-diffs-diff-files-shown';
-
-// Measures
-export const COMMIT_DIFFS_MEASURE_LIST_LOADED = 'commit-diffs-list-loaded';
-
-//
 // Pipelines Detail namespace
 //
 
@@ -96,10 +85,16 @@ export const PIPELINES_DETAIL_LINKS_JOB_RATIO = 'pipeline_graph_links_per_job_ra
 export const REPO_BLOB_LOAD_VIEWER_START = 'blobviewer-load-viewer-start';
 export const REPO_BLOB_SWITCH_TO_VIEWER_START = 'blobviewer-switch-to-viewerr-start';
 export const REPO_BLOB_LOAD_VIEWER_FINISH = 'blobviewer-load-viewer-finish';
+export const REPO_TREE_LOAD_START = 'repository-tree-load-start';
+export const REPO_TREE_FIRST_ROW_RENDERED = 'repository-tree-first-row-rendered';
+export const REPO_BLOB_LOAD_START = 'repository-blob-load-start';
+export const REPO_BLOB_FIRST_HIGHLIGHTED_CONTENT = 'repository-blob-first-highlighted-content';
 
 // Measures
 export const REPO_BLOB_LOAD_VIEWER = 'Repository File Viewer: loading the viewer';
 export const REPO_BLOB_SWITCH_VIEWER = 'Repository File Viewer: switching the viewer';
+export const REPO_TREE_FIRST_ROW = 'Repository File List: First row';
+export const REPO_BLOB_FIRST_CONTENT = 'Repository File Viewer: First highlighted content';
 
 //
 // DESIGN MANAGEMENT NAMESPACE
@@ -145,3 +140,24 @@ export const EXPLORE_DASHBOARD_MEASURE_SCOPE_RESOLVED =
   'Explore dashboard: Scope picker starting scope';
 export const EXPLORE_DASHBOARD_MEASURE_PANELS_IN_VIEW =
   'Explore dashboard: Panels in view after scope set';
+
+//
+// Personal homepage namespace
+//
+
+// Marks
+export const HOMEPAGE_MARK_APP_MOUNTED = 'homepage-app-mounted';
+export const HOMEPAGE_MARK_TODOS_LOADED = 'homepage-todos-loaded';
+export const HOMEPAGE_MARK_MERGE_REQUESTS_LOADED = 'homepage-merge-requests-loaded';
+export const HOMEPAGE_MARK_ACTIVITY_LOADED = 'homepage-activity-loaded';
+export const HOMEPAGE_MARK_QUICK_ACCESS_LOADED = 'homepage-quick-access-loaded';
+export const HOMEPAGE_MARK_WIDGETS_LOADED = 'homepage-widgets-loaded';
+export const HOMEPAGE_MARK_TAB_HIDDEN = 'homepage-tab-hidden';
+
+// Measures
+export const HOMEPAGE_MEASURE_TODOS = 'homepage-todos';
+export const HOMEPAGE_MEASURE_MERGE_REQUESTS = 'homepage-merge-requests';
+export const HOMEPAGE_MEASURE_ACTIVITY = 'homepage-activity';
+export const HOMEPAGE_MEASURE_QUICK_ACCESS = 'homepage-quick-access';
+export const HOMEPAGE_MEASURE_WIDGETS = 'homepage-widgets';
+export const HOMEPAGE_MEASURE_WIDGETS_AFTER_MOUNT = 'homepage-widgets-after-mount';

@@ -22,9 +22,9 @@ module Import
         group = Group.find_by_full_path(destination_namespace)
         if group.nil? ||
             (source_type == ::BulkImports::Entity::GROUP_ENTITY_SOURCE_TYPE &&
-              !current_user.can?(:create_subgroup, group)) ||
+              !Ability.allowed?(current_user, :create_subgroup, group)) ||
             (source_type == ::BulkImports::Entity::PROJECT_ENTITY_SOURCE_TYPE &&
-              !current_user.can?(:import_projects, group))
+              !Ability.allowed?(current_user, :import_projects, group))
           raise ::BulkImports::Error.destination_namespace_validation_failure(destination_namespace)
         end
       end

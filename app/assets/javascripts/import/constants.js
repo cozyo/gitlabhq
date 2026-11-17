@@ -22,6 +22,7 @@ export const BULK_IMPORT_STATIC_ITEMS = {
   self: __('Group'),
   auto_devops: __('Auto DevOps'),
   ci_pipelines: __('CI pipeline'),
+  ci_cd_settings: __('CI/CD settings'),
   container_expiration_policy: __('Container expiration policy'),
   design: __('Design'),
   project_feature: __('Project feature'),
@@ -31,6 +32,20 @@ export const BULK_IMPORT_STATIC_ITEMS = {
   service_desk_setting: __('Service Desk'),
   vulnerabilities: __('Vulnerabilities'),
   commit_notes: __('Commit notes'),
+  epic_boards: __('Epic boards'),
+  external_pull_requests: __('External pull request'),
+  lfs_objects: __('LFS objects'),
+  max_iids: s__('BulkImport|Internal IDs'),
+  pipeline_schedules: __('Pipeline schedules'),
+  releases: __('Release'),
+  snippets: __('Snippet'),
+  uploads: __('Upload'),
+};
+
+// `self` is the entity's own attributes, so a project entity needs its own label.
+export const BULK_IMPORT_PROJECT_STATIC_ITEMS = {
+  ...BULK_IMPORT_STATIC_ITEMS,
+  self: __('Project'),
 };
 
 const STATISTIC_ITEMS = {

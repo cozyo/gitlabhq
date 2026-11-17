@@ -11,6 +11,7 @@ import WorkItemChangeTypeModal from '~/work_items/components/work_item_change_ty
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
 import convertWorkItemMutation from '~/work_items/graphql/work_item_convert.mutation.graphql';
 import getWorkItemDesignListQuery from '~/work_items/components/design_management/graphql/design_collection.query.graphql';
+import workItemCrmContactsQuery from '~/work_items/graphql/work_item_crm_contacts.query.graphql';
 import {
   WORK_ITEM_TYPE_NAME_EPIC,
   WORK_ITEM_TYPE_NAME_INCIDENT,
@@ -18,6 +19,7 @@ import {
   WORK_ITEM_TYPE_NAME_KEY_RESULT,
   WORK_ITEM_TYPE_NAME_TASK,
   WORK_ITEM_WIDGETS_NAME_MAP,
+  WIDGET_TYPE_CRM_CONTACTS,
 } from '~/work_items/constants';
 
 import {
@@ -26,8 +28,10 @@ import {
   workItemChangeTypeWidgets,
   workItemQueryResponse,
   workItemWithEpicParentQueryResponse,
+  workItemCrmContactsResponseFactory,
+  mockCrmContacts,
 } from '../mock_data';
-import { designCollectionResponse, mockDesign } from './design_management/mock_data';
+import { designCollectionFeaturesResponse, mockDesign } from './design_management/mock_data';
 
 describe('WorkItemChangeTypeModal component', () => {
   Vue.use(VueApollo);
@@ -70,8 +74,16 @@ describe('WorkItemChangeTypeModal component', () => {
     },
   };
 
-  const noDesignQueryHandler = jest.fn().mockResolvedValue(designCollectionResponse([]));
-  const oneDesignQueryHandler = jest.fn().mockResolvedValue(designCollectionResponse([mockDesign]));
+  const noDesignQueryHandler = jest.fn().mockResolvedValue(designCollectionFeaturesResponse([]));
+  const oneDesignQueryHandler = jest
+    .fn()
+    .mockResolvedValue(designCollectionFeaturesResponse([mockDesign]));
+
+  const defaultCrmContactsQueryHandler = jest
+    .fn()
+    .mockResolvedValue(
+      workItemCrmContactsResponseFactory({ crmContacts: [], useWorkItemFeatures: true }),
+    );
 
   const createComponent = ({
     hasParent = false,
@@ -82,14 +94,15 @@ describe('WorkItemChangeTypeModal component', () => {
     namespaceQueryHandler = typesQuerySuccessHandler,
     convertWorkItemMutationHandler = convertWorkItemMutationSuccessHandler,
     designQueryHandler = noDesignQueryHandler,
+    crmContactsQueryHandler = defaultCrmContactsQueryHandler,
     hasSubepicsFeature = true,
-    glFeatures = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemChangeTypeModal, {
       apolloProvider: createMockApollo([
         [namespaceWorkItemTypesQuery, namespaceQueryHandler],
         [convertWorkItemMutation, convertWorkItemMutationHandler],
         [getWorkItemDesignListQuery, designQueryHandler],
+        [workItemCrmContactsQuery, crmContactsQueryHandler],
       ]),
       propsData: {
         workItemId: 'gid://gitlab/WorkItem/1',
@@ -105,7 +118,6 @@ describe('WorkItemChangeTypeModal component', () => {
       provide: {
         hasSubepicsFeature,
         getWorkItemTypeConfiguration: jest.fn(),
-        glFeatures,
       },
     });
   };
@@ -380,36 +392,67 @@ describe('WorkItemChangeTypeModal component', () => {
       ${'widgets'}  | ${widgetsProps}
       ${'features'} | ${featuresProps}
     `('when widget data comes from $source', ({ widgetDataProps }) => {
-      // The detail query only selects `contactsAvailable` for contacts.
-      describe.each`
-        contactsAvailable | warns
-        ${true}           | ${true}
-        ${false}          | ${false}
-      `('when contactsAvailable is $contactsAvailable', ({ contactsAvailable, warns }) => {
-        beforeEach(async () => {
+      describe('when CRM contacts must be fetched on demand', () => {
+        it('does not fetch contacts or warn when contactsAvailable is false', async () => {
+          const queryHandler = jest.fn().mockResolvedValue(
+            workItemCrmContactsResponseFactory({
+              crmContacts: [mockCrmContacts[0]],
+              useWorkItemFeatures: true,
+            }),
+          );
+
           createComponent({
             workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
-            ...widgetDataProps({
-              type: 'CRM_CONTACTS',
-              contactsAvailable,
-              __typename: 'WorkItemWidgetCrmContacts',
-            }),
+            ...widgetDataProps({ type: WIDGET_TYPE_CRM_CONTACTS, contactsAvailable: false }),
+            crmContactsQueryHandler: queryHandler,
           });
 
           await waitForPromises();
+          findGlFormSelect().vm.$emit('change', taskTypeId);
+          await nextTick();
+
+          expect(queryHandler).not.toHaveBeenCalled();
+          expect(findWarningAlert().exists()).toBe(false);
         });
 
-        it(`shows warning message for Contacts is ${warns}`, async () => {
-          expect(findWarningAlert().exists()).toBe(false);
+        const crmContact = mockCrmContacts[0];
+
+        it.each([
+          ['no associated contacts', [], false],
+          ['an associated contact', [crmContact], true],
+        ])('warns about Contacts: %s', async (_, nodes, warns) => {
+          const response = workItemCrmContactsResponseFactory({
+            crmContacts: nodes,
+            useWorkItemFeatures: true,
+          });
+          const queryHandler = jest.fn().mockResolvedValue(response);
+
+          createComponent({
+            workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+            ...widgetDataProps({ type: WIDGET_TYPE_CRM_CONTACTS, contactsAvailable: true }),
+            crmContactsQueryHandler: queryHandler,
+          });
+
+          await waitForPromises();
+          await nextTick();
+
+          expect(queryHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+              fullPath: 'gitlab-org/gitlab-test',
+              iid: '1',
+              useWorkItemFeatures: true,
+            }),
+          );
 
           findGlFormSelect().vm.$emit('change', taskTypeId);
-
           await nextTick();
 
           expect(findWarningAlert().exists()).toBe(warns);
+          expect(
+            findWarningAlert().exists() && findWarningAlert().text().includes('Contacts'),
+          ).toBe(warns);
         });
       });
-
       describe('when the current type has custom fields and the target type does not', () => {
         const typesWithIssueCustomFields = cloneDeep(namespaceWorkItemTypesQueryResponse);
         typesWithIssueCustomFields.data.namespace.workItemTypes.nodes
@@ -532,26 +575,8 @@ describe('WorkItemChangeTypeModal component', () => {
           id: 'gid://gitlab/WorkItem/1',
           workItemTypeId: issueTypeId,
         },
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
-    });
-
-    it('passes useWorkItemFeatures as true when the workItemFeaturesField flag is enabled', async () => {
-      createComponent({ glFeatures: { workItemFeaturesField: true } });
-
-      await waitForPromises();
-
-      findGlFormSelect().vm.$emit('change', issueTypeId);
-
-      await nextTick();
-
-      findChangeTypeModal().vm.$emit('primary');
-
-      await waitForPromises();
-
-      expect(convertWorkItemMutationSuccessHandler).toHaveBeenCalledWith(
-        expect.objectContaining({ useWorkItemFeatures: true }),
-      );
     });
 
     it.each`

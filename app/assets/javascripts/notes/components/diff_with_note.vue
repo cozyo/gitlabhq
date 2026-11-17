@@ -63,6 +63,22 @@ export default {
         this.discussion.truncated_diff_lines && this.discussion.truncated_diff_lines.length !== 0
       );
     },
+    highlightedLinesStartIndex() {
+      // The truncated lines end at the commented line and are built from `original_position`.
+      // If a multi-line range starts outside them, every truncated line is in the range.
+      // The range's `line_code` can be missing or built differently, so match on line numbers.
+      const lines = this.discussion.truncated_diff_lines;
+      const start = this.discussion.original_position?.line_range?.start;
+      if (!start) return lines.length - 1;
+
+      const startIndex = lines.findIndex((line) => {
+        if (!start.old_line && !start.new_line) return line.line_code === start.line_code;
+        return start.old_line && start.type !== 'new'
+          ? line.old_line === start.old_line
+          : line.new_line === start.new_line;
+      });
+      return Math.max(startIndex, 0);
+    },
     isCollapsed() {
       return isCollapsed(this.discussion.diff_file);
     },
@@ -129,6 +145,18 @@ export default {
     trimChar(line) {
       return line.replace(FIRST_CHAR_REGEX, '');
     },
+    lineClasses(line, index) {
+      return [line.type, { hll: index >= this.highlightedLinesStartIndex }];
+    },
+    // Same tokens as Rapid Diffs line highlighting, see rapid_diffs/adapters/line_highlighting.js
+    lineHighlight(index) {
+      if (index < this.highlightedLinesStartIndex) return undefined;
+
+      const edges = [];
+      if (index === this.highlightedLinesStartIndex) edges.push('start');
+      if (index === this.discussion.truncated_diff_lines.length - 1) edges.push('end');
+      return edges.join(' ');
+    },
   },
 };
 </script>
@@ -149,16 +177,21 @@ export default {
           <template v-if="!isFileDiscussion">
             <template v-if="hasTruncatedDiffLines">
               <tr
-                v-for="line in discussion.truncated_diff_lines"
+                v-for="(line, index) in discussion.truncated_diff_lines"
                 v-once
                 :key="line.line_code"
+                :data-highlight="lineHighlight(index)"
                 class="line_holder"
               >
-                <td :class="line.type" class="diff-line-num old_line">{{ line.old_line }}</td>
-                <td :class="line.type" class="diff-line-num new_line">{{ line.new_line }}</td>
+                <td :class="lineClasses(line, index)" class="diff-line-num old_line">
+                  {{ line.old_line }}
+                </td>
+                <td :class="lineClasses(line, index)" class="diff-line-num new_line">
+                  {{ line.new_line }}
+                </td>
                 <td
                   v-safe-html="trimChar(line.rich_text)"
-                  :class="line.type"
+                  :class="lineClasses(line, index)"
                   class="line_content"
                 ></td>
               </tr>

@@ -10,7 +10,7 @@ module Mcp
 
         DEFAULT_LIMIT = 500
         MAX_LIMIT = 2000
-        MAX_WINDOW_BYTES = 1.megabyte
+        MAX_WINDOW_BYTES = 32.kilobytes
 
         def self.build_query
           load_graphql('repositories/get_repository_file.query.graphql')
@@ -39,10 +39,6 @@ module Mcp
         end
 
         protected
-
-        def build_variables_v0_1_0
-          build_variables
-        end
 
         # CE has no context exclusions. Overridden in EE.
         def file_excluded?(_project, _path)
@@ -166,7 +162,15 @@ module Mcp
           total = lines.size
           offset = [args[:offset].to_i, 0].max
           limit = args[:limit] || DEFAULT_LIMIT
-          window, cap_reason = cap_window_bytes(lines[offset, limit] || [])
+          line_byte_offset = args[:line_byte_offset].to_i
+          window = lines[offset, limit] || []
+
+          if line_byte_offset > 0 && window.any?
+            validate_line_byte_offset!(window.first, offset, line_byte_offset)
+            window[0] = window.first.byteslice(line_byte_offset..)
+          end
+
+          window, cap_reason, cut = cap_window_bytes(window)
           last = offset + window.size
           remaining = [total - last, 0].max
 
@@ -183,19 +187,30 @@ module Mcp
           }
 
           instruction = system_instruction(
-            offset: offset, limit: limit, total: total, next_offset: last,
+            offset: offset, limit: limit, total: total,
             remaining: remaining, empty: window.empty?, file_truncated: fetch_truncated,
-            cap_reason: cap_reason
+            cap_reason: cap_reason,
+            continuation: { offset: last, line_byte_offset: line_byte_offset, next_byte: line_byte_offset + cut.to_i }
           )
           payload[:system_instruction] = instruction if instruction.present?
 
           success(payload)
         end
 
-        # Bound the returned window by bytes so a few very long (e.g. minified) lines cannot
-        # produce an unbounded response. Returns [capped_lines, cap_reason] where cap_reason is
-        # nil, :dropped_lines (whole trailing lines omitted) or :line_cut (a single oversized
-        # line was sliced mid-line and its remainder is lost).
+        def validate_line_byte_offset!(line, offset, line_byte_offset)
+          if line_byte_offset >= line.bytesize
+            raise ArgumentError,
+              "line_byte_offset #{line_byte_offset} is past the end of line #{offset + 1}, " \
+                "which is #{line.bytesize} bytes. Use the line_byte_offset that system_instruction gives."
+          end
+
+          return if line.byteslice(line_byte_offset..).valid_encoding?
+
+          raise ArgumentError,
+            "line_byte_offset #{line_byte_offset} is inside a multi-byte character on line #{offset + 1}. " \
+              "Use the line_byte_offset that system_instruction gives."
+        end
+
         def cap_window_bytes(window)
           capped = []
           bytes = 0
@@ -209,27 +224,31 @@ module Mcp
           end
 
           if capped.size == 1 && bytes > MAX_WINDOW_BYTES
-            return [[capped.first.byteslice(0, MAX_WINDOW_BYTES).scrub], :line_cut]
+            head = capped.first.byteslice(0, MAX_WINDOW_BYTES).scrub('')
+
+            return [[head], :line_cut, head.bytesize]
           end
 
           [capped, capped.size < window.size ? :dropped_lines : nil]
         end
 
-        def system_instruction(offset:, limit:, total:, next_offset:, remaining:, empty:, file_truncated:, cap_reason:)
+        def system_instruction(offset:, limit:, total:, remaining:, empty:, file_truncated:, cap_reason:, continuation:)
           notes = []
 
           if empty && total > 0
             notes << "Offset #{offset} is past the end of the file (#{total} lines). " \
               "Call again with an offset below #{total}."
-          elsif remaining > 0
+          elsif remaining > 0 && cap_reason != :line_cut
+            byte_offset_reset = continuation[:line_byte_offset] > 0 ? ', "line_byte_offset": 0' : ''
             notes << "File truncated. Remaining lines: #{remaining}. To view more, call again with " \
-              "{\"offset\": #{next_offset}, \"limit\": #{limit}}."
+              "{\"offset\": #{continuation[:offset]}, \"limit\": #{limit}#{byte_offset_reset}}."
           end
 
           case cap_reason
           when :line_cut
-            notes << "A line exceeded the #{MAX_WINDOW_BYTES} byte response limit and was cut; " \
-              "its remainder is not retrievable due to size."
+            notes << "Line #{offset + 1} is longer than the #{MAX_WINDOW_BYTES} byte response limit and was cut. " \
+              "To read the rest of the line, call again with " \
+              "{\"offset\": #{offset}, \"line_byte_offset\": #{continuation[:next_byte]}}."
           when :dropped_lines
             notes << "The window was shortened to stay within the #{MAX_WINDOW_BYTES} byte response limit."
           end

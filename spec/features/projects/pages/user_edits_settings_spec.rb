@@ -133,7 +133,7 @@ RSpec.describe 'Pages edits pages settings', :js, feature_category: :pages do
     end
 
     context 'setting could not be updated' do
-      let(:service) { instance_double('Projects::UpdateService') }
+      let(:service) { instance_double(Projects::UpdateService) }
 
       before do
         allow(Projects::UpdateService).to receive(:new).and_return(service)

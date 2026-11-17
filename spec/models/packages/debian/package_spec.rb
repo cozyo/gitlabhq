@@ -6,7 +6,7 @@ RSpec.describe Packages::Debian::Package, feature_category: :package_registry do
   describe 'associations' do
     it { is_expected.to have_one(:publication).inverse_of(:package).class_name('Packages::Debian::Publication') }
 
-    it do
+    it 'has one project distribution through its publication' do
       is_expected.to have_one(:distribution)
         .through(:publication)
         .source(:distribution)

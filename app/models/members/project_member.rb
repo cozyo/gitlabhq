@@ -73,6 +73,7 @@ class ProjectMember < Member
   override :refresh_member_authorized_projects
   def refresh_member_authorized_projects
     return unless user
+    return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
 
     execute_project_authorizations_refresh
 

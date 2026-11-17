@@ -39,6 +39,7 @@ module Gitlab
         def raw_diff_files(sorted: false)
           strong_memoize(:"raw_diff_files_#{sorted}") do
             collection = diffs.decorate! { |diff| decorate_diff!(diff) }
+            collection = render_notebooks!(collection) if @use_extra_viewer_as_main
             collection = sort_diffs(collection) if sorted
             collection
           end
@@ -51,9 +52,10 @@ module Gitlab
           end
         end
 
-        # This is both the new and old paths for the diff_file
+        # This is both the new and old paths for the diff_file.
+        # It reads the raw diffs, so it does not decorate (and render) the files.
         def diff_paths
-          diff_files.flat_map(&:paths).uniq
+          diffs.flat_map { |diff| [diff.old_path, diff.new_path] }.compact.uniq
         end
 
         def pagination_data
@@ -62,7 +64,7 @@ module Gitlab
 
         # This mutates `diff_files` lines.
         def unfold_diff_files(positions)
-          positions_grouped_by_path = positions.group_by { |position| position.file_path }
+          positions_grouped_by_path = positions.group_by(&:file_path)
 
           diff_files.each do |diff_file|
             positions = positions_grouped_by_path.fetch(diff_file.file_path, [])
@@ -111,23 +113,24 @@ module Gitlab
           @include_stats && diff_refs
         end
 
-        def decorate_diff!(diff)
+        def decorate_diff!(diff, max_blob_size: self.class.max_blob_size)
           return diff if diff.is_a?(File)
 
           stats = diff_stats_for(diff)
 
-          diff_file = Gitlab::Diff::File.new(diff,
+          Gitlab::Diff::File.new(diff,
             repository: project.repository,
             diff_refs: diff_refs,
             fallback_diff_refs: fallback_diff_refs,
             stats: stats,
-            max_blob_size: self.class.max_blob_size)
+            max_blob_size: max_blob_size)
+        end
 
-          if @use_extra_viewer_as_main && diff_file.has_renderable?
-            diff_file.rendered
-          else
-            diff_file
-          end
+        # Runs once every file exists, so one Gitaly call loads the blobs and one cache read serves all notebooks.
+        def render_notebooks!(collection)
+          Rendered::Notebook::DiffCache.prefetch(@repository, collection.select(&:renderable_notebook?))
+
+          collection.decorate! { |diff_file| diff_file.has_renderable? ? diff_file.rendered : diff_file }
         end
 
         def sort_diffs(diffs)

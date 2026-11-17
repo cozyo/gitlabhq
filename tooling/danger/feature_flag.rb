@@ -25,9 +25,11 @@ module Tooling
         :introduced_by_url,
         :rollout_issue_url,
         :milestone,
+        :log_state_changes,
         :group,
         :type,
         :default_enabled,
+        :intended_to_rollout_by,
         :observed,
         keyword_init: true
       ) do

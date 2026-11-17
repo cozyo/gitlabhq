@@ -3,6 +3,7 @@
 require 'rspec-parameterized'
 require 'fast_spec_helper'
 require_relative '../../../support/silence_stdout'
+require_relative '../../../../lib/tasks/gitlab/openapi/pinned_environment'
 
 RSpec.describe 'gitlab:openapi:v3 namespace rake tasks', :silence_stdout, feature_category: :api do
   before :all do
@@ -20,6 +21,8 @@ RSpec.describe 'gitlab:openapi:v3 namespace rake tasks', :silence_stdout, featur
     stub_const('API::API', Class.new)
     stub_const('API::Base', Class.new)
     stub_const('Grape::Entity', Class.new)
+
+    allow(Tasks::Gitlab::Openapi::PinnedEnvironment).to receive(:boot!)
   end
 
   let(:yaml_v3_doc_introduction) { Tasks::Gitlab::Openapi::V3Document::INTRODUCTION }
@@ -89,7 +92,7 @@ RSpec.describe 'gitlab:openapi:v3 namespace rake tasks', :silence_stdout, featur
     include_context 'with openapi v3 generator setup'
 
     it 'generates the OpenAPI v3 documentation' do
-      stub_env('OPENAPI_SIMULATE_SAAS', nil)
+      stub_env('GITLAB_SIMULATE_SAAS', 'false')
 
       expect(Gitlab::GrapeOpenapi::Generator).to receive(:new).with(
         api_classes: api_descendants
@@ -97,40 +100,17 @@ RSpec.describe 'gitlab:openapi:v3 namespace rake tasks', :silence_stdout, featur
 
       expect(generator).to receive(:generate).and_return(generated_spec)
       expect(File).to receive(:write).with('doc/api/openapi/openapi_v3.yaml', yaml_v3_doc_introduction + yaml_content)
-      expect(ENV).to receive(:[]=).with('GITLAB_SIMULATE_SAAS', 'false').and_call_original
-      allow(ENV).to receive(:[]=).and_call_original
 
       expect { run_rake_task('gitlab:openapi:v3:generate') }
         .to output(/GITLAB_SIMULATE_SAAS=false/).to_stdout
     end
 
-    context 'when OPENAPI_SIMULATE_SAAS is set' do
-      before do
-        stub_env('OPENAPI_SIMULATE_SAAS', 'true')
-      end
+    it 'boots with the pinned environment' do
+      allow(File).to receive(:write)
 
-      it 'forwards the value to GITLAB_SIMULATE_SAAS' do
-        allow(generator).to receive(:generate).and_return(generated_spec)
-        allow(File).to receive(:write)
-        expect(ENV).to receive(:[]=).with('GITLAB_SIMULATE_SAAS', 'true').and_call_original
-        allow(ENV).to receive(:[]=).and_call_original
+      expect(Tasks::Gitlab::Openapi::PinnedEnvironment).to receive(:boot!)
 
-        expect { run_rake_task('gitlab:openapi:v3:generate') }
-          .to output(/GITLAB_SIMULATE_SAAS=true/).to_stdout
-      end
-    end
-
-    context 'when not on test or development environments' do
-      let(:expected_error_message) { 'This task can only be run in the development or test environment' }
-
-      before do
-        allow(Rails).to receive_message_chain(:env, :test?).and_return(false)
-        allow(Rails).to receive_message_chain(:env, :development?).and_return(false)
-      end
-
-      it 'raises an error' do
-        expect { run_rake_task('gitlab:openapi:v3:generate') }.to raise_error(RuntimeError, expected_error_message)
-      end
+      run_rake_task('gitlab:openapi:v3:generate')
     end
   end
 
@@ -161,22 +141,10 @@ RSpec.describe 'gitlab:openapi:v3 namespace rake tasks', :silence_stdout, featur
         /OpenAPI v3 documentation is up to date/).to_stdout
     end
 
-    it 'defaults GITLAB_SIMULATE_SAAS to false' do
-      stub_env('OPENAPI_SIMULATE_SAAS', nil)
-      expect(ENV).to receive(:[]=).with('GITLAB_SIMULATE_SAAS', 'false').and_call_original
-      allow(ENV).to receive(:[]=).and_call_original
+    it 'boots with the pinned environment' do
+      expect(Tasks::Gitlab::Openapi::PinnedEnvironment).to receive(:boot!)
 
-      expect { run_rake_task('gitlab:openapi:v3:check_docs') }
-        .to output(/GITLAB_SIMULATE_SAAS=false/).to_stdout
-    end
-
-    it 'forwards OPENAPI_SIMULATE_SAAS to GITLAB_SIMULATE_SAAS when set' do
-      stub_env('OPENAPI_SIMULATE_SAAS', 'true')
-      expect(ENV).to receive(:[]=).with('GITLAB_SIMULATE_SAAS', 'true').and_call_original
-      allow(ENV).to receive(:[]=).and_call_original
-
-      expect { run_rake_task('gitlab:openapi:v3:check_docs') }
-        .to output(/GITLAB_SIMULATE_SAAS=true/).to_stdout
+      run_rake_task('gitlab:openapi:v3:check_docs')
     end
 
     context 'when documentation is outdated' do

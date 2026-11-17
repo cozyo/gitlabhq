@@ -19,6 +19,7 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
     let(:params) do
       {
         team_id: slack_workspace_id,
+        is_ext_shared_channel: false,
         event: {
           user: slack_user_id,
           channel: channel_id,
@@ -29,7 +30,6 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
     end
 
     let(:reactions_add_url) { "#{Slack::API::BASE_URL}/reactions.add" }
-    let(:reactions_remove_url) { "#{Slack::API::BASE_URL}/reactions.remove" }
     let(:post_message_url) { "#{Slack::API::BASE_URL}/chat.postMessage" }
     let(:post_ephemeral_url) { "#{Slack::API::BASE_URL}/chat.postEphemeral" }
     let(:conversations_replies_url) { "#{Slack::API::BASE_URL}/conversations.replies" }
@@ -72,6 +72,74 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
 
       it 'does not track any internal events' do
         expect { execute }.to not_trigger_internal_events('receive_slack_duo_mention', 'block_slack_duo_mention')
+      end
+    end
+
+    describe 'channels shared with external organizations' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:external_channel_text) { 'GitLab Duo is not available in channels shared with external organizations.' }
+
+      before do
+        stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
+          headers: { 'Content-Type' => 'application/json' })
+        stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
+          headers: { 'Content-Type' => 'application/json' })
+      end
+
+      where(:case_name, :envelope, :channel_type) do
+        'Slack marks the channel as shared'   | { is_ext_shared_channel: true }    | nil
+        'Slack marks a 1:1 DM as shared'      | { is_ext_shared_channel: true }    | 'im'
+        'Slack omits the flag in a channel'   | {}                                 | nil
+        'Slack omits the flag in a group DM'  | {}                                 | 'mpim'
+        'Slack omits the flag in a 1:1 DM'    | {}                                 | 'im'
+        'the flag is not a boolean'           | { is_ext_shared_channel: 'false' } | nil
+      end
+
+      with_them do
+        let(:params) do
+          {
+            team_id: slack_workspace_id,
+            event: { user: slack_user_id, channel: channel_id, channel_type: channel_type, ts: message_ts }.compact
+          }.merge(envelope)
+        end
+
+        it 'refuses the mention without looking up the Slack user', :aggregate_failures do
+          expect(ChatNames::FindUserService).not_to receive(:new)
+          expect(ChatNames::AuthorizeUserService).not_to receive(:new)
+
+          is_expected.to be_success
+
+          expect(WebMock).to have_requested(:post, reactions_add_url).with(
+            body: hash_including('name' => 'lock', 'channel' => channel_id, 'timestamp' => message_ts)
+          )
+          expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
+            body: hash_including('user' => slack_user_id, 'text' => a_string_including(external_channel_text))
+          )
+        end
+
+        it 'tracks the blocked mention without a user' do
+          expect { execute }
+            .to trigger_internal_events('receive_slack_duo_mention').with(user: nil)
+            .and trigger_internal_events('block_slack_duo_mention').with(
+              user: nil, additional_properties: { property: 'externally_shared_channel' }
+            )
+        end
+      end
+
+      context 'when Slack marks the channel as not shared' do
+        let(:slack_user_id) { 'U_UNLINKED' }
+
+        it 'continues to the account-linking prompt' do
+          is_expected.to be_success
+
+          expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
+            body: hash_including('text' => a_string_including('mention me again'))
+          )
+          expect(WebMock).not_to have_requested(:post, post_ephemeral_url).with(
+            body: hash_including('text' => a_string_including(external_channel_text))
+          )
+        end
       end
     end
 
@@ -126,6 +194,7 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
         let(:params) do
           {
             team_id: slack_workspace_id,
+            is_ext_shared_channel: false,
             team_domain: 'my-team-domain',
             event: {
               user: slack_user_id,
@@ -212,40 +281,6 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
     end
 
     context 'when user is authenticated' do
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(slack_duo_agent: false)
-
-          stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
-          stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
-        end
-
-        it 'adds lock reaction and posts ephemeral no-access message' do
-          is_expected.to be_success
-
-          expect(WebMock).to have_requested(:post, reactions_add_url).with(
-            body: hash_including('name' => 'lock', 'channel' => channel_id, 'timestamp' => message_ts)
-          )
-          expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-            body: hash_including(
-              'channel' => channel_id,
-              'user' => slack_user_id,
-              'text' => a_string_including('You do not have access to this feature yet.')
-            )
-          )
-        end
-
-        it 'tracks the blocked mention with the feature flag reason' do
-          expect { execute }
-            .to trigger_internal_events('receive_slack_duo_mention').with(user: user)
-            .and trigger_internal_events('block_slack_duo_mention').with(
-              user: user, additional_properties: { property: 'feature_flag_disabled' }
-            )
-        end
-      end
-
       context 'when user cannot use slash commands' do
         let_it_be(:blocked_user) { create(:user, :blocked) }
         let_it_be(:blocked_chat_name) do
@@ -269,7 +304,7 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
         end
       end
 
-      context 'when experiment and beta Duo features are turned off' do
+      context 'without GitLab Duo (FOSS)', unless: Gitlab.ee? do
         before do
           stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
             headers: { 'Content-Type' => 'application/json' })
@@ -301,85 +336,13 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
         end
       end
 
-      context 'when experimental features are enabled' do
-        before do
-          allow_next_instance_of(described_class) do |service|
-            allow(service).to receive(:experiment_features_available?).and_return(true)
-          end
-          allow_next_instance_of(ChatNames::FindUserService) do |service|
-            allow(service).to receive(:execute).and_return(chat_name)
-          end
-          allow(user).to receive(:allowed_to_use?).with(:duo_agent_platform).and_return(true)
-
-          stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
-          stub_request(:post, reactions_remove_url).to_return(status: 200, body: { ok: true }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
-          stub_request(:post, post_message_url).to_return(status: 200, body: { ok: true }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
-          stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
-        end
-
-        context 'when user does not have Duo Agent Platform access' do
-          before do
-            allow(user).to receive(:allowed_to_use?).with(:duo_agent_platform).and_return(false)
-          end
-
-          it 'adds lock reaction and posts ephemeral Duo Agent Platform message' do
-            is_expected.to be_success
-
-            expect(WebMock).to have_requested(:post, reactions_add_url).with(
-              body: hash_including('name' => 'lock', 'channel' => channel_id, 'timestamp' => message_ts)
-            )
-            expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-              body: hash_including(
-                'channel' => channel_id,
-                'user' => slack_user_id,
-                'text' => a_string_including('This feature requires GitLab Duo Agent Platform.')
-              )
-            )
-          end
-
-          it 'tracks the blocked mention with the Duo seat reason' do
-            expect { execute }.to trigger_internal_events('block_slack_duo_mention').with(
-              user: user, additional_properties: { property: 'no_duo_seat' }
-            )
-          end
-        end
-
-        it 'does not call the Slack users.info API' do
-          is_expected.to be_success
-
-          expect(WebMock).not_to have_requested(:get, "#{Slack::API::BASE_URL}/users.info")
-        end
-
-        it 'calls trigger_duo_flow and returns success' do
-          expect_next_instance_of(described_class) do |service|
-            allow(service).to receive(:experiment_features_available?).and_return(true)
-            expect(service).to receive(:trigger_duo_flow).with(user).and_call_original
-          end
-
-          is_expected.to be_success
-        end
-
-        it 'tracks the received mention without a blocked event' do
-          allow_next_instance_of(described_class) do |service|
-            allow(service).to receive_messages(experiment_features_available?: true, trigger_duo_flow: nil)
-          end
-
-          expect { execute }
-            .to trigger_internal_events('receive_slack_duo_mention').with(user: user)
-            .and not_trigger_internal_events('block_slack_duo_mention')
-        end
-      end
-
       context 'when the mention is inside a thread' do
         let(:thread_ts) { '1234567890.000001' }
 
         let(:params) do
           {
             team_id: slack_workspace_id,
+            is_ext_shared_channel: false,
             event: {
               user: slack_user_id,
               channel: channel_id,
@@ -409,10 +372,8 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
           end
         end
 
-        context 'when feature flag is disabled' do
+        context 'when experiment and beta Duo features are turned off' do
           before do
-            stub_feature_flags(slack_duo_agent: false)
-
             stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
               headers: { 'Content-Type' => 'application/json' })
             stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
@@ -420,31 +381,6 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
           end
 
           it 'posts the ephemeral no-access message inside the thread' do
-            is_expected.to be_success
-
-            expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-              body: hash_including('thread_ts' => thread_ts)
-            )
-          end
-        end
-
-        context 'when user does not have Duo Agent Platform access' do
-          before do
-            allow_next_instance_of(described_class) do |service|
-              allow(service).to receive(:experiment_features_available?).and_return(true)
-            end
-            allow_next_instance_of(ChatNames::FindUserService) do |service|
-              allow(service).to receive(:execute).and_return(chat_name)
-            end
-            allow(user).to receive(:allowed_to_use?).with(:duo_agent_platform).and_return(false)
-
-            stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
-              headers: { 'Content-Type' => 'application/json' })
-            stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
-              headers: { 'Content-Type' => 'application/json' })
-          end
-
-          it 'posts the ephemeral Duo Agent Platform message inside the thread' do
             is_expected.to be_success
 
             expect(WebMock).to have_requested(:post, post_ephemeral_url).with(

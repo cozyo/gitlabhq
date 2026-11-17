@@ -2,6 +2,7 @@ const path = require('path');
 const { readdirSync, readFileSync } = require('fs');
 const { CONTEXT_ALIASES } = require('../aliases');
 const { stripQuery, hasSpecialQuery, appendVue3Query } = require('../infection');
+const { USE_VUE3 } = require('../version');
 
 const ROOT_PATH = path.resolve(__dirname, '..', '..', '..');
 const VUE3COMPAT_DIR = path.join(ROOT_PATH, 'app/assets/javascripts/lib/utils/vue3compat');
@@ -133,7 +134,7 @@ const issuerIsVue3Package = (issuer) => {
 // App code is handled by the loader; rspack ignores beforeResolve mutations, so the
 // redirect happens here via NormalModuleReplacementPlugin.
 const createVue3InfectionResolver = () => (data) => {
-  if (process.env.VUE_VERSION === '3') return;
+  if (USE_VUE3) return;
   if (!data || !data.request) return;
 
   const { request } = data;

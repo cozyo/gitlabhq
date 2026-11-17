@@ -12,6 +12,8 @@ RSpec.describe OauthAccessToken, feature_category: :system_access, factory_defau
   let(:organization) { build_stubbed(:organization) }
 
   let(:token) { create(:oauth_access_token, application_id: app_one.id) }
+  let(:token_rows) { Authn::IamOutbox.where(entity_type: 'oauth_access_token') }
+  let(:drain_delay) { Authn::IamReplication::DrainWorker::SCHEDULE_DELAY }
 
   describe 'scopes' do
     describe '.latest_per_application' do
@@ -23,6 +25,15 @@ RSpec.describe OauthAccessToken, feature_category: :system_access, factory_defau
       it 'returns only the latest token for each application' do
         expect(described_class.latest_per_application.map(&:id))
           .to match_array([app_two_token2.id, app_three_token2.id])
+      end
+    end
+
+    describe '.with_refresh_token' do
+      it 'returns only tokens that have a refresh token' do
+        with_refresh = create(:oauth_access_token, application: app_one)
+        create(:oauth_access_token, application: app_one, refresh_token: nil)
+
+        expect(described_class.with_refresh_token).to contain_exactly(with_refresh)
       end
     end
 
@@ -85,6 +96,17 @@ RSpec.describe OauthAccessToken, feature_category: :system_access, factory_defau
 
       it 'returns nil for SHA512 formatted tokens (128 hex chars)' do
         expect(described_class.find_by_fallback_token(attr, sha512_token)).to be_nil
+      end
+    end
+
+    context 'when the plaintext has another GitLab token prefix' do
+      let(:personal_access_token) { "#{::PersonalAccessToken.token_prefix}#{plain_secret}" }
+
+      it 'returns nil without hashing or looking the token up' do
+        expect(Gitlab::DoorkeeperSecretStoring::Pbkdf2Sha512).not_to receive(:transform_secret)
+        expect(described_class).not_to receive(:find_by)
+
+        expect(described_class.find_by_fallback_token(attr, personal_access_token)).to be_nil
       end
     end
 
@@ -404,15 +426,212 @@ RSpec.describe OauthAccessToken, feature_category: :system_access, factory_defau
       end
     end
 
-    describe '#can?' do
+    describe 'permissions' do
       let_it_be(:grant) { create_consent_grant(:create_work_item) }
 
       it 'grants permissions included in the consent grant' do
-        expect(token.can?(:create_issue, project_boundary)).to be(true)
+        expect(Ability.allowed?(token, :create_issue, project_boundary)).to be(true)
       end
 
       it 'denies permissions the consent grant does not include' do
-        expect(token.can?(:update_wiki, project_boundary)).to be(false)
+        expect(Ability.allowed?(token, :update_wiki, project_boundary)).to be(false)
+      end
+    end
+  end
+
+  describe '.revoke_all_for' do
+    let_it_be(:user) { create(:user) }
+
+    let!(:live_tokens) { create_list(:oauth_access_token, 2, application: app_one, resource_owner: user) }
+    let!(:other_app_token) { create(:oauth_access_token, application: app_two, resource_owner: user) }
+    let!(:other_user_token) { create(:oauth_access_token, application: app_one) }
+    let!(:revoked_token) do
+      create(:oauth_access_token, application: app_one, resource_owner: user, revoked_at: 1.day.ago)
+    end
+
+    let!(:token_without_refresh_token) do
+      create(:oauth_access_token, application: app_one, resource_owner: user, refresh_token: nil)
+    end
+
+    it 'records one upsert row per live token with a refresh token' do
+      live_token_ids = live_tokens.map(&:id)
+
+      expect { described_class.revoke_all_for(app_one.id, user) }
+        .to change { token_rows.where(event_type: :upsert, entity_id: live_token_ids).count }.by(2)
+        .and not_change { token_rows.where.not(entity_id: live_token_ids).count }
+    end
+
+    it 'revokes the live tokens of the application and user', :aggregate_failures do
+      described_class.revoke_all_for(app_one.id, user)
+
+      expect([*live_tokens, token_without_refresh_token].map { |t| t.reload.revoked? }).to all(be(true))
+      expect(other_app_token.reload.revoked?).to be(false)
+    end
+
+    it 'schedules an upsert drain per recorded token after commit' do
+      expect(Authn::IamReplication::DrainWorker).to receive(:bulk_perform_in)
+        .with(drain_delay, match_array(live_tokens.map { |t| ['oauth_access_token', t.id, 'upsert'] }))
+
+      described_class.revoke_all_for(app_one.id, user)
+    end
+
+    it 'returns the number of revoked tokens' do
+      expect(described_class.revoke_all_for(app_one.id, user)).to eq(3)
+    end
+
+    context 'when the surrounding transaction rolls back' do
+      it 'records no row and schedules no drain', :aggregate_failures do
+        expect(Authn::IamReplication::DrainWorker).not_to receive(:bulk_perform_in)
+
+        expect do
+          ApplicationRecord.transaction do
+            described_class.revoke_all_for(app_one.id, user)
+            raise ActiveRecord::Rollback
+          end
+        end.not_to change { Authn::IamOutbox.count }
+      end
+    end
+
+    context 'when the user has no live tokens' do
+      it 'records no row' do
+        expect { described_class.revoke_all_for(app_three.id, user) }.not_to change { Authn::IamOutbox.count }
+      end
+    end
+
+    context 'when the iam_data_replication feature flag is disabled' do
+      before do
+        stub_feature_flags(iam_data_replication: false)
+      end
+
+      it 'revokes the live tokens and records no row' do
+        expect { described_class.revoke_all_for(app_one.id, user) }
+          .to change { described_class.where(id: live_tokens, revoked_at: nil).count }.from(2).to(0)
+          .and not_change { Authn::IamOutbox.count }
+      end
+    end
+  end
+
+  describe '.record_iam_outbox_upserts' do
+    context 'when every token in the batch lacks a refresh token' do
+      let!(:tokens) { create_list(:oauth_access_token, 2, application: app_one, refresh_token: nil) }
+
+      it 'records no row and schedules no drain', :aggregate_failures do
+        expect(Authn::IamReplication::DrainWorker).not_to receive(:bulk_perform_in)
+
+        expect { described_class.record_iam_outbox_upserts(described_class.where(id: tokens)) }
+          .not_to change { Authn::IamOutbox.count }
+      end
+    end
+  end
+
+  describe '.record_iam_outbox_deletes' do
+    let!(:tokens) { create_list(:oauth_access_token, 2, application: app_one) }
+
+    it 'records a delete row per token carrying the owning cell and the source id' do
+      described_class.record_iam_outbox_deletes(described_class.where(id: tokens))
+
+      expect(token_rows.where(event_type: :delete).pluck(:payload)).to match_array(
+        tokens.map { |t| { 'owning_cell_id' => Gitlab.config.cell.id.to_i, 'source_id' => t.id } }
+      )
+    end
+
+    it 'schedules a delete drain per token after commit' do
+      expect(Authn::IamReplication::DrainWorker).to receive(:bulk_perform_in)
+        .with(drain_delay, match_array(tokens.map { |t| ['oauth_access_token', t.id, 'delete'] }))
+
+      described_class.record_iam_outbox_deletes(described_class.where(id: tokens))
+    end
+
+    context 'when every token in the batch lacks a refresh token' do
+      let!(:tokens) { create_list(:oauth_access_token, 2, application: app_one, refresh_token: nil) }
+
+      it 'records no row and schedules no drain', :aggregate_failures do
+        expect(Authn::IamReplication::DrainWorker).not_to receive(:bulk_perform_in)
+
+        expect { described_class.record_iam_outbox_deletes(described_class.where(id: tokens)) }
+          .not_to change { Authn::IamOutbox.count }
+      end
+    end
+  end
+
+  describe 'IAM outbox replication' do
+    # The token factory also builds an application, which replicates too.
+    let(:client) do
+      instance_double(Authn::IamService::GrpcClient, upsert_oauth_refresh_token: nil, upsert_oauth_application: nil)
+    end
+
+    before do
+      allow(::Authn::IamAuthService).to receive(:enabled?).and_return(true)
+      allow(Authn::IamService::GrpcClient).to receive(:new).and_return(client)
+    end
+
+    it 'declares its IAM entity type' do
+      expect(described_class.iam_outbox_entity_type).to eq('oauth_access_token')
+    end
+
+    context 'on create' do
+      it 'records an upsert row with an empty payload and the sharding key', :aggregate_failures do
+        row = token_rows.where(event_type: :upsert, entity_id: token.id).sole
+
+        expect(row.payload).to eq({})
+        expect(row.organization_id).to eq(token.organization_id)
+      end
+
+      it 'schedules an upsert drain keyed on the token' do
+        allow(Authn::IamReplication::DrainWorker).to receive(:perform_in)
+
+        token
+
+        expect(Authn::IamReplication::DrainWorker).to have_received(:perform_in)
+          .with(drain_delay, 'oauth_access_token', token.id, 'upsert')
+      end
+
+      it 'delivers immediately without marking the outbox row delivered', :aggregate_failures do
+        token
+
+        expect(Authn::IamService::GrpcClient).to have_received(:new).with(
+          timeout: Authn::IamReplication::Outboxable::IMMEDIATE_WRITE_TIMEOUT_SECONDS, report_transient_errors: false
+        ).twice
+        expect(client).to have_received(:upsert_oauth_refresh_token).with(hash_including(source_id: token.id))
+        expect(token_rows.where(event_type: :upsert, entity_id: token.id).sole.l0_delivered_at).to be_nil
+      end
+    end
+
+    context 'on revoke' do
+      it 'records an upsert row' do
+        token
+
+        expect { token.revoke }.to change { token_rows.where(event_type: :upsert, entity_id: token.id).count }.by(1)
+      end
+    end
+
+    context 'on destroy' do
+      it 'records a delete row carrying the owning cell and the source id' do
+        token.destroy!
+
+        row = token_rows.where(event_type: :delete, entity_id: token.id).sole
+
+        expect(row.payload).to eq({ 'owning_cell_id' => Gitlab.config.cell.id.to_i, 'source_id' => token.id })
+      end
+    end
+
+    context 'when the token has no refresh token' do
+      it 'records no row on create, revoke, or destroy' do
+        expect do
+          token = create(:oauth_access_token, application: app_one, refresh_token: nil)
+          token.revoke
+          token.destroy!
+        end.not_to change { token_rows.count }
+      end
+    end
+
+    context 'when the iam_data_replication feature flag is disabled' do
+      before do
+        stub_feature_flags(iam_data_replication: false)
+      end
+
+      it 'records no row on create' do
+        expect { create(:oauth_access_token, application: app_one) }.not_to change { Authn::IamOutbox.count }
       end
     end
   end

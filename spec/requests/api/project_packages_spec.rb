@@ -541,6 +541,65 @@ RSpec.describe API::ProjectPackages, feature_category: :package_registry do
       end
     end
 
+    context 'with versions' do
+      before_all { project.add_developer(user) }
+
+      # Otherwise the user activity update can run in only one of the compared requests,
+      # depending on a lease left over from an earlier example.
+      before do
+        User.id_in(user).update_all(last_activity_on: Date.today) # rubocop:disable Rails/Date -- Users::ActivityService compares with Date.today
+      end
+
+      def create_version(version)
+        create(:npm_package, :with_build, project: project, name: package1.name, version: version)
+      end
+
+      it 'avoids N+1 database queries' do
+        create_version('1.0.0')
+
+        control = ActiveRecord::QueryRecorder.new { get api(package_url, user) }
+
+        create_version('1.1.0')
+        create_version('1.2.0')
+
+        expect { get api(package_url, user) }.not_to exceed_query_limit(control)
+        expect(json_response['versions'].pluck('pipeline')).to all(be_present)
+      end
+
+      it 'does not load the project of each version' do
+        create_version('1.0.0')
+        # The first request also records token usage, which would hide the growth.
+        get api(package_url, user)
+
+        # The per-version project lookups hit the query cache, so count cached queries too.
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api(package_url, user) }
+
+        %w[1.1.0 1.2.0 1.3.0].each { |version| create_version(version) }
+
+        expect { get api(package_url, user) }.not_to exceed_all_query_limit(control)
+      end
+
+      it 'loads only the newest build info of the package and each version, in one query', :aggregate_failures do
+        create_list(:package_build_info, 2, :with_pipeline, package: package1)
+        version = create_version('1.0.0')
+        create(:package_build_info, :with_pipeline, package: version)
+
+        loaded_build_infos = 0
+        count_build_infos = ->(*, payload) do
+          loaded_build_infos += payload[:record_count] if payload[:class_name] == 'Packages::BuildInfo'
+        end
+
+        recorder = ActiveSupport::Notifications.subscribed(count_build_infos, 'instantiation.active_record') do
+          ActiveRecord::QueryRecorder.new { get api(package_url, user) }
+        end
+
+        expect(recorder.log.grep(/packages_build_infos/).size).to eq(1)
+        expect(loaded_build_infos).to eq(2)
+        expect(json_response['pipeline']['id']).to eq(package1.build_infos.last.pipeline_id)
+        expect(json_response['versions'].sole['pipeline']['id']).to eq(version.build_infos.last.pipeline_id)
+      end
+    end
+
     context 'when package has no default status' do
       let!(:package1) { create(:npm_package, :error, project: project) }
 
@@ -720,7 +779,7 @@ RSpec.describe API::ProjectPackages, feature_category: :package_registry do
 
       context 'pagination' do
         shared_examples 'returns the default number of pipelines' do
-          it do
+          it 'returns 20 pipelines' do
             subject
 
             expect(json_response.size).to eq(20)
@@ -728,7 +787,7 @@ RSpec.describe API::ProjectPackages, feature_category: :package_registry do
         end
 
         shared_examples 'returns an error about the invalid per_page value' do
-          it do
+          it 'responds with bad request and a per_page error' do
             subject
 
             expect(response).to have_gitlab_http_status(:bad_request)

@@ -53,7 +53,7 @@ module Gitlab
     def ensure_project_on_push!
       return if project || deploy_key?
       return unless receive_pack? && changes == ANY && authentication_abilities.include?(:push_code)
-      return unless user&.can?(:create_projects, namespace)
+      return unless Ability.allowed?(user, :create_projects, namespace)
 
       enforce_organization_maintenance!(namespace.organization)
 

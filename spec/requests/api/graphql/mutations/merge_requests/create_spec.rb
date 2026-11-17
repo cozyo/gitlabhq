@@ -50,6 +50,21 @@ RSpec.describe 'Creation of a new merge request', feature_category: :code_review
       )
     end
 
+    context 'when the request exceeds the rate limit' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:merge_requests_create, anything).and_return(true)
+      end
+
+      it 'returns too many requests without creating a merge request' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .not_to change { MergeRequest.count }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
     context 'when the description uses the work item closing pattern', :sidekiq_inline do
       let(:work_item) { create(:work_item, :task, project: project) }
       let(:extra_params) { { description: "Closes #{Gitlab::UrlBuilder.build(work_item)}" } }

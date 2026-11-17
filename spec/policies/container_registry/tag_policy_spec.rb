@@ -11,6 +11,8 @@ RSpec.describe ContainerRegistry::TagPolicy, feature_category: :container_regist
 
   subject { described_class.new(user, tag) }
 
+  it { is_expected.to delegate_to(ContainerRepositoryPolicy) }
+
   describe 'destroy_container_image_tag' do
     using RSpec::Parameterized::TableSyntax
 
@@ -97,5 +99,18 @@ RSpec.describe ContainerRegistry::TagPolicy, feature_category: :container_regist
         end
       end
     end
+  end
+
+  context 'when the project is archived' do
+    let_it_be(:archived_project) { create(:project, :archived) }
+    let_it_be(:archived_repository) { create(:container_repository, project: archived_project) }
+
+    let(:tag) { ContainerRegistry::Tag.new(archived_repository, 'tag') }
+
+    before_all do
+      archived_project.add_owner(user)
+    end
+
+    it { expect_disallowed(:destroy_container_image_tag) }
   end
 end

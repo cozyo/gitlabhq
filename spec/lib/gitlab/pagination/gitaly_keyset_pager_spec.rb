@@ -169,6 +169,183 @@ RSpec.describe Gitlab::Pagination::GitalyKeysetPager, feature_category: :source_
       end
     end
 
+    context 'with bounded tag offset pagination' do
+      let(:finder) { TagsFinder.new(project.repository, query.merge(bounded_tag_offset: true)) }
+      let(:query) { { page: 2, per_page: 2 } }
+
+      before do
+        allow(request_context).to receive(:request)
+          .and_return(double(url: "#{incoming_api_projects_url}?#{query.to_query}"))
+        allow(project.repository.raw_repository).to receive(:tag_count).and_return(7)
+      end
+
+      it 'returns the finder page without slicing it again and includes repository totals', :aggregate_failures do
+        expect(finder).not_to receive(:total)
+        expect(finder).to receive(:execute).with(no_args).and_return([3, 4])
+        expect(request_context).to receive(:header).with('X-Total', '7')
+        expect(request_context).to receive(:header).with('X-Next-Page', '3')
+
+        expect(pager.paginate(finder)).to eq([3, 4])
+      end
+
+      context 'when the finder uses different pagination values from the request' do
+        let(:finder) { TagsFinder.new(project.repository, page: 3, per_page: 1, bounded_tag_offset: true) }
+
+        it 'builds headers using the finder page and page size', :aggregate_failures do
+          expect(finder).to receive(:execute).with(no_args).and_return([3])
+          expect(request_context).to receive(:header).with('X-Page', '3')
+          expect(request_context).to receive(:header).with('X-Per-Page', '1')
+          expect(request_context).to receive(:header).with('X-Total-Pages', '7')
+          expect(request_context).to receive(:header).with('X-Next-Page', '4')
+
+          expect(pager.paginate(finder)).to eq([3])
+        end
+      end
+
+      context 'without the opt-in' do
+        let(:finder) { TagsFinder.new(project.repository, query) }
+
+        it 'keeps the full-fetch path' do
+          expect(finder).to receive(:execute).with(no_args).and_return([1, 2, 3, 4, 5])
+          expect(finder).not_to receive(:total)
+
+          expect(pager.paginate(finder)).to eq([3, 4])
+        end
+      end
+
+      context 'with a stale repository count' do
+        before do
+          allow(finder).to receive(:total).and_call_original
+          allow(project.repository).to receive(:tag_count).and_return(1)
+        end
+
+        it 'uses the fresh count for totals and navigation without losing tags', :aggregate_failures do
+          expect(project.repository.raw_repository).to receive(:tag_count).once.and_return(7)
+          expect(project.repository).to receive(:tags_sorted_by).with('name', { limit: 4 }).and_return([1, 2, 3, 4])
+          expect(request_context).to receive(:header).with('X-Total', '7')
+          expect(request_context).to receive(:header).with('X-Total-Pages', '4')
+          expect(request_context).to receive(:header).with('X-Next-Page', '3')
+          expect(request_context).to receive(:header).with('Link', anything) do |_key, link|
+            expect(link).to include(%(<#{incoming_api_projects_url}?page=3&per_page=2>; rel="next"))
+          end
+
+          expect(pager.paginate(finder)).to eq([3, 4])
+        end
+      end
+
+      context 'when the count reaches the header threshold' do
+        before do
+          stub_const('Kaminari::ActiveRecordRelationMethods::MAX_COUNT_LIMIT', 7)
+        end
+
+        it 'omits totals and the last link without losing the next page', :aggregate_failures do
+          expect(finder).to receive(:execute).with(no_args).and_return([3, 4])
+          expect(request_context).not_to receive(:header).with('X-Total', anything)
+          expect(request_context).not_to receive(:header).with('X-Total-Pages', anything)
+          expect(request_context).to receive(:header).with('X-Next-Page', '3')
+          expect(request_context).to receive(:header).with('Link', anything) do |_key, link|
+            expect(link).not_to include('rel="last"')
+          end
+
+          expect(pager.paginate(finder)).to eq([3, 4])
+        end
+      end
+
+      context 'on page one with an oversized per_page' do
+        let(:query) { { page: 1, per_page: 200 } }
+
+        it 'normalizes retrieval while preserving the existing first-page headers', :aggregate_failures do
+          expect(finder).not_to receive(:bounded_offset_total)
+          expect(finder).to receive(:execute).with(gitaly_pagination: true).and_return([1, 2])
+          expect(request_context).to receive(:header).with('X-Per-Page', '200')
+
+          expect(pager.paginate(finder)).to eq([1, 2])
+        end
+      end
+
+      context 'on a later page with an oversized per_page' do
+        let(:query) { { page: 2, per_page: 200 } }
+
+        it 'preserves the finder page and uses the normalized size for navigation', :aggregate_failures do
+          allow(finder).to receive(:bounded_offset_total).and_return(250)
+          expect(finder).to receive(:execute).and_return((101..200).to_a)
+          expect(request_context).to receive(:header).with('X-Per-Page', '100')
+          expect(request_context).to receive(:header).with('X-Total-Pages', '3')
+          expect(request_context).to receive(:header).with('X-Next-Page', '3')
+
+          expect(pager.paginate(finder)).to eq((101..200).to_a)
+        end
+      end
+
+      context 'with a nonpositive page and a cursor' do
+        let(:query) { { page: 0, page_token: 'v1', per_page: 2 } }
+
+        it 'retains the legacy normalized offset page without honoring the cursor', :aggregate_failures do
+          expect(finder).to receive(:execute).with(no_args).and_return([1, 2])
+          expect(request_context).to receive(:header).with('X-Page', '1')
+
+          expect(pager.paginate(finder)).to eq([1, 2])
+        end
+      end
+
+      context 'when the repository has no tags' do
+        before do
+          allow(finder).to receive_messages(total: 0, bounded_offset_total: 0)
+        end
+
+        it 'keeps the later-page empty total-page convention', :aggregate_failures do
+          expect(finder).to receive(:execute).with(no_args).and_return([])
+          expect(request_context).to receive(:header).with('X-Total-Pages', '1')
+
+          expect(pager.paginate(finder)).to eq([])
+        end
+
+        context 'on the first page' do
+          let(:query) { { page: 1, per_page: 2 } }
+
+          it 'keeps the first-page empty total-page convention', :aggregate_failures do
+            expect(finder).to receive(:execute).with(gitaly_pagination: true).and_return([])
+            expect(request_context).to receive(:header).with('X-Total-Pages', '0')
+
+            expect(pager.paginate(finder)).to eq([])
+          end
+        end
+      end
+
+      context 'with keyset pagination' do
+        let(:query) { { pagination: 'keyset', page: 2, per_page: 2 } }
+
+        it 'keeps the existing keyset path' do
+          expect(finder).not_to receive(:bounded_offset_total)
+          expect(finder).to receive(:execute).with(gitaly_pagination: true).and_return([])
+          expect(finder).not_to receive(:total)
+
+          expect(pager.paginate(finder)).to eq([])
+        end
+      end
+
+      context 'with search' do
+        let(:query) { { search: 'v1', page: 2, per_page: 2 } }
+
+        it 'keeps the full-fetch path and filtered count' do
+          expect(finder).to receive(:execute).with(no_args).and_return([1, 2, 3])
+          expect(finder).not_to receive(:total)
+
+          expect(pager.paginate(finder)).to eq([3])
+        end
+      end
+
+      context 'with another finder' do
+        let(:finder) { instance_double(BranchesFinder) }
+
+        it 'does not pass tag-specific options' do
+          expect(finder).to receive(:execute).with(no_args).and_return([1, 2, 3])
+
+          expect(pager.paginate(finder)).to eq([3])
+        end
+      end
+    end
+
     context 'with Gitlab::Git::Finders::BranchesFinder' do
       let(:git_finder) { double("git branches finder") }
       let(:fake_request) { double(url: "#{incoming_api_projects_url}?#{query.to_query}") }

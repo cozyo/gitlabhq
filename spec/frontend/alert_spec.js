@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { sanitize } from '~/lib/dompurify';
@@ -242,6 +243,27 @@ describe('Flash', () => {
 
           expect(clickHandler).toHaveBeenCalledTimes(1);
           expect(clickHandler).toHaveBeenCalledWith(expect.any(MouseEvent));
+        });
+
+        it('shows a loading state on a primary action', async () => {
+          const clickHandler = jest.fn();
+          alert = createAlert({
+            message: mockMessage,
+            primaryButton: { text: 'Retry', loading: false, clickHandler },
+          });
+
+          findAlertAction().click();
+          expect(clickHandler).toHaveBeenCalledTimes(1);
+
+          alert.setPrimaryButtonLoading(true);
+          await nextTick();
+          expect(findAlertAction().getAttribute('aria-disabled')).toBe('true');
+          expect(findAlertAction().querySelector('.gl-button-loading-indicator')).not.toBeNull();
+
+          alert.setPrimaryButtonLoading(false);
+          await nextTick();
+          expect(findAlertAction().getAttribute('aria-disabled')).toBeNull();
+          expect(findAlertAction().querySelector('.gl-button-loading-indicator')).toBeNull();
         });
       });
 

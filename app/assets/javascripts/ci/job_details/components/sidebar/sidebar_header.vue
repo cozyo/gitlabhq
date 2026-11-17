@@ -5,6 +5,7 @@ import { TYPENAME_COMMIT_STATUS } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { __, s__ } from '~/locale';
 import { JOB_GRAPHQL_ERRORS, forwardDeploymentFailureModalId, PASSED_STATUS } from '~/ci/constants';
+import { getRetryButtonVariant } from '../../utils';
 import GetJob from '../../graphql/queries/get_job.query.graphql';
 import JobSidebarRetryButton from './job_sidebar_retry_button.vue';
 
@@ -89,7 +90,7 @@ export default {
       return this.job?.inputsSpec?.length > 0;
     },
     retryButtonVariant() {
-      return this.restJob.status && this.restJob.recoverable ? 'confirm' : 'default';
+      return getRetryButtonVariant(this.restJob);
     },
     jobHasPath() {
       return Boolean(

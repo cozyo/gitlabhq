@@ -6,6 +6,7 @@ module Mcp
       module GovernanceContainerResolver
         extend ActiveSupport::Concern
         include ::Gitlab::ResourceLookup
+        include ::Gitlab::Utils::StrongMemoize
         include UrlParser
 
         DEFAULT_CONTAINER_ARGUMENTS = {
@@ -18,7 +19,12 @@ module Mcp
 
         MAX_IDENTIFIERS_PER_ARGUMENT = 100
 
+        MAX_LOOKUPS_PER_CALL = 20
+
         URL_VALUE = %r{\Ahttps?://}i
+        NUMERIC_ID = /\A-?\d+\z/
+
+        TooManyContainersError = Class.new(ArgumentError)
 
         class GovernanceContainerResolutionResult
           attr_reader :containers, :named
@@ -64,9 +70,12 @@ module Mcp
         end
 
         def governed_containers(arguments)
+          reject_too_many_lookups!(arguments)
+
+          identifiers = governance_identifiers_by_kind(arguments)
           result = GovernanceContainerResolutionResult.new(
-            resolve_governance_containers(arguments),
-            named: governance_identifiers(arguments).size
+            identifiers.flat_map { |kind, ids| containers_from_identifiers(kind, ids) },
+            named: identifiers.values.sum(&:size)
           )
 
           record_resolvers.reduce(result) do |carried, (key, resolver)|
@@ -91,28 +100,72 @@ module Mcp
           instance_exec(value, &resolver)
         end
 
-        def resolve_governance_containers(arguments)
-          container_arguments.slice(*CONTAINER_KINDS).flat_map do |kind, key|
-            containers_from_argument(kind, key, arguments)
-          end
-        end
-
-        def governance_identifiers(arguments)
-          container_arguments.slice(*CONTAINER_KINDS).flat_map do |kind, key|
-            identifiers_from_argument(kind, key, arguments)
-          end
-        end
-
         private
+
+        def governance_identifiers_by_kind(arguments)
+          container_arguments.slice(*CONTAINER_KINDS).to_h do |kind, key|
+            [kind, identifiers_from_argument(kind, key, arguments)]
+          end
+        end
+
+        def reject_too_many_lookups!(arguments)
+          record_resolvers.each_key { |key| reject_unexpected_list!(key, arguments) }
+
+          keys = container_arguments.slice(*CONTAINER_KINDS).values.flat_map { |key| Array(key) }.uniq
+          lookups = keys.flat_map { |key| argument_values(key, arguments) }.count { |value| per_value_lookup?(value) }
+          return if lookups <= MAX_LOOKUPS_PER_CALL
+
+          raise TooManyContainersError,
+            format('A tool call cannot name more than %{max} projects or groups by path or URL',
+              max: MAX_LOOKUPS_PER_CALL)
+        end
+
+        def argument_values(key, arguments)
+          reject_unexpected_list!(key, arguments)
+
+          Array(arguments[key])
+        end
+
+        def reject_unexpected_list!(key, arguments)
+          return unless arguments[key].is_a?(Enumerable) && single_value_argument?(key)
+
+          raise TooManyContainersError, format('%{key} can name only one project or group', key: key)
+        end
+
+        # The lookups run before the tool validates its input, so a list is read only where the schema allows one.
+        def single_value_argument?(key)
+          properties = container_argument_properties
+          return false unless properties
+
+          property = properties[key.to_s]
+          !(property.is_a?(Hash) && Array(property[:type]).include?('array'))
+        end
+
+        def container_argument_properties
+          return unless respond_to?(:input_schema)
+
+          input_schema.with_indifferent_access[:properties] || {}
+        rescue NoMethodError
+          {}
+        end
+        strong_memoize_attr :container_argument_properties
+
+        def per_value_lookup?(value)
+          value = value.presence&.to_s
+          return false unless value
+
+          id = ::GlobalID.parse(value)&.model_id || value
+          !NUMERIC_ID.match?(id)
+        end
 
         def also_governed_by(result, identifier)
           return result if identifier.blank?
 
-          record = yield(identifier)
-          return result if record.is_a?(::Namespaces::UserNamespace)
+          containers = Array(yield(identifier)).map { |record| container_from_record(record) }
+          return result if containers.any? && containers.all?(::Namespaces::UserNamespace)
 
           GovernanceContainerResolutionResult.new(
-            result.containers + Array(record).map { |r| container_from_record(r) },
+            result.containers + containers.grep_v(::Namespaces::UserNamespace),
             named: result.named + 1
           )
         end
@@ -131,8 +184,11 @@ module Mcp
           )
         end
 
-        def record_id_from(value)
-          ::GlobalID.parse(value)&.model_id || value.presence
+        def record_id_from(value, expected)
+          global_id = ::GlobalID.parse(value)
+          return value.presence unless global_id
+
+          global_id.model_id if global_id_matches?(global_id, expected)
         end
 
         def container_from_record(record)
@@ -142,9 +198,10 @@ module Mcp
         end
 
         def container_from_namespace(namespace)
-          return namespace.project if namespace.is_a?(::Namespaces::ProjectNamespace)
-
-          namespace if namespace.is_a?(::Group)
+          case namespace
+          when ::Namespaces::ProjectNamespace then namespace.project
+          when ::Group, ::Namespaces::UserNamespace then namespace
+          end
         end
 
         def global_work_item_id?(value)
@@ -152,7 +209,7 @@ module Mcp
         end
 
         def work_item_containers(ids)
-          model_ids = Array(ids).filter_map { |id| ::GlobalID.parse(id)&.model_id || id.presence }
+          model_ids = Array(ids).filter_map { |id| record_id_from(id, [::WorkItem, ::Issue]) }
 
           ::WorkItem.id_in(model_ids).map { |item| item.project || item.namespace }
         end
@@ -165,11 +222,11 @@ module Mcp
           end
         end
 
-        def containers_from_argument(kind, key, arguments)
+        def containers_from_identifiers(kind, identifiers)
           case kind
-          when :project then projects_from_argument(key, arguments)
-          when :group then groups_from_argument(key, arguments)
-          else projects_or_groups_from_argument(key, arguments)
+          when :project then lookup_projects(identifiers)
+          when :group then lookup_groups(identifiers)
+          else projects_or_groups_from_identifiers(identifiers)
           end
         end
 
@@ -177,16 +234,19 @@ module Mcp
           keys = Array(key).compact
           return [] if keys.empty?
 
-          values = keys.flat_map { |k| Array(arguments[k]) }
+          values = keys.flat_map { |k| argument_values(k, arguments) }
           reject_oversized_argument!(keys.first, values)
 
           values.flat_map do |value|
             value = value.presence&.to_s
             next [] unless value
 
+            url_paths = url_identifiers(value)
+            next url_paths if url_paths
+
             value = UrlParser.unescape_and_scrub_uri(value)
             global_id = ::GlobalID.parse(value)
-            next container_identifiers_from(value) unless global_id
+            next [value] unless global_id
             next [] unless global_id_matches?(global_id, expected)
 
             [global_id.model_id]
@@ -196,21 +256,18 @@ module Mcp
         def reject_oversized_argument!(key, values)
           return if values.size <= MAX_IDENTIFIERS_PER_ARGUMENT
 
-          raise ArgumentError,
+          raise TooManyContainersError,
             format('%{key} cannot name more than %{max} projects or groups',
               key: key, max: MAX_IDENTIFIERS_PER_ARGUMENT)
         end
 
-        def container_identifiers_from(value)
-          return [value] unless URL_VALUE.match?(value)
+        def url_identifiers(value)
+          url = URL_VALUE.match?(value)
+          paths = reference_pattern_paths(value)
+          paths << generic_url_path(value) if url
+          return if paths.empty? && !url
 
-          governance_url_identifiers(value)
-        end
-
-        def governance_url_identifiers(url)
-          paths = reference_pattern_paths(url) + [generic_url_path(url)]
-
-          paths.compact.uniq.presence || [url]
+          paths.compact.uniq.map { |path| UrlParser.unescape_and_scrub_uri(path) }
         end
 
         def reference_pattern_paths(url)
@@ -232,16 +289,7 @@ module Mcp
           false
         end
 
-        def projects_from_argument(key, arguments)
-          lookup_projects(identifiers_from_argument(:project, key, arguments))
-        end
-
-        def groups_from_argument(key, arguments)
-          lookup_groups(identifiers_from_argument(:group, key, arguments))
-        end
-
-        def projects_or_groups_from_argument(key, arguments)
-          identifiers = identifiers_from_argument(:project_or_group, key, arguments)
+        def projects_or_groups_from_identifiers(identifiers)
           projects = lookup_projects(identifiers)
           claimed = projects.flat_map { |project| [project.id.to_s, project.full_path] }.to_set
 

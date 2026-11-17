@@ -7,8 +7,8 @@ module Integrations
     EVENTS = {
       'app_home_opened' => SlackEvents::AppHomeOpenedService,
       'app_mention' => SlackEvents::AppMentionedService,
-      # 1:1 and group DMs arrive as `message` events with channel_type `im` or
-      # `mpim`; SlackEventService only routes those variants here.
+      # 1:1 DMs arrive as `message` events with channel_type `im`;
+      # SlackEventService only routes those here.
       'message' => SlackEvents::AgentDmService
     }.freeze
 

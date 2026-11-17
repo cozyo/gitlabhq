@@ -13,6 +13,8 @@ module QA
         BOOT_COVERAGE_CLEAR_ATTEMPTS = 3
         MAX_REMAINING_CODE_PATHS_AFTER_CLEAR = 1000
         WAIT_FOR_COVERBAND_REPORTING_SECONDS = 3
+        # Coverband flushes every second, so the example's last work lands after it ends
+        WAIT_FOR_EXAMPLE_COVERAGE_SECONDS = 2
 
         def initialize(output)
           super
@@ -98,6 +100,8 @@ module QA
         # Example finish event
         def example_finished(example_notification)
           return if example_notification.example.metadata[:skip] || example_failed?(example_notification)
+
+          sleep WAIT_FOR_EXAMPLE_COVERAGE_SECONDS
 
           response = nil
           QA::Support::Retrier.retry_until(max_attempts: 1, sleep_interval: 2) do

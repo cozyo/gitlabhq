@@ -24,7 +24,8 @@ module API
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc 'List all project pipelines' do
           detail 'Lists all pipelines in a project. By default, child pipelines are not included in the results. To ' \
-            'return child pipelines, set `source` to `parent_pipeline`.'
+            'return child pipelines, set `source` to `parent_pipeline`. Child pipelines are also returned when ' \
+            'requested by `iids` or `ids`.'
           success status: 200, model: Entities::Ci::PipelineBasic
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -37,7 +38,8 @@ module API
         params do
           use :pagination
           optional :scope,    type: String, values: %w[running pending finished branches tags],
-            desc: 'Return pipelines in the specified scope.',
+            desc: 'Return pipelines in the specified scope. `branches` and `tags` return only the latest pipeline ' \
+              'for each branch or tag.',
             documentation: { example: 'pending' }
           optional :status,   type: String, values: ::Ci::HasStatus::AVAILABLE_STATUSES,
             desc: 'Return pipelines with the specified status.',
@@ -69,12 +71,19 @@ module API
             documentation: { example: 'push' }
           optional :name,     types: String, desc: 'Return pipelines with the specified name.',
             documentation: { example: 'Build pipeline' }
+          optional :iids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce,
+            desc: 'Return pipelines with the specified IIDs. Child pipelines are included when requested by IID.',
+            documentation: { example: [1, 2] }
+          optional :ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce,
+            desc: 'Return pipelines with the specified IDs. Child pipelines are included when requested by ID.',
+            documentation: { example: [1, 2] }
         end
 
         route_setting :mcp,
           tool_name: :list_pipelines,
           toolset: :ci,
           params: [:id, :ref, :status, :source, :created_after, :created_before, :order_by, :sort, :page, :per_page],
+          annotations: { title: 'List pipelines', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
           resource_name: "project"
         route_setting :authentication, job_token_allowed: true
         route_setting :authorization, job_token_policies: :read_pipelines,
@@ -176,7 +185,8 @@ module API
         end
 
         desc 'List all jobs by pipeline' do
-          detail 'Lists all jobs for a specified pipeline.'
+          detail 'Lists all jobs for a specified pipeline, including a child pipeline. Retried jobs are not ' \
+            'included by default. Jobs are sorted by ID in descending order.'
           success status: 200, model: Entities::Ci::Job
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -187,7 +197,9 @@ module API
           tags ['pipelines']
         end
         params do
-          requires :pipeline_id, type: Integer, desc: 'ID of the pipeline.', documentation: { example: 18 }
+          requires :pipeline_id, type: Integer,
+            desc: 'ID of the pipeline. In a CI/CD job, the `CI_PIPELINE_ID` predefined variable holds this value.',
+            documentation: { example: 18 }
           optional :include_retried, type: Boolean, default: false, desc: 'If `true`, includes retried jobs in the response.'
           use :optional_scope
           use :pagination
@@ -197,6 +209,7 @@ module API
         # (https://gitlab.com/gitlab-org/gitlab/-/work_items/622712).
         route_setting :mcp, tool_name: :get_pipeline_jobs, toolset: :ci,
           params: [:id, :pipeline_id, :per_page, :page], resource_name: "pipeline",
+          annotations: { title: 'Get pipeline jobs', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
           unlisted: true
         route_setting :authentication, job_token_allowed: true
         route_setting :authorization, job_token_policies: :read_jobs,
@@ -244,7 +257,7 @@ module API
         end
 
         desc 'List all trigger jobs by pipeline' do
-          detail 'Lists all trigger jobs for a specified pipeline.'
+          detail 'Lists all trigger jobs for a specified pipeline. This feature was introduced in GitLab 19.2.'
           success status: 200, model: Entities::Ci::Bridge
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -289,6 +302,8 @@ module API
           authorize! :read_pipeline_variable, pipeline
 
           present pipeline.variables, with: Entities::Ci::Variable
+        rescue ::Ci::Pipeline::VariablesFileMissingError
+          not_found!('Pipeline variables file')
         end
 
         desc 'Retrieve a test report for a pipeline' do
@@ -336,7 +351,10 @@ module API
         end
 
         desc 'Delete a pipeline' do
-          detail 'Deletes a specified pipeline for a project.'
+          detail 'Deletes a specified pipeline for a project. Deleting a pipeline expires all pipeline caches and ' \
+            'deletes all immediately related objects, such as jobs, logs, artifacts, and triggers. This action ' \
+            'cannot be undone. Child pipelines of the pipeline are not deleted. This endpoint requires the Owner ' \
+            'role for the project.'
           success code: 204, message: 'Pipeline was deleted'
           failure [[403, 'Forbidden'], [429, 'Too Many Requests']]
           tags ['pipelines']
@@ -407,7 +425,9 @@ module API
 
         desc 'Retry jobs in a pipeline' do
           detail 'Retries failed or canceled jobs in a pipeline. If there are no failed or canceled jobs in the ' \
-            'pipeline, calling this endpoint has no effect.'
+            'pipeline, calling this endpoint has no effect. Only one retry of a pipeline runs at a time. If a retry ' \
+            'of the same pipeline is in progress, returns `409 Conflict`. Wait for the retry to finish, then send ' \
+            'the request again.'
           success status: 201, model: Entities::Ci::Pipeline
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -436,7 +456,8 @@ module API
         end
 
         desc 'Cancel all jobs for a pipeline' do
-          detail 'Cancels all jobs in a specified pipeline.'
+          detail 'Cancels all jobs in a specified pipeline. If the pipeline cancellation rate limit is exceeded, ' \
+            'returns `429 Too Many Requests` with a `Retry-After` header.'
           success status: 200, model: Entities::Ci::Pipeline
           failure [
             { code: 401, message: 'Unauthorized' },

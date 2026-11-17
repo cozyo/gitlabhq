@@ -42,10 +42,12 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::FilterDefinition,
         )
         query_plan = request.to_query_plan(engine)
         expect(query_plan).not_to be_valid
-        expect(query_plan.errors.to_a).to include('Values maximum size of 1 exceeded for filter `session_id`')
+        expect(query_plan.errors.to_a).to include('Filter `session_id` supports at most 1 value')
       end
     end
   end
+
+  it_behaves_like 'aggregation filter definition with allowed values'
 
   describe '#metric?' do
     it 'is false' do

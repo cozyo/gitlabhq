@@ -75,7 +75,6 @@ describe('WorkItemLinksForm', () => {
     addMutation = addMutationResolver,
     createMutation = createMutationResolver,
     isGroup = false,
-    workItemFeaturesField = false,
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemLinksForm, {
       apolloProvider: createMockApollo([
@@ -98,9 +97,6 @@ describe('WorkItemLinksForm', () => {
       },
       provide: {
         projectNamespaceFullPath: 'full-path',
-        glFeatures: {
-          workItemFeaturesField,
-        },
       },
       stubs: {
         GlFormGroup: stubComponent(GlFormGroup, {
@@ -219,24 +215,17 @@ describe('WorkItemLinksForm', () => {
         expect(wrapper.emitted('update-in-progress')[1]).toEqual([false]);
       });
 
-      it.each`
-        workItemFeaturesField | useWorkItemFeatures
-        ${true}               | ${true}
-        ${false}              | ${false}
-      `(
-        'passes useWorkItemFeatures: $useWorkItemFeatures to the create mutation when workItemFeaturesField is $workItemFeaturesField',
-        async ({ workItemFeaturesField, useWorkItemFeatures }) => {
-          await createComponent({ workItemFeaturesField });
+      it('passes useWorkItemFeatures to the create mutation', async () => {
+        await createComponent();
 
-          submitForm({ title: 'Create task test' });
+        submitForm({ title: 'Create task test' });
 
-          await waitForPromises();
+        await waitForPromises();
 
-          expect(createMutationResolver).toHaveBeenCalledWith(
-            expect.objectContaining({ useWorkItemFeatures }),
-          );
-        },
-      );
+        expect(createMutationResolver).toHaveBeenCalledWith(
+          expect.objectContaining({ useWorkItemFeatures: true }),
+        );
+      });
 
       it('creates child task in confidential parent', async () => {
         await createComponent({ parentConfidential: true });
@@ -489,6 +478,29 @@ describe('WorkItemLinksForm', () => {
       await waitForPromises();
 
       expect(addMutationResolver).toHaveBeenCalled();
+    });
+
+    it('shows the error returned by the mutation and keeps the selected items', async () => {
+      const errorMessage = "#4 cannot be added: it's not allowed to add this type of parent item";
+      await createComponent({
+        formType: FORM_TYPES.add,
+        addMutation: jest.fn().mockResolvedValue({
+          data: {
+            workItemHierarchyAddChildrenItems: { addedChildren: [], errors: [errorMessage] },
+          },
+        }),
+      });
+      await selectAvailableWorkItemTokens();
+
+      findForm().vm.$emit('submit', {
+        preventDefault: jest.fn(),
+      });
+      await waitForPromises();
+
+      expect(findErrorMessageElement().text()).toBe(errorMessage);
+      expect(findWorkItemTokenInput().props('value')).toEqual(
+        availableWorkItemsResponse.data.namespace.workItems.nodes,
+      );
     });
 
     it('shows validation error when non-confidential child items are being added to confidential parent', async () => {

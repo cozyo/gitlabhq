@@ -21,6 +21,16 @@ const userDataMock = ({ approved = true, reviewState = 'UNREVIEWED' } = {}) => (
   },
 });
 
+const DEFAULT_RENDER_COUNT = 8;
+
+const usersMock = (count) =>
+  Array.from({ length: count }, (_, index) => ({
+    ...userDataMock(),
+    id: index + 1,
+    name: `User ${index + 1}`,
+    username: `user-${index + 1}`,
+  }));
+
 jest.mock('~/alert');
 
 describe('UncollapsedReviewerList component', () => {
@@ -28,8 +38,11 @@ describe('UncollapsedReviewerList component', () => {
 
   const findAllRerequestButtons = () =>
     wrapper.findAllComponents('[data-testid="re-request-button"]');
+  const findDepthDropdown = () =>
+    wrapper.findComponent('[data-testid="re-request-depth-dropdown"]');
   const findAllReviewerApprovalIcons = () => wrapper.findAll('[name="check-circle"]');
   const findAllReviewerAvatarLinks = () => wrapper.findAllComponents(ReviewerAvatarLink);
+  const findMoreButton = () => wrapper.findComponent('[data-testid="user-list-more-button"]');
 
   const hasApprovalIconAnimation = () =>
     wrapper
@@ -37,7 +50,7 @@ describe('UncollapsedReviewerList component', () => {
       .at(0)
       .classes('merge-request-approved-icon');
 
-  function createComponent(props = {}) {
+  function createComponent(props = {}, provide = {}) {
     const propsData = {
       users: [],
       rootPath: TEST_HOST,
@@ -47,6 +60,7 @@ describe('UncollapsedReviewerList component', () => {
 
     wrapper = shallowMount(UncollapsedReviewerList, {
       propsData,
+      provide,
     });
   }
 
@@ -157,6 +171,41 @@ describe('UncollapsedReviewerList component', () => {
 
       expect(allRerequestButtons).toHaveLength(2);
       expect(allRerequestButtons.at(1).props('loading')).toBe(true);
+    });
+  });
+
+  describe('when there are more reviewers than the render limit', () => {
+    it('does not show the more button at the limit', () => {
+      createComponent({ users: usersMock(DEFAULT_RENDER_COUNT) });
+
+      expect(findMoreButton().exists()).toBe(false);
+      expect(findAllReviewerAvatarLinks()).toHaveLength(DEFAULT_RENDER_COUNT);
+    });
+
+    describe('when over the limit', () => {
+      beforeEach(() => {
+        createComponent({ users: usersMock(DEFAULT_RENDER_COUNT + 2) });
+      });
+
+      it('shows only the first reviewers and a "more" label', () => {
+        expect(findAllReviewerAvatarLinks()).toHaveLength(DEFAULT_RENDER_COUNT);
+        expect(findMoreButton().text()).toBe('+ 2 more');
+      });
+
+      it('shows all reviewers after clicking the more button', async () => {
+        await findMoreButton().vm.$emit('click');
+
+        expect(findAllReviewerAvatarLinks()).toHaveLength(DEFAULT_RENDER_COUNT + 2);
+        expect(findMoreButton().text()).toBe('- show less');
+      });
+
+      it('collapses the list again after clicking show less', async () => {
+        await findMoreButton().vm.$emit('click');
+        await findMoreButton().vm.$emit('click');
+
+        expect(findAllReviewerAvatarLinks()).toHaveLength(DEFAULT_RENDER_COUNT);
+        expect(findMoreButton().text()).toBe('+ 2 more');
+      });
     });
   });
 
@@ -296,6 +345,45 @@ describe('UncollapsedReviewerList component', () => {
         ],
         canRerequest: true,
       });
+      expect(findAllRerequestButtons().exists()).toBe(true);
+    });
+  });
+
+  // The depth choice is EE-only, so FOSS never shows it.
+  (IS_EE ? describe : describe.skip)('when the standard Duo Code Review flow is enabled', () => {
+    const duoBot = {
+      ...userDataMock({ reviewState: 'REVIEWED', approved: false }),
+      type: 'DUO_CODE_REVIEW_BOT',
+    };
+
+    const createWithStandardFlow = (users) =>
+      createComponent({ users }, { glFeatures: { duoCodeReviewStandardFlow: true } });
+
+    it('offers a depth choice instead of the re-request button for the Duo Code Review bot', () => {
+      createWithStandardFlow([duoBot]);
+
+      expect(findDepthDropdown().exists()).toBe(true);
+      expect(findAllRerequestButtons().exists()).toBe(false);
+    });
+
+    it.each`
+      index | depth
+      ${0}  | ${'LITE'}
+      ${1}  | ${'STANDARD'}
+    `('re-requests a review with depth $depth', async ({ index, depth }) => {
+      createWithStandardFlow([duoBot]);
+
+      findDepthDropdown().props('items')[index].action();
+      await nextTick();
+
+      expect(wrapper.emitted('request-review')[0][0]).toMatchObject({ userId: duoBot.id, depth });
+      expect(findDepthDropdown().props('loading')).toBe(true);
+    });
+
+    it('keeps the re-request button for other reviewers', () => {
+      createWithStandardFlow([userDataMock({ reviewState: 'REVIEWED', approved: false })]);
+
+      expect(findDepthDropdown().exists()).toBe(false);
       expect(findAllRerequestButtons().exists()).toBe(true);
     });
   });

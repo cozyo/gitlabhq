@@ -37,7 +37,7 @@ module Mutations
           null: true,
           description: 'Tag after mutation.'
 
-        authorize :admin_tag
+        authorize :create_repository_tag
         authorize_granular_token permissions: :create_repository_tag, boundary_argument: :project_path,
           boundary_type: :project
 

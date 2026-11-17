@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "플로우를 실행하는 작업에서 사용할 수 있는 사전 정의된 변수, 환경 변수 및 ID 토큰 변수와 사용할 수 없는 변수를 알아봅니다."
 title: 플로우 실행 변수
 ---

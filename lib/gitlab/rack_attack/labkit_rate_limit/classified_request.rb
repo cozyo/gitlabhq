@@ -19,9 +19,10 @@ module Gitlab
       # as an ordered Labkit rule whose matcher operates on these facts, not echoed
       # from the predicate. The facts are the raw building blocks the rules combine:
       #
-      #   - identity values (ip, requester_id/type, runner_id, aid, path, method) are
-      #     what a rule counts by, what path/method matchers compare, and the auth-state
-      #     presence facts rules gate on; never coerced.
+      #   - identity values (ip, requester_id/type, runner_id, aid, path, method, and
+      #     the per-throttle Git override keys) are what a rule counts by, what
+      #     path/method matchers compare, and the auth-state presence facts rules gate
+      #     on; never coerced.
       #   - classification facts are booleans a rule matches on (the handful of
       #     conditions that cannot be a static path matcher), coerced to strict
       #     true/false.
@@ -30,22 +31,54 @@ module Gitlab
       #     (the rule stops matching and the request falls through to the next rule
       #     in order), without rebuilding the limiter.
       #
-      # Most throttle conditions that used to be derived booleans (api/git/packages/
-      # files paths) are now expressed directly as { path: { re: REGEX } } matchers
+      # Most throttle conditions that used to be derived booleans (api/git/files
+      # paths) are now expressed directly as { path: { re: REGEX } } matchers
       # in the registry, so they do not appear here. Auth state is the requester_id /
       # runner_id presence facts. What remains as classification facts are the
       # conditions a matcher cannot express: the web/frontend disjunction, the
       # admin-dynamic protected-path match, the param-derived deprecated condition,
-      # and the auth-method-dependent runner-jobs condition.
+      # the auth-method-dependent runner-jobs condition, and the flag-gated
+      # packages path.
       class ClassifiedRequest < ::Rack::Request
         include ::Gitlab::Utils::StrongMemoize
         include ::Gitlab::RateLimit::RequestClassification
+
+        # Fact name => the throttle whose override it carries. The names mirror the
+        # per-project rules in ThrottleRegistry, so a redis counter key names
+        # the throttle it belongs to.
+        GIT_OVERRIDE_FACTS = {
+          unauthenticated_git_http_project: :unauthenticated_git_http,
+          authenticated_git_http_project: :authenticated_git_http,
+          authenticated_git_lfs_project: :authenticated_git_lfs
+        }.freeze
+
+        # Every non-git request takes this, so the common case allocates nothing.
+        NO_GIT_OVERRIDES = GIT_OVERRIDE_FACTS.keys.index_with(nil).freeze
 
         def labkit_facts
           identity_facts.merge(classification_facts.transform_values { |value| !!value })
         end
 
         private
+
+        # The per-project Git rate limit override, as one fact per throttle: the
+        # project's override key when that throttle is overridden for it, nil
+        # otherwise. The rules counting by these presence-gate on them, so nil
+        # leaves a request on the instance-wide counter alone.
+        #
+        # One fact per throttle, not one shared fact: a project that overrides only
+        # LFS must keep sharing the instance-wide counters for the two HTTP
+        # throttles. A shared fact would partition those too, handing the actor a
+        # second full-size HTTP counter on that project.
+        #
+        # Not coerced to a boolean, so these belong outside classification_facts.
+        def git_override_facts
+          return NO_GIT_OVERRIDES unless git_path?
+
+          GIT_OVERRIDE_FACTS.transform_values do |throttle|
+            ::Gitlab::RateLimit::ProjectThrottleLimits.override_key_for(throttle, path: logical_path, env: env)
+          end
+        end
 
         # Identity / discriminator and matcher-input values. Never coerced: a rule
         # counts by the identity values and the path/method matchers compare them as
@@ -61,16 +94,20 @@ module Gitlab
         # facts: requester_id present is an authenticated user/deploy/job-user,
         # runner_id present is a runner, and both nil is unauthenticated? (see the
         # unauthenticated rules' `requester_id: nil, runner_id: nil` guard).
+        #
+        # `ip` is what the IP-keyed rules count by, so it can be an IPv6 network
+        # (see Gitlab::RateLimit::IpBucket). `remote_ip` is the exact address, for logs.
         def identity_facts
           {
-            ip: ip,
+            ip: ::Gitlab::RateLimit::IpBucket.for(ip),
+            remote_ip: ip,
             requester_id: requester[:id],
             requester_type: requester[:type],
             runner_id: runner_id,
             aid: params['aid'],
             path: logical_path,
             method: request_method
-          }
+          }.merge(git_override_facts)
         end
 
         # The requester discriminator as an explicit { id:, type: } pair, computed
@@ -126,18 +163,16 @@ module Gitlab
         #   - dependency_proxy: a path match plus, on EE, the virtual-registry
         #     exclusion (see EE's #dependency_proxy_path? override), which a static
         #     path matcher cannot see;
-        #   - git_http: a plain path match, but carried as a fact because the
-        #     unauthenticated rules need its negation (`git_http: false`) and a
-        #     Labkit match is an AND of positive conditions;
-        #   - git_http_non_lfs: the same reason, for predicates that treat LFS as
-        #     web rather than git. Rack::Attack spells it `git_path? &&
-        #     !git_lfs_path?`, which no pair of independent facts expresses under AND;
+        #   - packages_api: a path match whose regex depends on the
+        #     packages_api_throttle_extended_paths flag, which a static path matcher cannot
+        #     see. Becomes a path matcher again when the flag is removed:
+        #     https://gitlab.com/gitlab-org/gitlab/-/work_items/638312;
+        #   - git_http_non_lfs: for predicates that treat LFS as web rather than git.
+        #     Rack::Attack spells it `git_path? && !git_lfs_path?`, whose negation is an
+        #     OR that no list of path matchers expresses under AND;
         #   - bypass: the safelist header, matched by the bypass rule.
         def classification_facts
           settings = ::Gitlab::Throttle.settings
-          # Both git facts need it and the route regex is unanchored, so it scans
-          # the whole path. #matches? memoizes nothing.
-          git_http = git_path?
 
           {
             web_or_frontend: web_request? || frontend_request?,
@@ -146,8 +181,8 @@ module Gitlab
             deprecated: deprecated_api_request?, # TODO use path matchers for deprecated API requests: https://gitlab.com/gitlab-org/ruby/gems/labkit-ruby/-/work_items/71
             runner_jobs: runner_jobs?,
             dependency_proxy: dependency_proxy_path?,
-            git_http: git_http,
-            git_http_non_lfs: git_http && !git_lfs_path?,
+            packages_api: packages_api_path?,
+            git_http_non_lfs: git_path? && !git_lfs_path?,
             bypass: labkit_bypassed?,
 
             # per-throttle enable settings each rule matches on (option 2: matched
@@ -161,6 +196,10 @@ module Gitlab
             setting_authenticated_packages: settings.throttle_authenticated_packages_api_enabled,
             setting_unauthenticated_files: settings.throttle_unauthenticated_files_api_enabled,
             setting_authenticated_files: settings.throttle_authenticated_files_api_enabled,
+            enforce_files_api_rate_limit: !::Gitlab.com? || # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- flag gates .com rollout; self-managed uses the admin setting alone
+              ::Feature.enabled?(
+                :enforce_files_api_rate_limit, ::Feature.current_request, type: :gitlab_com_derisk
+              ),
             setting_unauthenticated_deprecated: settings.throttle_unauthenticated_deprecated_api_enabled,
             setting_authenticated_deprecated: settings.throttle_authenticated_deprecated_api_enabled,
             setting_unauthenticated_git_http: settings.throttle_unauthenticated_git_http_enabled,

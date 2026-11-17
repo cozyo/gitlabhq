@@ -57,7 +57,11 @@ export default {
       try {
         const { data } = await axios.get(this.schemaCheckResultsUrl);
 
-        if (data?.schema_check_results) {
+        if (data?.error) {
+          // The worker caches a { error, message } payload on failure, served with a 200.
+          this.schemaDiagnostics = null;
+          this.error = data.message;
+        } else if (data?.schema_check_results) {
           this.schemaDiagnostics = data;
         }
         this.isLoading = false;

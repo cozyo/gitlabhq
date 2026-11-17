@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate from GitHub
 description: "Migrate from GitHub to GitLab."
 ---
@@ -66,6 +66,10 @@ on the GitLab instance you import to.
 
 ## Known issues
 
+- On GitLab Self-Managed and GitLab Dedicated, if your GitHub OAuth app uses [expiring user access tokens](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#expiring-access-tokens)
+  (the GitHub default for new OAuth apps), importing several repositories at once can fail when imports
+  run longer than eight hours.
+  To prevent these failures, [opt the OAuth app out of expiring tokens](../../../integration/github.md#create-an-oauth-app-in-github).
 - GitHub pull request comments (known as diff notes in GitLab) created before 2017 are imported in separate threads.
   This occurs because of a limitation of the GitHub API that doesn't include `in_reply_to_id` for comments before 2017.
 - [In GitLab 18.3 and earlier](https://gitlab.com/gitlab-org/gitlab/-/issues/424400), Markdown attachments
@@ -111,7 +115,7 @@ because the backend exchanges the access token with the appropriate permissions.
 
 1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New project/repository**.
 1. Select **Import project** and then **GitHub**.
-1. Select **Authorize with GitHub**.
+1. Select **Connect with GitHub**.
 1. Proceed to [selecting which repositories to import](#select-which-repositories-to-import).
 
 To use a different method to perform an import after previously performing
@@ -129,9 +133,9 @@ To import your GitHub repository using a GitHub personal access token:
    1. Select **Generate token**.
 1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New project/repository**.
 1. Select **Import project** and then **GitHub**.
-1. Select **Authorize with GitHub**.
+1. If **Use a personal access token instead** is shown, select it. Otherwise, the token field is already visible.
 1. In the **Personal access token** field, paste the GitHub personal access token.
-1. Select **Authenticate**.
+1. Select **Continue**.
 1. Proceed to [selecting which repositories to import](#select-which-repositories-to-import).
 
 To use a different token to perform an import after previously performing

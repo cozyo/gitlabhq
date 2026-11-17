@@ -73,7 +73,7 @@ RSpec.shared_examples 'Debian packages upload authorize request' do |status, bod
       expect(response.media_type).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
       expect(json_response['TempPath']).to eq(Packages::PackageFileUploader.workhorse_local_upload_path)
       expect(json_response['RemoteObject']).to be_nil
-      expect(json_response['MaximumSize']).to be_nil
+      expect(json_response['MaximumSize']).to eq(container.actual_limits.debian_max_file_size)
     end
 
     context 'without a valid token', :verify_workhorse_jwt do

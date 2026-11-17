@@ -71,6 +71,25 @@ RSpec.describe 'Query.project(fullPath).inheritedCiVariables', feature_category:
     create(:ci_group_variable, group: subgroup)
   end
 
+  describe 'granular token authorization' do
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+    let_it_be(:variable) { create(:ci_group_variable, group: group) }
+
+    let(:user) { maintainer }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_variable] do
+      let(:skipped_data_path) { [:project, :inherited_ci_variables, :nodes, 0, :key] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project inherited_ci_variables] }
+    end
+  end
+
   context 'when user is not a project maintainer' do
     before do
       project.add_developer(user)

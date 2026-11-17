@@ -164,6 +164,15 @@ RSpec.describe SupplyChain::SigningCertificate, feature_category: :artifact_secu
 
       expect(described_class.for_project(project).with_active).to be_empty
     end
+
+    it 'returns the unexpired certificates for the project' do
+      active = create(:supply_chain_signing_certificate, project: project)
+      inactive = create(:supply_chain_signing_certificate, :inactive, project: project)
+      create(:supply_chain_signing_certificate, :inactive, project: project).update_column(:expires_at, 1.day.ago)
+      create(:supply_chain_signing_certificate, project: create(:project))
+
+      expect(described_class.for_project(project).not_expired).to contain_exactly(active, inactive)
+    end
   end
 
   describe 'encryption' do

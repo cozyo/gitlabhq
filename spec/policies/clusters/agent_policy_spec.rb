@@ -8,24 +8,10 @@ RSpec.describe Clusters::AgentPolicy, feature_category: :deployment_management d
   let(:policy) { described_class.new(user, cluster_agent) }
   let(:project) { cluster_agent.project }
 
+  it { expect(policy).to delegate_to(ProjectPolicy) }
+
   describe 'rules' do
     it { expect(policy).to be_disallowed :read_cluster_agent }
-
-    context 'when developer' do
-      before do
-        project.add_developer(user)
-      end
-
-      it { expect(policy).to be_disallowed :admin_cluster }
-    end
-
-    context 'when maintainer' do
-      before do
-        project.add_maintainer(user)
-      end
-
-      it { expect(policy).to be_allowed :admin_cluster }
-    end
 
     context 'when agent is ci_access authorized for project members' do
       before do

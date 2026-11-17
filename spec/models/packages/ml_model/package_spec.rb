@@ -17,6 +17,31 @@ RSpec.describe Packages::MlModel::Package, feature_category: :mlops do
     end
   end
 
+  describe '.orphaned' do
+    let_it_be(:orphaned) { create(:ml_model_package, :pending_destruction, project: project) }
+    let_it_be(:with_file) { create(:ml_model_package, :pending_destruction, project: project) }
+    let_it_be(:with_version) do
+      create(:ml_model_versions, :with_package).package.tap { |package| package.update!(status: :pending_destruction) }
+    end
+
+    let_it_be(:package_file) { create(:package_file, :pending_destruction, package: with_file) }
+
+    it 'returns pending_destruction packages without files and model versions' do
+      expect(described_class.orphaned).to contain_exactly(orphaned)
+    end
+
+    describe '.lock_orphaned_ids' do
+      it 'returns and locks the ids of orphaned packages, and skips locked rows', :aggregate_failures do
+        ids = nil
+        package_ids = [orphaned, with_file, with_version].map(&:id)
+        recorder = ActiveRecord::QueryRecorder.new { ids = described_class.lock_orphaned_ids(package_ids, 10) }
+
+        expect(ids).to contain_exactly(orphaned.id)
+        expect(recorder.log).to include(a_string_including('FOR UPDATE SKIP LOCKED'))
+      end
+    end
+  end
+
   describe '#valid?' do
     using RSpec::Parameterized::TableSyntax
 

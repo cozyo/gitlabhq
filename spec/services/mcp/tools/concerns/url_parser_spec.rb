@@ -101,6 +101,41 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
     end
   end
 
+  describe '#note_id_from_url' do
+    it 'returns the note ID from a note anchor' do
+      url = 'https://gitlab.com/namespace/project/-/merge_requests/1#note_123'
+
+      expect(service.send(:note_id_from_url, url)).to eq(123)
+    end
+
+    it 'returns the note ID from a diff comment link' do
+      url = 'https://gitlab.com/namespace/project/-/merge_requests/1/diffs?diff_id=2#note_456'
+
+      expect(service.send(:note_id_from_url, url)).to eq(456)
+    end
+
+    it 'returns nil for a URL without a note anchor' do
+      url = 'https://gitlab.com/namespace/project/-/merge_requests/1'
+
+      expect(service.send(:note_id_from_url, url)).to be_nil
+    end
+
+    it 'returns nil for a fragment that is not a note anchor' do
+      url = 'https://gitlab.com/namespace/project/-/merge_requests/1#diff-abc'
+
+      expect(service.send(:note_id_from_url, url)).to be_nil
+    end
+
+    it 'returns nil for a blank URL' do
+      expect(service.send(:note_id_from_url, '')).to be_nil
+    end
+
+    it 'raises ArgumentError for an invalid URL' do
+      expect { service.send(:note_id_from_url, 'not a valid url') }
+        .to raise_error(ArgumentError, /Invalid URL format/)
+    end
+  end
+
   describe '#parse_parent_url' do
     context 'with project URLs' do
       it 'parses simple project URL' do
@@ -309,6 +344,41 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
     end
   end
 
+  describe '#parse_job_url' do
+    it 'parses a job URL with subgroups, query parameters, and a fragment' do
+      url = 'https://gitlab.example.com/group/subgroup/project/-/jobs/42?foo=bar#L10'
+
+      expect(service.send(:parse_job_url, url)).to eq(
+        project_path: 'group/subgroup/project', job_id: 42, artifact_path: nil
+      )
+    end
+
+    it 'includes the expected URL shape in the error for an invalid path' do
+      url = 'https://gitlab.example.com/group/project/-/pipelines/42'
+
+      expect { service.send(:parse_job_url, url) }.to raise_error(
+        ArgumentError,
+        "Invalid job URL: '#{url}'. Expected a URL like https://gitlab.com/<project path>/-/jobs/<job id>"
+      )
+    end
+
+    %w[file raw].each do |kind|
+      context "with an artifact #{kind} URL" do
+        let(:url) { "https://gitlab.example.com/group/project/-/jobs/42/artifacts/#{kind}/reports/test%20file+1.txt" }
+
+        it 'rejects it by default' do
+          expect { service.send(:parse_job_url, url) }.to raise_error(ArgumentError, /Invalid job URL:/)
+        end
+
+        it 'decodes the artifact path when artifact URLs are allowed' do
+          expect(service.send(:parse_job_url, url, allow_artifact_path: true)).to eq(
+            project_path: 'group/project', job_id: 42, artifact_path: 'reports/test file+1.txt'
+          )
+        end
+      end
+    end
+  end
+
   describe '#parse_blob_url' do
     context 'with valid file URLs' do
       it 'parses a blob URL' do
@@ -490,6 +560,15 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
         expect { service.send(:resolve_parent_from_url, url) }
           .to raise_error(StandardError, /not found or inaccessible/)
       end
+    end
+  end
+
+  describe '#find_work_item_from_url' do
+    it 'resolves work item and returns the record' do
+      url = "https://gitlab.com/#{project.full_path}/-/work_items/#{work_item.iid}"
+      result = service.send(:find_work_item_from_url, url)
+
+      expect(result).to eq(work_item)
     end
   end
 

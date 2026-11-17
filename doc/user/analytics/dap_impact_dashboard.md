@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: View the impact of your usage of GitLab Duo Agent Platform across your organization.
 title: GitLab Duo Agent Platform Impact dashboard
 ---
@@ -9,19 +9,19 @@ title: GitLab Duo Agent Platform Impact dashboard
 {{< details >}}
 
 - Tier: Premium, Ultimate
-- Offering: GitLab.com
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 - Status: Beta
 
 {{< /details >}}
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/632113) in GitLab 19.5.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/632113) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `dap_impact_v1`. Disabled by default.
+- [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268734) and introduced as a [beta](../../policy/development_stages_support.md#beta) on GitLab Self-Managed and GitLab Dedicated in GitLab 19.6.
 
 {{< /history >}}
 
-This feature is in private [beta](../../policy/development_stages_support.md).
-To test this feature, you must [request access](https://gitlab.com/gitlab-org/gitlab/-/work_items/632123).
+This feature is in [beta](../../policy/development_stages_support.md#beta).
 Share your feedback in [issue 632127](https://gitlab.com/gitlab-org/gitlab/-/work_items/632127).
 
 The GitLab Duo Agent Platform Impact dashboard shows how your organization uses Agent Platform and what that usage costs.
@@ -81,9 +81,20 @@ The **Activity summary** section displays the following metrics:
 
 The **MR cycle time** section displays the following metrics:
 
-- **Created by Duo**: Number of merged merge requests created by GitLab Duo. Median and 75th percentile time in days from open to merged for merge requests.
-- **Not created by Duo**: Number of merged merge requests not created by GitLab Duo, but by users. Median and 75th percentile time in days from open to merged for merge requests.
-- **Merge requests created by Duo**: Number of merge requests created by GitLab Duo.
+- **Cycle time: Duo-created**: Median and 75th percentile time in days from open to merged for merge requests created by GitLab Duo. Includes the number of merged merge requests.
+- **Cycle time: all other**: Median and 75th percentile time in days from open to merged for merge requests that were not created by GitLab Duo and have human authors. Includes the number of merged merge requests.
+
+A merge request is created by GitLab Duo when an Agent Platform session records that it opened the merge request,
+whoever the author is. A merge request that a session was started from, for example to review it, counts as not created by GitLab Duo.
+
+The **all other** metrics exclude merge requests by bots, service accounts, and other non-human users,
+so they compare GitLab Duo with work done by people.
+
+The **Merge request volume** section displays the following metrics:
+
+- **Opened by Duo**: Number of merge requests created by GitLab Duo.
+- **Merged: Duo-created**: Number of merged merge requests created by GitLab Duo.
+- **Merged: all other**: Number of merged merge requests that were not created by GitLab Duo and have human authors.
 - **Duo created merge requests by status**: Number of merge requests created by GitLab Duo with current status over the selected period.
 
 The **Capability outcomes** section displays the following metrics:
@@ -100,6 +111,22 @@ The **Capability outcomes** section displays the following metrics:
 - **Canceled**: Number of canceled sessions of the Developer flow.
 - **Failed**: Number of failed sessions of the Developer flow.
 - **Agentic Developer sessions over time**: Number of completed, paused, canceled, and failed sessions of the Developer flow over the selected period.
+- **Failed by reason**: Number of failed sessions of the Developer flow, grouped by the reason recorded when the session failed:
+
+  - **no_activity**: The session was stopped by the stuck-session cleanup.
+  - **no_status_reported**: The CI workload ended without reporting a final status.
+  - **job_failed**: A CI job did not succeed.
+  - **workload_not_created**: The CI workload for the session could not be created.
+  - **preconditions_not_met**: No eligible runner was available for the session.
+    Before GitLab 19.6, this reason was also recorded when the namespace had no compute minutes left.
+  - **compute_minutes_used_up**: No runner was available because the namespace has no compute minutes left.
+  - **could_not_prepare_session**: GitLab could not prepare the session.
+  - **start_failed**: The session could not start.
+  - **api_reported**: The agent reported an error.
+  - **token_rejected**: The GitLab Duo Workflow Service rejected the session's token and did not run the session.
+  - **tool_rules_unavailable**: The GitLab Duo Workflow Service could not load the tool rules for the session and did not run the session.
+  - **Unknown**: No reason was recorded. This mostly affects sessions that failed before reasons were recorded.
+
 - **Agentic Fix Pipeline sessions**: Number of sessions of the Fix Pipeline flow.
 - **Suggestions posted**: Number of fix suggestions posted by GitLab Duo on failed pipelines.
 - **Suggestions applied**: Number of applied fix suggestions posted by GitLab Duo on failed pipelines.
@@ -117,14 +144,21 @@ The **Spend** tab displays metrics on how much Agent Platform features are being
 - **Chat**: Number of credits consumed by Chat sessions.
 - **Credits over time**: Number of credits used over time, stacked by capability.
 
+> [!note]
+> On GitLab Self-Managed, credit data syncs every six hours and requires a paid license.
+> The first sync imports up to 90 days of credit data. On larger instances, the first sync
+> can take several runs to complete.
+
 ## View the dashboard
 
 Prerequisites:
 
 - The Owner role for the group to view credit usage data.
+- For GitLab Self-Managed, [ClickHouse must be configured](../../integration/clickhouse.md)
+  and Siphon replication must be enabled.
 
 1. In the top bar, select **Search or go to** > **Explore**.
-1. In the left sidebar, select **Analytics dashboards**.
+1. In the left sidebar, select **GitLab Intelligence**.
 1. Select **DAP Impact**.
 1. Select the tabs to view the different metrics.
 1. Optional. By default the dashboard displays metrics for the top-level group in the last 30 days.
@@ -135,3 +169,8 @@ Prerequisites:
    - To reset the selected scope and period, select **Reset**.
 
 1. To analyze the displayed metrics with GitLab Duo, select **Analyze with Duo**.
+
+   GitLab Duo Chat opens with the [Data Analyst Agent](data_analyst.md), which reads the dashboard data.
+   The agent must be [turned on](../duo_agent_platform/agents/foundational_agents/_index.md#turn-foundational-agents-on-or-off)
+   for your [default GitLab Duo namespace](../profile/preferences.md#set-a-default-gitlab-duo-namespace).
+   If the agent is turned off, Chat can't analyze the dashboard and displays a warning.

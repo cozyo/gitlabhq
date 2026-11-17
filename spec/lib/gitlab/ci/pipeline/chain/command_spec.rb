@@ -101,6 +101,62 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
 
       it { is_expected.to be(false) }
     end
+
+    context 'when the full ref path does not exist' do
+      let(:origin_ref) { 'refs/merge-requests/999/train' }
+      let(:merge_request) { build_stubbed(:merge_request) }
+      let(:command) do
+        described_class.new(project: project, origin_ref: origin_ref, bridge: bridge, merge_request: merge_request)
+      end
+
+      context 'when creating a child pipeline' do
+        let(:bridge) { instance_double(Ci::Bridge, triggers_child_pipeline?: true) }
+
+        it { is_expected.to be(true) }
+
+        it 'classifies the ref from its path' do
+          expect(command.merge_request_ref?).to be(true)
+        end
+
+        context 'when the ref is a branch' do
+          let(:origin_ref) { 'refs/heads/deleted-branch' }
+
+          it { is_expected.to be(false) }
+        end
+
+        context 'when the ref is a tag' do
+          let(:origin_ref) { 'refs/tags/deleted-tag' }
+
+          it { is_expected.to be(false) }
+        end
+
+        context 'when the pipeline has no merge request' do
+          let(:merge_request) { nil }
+
+          it { is_expected.to be(false) }
+        end
+
+        context 'when skip_reference_existence_check_for_child_pipelines is disabled' do
+          before do
+            stub_feature_flags(skip_reference_existence_check_for_child_pipelines: false)
+          end
+
+          it { is_expected.to be(false) }
+        end
+      end
+
+      context 'when creating a multi-project pipeline' do
+        let(:bridge) { instance_double(Ci::Bridge, triggers_child_pipeline?: false) }
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when not triggered by a bridge' do
+        let(:bridge) { nil }
+
+        it { is_expected.to be(false) }
+      end
+    end
   end
 
   describe '#branch?' do

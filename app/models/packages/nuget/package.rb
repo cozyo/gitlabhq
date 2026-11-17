@@ -31,6 +31,18 @@ module Packages
           )
       end
 
+      # Equivalent versions can be stored as separate packages, so the package with the
+      # requested version comes first, then the newest. Build metadata does not change a
+      # NuGet version, so `2.0.0-alpha+build` has the requested version `2.0.0-alpha`.
+      scope :order_exact_version_first, ->(version) do
+        version = version.downcase
+        exact = arel_table[:version].lower.eq(version)
+          .or(arel_table[:version].matches("#{sanitize_sql_like(version)}+%"))
+        exact_version = Arel::Nodes::Case.new.when(exact).then(0).else(1)
+
+        reorder(exact_version, created_at: :desc)
+      end
+
       scope :including_dependency_links_with_nuget_metadatum, -> do
         includes(dependency_links: [:dependency, :nuget_metadatum])
       end
@@ -44,6 +56,12 @@ module Packages
 
       def normalized_nuget_version
         nuget_metadatum&.normalized_version
+      end
+
+      def nuget_file_name(pushed_version, symbol: false)
+        file_version = Packages::Nuget::Metadatum.release_version?(pushed_version) ? version : pushed_version
+
+        "#{name.downcase}.#{file_version.downcase}.#{symbol ? 'snupkg' : 'nupkg'}"
       end
     end
   end

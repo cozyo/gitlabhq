@@ -2,6 +2,10 @@
 
 module Notes
   class ResolveService < ::BaseService
+    prepend RateLimitedService
+
+    rate_limit key: :discussions_resolve, opts: { scope: { user: :current_user } }
+
     def execute(note)
       # Already resolved: no-op to avoid re-posting the "resolved all threads" note.
       return if note.resolved?

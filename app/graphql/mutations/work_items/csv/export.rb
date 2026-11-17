@@ -30,11 +30,9 @@ module Mutations
           project_path = args.delete(:project_path)
           project = authorized_find!(project_path)
 
-          # This is some old code, moved to a different module. We should definitely seek to move this code
-          # to a service class.
-          # rubocop:disable CodeReuse/Worker -- see above
-          IssuableExportCsvWorker.perform_async(:work_item, current_user.id, project.id, prepare_finder_params(args))
-          # rubocop:enable CodeReuse/Worker
+          ::Issuables::ScheduleCsvExportService.new(
+            type: :work_item, current_user: current_user, project: project, params: prepare_finder_params(args)
+          ).execute
 
           {
             message: format(

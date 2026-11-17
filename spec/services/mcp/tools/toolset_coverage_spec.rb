@@ -26,4 +26,29 @@ RSpec.describe 'MCP tool toolset declarations', feature_category: :ai_agents do
           "metadata (service classes) or route_setting :mcp (API routes)."
     end
   end
+
+  describe 'the MCP server tools page' do
+    let(:page) { Rails.root.join('doc/user/model_context_protocol/mcp_server_tools.md').read }
+    let(:sections) do
+      page.split(/^## `/).drop(1).to_h do |section|
+        [section[/\A\w+/], section[/^This tool is part of the \[`(\w+)`\]/, 1]]
+      end
+    end
+
+    it 'names the declared toolset in each tool section', :aggregate_failures do
+      Mcp::Tools::Manager.new.tools.slice(*sections.keys).each do |name, tool|
+        expect(sections[name]).to eq(tool.toolset.to_s),
+          "The `#{name}` section should say it is part of the `#{tool.toolset}` toolset."
+      end
+    end
+
+    it 'lists each tool section under its toolset in the tools-by-toolset table' do
+      table = page[/^## Tools by toolset\n(.*?)^## /m, 1]
+      rows = table.scan(/^\| `(\w+)` \| (.+) \|$/).flat_map do |toolset, tools|
+        tools.scan(/\[`(\w+)`\]\(#/).flatten.map { |name| [name, toolset] }
+      end
+
+      expect(rows).to match_array(sections.to_a)
+    end
+  end
 end

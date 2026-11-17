@@ -247,8 +247,8 @@ module Groups
       return false if group.crm_settings&.source_group
       return false if group.crm_group == @new_parent_group.crm_group
 
-      return true if group.crm_group.contacts.exists? && !current_user.can?(:admin_crm_contact, @new_parent_group.root_ancestor)
-      return true if group.crm_group.crm_organizations.exists? && !current_user.can?(:admin_crm_organization, @new_parent_group.root_ancestor)
+      return true if group.crm_group.contacts.exists? && !Ability.allowed?(current_user, :create_crm_contact, @new_parent_group.root_ancestor)
+      return true if group.crm_group.crm_organizations.exists? && !Ability.allowed?(current_user, :admin_crm_organization, @new_parent_group.root_ancestor)
 
       false
     end
@@ -373,7 +373,8 @@ module Groups
     # rubocop: enable CodeReuse/ActiveRecord
 
     def namespace_parent_allows_two_factor_auth
-      @new_parent_group.namespace_settings.allow_mfa_for_subgroups
+      # Match Group#parent_allows_two_factor_authentication?, which reads the root's setting.
+      @new_parent_group.root_ancestor.namespace_settings.allow_mfa_for_subgroups
     end
 
     def ensure_ownership
@@ -389,6 +390,8 @@ module Groups
     end
 
     def refresh_project_authorizations
+      return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+
       AuthorizedProjectUpdate::ProjectAccessChangedService.new(projects_requiring_authorization_refresh).execute
 
       # If a step between the parent change committing

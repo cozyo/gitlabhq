@@ -546,6 +546,44 @@ You can verify whether GitLab is appropriately redirecting your session to the `
 
 The above spec is verbose, written specifically this way to ensure the idea behind the implementation is clear. We recommend following the practices detailed within our [Beginner's guide to writing end-to-end tests](../beginners_guide/_index.md).
 
+## Tests against a Cell
+
+To run tests against a [Cell](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/cells/)
+through the [HTTP router](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/cells/http_routing_service/),
+set `QA_RUNNING_ON_CELL=true`.
+This setting:
+
+- Excludes tests tagged [`:skip_cells`](../best_practices/rspec_metadata_tests.md).
+- Fails the fabrication of a resource created through the API if the resource is not available afterwards,
+  instead of only logging it.
+
+The HTTP router routes requests to the Cell based on the Topology Service claims of the user,
+so no routing cookie is needed:
+
+- Browser sign-in routes by the username or email claim,
+  and later requests route by the session cookie the Cell issues.
+- API requests route by the token of the user.
+  Git over HTTP routes by the username.
+
+As a result:
+
+- Every user the tests use must exist on the Cell, for example `GITLAB_USERNAME`, `GITLAB_ADMIN_USERNAME`,
+  and `GITLAB_QA_USERNAME_1`.
+  Users the tests create through the admin API are created on the Cell.
+- A browser that never signs in, for example in sign-up flows, reaches the legacy cell,
+  not the Cell under test.
+
+For example:
+
+```shell
+QA_RUNNING_ON_CELL=true QA_COOKIES="gitlab_canary=false" bin/qa Test::Instance::Staging <YOUR SPECIFIC TAGS OR TESTS>
+```
+
+For backward compatibility, a `_gitlab_session` cookie whose value starts with `cell-` in `QA_COOKIES`
+is still treated as a Cell run.
+This fallback is temporary.
+Use `QA_RUNNING_ON_CELL` instead.
+
 ## Tests for GitLab as OpenID Connect (OIDC) and OAuth provider
 
 To run the [`login_via_oauth_and_oidc_with_gitlab_as_idp_spec`](https://gitlab.com/gitlab-org/gitlab/-/blob/2e2c8bcfa4f68cd39041806af531038ce4d2ab04/qa/qa/specs/features/browser_ui/1_manage/login/login_via_oauth_and_oidc_with_gitlab_as_idp_spec.rb) on your local machine:

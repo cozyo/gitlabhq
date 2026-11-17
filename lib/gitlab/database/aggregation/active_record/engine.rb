@@ -55,14 +55,14 @@ module Gitlab
             metric_aliases = []
 
             plan.dimensions.each do |dimension|
-              local_ctx = context.merge(dimension.definition.name => dimension.configuration)
+              local_ctx = context.merge(dimension.definition.name => dimension.parameters)
               alias_name = column_alias(dimension)
               projections << dimension.definition.to_arel(local_ctx).as(alias_name)
               dimension_aliases << alias_name
             end
 
             plan.metrics.each do |metric|
-              local_ctx = context.merge(metric.definition.name => metric.configuration)
+              local_ctx = context.merge(metric.definition.name => metric.parameters)
               alias_name = column_alias(metric)
               projections << metric.definition.to_arel(local_ctx).as(alias_name)
               metric_aliases << alias_name

@@ -86,13 +86,13 @@ export default {
   emits: ['set-filters', 'view-all-sessions'],
   data() {
     return {
+      isShowingLabels: undefined,
       limitBeforeCounter: 2,
       maxRender: 3,
       maxCounter: 99,
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     isShowingLabels: {
       query: isShowingLabelsQuery,
       update: (data) => data.isShowingLabels,
@@ -150,7 +150,10 @@ export default {
       return this.isEpicBoard && this.hasChildren;
     },
     showLabelFooter() {
-      return this.isShowingLabels && this.item.labels.filter(this.isNonListLabel).length > 0;
+      return (
+        this.isShowingLabels &&
+        this.item.labels.filter((label) => this.isNonListLabel(label)).length > 0
+      );
     },
     itemReferencePath() {
       const { referencePath } = this.item;
@@ -160,7 +163,10 @@ export default {
       return this.itemReferencePath.split('/').slice(-1)[0];
     },
     orderedLabels() {
-      return sortBy(this.item.labels.filter(this.isNonListLabel), 'title');
+      return sortBy(
+        this.item.labels.filter((label) => this.isNonListLabel(label)),
+        'title',
+      );
     },
     descendantCounts() {
       return this.item.descendantCounts;

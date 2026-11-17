@@ -1,7 +1,6 @@
 import { set, isEmpty } from 'lodash-es';
 import { produce } from 'immer';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { findWidget } from '~/work_items/list/utils';
 import { newDate, toISODateFormat } from '~/lib/utils/datetime_utility';
 import { updateDraft } from '~/lib/utils/autosave';
 import {
@@ -11,7 +10,6 @@ import {
   getNewWorkItemAutoSaveKey,
   getNewWorkItemWidgetsAutoSaveKey,
   newWorkItemFullPath,
-  getWorkItemWidgets,
   getWorkItemFeatures,
 } from '../utils';
 import {
@@ -54,18 +52,6 @@ const WIDGET_TYPE_TO_FEATURE_ATTRIBUTE = {
 };
 
 // eslint-disable-next-line max-params
-const updateWidget = (draftData, widgetType, newData, nodePath) => {
-  /** set all other values other than when it is undefined including null/0 or empty array as well */
-  /** we have to make sure we do not pass values when custom types are introduced */
-  if (newData === undefined) return;
-
-  if (draftData.namespace) {
-    const widget = findWidget(widgetType, draftData.namespace.workItem);
-    set(widget, nodePath, newData);
-  }
-};
-
-// eslint-disable-next-line max-params
 const updateFeatures = (draftData, widgetType, newData, nodePath) => {
   if (newData === undefined) return;
 
@@ -97,14 +83,12 @@ const updateDatesWidget = (draftData, dates) => {
 };
 
 // Writes the selection through to the CRM contacts query and returns the widget for the draft.
-const updateCrmContactsWidget = ({ cache, variables, crmContacts, useWorkItemFeatures }) => {
+const updateCrmContactsWidget = ({ cache, variables, crmContacts }) => {
   if (crmContacts !== undefined) {
     cache.updateQuery({ query: workItemCrmContactsQuery, variables }, (sourceData) =>
       sourceData
         ? produce(sourceData, (draftData) => {
-            const updateFn = useWorkItemFeatures ? updateFeatures : updateWidget;
-
-            updateFn(draftData, WIDGET_TYPE_CRM_CONTACTS, crmContacts, 'contacts.nodes');
+            updateFeatures(draftData, WIDGET_TYPE_CRM_CONTACTS, crmContacts, 'contacts.nodes');
           })
         : sourceData,
     );
@@ -154,7 +138,6 @@ export const updateNewWorkItemCache = (input, cache) => {
     healthStatus,
     fullPath,
     workItemType,
-    useWorkItemFeatures = false,
     assignees,
     color,
     title,
@@ -176,7 +159,7 @@ export const updateNewWorkItemCache = (input, cache) => {
     const variables = {
       fullPath: newWorkItemFullPath(fullPath, workItemType),
       iid: NEW_WORK_ITEM_IID,
-      useWorkItemFeatures,
+      useWorkItemFeatures: true,
     };
 
     cache.updateQuery({ query, variables }, (sourceData) =>
@@ -235,9 +218,7 @@ export const updateNewWorkItemCache = (input, cache) => {
         ];
 
         widgetUpdates.forEach(({ widgetType, newData, nodePath }) => {
-          const updateFn = useWorkItemFeatures ? updateFeatures : updateWidget;
-
-          updateFn(draftData, widgetType, newData, nodePath);
+          updateFeatures(draftData, widgetType, newData, nodePath);
         });
 
         updateDatesWidget(draftData, rolledUpDates);
@@ -255,7 +236,6 @@ export const updateNewWorkItemCache = (input, cache) => {
       cache,
       variables,
       crmContacts,
-      useWorkItemFeatures,
     });
 
     const newData = cache.readQuery({ query, variables });
@@ -270,10 +250,7 @@ export const updateNewWorkItemCache = (input, cache) => {
     const isQueryDataValid = !isEmpty(newData) && newData?.namespace?.workItem;
 
     if (isQueryDataValid && autosaveKey) {
-      const cacheFn = newData?.namespace?.workItem?.features
-        ? getWorkItemFeatures
-        : getWorkItemWidgets;
-      const draftWidgets = cacheFn(newData);
+      const draftWidgets = getWorkItemFeatures(newData);
 
       if (crmContactsWidget) {
         draftWidgets[WIDGET_TYPE_CRM_CONTACTS] = {

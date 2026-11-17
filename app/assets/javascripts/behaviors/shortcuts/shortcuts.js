@@ -2,14 +2,14 @@ import $ from 'jquery';
 import { flatten } from 'lodash-es';
 import Vue, { defineAsyncComponent } from 'vue';
 import { parseBoolean } from '@gitlab/frontend-utils';
-import { MARKDOWN_EVENT_TOGGLE } from '~/behaviors/preview_markdown';
+import { MARKDOWN_EVENT_TOGGLE } from '~/behaviors/preview_markdown_events';
 import { InternalEvents } from '~/tracking';
 import { FIND_FILE_SHORTCUT_CLICK } from '~/tracking/constants';
 import { Mousetrap, addStopCallback, suppressShortcutsUntilInputFocus } from '~/lib/mousetrap';
 import { getCookie, setCookie } from '~/lib/utils/common_utils';
 import { setGitlabNext, isGitlabNextEnabled } from '~/lib/utils/gitlab_next';
 import { waitForElement } from '~/lib/utils/dom_utils';
-import findAndFollowLink from '~/lib/utils/navigation_utility';
+import { findAndFollowLink } from '~/lib/utils/navigation_utility';
 import { refreshCurrentPage } from '~/lib/utils/url_utility';
 import {
   keysFor,

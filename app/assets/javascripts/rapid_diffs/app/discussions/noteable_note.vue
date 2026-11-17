@@ -23,6 +23,9 @@ export default {
     NoteHeader,
     NoteActions,
     NoteBody,
+    DuoCodeReviewFindingRow: defineAsyncComponent(
+      () => import('ee_component/notes/components/duo_code_review_finding_row.vue'),
+    ),
     NoteSessionBar: defineAsyncComponent(
       () => import('ee_component/ai/shared/widgets/note_session_bar.vue'),
     ),
@@ -145,10 +148,7 @@ export default {
       return this.author.username === 'amazon-q';
     },
     hasSession() {
-      return (
-        this.glFeatures.noteAgentSessionBar &&
-        Boolean(this.note.duo_session_id_triggered && this.note.duo_session_agent_name)
-      );
+      return Boolean(this.note.duo_session_id_triggered && this.note.duo_session_agent_name);
     },
     agentPresence() {
       if (!this.glFeatures.agentPresenceConsolidation) return null;
@@ -275,6 +275,11 @@ export default {
             timelineLayout,
         }"
       >
+        <duo-code-review-finding-row
+          v-if="note.duo_code_review_finding"
+          :finding="note.duo_code_review_finding"
+          class="gl-px-4"
+        />
         <div
           v-if="glSlots().headline"
           class="gl-border-b gl-border-section gl-px-4 gl-py-3 gl-text-subtle"

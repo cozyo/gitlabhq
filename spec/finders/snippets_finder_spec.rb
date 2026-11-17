@@ -658,7 +658,8 @@ RSpec.describe SnippetsFinder do
     it_behaves_like 'a finder with external authorization service' do
       let(:org) { create(:organization) }
       let(:project) { create(:project, organization: org) }
-      let!(:subject) { create(:project_snippet, project: project) }
+      subject! { create(:project_snippet, project: project) }
+
       let(:execute) { described_class.new(user, organization_id: org.id).execute }
       let(:project_execute) { described_class.new(user, project: project, organization_id: org.id).execute }
     end

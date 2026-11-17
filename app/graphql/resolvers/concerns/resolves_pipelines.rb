@@ -38,7 +38,8 @@ module ResolvesPipelines
       description: "Filter pipelines by their source."
     argument :ids, [GraphQL::Types::ID],
       required: false,
-      description: "Filter pipelines by their Global IDs. Maximum 20 IDs per request."
+      description: "Filter pipelines by their Global IDs. Maximum 20 IDs per request. " \
+        "Child pipelines are included when requested by ID."
 
     argument :updated_after, Types::TimeType,
       required: false,

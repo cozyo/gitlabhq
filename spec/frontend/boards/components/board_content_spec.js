@@ -291,6 +291,7 @@ describe('BoardContent', () => {
 
   describe('when all columns cannot find active item', () => {
     beforeEach(() => {
+      removeParams.mockReturnValue('/boards');
       createComponent();
 
       findBoardColumns().wrappers.forEach((column) => {
@@ -298,12 +299,30 @@ describe('BoardContent', () => {
       });
     });
 
-    it('calls `updateHistory`', () => {
-      expect(updateHistory).toHaveBeenCalled();
+    it('removes the invalid panel parameter without adding a history entry', () => {
+      expect(updateHistory).toHaveBeenCalledWith({
+        url: '/boards',
+        replace: true,
+      });
     });
 
     it('calls `removeParams`', () => {
       expect(removeParams).toHaveBeenCalledWith([DETAIL_VIEW_QUERY_PARAM_NAME]);
+    });
+  });
+
+  describe('when browser history starts another active item lookup', () => {
+    beforeEach(() => {
+      createComponent();
+      findBoardColumns().at(0).vm.$emit('cannot-find-active-item');
+
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      findBoardColumns().at(0).vm.$emit('cannot-find-active-item');
+    });
+
+    it('does not combine missing columns from different lookups', () => {
+      expect(updateHistory).not.toHaveBeenCalled();
+      expect(removeParams).not.toHaveBeenCalled();
     });
   });
 

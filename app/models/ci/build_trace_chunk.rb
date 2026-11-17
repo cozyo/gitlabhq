@@ -59,6 +59,21 @@ module Ci
         STORE_TYPES[:fog].available? ? :fog : :database
       end
 
+      # Returns up to `limit` distinct [build_id, partition_id] pairs with chunks, in build_id order.
+      # Filtering on build_id lets the index scan start at the cursor instead of at the first chunk.
+      def build_keys_after(build_id, up_to:, limit:)
+        where(arel_table[:build_id].gt(build_id))
+          .where(arel_table[:build_id].lteq(up_to))
+          .distinct
+          .order(:build_id, :partition_id)
+          .limit(limit)
+          .pluck(:build_id, :partition_id)
+      end
+
+      def last_build_id
+        maximum(:build_id)
+      end
+
       def get_store_class(store)
         store = store.to_sym
 

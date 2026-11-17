@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: CI/CD settings
 ---
@@ -248,6 +248,25 @@ The Jenkins migration banner is displayed by default. To hide it:
 
 1. Select the **Show the migrate from Jenkins banner** checkbox.
 1. Select **Save changes**.
+
+#### Require authentication for the CI Lint API
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267969) in GitLab 19.6.
+
+{{< /history >}}
+
+By default, unauthenticated users can use the [CI Lint API](../../api/lint.md#validate-existing-cicd-configuration)
+to validate the CI/CD configuration of public projects.
+
+To require authentication for this endpoint:
+
+1. Select the **Require authentication for the CI Lint API** checkbox.
+1. Select **Save changes**.
+
+When this setting is turned on, requests that use a CI/CD job token (`CI_JOB_TOKEN`)
+also return `401 Unauthorized`, because this endpoint doesn't accept job tokens.
 
 ## Access package registry settings
 

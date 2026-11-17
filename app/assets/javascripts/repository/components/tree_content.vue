@@ -1,6 +1,12 @@
 <script>
 import paginatedTreeQuery from 'shared_queries/repository/paginated_tree.query.graphql';
 import { createAlert } from '~/alert';
+import { performanceMarkAndMeasure } from '~/performance/utils';
+import {
+  REPO_TREE_LOAD_START,
+  REPO_TREE_FIRST_ROW_RENDERED,
+  REPO_TREE_FIRST_ROW,
+} from '~/performance/constants';
 import {
   TREE_PAGE_SIZE,
   TREE_PAGE_LIMIT,
@@ -46,6 +52,7 @@ export default {
   },
   data() {
     return {
+      firstRowRecorded: false,
       commits: [],
       projectPath: '',
       nextPageCursor: '',
@@ -75,21 +82,8 @@ export default {
     },
   },
 
-  watch: {
-    path(newPath, oldPath) {
-      // Skip on initial mount
-      if (!oldPath) return;
-
-      // Refetch when path changes
-      if (newPath !== oldPath) {
-        this.entries.trees = [];
-        this.entries.submodules = [];
-        this.entries.blobs = [];
-        this.nextPageCursor = '';
-        resetRequestedCommits();
-        this.fetchFiles();
-      }
-    },
+  created() {
+    this.startContentTiming();
   },
   mounted() {
     eventHub.$on(LOCK_UPDATED_EVENT, this.refreshCommitData);
@@ -104,6 +98,24 @@ export default {
     eventHub.$off(LOCK_UPDATED_EVENT, this.refreshCommitData);
   },
   methods: {
+    startContentTiming() {
+      this.firstRowRecorded = false;
+      // Each folder visit gets its own timing.
+      performance.clearMarks(REPO_TREE_LOAD_START);
+      performance.clearMarks(REPO_TREE_FIRST_ROW_RENDERED);
+      performanceMarkAndMeasure({ mark: REPO_TREE_LOAD_START, sync: true });
+    },
+    recordFirstRowRendered() {
+      if (this.firstRowRecorded) return;
+      this.firstRowRecorded = true;
+
+      performanceMarkAndMeasure({
+        mark: REPO_TREE_FIRST_ROW_RENDERED,
+        measures: [{ name: REPO_TREE_FIRST_ROW, start: REPO_TREE_LOAD_START }],
+        // Measure the DOM update before paint, rather than waiting for an animation frame.
+        sync: true,
+      });
+    },
     fetchFiles() {
       const originalPath = this.path;
       this.isLoadingFiles = true;
@@ -216,6 +228,7 @@ export default {
       :commits="commits"
       @show-more="handleShowMore"
       @row-appear="handleRowAppear"
+      @row-rendered="recordFirstRowRendered"
     />
     <file-preview v-if="readme" :blob="readme" />
   </div>

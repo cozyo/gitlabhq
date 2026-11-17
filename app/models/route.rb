@@ -3,7 +3,6 @@
 class Route < ApplicationRecord
   include CaseSensitivity
   include Gitlab::SQL::Pattern
-  include EachBatch
   include AfterCommitQueue
   include Cells::Claimable
 

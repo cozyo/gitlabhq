@@ -1,6 +1,6 @@
 import { setActivePinia } from 'pinia';
 import discussionWithTwoUnresolvedNotes from 'test_fixtures/merge_requests/resolved_diff_discussion.json';
-import { DESC, ASC, NOTEABLE_TYPE_MAPPING } from '~/notes/constants';
+import { DESC, ASC, NOTEABLE_TYPE_MAPPING, MR_FILTER_OPTIONS } from '~/notes/constants';
 import { createCustomGetters, createTestPinia } from 'helpers/pinia_helpers';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useDiscussions } from '~/notes/store/discussions';
@@ -127,6 +127,36 @@ describe('Getters Notes Store', () => {
         expect(discussions).toContainEqual(discussion);
         expect(discussions).not.toContainEqual(normalDiscussion);
         expect(discussions).toContainEqual(individualBotNote);
+      });
+
+      describe('when the status filter is cleared', () => {
+        const systemNote = (iconName) => {
+          const discussion = JSON.parse(JSON.stringify(discussionMock));
+          discussion.notes[0].system = true;
+          discussion.notes[0].system_note_icon_name = iconName;
+          return discussion;
+        };
+
+        beforeEach(() => {
+          store.noteableData = { targetType: 'merge_request' };
+          store.mergeRequestFilters = MR_FILTER_OPTIONS.map(({ value }) => value).filter(
+            (value) => value !== 'status',
+          );
+        });
+
+        it.each(['merge-request-close', 'work-item-issue'])('hides %s system notes', (icon) => {
+          const statusNote = systemNote(icon);
+          discussionsStore.discussions = [statusNote];
+
+          expect(getDiscussions()).not.toContainEqual(statusNote);
+        });
+
+        it('keeps notes from other filters', () => {
+          const labelNote = systemNote('label');
+          discussionsStore.discussions = [labelNote];
+
+          expect(getDiscussions()).toContainEqual(labelNote);
+        });
       });
     });
 

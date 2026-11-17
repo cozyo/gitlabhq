@@ -47,6 +47,21 @@ RSpec.describe Projects::RunnerProjectsController, feature_category: :fleet_visi
         expect(response).to redirect_to project_runners_path(project)
       end
     end
+
+    context 'when the user cannot assign runners to the project' do
+      let_it_be(:developer) { create(:user, developer_of: project, maintainer_of: source_project) }
+      let(:project_runner) { create(:ci_runner, :project, projects: [source_project]) }
+
+      before do
+        sign_in(developer)
+      end
+
+      it 'returns 404 and does not assign the runner' do
+        expect { send_create }.not_to change { project.runner_projects.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
   end
 
   describe '#destroy' do
@@ -87,6 +102,20 @@ RSpec.describe Projects::RunnerProjectsController, feature_category: :fleet_visi
           expect(response).to have_gitlab_http_status(:redirect)
           expect(flash[:alert]).to be_present
           expect(response).to redirect_to project_runners_path(request_project)
+        end
+      end
+
+      context 'when the user cannot unassign runners from the project' do
+        let_it_be(:developer) { create(:user, developer_of: project) }
+
+        before do
+          sign_in(developer)
+        end
+
+        it 'returns 404 and does not unassign the runner' do
+          expect { send_destroy }.not_to change { project.runner_projects.count }
+
+          expect(response).to have_gitlab_http_status(:not_found)
         end
       end
     end

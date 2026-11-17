@@ -71,13 +71,11 @@ describe('Work item add note', () => {
     parentId = null,
     hideFullscreenMarkdownButton = false,
     archived = false,
-    workItemFeaturesField = false,
   } = {}) => {
     const workItemResponse = workItemByIidResponseFactory({
       canCreateNote,
       emailParticipantsWidgetPresent,
       archived,
-      ...(workItemFeaturesField && { features: {} }),
     });
     workItemResponseHandler = jest.fn().mockResolvedValue(workItemResponse);
 
@@ -103,9 +101,6 @@ describe('Work item add note', () => {
 
     wrapper = shallowMountExtended(WorkItemAddNote, {
       apolloProvider,
-      provide: {
-        glFeatures: { workItemFeaturesField },
-      },
       propsData: {
         fullPath: 'test-project-path',
         workItemId: workItemResponse.data.namespace.workItem.id,
@@ -131,6 +126,13 @@ describe('Work item add note', () => {
       findReplyPlaceholder().vm.$emit('focus');
     }
   };
+
+  it('passes the thread participants to the comment form', async () => {
+    await createComponent();
+    await wrapper.setProps({ threadParticipants: ['arlie'] });
+
+    expect(findCommentForm().props('threadParticipants')).toEqual(['arlie']);
+  });
 
   describe('adding a comment', () => {
     describe.each`
@@ -449,11 +451,7 @@ describe('Work item add note', () => {
     expect(wrapper.attributes('class')).toContain('internal-note');
   });
 
-  describe.each`
-    description                    | workItemFeaturesField
-    ${'when using `widgets` key'}  | ${false}
-    ${'when using `features` key'} | ${true}
-  `('when the notes query is cached in the $description', ({ workItemFeaturesField }) => {
+  describe('when the notes query is cached', () => {
     // The cache read in `addDiscussionToCache` must resolve the same branch of
     // `workItemNotesByIidQuery` that `work_item_notes.vue` wrote, otherwise the
     // read misses, the update is silently skipped, and the new note only ever
@@ -462,7 +460,7 @@ describe('Work item add note', () => {
     const notesQueryVariables = {
       fullPath: 'test-project-path',
       iid: '1',
-      useWorkItemFeatures: workItemFeaturesField,
+      useWorkItemFeatures: true,
     };
 
     const readCachedDiscussionIds = () => {
@@ -491,9 +489,7 @@ describe('Work item add note', () => {
               ...workItem,
               id,
               iid: '1',
-              ...(workItemFeaturesField
-                ? { features: { __typename: 'WorkItemFeatures', notes: notesWidget } }
-                : { widgets: [notesWidget] }),
+              features: { __typename: 'WorkItemFeatures', notes: notesWidget },
             },
           },
         },
@@ -501,7 +497,7 @@ describe('Work item add note', () => {
     };
 
     it('adds the newly created note to the cached discussions', async () => {
-      await createComponent({ workItemFeaturesField });
+      await createComponent();
       seedNotesCache(wrapper.props('workItemId'));
 
       const discussionIdsBefore = readCachedDiscussionIds();
@@ -513,6 +509,35 @@ describe('Work item add note', () => {
         ...discussionIdsBefore,
         'gid://gitlab/Discussion/c872ba2d7d3eb780d2255138d67ca8b04f65b122',
       ]);
+    });
+
+    it('keeps the cached discussions when the work item is refetched after a type change', async () => {
+      await createComponent({
+        mutationHandler: jest.fn().mockResolvedValue(
+          createWorkItemNoteResponse({
+            errors: ['Commands only Type changed successfully.', 'Command names ["type"]'],
+          }),
+        ),
+      });
+      seedNotesCache(wrapper.props('workItemId'));
+
+      const discussionIdsBefore = readCachedDiscussionIds();
+      const fetchesBefore = workItemResponseHandler.mock.calls.length;
+
+      workItemResponseHandler.mockResolvedValue(
+        workItemByIidResponseFactory({
+          updatedAt: '2023-01-01T13:00:00Z',
+          features: {},
+        }),
+      );
+      findCommentForm().vm.$emit('submit-form', { commentText: '/type Issue' });
+      await waitForPromises();
+
+      expect(readCachedDiscussionIds()).toEqual([
+        ...discussionIdsBefore,
+        'gid://gitlab/Discussion/c872ba2d7d3eb780d2255138d67ca8b04f65b122',
+      ]);
+      expect(workItemResponseHandler.mock.calls.length).toBeGreaterThan(fetchesBefore);
     });
   });
 
@@ -608,6 +633,22 @@ describe('Work item add note', () => {
         buttonTitle: 'Resolve thread',
       });
     });
+
+    describe('when the discussion is resolved', () => {
+      beforeEach(async () => {
+        await createComponent({
+          isDiscussionResolvable: true,
+          isDiscussionResolved: true,
+          isEditing: false,
+        });
+      });
+
+      it('emits `resolve` to reopen the thread when the button is clicked', () => {
+        findResolveDiscussionButton().vm.$emit('on-click');
+
+        expect(wrapper.emitted('resolve')).toEqual([[]]);
+      });
+    });
   });
 
   it('passes the `parentId` prop down to the `WorkItemCommentForm` component', async () => {
@@ -620,5 +661,11 @@ describe('Work item add note', () => {
     await createComponent({ hideFullscreenMarkdownButton: true });
 
     expect(findCommentForm().props('hideFullscreenMarkdownButton')).toBe(true);
+  });
+
+  it('marks the comment form as a reply form', async () => {
+    await createComponent();
+
+    expect(findCommentForm().props('isReplyForm')).toBe(true);
   });
 });

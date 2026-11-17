@@ -2,6 +2,8 @@
 
 module Ci
   class BuildCancelService
+    include Ci::JobRateLimitable
+
     def initialize(build, user, force = false)
       @build = build
       @user = user
@@ -9,6 +11,9 @@ module Ci
     end
 
     def execute
+      throttled_response = rate_limited_response
+      return throttled_response if throttled_response
+
       return forbidden unless allowed?
       return unprocessable_entity unless build.cancelable? || (force && allowed_to_force?)
 
@@ -24,13 +29,24 @@ module Ci
     private
 
     attr_reader :build, :user, :force
+    alias_method :current_user, :user
+
+    def project
+      build.project
+    end
+
+    def rate_limited_response
+      job_rate_limited_response(
+        build, key: :job_cancel, per_project_key: :job_cancel_per_project, log_message: 'Job cancel rate limit exceeded'
+      )
+    end
 
     def allowed?
-      user.can?(:cancel_build, build)
+      Ability.allowed?(user, :cancel_build, build)
     end
 
     def allowed_to_force?
-      build.force_cancelable? && user.can?(:force_cancel_build, build)
+      build.force_cancelable? && Ability.allowed?(user, :force_cancel_build, build)
     end
 
     def forbidden

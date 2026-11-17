@@ -17,7 +17,7 @@ module UserSettings
       if @gpg_key.persisted?
         redirect_to user_settings_gpg_keys_path
       else
-        @gpg_keys = current_user.gpg_keys.select(&:persisted?)
+        @gpg_keys = current_user.gpg_keys.with_subkeys
         render :index
       end
     end

@@ -1,9 +1,14 @@
+import { s__ } from '~/locale';
+
 // Note: all constants defined here are considered internal implementation
 // details for the sidebar. They should not be imported by anything outside of
 // the super_sidebar directory.
 
 export const SETTINGS_DISCLOSURE_PORTAL_NAME = 'super-sidebar-settings-disclosure';
 export const SETTINGS_MENU_ITEM_ID = 'settings_menu';
+
+export const SIDEBAR_PREFERENCES_TOGGLE_ID = 'super-sidebar-preferences-toggle';
+export const FEATURE_LIBRARY_TRIGGER_ID = 'super-sidebar-feature-library-trigger';
 
 // Shared default for the pin context injected/passed into nav items.
 export const DEFAULT_PIN_CONTEXT = {
@@ -58,20 +63,43 @@ export const SIDEBAR_COOKIE_EXPIRATION = 365 * 10;
 export const SIDEBAR_PINNED_GROUPS_EXPANDED_STORAGE_KEY = 'super-sidebar-pinned-groups-expanded';
 
 export const PINNED_NAV_STORAGE_KEY = 'super-sidebar-pinned-nav-item-clicked';
+export const SECTION_NAV_STORAGE_KEY = 'super-sidebar-section-nav-item-clicked';
 
-// The three mutually-exclusive ways the pinnable sidebar can present its
-// navigation while hide_unpinned_sidebar_items is enabled.
-export const SIDEBAR_NAV_MODE_PINNED_ONLY = 'pinned_only';
-export const SIDEBAR_NAV_MODE_ALL_CATEGORIES = 'all_categories';
-export const SIDEBAR_NAV_MODE_GROUPED_PINS = 'grouped_pins';
+// The mutually-exclusive ways the pinnable sidebar can present its navigation
+// while hide_unpinned_sidebar_items is enabled. FULL keeps the legacy
+// 'all_categories' value so existing "Everything" choices carry over.
+export const SIDEBAR_NAV_MODE_COMPACT = 'compact';
+export const SIDEBAR_NAV_MODE_FULL = 'all_categories';
 
-export const SIDEBAR_NAV_MODES = [
-  SIDEBAR_NAV_MODE_PINNED_ONLY,
-  SIDEBAR_NAV_MODE_ALL_CATEGORIES,
-  SIDEBAR_NAV_MODE_GROUPED_PINS,
+export const SIDEBAR_NAV_MODES = [SIDEBAR_NAV_MODE_COMPACT, SIDEBAR_NAV_MODE_FULL];
+
+// Ordered least to most expansive. Shared by the sidebar preferences dropdown
+// and the onboarding popover so both describe the modes the same way.
+export const SIDEBAR_NAV_MODE_ITEMS = [
+  {
+    value: SIDEBAR_NAV_MODE_COMPACT,
+    text: s__('Navigation|Compact'),
+    description: s__('Navigation|Pinned only'),
+  },
+  {
+    value: SIDEBAR_NAV_MODE_FULL,
+    text: s__('Navigation|Full'),
+    description: s__('Navigation|Pinned and all categories'),
+  },
 ];
 
-// Remembers the user's chosen navigation mode (one of SIDEBAR_NAV_MODE_*).
+// GraphQL SidebarNavigationMode enum values, keyed by SIDEBAR_NAV_MODE_*.
+export const SIDEBAR_NAV_MODE_GRAPHQL_VALUES = {
+  [SIDEBAR_NAV_MODE_COMPACT]: 'COMPACT',
+  [SIDEBAR_NAV_MODE_FULL]: 'ALL_CATEGORIES',
+};
+
+// In compact mode, a category with at least this many pins gets its own group;
+// pins from smaller categories stay in the flat list above the groups.
+export const PINNED_CATEGORY_AUTO_GROUP_THRESHOLD = 3;
+
+// Remembers the navigation mode in this browser. Logged-in users also write it
+// here so it survives signing out, but read it from their user preference.
 export const SIDEBAR_NAV_MODE_STORAGE_KEY = 'super-sidebar-nav-mode';
 
 // Frequent items constants

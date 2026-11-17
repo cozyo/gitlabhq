@@ -108,6 +108,9 @@ RSpec.describe Gitlab::Patch::RedisCacheStore, :use_clean_rails_redis_caching, f
             # if the Redis is a Redis Cluster
             if Gitlab::Redis::ClusterUtil.cluster?(redis)
               expect(redis).to receive(:del).at_least(2).and_call_original
+            elsif Gitlab.next_rails?
+              # Rails 8.1 deletes through `unlink` when the patch is not applied
+              expect(redis).to receive(:unlink).and_call_original
             else
               expect(redis).to receive(:del).and_call_original
             end

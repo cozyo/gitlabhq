@@ -124,24 +124,19 @@ RSpec.shared_examples 'a work item discussions endpoint' do
   end
 
   context 'with pagination' do
-    it 'paginates the response and returns a cursor for the next page', :aggregate_failures do
-      get api(api_request_path, user), params: { per_page: 1 }
+    it_behaves_like 'a work item endpoint paginated by cursor'
 
-      expect(response).to have_gitlab_http_status(:ok)
-      expect(json_response.size).to eq(1)
-      expect(response.headers['X-Next-Cursor']).to be_present
-    end
+    it 'returns 400 when a cursor value has the wrong type for the sort column' do
+      cursor = Base64.urlsafe_encode64({ created_at: 123, id: 1, _kd: 'n' }.to_json)
 
-    it 'rejects a per_page value of 0' do
-      get api(api_request_path, user), params: { per_page: 0 }
+      get api(api_request_path, user), params: { cursor: cursor }
 
       expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response['error']).to include('wrong type')
     end
   end
 
   it 'does not issue N+1 queries when more discussions are added', :aggregate_failures do
-    # Users::ActivityService's lease-gated write to last_activity_on would otherwise land on a random request.
-    User.find(user.id).update_column(:last_activity_on, Date.current)
     other_author = create(:user, developer_of: container)
     create(:note, noteable: work_item, author: other_author, **note_params)
 
@@ -203,8 +198,6 @@ RSpec.shared_examples 'a work item single discussion endpoint' do
   end
 
   it 'does not issue N+1 queries when the discussion has more replies', :aggregate_failures do
-    # Users::ActivityService's lease-gated write to last_activity_on would otherwise land on a random request.
-    User.find(user.id).update_column(:last_activity_on, Date.current)
     root = create(:discussion_note_on_work_item, noteable: work_item, author: user, **note_params)
     path = api_request_path.sub(comment.discussion_id, root.discussion_id)
     other_author = create(:user, developer_of: container)
@@ -301,6 +294,23 @@ RSpec.shared_examples 'a work item endpoint resolving a discussion' do
     expect(discussion_note.reload).not_to be_resolved
   end
 
+  context 'when the user is throttled' do
+    before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:discussions_resolve, hash_including(scope: { user: user })).and_return(true)
+    end
+
+    it 'returns too_many_requests without unresolving', :aggregate_failures do
+      discussion_note.resolve!(user)
+
+      put api(api_request_path, user), params: { resolved: false }
+
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+      expect(discussion_note.reload).to be_resolved
+    end
+  end
+
   it 'resolves every note in a multi-note discussion thread', :aggregate_failures do
     reply = create(:discussion_note_on_work_item, noteable: work_item, author: user, in_reply_to: discussion_note,
       **note_params)
@@ -322,9 +332,6 @@ RSpec.shared_examples 'a work item endpoint resolving a discussion' do
   end
 
   it 'does not issue N+1 queries when the discussion has more replies', :aggregate_failures do
-    # Users::ActivityService's lease-gated write to last_activity_on would otherwise land on a random request.
-    User.find(user.id).update_column(:last_activity_on, Date.current)
-
     add_reply = -> do
       create(:discussion_note_on_work_item, noteable: work_item, in_reply_to: discussion_note,
         author: create(:user, developer_of: container), **note_params)

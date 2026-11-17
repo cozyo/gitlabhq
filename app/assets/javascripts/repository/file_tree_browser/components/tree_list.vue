@@ -1,6 +1,7 @@
 <script>
 import { mapState, mapActions } from 'pinia';
 import { GlLoadingIcon, GlHoverLoadDirective } from '@gitlab/ui';
+import { omit } from 'lodash-es';
 import { createAlert } from '~/alert';
 import FileRow from '~/vue_shared/components/file_row.vue';
 import FileTreeBrowserToggle from '~/repository/file_tree_browser/components/file_tree_browser_toggle.vue';
@@ -9,7 +10,7 @@ import { InternalEvents } from '~/tracking';
 import { joinPaths, buildURLwithRefType, visitUrl } from '~/lib/utils/url_utility';
 import { projectPath as projectBasePath } from '~/lib/utils/path_helpers/project';
 import paginatedTreeQuery from 'shared_queries/repository/paginated_tree.query.graphql';
-import { TREE_PAGE_SIZE } from '~/repository/constants';
+import { TREE_PAGE_SIZE, FTB_FETCH_CONCURRENCY } from '~/repository/constants';
 import { getRefType } from '~/repository/utils/ref_type';
 import { useFileTreeBrowserVisibility } from '~/repository/stores/file_tree_browser_visibility';
 import getRefMixin from '~/repository/mixins/get_ref';
@@ -69,6 +70,7 @@ export default {
       directoriesCache: {},
       expandedPathsMap: {},
       loadingPathsMap: {},
+      queuedPathsMap: {},
       appearedItems: {},
       itemObserver: null,
       activeItemId: null,
@@ -88,12 +90,13 @@ export default {
     },
     siblingMap() {
       const map = new Map();
+      const positions = new Map();
       this.flatFilesList.forEach((item) => {
         const key = `${item.parentPath || ''}-${item.level}`;
         if (!map.has(key)) map.set(key, []);
-        map.get(key).push(item.id);
+        positions.set(item, map.get(key).push(item.id));
       });
-      return map;
+      return { map, positions };
     },
     activeStyles() {
       return {
@@ -126,6 +129,7 @@ export default {
     this.loadInitialPath();
   },
   beforeDestroy() {
+    this.queuedPathsMap = {};
     this.itemObserver?.disconnect();
     if (this.focusRAFId) {
       cancelAnimationFrame(this.focusRAFId);
@@ -148,7 +152,9 @@ export default {
         : document.querySelector('.js-static-panel-inner');
       this.itemObserver = createItemVisibilityObserver(
         (itemId, isVisible) => {
-          this.appearedItems = { ...this.appearedItems, [itemId]: isVisible };
+          if (Boolean(this.appearedItems[itemId]) === isVisible) return;
+          const { [itemId]: _, ...visible } = this.appearedItems;
+          this.appearedItems = isVisible ? { ...visible, [itemId]: true } : visible;
         },
         { rootElement },
       );
@@ -160,10 +166,21 @@ export default {
       return path === this.currentRouterPath;
     },
     buildList(path, level) {
-      const contents = this.getDirectoryContents(path);
-      return this.processDirectories({ trees: contents.trees, path, level })
-        .concat(this.processSubmodules({ submodules: contents.submodules, path, level }))
-        .concat(this.processFiles({ blobs: contents.blobs, path, level }));
+      const { trees, submodules, blobs, pageInfo } = this.getDirectoryContents(path);
+      const list = this.processDirectories({ trees, path, level })
+        .concat(this.processSubmodules({ submodules, path, level }))
+        .concat(this.processFiles({ blobs, path, level }));
+      const lastEntry = blobs.at(-1) || submodules.at(-1) || trees.at(-1);
+
+      if (lastEntry && pageInfo?.hasNextPage) {
+        list.push(
+          this.loadingPathsMap[path]
+            ? generateSkeletonItem(path, level)
+            : generateShowMoreItem(lastEntry.id, path, level),
+        );
+      }
+
+      return list;
     },
     buildFileHref(routerPath) {
       return new URL(joinPaths(projectBasePath(this.projectPath), routerPath), gon.gitlab_url).href;
@@ -195,14 +212,12 @@ export default {
           loading: this.isDirectoryLoading(treePath),
         });
 
-        if (this.shouldRenderShowMore(treePath, path)) {
-          if (this.loadingPathsMap[path]) directoryList.push(generateSkeletonItem(path, level));
-          else directoryList.push(generateShowMoreItem(tree.id, path, level));
-        }
-
         // Recursively add children for expanded directories
         if (this.expandedPathsMap[treePath]) {
-          if (this.isDirectoryLoading(treePath) && this.isDirectoryEmpty(treePath))
+          if (
+            (this.isDirectoryLoading(treePath) || this.queuedPathsMap[treePath]) &&
+            this.isDirectoryEmpty(treePath)
+          )
             directoryList.push(generateSkeletonItem(treePath, level + 1));
           else directoryList.push(...this.buildList(treePath, level + 1));
         }
@@ -237,11 +252,6 @@ export default {
           mode: blob.mode,
           level,
         });
-
-        if (this.shouldRenderShowMore(blobPath, path)) {
-          if (this.loadingPathsMap[path]) filesList.push(generateSkeletonItem(path, level));
-          else filesList.push(generateShowMoreItem(blob.id, path, level));
-        }
       });
 
       return filesList;
@@ -262,11 +272,6 @@ export default {
           submodule: true,
           level,
         });
-
-        if (this.shouldRenderShowMore(submodulePath, path)) {
-          if (this.loadingPathsMap[path]) submodulesList.push(generateSkeletonItem(path, level));
-          else submodulesList.push(generateShowMoreItem(submodule.id, path, level));
-        }
       });
 
       return submodulesList;
@@ -307,13 +312,17 @@ export default {
         this.directoriesCache = {
           ...this.directoriesCache,
           [path]: {
-            trees: [...cached.trees, ...directoryContents.trees],
-            blobs: [...cached.blobs, ...directoryContents.blobs],
-            submodules: [...cached.submodules, ...directoryContents.submodules],
+            // Frozen so Vue doesn't make every entry reactive, which made large folders quadratic
+            trees: Object.freeze([...cached.trees, ...directoryContents.trees]),
+            blobs: Object.freeze([...cached.blobs, ...directoryContents.blobs]),
+            submodules: Object.freeze([...cached.submodules, ...directoryContents.submodules]),
             pageInfo: project?.repository?.paginatedTree?.pageInfo,
           },
         };
       } catch (error) {
+        // Close dropped folders so expanding them again retries the fetch
+        this.expandedPathsMap = omit(this.expandedPathsMap, Object.keys(this.queuedPathsMap));
+        this.queuedPathsMap = {};
         createAlert({
           message: __('Error fetching data. Please try again.'),
           captureError: true,
@@ -323,6 +332,8 @@ export default {
         const newMap = { ...this.loadingPathsMap };
         delete newMap[path];
         this.loadingPathsMap = newMap;
+        // Starting the next queued fetch here lets it share this result's render
+        this.processFetchQueue();
       }
     },
 
@@ -383,6 +394,20 @@ export default {
       }
     },
 
+    processFetchQueue() {
+      const queue = Object.keys(this.queuedPathsMap);
+      if (!queue.length) return;
+
+      const queuedPaths = { ...this.queuedPathsMap };
+      while (queue.length && Object.keys(this.loadingPathsMap).length < FTB_FETCH_CONCURRENCY) {
+        const path = queue.shift();
+        delete queuedPaths[path];
+        // Skip directories collapsed or loaded meanwhile (refetching loads the next page)
+        if (this.expandedPathsMap[path] && !this.directoriesCache[path]) this.fetchDirectory(path);
+      }
+      this.queuedPathsMap = queuedPaths;
+    },
+
     isDirectoryLoading(path) {
       return Boolean(this.loadingPathsMap[normalizePath(path)]);
     },
@@ -394,14 +419,6 @@ export default {
 
     getDirectoryContents(path) {
       return this.directoriesCache[path] || { trees: [], blobs: [], submodules: [] };
-    },
-    shouldRenderShowMore(itemPath, parentPath) {
-      const cached = this.directoriesCache[parentPath];
-      if (!cached) return false;
-
-      const { trees, blobs, submodules, pageInfo } = cached;
-      const lastItemPath = normalizePath([...trees, ...blobs, ...submodules].at(-1)?.path);
-      return itemPath === lastItemPath && pageInfo?.hasNextPage;
     },
     onTreeKeydown(event) {
       const items = this.flatFilesList;
@@ -440,9 +457,16 @@ export default {
         // Asterisk (*)
         if (event.key === '*' && item) {
           event.preventDefault();
-          items
+          const paths = items
             .filter((i) => this.isTreeRow(i) && !i.opened && i.parentPath === item.parentPath)
-            .forEach((i) => this.toggleDirectory(i.path, { toggleClose: false }));
+            .map((i) => i.path);
+          if (!paths.length) return;
+
+          // Open all at once, but fetch a few at a time
+          const pathsMap = Object.fromEntries(paths.map((path) => [path, true]));
+          this.expandedPathsMap = { ...this.expandedPathsMap, ...pathsMap };
+          this.queuedPathsMap = { ...this.queuedPathsMap, ...pathsMap };
+          this.processFetchQueue();
         }
 
         // a-z
@@ -562,8 +586,8 @@ export default {
       this.handleNavigate(item);
     },
     siblingInfo(item) {
-      const siblings = this.siblingMap.get(`${item.parentPath || ''}-${item.level}`);
-      return [siblings.length, siblings.indexOf(item.id) + 1];
+      const { map, positions } = this.siblingMap;
+      return [map.get(`${item.parentPath || ''}-${item.level}`).length, positions.get(item)];
     },
     handlePreload(item) {
       if (item.submodule || item.isSkeleton || item.isShowMore) return;

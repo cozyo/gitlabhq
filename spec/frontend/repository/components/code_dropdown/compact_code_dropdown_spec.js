@@ -119,6 +119,14 @@ describe('Compact Code Dropdown component', () => {
     expect(trackingSpy).toHaveBeenCalledWith(CODE_DROPDOWN_CLICK);
   });
 
+  it.each(['shown', 'hidden'])('emits %s when the dropdown emits it', (event) => {
+    createComponent();
+
+    findDropdown().vm.$emit(event);
+
+    expect(wrapper.emitted(event)).toHaveLength(1);
+  });
+
   describe('groups computed property', () => {
     beforeEach(() => {
       createComponent();

@@ -31,7 +31,7 @@ module Gitlab
           end
 
           def active_autovacuums_for(tables)
-            return autovacuum_activity_for(tables) unless bind_to_context_connection?
+            return autovacuum_activity_for(tables) unless connection
 
             # PostgresAutovacuumActivity is a SharedModel, so without this it resolves
             # against ActiveRecord::Base and can only ever observe the main database.
@@ -42,12 +42,6 @@ module Gitlab
 
           def autovacuum_activity_for(tables)
             Gitlab::Database::PostgresAutovacuumActivity.for_tables(tables)
-          end
-
-          def bind_to_context_connection?
-            return false unless connection
-
-            Feature.enabled?(:autovacuum_indicator_uses_context_connection, type: :ops)
           end
         end
       end

@@ -66,7 +66,7 @@ if (process.platform === 'darwin') {
         If you are running a new version of Node, please
         ensure that it is supported by the fsevents library.
 
-        You can try installing again with \`${chalk.cyan('yarn install --force')}\`
+        You can try installing again with \`${chalk.cyan('rm -rf node_modules && yarn install')}\`
       `,
       ),
     );

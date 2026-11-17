@@ -114,6 +114,7 @@ module Gitlab
             end
 
             bulk_insert_needs!(builds)
+            bulk_insert_job_messages!(builds)
             bulk_insert_job_sources!(builds)
             bulk_insert_job_environments!(builds)
             bulk_insert_job_runtime_environments!(builds)
@@ -147,6 +148,26 @@ module Gitlab
             return if needs.empty?
 
             ::Ci::BuildNeed.bulk_insert!(needs, batch_size: BULK_INSERT_BATCH_SIZE, validate: false)
+          end
+
+          # Bulk insert skips the model's truncating callback, so content is capped here.
+          def bulk_insert_job_messages!(builds)
+            messages = builds.flat_map do |build|
+              # .target: the build is marked persisted here, so reading through the proxy would query.
+              build.job_messages.target.map do |message|
+                message.job_id = build.id
+                message.partition_id = build.partition_id
+                message.project_id ||= build.project_id
+                message.content = message.content.truncate(::Ci::JobMessage::MAX_CONTENT_LENGTH)
+                message
+              end
+            end
+
+            return if messages.empty?
+
+            messages.each_slice(BULK_INSERT_BATCH_SIZE) do |batch|
+              insert_records_and_restore_ids(::Ci::JobMessage, batch, returning: [])
+            end
           end
 
           def bulk_insert_job_sources!(builds)

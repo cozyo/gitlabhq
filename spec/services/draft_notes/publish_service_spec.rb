@@ -178,6 +178,34 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
       publish
     end
 
+    context 'with the state the review is submitted with' do
+      let(:params) { { reviewer_state: 'approved' } }
+
+      it 'adds it to the event' do
+        allow(::Gitlab::EventStore).to receive(:publish).and_call_original
+
+        publish
+
+        expect(::Gitlab::EventStore).to have_received(:publish)
+          .with(an_instance_of(MergeRequests::DraftNotePublishedEvent)
+            .and(having_attributes(data: hash_including(reviewer_state: 'approved'))))
+      end
+
+      context 'when it is not a state a review is submitted with' do
+        let(:params) { { reviewer_state: 'unapproved' } }
+
+        it 'leaves it out of the event' do
+          allow(::Gitlab::EventStore).to receive(:publish).and_call_original
+
+          publish
+
+          expect(::Gitlab::EventStore).to have_received(:publish)
+            .with(an_instance_of(MergeRequests::DraftNotePublishedEvent)
+              .and(having_attributes(data: hash_excluding(:reviewer_state))))
+        end
+      end
+    end
+
     it 'invalidates cache counts' do
       expect(merge_request.assignees).to all(receive(:invalidate_merge_request_cache_counts))
 
@@ -205,16 +233,23 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
       let(:summary) { 'Review summary' }
       let(:params) { { summary_note: { note: summary, noteable_type: 'MergeRequest', noteable_id: merge_request.id } } }
 
-      it 'adds the summary note to the review and to the event' do
+      it 'adds the summary note to the review, the event and the response' do
         allow(::Gitlab::EventStore).to receive(:publish).and_call_original
 
-        publish
+        result = publish
 
         summary_note = merge_request.notes.find_by(note: summary)
         expect(summary_note.review).to eq(Review.last)
+        expect(result[:summary_note_id]).to eq(summary_note.id)
         expect(::Gitlab::EventStore).to have_received(:publish)
           .with(an_instance_of(MergeRequests::DraftNotePublishedEvent)
             .and(having_attributes(data: hash_including(summary_note_id: summary_note.id))))
+      end
+
+      it 'sorts the summary note before the review notes' do
+        publish
+
+        expect(merge_request.notes.order_created_at_id_asc.map(&:note)).to eq([summary, 'first note', 'second note'])
       end
 
       context 'when the summary note only contains quick actions' do
@@ -372,6 +407,21 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
       recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) { publish }
 
       expect(recorder.count).not_to be > 116
+    end
+  end
+
+  context 'with a scope validator' do
+    let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator) }
+    let(:params) { { scope_validator: scope_validator } }
+
+    it 'passes it to the notes created from drafts' do
+      create(:draft_note, merge_request: merge_request, author: user)
+
+      expect(Notes::CreateService).to receive(:new)
+        .with(project, user, hash_including(scope_validator: scope_validator))
+        .and_call_original
+
+      publish
     end
   end
 
@@ -574,6 +624,36 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
 
         publish(draft: draft)
       end
+
+      it 'returns an error and keeps the draft' do
+        result = publish(draft: draft)
+
+        expect(result[:status]).to eq(:error)
+        expect(result[:message]).to eq('Unable to publish draft note: Position is incomplete')
+        expect(DraftNote.exists?(draft.id)).to be(true)
+      end
+
+      it 'does not trigger notifications' do
+        expect(::Gitlab::EventStore).not_to receive(:publish)
+        expect(MergeRequests::ResolvedDiscussionNotificationService).not_to receive(:new)
+        publish(draft: draft)
+      end
+
+      context 'with a summary note' do
+        let(:params) { { summary_note: { note: 'Summary', noteable_type: 'MergeRequest', noteable_id: merge_request.id } } }
+
+        before do
+          allow(Notes::CreateService).to receive(:new).and_wrap_original do |original, project, user, params|
+            next original.call(project, user, params) if params[:note] == 'Summary'
+
+            instance_double(Notes::CreateService, execute: unpersisted_note)
+          end
+        end
+
+        it 'does not create the summary note' do
+          expect { publish(draft: draft) }.not_to change { merge_request.notes.where(note: 'Summary').count }
+        end
+      end
     end
 
     context 'when publishing a summary note' do
@@ -590,6 +670,51 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
         )
 
         publish
+      end
+    end
+  end
+
+  context 'when one draft note in a review fails to persist' do
+    let(:unpersisted_note) { DiffNote.new.tap { |n| n.errors.add(:line_code, "can't be blank") } }
+    let!(:failing_draft) { create(:draft_note_on_text_diff, merge_request: merge_request, author: user, note: 'broken', position: position) }
+    let!(:valid_draft) { create(:draft_note_on_text_diff, merge_request: merge_request, author: user, note: 'valid', position: position) }
+
+    before do
+      allow(Notes::CreateService).to receive(:new).and_wrap_original do |original, project, user, params|
+        next original.call(project, user, params) unless params[:note] == 'broken'
+
+        instance_double(Notes::CreateService, execute: unpersisted_note)
+      end
+    end
+
+    it 'publishes the valid draft, keeps the failing draft and returns a success' do
+      result = nil
+
+      expect { result = publish }.to change { DiffNote.count }.by(1)
+
+      expect(result[:status]).to eq(:success)
+      expect(result[:review_id]).to eq(merge_request.reviews.last.id)
+      expect(result[:unpublished_drafts]).to match_array([{ id: failing_draft.id, errors: ["Line code can't be blank"] }])
+      expect(merge_request.draft_notes.reload).to contain_exactly(failing_draft)
+    end
+
+    it 'only processes persisted notes after publishing' do
+      expect(project.repository).to receive(:keep_around).with(*valid_draft.shas.uniq, source: described_class.name)
+
+      publish
+    end
+
+    context 'when the author is a bot' do
+      let(:user) { create(:user, :duo_code_review_bot) }
+      let(:executing_user) { merge_request.author }
+
+      it 'publishes the valid draft and deletes the failing draft' do
+        result = nil
+
+        expect { result = publish }.to change { DiffNote.count }.by(1)
+
+        expect(result[:status]).to eq(:success)
+        expect(merge_request.draft_notes.reload).to be_empty
       end
     end
   end

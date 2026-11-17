@@ -32,6 +32,16 @@ describe('BlameSkeletonLoader component', () => {
     });
   });
 
+  it("takes its row heights from the chunk's grid", () => {
+    createComponent({ totalLines: 2 });
+
+    const rows = [...findSkeletonLoader().element.children];
+
+    expect(findSkeletonLoader().classes()).toContain('gl-grid-rows-subgrid');
+    expect(rows).toHaveLength(2);
+    rows.forEach((row) => expect(row.style.height).toBe(''));
+  });
+
   it('renders a loader every 2nd line by default', () => {
     createComponent({ totalLines: 8 });
 

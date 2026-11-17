@@ -3,6 +3,27 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequests::CreatePipelineWorker, feature_category: :pipeline_composition do
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :user, max_percentage: 0.3, feature_flag: :ci_pipeline_creation_concurrency_limit_scope
+
+  describe 'concurrency limit hooks' do
+    let(:request) { { 'key' => 'k', 'id' => 'i' } }
+    let(:args) { [1, 2, 3, { 'pipeline_creation_request' => request }] }
+
+    it 'keeps the pipeline creation request alive when the job is deferred' do
+      expect(Ci::PipelineCreation::Requests).to receive(:keep_alive)
+        .with(request, ttl: described_class::DEFERRED_REQUEST_TTL)
+
+      described_class.on_concurrency_limit_deferred(args)
+    end
+
+    it 'keeps the pipeline creation request alive when the job is resumed' do
+      expect(Ci::PipelineCreation::Requests).to receive(:keep_alive).with(request)
+
+      described_class.on_concurrency_limit_resumed(args)
+    end
+  end
+
   describe '#perform' do
     let(:user) { create(:user) }
     let_it_be_with_reload(:project) { create(:project) }
@@ -300,11 +321,17 @@ RSpec.describe MergeRequests::CreatePipelineWorker, feature_category: :pipeline_
 
       context 'when pipeline creation fails with a non-retriable error' do
         let(:error_message) { 'Cannot create a pipeline for this merge request: duplicate pipeline.' }
+        let(:failed_pipeline) { create(:ci_pipeline, project: project) }
 
         before do
+          allow(failed_pipeline).to receive_messages(
+            full_error_messages: [error_message],
+            failure_reason: :unknown_failure
+          )
+
           allow_next_instance_of(MergeRequests::CreatePipelineService) do |service|
             allow(service).to receive(:execute)
-              .and_return(ServiceResponse.error(message: error_message, payload: nil))
+              .and_return(ServiceResponse.error(message: error_message, payload: failed_pipeline))
           end
         end
 

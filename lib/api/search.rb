@@ -119,7 +119,7 @@ module API
           search_scope: search_service.scope
         )
 
-        Gitlab::InternalEvents.track_event('perform_search', category: 'API::Search', user: current_user)
+        track_perform_search_event(search_service, additional_params)
 
         preload_search_associations
 
@@ -139,6 +139,25 @@ module API
             search_scope: @search_duration_s.nil? ? user_requested_search_scope : search_service.scope
           )
         end
+      end
+
+      def track_perform_search_event(search_service, additional_params)
+        Gitlab::InternalEvents.track_event(
+          'perform_search',
+          category: 'API::Search',
+          user: current_user,
+          additional_properties: {
+            label: search_service.scope,
+            search_type: search_type(additional_params),
+            search_level: search_service.level
+          }
+        )
+        Gitlab::Metrics::GlobalSearchRelevancyCounters.record_search(
+          search_type: search_type(additional_params),
+          scope: search_service.scope,
+          zero_results: @results.blank?,
+          source: 'api'
+        )
       end
 
       def project_scope_allowed?
@@ -256,7 +275,11 @@ module API
       params do
         requires :search, type: String, desc: 'Search query.'
         requires :scope, type: String, desc: 'Scope of the search.',
-          values: Helpers::SearchHelpers.global_search_scopes
+          values: {
+            value: Helpers::SearchHelpers.global_search_scopes,
+            message: "does not have a valid value. Accepted values are: " \
+              "#{Helpers::SearchHelpers.global_search_scopes.join(', ')}"
+          }
 
         use :params_common
         use :param_archived_filter
@@ -292,7 +315,11 @@ module API
         requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group.'
         requires :search, type: String, desc: 'Search query.'
         requires :scope, type: String, desc: 'Scope of the search.',
-          values: Helpers::SearchHelpers.group_search_scopes
+          values: {
+            value: Helpers::SearchHelpers.group_search_scopes,
+            message: "does not have a valid value. Accepted values are: " \
+              "#{Helpers::SearchHelpers.group_search_scopes.join(', ')}"
+          }
 
         use :params_common
         use :param_archived_filter
@@ -331,7 +358,11 @@ module API
         requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
         requires :search, type: String, desc: 'Search query.'
         requires :scope, type: String, desc: 'Scope of the search.',
-          values: Helpers::SearchHelpers.project_search_scopes
+          values: {
+            value: Helpers::SearchHelpers.project_search_scopes,
+            message: "does not have a valid value. Accepted values are: " \
+              "#{Helpers::SearchHelpers.project_search_scopes.join(', ')}"
+          }
 
         optional :ref, type: String,
           desc: 'Name of the repository branch or tag. If omitted, uses the default branch.'

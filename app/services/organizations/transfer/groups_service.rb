@@ -10,20 +10,23 @@ module Organizations
       BATCH_SIZE = 50
       SLACK_SCOPE_BATCH_LIMIT = 1_000
 
-      def initialize(group:, new_organization:, current_user:)
+      # force: re-run a converged transfer to catch up newly-supported tables.
+      def initialize(group:, new_organization:, current_user:, force: false)
         @group = group
         @new_organization = new_organization
         @current_user = current_user
+        @force = force
       end
 
       def async_execute
-        return ServiceResponse.error(message: transfer_error, reason: transfer_error_reason) unless can_transfer?
+        return error_response_for_rejected_transfer unless can_transfer?
 
         Organizations::Groups::TransferWorker.perform_async(
           {
             'group_id' => group.id,
             'organization_id' => new_organization.id,
-            'current_user_id' => current_user.id
+            'current_user_id' => current_user.id,
+            'force' => force
           }
         )
 
@@ -33,19 +36,16 @@ module Organizations
       end
 
       def execute
-        return ServiceResponse.error(message: transfer_error, reason: transfer_error_reason) unless can_transfer?
+        return error_response_for_rejected_transfer unless can_transfer?
 
-        # Capture log fields before the transaction. If the transfer fails, the
-        # transaction is aborted and any DB read (e.g. group.full_path) would raise
-        # PG::InFailedSqlTransaction during error logging.
         capture_log_context
+        resolve_source_organization
+        persist_transfer_source_organization
+        perform_transfer
 
-        Group.transaction do
-          persist_transfer_source_organization
-          perform_transfer
-        end
+        publish_post_transfer_side_effects
+        mark_transfer_completed
 
-        schedule_sync_workers
         log_transfer_success
         ServiceResponse.success
       rescue StandardError => e
@@ -56,25 +56,49 @@ module Organizations
 
       private
 
-      attr_reader :group, :new_organization, :current_user
+      attr_reader :group, :new_organization, :current_user, :force
 
-      # Before the root moves it is the group's own org; after (re-run) it is the value
-      # persisted earlier, so the source survives a partial transfer.
-      def old_organization
-        source_id =
-          if group.organization_id == new_organization.id
-            group.state_metadata['organization_transfer_source_id']
-          else
-            group.organization_id
-          end
-
-        Organizations::Organization.find_by_id(source_id)
+      def resolve_source_organization
+        old_organization
       end
 
+      # Once the root has moved, group.organization_id is the target, so the source
+      # must come from the persisted value.
+      def old_organization
+        source_id = root_moved_to_target? ? persisted_source_organization_id : group.organization_id
+
+        organization = Organizations::Organization.find_by_id(source_id)
+        organization ||= default_organization if force
+        organization
+      end
+      strong_memoize_attr :old_organization
+
+      def root_moved_to_target?
+        group.organization_id == new_organization.id
+      end
+
+      def persisted_source_organization_id
+        group.state_metadata['organization_transfer_source_id']
+      end
+
+      # rubocop:disable Gitlab/AvoidDefaultOrganization -- forced catch-up fallback only
+      def default_organization
+        Organizations::Organization.default_organization
+      end
+      # rubocop:enable Gitlab/AvoidDefaultOrganization
+
       def persist_transfer_source_organization
-        return if group.organization_id == new_organization.id
+        return if root_moved_to_target?
 
         group.state_metadata['organization_transfer_source_id'] = group.organization_id
+        group.namespace_details.save!
+      end
+
+      # The mark is the durable "done" record, so the source is cleared.
+      def mark_transfer_completed
+        group.state_metadata['organization_transfer_completed_at'] = Time.current.as_json
+        group.state_metadata['organization_transfer_completed_organization_id'] = new_organization.id
+        group.state_metadata['organization_transfer_source_id'] = nil
         group.namespace_details.save!
       end
 
@@ -83,14 +107,78 @@ module Organizations
         transfer_topics
         transfer_slack_api_scopes
         transfer_infrastructure
+      end
+
+      def publish_post_transfer_side_effects
+        schedule_pool_repository_disconnections
         schedule_ci_runners_transfer
         schedule_user_agent_details_transfer
+        schedule_sync_workers
         publish_event
+      end
+
+      # One namespace batch can own thousands of bots, so slice the resolved ids to keep every
+      # downstream users IN-list bounded by BATCH_SIZE.
+      def transfer_bots(user_ids)
+        return unless transfer_bots?
+
+        user_ids.each_slice(BATCH_SIZE) { |slice| transfer_bots_slice(slice) }
+      end
+
+      def transfer_bots?
+        Feature.enabled?(:organization_transfer_group_bots, group)
+      end
+      strong_memoize_attr :transfer_bots?
+
+      def transfer_bots_slice(user_ids)
+        # Filter after resolving ids: a re-run still resolves already-moved bots from user_details
+        # (which has no organization column), so skip when none remain in the source organization.
+        bots = bots_in_organization(user_ids)
+        return unless bots.exists?
+
+        service = Organizations::Transfer::UsersService.new(
+          users: bots,
+          new_organization: new_organization
+        )
+        service.prepare_bots
+        result = service.execute
+
+        return unless result.error?
+
+        raise TransferError, result.message, cause: result.payload[:exception]
+      end
+
+      # rubocop:disable CodeReuse/ActiveRecord -- used only in this service
+      # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- transfer_bots slices the result by BATCH_SIZE
+      # Service accounts link via provisioned_by_group_id; resource access token bots link
+      # via bot_namespace_id (the group or a project's project_namespace, both in namespace_ids).
+      def namespace_owned_bot_ids(namespace_ids)
+        UserDetail
+          .where(provisioned_by_group_id: namespace_ids)
+          .or(UserDetail.where(bot_namespace_id: namespace_ids))
+          .pluck(:user_id)
+      end
+      # rubocop:enable Database/AvoidUsingPluckWithoutLimit
+      # rubocop:enable CodeReuse/ActiveRecord
+
+      # rubocop:disable CodeReuse/ActiveRecord -- used only in this service
+      # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- transfer_bots slices the result by BATCH_SIZE
+      def project_owned_bot_ids(project_ids)
+        UserDetail.where(provisioned_by_project_id: project_ids).pluck(:user_id)
+      end
+      # rubocop:enable Database/AvoidUsingPluckWithoutLimit
+      # rubocop:enable CodeReuse/ActiveRecord
+
+      # Resolve candidate user ids from the (bounded, indexed) user_details lookup first, then
+      # filter by a concrete id list. Avoids planning the OR-ed subquery against a huge org's users.
+      def bots_in_organization(user_ids)
+        User.bots.in_organization(old_organization).id_in(user_ids)
       end
 
       def transfer_namespaces_and_projects
         # `skope: Namespace` ensures we get both Group and ProjectNamespace types
         descendant_ids = group.self_and_descendant_ids(skope: Namespace)
+        target_hash_ids_by_source_id = transfer_stage_event_hashes(descendant_ids)
 
         descendant_ids.in_groups_of(BATCH_SIZE, false) do |batch_ids|
           Namespace.id_in(batch_ids).update_all(
@@ -99,26 +187,37 @@ module Organizations
           )
           project_relation = Project.in_namespace(batch_ids)
           project_relation.each_batch(of: BATCH_SIZE) do |batch|
-            schedule_pool_repository_disconnections(batch)
+            collect_pool_repository_disconnections(batch)
+            batch.update_all(
+              organization_id: new_organization.id,
+              visibility_level: Arel.sql('LEAST(?, visibility_level)', new_organization.visibility_level)
+            )
+            transfer_bots(project_owned_bot_ids(batch.ids)) # rubocop:disable CodeReuse/ActiveRecord -- .ids bounded by each_batch
           end
 
           transfer_fork_networks(project_relation.select(:id))
-
-          project_relation.update_all(
-            organization_id: new_organization.id,
-            visibility_level: Arel.sql('LEAST(?, visibility_level)', new_organization.visibility_level)
-          )
+          transfer_bots(namespace_owned_bot_ids(batch_ids))
+          transfer_bulk_import_trackers(batch_ids, project_relation.select(:id))
 
           transfer_oauth_application_granular_scopes(batch_ids)
           transfer_oauth_applications(batch_ids)
-          transfer_stage_event_hashes(batch_ids)
+          target_hash_ids_by_source_id.each do |source_hash_id, target_hash_id|
+            repoint_stage_events(source_hash_id, target_hash_id, batch_ids)
+          end
+        end
+
+        # Last, so an interrupted run leaves stages on the source hashes and a re-run finds them again.
+        stages = stages_with_event_hashes(descendant_ids)
+        target_hash_ids_by_source_id.each do |source_hash_id, target_hash_id|
+          repoint_stages(stages, source_hash_id, target_hash_id)
         end
       end
 
       # rubocop:disable CodeReuse/ActiveRecord -- used only in this service
       def transfer_oauth_application_granular_scopes(namespace_ids)
         application_ids = Authn::OauthApplication
-          .where(owner_type: 'Namespace', owner_id: namespace_ids, organization_id: old_organization.id)
+          .owned_by_namespaces(namespace_ids)
+          .where(organization_id: old_organization.id)
           .select(:id)
 
         update_organization_id_for(Authz::OauthApplicationGranularScope) do |relation|
@@ -133,17 +232,38 @@ module Organizations
           relation.where(id: granular_scope_ids)
         end
       end
+      # rubocop:enable CodeReuse/ActiveRecord
 
       def transfer_oauth_applications(namespace_ids)
         update_organization_id_for(Authn::OauthApplication) do |relation|
-          relation.where(owner_type: 'Namespace', owner_id: namespace_ids)
+          relation.owned_by_namespaces(namespace_ids)
         end
       end
-      # rubocop:enable CodeReuse/ActiveRecord
 
       # rubocop:disable CodeReuse/ActiveRecord -- used only in this service
       def transfer_fork_networks(project_ids)
         ForkNetwork.where(root_project_id: project_ids).update_all(organization_id: new_organization.id)
+      end
+      # rubocop:enable CodeReuse/ActiveRecord
+
+      # rubocop:disable CodeReuse/ActiveRecord -- used only in this service
+      # Trackers copy the entity's organization_id at insert, before the import repoints the entity
+      # to its new group or project, so they keep it and need moving by entity.
+      def transfer_bulk_import_trackers(namespace_ids, project_ids)
+        [
+          BulkImports::Entity.where(namespace_id: namespace_ids),
+          BulkImports::Entity.where(project_id: project_ids)
+        ].each do |entities|
+          trackers = BulkImports::Tracker.where(bulk_import_entity_id: entities.select(:id))
+
+          update_organization_id_for(BulkImports::Tracker) do |relation|
+            relation.where(bulk_import_entity_id: entities.select(:id))
+          end
+
+          update_organization_id_for(BulkImports::BatchTracker) do |relation|
+            relation.where(tracker_id: trackers.select(:id))
+          end
+        end
       end
       # rubocop:enable CodeReuse/ActiveRecord
 
@@ -202,9 +322,11 @@ module Organizations
       end
 
       # rubocop:disable CodeReuse/ActiveRecord -- used only in this service
+      # Runs once for the whole hierarchy: event group_id is the issuable's parent group, which need not
+      # share a namespace batch with the stage that produced the event.
       def transfer_stage_event_hashes(namespace_ids)
         stages = stages_with_event_hashes(namespace_ids)
-        group_ids = namespace_ids
+        target_hash_ids_by_source_id = {}
 
         Analytics::CycleAnalytics::StageEventHash
           .where(organization_id: old_organization.id)
@@ -215,12 +337,11 @@ module Organizations
             target_ids_by_sha256 = ensure_target_stage_event_hashes(source_hashes)
 
             source_hashes.each do |source_hash|
-              target_hash_id = target_ids_by_sha256.fetch(source_hash.hash_sha256)
-
-              repoint_stages(stages, source_hash.id, target_hash_id)
-              repoint_stage_events(source_hash.id, target_hash_id, group_ids)
+              target_hash_ids_by_source_id[source_hash.id] = target_ids_by_sha256.fetch(source_hash.hash_sha256)
             end
           end
+
+        target_hash_ids_by_source_id
       end
 
       def stages_with_event_hashes(namespace_ids)
@@ -266,11 +387,16 @@ module Organizations
         stage_event_models.each do |model|
           source_events = model.where(stage_event_hash_id: source_hash_id, group_id: group_ids)
 
-          # Ordering by the issuable id has no supporting index and times out. Updated rows leave
+          # Ordering by the issuable id has no supporting index and times out. Moved rows leave
           # the scope, so an unordered limit loop terminates.
           loop do
-            updated_count = source_events.limit(BATCH_SIZE).update_all(stage_event_hash_id: target_hash_id)
-            break if updated_count == 0
+            events = source_events.limit(BATCH_SIZE).to_a
+            break if events.empty?
+
+            # Aggregation may already have written a target row for the same issuable; keep it.
+            model.insert_all(events.map { |event| event.attributes.merge('stage_event_hash_id' => target_hash_id) })
+            source_events.where(model.issuable_id_column => events.map { |event| event[model.issuable_id_column] })
+              .delete_all
           end
         end
       end
@@ -289,16 +415,20 @@ module Organizations
         like_pattern = "#{Authn::BurnedProjectRoute.sanitize_sql_like(path_prefix)}%"
         path_scope = ->(relation) { relation.where("LOWER(path) LIKE ?", like_pattern) }
 
-        conflicting_paths = path_scope.call(
-          Authn::BurnedProjectRoute.where(organization_id: new_organization.id)
-        ).select("LOWER(path)")
+        old_burns = path_scope.call(Authn::BurnedProjectRoute.where(organization_id: old_organization.id))
+        new_burns = path_scope.call(Authn::BurnedProjectRoute.where(organization_id: new_organization.id))
+        occupant_route = Route.where(source_type: Project.name)
+          .where("routes.source_id = burned_project_routes.project_id")
+          .where("LOWER(routes.path) = LOWER(burned_project_routes.path)")
 
-        # Delete source-org burns that conflict with the target org - the target-org
-        # row already protects the path. The surviving row's project_id may differ;
-        # see https://gitlab.com/gitlab-org/gitlab/-/work_items/616401
-        path_scope.call(
-          Authn::BurnedProjectRoute.where(organization_id: old_organization.id)
-        ).where("LOWER(path) IN (?)", conflicting_paths)
+        # The unique index keeps one burn per path, and a burn does not block the project it
+        # names. Keep the source-org burn when it names the project now at the path, so that
+        # project's ID-token builds keep working. Otherwise the target-org burn wins.
+        new_burns.where("LOWER(path) IN (?)", old_burns.where_exists(occupant_route).select("LOWER(path)"))
+          .where_not_exists(occupant_route)
+          .each_batch(of: ORGANIZATION_ID_UPDATE_BATCH_SIZE) { |batch| batch.delete_all }
+
+        old_burns.where("LOWER(path) IN (?)", new_burns.select("LOWER(path)"))
           .each_batch(of: ORGANIZATION_ID_UPDATE_BATCH_SIZE) { |batch| batch.delete_all }
 
         update_organization_id_for(Authn::BurnedProjectRoute, &path_scope)
@@ -326,75 +456,49 @@ module Organizations
       strong_memoize_attr :projects
 
       # rubocop:disable CodeReuse/ActiveRecord -- used only in this service
-      def schedule_pool_repository_disconnections(batch)
+      def collect_pool_repository_disconnections(batch)
         # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by each_batch
-        project_ids = batch.where.not(pool_repository_id: nil).pluck(:id)
+        pool_repository_project_ids.concat(batch.where.not(pool_repository_id: nil).pluck(:id))
         # rubocop:enable Database/AvoidUsingPluckWithoutLimit
-
-        return if project_ids.empty?
-
-        # `group` never joins the transaction (all writes are `update_all`), so it cannot
-        # carry an after-commit callback. Leaving a pool disconnects alternates in Gitaly
-        # and nils pool_repository_id on the worker's connection; a rollback undoes neither.
-        ActiveRecord.after_all_transactions_commit do
-          project_ids.each { |project_id| Repositories::LeavePoolRepositoryWorker.perform_async(project_id) }
-        end
       end
       # rubocop:enable CodeReuse/ActiveRecord
 
-      def publish_event
-        group_id = group.id
-        old_org_id = old_organization.id
-        new_org_id = new_organization.id
+      def pool_repository_project_ids
+        @pool_repository_project_ids ||= []
+      end
 
-        # Publish once for the root group only. Descendants implicitly move with it.
-        # Subscribers that need to act on descendant projects must traverse them
-        # independently (e.g. via NamespaceEachBatch).
-        #
-        # `group` never joins the transaction (all writes are `update_all`), so it cannot
-        # carry an after-commit callback. Subscribers read the transferred rows, so
-        # publishing before commit makes them act on the old organization.
-        ActiveRecord.after_all_transactions_commit do
-          Gitlab::EventStore.publish(
-            Organizations::GroupTransferredEvent.new(data: {
-              group_id: group_id,
-              old_organization_id: old_org_id,
-              new_organization_id: new_org_id
-            })
-          )
+      def schedule_pool_repository_disconnections
+        pool_repository_project_ids.each do |project_id|
+          Repositories::LeavePoolRepositoryWorker.perform_async(project_id)
         end
+      end
+
+      # Publish once for the root group only. Descendants implicitly move with it.
+      # Subscribers that need to act on descendant projects must traverse them
+      # independently (e.g. via NamespaceEachBatch).
+      def publish_event
+        Gitlab::EventStore.publish(
+          Organizations::GroupTransferredEvent.new(data: {
+            group_id: group.id,
+            old_organization_id: old_organization.id,
+            new_organization_id: new_organization.id
+          })
+        )
       end
 
       def schedule_ci_runners_transfer
-        group_id = group.id
-        old_org_id = old_organization.id
-        new_org_id = new_organization.id
-
-        # `group` never joins the transaction (all writes are `update_all`), so it cannot
-        # carry an after-commit callback. Defer so a rollback enqueues nothing.
-        ActiveRecord.after_all_transactions_commit do
-          ::Ci::Runners::TransferOrganizationWorker.perform_async(group_id, old_org_id, new_org_id)
-        end
+        ::Ci::Runners::TransferOrganizationWorker.perform_async(group.id, old_organization.id, new_organization.id)
       end
 
       def schedule_user_agent_details_transfer
-        group_id = group.id
-        old_org_id = old_organization.id
-        new_org_id = new_organization.id
-
-        # `group` is never saved here - every write is `update_all` - so it cannot carry
-        # an after-commit callback, and a caller may have wrapped us in its own
-        # transaction. Defer to the outermost commit so a rollback enqueues nothing.
-        ActiveRecord.after_all_transactions_commit do
-          ::Organizations::TransferUserAgentDetailsWorker.perform_async(group_id, old_org_id, new_org_id)
-        end
+        ::Organizations::TransferUserAgentDetailsWorker.perform_async(
+          group.id, old_organization.id, new_organization.id
+        )
       end
 
       def schedule_sync_workers
-        ActiveRecord.after_all_transactions_commit do
-          ::Namespaces::SyncEvent.enqueue_worker
-          ::Projects::SyncEvent.enqueue_worker
-        end
+        ::Namespaces::SyncEvent.enqueue_worker
+        ::Projects::SyncEvent.enqueue_worker
       end
 
       def log_transfer_success
@@ -430,41 +534,73 @@ module Organizations
       end
 
       def can_transfer?
-        return true if group_is_root? && !already_transferred? && has_permission?
+        return true if group_is_root? && !already_transferred? && has_permission? && source_resolvable?
 
         false
       end
 
-      def transfer_error
-        error = localized_error_messages[:group_not_root] unless group_is_root?
-        error ||= localized_error_messages[:already_transferred] if already_transferred?
-        error ||= localized_error_messages[:permission] unless has_permission?
+      def error_response_for_rejected_transfer
+        reason = transfer_error_reason
+        message = transfer_error
 
+        # An unresolvable source means the persisted transfer state is inconsistent and
+        # needs a manual fix, unlike ordinary rejections, so surface it for triage.
+        if reason == :unresolved_source
+          capture_log_context
+          log_transfer_error(message)
+          Gitlab::ErrorTracking.track_exception(TransferError.new(message), **(@log_context || {}))
+        end
+
+        ServiceResponse.error(message: message, reason: reason)
+      end
+
+      def transfer_error
         format(
           s_("TransferOrganization|Group organization transfer failed: %{error_message}"),
-          error_message: error
+          error_message: localized_error_messages.fetch(transfer_error_reason)
         )
       end
 
+      # Guards are checked in order and the first failure wins, so a later guard's inputs
+      # (e.g. new_organization in source_resolvable?) are not evaluated once an earlier
+      # one fails.
       def transfer_error_reason
         return :group_not_root unless group_is_root?
         return :already_transferred if already_transferred?
+        return :missing_permission unless has_permission?
 
-        :missing_permission unless has_permission?
+        # Reached only when the earlier guards pass, so the remaining rejection
+        # can_transfer? found is an unresolvable source.
+        :unresolved_source
       end
 
       def group_is_root?
         !group.has_parent?
       end
 
-      # A recorded source means a transfer is still in progress, so proceed. Detecting
-      # true completion across every moved resource is deferred to the re-run guard in
-      # https://gitlab.com/gitlab-org/gitlab/-/issues/630389.
+      # Memoized because only the up-front guards call it, before perform_transfer
+      # changes the source. Rejects a source equal to the target, which would otherwise
+      # raise mid-transfer when a forced catch-up falls back to the default organization.
+      def source_resolvable?
+        source = old_organization
+        source.present? && source.id != new_organization.id
+      end
+      strong_memoize_attr :source_resolvable?
+
+      # Done when a prior run marked completion, or the group is on the target with no
+      # recorded source (never ours to transfer). Absent that, assume incomplete.
       def already_transferred?
         return false unless new_organization
+        return false if force
+        return true if completed_for_target?
 
         group.organization_id == new_organization.id &&
           group.state_metadata['organization_transfer_source_id'].nil?
+      end
+      strong_memoize_attr :already_transferred?
+
+      def completed_for_target?
+        group.state_metadata['organization_transfer_completed_organization_id'] == new_organization.id
       end
 
       def has_permission?
@@ -480,7 +616,8 @@ module Organizations
             'TransferOrganization|Only top-level groups can be transferred to a different organization.'
           ),
           already_transferred: s_('TransferOrganization|Group is already in the target organization.'),
-          permission: s_("TransferOrganization|You must be an owner of both the group and new organization.")
+          missing_permission: s_("TransferOrganization|You must be an owner of both the group and new organization."),
+          unresolved_source: s_('TransferOrganization|The source organization could not be determined.')
         }.freeze
       end
     end

@@ -12,6 +12,7 @@ module Organizations
 
     validate :last_owner_access_level_change, if: :access_level_changed?
 
+    before_destroy :ensure_user_keeps_home_organization
     before_destroy :ensure_user_has_an_organization
 
     enum :access_level, {
@@ -20,6 +21,10 @@ module Organizations
       default: Gitlab::Access::GUEST,
       owner: Gitlab::Access::OWNER
     }
+
+    def self.supported_keyset_orderings
+      { id: [:asc, :desc] }
+    end
 
     scope :owners, -> { where(access_level: Gitlab::Access::OWNER) }
     scope :in_organization, ->(organization) { where(organization: organization) }
@@ -88,16 +93,33 @@ module Organizations
     def last_owner?
       return false unless owner?
 
-      # Try to keep the last active user as owner
-      return other_owners.with_active_users.empty? if user.active?
-
-      other_owners.empty?
+      other_eligible_owners.empty?
     end
 
     private
 
     def other_owners
       @other_owners ||= organization.organization_users.owners.id_not_in(id)
+    end
+
+    # The owners that could hold the organization on their own if this row gave
+    # up ownership. An inactive user cannot, so an active user is only replaceable
+    # by another active one. Both the policy and the validation read this, so the
+    # two cannot drift apart.
+    def other_eligible_owners
+      return other_owners.with_active_users if user.active?
+
+      other_owners
+    end
+
+    # users.organization_id must always point at an organization the user is a member of.
+    def ensure_user_keeps_home_organization
+      return unless user
+      return unless organization_id == user.organization_id
+
+      errors.add(:base, _('You cannot delete a user from their home organization'))
+
+      throw :abort # rubocop:disable Cop/BanCatchThrow -- Halt the destroy callback to keep the home organization membership
     end
 
     def ensure_user_has_an_organization
@@ -110,8 +132,11 @@ module Organizations
       throw :abort # rubocop:disable Cop/BanCatchThrow -- Halt the destroy callback to keep the user in an organization
     end
 
+    # Cannot call last_owner?, because access_level already holds the new value
+    # here, so its owner? guard would be false during the very demotion this
+    # validation exists to stop.
     def last_owner_access_level_change
-      return unless access_level_was == 'owner' && other_owners.empty?
+      return unless access_level_was == 'owner' && other_eligible_owners.empty?
 
       errors.add(:base, _('You cannot change the access of the last owner from the organization'))
     end

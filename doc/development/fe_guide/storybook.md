@@ -56,11 +56,12 @@ To add a story:
 For instructions on how to write stories, refer to the [official Storybook instructions](https://storybook.js.org/docs/writing-stories/)
 
 > [!note]
-> Specify the `title` field of the story as the component's file path from the `javascripts/` directory, without the `/components` part.
+> Specify the `title` field of the story as the component's file path from the `javascripts/` directory, without the file extension.
 > For example, if the component is located at `app/assets/javascripts/vue_shared/components/sidebar/todo_toggle/todo_button.vue`,
-> specify the story `title` as `vue_shared/sidebar/todo_toggle/todo_button`.
-> If the component is located in the `ee/` directory, make sure to prefix the story's title with `ee/` as well.
-> This will ensure the Storybook navigation maps closely to our internal directory structure.
+> specify the story `title` as `vue_shared/components/sidebar/todo_toggle/todo_button`.
+> If the component is located in the `ee/` directory, prefix the story's title with `ee/` as well.
+> This keeps the Storybook navigation the same as our directory structure, so you can find a component's file from its story.
+> The `local-rules/storybook-title-matches-path` ESLint rule checks the title, and `--fix` corrects it.
 
 ## Mocking GraphQL queries and mutations
 

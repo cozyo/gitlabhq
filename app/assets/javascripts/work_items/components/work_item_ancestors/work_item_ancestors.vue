@@ -5,7 +5,6 @@ import { createAlert } from '~/alert';
 import { s__ } from '~/locale';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 import { findHierarchyWidget, formatAncestors } from '../../utils';
 import workItemAncestorsQuery from '../../graphql/work_item_ancestors.query.graphql';
@@ -37,7 +36,6 @@ export default {
   directives: {
     SafeHtml,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     workItem: {
       type: Object,
@@ -55,7 +53,7 @@ export default {
       variables() {
         return {
           id: this.workItem.id,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       update(data) {
@@ -91,7 +89,7 @@ export default {
         variables() {
           return {
             id: this.workItem.id,
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           };
         },
         skip() {

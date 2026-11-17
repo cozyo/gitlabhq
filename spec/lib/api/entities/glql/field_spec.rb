@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 require 'grape_entity'
 
-RSpec.describe API::Entities::Glql::Field, feature_category: :custom_dashboards_foundation do
+RSpec.describe API::Entities::Glql::Field, feature_category: :glql do
   let(:field) { { key: 'title', label: 'Title', name: 'title', field: 'title' } }
   let(:entity) { described_class.new(field) }
 

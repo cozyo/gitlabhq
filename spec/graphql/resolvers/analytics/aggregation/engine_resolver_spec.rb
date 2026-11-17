@@ -35,6 +35,30 @@ RSpec.describe Resolvers::Analytics::Aggregation::EngineResolver, :aggregate_fai
     end
   end
 
+  # Every mounted engine declares a date range filter, so the limits are exercised through
+  # GraphQL in ee/spec/requests/api/graphql/analytics/merge_requests_spec.rb. Only the branch
+  # for an engine without one cannot be reached through a request.
+  describe '#validate_request!' do
+    let_it_be(:project) { create(:project) }
+
+    let(:resolver) do
+      described_class.build(engine_class, types_prefix: :pipelines)
+        .new(object: project, context: double.as_null_object, field: nil)
+    end
+
+    let(:request) do
+      Gitlab::Database::Aggregation::Request.new(
+        filters: [],
+        dimensions: [{ identifier: :user_id, parameters: {} }],
+        metrics: [{ identifier: :total, parameters: {} }]
+      )
+    end
+
+    it 'does not require a date range when the engine has no date range filter' do
+      expect { resolver.send(:validate_request!, request) }.not_to raise_error
+    end
+  end
+
   describe '.build' do
     # The mount block is the one route by which an experiment argument lands on the
     # generated resolver, so declare one here.

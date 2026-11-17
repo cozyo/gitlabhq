@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Understand how to read the changes proposed in a merge request.
 title: Changes in merge requests
 ---
@@ -234,56 +234,42 @@ To change how a merge request shows changed lines:
 
 ## Rapid Diffs
 
-{{< details >}}
-
-- Status: Beta
-
-{{< /details >}}
-
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/590833) in GitLab 18.0 [with a feature flag](../../../administration/feature_flags/_index.md) named `rapid_diffs_on_mr_show`. Disabled by default.
 - [Enabled on GitLab.com and GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/539581) in GitLab 19.0.
 - [Set as the default experience](https://gitlab.com/gitlab-org/gitlab/-/issues/602723) on the merge request **Changes** tab on GitLab.com in GitLab 19.4 [with a feature flag](../../../administration/feature_flags/_index.md) named `rapid_diffs_default_on_mr_show`. Enabled by default.
 - Default experience on the merge request **Changes** tab [enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254127) in GitLab 19.4.
+- Feature flag `rapid_diffs_on_mr_show` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241051) in GitLab 19.6.
+- Feature flag `rapid_diffs_default_on_mr_show` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266228) in GitLab 19.6.
+- Option to switch back to the classic diff experience [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269613) in GitLab 19.6.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270288) in GitLab 19.6.
 
 {{< /history >}}
 
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
+Merge requests use Rapid Diffs, a fast way to load and interact with code changes.
 
-Rapid Diffs is a faster way to load and interact with code changes in merge requests.
-It reduces the time before you see the first file when reviewing a diff.
+GitLab renders diffs on the server and streams them to your browser.
+This reduces the time before you see the first file when reviewing a diff.
 
-Rapid Diffs is in beta. Some features from the classic diff experience are not available.
-For the list of known limitations, see [feedback issue 596236](https://gitlab.com/gitlab-org/gitlab/-/issues/596236).
-For the feature parity roadmap, see [epic 19380](https://gitlab.com/groups/gitlab-org/-/epics/19380).
+### File mode changes
 
-### Turn on Rapid Diffs
+{{< history >}}
 
-Rapid Diffs is on by default on the merge request **Changes** tab.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265772) in GitLab 19.6.
 
-If you previously turned it off, you can turn it back on for all merge requests:
+{{< /history >}}
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Code** > **Merge requests** and find your merge request.
-1. Below the merge request title, select **Changes**.
-1. Select **Try Rapid Diffs**.
+In Rapid Diffs, the file header marks symbolic links and changes to a file's mode:
 
-The page reloads with the new experience. Your preference persists across sessions.
+| Indicator | Meaning |
+| --------- | ------- |
+| `+x` before the line counts | The file is now executable, or is a new executable file. |
+| `−x` before the line counts | The file is no longer executable, or is a deleted executable file. |
+| {{< icon name="symlink" >}} before the path | The file is a symbolic link. The diff shows the link's target instead of file content. |
+| The old and new mode, such as `100644 → 120000`, before the line counts | Any other mode change. |
 
-To share feedback about Rapid Diffs, select **Rapid Diffs** > **Leave feedback**.
-
-### Turn off Rapid Diffs
-
-To turn off Rapid Diffs and switch back to the classic diff loading experience:
-
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Code** > **Merge requests** and find your merge request.
-1. Below the merge request title, select **Changes**.
-1. Select **Rapid Diffs** to open the dropdown list.
-1. Select **Switch to classic loading**.
+To view the old and new mode, hover over the indicator.
 
 ## Explain code in a merge request
 

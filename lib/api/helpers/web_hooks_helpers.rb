@@ -70,9 +70,15 @@ module API
         hook = find_hook
         update_params = update_hook_params(hook)
 
-        hook.assign_attributes(update_params)
+        result = ::WebHooks::UpdateService.new(current_user).execute(hook, update_params)
 
-        save_hook(hook, entity)
+        if result.success?
+          present result[:hook], with: entity
+        elsif result.reason == ::WebHooks::ValidationErrors::GENERIC_VALIDATION_FAILURE
+          render_validation_error!(hook, 422)
+        else
+          error!(result.message, result.http_status || 422)
+        end
       end
 
       def update_hook_params(hook)
@@ -90,21 +96,6 @@ module API
         error!('No parameters provided', :bad_request) if update_params.empty?
 
         update_params
-      end
-
-      def save_hook(hook, entity)
-        if hook.save
-          present hook, with: entity
-        else
-          error!("Invalid url given", 422) if hook.errors[:url].present?
-          error!("Invalid branch filter given", 422) if hook.errors[:push_events_branch_filter].present?
-
-          if hook.errors[:custom_headers].present?
-            error!("Custom headers validation failed: #{hook.errors[:custom_headers].join(', ')}", 422)
-          end
-
-          render_validation_error!(hook, 422)
-        end
       end
     end
   end

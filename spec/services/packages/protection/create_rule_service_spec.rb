@@ -19,7 +19,7 @@ RSpec.describe Packages::Protection::CreateRuleService, '#execute', feature_cate
       it { is_expected.to have_attributes(payload: { package_protection_rule: be_a(Packages::Protection::Rule) }) }
     end
 
-    it do
+    it 'creates a protection rule for the package name pattern' do
       expect { service_execute }.to change { Packages::Protection::Rule.count }.by(1)
 
       expect(Packages::Protection::Rule.where(project: project).count).to eq package_protection_rule_count_expected
@@ -45,7 +45,7 @@ RSpec.describe Packages::Protection::CreateRuleService, '#execute', feature_cate
       it { is_expected.to have_attributes(payload: include(package_protection_rule: nil)) }
     end
 
-    it do
+    it 'does not create a protection rule for the package name pattern' do
       expect { service_execute }.to not_change { Packages::Protection::Rule.count }
 
       expect(Packages::Protection::Rule.where(project: project).count).to eq package_protection_rule_count_expected
@@ -111,7 +111,7 @@ RSpec.describe Packages::Protection::CreateRuleService, '#execute', feature_cate
 
       it { is_expected.to be_error }
 
-      it do
+      it 'does not create a duplicate protection rule' do
         expect { service_execute }.to not_change { Packages::Protection::Rule.count }
 
         expect(Packages::Protection::Rule.where(project: project).count).to eq 1

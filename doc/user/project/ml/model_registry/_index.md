@@ -1,7 +1,7 @@
 ---
 stage: ModelOps
 group: MLOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Model registry
 ---
 
@@ -133,6 +133,8 @@ To add artifacts to a model version:
 1. Select **Upload**.
 
 Alternatively, you can drag and drop files in the drop area. The artifacts are automatically uploaded.
+
+If you upload a file with the same path and name as an existing artifact, the new file replaces the existing artifact.
 
 Because each file has a size limit of 5 GB, you must partition larger models.
 

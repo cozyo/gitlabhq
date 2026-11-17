@@ -94,6 +94,14 @@ class PasswordsController < Devise::PasswordsController
     super.permit(:email, :reset_password_token, :password, :password_confirmation)
   end
 
+  # Signing in from an organization-scoped URL fails, see https://gitlab.com/gitlab-org/gitlab/-/work_items/605584
+  def after_resetting_password_path_for(resource)
+    # Devise::PasswordsController#update signs the user in when this is enabled, so keep Devise's redirect
+    return super if resource_class.sign_in_after_reset_password
+
+    new_user_session_path(organization_path: nil)
+  end
+
   private
 
   def redirect_blocked_user

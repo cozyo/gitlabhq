@@ -1,21 +1,20 @@
 import { GlBadge, GlTableLite } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import DbSchemasSection from '~/admin/database_diagnostics/components/db_schemas_section.vue';
-import { databaseInformationResults } from '../mock_data';
+import { searchPathInformationResults } from '../mock_data';
 
 describe('DbSchemasSection component', () => {
   let wrapper;
 
-  const { schemas } = databaseInformationResults.databases.main;
+  const { schemas } = searchPathInformationResults.databases.main;
 
   const findTable = () => wrapper.findComponent(GlTableLite);
   const findBadges = () => wrapper.findAllComponents(GlBadge);
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = mountExtended(DbSchemasSection, {
       propsData: {
         schemas,
-        ...props,
       },
     });
   };

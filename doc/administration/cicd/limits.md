@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure CI/CD limits for pipelines, jobs, schedules, and artifacts to control resource usage on your instance.
 title: CI/CD limits
 ---
@@ -83,6 +83,57 @@ To configure this limit:
 Set the limit to `0` to disable it. Defaults to `20`.
 
 You can also set this limit by using the [Plan limits API](../../api/plan_limits.md).
+
+## Limit pipeline variables
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253433) in GitLab 19.6.
+
+{{< /history >}}
+
+You can limit the number of [pipeline variables](../../ci/variables/_index.md#pipeline-variable-limits)
+in a pipeline. This limit is checked every time a pipeline is created.
+
+The size of each value is limited by [Limit CI/CD variable values](#limit-cicd-variable-values).
+
+To configure the count limit:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. Under **CI/CD limits**, set a value for **Maximum number of pipeline variables in a single pipeline**.
+1. Select **Save changes**.
+
+This limit is not set by default. Set it to `0` to disable it.
+
+You can also set this limit by using the [Plan limits API](../../api/plan_limits.md).
+
+## Limit CI/CD variable values
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253433) in GitLab 19.6.
+
+{{< /history >}}
+
+You can limit the size of a CI/CD variable value.
+These limits are shared by every kind of CI/CD variable.
+File type values are written to a file instead of the environment, so they have their own limit.
+
+To configure these limits:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. Under **CI/CD limits**, set a value for either of:
+   - **Maximum size of a CI/CD variable value in bytes**.
+   - **Maximum size of a file type CI/CD variable value in bytes**.
+1. Select **Save changes**.
+
+These limits are not set by default. Set a limit to `0` to disable it.
+
+You can also set these limits by using the [Plan limits API](../../api/plan_limits.md).
 
 ## Limit CycloneDX artifact size
 
@@ -204,6 +255,31 @@ This limit cannot be disabled. Defaults to `50`.
 
 Set to `0` to block all needs dependencies. Pipelines with jobs configured to use `needs`
 then return the error `job can only need 0 others`.
+
+## Limit job variables
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254701) in GitLab 19.6.
+
+{{< /history >}}
+
+You can limit the number of [job variables](../../ci/jobs/job_control.md#job-variable-limits)
+in a job. This limit is checked every time a user runs or retries a manual job with variables.
+
+The size of each value is limited by [Limit CI/CD variable values](#limit-cicd-variable-values).
+
+To configure the count limit:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. Under **CI/CD limits**, set a value for **Maximum number of job variables in a single job**.
+1. Select **Save changes**.
+
+This limit is not set by default. Set it to `0` to disable it.
+
+You can also set this limit by using the [Plan limits API](../../api/plan_limits.md).
 
 ## Number of registered runners for groups and projects
 
@@ -328,6 +404,7 @@ To change this limit on your GitLab Self-Managed instance:
 - [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/196545) in 18.3.
 - CI Lint rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/599486) in GitLab 19.2 [with a feature flag](../feature_flags/_index.md) named `ci_enforce_ci_lint_rate_limit`. Disabled by default.
 - `ci_lint_limit_per_user` [reset to `0`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256176) on all instances in GitLab 19.5.
+- CI Lint rate limit [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264018) in GitLab 19.6. Feature flag `ci_enforce_ci_lint_rate_limit` removed.
 
 {{< /history >}}
 
@@ -341,7 +418,8 @@ GitLab enforces the following rate limits in this section:
   commit SHA, and user. Set to `0` (no limit) by default.
 - **Per user**: Limits total pipelines created by a user across all projects. Set to `0` (no limit) by default.
 - **Per user for CI lint requests**: Limits [CI lint](../../ci/yaml/lint.md) requests made by a user across all
-  projects. CI lint requests are similar to pipeline creation requests.
+  projects. CI lint requests do not count toward the pipeline creation limits, except requests that
+  [simulate a pipeline](../../ci/yaml/lint.md#simulate-a-pipeline), which count toward both.
 
 By default, `ci_lint_limit_per_user` is set to `0` (no limit).
 Upgrading to GitLab 19.5 resets this value to `0` on every instance, even where an administrator
@@ -354,10 +432,6 @@ the 101st request is blocked. Access to the endpoint is allowed again after one 
 These limits are not applied per IP address.
 
 Requests that exceed the limits are logged in the `application_json.log` file.
-
-> [!flag]
-> The `ci_lint_limit_per_user` limit is enforced only when the `ci_enforce_ci_lint_rate_limit` feature flag is enabled.
-> Until the flag is enabled, requests that exceed the limit are logged but not blocked.
 
 ### Set pipeline request limits
 
@@ -417,7 +491,7 @@ You can limit how often pipelines can be canceled to protect against this.
 
 This rate limit applies to pipeline cancellations made with the
 [cancel pipeline REST API](../../api/pipelines.md#cancel-all-jobs-for-a-pipeline), the
-[`pipelineCancel`](../../api/graphql/reference/_index.md#mutationpipelinecancel) GraphQL mutation, or the GitLab UI.
+[`pipelineCancel`](../../api/graphql/reference/mutations.md#pipelinecancel) GraphQL mutation, or the GitLab UI.
 The limit does not apply to automatic cancellations (for example, `auto_cancel_on_job_failure`).
 
 GitLab enforces the following limits:
@@ -441,11 +515,9 @@ To configure the per user and project limit:
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/627233) in GitLab 19.5 [with a feature flag](../feature_flags/_index.md) named `rate_limit_pipeline_retry`. Disabled by default.
+- Generally available in GitLab 19.6. Feature flag `rate_limit_pipeline_retry` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
 
 Retrying a pipeline clones every retryable job, so the cost of retrying scales with the size of the pipeline.
 Repeated retries, whether on one large pipeline or spread across many pipelines in a project, can add up to
@@ -453,7 +525,7 @@ excessive load on your instance. You can limit how often pipelines can be retrie
 
 This rate limit applies to pipeline retries made with the
 [retry pipeline REST API](../../api/pipelines.md#retry-jobs-in-a-pipeline), the
-[`pipelineRetry`](../../api/graphql/reference/_index.md#mutationpipelineretry) GraphQL mutation, or the GitLab UI.
+[`pipelineRetry`](../../api/graphql/reference/mutations.md#pipelineretry) GraphQL mutation, or the GitLab UI.
 The limit does not apply to automatic job retries, such as those triggered by the
 [`retry`](../../ci/yaml/_index.md#retry) keyword, which uses a different code path.
 
@@ -473,16 +545,83 @@ To configure the per user and project limit:
 1. Set a value for **Maximum pipeline retries per project**.
 1. Select **Save changes**.
 
+## Pipeline schedule management rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/636908) in GitLab 19.6 [with a feature flag](../feature_flags/_index.md) named `rate_limit_pipeline_schedule_management`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag. For more information, see the history.
+
+Creating, updating, or deleting a pipeline schedule, or taking ownership of one, writes to the
+project and recalculates when the schedule next runs. Repeated changes from one user can add up to
+excessive load on your instance. You can limit how often a user can change pipeline schedules to
+protect against this.
+
+This rate limit applies to changes made with the
+[pipeline schedules REST API](../../api/pipeline_schedules.md), the `pipelineScheduleCreate`,
+`pipelineScheduleUpdate`, `pipelineScheduleDelete`, and `pipelineScheduleTakeOwnership`
+GraphQL mutations, or the GitLab UI. All four actions count toward the same limit.
+Running a schedule manually is [limited separately](../../ci/pipelines/schedules.md#run-manually).
+
+GitLab limits each user to a configurable number of changes each minute across all projects,
+with a default of `300`. Set the limit to `0` to disable rate limiting for these changes.
+When a user exceeds the limit, GitLab blocks the change.
+
+To configure the limit:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. Set a value for **Maximum pipeline schedule changes per user**.
+1. Select **Save changes**.
+
+## Pipeline trigger token management rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/636907) in GitLab 19.6 [with a feature flag](../feature_flags/_index.md) named `rate_limit_pipeline_trigger_management`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag. For more information, see the history.
+
+Creating, updating, or deleting a pipeline trigger token writes to the project and, for new
+tokens, generates and stores a secret. Repeated changes from one user can add up to excessive
+load on your instance. You can limit how often a user can change pipeline trigger tokens to
+protect against this.
+
+This rate limit applies to changes made with the
+[pipeline trigger tokens REST API](../../api/pipeline_triggers.md), the `pipelineTriggerCreate`,
+`pipelineTriggerUpdate`, and `pipelineTriggerDelete` GraphQL mutations, or the GitLab UI.
+All three actions count toward the same limit. Using a token to
+[trigger a pipeline](../../api/pipeline_triggers.md#trigger-a-pipeline-with-a-token) is covered by the
+[pipeline creation rate limits](#pipeline-creation-rate-limits) instead.
+
+GitLab limits each user to a configurable number of changes each minute across all projects,
+with a default of `300`. Set the limit to `0` to disable rate limiting for these changes.
+When a user exceeds the limit, GitLab blocks the change.
+
+To configure the limit:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. Set a value for **Maximum pipeline trigger token changes per user**.
+1. Select **Save changes**.
+
 ## Job retry and manual job run rate limits
 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/627273) in GitLab 19.5 [with feature flags](../feature_flags/_index.md) named `rate_limit_job_retry` and `rate_limit_job_play`. Disabled by default.
+- Generally available in GitLab 19.6. Feature flags `rate_limit_job_retry` and `rate_limit_job_play` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261718).
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by feature flags. For more information, see the history.
 
 Retrying a job or running a manual job creates a new job and re-evaluates the pipeline,
 so repeated requests add up to significant load on your instance. You can limit how often
@@ -490,8 +629,8 @@ jobs can be retried or run to protect against this.
 
 These rate limits apply to job retries and manual job runs made with the
 [retry job](../../api/jobs.md#retry-a-job) and [run job](../../api/jobs.md#run-a-job) REST API endpoints,
-the [`jobRetry`](../../api/graphql/reference/_index.md#mutationjobretry) and
-[`jobPlay`](../../api/graphql/reference/_index.md#mutationjobplay) GraphQL mutations, or the GitLab UI.
+the [`jobRetry`](../../api/graphql/reference/mutations.md#jobretry) and
+[`jobPlay`](../../api/graphql/reference/mutations.md#jobplay) GraphQL mutations, or the GitLab UI.
 The limits do not apply to automatic retries (for example, `retry:` in the CI/CD configuration) or automatic rollbacks.
 
 GitLab enforces the following limits:
@@ -516,11 +655,9 @@ To configure the per user and project limits:
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/627268) in GitLab 19.5 [with a feature flag](../feature_flags/_index.md) named `rate_limit_pipeline_delete`. Disabled by default.
+- Generally available in GitLab 19.6. Feature flag `rate_limit_pipeline_delete` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/631179).
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
 
 Deleting a pipeline cancels every job in the pipeline tree before the records are removed, so the
 work involved scales with the size of the pipeline. You can limit how often a user can delete a
@@ -528,7 +665,7 @@ pipeline to protect your instance from excessive load. Each limit resets after o
 
 This rate limit applies when a user deletes a pipeline with the
 [delete pipeline REST API](../../api/pipelines.md#delete-a-pipeline), the
-[`pipelineDestroy`](../../api/graphql/reference/_index.md#mutationpipelinedestroy) GraphQL mutation,
+[`pipelineDestroy`](../../api/graphql/reference/mutations.md#pipelinedestroy) GraphQL mutation,
 or the GitLab UI. It does not apply to pipelines removed by
 [automatic cleanup](../settings/continuous_integration.md), project deletion, or issue deletion,
 because those use a different code path.
@@ -554,11 +691,9 @@ To configure the per user and project limit:
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/627274) in GitLab 19.5 [with a feature flag](../feature_flags/_index.md) named `rate_limit_job_erase`. Disabled by default.
+- Generally available in GitLab 19.6. Feature flag `rate_limit_job_erase` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
 
 Erasing a job removes its artifacts and log. One erase request is small, but a user who sends
 many requests can strain your instance. For example, a script that erases every job in a
@@ -582,6 +717,149 @@ To configure the per user and project limit:
 1. In the left sidebar, select **Settings** > **CI/CD**.
 1. Expand **Continuous Integration and Deployment**.
 1. Set a value for **Maximum job erasures per project**.
+1. Select **Save changes**.
+
+## Job cancellation rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/627274) in GitLab 19.6.
+
+{{< /history >}}
+
+A single user who sends many cancel requests can put significant load on your instance.
+To protect against this, you can limit how many cancel requests each user can send.
+
+This rate limit applies to job cancellations made with the
+[cancel job REST API](../../api/jobs.md#cancel-a-job), the
+[`jobCancel`](../../api/graphql/reference/mutations.md#jobcancel) GraphQL mutation, or the GitLab UI.
+The limit does not apply to jobs canceled as part of
+[canceling a whole pipeline](#pipeline-cancellation-rate-limits), which has its own limit,
+or to automatic cancellations, such as auto-cancel of redundant pipelines.
+
+GitLab enforces the following limits:
+
+- Per user and job: Fixed at `5` requests each minute. This limit is not configurable and always applies.
+- Per user and project: Configurable, with a default of `150` requests each minute.
+  Set the limit to `0` to disable this per-project limit. The per user and job limit still applies.
+
+If either limit is exceeded, the cancellation request is blocked.
+
+To configure the per user and project limit:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. Set a value for **Maximum job cancellations per project**.
+1. Select **Save changes**.
+
+## Runner job list rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268206) in GitLab 19.6 [with a feature flag](../feature_flags/_index.md) named `ci_rate_limit_runner_job_list_completed_statuses`. Disabled by default.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268904) for the REST API in GitLab 19.6 [with a feature flag](../feature_flags/_index.md) named `ci_rate_limit_rest_runner_job_list_completed_statuses`. Disabled by default.
+- Enforcement of the limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268904) in GitLab 19.6 [with a feature flag](../feature_flags/_index.md) named `ci_enforce_runner_job_list_completed_statuses_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag. For more information, see the history.
+
+Repeated requests that list a runner's jobs filtered by a completed status can put significant load on your instance.
+To protect against this, you can limit how many of these requests each user can send.
+
+This rate limit applies to:
+
+- The `jobs` field of the [`CiRunner`](../../api/graphql/reference/objects.md#cirunner)
+  GraphQL type when its `statuses` argument includes `SUCCESS`, `FAILED`, or `CANCELED`.
+- The [list all jobs processed by a runner](../../api/runners.md#list-all-jobs-processed-by-a-runner)
+  REST API endpoint when its `status` attribute is `success`, `failed`, or `canceled`.
+
+This limit does not apply to requests filtered only by other statuses, or not filtered by status.
+Statuses that a runner's jobs cannot have, such as pending, match no jobs.
+
+GitLab enforces the following limit:
+
+- Per user: Configurable, with a default of `330` requests each minute.
+
+Requests to both APIs count toward the same per-user limit. Set the limit to `0` to disable it.
+If the limit is exceeded, the REST API returns `429 Too Many Requests`, and GraphQL returns an
+error for the `jobs` field.
+
+To configure the limit:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. Set a value for **Maximum runner job lists filtered by completed status per user**.
+1. Select **Save changes**.
+
+## Runner job list rate limits for user projects
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268997) in GitLab 19.6 [with a feature flag](../feature_flags/_index.md) named `ci_rate_limit_rest_runner_job_list_project_filtered`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag. For more information, see the history.
+
+Repeated requests that list a runner's jobs filtered to the user's projects can put significant load on your instance.
+To protect against this, you can limit how many of these requests each user can send.
+
+This rate limit applies to the [list all jobs processed by a runner](../../api/runners.md#list-all-jobs-processed-by-a-runner)
+REST API endpoint, which lists only jobs from the user's projects.
+This limit does not apply to administrators in Admin Mode or auditors, because the endpoint lists all of a runner's jobs for them.
+
+GitLab enforces the following limit:
+
+- Per user: Configurable, with a default of `330` requests each minute.
+
+Set the limit to `0` to disable it. If the limit is exceeded, the REST API returns `429 Too Many Requests`.
+
+To configure the limit:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. Set a value for **Maximum runner job lists filtered to user projects per user**.
+1. Select **Save changes**.
+
+## Runner manager list rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269229) in GitLab 19.6 [with a feature flag](../feature_flags/_index.md) named `ci_rate_limit_rest_runner_manager_list`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag. For more information, see the history.
+
+Repeated requests that list a runner's managers can put significant load on your instance.
+To protect against this, you can limit how many runner managers each user can list.
+
+This rate limit applies to the [list all runner's managers](../../api/runners.md#list-all-runners-managers)
+REST API endpoint.
+Each request counts the runner's managers toward the limit.
+A request for a runner with more managers than the remaining limit is refused,
+and refused requests also count toward the limit.
+
+GitLab enforces the following limit:
+
+- Per user: Configurable, with a default of `300000` runner managers each minute.
+
+Set the limit to `0` to disable it.
+If the limit is exceeded, the REST API returns `429 Too Many Requests`.
+
+To configure the limit:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. Set a value for **Maximum runner managers listed per user**.
 1. Select **Save changes**.
 
 ## Maximum artifacts size

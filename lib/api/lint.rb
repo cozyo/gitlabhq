@@ -16,6 +16,13 @@ module API
       )
     end
 
+    helpers do
+      def unauthenticated_ci_lint_allowed?
+        !Gitlab::CurrentSettings.ci_lint_api_require_authentication ||
+          Feature.enabled?(:ci_lint_allow_unauthenticated_override, user_project.root_namespace, type: :ops)
+      end
+    end
+
     params do
       requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
@@ -25,6 +32,7 @@ module API
         success Entities::Ci::Lint::Result
         tags %w[ci_lint]
         failure [
+          { code: 401, message: 'Unauthorized' },
           { code: 404, message: 'Not found' }
         ]
       end
@@ -44,6 +52,10 @@ module API
       route_setting :authorization, permissions: :read_ci_config, boundary_type: :project
       get ':id/ci/lint', urgency: :low do
         authorize_read_code!
+
+        unless current_user || unauthenticated_ci_lint_allowed?
+          unauthorized!("This endpoint requires an API authentication")
+        end
 
         not_found! 'Repository' if user_project.empty_repo?
 

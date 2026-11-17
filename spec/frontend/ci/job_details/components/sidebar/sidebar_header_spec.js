@@ -134,4 +134,22 @@ describe('Sidebar Header', () => {
       expect(findRetryButton().props('hasInputs')).toBe(true);
     });
   });
+
+  describe('retry button variant', () => {
+    it.each`
+      recoverable  | variant      | description
+      ${false}     | ${'default'} | ${'an unrecoverable failure'}
+      ${true}      | ${'confirm'} | ${'a recoverable failure'}
+      ${undefined} | ${'confirm'} | ${'a job that is not a failure, where recoverable is absent'}
+    `(
+      'passes the $variant variant to the retry button for $description',
+      async ({ recoverable, variant }) => {
+        await createComponentWithApollo({
+          restJob: { retry_path: 'retry/path', ...(recoverable !== undefined && { recoverable }) },
+        });
+
+        expect(findRetryButton().props('variant')).toBe(variant);
+      },
+    );
+  });
 });

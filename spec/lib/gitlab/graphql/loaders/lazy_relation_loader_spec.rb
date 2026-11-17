@@ -47,6 +47,15 @@ RSpec.describe Gitlab::Graphql::Loaders::LazyRelationLoader, feature_category: :
         end
       end
 
+      describe 'using the same context for the same record' do
+        it 'does not duplicate associated records' do
+          loaders = Array.new(2) { loader_class.new(query_context, project, **args) }
+
+          expect(loaders.map { |loader| loader.load.load })
+            .to all(contain_exactly(public_issue, confidential_issue))
+        end
+      end
+
       describe 'using the same context for different records' do
         let_it_be(:another_project) { create(:project) }
 

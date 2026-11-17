@@ -281,6 +281,24 @@ RSpec.describe Note, feature_category: :team_planning do
               expect(subject.errors[:confidential]).to include('reply should have same confidentiality as top-level note')
             end
           end
+
+          context 'when the original note is confidential' do
+            let_it_be(:original_note) { create(:note, confidential: true, noteable: noteable, project: noteable.project) }
+
+            it 'does not load the whole discussion' do
+              expect(described_class).not_to receive(:find_discussion)
+
+              subject.valid?
+            end
+
+            it 'does not query the first note when the discussion is already loaded' do
+              subject.discussion = original_note.to_discussion
+
+              recorder = ActiveRecord::QueryRecorder.new { subject.valid? }
+
+              expect(recorder.log).not_to include(a_string_including('"notes"."discussion_id"'))
+            end
+          end
         end
       end
     end
@@ -1955,6 +1973,98 @@ RSpec.describe Note, feature_category: :team_planning do
     end
   end
 
+  context 'with a discussion of several notes' do
+    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:user) { create(:user) }
+    let_it_be_with_reload(:first_note) do
+      create(:discussion_note_on_merge_request, noteable: merge_request, project: merge_request.project)
+    end
+
+    let_it_be_with_reload(:reply) do
+      create(:discussion_note_on_merge_request, noteable: merge_request, project: merge_request.project,
+        in_reply_to: first_note)
+    end
+
+    describe '.first_note_of_discussion' do
+      it 'returns the first note in one query' do
+        discussion_id = first_note.discussion_id
+
+        expect { described_class.first_note_of_discussion(discussion_id) }.not_to exceed_query_limit(1)
+        expect(described_class.first_note_of_discussion(discussion_id)).to eq(first_note)
+      end
+
+      it 'orders the notes by when they were created' do
+        reply.update!(created_at: first_note.created_at - 1.minute)
+
+        expect(described_class.first_note_of_discussion(first_note.discussion_id)).to eq(reply)
+      end
+
+      it 'returns nil when the discussion does not exist' do
+        expect(described_class.first_note_of_discussion('missing')).to be_nil
+      end
+    end
+
+    describe '#discussion_resolved?' do
+      using RSpec::Parameterized::TableSyntax
+
+      def set_state(note, state)
+        case state
+        when :open then note.update!(resolved_at: nil, resolved_by: nil)
+        when :resolved then note.update!(resolved_at: Time.current, resolved_by: user)
+        when :system then note.update!(system: true, resolved_at: nil, resolved_by: nil)
+        end
+      end
+
+      def notes_queries(&block)
+        ActiveRecord::QueryRecorder.new(&block).log.grep(/FROM "notes"/)
+      end
+
+      where(:first_state, :reply_state, :resolved) do
+        :open     | :open     | false
+        :resolved | :open     | false
+        :open     | :resolved | false
+        :resolved | :resolved | true
+        :resolved | :system   | true
+        :system   | :open     | false
+        :system   | :resolved | true
+        :system   | :system   | false
+      end
+
+      with_them do
+        before do
+          set_state(first_note, first_state)
+          set_state(reply, reply_state)
+        end
+
+        it 'matches the resolved state of the whole thread' do
+          expect(first_note.discussion_resolved?).to be(resolved)
+          expect(described_class.find_discussion(first_note.discussion_id).resolved?).to be(resolved)
+        end
+      end
+
+      it 'does not query the thread when the first note is unresolved' do
+        note = first_note
+
+        expect(notes_queries { note.discussion_resolved? }).to be_empty
+      end
+
+      it 'checks the other notes with one query when the first note is resolved' do
+        set_state(first_note, :resolved)
+        note = first_note
+
+        expect(notes_queries { note.discussion_resolved? }.size).to eq(1)
+      end
+
+      it 'ignores notes on other noteables that share the discussion id' do
+        set_state(first_note, :resolved)
+        set_state(reply, :resolved)
+        create(:discussion_note_on_merge_request, discussion_id: first_note.discussion_id)
+
+        expect(first_note.discussion_resolved?).to be(true)
+      end
+    end
+  end
+
   describe '#references' do
     context 'when part of a discussion' do
       it 'references all earlier notes in the discussion' do
@@ -2283,6 +2393,21 @@ RSpec.describe Note, feature_category: :team_planning do
       it 'sets the parent user in the context' do
         expect(context[:user]).to eq(noteable.author)
       end
+    end
+  end
+
+  describe 'reference extraction context' do
+    let_it_be(:work_item_group) { create(:group) }
+    let_it_be(:group_work_item) { create(:work_item, :group_level, namespace: work_item_group) }
+
+    it 'extracts references from a note on a group level work item in the context of its group' do
+      note = create(:note, :on_group_work_item, noteable: group_work_item, note: 'hello')
+
+      expect_next_instance_of(Gitlab::ReferenceExtractor) do |extractor|
+        expect(extractor).to receive(:analyze).with(note.note, hash_including(group: work_item_group)).and_call_original
+      end
+
+      note.all_references(create(:user))
     end
   end
 

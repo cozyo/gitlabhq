@@ -2,8 +2,7 @@
 
 require "spec_helper"
 
-# rubocop:disable RSpec/SpecFilePathFormat -- JSON-RPC has single path for method invocation
-RSpec.describe API::Mcp, 'Initialize request', feature_category: :mcp_server do
+RSpec.describe API::Mcp::Handlers::InitializeRequest, feature_category: :mcp_server do
   let_it_be(:user) { create(:user) }
   let_it_be(:access_token) { create(:oauth_access_token, user: user, scopes: [:mcp]) }
 
@@ -55,6 +54,10 @@ RSpec.describe API::Mcp, 'Initialize request', feature_category: :mcp_server do
           'name' => 'Official GitLab MCP Server',
           'version' => Gitlab::VERSION
         )
+      end
+
+      it 'sends no server instructions' do
+        expect(json_response['result']).not_to have_key('instructions')
       end
     end
 
@@ -197,7 +200,8 @@ RSpec.describe API::Mcp, 'Initialize request', feature_category: :mcp_server do
             mcp_client_name: 'Cursor',
             mcp_client_version: '1.0.0',
             declared_client_name: 'claude-code',
-            declared_client_version: '2.1.280'
+            declared_client_version: '2.1.280',
+            server_instructions_sent: false
           )
         )
       end
@@ -249,4 +253,3 @@ RSpec.describe API::Mcp, 'Initialize request', feature_category: :mcp_server do
     end
   end
 end
-# rubocop:enable RSpec/SpecFilePathFormat

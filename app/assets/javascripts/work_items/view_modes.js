@@ -8,7 +8,7 @@ export const viewModeOptions = [
   {
     value: VIEW_MODE_LIST,
     text: s__('WorkItemPlanningView|List'),
-    props: { icon: 'list-bulleted' },
+    props: { icon: 'rows' },
   },
   {
     value: VIEW_MODE_TABLE,

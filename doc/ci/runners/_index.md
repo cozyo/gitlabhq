@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Runners
 description: Configuration and job execution.
 ---
@@ -92,6 +92,14 @@ Choose self-managed runners when:
 - You require project or group runners.
 - You need to optimize for speed with runner reuse.
 - You want to manage your own infrastructure.
+
+## Runner types
+
+Runners are available based on who needs access:
+
+- [Instance runners](runners_scope.md#instance-runners): Broadly available across the GitLab instance. GitLab-hosted runners on GitLab.com are instance runners with no runner infrastructure to maintain.
+- [Group runners](runners_scope.md#group-runners): Use when multiple projects in the same group share a consistent runner pool.
+- [Project runners](runners_scope.md#project-runners): Use when a project needs dedicated configuration, security controls, credentials, specialized hardware, or isolated runner capacity.
 
 ## Related topics
 

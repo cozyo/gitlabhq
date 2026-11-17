@@ -52,7 +52,7 @@ class SentNotificationsController < ApplicationController
     flash[:notice] = _("You have been unsubscribed from this thread.")
 
     if current_user
-      if current_user.can?(:"read_#{noteable.class.to_ability_name}", noteable)
+      if Ability.allowed?(current_user, :"read_#{noteable.class.to_ability_name}", noteable)
         redirect_to noteable_path(noteable)
       else
         redirect_to root_path

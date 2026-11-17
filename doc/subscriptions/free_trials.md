@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Acquisition
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Start an Ultimate trial on GitLab.com or GitLab Self-Managed.
 title: Ultimate trials
 ---
@@ -96,7 +96,7 @@ To start a trial for GitLab Self-Managed, complete a form to receive a trial lic
 Prerequisites:
 
 - You must have a GitLab Self-Managed instance [installed](../install/_index.md) and configured.
-- Your instance must be able to [synchronize your subscription data](manage_subscription.md#subscription-data-synchronization) with GitLab.
+- Your instance must [synchronize your subscription data](manage_subscription.md#subscription-data-synchronization) with GitLab.
 - You must be an administrator.
 
 To start a trial:

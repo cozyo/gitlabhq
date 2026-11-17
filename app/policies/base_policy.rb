@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class BasePolicy < DeclarativePolicy::Base
+  # Loads, for a batch of subjects, the data this policy's conditions read.
+  # Ability.filter_allowed calls it so each check doesn't query on its own.
+  def self.preload_for_batch_checks(_subjects, _user); end
+
   desc "User is an instance admin"
   with_options scope: :user, score: 0
   condition(:admin) do
@@ -17,11 +21,6 @@ class BasePolicy < DeclarativePolicy::Base
 
   # This condition is overridden in EE
   condition(:auditor, score: 0) { false }
-
-  desc "The current instance is a GitLab Dedicated instance"
-  condition :gitlab_dedicated do
-    Gitlab::CurrentSettings.gitlab_dedicated_instance?
-  end
 
   desc "User is blocked"
   with_options scope: :user, score: 0
@@ -108,12 +107,6 @@ class BasePolicy < DeclarativePolicy::Base
     # rubocop:enable Gitlab/Authz/EnableInBasePolicy
     # rubocop:disable Gitlab/Authz/EnableInBasePolicy -- As of Feb 2026, we do not allow enable in base policy
     enable :change_repository_storage
-    # rubocop:enable Gitlab/Authz/EnableInBasePolicy
-  end
-
-  rule { gitlab_dedicated & admin }.policy do
-    # rubocop:disable Gitlab/Authz/EnableInBasePolicy -- As of Feb 2026, we do not allow enable in base policy
-    enable :read_dedicated_hosted_runner_usage
     # rubocop:enable Gitlab/Authz/EnableInBasePolicy
   end
 

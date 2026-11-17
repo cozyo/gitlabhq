@@ -56,6 +56,16 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
     end
   end
 
+  describe '.release_all_connections' do
+    it 'releases all connections of every load balancer' do
+      described_class.each_load_balancer do |lb|
+        expect(lb).to receive(:release_all_connections)
+      end
+
+      described_class.release_all_connections
+    end
+  end
+
   describe '.db_role_for_connection' do
     context 'when the NullPool is used for connection' do
       let(:pool) { ActiveRecord::ConnectionAdapters::NullPool.new }
@@ -685,6 +695,11 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
   end
 
   describe 'LoadBalancing integration tests without any replicas' do
+    # Rails 8.1 moved the executor hooks to ActiveRecord::QueryCache::ExecutorHooks
+    let(:query_cache_hooks) do
+      Gitlab.next_rails? ? ActiveRecord::QueryCache::ExecutorHooks : ActiveRecord::QueryCache
+    end
+
     around do |ex|
       cache_was_enabled_per_db = Gitlab::Database.database_base_models.values.index_with do |model|
         model.connection_pool.query_cache_enabled
@@ -708,7 +723,7 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
     it 'manages the host query cache through the default rails lifecycle with a single database connection' do
       skip_if_database_exists(:ci)
 
-      enabled_pools = ActiveRecord::QueryCache.run
+      enabled_pools = query_cache_hooks.run
 
       expect(count_queries do
         Project.first
@@ -732,7 +747,7 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
         Ci::Build.first
       end).to satisfy { |r| r[:cached] < 2 && r[:queries] > 0 }
 
-      ActiveRecord::QueryCache.complete(enabled_pools)
+      query_cache_hooks.complete(enabled_pools)
 
       expect(count_queries do
         Project.first
@@ -743,7 +758,7 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
     it 'manages the host query cache through the default rails lifecycle with multiple databases set up' do
       skip_if_shared_database(:ci)
 
-      enabled_pools = ActiveRecord::QueryCache.run
+      enabled_pools = query_cache_hooks.run
 
       expect(count_queries do
         Project.first
@@ -764,7 +779,7 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
         Ci::Build.first
       end).to eq({ cached: 1, queries: 1 })
 
-      ActiveRecord::QueryCache.complete(enabled_pools)
+      query_cache_hooks.complete(enabled_pools)
 
       expect(count_queries do
         Project.first

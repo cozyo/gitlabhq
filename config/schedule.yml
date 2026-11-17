@@ -35,9 +35,19 @@ authn_iam_replication_reconciliation_oauth_applications:
   args:
     - oauth_application
 
+authn_iam_replication_reconciliation_oauth_access_tokens:
+  class: Authn::IamReplication::ReconciliationWorker
+  cron: "*/5 * * * *"
+  args:
+    - oauth_access_token
+
 authorized_project_update_periodic_recalculate_worker:
   class: AuthorizedProjectUpdate::PeriodicRecalculateWorker
   cron: "45 1 1,15 * *"
+
+authz_project_authorizations_refresh_worker:
+  class: Authz::ProjectAuthorizations::RefreshWorker
+  cron: "*/1 * * * *"
 
 authz_reverify_project_authorizations_cron_worker:
   class: Authz::ReverifyProjectAuthorizationsCronWorker
@@ -96,6 +106,20 @@ background_operation_notes_clear_stale_cached_html:
       # `notes` is ~3.16B rows, so a pass at the default sub-batch size is estimated in
       # months. `pause_ms` is a fixed cost per sub-batch and `batch_size` self-tunes, so
       # the sub-batch size is the only lever on how much of the table a pass covers.
+      sub_batch_size: 500
+
+background_operation_merge_request_cleanup_schedules_delete_completed:
+  class: Database::BackgroundOperation::CronEnqueueWorker
+  cron: "0 4 * * 1"
+  args:
+    job_class_name: "MergeRequestCleanupSchedulesDeleteCompleted"
+    table_name: "merge_request_cleanup_schedules"
+    column_name: "merge_request_id"
+    options:
+      # Batching is unscoped, so once the historical backlog is purged most
+      # sub-batches match nothing. `pause_ms` is a fixed cost per sub-batch and
+      # `batch_size` self-tunes, so the sub-batch size is the only lever on how
+      # much of the table a pass covers.
       sub_batch_size: 500
 
 background_operations_worker_cell_local_ci_database:
@@ -196,9 +220,13 @@ ci_runner_versions_reconciliation_worker:
   class: Ci::Runners::ReconcileExistingRunnerVersionsCronWorker
   cron: "@daily"
 
+ci_runners_runner_manager_cap_worker:
+  class: Ci::Runners::RunnerManagerCapCronWorker
+  cron: "*/10 * * * *"
+
 ci_runners_stale_machines_cleanup_worker:
   class: Ci::Runners::StaleMachinesCleanupCronWorker
-  cron: "36 * * * *"
+  cron: "6-59/10 * * * *"
 
 ci_schedule_bulk_delete_job_artifact_cron_worker:
   class: Ci::ScheduleBulkDeleteJobArtifactCronWorker
@@ -320,6 +348,10 @@ loose_foreign_keys_ci_pipelines_builds_cleanup_worker:
   class: LooseForeignKeys::CiPipelinesBuildsCleanupCronWorker
   cron: "*/1 * * * *"
 
+loose_foreign_keys_ci_runners_cleanup_worker:
+  class: LooseForeignKeys::CiRunnersCleanupCronWorker
+  cron: "*/1 * * * *"
+
 loose_foreign_keys_cleanup_worker:
   class: LooseForeignKeys::CleanupWorker
   cron: "*/1 * * * *"
@@ -348,9 +380,17 @@ merge_requests_process_scheduled_merge:
   class: MergeRequests::ProcessScheduledMergeWorker
   cron: "*/1 * * * *"
 
+ml_schedule_experiment_deletion_cron_worker:
+  class: Ml::ScheduleExperimentDeletionCronWorker
+  cron: "*/5 * * * *"
+
 mobile_push_prune_stale_subscriptions_worker:
   class: Notifications::MobilePush::PruneStaleSubscriptionsWorker
   cron: "0 4 * * *"
+
+mobile_push_working_hours_resume_worker:
+  class: Notifications::MobilePush::WorkingHoursResumeWorker
+  cron: "*/5 * * * *"
 
 namespaces_process_outdated_namespace_descendants_cron_worker:
   class: Namespaces::ProcessOutdatedNamespaceDescendantsCronWorker
@@ -359,6 +399,10 @@ namespaces_process_outdated_namespace_descendants_cron_worker:
 namespaces_prune_aggregation_schedules_worker:
   class: Namespaces::PruneAggregationSchedulesWorker
   cron: "5 1 * * *"
+
+namespaces_state_propagation_cron_worker:
+  class: Namespaces::StatePropagationCronWorker
+  cron: "*/5 * * * *"
 
 namespaces_stuck_transfers_cancel_cron_worker:
   class: Namespaces::StuckTransfersCancelCronWorker
@@ -422,7 +466,7 @@ pipeline_schedule_worker:
 
 postgres_dynamic_partitions_detach_finalizer:
   class: Database::FinalizePendingDetachPartitionsWorker
-  cron: "17 0-3 * * *"
+  cron: "5,45 23,0-4 * * *"
 
 postgres_dynamic_partitions_dropper:
   class: Database::DropDetachedPartitionsWorker
@@ -472,9 +516,11 @@ resource_access_tokens_inactive_tokens_deletion_cron_worker:
   class: ResourceAccessTokens::InactiveTokensDeletionCronWorker
   cron: "0 0 * * *"
 
+# An arbitrary minute off the top of the hour and off the 5-minute grid,
+# where most other cron workers fire, to spread scheduler load.
 schedule_merge_request_cleanup_refs_worker:
   class: ScheduleMergeRequestCleanupRefsWorker
-  cron: "* * * * *"
+  cron: "17 * * * *"
 
 schedule_migrate_external_diffs_worker:
   class: ScheduleMigrateExternalDiffsWorker
@@ -503,6 +549,10 @@ stuck_export_jobs_worker:
 stuck_merge_jobs_worker:
   class: StuckMergeJobsWorker
   cron: "*/15 * * * *"
+
+terraform_state_destroy_cron_worker:
+  class: Terraform::States::ScheduleDestroyCronWorker
+  cron: "0 1 * * *"
 
 topology_service_stale_requests_cleanup_worker:
   class: Cells::StaleRequestsCleanupCronWorker

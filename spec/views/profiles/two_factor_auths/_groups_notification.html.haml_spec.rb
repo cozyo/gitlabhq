@@ -11,7 +11,7 @@ RSpec.describe 'profiles/two_factor_auths/_groups_notification.html.haml', featu
 
   def render_notification(groups)
     memberships = GroupMember.with_user(user).with_source_id(groups.map(&:id)).index_by(&:source_id)
-    leavable = groups.any? { |group| user.can?(:destroy_group_member, memberships[group.id]) }
+    leavable = groups.any? { |group| Ability.allowed?(user, :destroy_group_member, memberships[group.id]) }
     render partial: 'profiles/two_factor_auths/groups_notification',
       locals: { groups: groups, memberships: memberships, leavable: leavable }
   end

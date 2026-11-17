@@ -9,6 +9,7 @@ class Oauth::TokensController < Doorkeeper::TokensController
   # Track requests that use shorter verifiers to measure how many clients are non-compliant
   # before enforcing the minimum.
   PKCE_MIN_CODE_VERIFIER_LENGTH = 43
+  IAM_STATE_CHECK_TIMEOUT_SECONDS = 2
 
   before_action :explain_missing_dynamic_client, only: [:create]
   before_action :validate_pkce_for_dynamic_applications, only: [:create]
@@ -28,6 +29,25 @@ class Oauth::TokensController < Doorkeeper::TokensController
     end
 
     super
+  end
+
+  # Doorkeeper's action, plus one check. Once IAM Auth serves every refresh grant, it can consume a
+  # replicated refresh token without Rails seeing it, so an authorized client gets active only if both agree.
+  def introspect
+    introspection = Doorkeeper::OAuth::TokenIntrospection.new(server, token)
+
+    unless introspection.authorized?
+      error = introspection.error_response
+      headers.merge!(error.headers)
+      return render json: error.body, status: error.status
+    end
+
+    body = introspection.to_json
+    if body[:active] && ask_iam_for_refresh_token_state? && !replicated_refresh_token_active?(token)
+      body = { active: false }
+    end
+
+    render json: body, status: :ok
   end
 
   private
@@ -91,6 +111,32 @@ class Oauth::TokensController < Doorkeeper::TokensController
     # rubocop:enable Rails/StrongParams
 
     payload
+  end
+
+  def ask_iam_for_refresh_token_state?
+    revocable_token.is_a?(Doorkeeper::RevocableTokens::RevocableRefreshToken) &&
+      token.application_id.present? &&
+      Feature.enabled?(:iam_introspect_replicated_refresh_tokens, :instance)
+  end
+
+  # Fails closed: a token IAM Auth cannot vouch for is reported inactive.
+  def replicated_refresh_token_active?(access_token)
+    ::Authn::IamService::GrpcClient.new(
+      timeout: IAM_STATE_CHECK_TIMEOUT_SECONDS, report_transient_errors: false, report_not_found: false
+    )
+      .oauth_refresh_token_active?(owning_cell_id: Gitlab.config.cell.id.to_i, source_id: access_token.id)
+  rescue StandardError => e
+    # GrpcClient decides which of its RequestErrors reach Sentry.
+    Gitlab::ErrorTracking.track_exception(e) unless e.is_a?(::Authn::IamService::GrpcClient::RequestError)
+
+    Gitlab::AuthLogger.warn(
+      message: 'IAM refresh token state lookup failed',
+      oauth_access_token_id: access_token.id,
+      Labkit::Fields::ERROR_TYPE => ::Authn::IamService::GrpcClient.error_label(e),
+      Labkit::Fields::ERROR_MESSAGE => e.message
+    )
+
+    false
   end
 
   def explain_missing_dynamic_client

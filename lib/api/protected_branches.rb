@@ -18,7 +18,8 @@ module API
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all protected branches' do
-        detail 'Lists all protected branches for a specified project.'
+        detail 'Lists all protected branches for a specified project. If a wildcard is set, it is returned instead ' \
+          'of the exact name of the branches that match that wildcard.'
         success code: 200, model: Entities::ProtectedBranch
         is_array true
         failure [
@@ -72,7 +73,12 @@ module API
 
       desc 'Protect repository branches' do
         detail 'Protects a specified repository branch or several project repository branches using a wildcard ' \
-          'protected branch.'
+          'protected branch. You can set multiple access levels for `allowed_to_push` and `allowed_to_merge`. ' \
+          'The most permissive access level determines who can perform the action. ' \
+          'Do not include `id` in the `allowed_to_push`, `allowed_to_merge`, or `allowed_to_unprotect` arrays. ' \
+          'An `id` that does not match an existing record returns `404 Not Found`. ' \
+          'Unlike the UI, the API does not clear other access levels when an element sets `access_level` ' \
+          'to `0` (No access).'
         success code: 201, model: Entities::ProtectedBranch
         failure [
           { code: 422, message: 'name is missing' },
@@ -122,7 +128,14 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Update a protected branch' do
-        detail 'Updates a protected branch for a specified project.'
+        detail 'Updates a protected branch for a specified project. ' \
+          'Each element of `allowed_to_push`, `allowed_to_merge`, and `allowed_to_unprotect` takes the form ' \
+          '`{user_id: integer}`, `{group_id: integer}`, `{member_role_id: integer}`, or `{access_level: integer}`. ' \
+          '`allowed_to_push` also accepts `{deploy_key_id: integer}`. ' \
+          'To update an existing access level record, include its `id` in the hash. ' \
+          'To delete one, include its `id` and set `_destroy` to `true`. ' \
+          'A user must have access to the project, and a group must have the project shared with it. ' \
+          'A deploy key must be enabled for the project and have write access to the project repository.'
         success code: 200, model: Entities::ProtectedBranch
         failure [
           { code: 422, message: 'Push access levels access level has already been taken' },
@@ -176,7 +189,7 @@ module API
       delete ':id/protected_branches/:name', requirements: BRANCH_ENDPOINT_REQUIREMENTS, urgency: :low do
         protected_branch = user_project.protected_branches.find_by!(name: params[:name])
 
-        authorize_destroy_protected_branch!(protected_branch)
+        authorize_delete_protected_branch!(protected_branch)
 
         destroy_conditionally!(protected_branch) do
           destroy_service = ::ProtectedBranches::DestroyService.new(user_project, current_user)

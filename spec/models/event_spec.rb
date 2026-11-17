@@ -158,15 +158,14 @@ RSpec.describe Event, feature_category: :user_profile do
         expect(event.errors[:author_id]).to include("can't be blank")
       end
 
-      it 'still saves an existing record that has more than one sharding key', :aggregate_failures do
+      it 'is invalid when an existing record is updated to have more than one sharding key', :aggregate_failures do
         event = create(:event, project: project, group: nil, author: author)
-        event.update_column(:personal_namespace_id, author.namespace_id)
-        event.reload
+        event.personal_namespace_id = author.namespace_id
 
-        expect(event.update(action: :updated)).to be(true)
-        expect(event.reload.action).to eq('updated')
-        expect(event.personal_namespace_id).to eq(author.namespace_id)
-        expect(event.project_id).to eq(project.id)
+        expect(event.save).to be(false)
+        expect(event.errors[:base]).to include(
+          _('must have exactly one of group_id, project_id, or personal_namespace_id')
+        )
       end
 
       it 'keeps a single sharding key when the project is not saved yet', :aggregate_failures do
@@ -395,7 +394,7 @@ RSpec.describe Event, feature_category: :user_profile do
     let(:user) { private_project.first_owner }
     let(:event) { create_push_event(private_project, user) }
 
-    it do
+    it 'is a master branch push by the owner, visible to them but not to anonymous users' do
       expect(event.push_action?).to be_truthy
       expect(event.visible_to_user?(user)).to be_truthy
       expect(event.visible_to_user?(nil)).to be_falsey

@@ -14,6 +14,7 @@ module Gitlab
       end
 
       EMPTY = self.new(nil, nil, nil, nil).freeze
+      IAM_REVOCATION_CHECK_FAILED = self.new(nil, nil, :iam_revocation_check_failed, nil).freeze
 
       def ci?(for_project)
         type == :ci &&
@@ -31,6 +32,10 @@ module Gitlab
           for_project.repository_access_level != ::ProjectFeature::DISABLED
       end
 
+      def iam_revocation_check_failed?
+        type == :iam_revocation_check_failed
+      end
+
       def success?
         actor.present? || type == :ci
       end
@@ -46,10 +51,6 @@ module Gitlab
 
       def deploy_token
         actor.is_a?(DeployToken) ? actor : nil
-      end
-
-      def can?(action)
-        actor&.can?(action)
       end
 
       def can_perform_action_on_project?(action, given_project)

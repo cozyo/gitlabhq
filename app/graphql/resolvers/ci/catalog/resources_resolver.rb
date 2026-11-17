@@ -37,6 +37,12 @@ module Resolvers
           required: false,
           description: 'Filter catalog resources to those whose project namespace matches one of the given groups.'
 
+        before_connection_authorization do |resources, current_user|
+          projects = resources.map(&:project)
+          ActiveRecord::Associations::Preloader.new(records: projects, associations: :project_feature).call
+          ::Preloaders::ProjectPolicyPreloader.new(projects, current_user).execute
+        end
+
         def resolve_with_lookahead(
           scope:, search: nil, sort: nil, verification_level: nil, topics: nil, min_access_level: nil,
           group_ids: nil

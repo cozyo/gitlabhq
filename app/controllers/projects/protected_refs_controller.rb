@@ -7,6 +7,7 @@ class Projects::ProtectedRefsController < Projects::ApplicationController
   # Authorize
   before_action :authorize_admin_protected_refs!
   before_action :load_protected_ref, only: [:show, :update, :destroy]
+  before_action :set_hide_search_settings
 
   layout "project_settings"
 
@@ -86,6 +87,12 @@ class Projects::ProtectedRefsController < Projects::ApplicationController
 
   def authorize_admin_protected_refs!
     authorize_admin_project!
+  end
+
+  private
+
+  def set_hide_search_settings
+    @hide_search_settings = true
   end
 end
 

@@ -33,6 +33,23 @@ module Gitlab
     ReferencesLockedError = Class.new(BaseError)
     ReferenceStateMismatchError = Class.new(BaseError)
 
+    # Git stores references as files, so `refs/foo` and `refs/foo/bar` cannot both exist.
+    class ReferenceConflictError < BaseError
+      attr_reader :existing_reference_name, :conflicting_reference_name, :reason
+
+      def initialize(existing_reference_name:, conflicting_reference_name:, reason: nil)
+        @existing_reference_name = existing_reference_name
+        @conflicting_reference_name = conflicting_reference_name
+        @reason = reason
+
+        message = "reference conflict: #{existing_reference_name} exists, " \
+          "so #{conflicting_reference_name} cannot be updated"
+        message = "#{message} (#{reason})" if reason
+
+        super(message)
+      end
+    end
+
     class ResourceExhaustedError < BaseError
       def initialize(msg = nil, retry_after = 0)
         super(msg)

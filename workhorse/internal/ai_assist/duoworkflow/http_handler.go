@@ -41,16 +41,22 @@ func (h *Handler) handleHTTPConnection(w http.ResponseWriter, r *http.Request, d
 		return
 	}
 
-	startEvent, err := decodeStartEvent(r, duoWorkflowConfig.WorkflowID)
+	startEvent, startSize, err := decodeStartEvent(r, duoWorkflowConfig.WorkflowID)
 	if err != nil {
 		logConnectionError(r, transportHTTP, errorStageRequestBody, err)
 		fail.Request(w, r, err, fail.WithStatus(http.StatusBadRequest))
 		return
 	}
 
-	transport := newNdjsonTransport(w, r, startEvent)
+	if duoWorkflowConfig.Detached {
+		h.handleDetachedConnection(w, r, duoWorkflowConfig, startEvent, startSize)
+		return
+	}
 
-	runner, err := h.createRunner(transport, duoWorkflowConfig, r)
+	transport := newNdjsonTransport(w, r, startEvent)
+	transport.startSize = startSize
+
+	runner, err := h.createServerSideRunner(transport, duoWorkflowConfig, r)
 	if err != nil {
 		logConnectionError(r, transportHTTP, errorStageInitialization, err)
 		fail.Request(w, r, fmt.Errorf("failed to initialize agent platform client: %v", err), fail.WithStatus(http.StatusBadGateway))
@@ -98,18 +104,28 @@ func (h *Handler) reportHTTPOutcome(w http.ResponseWriter, r *http.Request, tran
 	fail.Request(w, r, errors.New(message), fail.WithStatus(status))
 }
 
+// invalidRequestRecorder is a transport that records why Duo Workflow Service
+// rejected the request, instead of sending it to a client.
+type invalidRequestRecorder interface {
+	InvalidRequestReason() string
+}
+
 // classifyHTTPOutcome maps a runner outcome to an error type, HTTP status and
 // message, or returns an empty error type when the flow ended cleanly.
-func classifyHTTPOutcome(transport *ndjsonTransport, execErr error) (errorType string, status int, message string) {
+func classifyHTTPOutcome(transport invalidRequestRecorder, execErr error) (errorType string, status int, message string) {
 	switch {
 	case errors.Is(execErr, errClientGone):
 		// The caller hung up. There is nobody left to report to, and this is a
 		// normal way for a run to end, so it is not counted as a failure.
 		return "", 0, ""
-	case errors.Is(execErr, errFailedToAcquireLockError):
+	case errors.Is(execErr, errFailedToAcquireLock):
 		// The workflow is already running somewhere else. Conflict rather than
 		// 429, because retrying will not help until the other run ends.
 		return errorTypeLocked, http.StatusConflict, "failed to acquire lock on workflow"
+	case errors.Is(execErr, errLockIsUnavailable):
+		// Only a run that requires the lock gets here. Redis may be back
+		// shortly, so the caller can retry.
+		return errorTypeOther, http.StatusServiceUnavailable, "workflow lock is unavailable"
 	case errors.Is(execErr, errUsageQuotaExceededError):
 		return errorTypeQuotaExceeded, http.StatusForbidden, "insufficient credits: quota exceeded"
 	case execErr != nil:
@@ -145,22 +161,24 @@ func validateHTTPConfig(cfg *api.DuoWorkflow) error {
 
 // decodeStartEvent builds the StartWorkflowRequest to start the flow with from
 // the request body, overriding the fields workhorse owns.
-func decodeStartEvent(r *http.Request, workflowID string) (*pb.ClientEvent, error) {
+//
+// It also returns the raw size of the body.
+func decodeStartEvent(r *http.Request, workflowID string) (*pb.ClientEvent, int, error) {
 	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, startRequestBodyLimit))
 	if err != nil {
-		return nil, fmt.Errorf("failed to read request body: %w", err)
+		return nil, 0, fmt.Errorf("failed to read request body: %w", err)
 	}
 
 	startReq := &pb.StartWorkflowRequest{}
 	if err := unmarshaler.Unmarshal(body, startReq); err != nil {
-		return nil, fmt.Errorf("failed to decode start workflow request: %w", err)
+		return nil, 0, fmt.Errorf("failed to decode start workflow request: %w", err)
 	}
 
 	// The caller may name the workflow it thinks it is starting, but Rails
 	// decides which one it is allowed to start. Reject a mismatch rather than
 	// silently running a different workflow than the caller asked for.
 	if startReq.WorkflowID != "" && startReq.WorkflowID != workflowID {
-		return nil, fmt.Errorf("workflow ID %q does not match the authorized workflow", startReq.WorkflowID)
+		return nil, 0, fmt.Errorf("workflow ID %q does not match the authorized workflow", startReq.WorkflowID)
 	}
 	startReq.WorkflowID = workflowID
 
@@ -177,5 +195,5 @@ func decodeStartEvent(r *http.Request, workflowID string) (*pb.ClientEvent, erro
 
 	return &pb.ClientEvent{
 		Response: &pb.ClientEvent_StartRequest{StartRequest: startReq},
-	}, nil
+	}, len(body), nil
 }

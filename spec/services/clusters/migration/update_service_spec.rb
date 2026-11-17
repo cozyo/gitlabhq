@@ -28,7 +28,8 @@ RSpec.describe Clusters::Migration::UpdateService, feature_category: :deployment
 
     context 'when the user does not have permission' do
       before do
-        allow(current_user).to receive(:can?).with(:admin_cluster, cluster).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(current_user, :admin_cluster, cluster).and_return(false)
       end
 
       it 'returns an error' do

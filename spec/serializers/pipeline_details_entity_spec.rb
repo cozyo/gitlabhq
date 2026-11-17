@@ -23,7 +23,7 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
   end
 
   describe '#as_json' do
-    let_it_be_with_refind(:pipeline) { create(:ci_empty_pipeline, project: project) }
+    let_it_be_with_refind(:pipeline) { create(:ci_pipeline, project: project) }
 
     subject { entity.as_json }
 
@@ -168,8 +168,9 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
     end
 
     context 'when pipeline triggered other pipeline' do
-      let(:build) { create(:ci_build, name: 'child', stage: 'test', pipeline: pipeline) }
-      let(:bridge) { create(:ci_bridge, name: 'cross-project', stage: 'build', pipeline: pipeline) }
+      let(:build) { create(:ci_build, name: 'child', pipeline: pipeline) }
+      let(:build_stage) { create(:ci_stage, name: 'build', pipeline: pipeline) }
+      let(:bridge) { create(:ci_bridge, name: 'cross-project', ci_stage: build_stage, pipeline: pipeline) }
       let(:child_pipeline) { create(:ci_pipeline, project: pipeline.project) }
       let(:cross_project_pipeline) { create(:ci_pipeline) }
 

@@ -1,7 +1,7 @@
 ---
 stage: Tutorials
 group: Tutorials
-info: For assistance with this tutorial, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this tutorial, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: 'Tutorial: Automate runner creation and registration'
 ---
 
@@ -139,11 +139,11 @@ REST endpoint to create a runner:
    {{< tab title="Project" >}}
 
    ```shell
-   curl --silent --request POST --url "https://gitlab.example.com/api/v4/user/runners"
-     --data "runner_type=project_type"
-     --data "project_id=<project_id>"
-     --data "description=<your_runner_description>"
-     --data "tag_list=<your_comma_separated_job_tags>"
+   curl --silent --request POST --url "https://gitlab.example.com/api/v4/user/runners" \
+     --data "runner_type=project_type" \
+     --data "project_id=<project_id>" \
+     --data "description=<your_runner_description>" \
+     --data "tag_list=<your_comma_separated_job_tags>" \
      --header "PRIVATE-TOKEN: <project_access_token>"
    ```
 
@@ -152,11 +152,11 @@ REST endpoint to create a runner:
    {{< tab title="Group" >}}
 
    ```shell
-   curl --silent --request POST --url "https://gitlab.example.com/api/v4/user/runners"
-     --data "runner_type=group_type"
-     --data "group_id=<group_id>"
-     --data "description=<your_runner_description>"
-     --data "tag_list=<your_comma_separated_job_tags>"
+   curl --silent --request POST --url "https://gitlab.example.com/api/v4/user/runners" \
+     --data "runner_type=group_type" \
+     --data "group_id=<group_id>" \
+     --data "description=<your_runner_description>" \
+     --data "tag_list=<your_comma_separated_job_tags>" \
      --header "PRIVATE-TOKEN: <group_access_token>"
    ```
 
@@ -165,10 +165,10 @@ REST endpoint to create a runner:
    {{< tab title="Shared" >}}
 
    ```shell
-   curl --silent --request POST --url "https://gitlab.example.com/api/v4/user/runners"
-     --data "runner_type=instance_type"
-     --data "description=<your_runner_description>"
-     --data "tag_list=<your_comma_separated_job_tags>"
+   curl --silent --request POST --url "https://gitlab.example.com/api/v4/user/runners" \
+     --data "runner_type=instance_type" \
+     --data "description=<your_runner_description>" \
+     --data "tag_list=<your_comma_separated_job_tags>" \
      --header "PRIVATE-TOKEN: <personal_access_token>"
    ```
 
@@ -221,16 +221,15 @@ runners to Google Compute Engine:
    ```shell
    #!/bin/bash
    apt update
-   curl --location "https://packages.gitlab.com/install/repositories/runner/
-   gitlab-runner/script.deb.sh" | bash
-   GL_NAME=$(curl 169.254.169.254/computeMetadata/v1/instance/name
-   --header "Metadata-Flavor:Google")
-   GL_EXECUTOR=$(curl 169.254.169.254/computeMetadata/v1/instance/attributes/
-   gl_executor --header "Metadata-Flavor:Google")
+   curl --location "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh" | bash
+   GL_NAME=$(curl 169.254.169.254/computeMetadata/v1/instance/name \
+     --header "Metadata-Flavor:Google")
+   GL_EXECUTOR=$(curl 169.254.169.254/computeMetadata/v1/instance/attributes/gl_executor \
+     --header "Metadata-Flavor:Google")
    apt update
    apt install -y gitlab-runner
-   gitlab-runner register --non-interactive --name="$GL_NAME" --url="https://gitlab.com"
-     --token="$RUNNER_TOKEN" --request-concurrency="12" --executor="$GL_EXECUTOR"
+   gitlab-runner register --non-interactive --name="$GL_NAME" --url="https://gitlab.com" \
+     --token="$RUNNER_TOKEN" --request-concurrency="12" --executor="$GL_EXECUTOR" \
      --docker-image="alpine:latest"
    systemctl restart gitlab-runner
    ```

@@ -11,7 +11,7 @@ module MergeRequests
 
       # Not checking `MergeRequest#can_remove_source_branch` as that includes
       # other checks that aren't needed here.
-      known_merge_params.delete(:force_remove_source_branch) unless current_user.can?(:push_code, merge_request.source_project)
+      known_merge_params.delete(:force_remove_source_branch) unless Ability.allowed?(current_user, :push_code, merge_request.source_project)
 
       merge_request.append_merge_params(known_merge_params)
 

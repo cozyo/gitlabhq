@@ -105,7 +105,14 @@ const loadBlob = (blob) =>
     image.src = src;
   });
 
-const loadSvg = (svg) => loadBlob(new Blob([svg], { type: 'image/svg+xml' }));
+const loadSvg = async (svg) => {
+  const image = await loadBlob(new Blob([svg], { type: 'image/svg+xml' }));
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  canvas.getContext('2d').drawImage(image, 0, 0);
+  return canvas;
+};
 
 const hexToRgb = (hex) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
 
@@ -140,8 +147,8 @@ const trimToContent = (image) => {
 // Crops the press kit's built-in clear space, in the image's own coordinates.
 const contentBox = (image) => {
   const { left, top, right, bottom } = trimToContent(image);
-  const scaleX = image.naturalWidth / TRIM_RESOLUTION;
-  const scaleY = image.naturalHeight / TRIM_RESOLUTION;
+  const scaleX = image.width / TRIM_RESOLUTION;
+  const scaleY = image.height / TRIM_RESOLUTION;
 
   return {
     left: left * scaleX,
@@ -768,7 +775,7 @@ export const drawLogo = async (canvas, height) => {
   const logo = await loadSvg(logoSvg);
   const box = contentBox(logo);
   const width = (height * box.width) / box.height;
-  const ratio = window.devicePixelRatio || 1;
+  const ratio = (window.devicePixelRatio || 1) * (window.visualViewport?.scale || 1);
 
   /* eslint-disable no-param-reassign */
   canvas.width = width * ratio;

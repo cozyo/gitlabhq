@@ -2,6 +2,11 @@
 
 module Issues
   class UpdateService < Issues::BaseService
+    prepend RateLimitedService
+
+    # Work item and legacy epic updates run through this service too, so one key covers every entry point.
+    rate_limit key: :work_item_update, opts: { scope: { user: :current_user } }
+
     # NOTE: For Issues::UpdateService, we default perform_spam_check to false, because spam_checking is not
     # necessary in many cases, and we don't want to require every caller to explicitly pass it
     # to disable spam checking.
@@ -11,6 +16,9 @@ module Issues
     end
 
     def execute(issue)
+      @move_errors = nil
+      @create_merge_request_error = nil
+      prepare_update(issue)
       handle_move_between_ids(issue)
 
       change_issue_duplicate(issue)
@@ -20,7 +28,7 @@ module Issues
     def update(issue)
       create_merge_request_from_quick_action
 
-      super
+      super.tap { |updated_issue| add_deferred_errors(updated_issue) }
     end
 
     def before_update(issue, skip_spam_check: false)
@@ -119,15 +127,39 @@ module Issues
       move_params = {}
       move_params[:target_work_item_type_id] = target_work_item_type_id if target_work_item_type_id
 
-      ::WorkItems::DataSync::MoveService.new(
+      move_response = ::WorkItems::DataSync::MoveService.new(
         work_item: issue, current_user: current_user, target_namespace: move_service_container,
         params: move_params
-      ).execute[:work_item]
+      ).execute
+
+      return move_response[:work_item] unless move_response.error?
+
+      @move_errors = move_response.errors
+      add_deferred_errors(issue)
+      issue
     end
 
     private
 
+    # Runs after the rate limit check and before any change. EE promotes the issue to an epic here.
+    def prepare_update(_issue); end
+
+    # The support bot is one shared account acting for every Service Desk email, so its updates
+    # are not charged to the per-user limit.
+    def rate_limit_exempt?
+      current_user.present? && current_user.support_bot?
+    end
+
     attr_reader :perform_spam_check
+
+    # Model validation can regenerate an error also returned by the move.
+    def add_deferred_errors(issue)
+      [*@move_errors, *@create_merge_request_error].each do |message|
+        next if issue.errors.full_messages.include?(message)
+
+        issue.errors.add(:base, message)
+      end
+    end
 
     override :after_update
     def after_update(issue, old_associations)
@@ -206,6 +238,8 @@ module Issues
       return unless create_merge_request_params
 
       MergeRequests::CreateFromIssueService.new(project: project, current_user: current_user, mr_params: create_merge_request_params).execute
+    rescue RateLimitedService::RateLimitedError
+      @create_merge_request_error = _('Merge request creation rate limit exceeded. Try again later.')
     end
 
     def handle_confidential_change(issue)

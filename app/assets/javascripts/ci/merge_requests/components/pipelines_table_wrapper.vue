@@ -1,5 +1,5 @@
 <script>
-import { GlLoadingIcon, GlModal, GlLink, GlSprintf, GlKeysetPagination, GlAlert } from '@gitlab/ui';
+import { GlLoadingIcon, GlLink, GlSprintf, GlKeysetPagination, GlAlert } from '@gitlab/ui';
 
 import PipelinesEmptyState from '~/ci/common/empty_state/pipelines_empty_state.vue';
 import PipelinesErrorState from '~/ci/common/empty_state/pipelines_error_state.vue';
@@ -41,6 +41,7 @@ import {
   MR_PIPELINE_TYPE_MERGED_RESULT,
   MR_PIPELINE_TYPE_MERGE_TRAIN,
 } from '../constants';
+import ForkPipelineWarningModal from './fork_pipeline_warning_modal.vue';
 
 const MAX_DOWNSTREAM_SUBSCRIPTIONS = 3;
 const POLL_INTERVAL_MS = 60 * 1000;
@@ -48,11 +49,11 @@ const POLL_INTERVAL_MS = 60 * 1000;
 export default {
   name: 'PipelinesTableWrapper',
   components: {
+    ForkPipelineWarningModal,
     GlAlert,
     GlKeysetPagination,
     GlLink,
     GlLoadingIcon,
-    GlModal,
     GlSprintf,
     LocalStorageSync,
     PipelinesEmptyState,
@@ -90,7 +91,9 @@ export default {
   data() {
     return {
       hasError: false,
+      hasLoadedPipelines: false,
       isCallingPostMergeRequestPipeline: false,
+      isForkPipelineWarningVisible: false,
       pipelines: {
         mergeRequest: null,
         nodes: [],
@@ -136,6 +139,7 @@ export default {
       },
       update(data) {
         this.hasError = false;
+        this.hasLoadedPipelines = true;
 
         const mrDetails = data?.project?.mergeRequest;
         const mergeRequest = mrDetails
@@ -215,7 +219,6 @@ export default {
           return !this.mergeRequestGid;
         },
         updateQuery: (previousResult, { subscriptionData }) => {
-          if (!subscriptionData.data?.ciPipelineCreationRequestsUpdated) return previousResult;
           const updated = subscriptionData.data.ciPipelineCreationRequestsUpdated;
           return {
             ...previousResult,
@@ -238,6 +241,8 @@ export default {
      * so a freshly-created pipeline shows immediately, before the connection query catches up.
      */
     newPipelines() {
+      if (!this.hasLoadedPipelines) return [];
+
       const cacheNodes = this.pipelines.nodes;
       const existingIds = new Set(cacheNodes.map((pipeline) => pipeline.id));
       const newestId = cacheNodes[0] ? getIdFromGraphQLId(cacheNodes[0].id) : 0;
@@ -593,7 +598,7 @@ export default {
       if (!this.shouldShowSecurityWarning) {
         this.onClickRunPipeline();
       } else {
-        this.$refs.modal.show();
+        this.isForkPipelineWarningVisible = true;
       }
     },
     updateBadgeCount(pipelineCount) {
@@ -654,21 +659,6 @@ export default {
       this.isCreatingPipeline = false;
     },
   },
-  modal: {
-    id: 'create-pipeline-for-fork-merge-request-modal',
-    actionPrimary: {
-      text: s__('Pipeline|Run pipeline'),
-      attributes: {
-        variant: 'danger',
-      },
-    },
-    actionCancel: {
-      text: __('Cancel'),
-      attributes: {
-        variant: 'default',
-      },
-    },
-  },
   i18n: {
     runPipelinePopoverDescription: s__(
       `Pipeline|To run a merge request pipeline, the jobs in the CI/CD configuration file %{ciDocsLinkStart}must be configured%{ciDocsLinkEnd} to run in merge request pipelines
@@ -680,12 +670,6 @@ export default {
   mrPipelinesDocsPath: helpPagePath('ci/pipelines/merge_request_pipelines.md', {
     anchor: 'prerequisites',
   }),
-  runPipelinesInTheParentProjectHelpPath: helpPagePath(
-    '/ci/pipelines/merge_request_pipelines.html',
-    {
-      anchor: 'run-pipelines-in-the-parent-project',
-    },
-  ),
   userPermissionsDocsPath: helpPagePath('user/permissions.md', {
     anchor: 'project-cicd',
   }),
@@ -785,38 +769,10 @@ export default {
       </div>
     </div>
 
-    <gl-modal
+    <fork-pipeline-warning-modal
       v-if="canRenderPipelineButton || shouldRenderEmptyState"
-      :id="$options.modal.id"
-      ref="modal"
-      :modal-id="$options.modal.id"
-      :title="s__('Pipelines|Are you sure you want to run this pipeline?')"
-      :action-primary="$options.modal.actionPrimary"
-      :action-cancel="$options.modal.actionCancel"
-      @primary="onClickRunPipeline"
-    >
-      <p>
-        {{
-          s__(
-            'Pipelines|This pipeline will run code originating from a forked project merge request. This means that the code can potentially have security considerations like exposing CI variables.',
-          )
-        }}
-      </p>
-      <p>
-        {{
-          s__(
-            "Pipelines|It is recommended the code is reviewed thoroughly before running this pipeline with the parent project's CI resource.",
-          )
-        }}
-      </p>
-      <p>
-        {{
-          s__('Pipelines|If you are unsure, please ask a project maintainer to review it for you.')
-        }}
-      </p>
-      <gl-link :href="$options.runPipelinesInTheParentProjectHelpPath" target="_blank">
-        {{ s__('Pipelines|More Information') }}
-      </gl-link>
-    </gl-modal>
+      v-model="isForkPipelineWarningVisible"
+      @confirm="onClickRunPipeline"
+    />
   </div>
 </template>

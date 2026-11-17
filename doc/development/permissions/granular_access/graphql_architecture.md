@@ -13,9 +13,6 @@ For a step-by-step implementation guide, see [GraphQL implementation guide](grap
 The granular token authorization system adds fine-grained permission checks to GraphQL based on `authorize_granular_token` directives applied to types, fields, and mutations.
 It ensures that granular PATs can only access resources they have explicit permissions for within specific project, group, user, or instance boundaries.
 
-**Feature flag**: This feature requires the `granular_personal_access_tokens` feature flag to be enabled for the token's user.
-When the flag is disabled, granular PATs do not work for GraphQL requests.
-
 ## Architecture components
 
 ### 1. Authorization check

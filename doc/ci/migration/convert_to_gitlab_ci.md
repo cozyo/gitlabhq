@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Developer
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Convert to GitLab CI/CD Flow
 ---
 
@@ -35,22 +35,22 @@ This flow is available in the GitLab UI only.
 ## Prerequisites
 
 - Meet the [prerequisites for the GitLab Duo Agent Platform](../../user/duo_agent_platform/_index.md#prerequisites).
-- Turn on **Allow foundational flows** and **Convert to GitLab CI/CD** [for the top-level group](../../user/duo_agent_platform/flows/foundational_flows/_index.md#turn-foundational-flows-on-or-off).
+- Turn on {{< ui text="DuoAgentPlatform|Allow foundational flows" >}} and {{< ui text="FoundationalFlow|Convert to GitLab CI/CD" >}} [for the top-level group](../../user/duo_agent_platform/flows/foundational_flows/_index.md#turn-foundational-flows-on-or-off).
 - Have the Developer, Maintainer, or Owner role for the target GitLab project.
 - Have access to your Jenkins pipeline configuration.
 - [Configure push rules to allow a service account](../../user/duo_agent_platform/troubleshooting.md#configure-push-rules-to-allow-a-service-account).
-- [Configure your own runners](../../user/duo_agent_platform/flows/execution/_index.md#configure-runners-to-execute-flows) or turn on [GitLab hosted runners](../../ci/runners/hosted_runners/_index.md) for your project.
+- [Configure your own runners](../../user/duo_agent_platform/flows/execution/_index.md#configure-runners-to-execute-flows) or turn on [GitLab hosted runners](../runners/hosted_runners/_index.md) for your project.
 - Recommended. Create an [agent configuration file](../../user/duo_agent_platform/flows/execution/_index.md#create-the-agent-configuration-file) so the flow has access to your project's toolchain and dependencies.
 
 ## Use the flow
 
 To convert your Jenkinsfile to GitLab CI/CD:
 
-1. In the top bar, select **Search or go to** and find your project.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
 1. Open your Jenkinsfile.
-1. Above the file, select **Convert to GitLab CI/CD**.
-1. Monitor progress by selecting **AI** > **Sessions**.
-1. When the pipeline has successfully executed, in the left sidebar, select **Code** > **Merge requests**.
+1. Above the file, select {{< ui text="Convert to GitLab CI/CD" >}}.
+1. Monitor progress by selecting {{< ui text="DuoAgentsPlatform|AI" >}} > {{< ui text="DuoAgentsPlatform|Sessions" >}}.
+1. When the pipeline has successfully executed, in the left sidebar, select {{< ui text="Navigation|Code" >}} > {{< ui text="Merge requests" >}}.
    A merge request with the title `Duo Workflow: Convert to GitLab CI` is displayed.
 1. Review the merge request and make changes as needed.
 

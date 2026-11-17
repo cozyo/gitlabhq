@@ -3,7 +3,7 @@
 # Set default values for object_store settings
 class ObjectStoreSettings
   SUPPORTED_TYPES = %w[artifacts external_diffs lfs uploads packages dependency_proxy terraform_state pages
-    ci_secure_files agent_plan_content ci_catalog_bundles].freeze
+    ci_secure_files agent_plan_content ci_catalog_bundles duo_session_capsules].freeze
   ALLOWED_OBJECT_STORE_OVERRIDES = %w[bucket enabled proxy_download allowed_download_modes cdn].freeze
   VALID_DOWNLOAD_MODES = %w[proxy direct].freeze
 
@@ -25,11 +25,7 @@ class ObjectStoreSettings
 
   # pages and ci_secure_files may be enabled but use legacy disk storage
   # we don't need to raise an error in that case
-  #
-  # ci_catalog_bundles defaults to enabled, so an install already using
-  # consolidated settings would fail to boot before an administrator has had a
-  # chance to provision a bucket for it. Warn instead.
-  ALLOWED_INCOMPLETE_TYPES = %w[pages ci_secure_files ci_catalog_bundles].freeze
+  ALLOWED_INCOMPLETE_TYPES = %w[pages ci_secure_files ci_catalog_bundles duo_session_capsules].freeze
 
   attr_accessor :settings
 

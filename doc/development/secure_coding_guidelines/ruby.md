@@ -128,7 +128,7 @@ Regexp.new('^a*b?a*()\1$', timeout: 1) # timeout in seconds
 
 #### Ruby before 3.2.0
 
-GitLab has [`Gitlab::UntrustedRegexp`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/untrusted_regexp.rb)
+GitLab has `Gitlab::UntrustedRegexp`
  which internally uses the [`re2`](https://github.com/google/re2/wiki/Syntax) library.
 `re2` does not support backtracking so we get constant execution time, and a smaller subset of available regex features.
 

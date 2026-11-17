@@ -111,7 +111,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::TraversalPathDimension
     with_them do
       it 'returns a validation error' do
         expect(engine).to execute_aggregation(request_for(:group_id, { depth: depth })).with_errors(
-          array_including(a_string_matching(/Invalid value\(s\) for parameter `depth`: #{depth}/))
+          array_including(a_string_matching(/Invalid values for parameter `depth` of `group_id`: #{depth}/))
         )
       end
     end
@@ -121,7 +121,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::TraversalPathDimension
     expect(engine_definition.dimensions.last.parameters).to match(depth: hash_including(type: :integer, in: 1..2))
 
     expect(engine).to execute_aggregation(request_for(:shallow_group_id, { depth: 3 })).with_errors(
-      array_including(a_string_matching(/Invalid value\(s\) for parameter `depth`: 3/))
+      array_including(a_string_matching(/Invalid values for parameter `depth` of `shallow_group_id`: 3/))
     )
   end
 end

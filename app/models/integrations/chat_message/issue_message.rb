@@ -61,7 +61,7 @@ module Integrations
         [{
           title: issue_title,
           title_link: issue_url,
-          text: format(SlackMarkdownSanitizer.sanitize_slack_link(description)),
+          text: format_user_text(description),
           color: attachment_color
         }]
       end
@@ -77,6 +77,8 @@ module Integrations
       end
 
       def issue_title
+        return strip_markup("#{Issue.reference_prefix}#{issue_iid} ") + strip_markup(title) if html
+
         "#{Issue.reference_prefix}#{issue_iid} #{strip_markup(title)}"
       end
 

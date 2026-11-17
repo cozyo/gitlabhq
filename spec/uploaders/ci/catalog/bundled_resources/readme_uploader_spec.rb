@@ -14,7 +14,7 @@ RSpec.describe Ci::Catalog::BundledResources::ReadmeUploader, feature_category: 
   it 'stores the readme at the downcased derived key' do
     version.update!(readme: '# Widgets')
 
-    expect(version.send(:external_storage_uploader).path)
+    expect(version.readme_file.path)
       .to end_with('catalog/bundles/cell.example.com/acme/widgets/1.2.3/readme.json')
   end
 
@@ -22,6 +22,6 @@ RSpec.describe Ci::Catalog::BundledResources::ReadmeUploader, feature_category: 
     component = create(:ci_catalog_bundled_resource_component,
       bundled_resource: bundled_resource, version: version, name: 'deploy')
 
-    expect(version.send(:external_storage_uploader).store_dir).to eq(component.file.store_dir)
+    expect(version.readme_file.store_dir).to eq(component.file.store_dir)
   end
 end

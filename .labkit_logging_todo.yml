@@ -219,6 +219,10 @@ offenses:
   deprecated_field: reason
   standard_field: Labkit::Fields::LOG_MESSAGE
 - logger_class: Gitlab::AuthLogger
+  callsite: app/services/authn/iam_service/accept_login_challenge_service.rb
+  deprecated_field: reason
+  standard_field: Labkit::Fields::LOG_MESSAGE
+- logger_class: Gitlab::AuthLogger
   callsite: app/services/authn/iam_service/get_consent_challenge_service.rb
   deprecated_field: reason
   standard_field: Labkit::Fields::LOG_MESSAGE
@@ -762,6 +766,14 @@ offenses:
   callsite: app/workers/delete_user_worker.rb
   deprecated_field: username
   standard_field: Labkit::Fields::GL_USER_NAME
+- logger_class: Gitlab::BitbucketImport::Logger
+  callsite: app/workers/gitlab/bitbucket_import/stage/import_repository_worker.rb
+  deprecated_field: error
+  standard_field: Labkit::Fields::ERROR_MESSAGE
+- logger_class: Gitlab::BitbucketImport::Logger
+  callsite: app/workers/gitlab/bitbucket_import/stage/import_repository_worker.rb
+  deprecated_field: project_id
+  standard_field: Labkit::Fields::GL_PROJECT_ID
 - logger_class: Gitlab::GithubImport::Logger
   callsite: app/workers/gitlab/github_gists_import/import_gist_worker.rb
   deprecated_field: class
@@ -862,14 +874,6 @@ offenses:
   callsite: config/initializers/900_gem_gitlab-utils.rb
   deprecated_field: exception.message
   standard_field: Labkit::Fields::ERROR_MESSAGE
-- logger_class: Gitlab::AppJsonLogger
-  callsite: ee/app/controllers/concerns/arkose/token_verifiable.rb
-  deprecated_field: reason
-  standard_field: Labkit::Fields::LOG_MESSAGE
-- logger_class: Gitlab::AppJsonLogger
-  callsite: ee/app/controllers/concerns/arkose/token_verifiable.rb
-  deprecated_field: username
-  standard_field: Labkit::Fields::GL_USER_NAME
 - logger_class: Gitlab::AuthLogger
   callsite: ee/app/controllers/concerns/ee/dependency_proxy/group_access.rb
   deprecated_field: class
@@ -1020,12 +1024,20 @@ offenses:
   standard_field: Labkit::Fields::GL_USER_NAME
 - logger_class: Gitlab::AppJsonLogger
   callsite: ee/app/services/arkose/token_verification_service.rb
+  deprecated_field: reason
+  standard_field: Labkit::Fields::LOG_MESSAGE
+- logger_class: Gitlab::AppJsonLogger
+  callsite: ee/app/services/arkose/token_verification_service.rb
   deprecated_field: username
   standard_field: Labkit::Fields::GL_USER_NAME
 - logger_class: Gitlab::AppJsonLogger
   callsite: ee/app/services/arkose/truth_data_service.rb
   deprecated_field: username
   standard_field: Labkit::Fields::GL_USER_NAME
+- logger_class: Gitlab::AuditJsonLogger
+  callsite: ee/app/services/audit_events/ai_audit_events/write_service.rb
+  deprecated_field: project_id
+  standard_field: Labkit::Fields::GL_PROJECT_ID
 - logger_class: Gitlab::AppJsonLogger
   callsite: ee/app/services/authz/user_group_member_roles/destroy_for_group_service.rb
   deprecated_field: user_id
@@ -1450,12 +1462,8 @@ offenses:
   callsite: ee/app/workers/ai/active_context/code/repository_index_worker.rb
   deprecated_field: project_id
   standard_field: Labkit::Fields::GL_PROJECT_ID
-- logger_class: Gitlab::AuditJsonLogger
-  callsite: ee/app/workers/ai/duo_workflows/process_audit_events_worker.rb
-  deprecated_field: project_id
-  standard_field: Labkit::Fields::GL_PROJECT_ID
 - logger_class: Gitlab::AppJsonLogger
-  callsite: ee/app/workers/ai/risk_classification/timeout_worker.rb
+  callsite: ee/app/workers/ai/risk_assessment/timeout_worker.rb
   deprecated_field: project_id
   standard_field: Labkit::Fields::GL_PROJECT_ID
 - logger_class: Gitlab::Elasticsearch::Logger
@@ -1544,10 +1552,6 @@ offenses:
   standard_field: Labkit::Fields::DURATION_S
 - logger_class: Gitlab::AppJsonLogger
   callsite: ee/app/workers/security/scan_result_policies/cleanup_merge_request_violations_worker.rb
-  deprecated_field: project_path
-  standard_field: Labkit::Fields::GL_PROJECT_PATH
-- logger_class: Gitlab::AppJsonLogger
-  callsite: ee/app/workers/security/scan_result_policies/unblock_pending_merge_request_violations_worker.rb
   deprecated_field: project_path
   standard_field: Labkit::Fields::GL_PROJECT_PATH
 - logger_class: Gitlab::AppJsonLogger
@@ -2086,6 +2090,10 @@ offenses:
   callsite: lib/gitlab/audit/auditor.rb
   deprecated_field: ip_address
   standard_field: Labkit::Fields::REMOTE_IP
+- logger_class: Gitlab::AuditJsonLogger
+  callsite: lib/gitlab/audit/auditor.rb
+  deprecated_field: organization_id
+  standard_field: Labkit::Fields::GL_ORGANIZATION_ID
 - logger_class: Gitlab::AuditJsonLogger
   callsite: lib/gitlab/audit/auditor.rb
   deprecated_field: project_id

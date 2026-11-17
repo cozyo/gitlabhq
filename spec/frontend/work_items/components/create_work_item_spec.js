@@ -38,6 +38,8 @@ import {
   WORK_ITEM_CREATE_SOURCES,
 } from '~/work_items/constants';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
+import BaseLayout from '~/vue_shared/components/base_layout.vue';
+import DetailLayout from '~/vue_shared/components/detail_layout.vue';
 import { setNewWorkItemCache } from '~/work_items/graphql/cache_utils';
 import { updateDraftWorkItemType } from '~/work_items/utils';
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
@@ -52,7 +54,6 @@ import {
   createWorkItemFeaturesQueryResponse,
   createWorkItemMutationResponse,
   createWorkItemMutationErrorResponse,
-  createWorkItemQueryResponse,
   createWorkItemQueryResponseWithFeatures,
   namespaceWorkItemTypesQueryResponse,
   mockWorkItemTypesConfigurationResponse,
@@ -83,12 +84,13 @@ describe('Create work item component', () => {
   let apolloProvider;
   let resolveMutation;
   let resolveAll;
+  let resolveQuery;
 
   useLocalStorageSpy();
 
   const createWorkItemSuccessHandler = jest.fn().mockReturnValue(createWorkItemMutationResponse);
   const mutationErrorHandler = () => createWorkItemMutationErrorResponse;
-  const workItemQuerySuccessHandler = () => createWorkItemQueryResponse();
+  const workItemQuerySuccessHandler = () => createWorkItemQueryResponseWithFeatures();
   const namespaceWorkItemTypes =
     namespaceWorkItemTypesQueryResponse.data.namespace.workItemTypes.nodes;
   const mockRelatedItem = {
@@ -161,7 +163,7 @@ describe('Create work item component', () => {
       resolvers,
     );
 
-    ({ apolloProvider, resolveMutation, resolveAll } = mockResult);
+    ({ apolloProvider, resolveMutation, resolveAll, resolveQuery } = mockResult);
 
     wrapper = shallowMountExtended(CreateWorkItem, {
       apolloProvider: mockResult.apolloProvider,
@@ -177,6 +179,8 @@ describe('Create work item component', () => {
         ...provide,
       },
       stubs: {
+        BaseLayout,
+        DetailLayout,
         PageHeading,
         GlSprintf,
       },
@@ -249,7 +253,6 @@ describe('Create work item component', () => {
         mutation: updateNewWorkItemMutation,
         variables: {
           input: {
-            useWorkItemFeatures: false,
             fullPath: 'full-path',
             context: CREATION_CONTEXT_LIST_ROUTE,
             workItemType: 'Epic',
@@ -291,6 +294,24 @@ describe('Create work item component', () => {
         expect(findParentWidget().props().groupPath).toBe(expectedGroupPath);
       },
     );
+  });
+
+  describe('isLoading', () => {
+    const findDetailLayoutLoading = () => wrapper.findComponent(DetailLayout).props('loading');
+
+    it('stays true while the availableFeatures query is pending, even after other queries resolve', async () => {
+      createComponent();
+
+      await resolveQuery(workItemTypesConfigurationQuery);
+      await resolveQuery(namespaceWorkItemTypesQuery);
+      await resolveQuery(workItemByIidQuery);
+
+      expect(findDetailLayoutLoading()).toBe(true);
+
+      await resolveQuery(createWorkItemFeaturesQuery);
+
+      expect(findDetailLayoutLoading()).toBe(false);
+    });
   });
 
   describe('Cache clearing', () => {
@@ -511,7 +532,7 @@ describe('Create work item component', () => {
 
         expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
           input: expect.objectContaining({ title: 'Preserved title' }),
-          useWorkItemFeatures: false,
+          useWorkItemFeatures: true,
         });
       });
 
@@ -533,7 +554,7 @@ describe('Create work item component', () => {
           input: expect.objectContaining({
             descriptionWidget: { description: 'Preserved description' },
           }),
-          useWorkItemFeatures: false,
+          useWorkItemFeatures: true,
         });
       });
     });
@@ -685,11 +706,20 @@ describe('Create work item component', () => {
       });
     });
 
-    it('hides title if set', async () => {
+    it('does not render the page heading if hideFormTitle is set', async () => {
       createComponent({ props: { hideFormTitle: true } });
       await resolveAll();
 
-      expect(findFormTitle().exists()).toBe(false);
+      expect(wrapper.findComponent(DetailLayout).props('hidePageHeading')).toBe(true);
+      expect(wrapper.findByTestId('page-heading').exists()).toBe(false);
+    });
+
+    it('renders the form inside the detail layout', async () => {
+      createComponent();
+      await resolveAll();
+
+      expect(wrapper.findComponent(DetailLayout).props('heading')).toBe('New epic');
+      expect(wrapper.findByTestId('detail-layout-sidebar').exists()).toBe(true);
     });
 
     it('renders the title based on the preselected work item type route parameter', async () => {
@@ -740,6 +770,7 @@ describe('Create work item component', () => {
       // there is a mismatch between the response and the expected workItem object between CE and EE fixture
       // so we need to remove the `promotedToEpicUrl` property from the expected workItem object
       delete workItem.promotedToEpicUrl;
+      delete workItem.widgets;
 
       createComponent();
       await resolveAll();
@@ -751,11 +782,20 @@ describe('Create work item component', () => {
       expect(wrapper.emitted('work-item-created')).toEqual([
         [
           {
-            workItem: expect.objectContaining(workItem),
+            workItem: expect.objectContaining({
+              ...workItem,
+              features: expect.objectContaining({
+                assignees: expect.objectContaining({ allowsMultipleAssignees: true }),
+                description: expect.objectContaining({ description: '' }),
+                milestone: expect.objectContaining({ milestone: null }),
+                startAndDueDate: expect.objectContaining({ dueDate: null }),
+              }),
+            }),
             numberOfDiscussionsResolved: '1',
           },
         ],
       ]);
+      expect(wrapper.emitted('work-item-created')[0][0].workItem.widgets).toBeUndefined();
     });
 
     it('clears autosave draft on successful mutation', async () => {
@@ -793,7 +833,7 @@ describe('Create work item component', () => {
           title: 'Test title',
           confidential: true,
         }),
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
 
@@ -809,7 +849,7 @@ describe('Create work item component', () => {
         input: expect.objectContaining({
           hierarchyWidget: { parentId },
         }),
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
 
@@ -826,7 +866,7 @@ describe('Create work item component', () => {
         input: expect.objectContaining({
           namespacePath: fullPath,
         }),
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
 
@@ -935,7 +975,7 @@ describe('Create work item component', () => {
         input: expect.objectContaining({
           createSource: WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST,
         }),
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
 
@@ -951,7 +991,7 @@ describe('Create work item component', () => {
         input: expect.objectContaining({
           createSource: WORK_ITEM_CREATE_SOURCES.VULNERABILITY,
         }),
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
 
@@ -966,7 +1006,7 @@ describe('Create work item component', () => {
         input: expect.not.objectContaining({
           createSource: expect.anything(),
         }),
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
 
@@ -986,7 +1026,7 @@ describe('Create work item component', () => {
         input: expect.objectContaining({
           createSource: WORK_ITEM_CREATE_SOURCES.GLOBAL_NAV, // Uses prop, not VULNERABILITY
         }),
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
   });
@@ -1088,31 +1128,6 @@ describe('Create work item component', () => {
 
       it('renders the work item milestone widget', () => {
         expect(findMilestoneWidget().exists()).toBe(true);
-      });
-    });
-
-    describe('when workItemFeaturesField feature flag is enabled', () => {
-      beforeEach(async () => {
-        gon.features = { workItemFeaturesField: true };
-        jest.fn().mockResolvedValue(createWorkItemQueryResponseWithFeatures());
-        createComponent({
-          props: { preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE },
-          mutationHandler: createWorkItemSuccessHandler,
-        });
-
-        await resolveAll();
-      });
-
-      it('renders the work item milestone widget from features', () => {
-        expect(findMilestoneWidget().exists()).toBe(true);
-      });
-
-      it('renders the work item assignees widget from features', () => {
-        expect(findAssigneesWidget().exists()).toBe(true);
-      });
-
-      it('renders the work item CRM contacts widget from features', () => {
-        expect(findCrmContactsWidget().exists()).toBe(true);
       });
     });
   });
@@ -1269,7 +1284,7 @@ describe('Create work item component', () => {
             workItemsIds: [id],
           },
         }),
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
 
@@ -1284,7 +1299,7 @@ describe('Create work item component', () => {
             workItemsIds: [id],
           },
         }),
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
   });
@@ -1547,7 +1562,7 @@ describe('Create work item component', () => {
             noteableId: 'gid://gitlab/MergeRequest/13',
           },
         }),
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
 
@@ -1603,7 +1618,7 @@ describe('Create work item component', () => {
               noteableId: 'gid://gitlab/MergeRequest/13',
             },
           }),
-          useWorkItemFeatures: false,
+          useWorkItemFeatures: true,
         });
       });
     });

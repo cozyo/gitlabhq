@@ -357,6 +357,54 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
         it_behaves_like 'adds child work items'
       end
+
+      context 'when the user is rate limited', :clean_gitlab_redis_rate_limiting do
+        before do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(WorkItems::Callbacks::Hierarchy::ADD_CHILDREN_RATE_LIMIT_KEY, scope: { user: maintainer }, cost: 2)
+            .and_return(true)
+        end
+
+        it 'returns the throttle as a command error and does not add any children' do
+          content, update_params = service.execute(note)
+          service_response = service.apply_updates(update_params, note)
+
+          expect(content).to be_empty
+          expect(service_response).to be_error
+          expect(service_response.message)
+            .to include('This endpoint has been requested too many times. Try again later.')
+          expect(noteable.reload.work_item_children).to be_empty
+        end
+      end
+    end
+
+    describe '/move' do
+      let_it_be_with_reload(:noteable) { create(:issue, project: project) }
+      let_it_be(:target_project) { create(:project, namespace: project.namespace, maintainers: maintainer) }
+      let_it_be(:note_text) { "/move #{target_project.full_path}" }
+      let(:note) { build(:note, noteable: noteable, project: project, note: note_text) }
+
+      context 'when the user is rate limited', :clean_gitlab_redis_rate_limiting do
+        before do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:work_item_move, scope: { user: maintainer }, users_allowlist: [])
+            .and_return(true)
+        end
+
+        it 'returns the throttle as a command error and keeps the issue in place' do
+          content, update_params = service.execute(note)
+          service_response = service.apply_updates(update_params, note)
+
+          expect(content).to be_empty
+          expect(service_response).to be_error
+          expect(service_response.message)
+            .to include('This endpoint has been requested too many times. Try again later.')
+          expect(noteable.reload.project).to eq(project)
+          expect(target_project.issues).to be_empty
+        end
+      end
     end
 
     describe '/remove_child' do
@@ -424,8 +472,8 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
       context 'when user has no access to the work_item' do
         before do
-          allow(maintainer).to receive(:can?).and_call_original
-          allow(maintainer).to receive(:can?).with(:admin_issue_relation, noteable).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(maintainer, :admin_issue_relation, noteable).and_return(false)
         end
 
         let(:note) { build(:note, noteable: noteable, project: project, note: note_text) }
@@ -455,8 +503,8 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
       context 'when user has no access to the work_item' do
         before do
-          allow(maintainer).to receive(:can?).and_call_original
-          allow(maintainer).to receive(:can?).with(:admin_issue_relation, noteable).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(maintainer, :admin_issue_relation, noteable).and_return(false)
         end
 
         let(:note) { build(:note, noteable: noteable, project: project, note: note_text) }
@@ -644,6 +692,44 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
             expect { execute(note) }.to change { MergeRequest.count }.by(1)
 
             expect(MergeRequest.last.source_branch).to eq('test-branch-1')
+          end
+        end
+
+        context 'when the branch name is invalid' do
+          let(:note_text) { '/create_merge_request invalid branch name' }
+
+          it 'does not create a merge request' do
+            expect { execute(note) }.to not_change { MergeRequest.count }
+          end
+        end
+
+        context 'when a branch with that name already exists' do
+          let(:note_text) { '/create_merge_request feature' }
+
+          it 'does not create a merge request' do
+            expect { execute(note) }.to not_change { MergeRequest.count }
+          end
+        end
+
+        context 'when merge request creation is rate limited' do
+          let_it_be(:label) { create(:label, project: project) }
+          let(:note_text) { "/create_merge_request\n/label ~#{label.name}" }
+
+          before do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:merge_requests_create, anything).and_return(true)
+          end
+
+          it 'applies the other quick actions and reports the rate limit error', :aggregate_failures do
+            _, update_params = service.execute(note)
+            response = nil
+
+            expect { response = service.apply_updates(update_params, note) }.to not_change { MergeRequest.count }
+
+            expect(response).to be_error
+            expect(response.message).to contain_exactly('Merge request creation rate limit exceeded. Try again later.')
+            expect(noteable.reload.labels).to contain_exactly(label)
           end
         end
       end

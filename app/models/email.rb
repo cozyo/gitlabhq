@@ -40,7 +40,7 @@ class Email < ApplicationRecord
 
   self.reconfirmable = false # currently email can't be changed, no need to reconfirm
 
-  delegate :username, :can?, :pending_invitations, :accept_pending_invitations!, :organization, to: :user
+  delegate :username, :pending_invitations, :accept_pending_invitations!, :organization, to: :user
 
   def email=(value)
     write_attribute(:email, value.downcase.strip)
@@ -60,6 +60,10 @@ class Email < ApplicationRecord
   end
 
   private
+
+  def notification_recipient
+    user
+  end
 
   def primary_email_of_another_user?
     User.where(email: email).where.not(id: user_id).exists?

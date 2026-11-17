@@ -218,6 +218,52 @@ RSpec.describe Gitlab::SidekiqLogging::StructuredLogger, feature_category: :shar
       end
     end
 
+    context 'with root_started_at in the job context' do
+      let(:expected_start_payload) do
+        start_payload.merge('correlation_duration_s' => 1.hour.to_f)
+      end
+
+      let(:expected_end_payload) do
+        end_payload.merge('correlation_duration_s' => 1.hour.to_f)
+      end
+
+      before do
+        job['meta.root_started_at'] = (timestamp - 1.hour).to_f
+      end
+
+      it 'logs the time since the root of the job chain started' do
+        travel_to(timestamp) do
+          expect(logger).to receive(:info).with(expected_start_payload).ordered
+          expect(logger).to receive(:info).with(expected_end_payload).ordered
+
+          call_subject(job, 'test_queue') {}
+        end
+      end
+    end
+
+    context 'with correlation_depth in the job context' do
+      let(:expected_start_payload) do
+        start_payload.merge('correlation_depth' => 3)
+      end
+
+      let(:expected_end_payload) do
+        end_payload.merge('correlation_depth' => 3)
+      end
+
+      before do
+        job['meta.correlation_depth'] = 3
+      end
+
+      it 'logs the depth of the job in its chain' do
+        travel_to(timestamp) do
+          expect(logger).to receive(:info).with(expected_start_payload).ordered
+          expect(logger).to receive(:info).with(expected_end_payload).ordered
+
+          call_subject(job, 'test_queue') {}
+        end
+      end
+    end
+
     context 'with enqueue latency' do
       let(:expected_start_payload) do
         start_payload.merge(

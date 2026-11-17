@@ -38,10 +38,6 @@ module Mutations
           description: 'List of granular scopes to assign to the token.'
 
         def resolve(**args)
-          if Feature.disabled?(:granular_personal_access_tokens, current_user)
-            raise_resource_not_available_error! '`granular_personal_access_tokens` feature flag is disabled.'
-          end
-
           granular_scopes = build_granular_scopes(args.delete(:granular_scopes))
 
           if (calling_token = context[:access_token]).try(:granular?)
@@ -53,7 +49,7 @@ module Mutations
 
           response = ::Authn::PersonalAccessTokens::CreateGranularService.new(
             current_user: current_user,
-            organization: Current.organization,
+            organization: organization_for(granular_scopes),
             params: args.merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API),
             granular_scopes: granular_scopes
           ).execute
@@ -63,42 +59,35 @@ module Mutations
           token = response[:personal_access_token]
 
           { token: token.token, errors: [] }
+        rescue ::Authz::GranularScopes::OrganizationResolver::MultipleOrganizationsError => e
+          { errors: [e.message] }
         end
 
         private
 
+        def organization_for(granular_scopes)
+          ::Authz::GranularScopes::OrganizationResolver.new(granular_scopes, default: Current.organization).organization
+        end
+
         def build_granular_scopes(inputs)
           boundary_rule = ::Authz::GranularScopes::ReadBoundaryRule.new(current_user)
-          builder_inputs = inputs.map { |input| granular_scope_builder_input(input) }
+          builder_inputs = inputs.map { |input| builder_input_for(input) }
 
           ::Authz::GranularScopes::Builder.new(builder_inputs, boundary_rule: boundary_rule).build
         rescue ::Authz::GranularScopes::Builder::ResourceNotAllowedError
           raise_resource_not_available_error!
         end
 
-        def granular_scope_builder_input(input)
+        # resource_ids may hold Global IDs of any model; only groups and projects can bound a scope
+        def builder_input_for(input)
+          ids_by_model = Array(input.resource_ids).group_by(&:model_class)
+
           {
             access: input.access,
             permissions: input.permissions,
-            resources: selected_resources(input)
+            group_ids: ids_by_model.fetch(::Group, []).map(&:model_id),
+            project_ids: ids_by_model.fetch(::Project, []).map(&:model_id)
           }
-        end
-
-        def selected_resources(input)
-          return [] unless input.access.to_sym == ::Authz::GranularScope::Access::SELECTED_MEMBERSHIPS
-
-          ids_by_type = GitlabSchema.parse_gids(input.resource_ids).group_by { |gid| gid.model_class.name }
-          groups = batch_load(ids_by_type.fetch('Group', []))
-          projects = batch_load(ids_by_type.fetch('Project', []), [:project_namespace])
-
-          # Queue both loaders before the first sync so each model class loads in one query
-          (groups + projects).filter_map(&:sync)
-        end
-
-        def batch_load(gids, preloads = [])
-          gids.map do |gid|
-            ::Gitlab::Graphql::Loaders::BatchModelLoader.new(gid.model_class, gid.model_id, preloads).find
-          end
         end
 
         def validate_sudo_not_escalated!(sudo, calling_token)

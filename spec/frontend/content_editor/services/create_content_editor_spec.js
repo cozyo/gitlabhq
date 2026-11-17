@@ -41,6 +41,23 @@ describe('content_editor/services/create_content_editor', () => {
     expect(editor.getSerializedContent()).toBe(labelReference);
   });
 
+  it('gives the thread participants to the suggestions and updates them', () => {
+    editor = createContentEditor({
+      renderMarkdown,
+      enableAutocomplete: true,
+      threadParticipants: ['arlie'],
+    });
+    const { autocompleteHelper } = editor.tiptapEditor.extensionManager.extensions.find(
+      (e) => e.name === 'suggestions',
+    ).options;
+
+    expect(autocompleteHelper.threadParticipants).toEqual(['arlie']);
+
+    editor.updateThreadParticipants(['deloras']);
+
+    expect(autocompleteHelper.threadParticipants).toEqual(['deloras']);
+  });
+
   it('throws an error when a renderMarkdown fn is not provided', () => {
     expect(() => createContentEditor()).toThrow(PROVIDE_SERIALIZER_OR_RENDERER_ERROR);
   });
@@ -140,11 +157,11 @@ describe('content_editor/services/create_content_editor', () => {
   });
 
   describe('#security: iframe extension', () => {
+    const buildEditor = () => createContentEditor({ renderMarkdown, uploadsPath });
     const hasIframeExtension = () =>
-      createContentEditor({
-        renderMarkdown,
-        uploadsPath,
-      }).tiptapEditor.extensionManager.extensions.some((extension) => extension.name === 'iframe');
+      buildEditor().tiptapEditor.extensionManager.extensions.some(
+        (extension) => extension.name === 'iframe',
+      );
 
     describe('when iframe rendering is enabled and the feature flag is on', () => {
       beforeEach(() => {
@@ -156,6 +173,10 @@ describe('content_editor/services/create_content_editor', () => {
 
       it('is loaded', () => {
         expect(hasIframeExtension()).toBe(true);
+      });
+
+      it('enables iframe insertion', () => {
+        expect(buildEditor().iframeEnabled).toBe(true);
       });
     });
 
@@ -169,6 +190,23 @@ describe('content_editor/services/create_content_editor', () => {
 
       it('is not loaded', () => {
         expect(hasIframeExtension()).toBe(false);
+      });
+    });
+
+    describe('when no embed providers are enabled', () => {
+      beforeEach(() => {
+        window.gon = {
+          iframe_rendering_providers: {},
+          features: { allowIframesInMarkdown: true },
+        };
+      });
+
+      it('is not loaded', () => {
+        expect(hasIframeExtension()).toBe(false);
+      });
+
+      it('disables iframe insertion', () => {
+        expect(buildEditor().iframeEnabled).toBe(false);
       });
     });
 

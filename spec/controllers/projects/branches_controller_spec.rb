@@ -37,6 +37,10 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
           expect(subject)
             .to redirect_to("/#{project.full_path}/-/tree/merge_branch")
         end
+
+        it 'flashes the created branch name' do
+          expect(flash[:branch_created]).to eq('merge_branch')
+        end
       end
 
       context "invalid branch name, valid ref" do
@@ -405,6 +409,36 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
       expect(response).to have_gitlab_http_status(:see_other)
     end
 
+    context 'when the branch exists' do
+      subject(:post_request) do
+        post :destroy, format: :html, params: {
+          id: 'improve/awesome',
+          namespace_id: project.namespace,
+          project_id: project
+        }
+      end
+
+      it 'sets a notice that names the branch' do
+        post_request
+        expect(flash[:notice]).to eq('Branch <strong class="ref-name">improve/awesome</strong> was deleted.')
+      end
+    end
+
+    context 'when the branch does not exist' do
+      subject(:post_request) do
+        post :destroy, format: :html, params: {
+          id: 'no-branch',
+          namespace_id: project.namespace,
+          project_id: project
+        }
+      end
+
+      it 'sets an alert with the service error' do
+        post_request
+        expect(flash[:alert]).to eq('No such branch')
+      end
+    end
+
     context 'with http referer' do
       before do
         request.env['HTTP_REFERER'] = '/'
@@ -550,6 +584,26 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
 
         destroy_all_merged
       end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :delete_merged_branches, with_redirect: true do
+        let(:current_user) { developer }
+        let(:other_developer) { create(:user, developer_of: project) }
+
+        before do
+          allow_next_instance_of(::Branches::DeleteMergedService) do |service|
+            allow(service).to receive(:async_execute)
+          end
+        end
+
+        def request
+          destroy_all_merged
+        end
+
+        def request_with_second_scope
+          sign_in(other_developer)
+          destroy_all_merged
+        end
+      end
     end
 
     context 'when user is not allowed to push' do
@@ -561,6 +615,12 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
         destroy_all_merged
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'does not consume the rate limit budget' do
+        expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+
+        destroy_all_merged
       end
     end
   end
@@ -778,6 +838,22 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
         expect(assigns[:stale_branches].map(&:name)).to eq(
           ["feature", "improve/awesome", "merge-test", "markdown", "feature_conflict", "'test'"]
         )
+      end
+    end
+
+    context 'when rendering the overview panels' do
+      it 'takes the merged state from the batched merged branch names' do
+        allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+        expect(Gitlab::GitalyClient).not_to receive(:call).with(anything, :commit_service, :commit_is_ancestor, any_args)
+
+        get :index, format: :html, params: {
+          namespace_id: project.namespace, project_id: project, state: 'overview'
+        }
+
+        merged_states = Nokogiri::HTML(response.body).css('.js-branch-more-actions')
+          .to_h { |node| [node['data-branch-name'], node['data-merged']] }
+
+        expect(merged_states).to include('feature' => 'false', 'improve/awesome' => 'true')
       end
     end
 

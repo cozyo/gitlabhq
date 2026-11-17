@@ -122,6 +122,7 @@ export default {
         v-if="viewerError"
         :viewer-error="viewerError"
         :blob="blob"
+        :is-snippet="isSnippet"
         @[$options.BLOB_RENDER_EVENT_LOAD]="$emit($options.BLOB_RENDER_EVENT_LOAD)"
         @[$options.BLOB_RENDER_EVENT_SHOW_SOURCE]="$emit($options.BLOB_RENDER_EVENT_SHOW_SOURCE)"
       />

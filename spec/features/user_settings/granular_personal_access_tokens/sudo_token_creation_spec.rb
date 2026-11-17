@@ -9,10 +9,6 @@ RSpec.describe 'User Settings > Granular personal access tokens > sudo capabilit
   let_it_be(:admin) { create(:admin, :with_namespace) }
   let_it_be(:non_admin) { create(:user, :with_namespace) }
 
-  before do
-    stub_feature_flags(granular_personal_access_tokens: true)
-  end
-
   context 'when the user is not an administrator' do
     before do
       sign_in(non_admin)

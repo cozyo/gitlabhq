@@ -17,11 +17,11 @@ module Mcp
 
         # Returns: Work item global ID as String (e.g., "gid://gitlab/WorkItem/123")
         def resolve_work_item_id
-          @resolved_work_item_id ||= if params[:url]
-                                       resolve_work_item_from_url(params[:url])
-                                     else
-                                       resolve_work_item_from_params
-                                     end
+          @resolved_work_item_id ||= resolve_work_item.to_global_id.to_s
+        end
+
+        def resolve_work_item
+          @resolved_work_item ||= params[:url] ? find_work_item_from_url(params[:url]) : find_work_item_from_params
         end
 
         private
@@ -37,14 +37,12 @@ module Mcp
           { type: parent_type, full_path: parent.full_path, record: parent }
         end
 
-        def resolve_work_item_from_params
+        def find_work_item_from_params
           iid = params[:work_item_iid]
           raise ArgumentError, 'Must provide work_item_iid' unless iid
 
           parent_info = resolve_parent
-          work_item = find_work_item_in_parent!(parent_info[:record], iid)
-
-          work_item.to_global_id.to_s
+          find_work_item_in_parent!(parent_info[:record], iid)
         end
       end
     end

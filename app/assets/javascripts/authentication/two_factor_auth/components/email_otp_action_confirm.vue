@@ -1,12 +1,5 @@
 <script>
-import {
-  GlButton,
-  GlFormCheckbox,
-  GlFormGroup,
-  GlFormPasswordInput,
-  GlModal,
-  GlTooltipDirective,
-} from '@gitlab/ui';
+import { GlButton, GlFormCheckbox, GlFormGroup, GlFormPasswordInput, GlModal } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
 import csrf from '~/lib/utils/csrf';
 import { __ } from '~/locale';
@@ -23,13 +16,11 @@ export default {
     },
   },
   components: { GlButton, GlFormCheckbox, GlFormGroup, GlFormPasswordInput, GlModal },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   props: {
     helpText: {
       type: String,
-      required: true,
+      required: false,
+      default: '',
     },
     path: {
       type: String,

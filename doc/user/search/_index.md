@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Global Search
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Searching in GitLab
 description: Basic, advanced, exact, search scope, and commit SHA search.
 ---
@@ -30,8 +30,9 @@ For code search, GitLab uses these types in this order:
 
 {{< history >}}
 
-- Groups scope [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249760) in GitLab 19.4 [with a feature flag](../../administration/feature_flags/_index.md) named `elasticsearch_group_search`. Disabled by default.
-- Groups scope [generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/607018) in GitLab 19.5. Feature flag `elasticsearch_group_search` removed.
+- Groups [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249760) in GitLab 19.4 [with a feature flag](../../administration/feature_flags/_index.md) named `elasticsearch_group_search`. Disabled by default.
+- Groups [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/607018) in GitLab 19.5. Feature flag `elasticsearch_group_search` removed.
+- Group basic search [changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/632917) to return milestones of subgroups in GitLab 19.6.
 
 {{< /history >}}
 
@@ -46,13 +47,18 @@ The following scopes are available for basic search:
 | Groups         |     {{< yes >}}     | {{< yes >}} | {{< no >}} |
 | Work items     |     {{< yes >}}     | {{< yes >}} | {{< yes >}} |
 | Merge requests |     {{< yes >}}     | {{< yes >}} | {{< yes >}} |
-| Milestones[^global-basic-search] |     {{< yes >}}     | {{< yes >}} | {{< yes >}} |
+| Milestones[^basic-search-milestones] |     {{< yes >}}     | {{< yes >}} | {{< yes >}} |
 | Projects       |     {{< yes >}}     | {{< yes >}} | {{< no >}} |
 | Users          |     {{< yes >}}     | {{< yes >}} | {{< yes >}} |
 | Wikis          |     {{< no >}}      | {{< no >}}  | {{< yes >}} |
 
 [^disable-global-search-scopes]: An administrator can [disable global search scopes](#disable-global-search-scopes).
-[^global-basic-search]: Global basic search returns only project milestones, not group milestones.
+[^basic-search-milestones]: Global basic search returns only project milestones.
+    Group basic search returns milestones of the group, its parent groups, and its subgroups
+    and milestones of projects in the group and its subgroups.
+    Project basic search returns milestones of the project, its group, and the parent groups of that group.
+    In global and group basic search, milestones of archived groups and projects are returned only when you
+    [include archived projects](#include-archived-projects-in-search-results).
 
 ## Specify a search type
 

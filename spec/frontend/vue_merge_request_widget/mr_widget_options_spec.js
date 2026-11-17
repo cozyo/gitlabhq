@@ -14,13 +14,16 @@ import { setFaviconOverlay } from '~/lib/utils/favicon';
 import notify from '~/lib/utils/notify';
 import SmartInterval from '~/smart_interval';
 import { STATUS_CLOSED, STATUS_OPEN, STATUS_MERGED } from '~/issues/constants';
+import { STATE_MACHINE } from '~/vue_merge_request_widget/constants';
 import { SUCCESS } from '~/vue_merge_request_widget/components/deployment/constants';
 import eventHub from '~/vue_merge_request_widget/event_hub';
 import MrWidgetOptions from '~/vue_merge_request_widget/mr_widget_options.vue';
-import Approvals from '~/vue_merge_request_widget/components/approvals/approvals.vue';
-import Preparing from '~/vue_merge_request_widget/components/states/mr_widget_preparing.vue';
 import ShaMismatch from '~/vue_merge_request_widget/components/states/sha_mismatch.vue';
 import MergedState from '~/vue_merge_request_widget/components/states/mr_widget_merged.vue';
+import MergingState from '~/vue_merge_request_widget/components/states/mr_widget_merging.vue';
+import MergeChecks from '~/vue_merge_request_widget/components/merge_checks.vue';
+import Approvals from '~/vue_merge_request_widget/components/approvals/approvals.vue';
+import Preparing from '~/vue_merge_request_widget/components/states/mr_widget_preparing.vue';
 import WidgetContainer from '~/vue_merge_request_widget/components/widget/app.vue';
 import MrWidgetAlertMessage from '~/vue_merge_request_widget/components/mr_widget_alert_message.vue';
 import getStateQuery from 'ee_else_ce/vue_merge_request_widget/queries/get_state.query.graphql';
@@ -68,6 +71,7 @@ describe('MrWidgetOptions', () => {
     mergeabilityChecks: [],
     availableAutoMergeStrategies: [],
     mergeTrainCar: null,
+    headPipeline: { id: `gid://gitlab/Ci::Pipeline/${mockData.pipeline.id}` },
     project: { ...getStateQueryResponse.data.project, mergeTrains: null },
     ...overrides,
   });
@@ -95,9 +99,7 @@ describe('MrWidgetOptions', () => {
             mergeTrainCar: null,
             commitCount:
               mrData.commitCount ?? getStateQueryResponse.data.project.mergeRequest.commitCount,
-            detailedMergeStatus:
-              mrData.detailedMergeStatus ||
-              getStateQueryResponse.data.project.mergeRequest.detailedMergeStatus,
+            preparing: mrData.preparing ?? false,
           },
         },
       },
@@ -189,14 +191,14 @@ describe('MrWidgetOptions', () => {
     return axios.waitForAll();
   };
 
-  const findApprovalsWidget = () => wrapper.findComponent(Approvals);
-  const findPreparingWidget = () => wrapper.findComponent(Preparing);
   const findMergedPipelineContainer = () => wrapper.findByTestId('merged-pipeline-container');
   const findPipelineContainer = () => wrapper.findComponentByTestId('pipeline-container');
   const findAlertMessage = () => wrapper.findComponent(MrWidgetAlertMessage);
   const findMergePipelineForkAlert = () => wrapper.findByTestId('merge-pipeline-fork-warning');
   const findWidgetContainer = () => wrapper.findComponent(WidgetContainer);
   const findMergeError = () => wrapper.findByTestId('merge-error');
+  const findApprovalsWidget = () => wrapper.findComponent(Approvals);
+  const findPreparingWidget = () => wrapper.findComponent(Preparing);
 
   beforeEach(() => {
     gon.features = {};
@@ -228,6 +230,42 @@ describe('MrWidgetOptions', () => {
 
           await nextTick();
           expect(wrapper.findComponent(component).exists()).toBe(true);
+        });
+      });
+
+      describe('mergeBlockedComponentVisible', () => {
+        const { transitions } = STATE_MACHINE;
+
+        const createStoreWithOpenMergeRequest = async () => {
+          await createComponent();
+
+          // The fixture merge request is merged; a mergeable open merge request
+          // is the state merge checks are eligible for rendering in.
+          wrapper.vm.mr.state = 'readyToMerge';
+        };
+
+        it('renders the merging state instead of merge checks while a merge is in flight', async () => {
+          await createStoreWithOpenMergeRequest();
+
+          wrapper.vm.mr.transitionStateMachine({ transition: transitions.MERGE });
+          await nextTick();
+
+          expect(wrapper.vm.machineState).toBe('MERGING');
+          expect(wrapper.findComponent(MergingState).exists()).toBe(true);
+          expect(wrapper.findComponent(MergeChecks).exists()).toBe(false);
+        });
+
+        it('renders merge checks again once the machine leaves the merging state', async () => {
+          await createStoreWithOpenMergeRequest();
+
+          wrapper.vm.mr.transitionStateMachine({ transition: transitions.MERGE });
+          await nextTick();
+          wrapper.vm.mr.transitionStateMachine({ transition: transitions.MERGE_FAILURE });
+          await nextTick();
+
+          expect(wrapper.vm.machineState).toBe('IDLE');
+          expect(wrapper.findComponent(MergeChecks).exists()).toBe(true);
+          expect(wrapper.findComponent(MergingState).exists()).toBe(false);
         });
       });
 
@@ -332,6 +370,7 @@ describe('MrWidgetOptions', () => {
             ...wrapper.vm.mr,
             setGraphqlData: jest.fn(),
             setGraphqlSubscriptionData: jest.fn(),
+            setMergeabilityChecks: jest.fn(),
             mergePipelinesEnabled: true,
           };
 
@@ -385,6 +424,7 @@ describe('MrWidgetOptions', () => {
                 setData: mockSetData,
                 setGraphqlData: jest.fn(),
                 setGraphqlSubscriptionData: jest.fn(),
+                setMergeabilityChecks: jest.fn(),
               },
             },
           });
@@ -400,6 +440,7 @@ describe('MrWidgetOptions', () => {
                 setData: mockSetData,
                 setGraphqlData: jest.fn(),
                 setGraphqlSubscriptionData: jest.fn(),
+                setMergeabilityChecks: jest.fn(),
               },
             },
           });
@@ -598,6 +639,7 @@ describe('MrWidgetOptions', () => {
                   setData: mockSetData,
                   setGraphqlData: mockSetGraphqlData,
                   setGraphqlSubscriptionData: jest.fn(),
+                  setMergeabilityChecks: jest.fn(),
                 },
                 service: {
                   checkStatus: mockCheckStatus,
@@ -610,7 +652,6 @@ describe('MrWidgetOptions', () => {
             it('responds to the GraphQL query finishing', () => {
               delete queryResponse.data.project.mergeTrains;
               delete queryResponse.data.project.mergeRequest.mergeTrainCar;
-              delete queryResponse.data.project.mergeRequest.detailedMergeStatus;
               delete queryResponse.data.project.mergeRequest.commitCount;
 
               expect(mockSetGraphqlData).toHaveBeenCalledWith(
@@ -641,6 +682,7 @@ describe('MrWidgetOptions', () => {
                   setData: mockSetData,
                   setGraphqlData: mockSetGraphqlData,
                   setGraphqlSubscriptionData: jest.fn(),
+                  setMergeabilityChecks: jest.fn(),
                 },
                 service: {
                   checkStatus: mockCheckStatus,
@@ -788,6 +830,52 @@ describe('MrWidgetOptions', () => {
     });
   });
 
+  describe('preparing', () => {
+    it.each`
+      preparing | showsPreparing | showsApprovals
+      ${false}  | ${false}       | ${true}
+      ${true}   | ${true}        | ${false}
+    `(
+      'renders the preparing state $showsPreparing when preparing is $preparing',
+      async ({ preparing, showsPreparing, showsApprovals }) => {
+        await createComponent({
+          mountFn: mountExtended,
+          updatedMrData: { state: 'opened', preparing },
+        });
+
+        expect(findPreparingWidget().exists()).toBe(showsPreparing);
+        expect(findApprovalsWidget().exists()).toBe(showsApprovals);
+      },
+    );
+
+    it('removes the preparing state when a push reports the merge request prepared', async () => {
+      const stateSubscriptions = [];
+
+      await createComponent({
+        updatedMrData: { state: 'opened', preparing: true },
+        stateSubscriptionHandler: () => {
+          const subscription = createMockApolloSubscription();
+          stateSubscriptions.push(subscription);
+          return subscription;
+        },
+      });
+
+      expect(findPreparingWidget().exists()).toBe(true);
+
+      stateSubscriptions.forEach((subscription) => {
+        subscription.next({
+          data: {
+            mergeRequestMergeStatusUpdated: createStateSubscriptionPayload({ preparing: false }),
+          },
+        });
+      });
+
+      await waitForPromises();
+
+      expect(findPreparingWidget().exists()).toBe(false);
+    });
+  });
+
   describe('merge status subscription', () => {
     it('switches to the merged state when a push reports the merge request merged', async () => {
       const stateSubscriptions = [];
@@ -825,77 +913,102 @@ describe('MrWidgetOptions', () => {
 
       expect(wrapper.findComponent(MergedState).exists()).toBe(true);
     });
-  });
 
-  describe('async preparation for a newly opened MR', () => {
-    beforeEach(() => {
-      mock
-        .onGet(mockData.merge_request_widget_path)
-        .reply(() => [HTTP_STATUS_OK, { ...mockData, state: 'opened' }]);
-    });
+    describe('when a push reports the head pipeline', () => {
+      const newPipelineId = 9999;
+      let stateSubscriptions;
 
-    it('does not render the Preparing state component by default', async () => {
-      await createComponent({ mountFn: mountExtended });
-
-      expect(findApprovalsWidget().exists()).toBe(true);
-      expect(findPreparingWidget().exists()).toBe(false);
-    });
-
-    it('renders the Preparing state component when the MR state is initially "preparing"', async () => {
-      await createComponent({
-        updatedMrData: { state: 'opened', detailedMergeStatus: 'PREPARING' },
-      });
-
-      expect(findApprovalsWidget().exists()).toBe(false);
-      expect(findPreparingWidget().exists()).toBe(true);
-    });
-
-    describe('when the MR is updated by observing its status', () => {
-      beforeEach(() => {
-        window.gon.features.realtimeMrStatusChange = true;
-      });
-
-      it("shows the Preparing widget when the MR reports it's not ready yet", async () => {
-        await createComponent({
-          updatedMrData: { state: 'opened', detailedMergeStatus: 'PREPARING' },
-          options: {},
-          data: {},
-        });
-
-        expect(wrapper.html()).toContain('mr-widget-preparing-stub');
-      });
-
-      it('removes the Preparing widget when the MR indicates it has been prepared', async () => {
-        const stateSubscriptions = [];
-        const stateSubscriptionHandler = () => {
-          const sub = createMockApolloSubscription();
-          stateSubscriptions.push(sub);
-          return sub;
-        };
-
-        await createComponent({
-          updatedMrData: { state: 'opened', detailedMergeStatus: 'PREPARING' },
-          options: {},
-          data: {},
-          stateSubscriptionHandler,
-        });
-
-        expect(wrapper.html()).toContain('mr-widget-preparing-stub');
-
-        stateSubscriptions.forEach((stateSubscription) => {
-          stateSubscription.next({
+      const pushHeadPipeline = async (id) => {
+        stateSubscriptions.forEach((subscription) => {
+          subscription.next({
             data: {
               mergeRequestMergeStatusUpdated: createStateSubscriptionPayload({
-                detailedMergeStatus: 'MERGEABLE',
+                state: 'opened',
+                headPipeline: id ? { id: `gid://gitlab/Ci::Pipeline/${id}` } : null,
               }),
             },
           });
         });
 
-        // Wait for batched DOM updates
         await waitForPromises();
+      };
 
-        expect(wrapper.html()).not.toContain('mr-widget-preparing-stub');
+      beforeEach(async () => {
+        stateSubscriptions = [];
+
+        await createComponent({
+          updatedMrData: {
+            state: 'opened',
+            source_branch_exists: true,
+            target_branch_sha: 'abc123',
+          },
+          stateSubscriptionHandler: () => {
+            const subscription = createMockApolloSubscription();
+            stateSubscriptions.push(subscription);
+            return subscription;
+          },
+        });
+
+        mock.resetHistory();
+        mock.resetHandlers();
+        mock.onGet(mockData.merge_request_widget_path).reply(HTTP_STATUS_OK, {
+          ...mockData,
+          pipeline: { ...mockData.pipeline, id: newPipelineId },
+        });
+        mock.onGet(mockData.merge_request_cached_widget_path).reply(HTTP_STATUS_OK, {});
+      });
+
+      it('loads the new pipeline when the head pipeline differs from the displayed one', async () => {
+        expect(findPipelineContainer().props('mr').pipeline.id).toBe(172);
+
+        await pushHeadPipeline(newPipelineId);
+
+        expect(findPipelineContainer().props('mr').pipeline.id).toBe(newPipelineId);
+      });
+
+      it('does not refetch the widget when the head pipeline is already displayed', async () => {
+        await pushHeadPipeline(172);
+
+        expect(mock.history.get).toHaveLength(0);
+        expect(findPipelineContainer().props('mr').pipeline.id).toBe(172);
+      });
+
+      it('drops the displayed pipeline when a push reports no head pipeline', async () => {
+        mock.onGet(mockData.merge_request_widget_path).reply(HTTP_STATUS_OK, {
+          ...mockData,
+          pipeline: null,
+        });
+
+        await pushHeadPipeline(null);
+
+        expect(findPipelineContainer().props('mr').pipeline).toEqual({});
+      });
+
+      describe('when the push follows a rebase within the throttle window', () => {
+        const rebasedSha = 'rebased-sha';
+
+        beforeEach(() => {
+          // Make the throttle mock wait, so only the last call in a burst runs.
+          global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = 100;
+          mock.onGet(mockData.merge_request_widget_path).reply(HTTP_STATUS_OK, {
+            ...mockData,
+            diff_head_sha: rebasedSha,
+          });
+        });
+
+        afterEach(() => {
+          global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = undefined;
+        });
+
+        it('still updates the merge request to the rebased sha', async () => {
+          eventHub.$emit('mr-widget-rebase-success');
+          await pushHeadPipeline(null);
+
+          jest.advanceTimersByTime(100);
+          await waitForPromises();
+
+          expect(findPipelineContainer().props('mr').sha).toBe(rebasedSha);
+        });
       });
     });
   });

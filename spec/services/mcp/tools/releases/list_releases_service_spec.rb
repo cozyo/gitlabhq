@@ -15,7 +15,7 @@ RSpec.describe Mcp::Tools::Releases::ListReleasesService, feature_category: :mcp
   let(:service) { described_class.new(name: 'list_releases') }
 
   before do
-    service.set_cred(current_user: user)
+    service.set_cred(current_user: user, access_token: build_stubbed(:personal_access_token, user: user))
   end
 
   def execute(arguments)
@@ -25,7 +25,9 @@ RSpec.describe Mcp::Tools::Releases::ListReleasesService, feature_category: :mcp
   describe 'class configuration' do
     it 'registers version 0.1.0 as read-only', :aggregate_failures do
       expect(described_class.available_versions).to include('0.1.0')
-      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq({ readOnlyHint: true })
+      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq(
+        { title: 'List releases', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+      )
     end
 
     it 'locks the full input schema for version 0.1.0' do
@@ -44,18 +46,18 @@ RSpec.describe Mcp::Tools::Releases::ListReleasesService, feature_category: :mcp
           page: {
             type: 'integer',
             minimum: 1,
-            description: 'Page number to retrieve. Default is 1.'
+            description: 'Page number to retrieve.'
           },
           per_page: {
             type: 'integer',
             minimum: 1,
             maximum: 100,
-            description: 'Releases to return per page. Default is 20, maximum is 100.'
+            description: 'Releases to return per page; maximum is 100.'
           },
           state: {
             type: 'string',
             description: 'Filter by release state. released covers releases already out, ' \
-              'upcoming covers releases scheduled for a future date. Default is released.',
+              'upcoming covers releases scheduled for a future date.',
             enum: %w[released upcoming all]
           }
         }
@@ -201,10 +203,10 @@ RSpec.describe Mcp::Tools::Releases::ListReleasesService, feature_category: :mcp
         expect(result[:content].first[:text]).to include('per_page')
       end
 
-      it 'rejects a page below 1' do
+      it 'strips a zero page instead of rejecting it' do
         result = execute({ project_id: project.full_path, page: 0 })
 
-        expect(result[:isError]).to be true
+        expect(result[:isError]).to be false
       end
     end
 
@@ -261,8 +263,10 @@ RSpec.describe Mcp::Tools::Releases::ListReleasesService, feature_category: :mcp
       # A fresh service per call: the real server builds one per request, and reusing a
       # single instance would compare its memoized project lookup against itself.
       def execute_isolated(arguments)
+        access_token = build_stubbed(:personal_access_token, user: other_user)
+
         described_class.new(name: 'list_releases')
-          .tap { |svc| svc.set_cred(current_user: other_user) }
+          .tap { |svc| svc.set_cred(current_user: other_user, access_token: access_token) }
           .execute(params: { name: 'list_releases', arguments: arguments })
       end
 
@@ -289,6 +293,38 @@ RSpec.describe Mcp::Tools::Releases::ListReleasesService, feature_category: :mcp
         result = execute({ project_id: project.full_path })
 
         expect(result[:isError]).to be true
+      end
+    end
+  end
+
+  describe 'granular token authorization' do
+    let(:current_user) { user }
+    let(:boundary_resource) { project }
+    let(:tool_params) { { name: 'list_releases', arguments: { project_id: project.full_path } } }
+
+    it_behaves_like 'an MCP custom tool authorizing granular tokens', :read_release
+
+    context 'when the token does not hold read_release on the public project' do
+      it 'denies the call', :aggregate_failures do
+        service.set_cred(current_user: user, access_token: create(:granular_pat, user: user))
+
+        result = service.execute(request: nil, params: tool_params)
+
+        expect(result[:isError]).to be true
+        expect(result[:reason]).to eq(Mcp::Tools::Base::Response::Reason::UNAUTHORIZED)
+        expect(result[:content].first[:text]).to start_with('Tool execution failed: Access denied:')
+      end
+    end
+
+    context 'when the token holds read_release on the project' do
+      it 'returns the releases', :aggregate_failures do
+        token = create(:granular_pat, user: user, boundary: Authz::Boundary.for(project), permissions: :read_release)
+        service.set_cred(current_user: user, access_token: token)
+
+        result = service.execute(request: nil, params: tool_params)
+
+        expect(result[:isError]).to be false
+        expect(result[:structuredContent][:releases].pluck(:tag_name)).to eq(%w[v3.0 v2.0 v1.0])
       end
     end
   end

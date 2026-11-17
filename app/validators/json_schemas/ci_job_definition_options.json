@@ -31,6 +31,10 @@
       "$ref": "#/definitions/dastConfigurationDefinition"
     },
     "dependencies": true,
+    "description": {
+      "type": "string",
+      "maxLength": 128
+    },
     "downstream_errors": true,
     "enqueue_immediately": true,
     "environment": {

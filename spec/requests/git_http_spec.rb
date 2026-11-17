@@ -981,28 +981,6 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
                     end
                   end
                 end
-
-                context 'when granular_personal_access_tokens feature flag is disabled' do
-                  let(:permissions) { [:download_code, :push_code] }
-
-                  before do
-                    stub_feature_flags(granular_personal_access_tokens: false)
-                  end
-
-                  it 'denies pulls' do
-                    download(path, **env) do |response|
-                      expect(response).to have_gitlab_http_status(:forbidden)
-                      expect(response.body).to eq('Access denied: Fine-grained personal access tokens are not yet supported.')
-                    end
-                  end
-
-                  it 'denies pushes' do
-                    upload(path, **env) do |response|
-                      expect(response).to have_gitlab_http_status(:forbidden)
-                      expect(response.body).to eq('Access denied: Fine-grained personal access tokens are not yet supported.')
-                    end
-                  end
-                end
               end
 
               context 'when authenticating with a granular OAuth access token' do
@@ -2218,13 +2196,106 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
 
     context 'when the project does not exist yet (push-to-create)' do
       before do
-        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(120)
+        # Push-to-create runs Projects::CreateService; each synced cascading setting adds an ancestor lookup.
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(131)
       end
 
       it 'resolves the organization from the namespace in the URL path' do
         push_get("#{subgroup.full_path}/new-project.git", user: user.username, password: user.password)
 
         expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => organization.id)
+      end
+    end
+  end
+
+  describe 'push rate limit per project', :clean_gitlab_redis_rate_limiting do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:other_user) { create(:user) }
+    let_it_be(:reporter) { create(:user) }
+    let_it_be(:project) do
+      create(:project, :repository, :wiki_repo, developers: [user, other_user], reporters: reporter)
+    end
+
+    let(:path) { "#{project.full_path}.git" }
+    let(:env) { { user: user.username, password: user.password } }
+    let(:message) { 'Too many pushes to this project. Try again later.' }
+
+    before do
+      stub_application_setting(git_push_per_project_limit: 1)
+    end
+
+    it 'rejects the push upload once the project is over the limit', :aggregate_failures do
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+      expect(response.body).to eq(message)
+      expect(response.headers['Retry-After']).to eq('60')
+      expect(response.headers['RateLimit-Name']).to eq('git_push_per_project')
+    end
+
+    it 'shares one bucket for the project across users', :aggregate_failures do
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+
+      push_post(path, user: other_user.username, password: other_user.password)
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+    end
+
+    it 'does not count ref discovery', :aggregate_failures do
+      2.times do
+        push_get(path, **env)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'does not count or limit pulls', :aggregate_failures do
+      2.times do
+        clone_post(path, **env)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+
+      clone_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'does not count a push the user is not allowed to make', :aggregate_failures do
+      push_post(path, user: reporter.username, password: reporter.password)
+      expect(response).to have_gitlab_http_status(:forbidden)
+
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'does not limit pushes to the wiki', :aggregate_failures do
+      wiki_path = "#{project.wiki.repository.full_path}.git"
+
+      2.times do
+        push_post(wiki_path, **env)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when the feature flag is disabled' do
+      before do
+        stub_feature_flags(rate_limit_git_push_per_project: false)
+      end
+
+      it 'does not limit pushes', :aggregate_failures do
+        2.times do
+          push_post(path, **env)
+          expect(response).to have_gitlab_http_status(:ok)
+        end
       end
     end
   end

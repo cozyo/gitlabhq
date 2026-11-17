@@ -262,6 +262,48 @@ RSpec.describe API::Integrations, feature_category: :integrations do
       describe 'Pipelines Email Integration' do
         let(:integration_name) { 'pipelines-email' }
 
+        describe 'branch selection validation' do
+          using RSpec::Parameterized::TableSyntax
+
+          where(:selection, :status) do
+            'all'                   | :ok
+            'default'               | :ok
+            'protected'             | :ok
+            'default_and_protected' | :ok
+            ' default '             | :ok
+            'other'                 | :bad_request
+            'default,protected'     | :bad_request
+            'default, protected'    | :bad_request
+            'bogus'                 | :bad_request
+            ''                      | :bad_request
+          end
+
+          with_them do
+            it 'validates selections through the REST API' do
+              put api("/projects/#{project.id}/#{endpoint}/#{integration_name}", user),
+                params: { recipients: 'test@example.com', branches_to_be_notified: selection }
+
+              expect(response).to have_gitlab_http_status(status)
+            end
+          end
+
+          it 'persists a normalized selection', :aggregate_failures do
+            put api("/projects/#{project.id}/#{endpoint}/#{integration_name}", user),
+              params: { recipients: 'test@example.com', branches_to_be_notified: ' default_and_protected ' }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response['properties']['branches_to_be_notified']).to eq('default_and_protected')
+          end
+
+          it 'retains the default selection when the field is omitted', :aggregate_failures do
+            put api("/projects/#{project.id}/#{endpoint}/#{integration_name}", user),
+              params: { recipients: 'test@example.com' }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response['properties']['branches_to_be_notified']).to eq('default')
+          end
+        end
+
         context 'notify_only_broken_pipelines property was saved as a string' do
           before do
             project_integrations_map[integration_name.underscore].activate!
@@ -662,6 +704,77 @@ RSpec.describe API::Integrations, feature_category: :integrations do
 
       expect(response).to have_gitlab_http_status(:not_found)
       expect(json_response['response_type']).to be_blank
+    end
+
+    context 'when the workspace is over the rate limit', :clean_gitlab_redis_rate_limiting do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:slack_app_commands, scope: { slack_workspace: 'T0123ABCDEF' })
+          .and_return(true)
+      end
+
+      it 'returns an ephemeral error with status 200' do
+        post api('/slack/trigger'), params: { token: 'token', text: 'help', team_id: 'T0123ABCDEF' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['response_type']).to eq('ephemeral')
+        expect(json_response['text']).to eq(Gitlab::ApplicationRateLimiter.throttled_error_message)
+      end
+    end
+  end
+
+  context 'when the project is archived' do
+    let_it_be(:archived_project) { create(:project, :archived, owners: user) }
+    let_it_be_with_reload(:integration) { create(:pipelines_email_integration, project: archived_project) }
+
+    it 'allows disabling an integration' do
+      delete api("/projects/#{archived_project.id}/integrations/pipelines-email", user)
+
+      expect(response).to have_gitlab_http_status(:no_content)
+      expect(integration.reload).not_to be_active
+    end
+
+    it 'does not allow a developer to disable an integration' do
+      archived_project.add_developer(user2)
+
+      delete api("/projects/#{archived_project.id}/integrations/pipelines-email", user2)
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(integration.reload).to be_active
+    end
+
+    it 'does not allow updating an integration' do
+      put api("/projects/#{archived_project.id}/integrations/pipelines-email", user),
+        params: { recipients: 'other@example.com' }
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+    end
+  end
+
+  context 'when the group is archived' do
+    let_it_be(:archived_group) { create(:group, :archived, owners: user) }
+    let_it_be_with_reload(:group_integration) { create(:jira_integration, :group, group: archived_group) }
+
+    it 'allows disabling an integration' do
+      delete api("/groups/#{archived_group.id}/integrations/jira", user)
+
+      expect(response).to have_gitlab_http_status(:no_content)
+      expect(group_integration.reload).not_to be_active
+    end
+
+    it 'does not allow a maintainer to disable an integration' do
+      archived_group.add_maintainer(user2)
+
+      delete api("/groups/#{archived_group.id}/integrations/jira", user2)
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(group_integration.reload).to be_active
+    end
+
+    it 'does not allow updating an integration' do
+      put api("/groups/#{archived_group.id}/integrations/jira", user), params: { url: 'https://jira.example.com' }
+
+      expect(response).to have_gitlab_http_status(:forbidden)
     end
   end
 end

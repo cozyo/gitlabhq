@@ -38,23 +38,25 @@ module WorkItems
       def execute
         return unless broadcast?
 
-        # Primitives only: an AR payload is reloaded once per subscriber, and cannot be reloaded at all for :deleted.
-        payload = { work_item_id: work_item.id, action: action }
-
+        # The subscription's rate limit is applied per namespace by the trigger.
         target_namespaces.each do |namespace|
-          next if rate_limited?(namespace)
-
-          ::GitlabSchema.subscriptions.trigger(
-            'namespaceWorkItemChanges',
-            { namespace_id: namespace.to_gid },
-            payload
-          )
+          ::GitlabSchema.subscriptions.trigger('namespaceWorkItemChanges', topic_args(namespace), payload)
         end
       end
 
       private
 
       attr_reader :work_item, :action, :updated_changes
+
+      # Primitives only: an AR payload is reloaded once per subscriber, and cannot be reloaded at all for :deleted.
+      def payload
+        { work_item_id: work_item.id, action: action }
+      end
+      strong_memoize_attr :payload
+
+      def topic_args(namespace)
+        { namespace_id: namespace.to_gid }
+      end
 
       # Ordered cheapest-first, so no-op updates bail out before touching the database.
       def broadcast?
@@ -78,26 +80,20 @@ module WorkItems
         action == :updated && updated_changes.include?('confidential')
       end
 
-      # Budgeted per delivered namespace, not per hierarchy: a storm in one project (e.g. a CSV import) exhausts only
-      # its own chain, so sibling namespaces keep broadcasting. Shared ancestors still share their budget.
-      def rate_limited?(namespace)
-        Gitlab::ApplicationRateLimiter.throttled?(:namespace_work_item_changes_broadcast,
-          scope: namespace_scope(namespace))
-      end
-
-      # Only the namespace's own characteristic may be filled so the Redis key shape stays disjoint between groups and
-      # the other namespace types the hierarchy yields.
-      def namespace_scope(namespace)
-        namespace.is_a?(::Group) ? { group: namespace } : { namespace: namespace }
-      end
-
       # A storm is where the readability queries below hurt most, so bail before them once nothing can be delivered.
       # .peek leaves the budget untouched, keeping it a budget of deliveries rather than of attempts.
+      # Labkit records a peek with no block result, so these drops are counted here.
       def rate_limit_exhausted?
-        target_namespaces.all? do |namespace|
-          Gitlab::ApplicationRateLimiter.peek(:namespace_work_item_changes_broadcast,
-            scope: namespace_scope(namespace))
+        policy = ::Subscriptions::WorkItems::NamespaceWorkItemChanges.rate_limit_policy
+        exhausted = target_namespaces.all? { |namespace| policy.exhausted?(topic_args(namespace), payload) }
+
+        if exhausted
+          Gitlab::Graphql::Subscriptions::DroppedEvents.count(
+            :namespace_work_item_changes, :rate_limited, target_namespaces.size
+          )
         end
+
+        exhausted
       end
 
       # Subject-level only: this runs once per event, so per-member conditions cannot be answered. PRIVATE issues need

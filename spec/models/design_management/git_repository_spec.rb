@@ -7,7 +7,7 @@ RSpec.describe DesignManagement::GitRepository, feature_category: :design_manage
   let(:git_repository) { container_repo.repository }
 
   shared_examples 'returns parsed git attributes that enable LFS for all file types' do
-    it do
+    it 'returns patterns that store /designs/** in LFS as non-text files' do
       expect(subject.patterns).to be_a_kind_of(Hash)
       expect(subject.patterns).to have_key('/designs/**')
       expect(subject.patterns['/designs/**']).to eql(

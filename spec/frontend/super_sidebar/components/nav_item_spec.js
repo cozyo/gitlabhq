@@ -21,13 +21,7 @@ describe('NavItem component', () => {
   const findPinButton = () => wrapper.findComponent(GlButton);
   const findNavItem = () => wrapper.findComponent(GlNavItem);
 
-  const createWrapper = ({
-    item,
-    props = {},
-    provide = {},
-    routerLinkSlotProps = {},
-    directives = {},
-  }) => {
+  const createWrapper = ({ item, props = {}, provide = {}, directives = {} }) => {
     wrapper = mountExtended(NavItem, {
       propsData: {
         item,
@@ -47,7 +41,6 @@ describe('NavItem component', () => {
               href: '/foo',
               isActive: false,
               navigate: jest.fn(),
-              ...routerLinkSlotProps,
             });
             return h('a', children);
           },

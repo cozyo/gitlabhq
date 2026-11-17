@@ -124,7 +124,17 @@ RSpec.describe 'User edits a merge request', :js, feature_category: :code_review
       visit(edit_project_merge_request_path(project, merge_request))
     end
 
-    it_behaves_like 'rich text editor - common'
+    it 'saves a description written in the rich text editor', feature_category: :markdown do
+      find('textarea').set('')
+      switch_to_content_editor
+      type_in_content_editor '**bold** text'
+      wait_until_hidden_field_is_updated(/\*\*bold\*\* text/)
+      click_button('Save changes')
+
+      within_testid('description-content') do
+        expect(page).to have_css('strong', text: 'bold')
+      end
+    end
 
     it 'keeps images and links to repository files when switching editors', feature_category: :markdown do
       markdown = '![logo](files/images/logo-black.png) and [readme](README.md)'

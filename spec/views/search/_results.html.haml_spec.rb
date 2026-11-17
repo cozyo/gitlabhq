@@ -8,7 +8,7 @@ RSpec.describe 'search/_results', :with_current_organization, feature_category: 
   let(:search_objects) { Issue.page(1).per(2) }
   let(:scope) { 'issues' }
   let(:term) { 'foo' }
-  let(:search_results) { instance_double('Gitlab::SearchResults', { formatted_count: 10, current_user: user }) }
+  let(:search_results) { instance_double(Gitlab::SearchResults, { formatted_count: 10, current_user: user }) }
 
   before_all do
     create_list(:issue, 3, project: create(:project))

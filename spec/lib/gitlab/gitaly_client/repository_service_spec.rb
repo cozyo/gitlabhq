@@ -127,6 +127,32 @@ RSpec.describe Gitlab::GitalyClient::RepositoryService, feature_category: :gital
     end
   end
 
+  describe '#find_merge_base', :request_store do
+    let(:sha) { project.repository.commit.id }
+
+    def expect_find_merge_base_timeout(timeout)
+      expect(client).to receive(:gitaly_client_call)
+        .with(storage_name, :repository_service, :find_merge_base, kind_of(Gitaly::FindMergeBaseRequest), timeout: timeout)
+        .and_call_original
+    end
+
+    it 'uses the fast timeout' do
+      expect_find_merge_base_timeout(Gitlab::GitalyClient.fast_timeout)
+
+      expect(client.find_merge_base(sha, sha)).to eq(sha)
+    end
+
+    context 'when slow merge base is allowed' do
+      it 'uses the default timeout' do
+        expect_find_merge_base_timeout(Gitlab::GitalyClient.default_timeout)
+
+        Gitlab::GitalyClient.allow_slow_merge_base do
+          expect(client.find_merge_base(sha, sha)).to eq(sha)
+        end
+      end
+    end
+  end
+
   describe '#fork_repository' do
     let(:source_repository) { Gitlab::Git::Repository.new('default', 'repo/path', '', 'group/project') }
 
@@ -273,7 +299,7 @@ RSpec.describe Gitlab::GitalyClient::RepositoryService, feature_category: :gital
           )
         end
 
-        it do
+        it 'sends only the applicable SSH key and known hosts in the fetch_remote request' do
           expected_request = gitaly_request_with_params({
             remote_params: Gitaly::Remote.new(
               url: url,
@@ -413,6 +439,30 @@ RSpec.describe Gitlab::GitalyClient::RepositoryService, feature_category: :gital
       let(:ref) { 'ref-ñéüçæøß-val' }
 
       it_behaves_like 'a search for files by regexp'
+    end
+
+    describe 'timeout' do
+      let(:ref) { 'master' }
+
+      it 'uses the fast timeout by default' do
+        expect(client).to receive(:gitaly_client_call)
+          .with(anything, :repository_service, :search_files_by_name, anything, timeout: Gitlab::GitalyClient.fast_timeout)
+          .and_call_original
+
+        result
+      end
+
+      context 'when a timeout is given' do
+        subject(:result) { client.search_files_by_regexp(ref, '.*', timeout: 123) }
+
+        it 'uses the given timeout' do
+          expect(client).to receive(:gitaly_client_call)
+            .with(anything, :repository_service, :search_files_by_name, anything, timeout: 123)
+            .and_call_original
+
+          result
+        end
+      end
     end
   end
 

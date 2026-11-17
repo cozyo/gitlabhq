@@ -71,8 +71,9 @@ describe('FileTreeSearch', () => {
   const triggerFilesLoad = async (mockFiles = defaultMockFiles) => {
     createComponent();
     axiosMock.onGet(`/namespace/project/-/files/master`).reply(200, mockFiles);
-    findSearchInput().trigger('focus');
+    await findSearchInput().setValue('a');
     await waitForPromises();
+    await findSearchInput().setValue('');
   };
 
   const triggerSearch = async (searchText) => {
@@ -418,35 +419,60 @@ describe('FileTreeSearch', () => {
       expect(axiosMock.history.get).toHaveLength(0);
     });
 
-    it('loads files on search input focus only once', async () => {
+    it('does not load files on search input focus', async () => {
+      findSearchInput().trigger('focus');
+      findSearchInput().trigger('blur');
       findSearchInput().trigger('focus');
       await waitForPromises();
 
-      findSearchInput().trigger('focus');
+      expect(axiosMock.history.get).toHaveLength(0);
+    });
+
+    it('loads files on the first search input only once', async () => {
+      await triggerSearch('u');
+      await triggerSearch('us');
+      await waitForPromises();
+
+      await triggerSearch('use');
       await waitForPromises();
 
       expect(axiosMock.history.get).toHaveLength(1);
       expect(axiosMock.history.get[0].url).toBe('/namespace/project/-/files/master');
     });
 
-    it('hides loading icon after files are loaded', async () => {
-      await findSearchInput().trigger('focus');
+    it('shows loading icon until files are loaded, then shows results for the query', async () => {
+      await triggerSearch('users');
+
+      expect(findLoadingIcon().exists()).toBe(true);
+
       await waitForPromises();
 
       expect(findLoadingIcon().exists()).toBe(false);
+      expect(findResultItems()).toHaveLength(4);
     });
 
     it('displays error message while searching if the files fails to load', async () => {
       createComponent();
 
       axiosMock.onGet(`/namespace/project/-/files/master`).reply(500);
-      findSearchInput().trigger('focus');
-      await waitForPromises();
-
       await triggerSearch('users');
+      await waitForPromises();
 
       expect(findLoadErrorMessage().text()).toBe('Something went wrong while loading the files');
       expect(findResultsList().exists()).toBe(false);
+    });
+
+    it('retries loading files on the next search input after a failure', async () => {
+      axiosMock.onGet(`/namespace/project/-/files/master`).reply(500);
+      await triggerSearch('user');
+      await waitForPromises();
+
+      axiosMock.onGet(`/namespace/project/-/files/master`).reply(200, defaultMockFiles);
+      await triggerSearch('users');
+      await waitForPromises();
+
+      expect(axiosMock.history.get).toHaveLength(2);
+      expect(findResultItems()).toHaveLength(4);
     });
 
     describe('with a relative URL root', () => {
@@ -458,7 +484,7 @@ describe('FileTreeSearch', () => {
       });
 
       it('requests the file list under the relative URL root', async () => {
-        findSearchInput().trigger('focus');
+        await triggerSearch('users');
         await waitForPromises();
 
         expect(axiosMock.history.get).toHaveLength(1);

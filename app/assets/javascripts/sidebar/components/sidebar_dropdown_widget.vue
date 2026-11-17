@@ -106,6 +106,9 @@ export default {
   emits: ['attribute-updated'],
   apollo: {
     issuable: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return this.issuableAttributeQuery.current[this.issuableType].query;
       },
@@ -140,6 +143,9 @@ export default {
       },
     },
     attributesList: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         const { query } = this.issuableAttributeQuery.list[this.issuableType];
         return query[NAMESPACE_PROJECT] || query;

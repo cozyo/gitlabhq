@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pages administration for self-compiled installations
 description: Configure GitLab Pages for self-compiled GitLab installations.
 ---
@@ -476,10 +476,10 @@ Prerequisites:
 
 To change this value:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **Preferences**.
-1. Expand **Pages**.
-1. Update the value for **Maximum size of pages (MB)**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="Preferences" >}}.
+1. Expand {{< ui text="Pages" >}}.
+1. Update the value for {{< ui text="Maximum size of pages (MiB)" >}}.
 
 ## Backup
 

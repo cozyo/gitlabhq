@@ -271,6 +271,23 @@ RSpec.describe 'Jobs', :clean_gitlab_redis_shared_state, feature_category: :grou
       end
     end
 
+    context 'when the job status changes', :js do
+      include Spec::Support::Helpers::GraphqlSubscriptionHelpers
+
+      let(:job) { create(:ci_build, :running, pipeline: pipeline) }
+
+      it 'updates the status from the subscription' do
+        wait_for_new_graphql_subscription('jobStatusUpdated') { visit project_job_path(project, job) }
+
+        expect(page).to have_css('[data-testid="ci-icon"]', text: 'Running')
+
+        job.success!
+        GraphqlTriggers.ci_job_status_updated(job)
+
+        expect(page).to have_css('[data-testid="ci-icon"]', text: 'Passed')
+      end
+    end
+
     context 'when job is waiting for resource', :js do
       let(:job) { create(:ci_build, :waiting_for_resource, pipeline: pipeline, resource_group: resource_group) }
       let(:resource_group) { create(:ci_resource_group, project: project) }
@@ -433,7 +450,7 @@ RSpec.describe 'Jobs', :clean_gitlab_redis_shared_state, feature_category: :grou
         visit project_job_path(project, job)
       end
 
-      it do
+      it 'shows the button linking to the raw job log' do
         wait_for_all_requests
         expect(page).to have_css('[data-testid="job-raw-link-controller"]')
       end
@@ -936,9 +953,9 @@ RSpec.describe 'Jobs', :clean_gitlab_redis_shared_state, feature_category: :grou
 
         it 'renders message about job being stuck because of no runners with the specified tags' do
           expect(page).to have_selector('[data-testid="job-stuck-with-tags"')
-          expect(page).to have_content("This job is stuck because of one of the following problems. There are no active runners online, no runners for the ")
-          expect(page).to have_content("protected branch")
-          expect(page).to have_content(", or no runners that match all of the job's tags:")
+          expect(page).to have_content("This job is stuck because no runner can pick it up. A runner must be online and not paused.")
+          expect(page).to have_content("Protected runners")
+          expect(page).to have_content("only pick up jobs for protected branches and tags. The runner must also have all of the job's tags:")
         end
       end
 
@@ -948,9 +965,9 @@ RSpec.describe 'Jobs', :clean_gitlab_redis_shared_state, feature_category: :grou
 
         it 'renders message about job being stuck because of no runners with the specified tags' do
           expect(page).to have_selector('[data-testid="job-stuck-with-tags"')
-          expect(page).to have_content("This job is stuck because of one of the following problems. There are no active runners online, no runners for the ")
-          expect(page).to have_content("protected branch")
-          expect(page).to have_content(", or no runners that match all of the job's tags:")
+          expect(page).to have_content("This job is stuck because no runner can pick it up. A runner must be online and not paused.")
+          expect(page).to have_content("Protected runners")
+          expect(page).to have_content("only pick up jobs for protected branches and tags. The runner must also have all of the job's tags:")
         end
       end
 

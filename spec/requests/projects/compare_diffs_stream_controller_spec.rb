@@ -36,6 +36,10 @@ RSpec.describe 'Compare diffs stream', feature_category: :source_code_management
   let(:diff_files) { compare.diffs.diff_files.to_a }
 
   describe 'GET diffs_stream' do
+    before do
+      stub_feature_flags(rapid_diffs_diff_blobs: false)
+    end
+
     def go(**extra_params)
       get diffs_stream_namespace_project_compare_index_path(request_params.merge(extra_params))
     end
@@ -56,7 +60,7 @@ RSpec.describe 'Compare diffs stream', feature_category: :source_code_management
 
     it_behaves_like 'diffs stream tests with a relative URL root', ::Projects::CompareDiffsStreamController
 
-    include_examples 'with diffs_blobs param'
+    include_examples 'with rapid_diffs_diff_blobs enabled'
 
     context 'when Gitaly is unavailable' do
       before do

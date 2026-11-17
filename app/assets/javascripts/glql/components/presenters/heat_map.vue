@@ -1,7 +1,7 @@
 <script>
 import { maxBy } from 'lodash-es';
 import { __, sprintf } from '~/locale';
-import HeatMapChart from '~/analytics/analytics_dashboards/components/visualizations/heat_map_chart.vue';
+import HeatMapChart from '~/explore/analytics_dashboards/components/visualizations/heat_map_chart.vue';
 import {
   baseFieldKeyOf,
   buildStackedByDimension,
@@ -168,6 +168,7 @@ export default {
     <p v-if="description" class="gl-mb-3 gl-text-subtle">{{ description }}</p>
     <dimension-routed-chart
       :display-type="$options.DISPLAY_TYPES.HEAT_MAP"
+      :data="data"
       :fields="fields"
       :loading="loading"
       :min-dimensions="2"

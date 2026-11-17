@@ -297,7 +297,7 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
       it 'returns' do
         described_class.hash_increment('another-foo', 'another-field', 'not-an-integer')
 
-        key = described_class.cache_key_for('foo')
+        key = described_class.cache_key_for('another-foo')
         values = Gitlab::Redis::SharedState.with { |r| r.hgetall(key) }
 
         expect(values).to eq({})
@@ -308,7 +308,7 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
       it 'returns' do
         described_class.hash_increment('another-foo', 'another-field', -5)
 
-        key = described_class.cache_key_for('foo')
+        key = described_class.cache_key_for('another-foo')
         values = Gitlab::Redis::SharedState.with { |r| r.hgetall(key) }
 
         expect(values).to eq({})

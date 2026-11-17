@@ -1,7 +1,7 @@
 import { getAdaptiveStatusColor } from '~/lib/utils/color_utils';
 import { strategies } from 'ee_else_ce/work_items/board/grouping/strategies';
 
-export { GROUP_NONE, getGroupKey, getGroupId, getGroupValueId } from './identity';
+export { GROUP_NONE, getGroupKey, getGroupId } from './identity';
 
 /**
  * One value within a grouping: an `id` and `name`, plus whatever extra fields

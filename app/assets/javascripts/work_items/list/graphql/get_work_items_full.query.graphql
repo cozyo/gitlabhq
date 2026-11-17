@@ -1,5 +1,4 @@
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
-#import "./work_item_widgets.fragment.graphql"
 #import "ee_else_ce/work_items/list/graphql/work_items_list_features.fragment.graphql"
 
 # @feature_category: portfolio_management
@@ -43,7 +42,6 @@ query getWorkItemsFull(
   $beforeCursor: String
   $firstPageSize: Int
   $lastPageSize: Int
-  $useWorkItemFeatures: Boolean = false
 ) {
   namespace(fullPath: $fullPath) {
     id
@@ -97,22 +95,8 @@ query getWorkItemsFull(
         externalAuthor
         hidden
         userDiscussionsCount
-        widgets(
-          onlyTypes: [
-            ASSIGNEES
-            AWARD_EMOJI
-            MILESTONE
-            START_AND_DUE_DATE
-            TIME_TRACKING
-            LINKED_ITEMS
-            DEVELOPMENT
-            HIERARCHY
-          ]
-        ) @skip(if: $useWorkItemFeatures) {
-          type
-          ...WorkItemWidgets
-        }
-        features @include(if: $useWorkItemFeatures) {
+
+        features {
           ...WorkItemsListFeatures
         }
       }

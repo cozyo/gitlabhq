@@ -12,7 +12,6 @@ import {
   getParentGroupName,
   lowercaseWorkItemType,
 } from '~/work_items/utils';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   WIDGET_TYPE_DESIGNS,
   WIDGET_TYPE_HIERARCHY,
@@ -21,10 +20,12 @@ import {
   WORK_ITEM_TYPE_NAME_KEY_RESULT,
   WORK_ITEM_TYPE_NAME_TASK,
   WORK_ITEM_WIDGETS_NAME_MAP,
+  WIDGET_TYPE_CRM_CONTACTS,
 } from '../constants';
 
 import namespaceWorkItemTypesQuery from '../graphql/namespace_work_item_types.query.graphql';
 import convertWorkItemMutation from '../graphql/work_item_convert.mutation.graphql';
+import workItemCrmContactsQuery from '../graphql/work_item_crm_contacts.query.graphql';
 import getWorkItemDesignListQuery from './design_management/graphql/design_collection.query.graphql';
 
 export default {
@@ -35,7 +36,7 @@ export default {
     GlFormSelect,
     GlAlert,
   },
-  mixins: [glFeatureFlagMixin(), GlToastMixin],
+  mixins: [GlToastMixin],
   inject: ['hasSubepicsFeature', 'getWorkItemTypeConfiguration'],
   actionCancel: {
     text: __('Cancel'),
@@ -45,8 +46,6 @@ export default {
       type: String,
       required: true,
     },
-    // Used in EE component
-    // eslint-disable-next-line vue/no-unused-properties
     workItemIid: {
       type: String,
       required: false,
@@ -105,6 +104,7 @@ export default {
   emits: ['error', 'promote-to-epic', 'work-item-type-changed'],
   data() {
     return {
+      crmContactsExist: false,
       selectedWorkItemType: null,
       workItemTypes: [],
       warningMessage: '',
@@ -135,11 +135,33 @@ export default {
         return {
           id: this.workItemId,
           atVersion: null,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       update(data) {
         return findDesignsWidget(data.workItem)?.designCollection?.designs.nodes?.length > 0;
+      },
+      error(e) {
+        this.throwError(e);
+      },
+    },
+    crmContactsExist: {
+      query: workItemCrmContactsQuery,
+      variables() {
+        return {
+          fullPath: this.fullPath,
+          iid: this.workItemIid,
+          useWorkItemFeatures: true,
+        };
+      },
+      skip() {
+        return (
+          !this.workItemIid ||
+          !findWidgetByType(this.workItemWidgetData, WIDGET_TYPE_CRM_CONTACTS)?.contactsAvailable
+        );
+      },
+      update(data) {
+        return data.namespace?.workItem?.features?.crmContacts?.contacts?.nodes?.length > 0;
       },
       error(e) {
         this.throwError(e);
@@ -204,6 +226,12 @@ export default {
         // return false if the widget data is not found
         if (!widgetObject) {
           return false;
+        }
+
+        // `contactsAvailable` only reflects group-level CRM availability.
+        // Only associated contacts mean data will be lost.
+        if (item.type === WIDGET_TYPE_CRM_CONTACTS) {
+          return this.crmContactsExist;
         }
 
         // Skip the type and __typename fields
@@ -364,7 +392,7 @@ export default {
               id: this.workItemId,
               workItemTypeId: this.workItemTypeId,
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
         });
         if (errors?.length > 0) {

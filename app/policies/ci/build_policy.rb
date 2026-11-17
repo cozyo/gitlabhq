@@ -31,9 +31,9 @@ module Ci
       access = ::Gitlab::UserAccess.new(@user, container: @subject.project)
 
       if @subject.tag?
-        !access.can_create_tag?(@subject.ref)
+        !access.can_run_pipeline_on_tag?(@subject.ref)
       else
-        !access.can_update_branch?(@subject.ref)
+        !access.can_manage_pipeline_on_branch?(@subject.ref)
       end
     end
 
@@ -75,6 +75,9 @@ module Ci
 
     condition(:debug_mode, scope: :subject, score: 32) do
       @subject.debug_mode?
+    rescue ::Ci::Pipeline::VariablesFileMissingError
+      # The missing variables might have enabled debug mode, so we keep the job log restricted
+      true
     end
 
     condition(:duo_workflow_job, scope: :subject) do
@@ -101,7 +104,7 @@ module Ci
       can?(:_read_agent_build, @subject.project)
     end
 
-    # Use admin_ci_minutes for detailed quota and usage reporting
+    # Use read_compute_minutes for detailed quota and usage reporting
     # this is limited to total usage and total quota for a builds namespace
     rule { can_read_project_build }.policy do
       enable :read_ci_minutes_limited_summary
@@ -110,8 +113,11 @@ module Ci
 
     rule { debug_mode & ~project_update_build }.prevent :read_build_trace
 
-    # Agent flow logs can echo content posted as internal notes, so limit them to Developer+
-    rule { duo_workflow_job & ~can_read_agent_build }.prevent :read_build_trace
+    # Agent flow logs and artifacts can echo content posted as internal notes, so limit them to Developer+
+    rule { duo_workflow_job & ~can_read_agent_build }.policy do
+      prevent :read_build_trace
+      prevent :read_job_artifacts
+    end
 
     rule { ~has_access_to_protected_environment & protected_ref }.policy do
       prevent(*all_job_write_abilities)

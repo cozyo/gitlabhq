@@ -66,11 +66,6 @@ export default {
     emitField($event) {
       this.$emit('update-draft', $event);
     },
-    // Used in ./create_work_item.vue
-    // eslint-disable-next-line vue/no-unused-properties
-    focusInput() {
-      this.$refs.workitemTitleField.focus();
-    },
   },
   TITLE_LENGTH_MAX,
 };
@@ -86,7 +81,6 @@ export default {
   >
     <gl-form-input
       :id="inputId"
-      ref="workitemTitleField"
       class="gl-w-full"
       :value="title"
       :state="isValid"

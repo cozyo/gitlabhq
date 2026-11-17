@@ -1,6 +1,6 @@
 ---
-source_checksum: b9b632efe603c4a4
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: bf6b6ed41ff24b44
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -16,6 +16,8 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - DO NOT create new Vuex stores; migrate existing ones to Pinia or Apollo
 - Follow the standard feature directory structure: `components/`, `graphql/`, `utils/`, `router/`, `constants.js`, `index.js`
 - Have as few Vue applications per page as possible; prefer Ruby ViewComponents for simple pages to avoid Vue overhead
+- In shared-layer packages such as `vue_shared`, `lib`, and `graphql_shared`, import only from other shared-layer packages. DO NOT import feature code into a shared-layer package.
+- DO NOT import from `pages` or `entrypoints` packages; they wire other packages together and must not be dependencies (see `doc/development/fe_guide/package_boundaries.md`).
 
 ### Vue Component Basics
 
@@ -34,6 +36,8 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - DO NOT combine Apollo and Pinia as co-equal state managers; pick one as primary
 - DO NOT use Apollo Client inside Pinia stores; use it only within Vue components or composables
 - DO NOT sync data between Apollo and Pinia stores
+- DO NOT add new Pinia stores on top of an existing Vuex store; migrate the Vuex store first
+- Migrate components that share live state together because Vuex and Pinia stores are not synchronized; split the migration across merge requests only for independent pages
 
 ### Pinia
 
@@ -132,6 +136,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 For the full picture, see:
 
 - doc/development/fe_guide/_index.md
+- doc/development/fe_guide/package_boundaries.md
 - doc/development/fe_guide/style/vue.md
 - doc/development/fe_guide/style/javascript.md
 - doc/development/fe_guide/style/typescript.md

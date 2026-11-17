@@ -57,7 +57,7 @@ RSpec.describe API::Tags, feature_category: :source_code_management do
       it 'sorts by name in descending order when requested' do
         get api("#{route}?order_by=name", current_user)
 
-        ordered_by_name = project.repository.tags.map { |tag| tag.name }.sort.reverse
+        ordered_by_name = project.repository.tags.map(&:name).sort.reverse
 
         expect(json_response.map { |tag| tag['name'] }).to eq(ordered_by_name)
       end
@@ -65,7 +65,7 @@ RSpec.describe API::Tags, feature_category: :source_code_management do
       it 'sorts by name in ascending order when requested' do
         get api("#{route}?order_by=name&sort=asc", current_user)
 
-        ordered_by_name = project.repository.tags.map { |tag| tag.name }.sort
+        ordered_by_name = project.repository.tags.map(&:name).sort
 
         expect(json_response.map { |tag| tag['name'] }).to eq(ordered_by_name)
       end
@@ -77,9 +77,248 @@ RSpec.describe API::Tags, feature_category: :source_code_management do
 
         get api("#{route}?order_by=version&sort=asc", current_user)
 
-        ordered_by_version = VersionSorter.sort(project.repository.tags.map { |tag| tag.name })
+        ordered_by_version = VersionSorter.sort(project.repository.tags.map(&:name))
 
         expect(json_response.map { |tag| tag['name'] }).to eq(ordered_by_version)
+      end
+    end
+
+    context 'with pagination parameters' do
+      let(:token) { create(:personal_access_token, user: user) }
+      let(:headers) { { 'PRIVATE-TOKEN' => token.token } }
+
+      context 'when only the page size is supplied' do
+        it 'returns the first tags and an offset next link', :aggregate_failures do
+          get api(route), params: { per_page: 2 }, headers: headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('name')).to eq(%w[v1.1.1 v1.1.0])
+
+          next_link = response.headers.fetch('Link').split(',').find { |link| link.include?('rel="next"') }
+          expected_query = { id: project.id, order_by: 'updated', page: 2, per_page: 2, sort: 'desc' }.to_query
+
+          expect(next_link.strip).to eq(
+            %(<#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}/repository/tags?#{expected_query}>; rel="next")
+          )
+        end
+      end
+
+      context 'when a cursor is supplied without a pagination mode' do
+        it 'returns tags after the cursor and an offset next link', :aggregate_failures do
+          get api(route), params: { page_token: 'v1.1.1', per_page: 2 }, headers: headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('name')).to eq(%w[v1.1.0 v1.0.0])
+
+          next_link = response.headers.fetch('Link').split(',').find { |link| link.include?('rel="next"') }
+          expected_query = {
+            id: project.id, order_by: 'updated', page: 2, page_token: 'v1.1.1', per_page: 2, sort: 'desc'
+          }.to_query
+
+          expect(next_link.strip).to eq(
+            %(<#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}/repository/tags?#{expected_query}>; rel="next")
+          )
+        end
+      end
+
+      context 'when a cursor and page number are supplied without a pagination mode' do
+        it 'ignores the cursor and returns the second page without a next link', :aggregate_failures do
+          get api(route), params: { page_token: 'v1.1.1', page: 2, per_page: 2 }, headers: headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('name')).to eq(['v1.0.0'])
+          expect(response.headers.fetch('Link')).not_to include('rel="next"')
+        end
+      end
+
+      context 'when keyset pagination is requested without a cursor' do
+        it 'returns the first tags and a next link with the last returned tag as the cursor', :aggregate_failures do
+          get api(route), params: { pagination: 'keyset', per_page: 2 }, headers: headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('name')).to eq(%w[v1.1.1 v1.1.0])
+
+          next_link = response.headers.fetch('Link').split(',').find { |link| link.include?('rel="next"') }
+          expected_query = {
+            id: project.id, order_by: 'updated', page: 1, page_token: 'v1.1.0',
+            pagination: 'keyset', per_page: 2, sort: 'desc'
+          }.to_query
+
+          expect(next_link.strip).to eq(
+            %(<#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}/repository/tags?#{expected_query}>; rel="next")
+          )
+        end
+      end
+
+      context 'when keyset pagination includes a page number but no cursor' do
+        it 'returns the first tags and retains the page number in the next link', :aggregate_failures do
+          get api(route), params: { pagination: 'keyset', page: 2, per_page: 2 }, headers: headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('name')).to eq(%w[v1.1.1 v1.1.0])
+
+          next_link = response.headers.fetch('Link').split(',').find { |link| link.include?('rel="next"') }
+          expected_query = {
+            id: project.id, order_by: 'updated', page: 2, page_token: 'v1.1.0',
+            pagination: 'keyset', per_page: 2, sort: 'desc'
+          }.to_query
+
+          expect(next_link.strip).to eq(
+            %(<#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}/repository/tags?#{expected_query}>; rel="next")
+          )
+        end
+      end
+
+      context 'when keyset pagination includes a cursor' do
+        it 'returns tags after the cursor and updates the cursor in the next link', :aggregate_failures do
+          get api(route), params: { pagination: 'keyset', page_token: 'v1.1.1', per_page: 2 }, headers: headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('name')).to eq(%w[v1.1.0 v1.0.0])
+
+          next_link = response.headers.fetch('Link').split(',').find { |link| link.include?('rel="next"') }
+          expected_query = {
+            id: project.id, order_by: 'updated', page: 1, page_token: 'v1.0.0',
+            pagination: 'keyset', per_page: 2, sort: 'desc'
+          }.to_query
+
+          expect(next_link.strip).to eq(
+            %(<#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}/repository/tags?#{expected_query}>; rel="next")
+          )
+        end
+      end
+
+      context 'when keyset pagination includes both a cursor and a page number' do
+        it 'uses the cursor and retains the page number while updating the next cursor', :aggregate_failures do
+          get api(route), params: { pagination: 'keyset', page_token: 'v1.1.1', page: 2, per_page: 2 }, headers: headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('name')).to eq(%w[v1.1.0 v1.0.0])
+
+          next_link = response.headers.fetch('Link').split(',').find { |link| link.include?('rel="next"') }
+          expected_query = {
+            id: project.id, order_by: 'updated', page: 2, page_token: 'v1.0.0',
+            pagination: 'keyset', per_page: 2, sort: 'desc'
+          }.to_query
+
+          expect(next_link.strip).to eq(
+            %(<#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}/repository/tags?#{expected_query}>; rel="next")
+          )
+        end
+      end
+    end
+
+    context 'with bounded offset retrieval' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:rpc_pagination) { [] }
+
+      before do
+        allow(Gitlab::GitalyClient).to receive(:call).and_wrap_original do |original, *args, **options, &block|
+          rpc_pagination << args[3].pagination_params if args[2] == :find_all_tags
+          original.call(*args, **options, &block)
+        end
+      end
+
+      where(:page, :limits, :names, :next_page, :prev_page) do
+        1 | [1] | ['v1.1.1'] | '2' | ''
+        2 | [2] | ['v1.1.0'] | '3' | '1'
+        3 | [3] | ['v1.0.0'] | '' | '2'
+        4 | [] | [] | '' | ''
+        1_000_000_000_000 | [] | [] | '' | ''
+      end
+
+      with_them do
+        it 'bounds the RPC while retaining page results and repository totals', :aggregate_failures do
+          get api(route, user), params: { page: page, per_page: 1 }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('name')).to eq(names)
+          expect(rpc_pagination).to match_array(limits.map { |limit| have_attributes(limit: limit, page_token: '') })
+          expect(response.headers).to include(
+            'X-Page' => page.to_s, 'X-Per-Page' => '1', 'X-Total' => '3', 'X-Total-Pages' => '3',
+            'X-Next-Page' => next_page, 'X-Prev-Page' => prev_page
+          )
+        end
+      end
+
+      it 'uses the API default page size when per_page is omitted', :aggregate_failures do
+        get api(route, user), params: { page: 2 }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to eq([])
+        expect(rpc_pagination).to be_empty
+        expect(response.headers['X-Per-Page']).to eq('20')
+      end
+
+      it 'keeps the next page reachable beyond the fetched prefix', :aggregate_failures do
+        token = create(:personal_access_token, user: user)
+        headers = { 'PRIVATE-TOKEN' => token.token }
+        get api(route), params: { page: 2, per_page: 1 }, headers: headers
+
+        expect(json_response.pluck('name')).to eq(['v1.1.0'])
+        next_link = response.headers.fetch('Link').split(',').find { |link| link.include?('rel="next"') }
+        get next_link[/<([^>]+)>/, 1], headers: headers
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('name')).to eq(['v1.0.0'])
+        expect(rpc_pagination.map(&:limit)).to eq([2, 3])
+      end
+
+      it 'preserves the cursor-only request transition to offset pagination', :aggregate_failures do
+        token = create(:personal_access_token, user: user)
+        headers = { 'PRIVATE-TOKEN' => token.token }
+        get api(route), params: { page_token: 'v1.1.1', per_page: 1 }, headers: headers
+
+        expect(json_response.pluck('name')).to eq(['v1.1.0'])
+        next_link = response.headers.fetch('Link').split(',').find { |link| link.include?('rel="next"') }
+        get next_link[/<([^>]+)>/, 1], headers: headers
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('name')).to eq(['v1.1.0'])
+        expect(rpc_pagination.map(&:limit)).to eq([1, 2])
+        expect(rpc_pagination.map(&:page_token)).to eq(['refs/tags/v1.1.1', ''])
+      end
+
+      it 'ignores the numeric page in explicit keyset mode', :aggregate_failures do
+        get api(route, user), params: { pagination: 'keyset', page: 4, per_page: 1 }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('name')).to eq(['v1.1.1'])
+        expect(rpc_pagination.map(&:limit)).to eq([1])
+        expect(response.headers).not_to have_key('X-Total')
+      end
+
+      it 'preserves tag metadata on a later page for every sort', :aggregate_failures do
+        %w[name updated version].product(%w[asc desc]).each do |order_by, sort|
+          get api(route, user), params: { order_by: order_by, sort: sort, per_page: 100 }
+          expected = json_response.second
+
+          get api(route, user), params: { order_by: order_by, sort: sort, page: 2, per_page: 1 }
+
+          expect(json_response).to eq([expected]), "Unexpected tag metadata for #{order_by} #{sort}"
+        end
+      end
+    end
+
+    # The repository fixture has 3 tags.
+    context 'when the request is at or beyond the end of the tag list' do
+      context 'when the last page has fewer tags than the requested page size' do
+        it 'returns only the remaining tag', :aggregate_failures do
+          get api(route, user), params: { page: 2, per_page: 2 }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('name')).to eq(['v1.0.0'])
+        end
+      end
+
+      context 'when the requested page is beyond the last page' do
+        it 'returns an empty array', :aggregate_failures do
+          get api(route, user), params: { page: 3, per_page: 2 }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).to eq([])
+        end
       end
     end
 

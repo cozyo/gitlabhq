@@ -1,5 +1,11 @@
 import { nextTick } from 'vue';
-import { GlButton, GlIcon, GlBadge, GlAnimatedChevronLgDownUpIcon } from '@gitlab/ui';
+import {
+  GlButton,
+  GlIcon,
+  GlBadge,
+  GlAnimatedChevronLgDownUpIcon,
+  GlAnimatedChevronLgRightDownIcon,
+} from '@gitlab/ui';
 import { parseBoolean } from '@gitlab/frontend-utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
@@ -38,6 +44,7 @@ describe('CRUD Component', () => {
   const findPagination = () => wrapper.findByTestId('crud-pagination');
   const findCollapseToggle = () => wrapper.findComponentByTestId('crud-collapse-toggle');
   const findChevronIcon = () => wrapper.findComponent(GlAnimatedChevronLgDownUpIcon);
+  const findRightDownChevronIcon = () => wrapper.findComponent(GlAnimatedChevronLgRightDownIcon);
 
   afterEach(() => {
     localStorage.clear();
@@ -296,6 +303,33 @@ describe('CRUD Component', () => {
       expect(
         findChevronIcon().props('isOn') ?? parseBoolean(findChevronIcon().attributes('is-on')),
       ).toBe(true);
+    });
+
+    describe('with plainToggle', () => {
+      it.each`
+        collapsed | isOn
+        ${true}   | ${false}
+        ${false}  | ${true}
+      `(
+        'renders the right/down chevron with isOn=$isOn when collapsed=$collapsed',
+        ({ collapsed, isOn }) => {
+          createComponent({ isCollapsible: true, collapsed, plainToggle: true });
+
+          expect(
+            findRightDownChevronIcon().props('isOn') ??
+              parseBoolean(findRightDownChevronIcon().attributes('is-on')),
+          ).toBe(isOn);
+          expect(findChevronIcon().exists()).toBe(false);
+          expect(findCollapseToggle().element.parentElement.classList).not.toContain('gl-border-l');
+        },
+      );
+    });
+
+    it('renders the divider and animated chevron by default', () => {
+      createComponent({ isCollapsible: true });
+
+      expect(findCollapseToggle().element.parentElement.classList).toContain('gl-border-l');
+      expect(findChevronIcon().exists()).toBe(true);
     });
 
     it('click on toggle hides content', async () => {

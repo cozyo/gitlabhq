@@ -61,6 +61,7 @@ RSpec.describe GitlabSchema.types['CurrentUser'], feature_category: :user_profil
         updatedBefore
         parentIds
         parentWildcardId
+        relativeDateFilters
         hierarchyFilters
         includeDescendantWorkItems
         crmContactId

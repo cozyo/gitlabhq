@@ -23,7 +23,10 @@ module API
     resource :namespaces do
       desc 'List all namespaces' do
         detail 'Lists all namespaces available to the current user. If the user is an administrator, this endpoint ' \
-          'returns all namespaces in the instance.'
+          'returns all namespaces in the instance. The response can include additional attributes for group ' \
+          'owners or on GitLab.com. The `shared_runners_minutes_limit`, `extra_shared_runners_minutes_limit`, ' \
+          '`additional_purchased_storage_size`, and `additional_purchased_storage_ends_on` attributes are returned ' \
+          'only to administrators on GitLab.com.'
         success Entities::Namespace
         failure [
           { code: 401, message: 'Unauthorized' }
@@ -83,7 +86,8 @@ module API
       end
 
       desc 'Verify namespace availability' do
-        detail 'Verifies that a namespace is available for use.'
+        detail 'Verifies that a namespace is available for use. If the namespace exists, the response suggests an ' \
+          'alternate name in `suggests`.'
         success Entities::NamespaceExistence
         failure [
           { code: 401, message: 'Unauthorized' }

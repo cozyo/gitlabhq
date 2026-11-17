@@ -64,48 +64,6 @@ RSpec.describe Gitlab::LanguageDetection, feature_category: :source_code_managem
       expect(insertions.first[:language_id]).to eq(haskell.language_id)
     end
 
-    context 'when programming language has no language_id' do
-      let(:no_lang_id) { create(:programming_language, name: 'Elixir', language_id: nil) }
-      let(:programming_languages) { [ruby, no_lang_id] }
-
-      let(:detection) do
-        [{ value: 10, label: 'Elixir', color: no_lang_id.color, language_id: 150 }]
-      end
-
-      it 'includes language_id as nil in the insertion hash' do
-        insertions = subject.insertions(programming_languages)
-
-        expect(insertions.first[:language_id]).to be_nil
-      end
-    end
-
-    context 'when inserting multiple languages with mixed language_id presence' do
-      let_it_be(:go_lang) { create(:programming_language, name: 'Go') }
-      let_it_be(:elixir_no_lid) { create(:programming_language, name: 'Elixir', language_id: nil) }
-      let(:programming_languages) { [ruby, go_lang, elixir_no_lid] }
-      let(:repository_languages) { [] }
-
-      let(:detection) do
-        [
-          { value: 50.0, label: 'Elixir', color: '#e34c26', highlight: '#e34c26', language_id: nil },
-          { value: 30.0, label: 'Go', color: '#2a4776', highlight: '#2a4776', language_id: 132 }
-        ]
-      end
-
-      it 'includes language_id for all insertions with consistent keys' do
-        insertions = subject.insertions(programming_languages)
-
-        expect(insertions.size).to eq(2)
-        expect(insertions.map(&:keys).uniq.size).to eq(1)
-
-        elixir_insert = insertions.find { |i| i[:programming_language_id] == elixir_no_lid.id }
-        go_insert = insertions.find { |i| i[:programming_language_id] == go_lang.id }
-
-        expect(elixir_insert[:language_id]).to be_nil
-        expect(go_insert[:language_id]).to eq(go_lang.language_id)
-      end
-    end
-
     context 'when the detected language name differs from the resolved language name' do
       let_it_be(:mathematica) do
         create(:programming_language, name: 'Mathematica', color: '#dd1100', language_id: 224)
@@ -207,24 +165,6 @@ RSpec.describe Gitlab::LanguageDetection, feature_category: :source_code_managem
 
         expect(first_update[:target]).to eq(language_id: ruby.language_id)
         expect(first_update[:language_id]).to eq(ruby.language_id)
-      end
-    end
-
-    context 'when programming language has no language_id' do
-      let(:ruby_no_lid) { create(:programming_language, name: 'Scala', language_id: nil) }
-
-      let(:detection) do
-        [{ value: 66.63, label: "Scala", color: "#701516", highlight: "#701516", language_id: 326 }]
-      end
-
-      let(:repository_languages) do
-        [RepositoryLanguage.new(share: 10, programming_language: ruby_no_lid)]
-      end
-
-      it 'includes language_id as nil in the update hash' do
-        first_update = subject.updates.first
-
-        expect(first_update[:language_id]).to be_nil
       end
     end
   end

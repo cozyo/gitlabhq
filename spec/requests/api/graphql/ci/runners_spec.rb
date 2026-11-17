@@ -314,7 +314,8 @@ RSpec.describe 'Query.runners', feature_category: :fleet_visibility do
     # - createdBy: Known N+1 issues, but only on exotic fields which we don't normally use
     # - ownerProject.pipeline: Needs arguments (iid or sha)
     # - project.productAnalyticsState: Can be requested only for 1 Project(s) at a time.
-    let(:excluded_fields) { %w[createdBy jobs pipeline productAnalyticsState] }
+    # - ownerProject, projects, groups: Known per-project N+1, see https://gitlab.com/gitlab-org/gitlab/-/issues/638842
+    let(:excluded_fields) { %w[createdBy jobs pipeline productAnalyticsState ownerProject projects groups] }
 
     let(:runners_query) do
       <<~QUERY

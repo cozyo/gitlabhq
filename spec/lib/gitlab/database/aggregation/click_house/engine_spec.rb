@@ -362,7 +362,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::Engine, :click_house,
       response = engine.execute(request)
 
       expect(response).to be_error
-      expect(response.message).to include('Invalid value(s) for parameter `quantile`')
+      expect(response.message).to include('Invalid values for parameter `quantile`')
     end
   end
 
@@ -1343,7 +1343,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::Engine, :click_house,
         )
 
         expect(cte_engine).to execute_aggregation(request).with_errors([
-          a_string_matching(/parameter `thresholds` is required/)
+          a_string_matching(/Parameter `thresholds` of `user_tier` is required/)
         ])
       end
 
@@ -1354,7 +1354,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::Engine, :click_house,
         )
 
         expect(cte_engine).to execute_aggregation(request).with_errors([
-          a_string_matching(/parameter `thresholds` must be strictly ascending positive integers/)
+          a_string_matching(/Parameter `thresholds` of `user_tier` must be strictly ascending positive integers/)
         ])
       end
 
@@ -1365,7 +1365,7 @@ RSpec.describe Gitlab::Database::Aggregation::ClickHouse::Engine, :click_house,
         )
 
         expect(cte_engine).to execute_aggregation(request).with_errors([
-          a_string_matching(/parameter `thresholds` supports at most 9 values/)
+          a_string_matching(/Parameter `thresholds` of `user_tier` can't be longer than 9/)
         ])
       end
     end

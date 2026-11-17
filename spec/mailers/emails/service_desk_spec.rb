@@ -615,6 +615,16 @@ RSpec.describe Emails::ServiceDesk, feature_category: :service_desk do
       it_behaves_like 'a service desk notification email that uses custom email'
     end
 
+    context 'when the note is deleted before the email is sent' do
+      subject(:email) { Notify.service_desk_new_note_email(item_id, non_existing_record_id, email_participant) }
+
+      it_behaves_like 'a note email for a deleted note'
+
+      it 'does not record a sent notification' do
+        expect { email.message }.not_to change { SentNotification.count }
+      end
+    end
+
     it "uses the correct layout template" do
       is_expected.to have_html_part_content('determine_layout returned template service_desk')
     end

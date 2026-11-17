@@ -5,7 +5,6 @@ class Projects::PipelineSchedulesController < Projects::ApplicationController
 
   before_action :schedule, except: [:index, :new, :create]
 
-  before_action :check_play_rate_limit!, only: [:play]
   before_action :authorize_play_pipeline_schedule!, only: [:play]
   before_action :authorize_read_pipeline_schedule!
   before_action :authorize_create_pipeline_schedule!, only: [:new, :create]
@@ -30,6 +29,7 @@ class Projects::PipelineSchedulesController < Projects::ApplicationController
     if response.success?
       redirect_to pipeline_schedules_path(@project)
     else
+      flash.now[:alert] = response.message if response.reason == :rate_limited
       render :new
     end
   end
@@ -42,21 +42,24 @@ class Projects::PipelineSchedulesController < Projects::ApplicationController
     if response.success?
       redirect_to project_pipeline_schedules_path(@project)
     else
+      flash.now[:alert] = response.message if response.reason == :rate_limited
       render :edit
     end
   end
 
   def play
-    job_id = Ci::PipelineSchedules::PlayService
+    response = Ci::PipelineSchedules::PlayService
               .new(schedule.project, current_user)
               .execute(schedule)
 
-    if job_id
+    if response.success?
       pipelines_link = helpers.link_to('', project_pipelines_path(@project))
       flash[:notice] = safe_format(
         _("Successfully scheduled a pipeline to run. " \
           "Go to the %{pipelines_link_start}Pipelines page%{pipelines_link_end} for details."),
         tag_pair(pipelines_link, :pipelines_link_start, :pipelines_link_end))
+    elsif response.reason == :rate_limited
+      flash[:alert] = response.message
     else
       flash[:alert] = _('Unable to schedule a pipeline to run immediately')
     end
@@ -70,29 +73,22 @@ class Projects::PipelineSchedulesController < Projects::ApplicationController
     if response.success?
       redirect_to pipeline_schedules_path(@project)
     else
-      redirect_to pipeline_schedules_path(@project), alert: _("Failed to change the owner")
+      alert = response.reason == :rate_limited ? response.message : _("Failed to change the owner")
+      redirect_to pipeline_schedules_path(@project), alert: alert
     end
   end
 
   def destroy
-    if schedule.destroy
+    response = Ci::PipelineSchedules::DestroyService.new(schedule, current_user).execute
+
+    if response.success?
       redirect_to pipeline_schedules_path(@project), status: :found
     else
-      redirect_to pipeline_schedules_path(@project), status: :forbidden,
-        alert: _("Failed to remove the pipeline schedule")
+      redirect_to pipeline_schedules_path(@project), status: :forbidden, alert: response.message
     end
   end
 
   private
-
-  def check_play_rate_limit!
-    return unless current_user
-
-    check_rate_limit!(:play_pipeline_schedule, scope: { user: current_user, ci_pipeline_schedule: schedule }) do
-      flash[:alert] = _('You cannot play this scheduled pipeline at the moment. Please wait a minute.')
-      redirect_to pipeline_schedules_path(@project)
-    end
-  end
 
   def schedule
     @schedule ||= project.pipeline_schedules.find(find_schedule_params[:id])

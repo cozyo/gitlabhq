@@ -27,7 +27,7 @@ const mockSearch = {
   sort: DEFAULT_SORT,
 };
 
-describe('RunnerList', () => {
+describe('RunnerFilteredSearchBar', () => {
   let wrapper;
 
   const findFilteredSearchBar = () => wrapper.findComponent(FilteredSearchBar);
@@ -52,7 +52,7 @@ describe('RunnerList', () => {
 
   const defaultProps = { namespace: 'runners', tokens: [], value: mockSearch };
 
-  const createComponent = ({ props = {}, options = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(RunnerFilteredSearchBar, {
       propsData: {
         ...defaultProps,
@@ -62,7 +62,6 @@ describe('RunnerList', () => {
         FilteredSearchBar,
         GlFilteredSearch,
       },
-      ...options,
     });
   };
 
@@ -193,6 +192,22 @@ describe('RunnerList', () => {
         sort: mockOtherSort,
         pagination: {},
       });
+    });
+  });
+
+  describe('when the search changes outside the search bar', () => {
+    beforeEach(async () => {
+      await wrapper.setProps({
+        value: { ...mockSearch, filters: mockFilters, sort: mockOtherSort },
+      });
+    });
+
+    it('shows the new filter values', () => {
+      expect(findGlFilteredSearch().props('value')).toMatchObject(mockFilters);
+    });
+
+    it('selects the new sort option', () => {
+      expect(getSelectedSortOption()).toBe('Last contact');
     });
   });
 

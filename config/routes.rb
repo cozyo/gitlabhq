@@ -5,7 +5,32 @@ require 'sidekiq/cron/web'
 
 InitializerConnections.warn_if_database_connection do
   Rails.application.routes.draw do
-    # rubocop:disable Metrics/AbcSize -- listing routes is typical
+    # Group, project and user pages are cloned under /o/<org>/. Send that form to
+    # the canonical URL instead: GET with 302, other methods with 307 so forms
+    # and XHR requests from pages rendered before a deploy keep their method
+    # and body. Not permanent: a record whose own route path starts with
+    # o/<org>/ is matched by the unscoped pass first, and wins.
+    def redirect_organization_scoped(pattern, prefix, **constraints)
+      canonical_url = ->(status) do
+        redirect(status: status) do |params, request|
+          # A leading slash in the glob would make `//host`, a protocol-relative
+          # URL. The route constraint rejects it; this keeps the redirect
+          # local even if that changes.
+          path = "/#{prefix}#{params[:path].sub(%r{\A/+}, '')}"
+          path += "?#{request.query_string}" if request.query_string.present?
+          path
+        end
+      end
+
+      get pattern, to: canonical_url.call(302), format: false, constraints: constraints
+      match pattern,
+        to: canonical_url.call(307),
+        via: [:post, :put, :patch, :delete],
+        format: false,
+        constraints: constraints
+    end
+
+    # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity -- listing routes is typical
     def draw_all_routes
       # Override devise_for to skip omniauth_callbacks when in organization scope
       omniauth_options = if @organization_scoped_routes
@@ -121,7 +146,6 @@ InitializerConnections.warn_if_database_connection do
       # Use this scope for all new global routes.
       scope path: '-' do
         # sandbox
-        get '/sandbox/mermaid_v11' => 'sandbox#mermaid_v11'
         get '/sandbox/mermaid_v12' => 'sandbox#mermaid_v12'
         get '/sandbox/swagger' => 'sandbox#swagger'
 
@@ -167,28 +191,33 @@ InitializerConnections.warn_if_database_connection do
 
         get 'acme-challenge/' => 'acme_challenges#show'
 
-        scope :ide, as: :ide, format: false do
-          get '/', to: 'ide#index'
-          get '/project', to: 'ide#index'
-          # note: This path has a hardcoded reference in the FE `app/assets/javascripts/ide/constants.js`
-          get '/oauth_redirect', to: 'ide#oauth_redirect'
+        # Drawn once, the whole scope: `BlobHelper#ide_edit_path` builds Web IDE
+        # links by joining onto `ide_path`, so a paired `/-/ide` prefixes them
+        # with the organization and breaks the IDE's single OAuth callback.
+        unless @organization_scoped_routes
+          scope :ide, as: :ide, format: false do
+            get '/', to: 'ide#index'
+            get '/project', to: 'ide#index'
+            # note: This path has a hardcoded reference in the FE `app/assets/javascripts/ide/constants.js`
+            get '/oauth_redirect', to: 'ide#oauth_redirect'
 
-          scope path: 'project/:project_id', as: :project, constraints: { project_id: Gitlab::PathRegex.full_namespace_route_regex } do
-            # Format: /-/ide/project/:project_id/-/*path
-            get '/-/*path', to: 'ide#index'
+            scope path: 'project/:project_id', as: :project, constraints: { project_id: Gitlab::PathRegex.full_namespace_route_regex } do
+              # Format: /-/ide/project/:project_id/-/*path
+              get '/-/*path', to: 'ide#index'
 
-            %w[edit tree blob].each do |action|
-              get "/#{action}", to: 'ide#index'
-              get "/#{action}/*branch/-/*path", to: 'ide#index'
-              get "/#{action}/*branch/-", to: 'ide#index'
-              get "/#{action}/*branch", to: 'ide#index'
+              %w[edit tree blob].each do |action|
+                get "/#{action}", to: 'ide#index'
+                get "/#{action}/*branch/-/*path", to: 'ide#index'
+                get "/#{action}/*branch/-", to: 'ide#index'
+                get "/#{action}/*branch", to: 'ide#index'
+              end
+
+              get '/merge_requests/:merge_request_id', to: 'ide#index', constraints: { merge_request_id: /\d+/ }
+              get '/', to: 'ide#index'
             end
 
-            get '/merge_requests/:merge_request_id', to: 'ide#index', constraints: { merge_request_id: /\d+/ }
-            get '/', to: 'ide#index'
+            post '/reset_oauth_application_settings' => 'admin/applications#reset_web_ide_oauth_application_settings'
           end
-
-          post '/reset_oauth_application_settings' => 'admin/applications#reset_web_ide_oauth_application_settings'
         end
 
         Gitlab.ee do
@@ -321,18 +350,37 @@ InitializerConnections.warn_if_database_connection do
 
       resources :groups, only: [:index, :new, :create]
 
-      get '/-/g/:id' => 'groups/redirect#redirect_from_id'
+      # Routable resources (groups, projects, users) are drawn once: a record
+      # in a non-default organization carries its `o/<org>/` prefix in
+      # `routes.path`, so the `/o/:organization_path` scope below must not
+      # clone them. Git over HTTP still is, until it resolves the prefix too.
+      #
+      # Every page cloned after this point starts with a reserved top-level
+      # word, which the `*path` constraint rejects.
+      if @organization_scoped_routes
+        redirect_organization_scoped 'groups/*path', 'groups/'
+        redirect_organization_scoped '*path', '', path: Gitlab::PathRegex.organization_scoped_redirect_path_regex
+      end
 
-      draw_all :group
+      unless @organization_scoped_routes
+        get '/-/g/:id' => 'groups/redirect#redirect_from_id'
+
+        draw_all :group
+      end
 
       resources :projects, only: [:index, :new, :create]
 
-      get '/projects/:id' => 'projects/redirect#redirect_from_id'
-      get '/-/p/:id' => 'projects/redirect#redirect_from_id'
+      unless @organization_scoped_routes
+        get '/projects/:id' => 'projects/redirect#redirect_from_id'
+        get '/-/p/:id' => 'projects/redirect#redirect_from_id'
+      end
 
       draw :git_http
-      draw_all :api
-      draw :activity_pub
+
+      unless @organization_scoped_routes
+        draw_all :api
+        draw :activity_pub
+      end
 
       Gitlab.ee do
         draw :customers_dot
@@ -353,8 +401,12 @@ InitializerConnections.warn_if_database_connection do
       end
 
       draw_all :user
-      draw_all :project
-      draw :unmatched_project
+
+      unless @organization_scoped_routes
+        draw_all :project
+        draw :unmatched_project
+      end
+
       draw :well_known
 
       # Issue https://gitlab.com/gitlab-org/gitlab/-/issues/210024
@@ -375,9 +427,9 @@ InitializerConnections.warn_if_database_connection do
 
       root to: "root#index"
 
-      get '/-/u/:id' => 'users/redirect#redirect_from_id'
+      get '/-/u/:id' => 'users/redirect#redirect_from_id' unless @organization_scoped_routes
     end
-    # rubocop:enable Metrics/AbcSize
+    # rubocop:enable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
 
     draw_all_routes
 
@@ -400,7 +452,14 @@ InitializerConnections.warn_if_database_connection do
       end
     end
 
-    # Organization-scoped routes.
+    # Organization-scoped routes: pages that read the organization from the URL
+    # (dashboard, explore, search, new group/project, sign-in, ...). Routable
+    # resources are excluded above with `unless @organization_scoped_routes`.
+    #
+    # This scope must stay after the unscoped pass: `config/routes/organizations.rb`
+    # owns the `organization` route name, which the `as: :organization` scope would
+    # otherwise claim first. The `*id`/`*namespace_id` globs cannot swallow these
+    # URLs, because the segment after `o/<org>/` is a reserved top-level word.
     scope(
       path: '/o/:organization_path',
       constraints: {
@@ -408,7 +467,6 @@ InitializerConnections.warn_if_database_connection do
       },
       as: :organization
     ) do
-      # Clone all existing routes into this scope, skipping Devise OmniAuth callbacks
       # Devise does not support scoping OmniAuth callbacks under a dynamic segment
       @organization_scoped_routes = true
       draw_all_routes

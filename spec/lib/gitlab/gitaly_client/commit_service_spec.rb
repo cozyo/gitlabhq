@@ -115,50 +115,6 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
       expect(ret).to be_kind_of(Gitlab::GitalyClient::DiffStitcher)
     end
 
-    it 'enables the stitcher look-ahead' do
-      expect(Gitlab::GitalyClient::DiffStitcher)
-        .to receive(:new).with(anything, lookahead: true).and_call_original
-
-      client.diff_from_parent(commit)
-    end
-
-    context 'when diff_stitcher_single_file_lookahead is disabled' do
-      before do
-        stub_feature_flags(diff_stitcher_single_file_lookahead: false)
-      end
-
-      it 'disables the stitcher look-ahead' do
-        expect(Gitlab::GitalyClient::DiffStitcher)
-          .to receive(:new).with(anything, lookahead: false).and_call_original
-
-        client.diff_from_parent(commit)
-      end
-    end
-
-    context 'when the repository container cannot be a flag actor' do
-      let(:repository) { project.wiki.repository }
-
-      it 'falls back to the global flag state instead of raising' do
-        expect(Gitlab::GitalyClient::DiffStitcher)
-          .to receive(:new).with(anything, lookahead: true).and_call_original
-
-        expect { client.diff_from_parent(commit) }.not_to raise_error
-      end
-
-      context 'when the flag is disabled' do
-        before do
-          stub_feature_flags(diff_stitcher_single_file_lookahead: false)
-        end
-
-        it 'disables the look-ahead' do
-          expect(Gitlab::GitalyClient::DiffStitcher)
-            .to receive(:new).with(anything, lookahead: false).and_call_original
-
-          expect { client.diff_from_parent(commit) }.not_to raise_error
-        end
-      end
-    end
-
     it 'encodes paths correctly' do
       expect { client.diff_from_parent(commit, paths: ['encoding/test.txt', 'encoding/テスト.txt', nil]) }.not_to raise_error
     end
@@ -1156,6 +1112,27 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
       end
     end
 
+    it 'encodes revisions as binary when supported by Gitaly' do
+      stub_const('Gitlab::GitalyClient::CommitService::LIST_COMMITS_BINARY_REVISIONS', true)
+
+      expect(Gitaly::ListCommitsRequest).to receive(:new)
+        .with(hash_including(revisions: [have_attributes(encoding: Encoding::ASCII_8BIT)]))
+        .and_call_original
+
+      client.list_commits(revisions, { pagination_params: { limit: 1 } })
+    end
+
+    context 'with a non-ASCII ref' do
+      let_it_be(:branch) { 'ü/unicode/multi-byte' }
+      let_it_be(:project) { create(:project, :repository, create_branch: branch) }
+
+      it 'lists commits from the ref' do
+        commits = client.list_commits(branch, { pagination_params: { limit: 1 } })
+
+        expect(commits.first.id).to eq(project.repository.commit(branch).id)
+      end
+    end
+
     context 'with literal_pathspec' do
       before do
         ::Gitlab::GitalyClient.clear_stubs!
@@ -1452,28 +1429,6 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
         .with(request, kind_of(Hash)).and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
 
       client.find_commits(order: 'default', path: ' ')
-    end
-
-    it 'sends an RPC request with include_shortstat enabled' do
-      request = Gitaly::FindCommitsRequest.new(
-        repository: repository_message,
-        disable_walk: true,
-        include_shortstat: true,
-        global_options: Gitaly::GlobalOptions.new(literal_pathspecs: false)
-      )
-
-      # Earlier examples may have populated the process-wide stub cache.
-      ::Gitlab::GitalyClient.clear_stubs!
-
-      expect_next_instance_of(Gitaly::CommitService::Stub) do |service|
-        expect(service).to receive(:find_commits)
-          .with(request, kind_of(Hash))
-          .and_return(
-            instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {})
-          )
-      end
-
-      client.find_commits(include_shortstat: true)
     end
   end
 

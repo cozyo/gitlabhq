@@ -26,3 +26,5 @@ module Admin
     end
   end
 end
+
+Admin::SlacksController.prepend_mod

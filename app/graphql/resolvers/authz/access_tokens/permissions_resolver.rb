@@ -7,8 +7,6 @@ module Resolvers
         type [Types::Authz::AccessTokens::PermissionType], null: false
 
         def resolve
-          raise_resource_not_available_error! unless resource_available?
-
           # sorting categories and resources case-insensitively by display name.
           assignable_permissions.sort_by do |permission|
             [
@@ -30,10 +28,6 @@ module Resolvers
 
             ::Authz::PermissionGroups::FilteredAssignable.new(permission, boundaries: boundaries)
           end
-        end
-
-        def resource_available?
-          Feature.enabled?(:granular_personal_access_tokens, current_user)
         end
       end
     end

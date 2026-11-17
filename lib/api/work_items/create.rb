@@ -20,7 +20,7 @@ module API
       helpers ::API::Helpers::WorkItems::Creation
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
-      helpers ::API::Helpers::WorkItems::WidgetValidation
+      helpers ::API::Helpers::WorkItems::FeatureValidation
 
       resource :namespaces do
         params do
@@ -29,7 +29,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Create a work item.' do
-            detail 'Create a work item in a namespace. Project and group namespaces are supported.'
+            detail 'This feature was introduced in GitLab 18.11. ' \
+              'Create a work item in a namespace. Project and group namespaces are supported.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES
@@ -60,7 +61,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Create a work item in a project.' do
-            detail 'Create a work item in a project.'
+            detail 'This feature was introduced in GitLab 18.11. ' \
+              'Create a work item in a project.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES
@@ -75,7 +77,7 @@ module API
             permissions: :create_work_item,
             boundary_type: :project
           post do
-            project = find_project!(params[:id])
+            project = user_project
 
             result = execute_work_item_creation(project)
             render_work_item_creation(result)
@@ -90,7 +92,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Create a work item in a group.' do
-            detail 'Create a work item in a group.'
+            detail 'This feature was introduced in GitLab 18.11. ' \
+              'Create a work item in a group.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES

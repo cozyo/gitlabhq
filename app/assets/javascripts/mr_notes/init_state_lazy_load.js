@@ -9,7 +9,7 @@ import { useMrNotes } from '~/mr_notes/store/legacy_mr_notes';
 import { useMergeRequestDiscussions } from '~/merge_request/stores/merge_request_discussions';
 import { pinia } from '~/pinia/instance';
 
-export function initMrStateLazyLoad(createRapidDiffsApp) {
+export function initMrStateLazyLoad() {
   useBatchComments(pinia).$patch({ isMergeRequest: true });
   useMrNotes(pinia).setActiveTab(window.mrTabs.getCurrentAction());
 
@@ -33,9 +33,8 @@ export function initMrStateLazyLoad(createRapidDiffsApp) {
       );
       eventHub.$once('fetchedNotesData', () => initOverviewTabCounter());
 
-      const store = createRapidDiffsApp ? useMergeRequestDiscussions(pinia) : useMrNotes(pinia);
       requestIdleCallback(() => {
-        initDiscussionCounter(store);
+        initDiscussionCounter(useMergeRequestDiscussions(pinia));
       });
       pageInitialized = true;
     }

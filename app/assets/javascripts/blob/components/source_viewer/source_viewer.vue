@@ -66,6 +66,7 @@ export default {
       required: true,
     },
   },
+  emits: ['content-rendered'],
   data() {
     return {
       lineHighlighter: new LineHighlighter(),
@@ -174,8 +175,8 @@ export default {
         const chunk = this.chunks[chunkIndex];
         if (chunk && !hasBlameDataForChunk(this.blameData, chunk)) {
           await this.requestBlameInfo(chunkIndex);
-          this.loadingChunks = this.loadingChunks.filter((id) => id !== chunkIndex);
         }
+        this.loadingChunks = this.loadingChunks.filter((id) => id !== chunkIndex);
       });
     },
     async handleChunkAppear(chunkIndex, handleOverlappingChunk = true) {
@@ -187,6 +188,8 @@ export default {
       }
 
       this.renderedChunks.push(chunkIndex);
+      if (!this.showBlame) return; // the preload and showBlame watchers fetch rendered chunks
+
       this.loadingChunks.push(chunkIndex);
       await this.requestBlameInfo(chunkIndex);
       this.loadingChunks = this.loadingChunks.filter((id) => id !== chunkIndex);
@@ -207,6 +210,8 @@ export default {
             ignoreRevs: parseBoolean(getParameterByName('ignore_revs')),
           },
         });
+
+        if (!this.showBlame && !this.shouldPreloadBlame) return;
 
         const blob = data?.project?.repository?.blobs?.nodes[0];
         const blameGroups = blob?.blame?.groups;
@@ -309,6 +314,7 @@ export default {
           :is-blame-loading="loadingChunks.includes(index)"
           @appear="() => handleAppear(index)"
           @disappear="() => handleDisappear(index)"
+          @highlighted="$emit('content-rendered')"
         />
       </div>
     </div>

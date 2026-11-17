@@ -93,7 +93,7 @@ RSpec.describe Projects::ImportExport::ProjectExportPresenter do
         end
 
         it 'exports group members as project members' do
-          member_types = subject.project_members.map { |pm| pm.source_type }
+          member_types = subject.project_members.map(&:source_type)
 
           expect(member_types).to all(eq('Project'))
         end

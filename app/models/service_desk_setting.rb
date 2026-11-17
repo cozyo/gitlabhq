@@ -6,6 +6,9 @@ class ServiceDeskSetting < ApplicationRecord
 
   CUSTOM_EMAIL_VERIFICATION_SUBADDRESS = '+verify'
 
+  # Not read or written by the app. `projects.service_desk_enabled` is the source of truth, see `ServiceDesk.enabled?`.
+  ignore_column :service_desk_enabled, remove_with: '19.6', remove_after: '2026-10-15' # https://gitlab.com/gitlab-org/gitlab/-/work_items/594704
+
   attribute :custom_email_enabled, default: false
 
   cells_claims_scope do

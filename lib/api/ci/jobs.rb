@@ -41,7 +41,9 @@ module API
 
         desc 'List all jobs for a project' do
           detail 'Lists all jobs for a specified project. By default, this request returns 20 results at a time ' \
-            'because the API results are paginated.'
+            'because the API results are paginated. This endpoint supports offset-based and keyset-based ' \
+            'pagination. Keyset-based pagination is recommended when requesting consecutive pages of results. ' \
+            'Jobs are returned by ID in descending order.'
           success code: 200, model: Entities::Ci::Job
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -145,12 +147,14 @@ module API
         end
 
         desc 'Cancel a job' do
-          detail 'Cancels a specified job in a project.'
+          detail 'Cancels a specified job in a project. If the job cancellation rate limit is exceeded, returns ' \
+            '`429 Too Many Requests` with a `Retry-After` header.'
           success code: 201, model: Entities::Ci::Job
           failure [
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too Many Requests' }
           ]
           tags ['ci_jobs']
         end
@@ -165,19 +169,25 @@ module API
 
           build = find_build!(params[:job_id])
           authorize!(:cancel_build, build)
+          authorize!(:force_cancel_build, build) if params[:force]
 
-          if params[:force]
-            authorize!(:force_cancel_build, build)
-            build.force_cancel
-          else
-            build.cancel
+          response = ::Ci::BuildCancelService.new(build, current_user, params[:force]).execute
+
+          if response.error? && response.reason == :rate_limited
+            too_many_requests!(response.message, retry_after: ::Gitlab::ApplicationRateLimiter.period_for(:job_cancel))
           end
+
+          # The service rejects manual and scheduled jobs as not cancelable, but this
+          # endpoint has always canceled them. It also answers any other job with nothing
+          # left to cancel with the unchanged job, so keep doing so.
+          build.cancel if response.error? && !params[:force] && (build.manual? || build.scheduled?)
 
           present build, with: Entities::Ci::Job
         end
 
         desc 'Retry a job' do
-          detail 'Retries a specified job in a project.'
+          detail 'Retries a specified job in a project. Retries both CI/CD jobs and trigger jobs. If the job retry ' \
+            'rate limit is exceeded, returns `429 Too Many Requests` with a `Retry-After` header.'
           success code: 201, model: Entities::Ci::Job
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -189,14 +199,12 @@ module API
         end
         params do
           requires :job_id, type: Integer, desc: 'ID of the job.', documentation: { example: 88 }
-          optional :inputs, type: Hash, desc: 'Input values for the job.', documentation: { example: { 'environment' => 'production' } }
+          optional :inputs, type: Hash, desc: 'Input values for the job. [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/17833) in GitLab 18.10.', documentation: { example: { 'environment' => 'production' } }
         end
         # This endpoint can be used for retrying both builds and bridges.
         route_setting :authorization, permissions: :retry_job, boundary_type: :project
         route_setting :log_safety, { unsafe: %w[inputs] }
         post ':id/jobs/:job_id/retry', urgency: :low, feature_category: :continuous_integration do
-          Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/473419')
-
           job = find_job!(params[:job_id])
           authorize!(:retry_job, job)
 
@@ -216,7 +224,8 @@ module API
         end
 
         desc 'Erase a job' do
-          detail 'Erases a specified job in a project. This removes job artifacts and the job log.'
+          detail 'Erases a specified job in a project. This removes job artifacts and the job log. If the job ' \
+            'erasure rate limit is exceeded, returns `429 Too Many Requests` with a `Retry-After` header.'
           success code: 201, model: Entities::Ci::Job
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -248,7 +257,8 @@ module API
         end
 
         desc 'Run a job' do
-          detail 'Runs a specified job. For a job in manual status, triggers an action to start the job.'
+          detail 'Runs a specified job. For a job in manual status, triggers an action to start the job. If the ' \
+            'manual job run rate limit is exceeded, returns `429 Too Many Requests` with a `Retry-After` header.'
           success code: 200, model: Entities::Ci::JobBasic
           failure [
             { code: 400, message: 'Bad request' },
@@ -312,7 +322,8 @@ module API
         end
 
         desc 'Retrieve a job by job token' do
-          detail 'Retrieves a job that was generated by a specified job token.'
+          detail 'Retrieves a job that was generated by a specified job token. The request must run as part of ' \
+            'the `script` section of a CI/CD job.'
           success code: 200, model: Entities::Ci::Job
           failure [
             { code: 400, message: 'Bad request' },
@@ -330,7 +341,8 @@ module API
         end
 
         desc 'List all GitLab agents for Kubernetes by job token' do
-          detail 'Lists all GitLab agents for Kubernetes with a specified `CI_JOB_TOKEN`.'
+          detail 'Retrieves the job that generated the specified `CI_JOB_TOKEN`, along with a list of the GitLab ' \
+            'agents for Kubernetes the job is allowed to access.'
           success code: 200, model: Entities::Ci::Job
           failure [
             { code: 400, message: 'Bad request' },
@@ -391,7 +403,7 @@ module API
 
         # Only archived logs qualify: live logs are assembled from chunks in Rails.
         def send_archived_trace_via_workhorse?(build)
-          Feature.enabled?(:ci_job_trace_api_archived_log_via_workhorse, build.project, type: :beta) && build.trace.archived?
+          build.trace.archived?
         end
 
         # Not present_disk_file!/present_carrierwave_file!: both replace the
@@ -423,8 +435,7 @@ module API
 
         # Local disk keeps Stream#raw_range: a seek and read from disk is cheap.
         def send_archived_trace_range_via_workhorse?(build)
-          Feature.enabled?(:ci_job_trace_api_range_via_workhorse, build.project, type: :beta) &&
-            build.trace.archived? && !build.job_artifacts_trace.file.file_storage?
+          build.trace.archived? && !build.job_artifacts_trace.file.file_storage?
         end
 
         # Workhorse fetches exactly this span and answers 200, so the client sees

@@ -92,11 +92,21 @@ describe('FileBrowser', () => {
       ];
     });
 
-    it('reflects the clicked file when not in single-file mode', async () => {
+    it('records an in-tree selection in the store without emitting a click', async () => {
       useDiffsView().singleFileMode = false;
       createComponent();
-      expect(findTree().props('currentDiffFileId')).toBe('');
-      await findTree().vm.$emit('click-file', { fileHash: 'second' });
+      await findTree().vm.$emit('select-file', { fileHash: 'second' });
+      expect(useDiffsView().setCurrentFile).toHaveBeenCalledWith('second');
+      expect(wrapper.emitted('click-file')).toBeUndefined();
+    });
+
+    it('reflects the selected file from the store when not in single-file mode', async () => {
+      useDiffsView().singleFileMode = false;
+      createComponent();
+      expect(findTree().props('currentDiffFileId')).toBe(null);
+      // selectFile() (tree click, file finder, hotkey nav) records this in the store
+      useDiffsView().currentFileHash = 'second';
+      await nextTick();
       expect(findTree().props('currentDiffFileId')).toBe('second');
     });
 
@@ -122,10 +132,10 @@ describe('FileBrowser', () => {
         expect(findTree().props('currentDiffFileId')).toBe('second');
       });
 
-      it('falls back to empty string for an out-of-range index', () => {
+      it('falls back to null for an out-of-range index', () => {
         useDiffsView().currentFileIndex = 5;
         createComponent();
-        expect(findTree().props('currentDiffFileId')).toBe('');
+        expect(findTree().props('currentDiffFileId')).toBe(null);
       });
     });
   });

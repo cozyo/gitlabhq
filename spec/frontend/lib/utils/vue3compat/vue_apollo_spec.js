@@ -25,6 +25,14 @@ const postMutation = gql`
   }
 `;
 
+const postSubscription = gql`
+  subscription postUpdated {
+    postUpdated {
+      id
+    }
+  }
+`;
+
 const postResponse = (title) => ({
   data: { post: { __typename: 'Post', id: '1', title } },
 });
@@ -79,6 +87,34 @@ describe('vue-apollo option API (install parity probe)', () => {
       expect(handler).toHaveBeenCalledTimes(2);
     });
 
+    it('runs smart queries declared by a mixin next to its own', async () => {
+      const handler = jest.fn().mockResolvedValue(postResponse('From mixin'));
+      const postMixin = {
+        apollo: {
+          post: { query: postQuery, variables: { id: '1' }, update: (data) => data.post.title },
+        },
+      };
+      const wrapper = mount(
+        {
+          mixins: [postMixin],
+          apollo: {
+            otherPost: { query: postQuery, variables: { id: '2' }, update: () => 'unused' },
+          },
+          data() {
+            return { post: null, otherPost: null };
+          },
+          template: '<p>{{ post }}</p>',
+        },
+        { apolloProvider: createMockApollo([[postQuery, handler]]) },
+      );
+
+      await waitForPromises();
+
+      expect(handler).toHaveBeenCalledWith({ id: '1' });
+      expect(handler).toHaveBeenCalledWith({ id: '2' });
+      expect(wrapper.text()).toBe('From mixin');
+    });
+
     it('calls the error hook with the failure', async () => {
       const handler = jest.fn().mockRejectedValue(new Error('boom'));
       const wrapper = mount(createPostComponent(), {
@@ -89,6 +125,24 @@ describe('vue-apollo option API (install parity probe)', () => {
 
       expect(wrapper.vm.lastError).toEqual(expect.any(Error));
       expect(wrapper.vm.post).toBe(null);
+    });
+
+    it('does not restart a subscription after it errors', async () => {
+      const handler = jest.fn().mockRejectedValue(new Error('boom'));
+      const error = jest.fn();
+      mount(
+        {
+          apollo: { $subscribe: { postUpdated: { query: postSubscription, error } } },
+          template: '<div />',
+        },
+        { apolloProvider: createMockApollo([[postSubscription, handler]]) },
+      );
+
+      await waitForPromises();
+      await waitForPromises();
+
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledTimes(1);
     });
 
     it('does not run a skipped query until skip flips', async () => {

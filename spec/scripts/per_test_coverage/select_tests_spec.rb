@@ -190,6 +190,24 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
           ee: []
       end
 
+      context 'when a spec helper or factory changes' do
+        let(:changed_source_files) { [] }
+        let(:new_spec_files) do
+          %w[spec/models/new_thing_spec.rb spec/support/helpers/foo_helpers.rb ee/spec/factories/bars.rb]
+        end
+
+        it 'looks the helper and factory up in the map' do
+          select_tests.run!
+
+          expect(clickhouse_client).to have_received(:query)
+            .with(%r{IN \('spec/support/helpers/foo_helpers\.rb', 'ee/spec/factories/bars\.rb'\)}, anything).once
+        end
+
+        it_behaves_like 'writes the expected queues',
+          foss: %w[spec/models/user_spec.rb spec/models/new_thing_spec.rb spec/services/foo_spec.rb],
+          ee: %w[ee/spec/services/user_service_spec.rb]
+      end
+
       context 'when no source files have changed but new spec files exist' do
         let(:changed_source_files) { [] }
         let(:tests_covering_changed) { [] }
@@ -439,6 +457,34 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
         it_behaves_like 'a forced bucket sweep', bucket: 1
       end
 
+      context 'without an injected test file glob' do
+        let(:test_file_glob) { '{,domains/*/}{spec,ee/spec}/**/*_spec.{rb,js}' }
+
+        subject(:select_tests) do
+          described_class.new(
+            clickhouse_client: clickhouse_client,
+            gitlab_api: gitlab_api,
+            now: now,
+            git: git,
+            project_path: project_path,
+            output_dir: output_dir,
+            file_exists: file_exists
+          )
+        end
+
+        before do
+          stub_env('GLCI_PER_TEST_COVERAGE_FORCE_BUCKET', '0')
+          allow(Dir).to receive(:glob).and_call_original
+          allow(Dir).to receive(:glob).with(test_file_glob).and_return(all_test_files)
+        end
+
+        it 'globs spec files in the host tree and in domains' do
+          select_tests.run!
+
+          expect(Dir).to have_received(:glob).with(test_file_glob)
+        end
+      end
+
       context 'when set to an out-of-range value' do
         before do
           stub_env('GLCI_PER_TEST_COVERAGE_FORCE_BUCKET', '5')
@@ -495,18 +541,23 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
     context 'when the queue contains deleted files or qa/ paths' do
       let(:now) { Time.utc(2026, 5, 12, 10, 0, 0) } # Tuesday
       let(:file_exists) { ->(path) { %w[spec/deleted_spec.rb ee/spec/frontend/deleted_spec.js].exclude?(path) } }
+      let(:changed_source_files) { %w[app/models/user.rb] }
 
       before do
         allow(clickhouse_client).to receive(:query).with(/argMax\(captured_sha, timestamp\)/, anything)
           .and_return([{ 'sha' => 'sha' }])
-        allow(git).to receive(:diff_files).and_return([])
-        allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything).and_return(
+        allow(git).to receive(:diff_files).with('sha', described_class::SOURCE_FILE_PATHS)
+          .and_return(changed_source_files)
+        allow(git).to receive(:diff_files).with('sha', described_class::SPEC_FILE_PATHS).and_return([])
+        allow(clickhouse_client).to receive(:query).with(/test_files_by_source_file/, anything).and_return(
           [
-            { 'test_file' => 'spec/models/user_spec.rb' },
             { 'test_file' => 'spec/deleted_spec.rb' },
             { 'test_file' => 'ee/spec/frontend/deleted_spec.js' },
             { 'test_file' => 'qa/qa/specs/features/foo_spec.rb' }
           ]
+        )
+        allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything).and_return(
+          [{ 'test_file' => 'spec/models/user_spec.rb' }]
         )
       end
 
@@ -539,6 +590,40 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
 
         expect(clickhouse_client).to have_received(:query)
           .with(%r{test_file NOT LIKE 'qa/%'.*INTERVAL 14 DAY}m, anything)
+      end
+
+      context 'when deleted specs outnumber the stale-rescue limit' do
+        let(:deleted) { Array.new(described_class::STALE_RESCUE_LIMIT) { |i| "spec/deleted_#{i}_spec.rb" } }
+        let(:live) { Array.new(described_class::STALE_RESCUE_LIMIT + 1) { |i| "spec/live_#{i}_spec.rb" } }
+        let(:file_exists) { ->(path) { !path.start_with?('spec/deleted_') } }
+        let(:changed_source_files) { [] }
+
+        before do
+          allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything).and_return(
+            (deleted + live).map { |t| { 'test_file' => t } }
+          )
+        end
+
+        it 'fetches the whole stale set instead of limiting it in SQL' do
+          select_tests.run!
+
+          expect(clickhouse_client).to have_received(:query).with(/INTERVAL 14 DAY/, anything) do |sql, _|
+            expect(sql).not_to match(/\bLIMIT\b/)
+          end
+        end
+
+        it 'fills the rescue slots with specs that still exist' do
+          select_tests.run!
+
+          expect(File.read(foss_queue_path).split("\n"))
+            .to eq(live.first(described_class::STALE_RESCUE_LIMIT))
+        end
+
+        it 'logs how many stale specs were skipped because they no longer exist' do
+          expect { select_tests.run! }.to output(
+            /Skipped #{described_class::STALE_RESCUE_LIMIT} stale-rescue file\(s\) that no longer exist on disk/o
+          ).to_stdout
+        end
       end
 
       context 'when every queued file is deleted' do

@@ -4,7 +4,7 @@ import { GlButton, GlDropdownItem, GlSearchBoxByType, GlSprintf } from '@gitlab/
 import { mapState, mapActions } from 'vuex';
 import { debounce } from 'lodash-es';
 import { REF_TYPE_TAGS, SEARCH_DEBOUNCE_MS } from '~/vue_shared/components/ref/constants';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 
 export default {
   name: 'TagSearch',
@@ -38,7 +38,9 @@ export default {
       return this.matches?.tags?.list || [];
     },
     createText() {
-      return this.localQuery ? this.$options.i18n.createTag : this.$options.i18n.typeNew;
+      return this.localQuery
+        ? s__('Release|Create tag %{tag}')
+        : s__('Release|Or type a new tag name');
     },
     selectedNotShown() {
       return this.release.tagName && !this.tags.some((tag) => tag.name === this.release.tagName);
@@ -68,11 +70,6 @@ export default {
       return (this.release?.tagName ?? '') === tagName;
     },
   },
-  i18n: {
-    noResults: __('No results found'),
-    createTag: s__('Release|Create tag %{tag}'),
-    typeNew: s__('Release|Or type a new tag name'),
-  },
 };
 </script>
 <template>
@@ -101,7 +98,7 @@ export default {
         </gl-dropdown-item>
       </div>
       <div v-else class="gl-my-5 gl-flex gl-justify-center gl-text-base gl-text-subtle">
-        {{ $options.i18n.noResults }}
+        {{ __('No results found') }}
       </div>
     </div>
     <div class="gl-border-t-1 gl-border-dropdown gl-py-3 gl-border-t-solid">

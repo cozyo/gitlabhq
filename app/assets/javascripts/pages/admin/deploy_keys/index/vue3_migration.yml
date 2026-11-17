@@ -1,2 +1,1 @@
-status: rollout
-feature_flag: vue3_migrate_admin_deploy_keys
+status: migrated

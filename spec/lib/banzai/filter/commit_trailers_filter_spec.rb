@@ -79,6 +79,15 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
       )
     end
 
+    it 'finds users through the resolver shared with the pipeline run' do
+      resolver = Banzai::ReferenceResolver.new
+      expect(resolver).to receive(:users).at_least(:once).and_call_original
+
+      doc = filter(commit_message_html, {}, { reference_resolver: resolver })
+
+      expect_to_have_user_link_with_avatar(doc, user: user, trailer: trailer)
+    end
+
     context 'non GitLab users' do
       shared_examples 'mailto links' do
         it 'replaces them with mailto links' do
@@ -133,7 +142,7 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
       end
 
       with_them do
-        it do
+        it 'replaces the trailer with a mailto link and keeps the name in the text' do
           message, message_html = build_commit_message(
             trailer: trailer,
             name: name,

@@ -7,8 +7,12 @@ module WaitForRequests
   extend self
 
   # This is inspired by http://www.salsify.com/blog/engineering/tearing-capybara-ajax-tests
+  # A given block runs after the requests complete, while new requests are still blocked.
   def block_and_wait_for_requests_complete
-    block_requests { wait_for_all_requests }
+    block_requests do
+      wait_for_all_requests
+      yield if block_given?
+    end
   end
 
   # Block all requests inside block with 503 response

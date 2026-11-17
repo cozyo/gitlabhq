@@ -304,7 +304,8 @@ module Types
       null: true,
       description: "List of the group's CI/CD variables.",
       authorize: :admin_cicd_variables,
-      resolver: Resolvers::Ci::VariablesResolver
+      resolver: Resolvers::Ci::VariablesResolver,
+      directives: granular_scope_directive(permissions: :read_variable, boundary: :itself, boundary_type: :group)
 
     field :runners, Types::Ci::RunnerType.connection_type,
       null: true,
@@ -335,12 +336,16 @@ module Types
 
     field :work_item_types, Types::WorkItems::TypeType.connection_type,
       resolver: Resolvers::WorkItems::TypesResolver,
-      description: 'Work item types available to the group.'
+      description: 'Work item types available to the group.',
+      directives: granular_scope_directive(
+        permissions: :read_work_item_type, boundary: :itself, boundary_type: :group)
 
     field :releases,
       Types::ReleaseType.connection_type,
       null: true,
-      description: 'Releases belonging to projects in the group.',
+      description: 'Releases belonging to projects in the group. Without a `limit`, `count` returns 10,001 for ' \
+        'more than 10,000 releases. When the `group_releases_graphql_bounded_counts` feature flag is disabled, ' \
+        '`count` without a `limit` returns the exact count.',
       resolver: Resolvers::GroupReleasesResolver
 
     field :data_transfer, Types::DataTransfer::GroupDataTransferType,
@@ -404,8 +409,9 @@ module Types
 
     field :marked_for_deletion, GraphQL::Types::Boolean,
       null: false,
-      description: 'Indicates if group or any ancestor is scheduled to be deleted.',
-      method: :scheduled_for_deletion_in_hierarchy_chain?,
+      description: 'Indicates if group or any ancestor is scheduled to be deleted, ' \
+        'or if group deletion is in progress.',
+      method: :deletion_in_progress_or_scheduled_in_hierarchy_chain?,
       experiment: { milestone: '18.2' }
 
     field :marked_for_deletion_on, ::Types::TimeType,

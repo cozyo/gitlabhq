@@ -62,6 +62,7 @@ export default class Executor {
 
     if (!Executor.sharedContexts[key] && create) {
       Executor.sharedContexts[key] = {
+        // Requests must never set a `batchKey`: `/api/glql` rate-limits single queries only.
         client: createDefaultClient({}, config),
         results: QUEUES[queue].cache ? new ResultCache() : undefined,
       };

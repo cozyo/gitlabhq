@@ -6,7 +6,7 @@ import FrequentItemSkeleton from '~/super_sidebar/components/global_search/compo
 import { frecentGroupsMock } from 'jest/super_sidebar/mock_data';
 import SearchResultFocusLayover from '~/super_sidebar/components/global_search/components/global_search_focus_overlay.vue';
 
-describe('FrequentlyVisitedItems', () => {
+describe('GlobalSearchFrequentItems', () => {
   let wrapper;
   const mockItems = frecentGroupsMock.map((item) => ({
     ...item,

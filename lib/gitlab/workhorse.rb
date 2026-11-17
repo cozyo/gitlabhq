@@ -17,10 +17,9 @@ module Gitlab
     NOTIFICATION_PREFIX = 'workhorse:notifications:'
     ALLOWED_GIT_HTTP_ACTIONS = %w[git_receive_pack git_upload_pack info_refs].freeze
     DETECT_HEADER = 'Gitlab-Workhorse-Detect-Content-Type'
-    # Body formats the send-url streaming rewrite understands. Must stay in step
-    # with the switch in workhorse/internal/sendurl/sendurl.go.
-    TRANSFORM_FORMATS = %i[json html].freeze
     ARCHIVE_FORMATS = %w[zip tar.gz tar.bz2 tar].freeze
+
+    CI_JOB_CLIENT_NAME = 'gitlab-ci-job'
 
     # Maximum age of the Gitlab-Workhorse-Api-Request JWT accepted by
     # `verify_api_request!`. Workhorse stamps `iat` on every request (see
@@ -70,9 +69,7 @@ module Gitlab
           attrs[:GlScopedUserID] = identity.scoped_user.id.to_s
         end
 
-        if authentication_context[:authentication_method] == :ci_job_token
-          attrs[:GlBuildID] = authentication_context[:authentication_method_id].to_s
-        end
+        attribute_ci_job(attrs, authentication_context)
 
         if repo_type == Gitlab::GlRepository::PROJECT
           project = repository.container
@@ -96,6 +93,16 @@ module Gitlab
         ).compact!
 
         attrs
+      end
+
+      def attribute_ci_job(attrs, authentication_context)
+        return unless authentication_context[:authentication_method] == :ci_job_token
+
+        attrs[:GlBuildID] = authentication_context[:authentication_method_id].to_s
+
+        return unless Feature.enabled?(:ci_job_token_gitaly_client_name, type: :gitlab_com_derisk)
+
+        attrs[:GitalyServer][:call_metadata]['client_name'] = CI_JOB_CLIENT_NAME
       end
 
       def send_git_blob(repository, blob)
@@ -268,7 +275,6 @@ module Gitlab
         response_headers: {},
         allowed_endpoints: [],
         restrict_forwarded_response_headers: {},
-        transform_config: {},
         upstream_range: nil
       )
         params = {
@@ -298,8 +304,6 @@ module Gitlab
             params['TimeoutResponseStatus'] = Rack::Utils::SYMBOL_TO_STATUS_CODE[response_statuses[:timeout]]
           end
         end
-
-        params['TransformConfig'] = transform_config_params(transform_config) if transform_config.present?
 
         [
           SEND_DATA_HEADER,
@@ -511,25 +515,6 @@ module Gitlab
               exclude: exclude_paths.map { |exclude_path| Gitlab::EncodingHelper.encode_binary(exclude_path) }
             ).to_proto
           )
-        }
-      end
-
-      def transform_config_params(transform_config)
-        raise ArgumentError, "transform_config requires :key, :from, and :to" \
-          unless transform_config[:key].present? && transform_config[:from].present? && transform_config[:to].present?
-
-        # Workhorse routes any format it does not recognise to the JSON transform,
-        # so an unknown or misspelled value would rewrite an HTML document as if it
-        # were JSON rather than fail.
-        format = transform_config.fetch(:format, :json)
-        raise ArgumentError, "transform_config :format must be one of #{TRANSFORM_FORMATS.join(', ')}" \
-          unless TRANSFORM_FORMATS.include?(format)
-
-        {
-          'Format' => format.to_s,
-          'Key' => transform_config[:key],
-          'From' => transform_config[:from],
-          'To' => transform_config[:to]
         }
       end
 

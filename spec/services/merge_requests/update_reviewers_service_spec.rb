@@ -254,11 +254,11 @@ RSpec.describe MergeRequests::UpdateReviewersService, feature_category: :code_re
 
     context 'when user has no set_merge_request_metadata permissions' do
       before do
-        allow(user).to receive(:can?).and_call_original
+        allow(Ability).to receive(:allowed?).and_call_original
 
-        allow(user)
-          .to receive(:can?)
-          .with(:set_merge_request_metadata, merge_request)
+        allow(Ability)
+          .to receive(:allowed?)
+          .with(user, :set_merge_request_metadata, merge_request)
           .and_return(false)
       end
 

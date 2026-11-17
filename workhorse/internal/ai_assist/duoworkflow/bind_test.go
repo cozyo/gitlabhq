@@ -431,7 +431,7 @@ func TestReadFirstEvent_PingsWhileWaiting(t *testing.T) {
 	client := &waitingTransport{events: make(chan *pb.ClientEvent)}
 	result := make(chan *pb.ClientEvent, 1)
 	go func() {
-		event, err := readFirstEvent(client)
+		event, err := readFirstEvent(client, 0)
 		assert.NoError(t, err)
 		result <- event
 	}()
@@ -456,7 +456,7 @@ func TestReadFirstEvent_ReadErrors(t *testing.T) {
 			client := &waitingTransport{events: make(chan *pb.ClientEvent), readErr: errors.New("read failed"), orderly: tc.orderly}
 			close(client.events)
 
-			_, err := readFirstEvent(client)
+			_, err := readFirstEvent(client, 0)
 			require.ErrorIs(t, err, tc.expected)
 		})
 	}

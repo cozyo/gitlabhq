@@ -103,7 +103,14 @@ module Types
       subscription: Subscriptions::WorkItems::SavedViewUpdated,
       null: true,
       description: 'Triggered when the configuration of a work item saved view is updated.',
-      experiment: { milestone: '19.4' }
+      experiment: { milestone: '19.4' },
+      directives: granular_scope_directive(
+        permissions: :read_work_item_saved_view,
+        boundaries: [
+          { boundary_argument: :saved_view_id, boundary: :resource_parent, boundary_type: :project },
+          { boundary_argument: :saved_view_id, boundary: :resource_parent, boundary_type: :group }
+        ]
+      )
 
     field :merge_request_reviewers_updated,
       subscription: Subscriptions::IssuableUpdated, null: true,

@@ -94,6 +94,38 @@ RSpec.describe Ci::PlayBuildService, '#execute', feature_category: :continuous_i
         end
       end
 
+      context 'and a variable is over the size limit' do
+        let(:job_variables) { [{ key: 'first', value: 'a' * 11 }] }
+
+        before do
+          project.actual_limits.update!(ci_variable_value_size: 10)
+        end
+
+        it 'returns an error and leaves the build alone', :aggregate_failures do
+          expect(service_result).to be_error
+          expect(service_result.message).to eq('Value for variable first exceeds the 10 B limit. ' \
+            'For more information, see http://localhost/help/ci/jobs/job_control.md#job-variable-limits')
+          expect(build.reload).to be_manual
+          expect(build.job_variables).to be_empty
+        end
+      end
+
+      context 'and there are more variables than the limit allows' do
+        let(:job_variables) { Array.new(3) { |i| { key: "VAR_#{i}", value: 'x' } } }
+
+        before do
+          project.actual_limits.update!(ci_job_variables_count: 2)
+        end
+
+        it 'returns an error and leaves the build alone', :aggregate_failures do
+          expect(service_result).to be_error
+          expect(service_result.message).to eq('The number of job variables exceeds the limit of 2. ' \
+            'For more information, see http://localhost/help/ci/jobs/job_control.md#job-variable-limits')
+          expect(build.reload).to be_manual
+          expect(build.job_variables).to be_empty
+        end
+      end
+
       context 'when user defined variables are restricted' do
         before_all do
           project.update!(ci_pipeline_variables_minimum_override_role: :maintainer)
@@ -332,17 +364,6 @@ RSpec.describe Ci::PlayBuildService, '#execute', feature_category: :continuous_i
         expect { play }.to raise_error(Gitlab::Access::AccessDeniedError)
 
         expect(play.reason).to eq(:rate_limited)
-      end
-    end
-
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(rate_limit_job_play: false)
-        stub_application_setting(job_play_limit_per_user_project: 1)
-      end
-
-      it 'does not throttle' do
-        2.times { expect(play.reason).not_to eq(:rate_limited) }
       end
     end
 

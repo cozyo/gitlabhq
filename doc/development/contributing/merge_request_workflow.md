@@ -91,7 +91,8 @@ document from the Kubernetes team also has some great points regarding this.
 Commit messages should follow the guidelines below, for reasons explained by Chris Beams in [How to Write a Git Commit Message](https://cbea.ms/git-commit/):
 
 - The commit subject and body must be separated by a blank line.
-- The commit subject must start with a capital letter.
+- The commit subject must start with a capital letter, unless it starts with a prefix,
+  such as `fix:` or `[API]`, followed by one space.
 - The commit subject must not be longer than 72 characters.
 - The commit subject must not end with a period.
 - The commit body must not contain more than 72 characters per line.
@@ -111,9 +112,11 @@ Commit messages should follow the guidelines below, for reasons explained by Chr
 - If the guidelines are not met, the MR may not pass the [Danger checks](https://gitlab.com/gitlab-org/ruby/gems/gitlab-dangerfiles/-/blob/master/lib/danger/rules/commit_messages/Dangerfile).
 - Consider enabling [Squash and merge](../../user/project/merge_requests/squash_and_merge.md)
   if your merge request includes "Applied suggestion to X files" commits, so that Danger can ignore those.
-- The prefixes in the form of `[prefix]` and `prefix:` are allowed (they can be all lowercase, as long
-  as the message itself is capitalized). For instance, `danger: Improve Danger behavior` and
-  `[API] Improve the labels endpoint` are valid commit messages.
+- The prefixes in the form of `[prefix]` and `prefix:` are allowed, and they can be lowercase.
+  Put one space after the prefix.
+  The first word after the prefix must start with a letter, which can be lowercase.
+  For instance, `danger: Improve Danger behavior`, `fix: resolve null pointer`,
+  and `[API] Improve the labels endpoint` are valid commit messages.
 
 #### Why these standards matter
 
@@ -253,11 +256,11 @@ requirements.
    > There isn't a way to know anything about our customers' data on their
    > [GitLab Self-Managed instances](../../subscriptions/manage_subscription.md), so keep
    > that in mind for any data implications with your merge request.
-   >
-   > 1. Consider GitLab Self-Managed functionality and upgrade paths. The change should consider both:
-   >
-   > - If additional work needs to be done for GitLab Self-Managed availability, and
-   > - If the change requires a [required stop](../database/required_stops.md) when upgrading GitLab versions.
+
+1. Consider GitLab Self-Managed functionality and upgrade paths. The change should consider both:
+
+   - If additional work needs to be done for GitLab Self-Managed availability, and
+   - If the change requires a [required stop](../database/required_stops.md) when upgrading GitLab versions.
 
    Upgrade stops are sometimes requested when a GitLab code change is dependent
    upon a background migration being already complete. Ideally, changes causing required

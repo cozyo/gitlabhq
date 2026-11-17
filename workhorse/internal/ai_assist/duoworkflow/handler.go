@@ -29,8 +29,23 @@ type Handler struct {
 	relativeURLRoot       string
 	upgrader              websocket.Upgrader
 	runners               sync.Map // map[shutdown.GracefulCloser]bool: runners and connections waiting to start
+	runnersMu             sync.Mutex
+	draining              bool
+	detachedRuns          int // guarded by runnersMu
 	stopWorkflowTimeout   time.Duration
 	trustedForwardedHosts []string
+
+	// Zero selects defaultDetachedRunLimit, defaultDetachedAcceptTimeout and
+	// defaultMaxDetachedRuns.
+	detachedRunLimit      time.Duration
+	detachedAcceptTimeout time.Duration
+	maxDetachedRuns       int
+
+	// Zero selects defaultStopSignalInterval.
+	stopSignalInterval time.Duration
+
+	// Zero selects wsStartDeadline.
+	startDeadline time.Duration
 }
 
 // NewHandler creates a new Handler for managing Duo Workflow WebSocket connections.
@@ -54,6 +69,12 @@ func NewHandler(rails *api.API, rdb *redis.Client, backend http.Handler, relativ
 // Shutdown gracefully terminates all active workflow runners within the provided context timeout.
 // It collects all active runners and initiates shutdown concurrently for all of them.
 func (h *Handler) Shutdown(ctx context.Context) error {
+	// Under the lock so that no runner can register between this and the
+	// Range below, and be missed by both.
+	h.runnersMu.Lock()
+	h.draining = true
+	h.runnersMu.Unlock()
+
 	var runners []shutdown.GracefulCloser
 
 	h.runners.Range(func(key, _ interface{}) bool {
@@ -72,12 +93,13 @@ const (
 	errorTypeOther         = "other"
 )
 
-// The transport the client used to reach the handler. Both are reported under
+// The transport the client used to reach the handler. All are reported under
 // the same metrics, because the flow they run is the same and the difference
 // that matters is who executes the actions.
 const (
 	transportWebSocket = "websocket"
 	transportHTTP      = "http"
+	transportDetached  = "detached"
 )
 
 // Stages at which a connection can fail with errorTypeOther. Logged so the
@@ -116,62 +138,79 @@ func (h *Handler) Build() http.Handler {
 			return
 		}
 
-		h.handleWebSocketConnection(w, r, conn, a.DuoWorkflow)
+		conn.SetReadLimit(MaxMessageSize)
+
+		h.handleWebSocketConnection(r, conn, a.DuoWorkflow)
 	}, "")
 }
 
-func (h *Handler) handleWebSocketConnection(w http.ResponseWriter, r *http.Request, conn *websocket.Conn, duoWorkflowConfig *api.DuoWorkflow) {
+func (h *Handler) handleWebSocketConnection(r *http.Request, conn *websocket.Conn, duoWorkflowConfig *api.DuoWorkflow) {
 	ws := newWsManager(conn)
 
-	// Track the connection while it waits for its StartRequest the way the
-	// runner is tracked once registered: in connectionsOpen and for shutdown.
-	waiter := &waitingConnection{client: ws, req: r}
-	openConnections := connectionsOpen.WithLabelValues(transportWebSocket)
-	h.runners.Store(waiter, true)
-	openConnections.Inc()
-	client, duoWorkflowConfig, err := h.bindToStartRequest(r, ws, duoWorkflowConfig)
-	openConnections.Dec()
-	h.runners.Delete(waiter)
-
-	switch {
-	case errors.Is(err, errClientGoneBeforeStart):
-		log.WithRequest(r).Info("duo workflow client disconnected before starting")
-		_ = ws.Close()
-		return
-	case errors.Is(err, errFirstEventUnreadable):
-		logConnectionError(r, transportWebSocket, errorStageRequestBody, err)
-		_ = ws.Close()
-		return
-	case errors.Is(err, errWorkflowBindingRefused):
-		log.WithRequest(r).WithError(err).Info("duo workflow connection refused for the requested workflow")
-		_ = ws.SendInvalidRequest("workflow not found")
-		_ = ws.Close()
-		return
-	case errors.Is(err, errWorkflowBindingUnavailable):
-		logConnectionError(r, transportWebSocket, errorStageInitialization, err)
-		_ = ws.SendGoingAway(closeReasonRailsUnavailable)
-		_ = ws.Close()
-		return
-	case err != nil:
-		logConnectionError(r, transportWebSocket, errorStageInitialization, err)
-		h.handleInitializationError(w, r, conn, err)
-		return
-	case ws.closed.Load():
-		// A shutdown already told the client to reconnect while it was binding.
-		_ = ws.Close()
+	client, duoWorkflowConfig, ok := h.waitForStartRequest(r, ws, duoWorkflowConfig)
+	if !ok {
 		return
 	}
 
 	runner, err := h.createRunner(client, duoWorkflowConfig, r)
 	if err != nil {
 		logConnectionError(r, transportWebSocket, errorStageInitialization, err)
-		h.handleInitializationError(w, r, conn, err)
+		h.handleInitializationError(r, ws)
 		return
 	}
 
 	h.registerAndExecuteRunner(r, transportWebSocket, runner, func(err error) {
-		h.handleWebSocketExecutionError(r, conn, err)
+		h.handleWebSocketExecutionError(r, ws, err)
 	})
+}
+
+// waitForStartRequest binds the connection to its first StartRequest. It closes
+// the connection and returns false when the run must not start.
+func (h *Handler) waitForStartRequest(r *http.Request, ws *wsManager, cfg *api.DuoWorkflow) (clientTransport, *api.DuoWorkflow, bool) {
+	// Track the connection while it waits for its StartRequest the way the
+	// runner is tracked once registered: in connectionsOpen and for shutdown.
+	waiter := &waitingConnection{client: ws, req: r}
+	openConnections := connectionsOpen.WithLabelValues(transportWebSocket)
+	h.runners.Store(waiter, true)
+	openConnections.Inc()
+	client, cfg, err := h.bindToStartRequest(r, ws, cfg)
+	openConnections.Dec()
+	h.runners.Delete(waiter)
+
+	switch {
+	case errors.Is(err, errStartDeadline):
+		log.WithRequest(r).Info("duo workflow client sent no start request before the start deadline")
+		_ = ws.Close()
+		return nil, nil, false
+	case errors.Is(err, errClientGoneBeforeStart):
+		log.WithRequest(r).Info("duo workflow client disconnected before starting")
+		_ = ws.Close()
+		return nil, nil, false
+	case errors.Is(err, errFirstEventUnreadable):
+		logConnectionError(r, transportWebSocket, errorStageRequestBody, err)
+		_ = ws.Close()
+		return nil, nil, false
+	case errors.Is(err, errWorkflowBindingRefused):
+		log.WithRequest(r).WithError(err).Info("duo workflow connection refused for the requested workflow")
+		_ = ws.SendInvalidRequest("workflow not found")
+		_ = ws.Close()
+		return nil, nil, false
+	case errors.Is(err, errWorkflowBindingUnavailable):
+		logConnectionError(r, transportWebSocket, errorStageInitialization, err)
+		_ = ws.SendGoingAway(closeReasonRailsUnavailable)
+		_ = ws.Close()
+		return nil, nil, false
+	case err != nil:
+		logConnectionError(r, transportWebSocket, errorStageInitialization, err)
+		h.handleInitializationError(r, ws)
+		return nil, nil, false
+	case ws.closed.Load():
+		// A shutdown already told the client to reconnect while it was binding.
+		_ = ws.Close()
+		return nil, nil, false
+	}
+
+	return client, cfg, true
 }
 
 func (h *Handler) createRunner(client clientTransport, duoWorkflowConfig *api.DuoWorkflow, r *http.Request) (*runner, error) {
@@ -183,9 +222,29 @@ func (h *Handler) createRunner(client clientTransport, duoWorkflowConfig *api.Du
 	return runner, nil
 }
 
-func (h *Handler) handleInitializationError(w http.ResponseWriter, r *http.Request, conn *websocket.Conn, err error) {
-	fail.Request(w, r, fmt.Errorf("failed to initialize agent platform client: %v", err))
-	if closeErr := conn.Close(); closeErr != nil {
+// createServerSideRunner watches for the stop signal Rails sets, so Rails can
+// stop a server-side run, whose caller cannot send a stop of its own. Without
+// Redis there is nothing to watch.
+func (h *Handler) createServerSideRunner(client clientTransport, duoWorkflowConfig *api.DuoWorkflow, r *http.Request) (*runner, error) {
+	runner, err := h.createRunner(client, duoWorkflowConfig, r)
+	if err != nil {
+		return nil, err
+	}
+
+	interval := h.stopSignalInterval
+	if interval == 0 {
+		interval = defaultStopSignalInterval
+	}
+
+	runner.stopSignal = newStopSignal(h.rdb, interval)
+	return runner, nil
+}
+
+// handleInitializationError reports the failure with a close frame: the
+// connection is already upgraded, so an HTTP error response can't be written.
+func (h *Handler) handleInitializationError(r *http.Request, ws *wsManager) {
+	h.sendCloseMessage(r, ws, websocket.CloseInternalServerErr, "Failed to initialize agent platform client")
+	if closeErr := ws.Close(); closeErr != nil {
 		log.WithRequest(r).WithError(closeErr).Error("failed to close connection")
 	}
 }
@@ -199,16 +258,23 @@ func (h *Handler) handleInitializationError(w http.ResponseWriter, r *http.Reque
 func (h *Handler) registerAndExecuteRunner(r *http.Request, transport string, runner *runner, reportError func(error)) {
 	openConnections := connectionsOpen.WithLabelValues(transport)
 
-	h.runners.Store(runner, true)
+	start := time.Now()
+
+	if !h.register(runner, transport) {
+		reportError(errDraining)
+		_ = runner.Close()
+		return
+	}
 	openConnections.Inc()
 	defer func() {
 		defer openConnections.Dec()
 		h.runners.Delete(runner)
 		_ = runner.Close()
+		// After Close, which waits for Shutdown to record its teardown reason.
+		sessionDurationSeconds.WithLabelValues(transport, runner.teardown.load().String()).Observe(time.Since(start).Seconds())
 	}()
 
-	start := time.Now()
-	if err := runner.Execute(r.Context()); err != nil {
+	if err := runner.Execute(runner.session.Context()); err != nil {
 		log.WithRequest(r).WithError(err).WithFields(log.Fields{
 			"duration_ms": time.Since(start).Milliseconds(),
 		}).Error("error executing workflow")
@@ -217,26 +283,65 @@ func (h *Handler) registerAndExecuteRunner(r *http.Request, transport string, ru
 	}
 }
 
-func (h *Handler) handleWebSocketExecutionError(r *http.Request, conn *websocket.Conn, err error) {
+// register tracks the runner unless a drain has started and the run is
+// detached. A detached run outlives its request, so once Shutdown has
+// collected the runners to stop, nothing would stop it before the process
+// exits, and its workflow lock would stay held until it expires.
+func (h *Handler) register(runner *runner, transport string) bool {
+	h.runnersMu.Lock()
+	defer h.runnersMu.Unlock()
+
+	if h.draining && transport == transportDetached {
+		return false
+	}
+
+	h.runners.Store(runner, true)
+	return true
+}
+
+func (h *Handler) isDraining() bool {
+	h.runnersMu.Lock()
+	defer h.runnersMu.Unlock()
+
+	return h.draining
+}
+
+func (h *Handler) handleWebSocketExecutionError(r *http.Request, ws *wsManager, err error) {
 	switch {
-	case errors.Is(err, errFailedToAcquireLockError):
+	case errors.Is(err, errFailedToAcquireLock):
 		// We provide the client with specific error details
 		// for this case so it can tell the user about the
 		// conflicting flow
-		h.sendCloseMessage(r, conn, websocket.CloseTryAgainLater, "Failed to acquire lock on workflow")
+		h.sendCloseMessage(r, ws, websocket.CloseTryAgainLater, "Failed to acquire lock on workflow")
 	case errors.Is(err, errUsageQuotaExceededError):
 		// We close the connection with the specific error
 		// so client can process and inform user about the lack
 		// of credits
-		h.sendCloseMessage(r, conn, websocket.ClosePolicyViolation, "Insufficient credits: quota exceeded")
+		h.sendCloseMessage(r, ws, websocket.ClosePolicyViolation, "Insufficient credits: quota exceeded")
+	case errors.Is(err, errInvalidClientEvent):
+		reason := "Invalid client event"
+		var invalidErr *invalidClientEventError
+		if errors.As(err, &invalidErr) {
+			reason = invalidErr.closeReason()
+		}
+		h.sendCloseMessage(r, ws, websocket.ClosePolicyViolation, reason)
+	case errors.Is(err, errPermissionDenied):
+		// DWS refused to run the session; forward its reason so the client sees the denial,
+		// not a 1000 "normal finish". errors.Is also matches a bare errPermissionDenied, so
+		// this static reason covers that case and errors.As overrides it with Recv's message.
+		reason := "Permission denied"
+		var permErr *permissionDeniedError
+		if errors.As(err, &permErr) {
+			reason = permErr.msg
+		}
+		h.sendCloseMessage(r, ws, closePermissionDenied, reason)
 	default:
 		logConnectionError(r, transportWebSocket, errorStageExecution, err)
 	}
 }
 
-func (h *Handler) sendCloseMessage(r *http.Request, conn *websocket.Conn, code int, reason string) {
-	closeMessage := websocket.FormatCloseMessage(code, reason)
-	if err := conn.WriteMessage(websocket.CloseMessage, closeMessage); err != nil {
-		log.WithRequest(r).WithError(err).Error()
+func (h *Handler) sendCloseMessage(r *http.Request, ws *wsManager, code int, reason string) {
+	if err := ws.SendClose(code, reason); err != nil {
+		log.WithRequest(r).WithError(err).Error("failed to send close message")
 	}
 }

@@ -8,6 +8,7 @@ module Projects
       before_action :authorize_admin_project!
       before_action :integration, only: [:edit, :update]
       before_action :slack_integration, only: [:edit, :update]
+      before_action :set_hide_search_settings
 
       layout 'project_settings'
 
@@ -24,6 +25,10 @@ module Projects
       end
 
       private
+
+      def set_hide_search_settings
+        @hide_search_settings = true
+      end
 
       def integration
         @integration ||= project.gitlab_slack_application_integration

@@ -57,6 +57,18 @@ RSpec.describe Ci::JobDefinition, feature_category: :continuous_integration do
 
           it { is_expected.to be_valid }
 
+          context 'with a description' do
+            let(:config) { { options: { script: ['echo test'], description: 'Unit tests' } } }
+
+            it { is_expected.to be_valid }
+          end
+
+          context 'with a description longer than 128 characters' do
+            let(:config) { { options: { script: ['echo test'], description: 'a' * 129 } } }
+
+            it { is_expected.not_to be_valid }
+          end
+
           context 'for release with type and direct_asset_path in asset links' do
             let(:config) do
               {

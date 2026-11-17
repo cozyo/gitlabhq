@@ -68,9 +68,6 @@ export default {
     },
   },
   i18n: {
-    defaultPermissions: s__(
-      'JobToken|Job token inherits permissions from user role and membership.',
-    ),
     fineGrainedPermissions: s__(
       `JobToken|Job token permissions are limited to user's role and selected resource and scopes.`,
     ),
@@ -93,7 +90,9 @@ export default {
     >
       <gl-form-radio :value="true" data-testid="default-radio">
         {{ s__('JobToken|Default permissions') }}
-        <template #help>{{ $options.i18n.defaultPermissions }}</template>
+        <template #help>{{
+          s__('JobToken|Job token inherits permissions from user role and membership.')
+        }}</template>
       </gl-form-radio>
       <gl-form-radio :value="false" data-testid="fine-grained-radio">
         {{ s__('JobToken|Fine-grained permissions') }}

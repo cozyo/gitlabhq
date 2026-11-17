@@ -57,6 +57,8 @@ module BulkImports
                             RepositoryBundleExportService.new(portable.repository, export_path, relation)
                           when FileTransfer::ProjectConfig::DESIGN_BUNDLE_RELATION
                             RepositoryBundleExportService.new(portable.design_repository, export_path, relation)
+                          when FileTransfer::ProjectConfig::SNIPPET_REPOSITORIES_RELATION
+                            ::Import::Offline::Exports::SnippetRepositoriesExportService.new(portable, export_path)
                           else
                             raise BulkImports::Error, 'Unsupported file relation export type'
                           end

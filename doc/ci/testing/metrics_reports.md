@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Track and compare performance, memory, and custom metrics.
 title: Metrics reports
 ---
@@ -32,9 +32,9 @@ For a merge request, GitLab compares the metrics from the source branch to the v
 [baseline pipeline](_index.md#baseline-pipeline-selection) on the target branch.
 The merge request widget displays the metrics in this order:
 
+- Metrics added by the merge request.
+- Metrics removed by the merge request.
 - Existing metrics with changed values.
-- Metrics added by the merge request (marked with a **New** badge).
-- Metrics removed by the merge request (marked with a **Removed** badge).
 - Existing metrics with unchanged values.
 
 If the baseline pipeline has no metrics report artifacts, all metrics from the source branch
@@ -86,16 +86,16 @@ When working with metrics reports, you might encounter the following issues.
 
 ### Metrics reports did not change
 
-You might see **Metrics report scanning detected no new changes** when viewing metrics reports in merge requests.
+You might see {{< ui text="Reports|Metrics report scanning detected no new changes" >}} when viewing metrics reports in merge requests.
 
-This issue occurs when:
+This issue occurs when your GitLab subscription doesn't include metrics reports,
+which require the Premium or Ultimate tier. In that case, GitLab ignores the metrics,
+so the message displays even when the metrics changed.
 
-- The target branch doesn't have a baseline metrics report for comparison.
-- Your GitLab subscription doesn't include metrics reports (Premium or Ultimate required).
+This issue also occurs when GitLab can't read any metrics from your metrics file.
+For example, every line is a comment or has a metric name but no value.
 
 To resolve this issue:
 
 1. Verify your GitLab subscription tier includes metrics reports.
-1. Ensure the target branch has a pipeline with metrics reports configured.
-   To ensure one is available, run pipelines on the target branch that produce metrics report artifacts.
-1. Verify that your metrics file uses valid OpenMetrics format.
+1. Verify each metric in your metrics file has a name followed by a value.

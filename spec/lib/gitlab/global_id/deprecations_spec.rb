@@ -6,7 +6,7 @@ require_relative '../../../../app/graphql/types/base_scalar'
 require_relative '../../../../app/graphql/types/global_id_type'
 require_relative '../../../support/helpers/global_id_deprecation_helpers'
 
-RSpec.describe Gitlab::GlobalId::Deprecations do
+RSpec.describe Gitlab::GlobalId::Deprecations, feature_category: :api do
   include GlobalIDDeprecationHelpers
 
   let(:deprecation_1) do

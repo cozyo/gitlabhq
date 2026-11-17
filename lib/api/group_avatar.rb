@@ -11,7 +11,8 @@ module API
     end
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Download a group avatar' do
-        detail 'Downloads a group avatar image.'
+        detail 'Downloads a group avatar image. You can access this endpoint without authentication if the group ' \
+          'is publicly accessible.'
         tags %w[avatars]
         produces %w[application/octet-stream]
         success code: 200

@@ -11,7 +11,7 @@ import {
 } from '@gitlab/ui';
 import { TYPENAME_CI_PIPELINE } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
+import { hideGlTooltip } from '~/vue_shared/utils/tooltips';
 import { __ } from '~/locale';
 import CancelPipelineMutation from '~/ci/pipeline_details/graphql/mutations/cancel_pipeline.mutation.graphql';
 import RetryPipelineMutation from '~/ci/pipeline_details/graphql/mutations/retry_pipeline.mutation.graphql';
@@ -252,7 +252,7 @@ export default {
       }
     },
     hideTooltips() {
-      this.$root.$emit(BV_HIDE_TOOLTIP);
+      hideGlTooltip(this);
     },
     onClickLinkedPipeline() {
       this.hideTooltips();

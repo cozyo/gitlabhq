@@ -237,6 +237,27 @@ describe('issue_note_body component', () => {
       expect(awardsList.props('defaultAwards')).toEqual(['thumbsup', 'thumbsdown']);
     });
 
+    it('shows the quick reactions in the preferred skin tone', () => {
+      window.gon.emoji_skin_tone = 'medium';
+      const duoNote = createDuoNote();
+      useDiscussions().discussions = [{ id: 'discussion1', notes: [duoNote] }];
+
+      createComponent({
+        note: duoNote,
+      });
+
+      expect(wrapper.findComponent(NoteAwardsList).props('defaultAwards')).toEqual([
+        'thumbsup_tone3',
+        'thumbsdown_tone3',
+      ]);
+      expect(
+        wrapper
+          .find('.gl-text-md.gl-mt-4.gl-text-gray-500')
+          .findAll('gl-emoji')
+          .wrappers.map((emoji) => emoji.attributes('data-name')),
+      ).toEqual(['thumbsup_tone3', 'thumbsdown_tone3']);
+    });
+
     it('uses empty default awards list for non-Duo comments', () => {
       const regularNote = {
         ...note,

@@ -5,7 +5,11 @@ import MergeRequestsWidget from '~/homepage/components/merge_requests_widget.vue
 import TodosWidget from '~/homepage/components/todos_widget.vue';
 import ActivityWidget from '~/homepage/components/activity_widget.vue';
 import QuickAccessWidget from '~/homepage/components/quick_access_widget.vue';
+import UseGitlabLocallyWidget from '~/homepage/components/use_gitlab_locally_widget.vue';
+import { markHomepageAppMounted } from '~/homepage/utils/performance';
 import { lastPushEvent } from './mocks/last_push_event_mock';
+
+jest.mock('~/homepage/utils/performance');
 
 describe('HomepageApp', () => {
   const MOCK_ACTIVITY_PATH = '/activity/path';
@@ -17,6 +21,7 @@ describe('HomepageApp', () => {
   const findTodosWidget = () => wrapper.findComponent(TodosWidget);
   const findActivityWidget = () => wrapper.findComponent(ActivityWidget);
   const findQuickAccessWidget = () => wrapper.findComponent(QuickAccessWidget);
+  const findUseGitlabLocallyWidget = () => wrapper.findComponent(UseGitlabLocallyWidget);
 
   function createWrapper(props = {}) {
     wrapper = shallowMountExtended(HomepageApp, {
@@ -30,6 +35,10 @@ describe('HomepageApp', () => {
 
   beforeEach(() => {
     createWrapper();
+  });
+
+  it('marks the app as mounted', () => {
+    expect(markHomepageAppMounted).toHaveBeenCalled();
   });
 
   it('renders the widgets that are always present', () => {
@@ -79,6 +88,18 @@ describe('HomepageApp', () => {
       createWrapper({ lastPushEvent: { ...lastPushEvent, show_widget: false } });
 
       expect(findPickUpWidget().exists()).toBe(true);
+    });
+  });
+
+  describe('UseGitlabLocallyWidget', () => {
+    it('does not render by default', () => {
+      expect(findUseGitlabLocallyWidget().exists()).toBe(false);
+    });
+
+    it('renders when showUseGitlabLocallyWidget is true', () => {
+      createWrapper({ showUseGitlabLocallyWidget: true });
+
+      expect(findUseGitlabLocallyWidget().exists()).toBe(true);
     });
   });
 });

@@ -1,6 +1,7 @@
 <script>
 import { GlLoadingIcon } from '@gitlab/ui';
 import { createAlert } from '~/alert';
+import { handleLocationHash } from '~/lib/utils/common_utils';
 import { __ } from '~/locale';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
@@ -40,7 +41,7 @@ export default {
         return data?.ciCatalogResource?.versions?.nodes[0]?.readmeHtml || null;
       },
       error() {
-        createAlert({ message: this.$options.i18n.loadingError });
+        createAlert({ message: __("There was a problem loading this project's readme content.") });
       },
     },
   },
@@ -54,12 +55,10 @@ export default {
       if (newVal) {
         this.$nextTick(() => {
           renderGFM(this.$refs.readme);
+          handleLocationHash();
         });
       }
     },
-  },
-  i18n: {
-    loadingError: __("There was a problem loading this project's readme content."),
   },
 };
 </script>

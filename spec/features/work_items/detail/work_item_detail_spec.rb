@@ -39,7 +39,6 @@ RSpec.describe 'Work item detail', :js, feature_category: :team_planning do
     end
 
     before do
-      stub_feature_flags(comment_temperature: false)
       stub_const("AutocompleteSources::ExpiresIn::AUTOCOMPLETE_EXPIRES_IN", 0)
       sign_in(user)
       visit work_items_path
@@ -57,15 +56,6 @@ RSpec.describe 'Work item detail', :js, feature_category: :team_planning do
     # ee/spec/frontend/integration/work_items/drawer_shared_test_helpers.js
     it_behaves_like 'work items description'
     it_behaves_like 'work items award emoji'
-
-    context 'when work_item_features_field feature flag is enabled' do
-      before do
-        stub_feature_flags(work_item_features_field: user)
-      end
-
-      it_behaves_like 'work items award emoji'
-      it_behaves_like 'work items crm contacts'
-    end
 
     it_behaves_like 'work items linked items'
 
@@ -164,7 +154,7 @@ RSpec.describe 'Work item detail', :js, feature_category: :team_planning do
     it_behaves_like 'work items change type', 'Issue', '[data-testid="work-item-issue-icon"]'
   end
 
-  context 'for signed in admin' do
+  context 'for signed in admin', :enable_admin_mode do
     let_it_be_with_refind(:admin) { create(:admin) }
 
     context 'with akismet integration' do
@@ -231,7 +221,7 @@ RSpec.describe 'Work item detail', :js, feature_category: :team_planning do
     end
 
     it 'todos action is not displayed' do
-      expect(page).not_to have_button s_('WorkItem|Add a to-do item')
+      expect(page).not_to have_button s_('WorkItem|Add to To-Do List')
     end
 
     it 'award button is disabled and add reaction is not displayed' do

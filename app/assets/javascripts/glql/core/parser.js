@@ -1,13 +1,18 @@
-import jsYaml from 'js-yaml';
+import { isPlainObject } from 'lodash-es';
+import { parse as parseYaml } from 'yaml';
 import { glql } from '@gitlab/query-language-rust';
 import { DEFAULT_DISPLAY_TYPE, MODE_ANALYTICS, MODE_STANDARD } from '../constants';
 import { extractGroupOrProject } from '../utils/common';
 import { glqlFeatureFlags } from '../utils/feature_flags';
 
-const isValidYAML = (text) => typeof jsYaml.safeLoad(text) === 'object';
+// Like the GLQL API's Psych, merge `<<` keys into the block.
+const YAML_OPTIONS = { merge: true };
+
+// Like the GLQL API, read anything that is not a map as the query.
+const isValidYAML = (text) => isPlainObject(parseYaml(text, YAML_OPTIONS));
 
 export const parseYAMLConfig = (frontmatter) => {
-  const config = jsYaml.safeLoad(frontmatter) || {};
+  const config = parseYaml(frontmatter, YAML_OPTIONS) || {};
 
   config.display = config.display || DEFAULT_DISPLAY_TYPE;
 
@@ -24,7 +29,7 @@ export const parseQueryTextWithFrontmatter = (text) => {
 };
 
 export const parseQuery = async (query, config, scope = null) => {
-  const { output, success, variables, fields, mode, source } = await glql.compile(query, {
+  const { output, success, variables, fields, mode, source, warnings } = await glql.compile(query, {
     ...config,
     // An explicit scope replaces the URL-derived one rather than merging with it: the compiler
     // prefers `project` over `group` unconditionally, so merging would let a stale URL-derived
@@ -35,6 +40,11 @@ export const parseQuery = async (query, config, scope = null) => {
   });
 
   if (!success) throw new Error(output);
+
+  // The compiler drops a binding it has no field for, which would run the query unfiltered.
+  // TODO: Remove once the compiler fails on this itself: https://gitlab.com/gitlab-org/glql/-/work_items/244
+  const unknownBinding = warnings?.find(({ kind }) => kind === 'unknownBindingField');
+  if (unknownBinding) throw new Error(unknownBinding.message);
 
   return {
     query: output,

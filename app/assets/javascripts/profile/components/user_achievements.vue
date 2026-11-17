@@ -1,6 +1,5 @@
 <script>
 import { GlAvatar, GlBadge, GlPopover, GlSprintf } from '@gitlab/ui';
-import { groupBy } from 'lodash-es';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { s__ } from '~/locale';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
@@ -15,8 +14,12 @@ export default {
   components: { GlAvatar, GlBadge, GlPopover, GlSprintf },
   mixins: [timeagoMixin],
   inject: ['rootUrl', 'userId'],
+  data() {
+    return {
+      userAchievements: undefined,
+    };
+  },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     userAchievements: {
       query: getUserAchievements,
       variables() {
@@ -25,7 +28,7 @@ export default {
         };
       },
       update(data) {
-        return this.processNodes(data.user.userAchievements.nodes);
+        return this.processNodes(data.user?.achievementCounts?.nodes ?? []);
       },
       error() {
         return [];
@@ -39,24 +42,17 @@ export default {
   },
   methods: {
     processNodes(nodes) {
-      return Object.entries(groupBy(nodes, 'achievement.id')).map(([id, values]) => {
-        const sortedValues = [...values].sort(
-          (a, b) => new Date(a.createdAt) - new Date(b.createdAt),
-        );
-        const {
-          achievement: { name, avatarUrl, description, namespace },
-          createdAt,
-        } = sortedValues[0];
-        const mostRecent = sortedValues[sortedValues.length - 1];
-        const count = values.length;
+      return nodes.map(({ achievement, count, firstAwardedAt, latestUserAchievement }) => {
+        const { id, name, avatarUrl, description, namespace } = achievement;
+
         return {
           id: `user-achievement-${id}`,
           name,
-          createdAt,
-          timeAgo: this.timeFormatted(createdAt),
+          createdAt: firstAwardedAt,
+          timeAgo: this.timeFormatted(firstAwardedAt),
           avatarUrl: avatarUrl || gon.gitlab_logo,
           description,
-          awardMessageHtml: mostRecent.awardMessageHtml,
+          awardMessageHtml: latestUserAchievement?.awardMessageHtml,
           namespace: namespace && {
             fullPath: namespace.fullPath,
             webUrl: joinPaths(
@@ -89,8 +85,8 @@ export default {
 </script>
 
 <template>
-  <div v-if="hasUserAchievements">
-    <h2 class="gl-mb-2 gl-mt-4 gl-text-base">
+  <div v-if="hasUserAchievements" class="gl-flex gl-flex-col gl-gap-3">
+    <h2 class="gl-my-0 gl-text-base">
       {{ $options.i18n.achievementsLabel }}
     </h2>
     <div class="gl-flex gl-flex-wrap gl-gap-3">

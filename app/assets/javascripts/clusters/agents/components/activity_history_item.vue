@@ -7,9 +7,6 @@ import { EVENT_DETAILS, DEFAULT_ICON } from '../constants';
 
 export default {
   name: 'ActivityHistoryItem',
-  i18n: {
-    defaultBodyText: s__('ClusterAgents|Event occurred'),
-  },
   components: {
     GlLink,
     GlIcon,
@@ -33,7 +30,7 @@ export default {
       const defaultEvent = {
         eventTypeIcon: DEFAULT_ICON,
         title: this.event.kind,
-        body: this.$options.i18n.defaultBodyText,
+        body: s__('ClusterAgents|Event occurred'),
       };
 
       const eventDetails = EVENT_DETAILS[this.event.kind] || defaultEvent;

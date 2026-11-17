@@ -20,7 +20,6 @@
 # don't inherit from ApplicationController
 # rubocop:disable Gitlab/NamespacedClass -- Base controllers live in the global namespace
 class BaseActionController < ActionController::Base
-  extend ContentSecurityPolicyPatch
   include CurrentOrganization
   include CurrentDataContext
   include EnforcesOrganizationMaintenanceMode

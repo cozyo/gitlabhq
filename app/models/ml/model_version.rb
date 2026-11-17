@@ -38,19 +38,18 @@ module Ml
     scope :by_project, ->(project) { where(project_id: project.id) }
     scope :including_relations, -> { includes(:project, :model, :candidate) }
     scope :order_by_version, ->(order) { reorder(version: order) }
+    scope :lock_for_update, -> { lock('FOR UPDATE') }
 
     cache_markdown_field :description
 
     def add_metadata(metadata_key_value)
       return unless metadata_key_value.present?
 
-      metadata_key_value.each do |entry|
-        metadata.create!(
-          project_id: project_id,
-          name: entry[:key],
-          value: entry[:value]
-        )
+      records = metadata_key_value.map do |entry|
+        Ml::ModelVersionMetadata.new(model_version: self, project: project, name: entry[:key], value: entry[:value])
       end
+
+      Ml::ModelVersionMetadata.bulk_create!(records, existing: metadata)
     end
 
     class << self
@@ -59,7 +58,8 @@ module Ml
       end
 
       def by_project_id_name_and_version(project_id, name, version)
-        joins(:model).find_by(model: { name: name, project_id: project_id }, project_id: project_id, version: version)
+        joins(:model).find_by(model: { name: name, project_id: project_id, deleted_on: nil }, project_id: project_id,
+          version: version)
       end
     end
 

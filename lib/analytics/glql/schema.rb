@@ -45,9 +45,12 @@ module Analytics
         { 'name' => 'table', 'description' => 'One row per item, one column per display field.' },
         { 'name' => 'stat',
           'description' => 'A single aggregate value. The first metric listed is the value to ' \
-            'display, subsequent metrics are used to fill placeholders in the description.',
+            'display, subsequent metrics are used to fill placeholders in the description. ' \
+            'With one time bucket dimension, the latest bucket is the value and the bucket ' \
+            'before it is the previous period, shown as a trend.',
           'selections' => [
-            { 'dimensions' => 0, 'metrics' => { 'min' => 1 } }
+            { 'dimensions' => 0, 'metrics' => { 'min' => 1 } },
+            { 'dimensions' => 1, 'metrics' => { 'min' => 1 } }
           ] },
         { 'name' => 'columnChart', 'description' => 'Vertical bars, one per dimension value.',
           'selections' => [

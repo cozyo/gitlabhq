@@ -5,11 +5,21 @@ import { badgeVariantOptions } from '@gitlab/ui/src/utils/constants';
 import iconSpriteInfo from '@gitlab/svgs/dist/icons.json';
 import { __, sprintf } from '~/locale';
 import { dimensionsOf, metricsOf } from '../../utils/chart_data';
+import { bucketDateOf } from '../../utils/date_bucket';
 import { compactValueFormatterFor, valueFormatterFor } from '../../utils/value_format';
 import { interpolateDescription, unknownPlaceholderError } from './utils/description';
-import { NO_VALUE, TREND_KEYS, statPresentationFor, trendPresentationFor } from './utils/stat';
+import { NO_VALUE, isWindowMetric, statPresentationFor } from './utils/stat';
+import { TREND_KEYS, trendPresentationFor } from './utils/trend';
 
-const metricValueIn = (data, metric) => (metric ? data?.nodes?.[0]?.[metric.key] : undefined);
+// A window metric arrives as one row per time bucket; newest first, whatever the query's sort.
+const nodesNewestFirst = (data, bucket) => {
+  const nodes = data?.nodes ?? [];
+  if (!bucket) return nodes;
+
+  return [...nodes].sort((a, b) =>
+    (bucketDateOf(b[bucket.key]) ?? '').localeCompare(bucketDateOf(a[bucket.key]) ?? ''),
+  );
+};
 
 const BADGE_VARIANTS = Object.values(badgeVariantOptions);
 const COMPACT_OPTIONS = [true, false];
@@ -122,8 +132,8 @@ export default {
       if (this.metrics.length < 1) {
         return __('stat display type requires at least 1 metric');
       }
-      if (this.dimensions.length > 0) {
-        return __('stat display type cannot have dimensions');
+      if (this.dimensions.length > 0 && !this.bucket) {
+        return __('stat display type accepts only one dimension, and it must be a time bucket');
       }
 
       return unknownPlaceholderError(this.statConfig.description, this.metrics);
@@ -131,14 +141,34 @@ export default {
     metric() {
       return this.metrics[0];
     },
+    // The one dimension a stat accepts: a time bucket, whose latest bucket is the value and
+    // whose earlier bucket is the previous period.
+    bucket() {
+      const [dimension] = this.dimensions;
+      return this.dimensions.length === 1 && dimension.parameters?.granularity ? dimension : null;
+    },
+    rows() {
+      return nodesNewestFirst(this.data, this.bucket);
+    },
     row() {
-      return this.data?.nodes?.[0];
+      return this.rows[0];
     },
     value() {
-      return metricValueIn(this.data, this.metric);
+      return this.metric ? this.row?.[this.metric.key] : undefined;
+    },
+    // A window metric is computed against the bucket before each one, so the earliest bucket in
+    // its result is only the baseline of the next, never a previous period.
+    previousBucketRow() {
+      const [, previous, earlier] = this.rows;
+      if (!earlier && isWindowMetric(this.source, this.metric)) return undefined;
+
+      return previous;
+    },
+    previousRow() {
+      return this.previousBucketRow ?? nodesNewestFirst(this.comparisonData, this.bucket)[0];
     },
     previousValue() {
-      return metricValueIn(this.comparisonData, this.metric);
+      return this.metric ? this.previousRow?.[this.metric.key] : undefined;
     },
     displayValue() {
       if (!this.metric) return '';

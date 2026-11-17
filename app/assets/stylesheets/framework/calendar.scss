@@ -3,8 +3,10 @@
   min-height: 240px;
 }
 
-.contrib-calendar-wrapper {
+.contrib-calendar-wrapper,
+.contrib-legend-wrapper {
   max-width: $fixed-layout-width;
+  @apply gl-mx-auto;
 }
 
 .contrib-calendar {
@@ -35,9 +37,17 @@
 .contrib-calendar button.user-contribution-graph-cell {
   cursor: pointer;
 
-  // is-active keeps the selected day highlighted after focus moves to the feed.
   &:hover,
   &:focus,
+  &.is-active:hover,
+  &.is-active:focus {
+    z-index: 1;
+    border: 2px solid var(--gl-focus-ring-inner-color);
+    outline: 2px solid var(--gl-focus-ring-outer-color) !important;
+    outline-offset: 0;
+  }
+
+  // is-active keeps the selected day highlighted after focus moves to the feed.
   &.is-active {
     z-index: 1;
     border: 2px solid var(--gl-background-color-default);
@@ -52,6 +62,10 @@
 
 .contrib-legend-cell {
   cursor: help;
+}
+
+.user-contribution-graph-cell {
+  @apply gl-rounded-sm;
 }
 
 .user-contribution-graph-cell-0 {

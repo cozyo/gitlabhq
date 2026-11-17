@@ -1,16 +1,21 @@
 import Vue, { nextTick } from 'vue';
+import VueApollo from 'vue-apollo';
 import { GlAvatarLink, GlAvatar } from '@gitlab/ui';
 import { clone } from 'lodash-es';
 import { createTestingPinia } from '@pinia/testing';
 import { PiniaVuePlugin } from 'pinia';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import createMockApollo from 'helpers/mock_apollo_helper';
 import { getDiffFileMock } from 'jest/diffs/mock_data/diff_file';
 import NoteActions from '~/notes/components/note_actions.vue';
 import NoteBody from '~/notes/components/note_body.vue';
 import NoteHeader from '~/notes/components/note_header.vue';
 import issueNote from '~/notes/components/noteable_note.vue';
 import eventHub from '~/notes/event_hub';
+import issueCommentTodosQuery from '~/notes/graphql/issue_comment_todos.query.graphql';
+import todoCreateMutation from '~/sidebar/queries/todo_create.mutation.graphql';
+import todoMarkDoneMutation from '~/sidebar/queries/todo_mark_done.mutation.graphql';
 import { createAlert } from '~/alert';
 import { UPDATE_COMMENT_FORM } from '~/notes/i18n';
 import { sprintf } from '~/locale';
@@ -23,6 +28,7 @@ import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { noteableDataMock, notesDataMock, discussionMock, note } from '../mock_data';
 
+Vue.use(VueApollo);
 Vue.use(PiniaVuePlugin);
 
 jest.mock('~/alert');
@@ -56,11 +62,15 @@ describe('issue_note', () => {
 
   const findNoteBody = () => wrapper.findComponent(NoteBody);
   const findNoteSessionBar = () => wrapper.findComponent({ name: 'NoteSessionBar' });
+  const findDuoCodeReviewFindingRow = () =>
+    wrapper.findComponent({ name: 'DuoCodeReviewFindingRow' });
+  const findDuoCodeReviewSummaryCard = () =>
+    wrapper.findComponent({ name: 'DuoCodeReviewSummaryCard' });
   const findAgentActorLine = () => wrapper.findComponent({ name: 'NoteAgentActorLine' });
 
   const findMultilineComment = () => wrapper.findByTestId('multiline-comment');
 
-  const createWrapper = (props = {}, provide = {}) => {
+  const createWrapper = (props = {}, provide = {}, mountOptions = {}) => {
     // the component overwrites the `note` prop with every action, hence create a copy
     const noteCopy = clone(props.note || note);
 
@@ -81,6 +91,16 @@ describe('issue_note', () => {
           props: ['agentName', 'sessionId', 'status', 'isReply'],
           template: '<div></div>',
         },
+        DuoCodeReviewFindingRow: {
+          name: 'DuoCodeReviewFindingRow',
+          props: ['finding'],
+          template: '<div></div>',
+        },
+        DuoCodeReviewSummaryCard: {
+          name: 'DuoCodeReviewSummaryCard',
+          props: ['noteId', 'findingNoteIds', 'depth'],
+          template: '<div></div>',
+        },
         NoteAgentActorLine: {
           name: 'NoteAgentActorLine',
           props: {
@@ -93,6 +113,7 @@ describe('issue_note', () => {
         reportAbusePath: REPORT_ABUSE_PATH,
         ...provide,
       },
+      ...mountOptions,
     });
   };
 
@@ -602,6 +623,242 @@ describe('issue_note', () => {
 
       expect(wrapper.emitted('update-success')).toHaveLength(1);
     });
+
+    it.each(['mouseenter', 'mouseleave'])('emits `%s` when the note is hovered', async (event) => {
+      createWrapper();
+
+      await wrapper.findByTestId('noteable-note-container').trigger(event);
+
+      expect(wrapper.emitted(event)).toHaveLength(1);
+    });
+  });
+
+  describe('comment todo', () => {
+    const todoGlobalId = 'gid://gitlab/Todo/7';
+    const noteableGlobalId = `gid://gitlab/Issue/${noteableDataMock.id}`;
+    const noteGlobalId = `gid://gitlab/Note/${note.id}`;
+    const findNoteActions = () => wrapper.findComponent(NoteActions);
+
+    let commentTodosHandler;
+    let todoCreateHandler;
+    let todoMarkDoneHandler;
+    let showToast;
+
+    const commentTodosResponse = (nodes) => ({
+      data: {
+        issuable: {
+          __typename: 'Issue',
+          id: noteableGlobalId,
+          currentUserTodos: { __typename: 'TodoConnection', nodes },
+        },
+      },
+    });
+    const todoMutationResponse = (todo, errors = []) => ({
+      data: { todoMutation: { todo, errors } },
+    });
+    const todoNode = () => ({ __typename: 'Todo', id: todoGlobalId });
+
+    const createTodoWrapper = ({ todoForComment = true, pendingTodoNodes = [] } = {}) => {
+      commentTodosHandler = jest.fn().mockResolvedValue(commentTodosResponse(pendingTodoNodes));
+      todoCreateHandler = jest.fn().mockResolvedValue(todoMutationResponse(todoNode()));
+      todoMarkDoneHandler = jest.fn().mockResolvedValue(todoMutationResponse(todoNode()));
+      showToast = jest.fn();
+      useNotes().noteableData = { ...noteableDataMock, targetType: 'issue' };
+
+      createWrapper(
+        {},
+        { glFeatures: { todoForComment } },
+        {
+          apolloProvider: createMockApollo([
+            [issueCommentTodosQuery, commentTodosHandler],
+            [todoCreateMutation, todoCreateHandler],
+            [todoMarkDoneMutation, todoMarkDoneHandler],
+          ]),
+          mocks: { $toast: { show: showToast } },
+        },
+      );
+    };
+
+    const openMoreActions = async () => {
+      findNoteActions().vm.$emit('more-actions-shown');
+      await waitForPromises();
+    };
+
+    it('does not query the to-dos until the more actions menu opens', async () => {
+      createTodoWrapper();
+      await waitForPromises();
+
+      expect(commentTodosHandler).not.toHaveBeenCalled();
+      expect(findNoteActions().props('hasCommentTodo')).toBe(false);
+    });
+
+    it('queries the pending to-dos for this comment when the menu opens', async () => {
+      createTodoWrapper();
+      await openMoreActions();
+
+      expect(commentTodosHandler).toHaveBeenCalledWith({
+        id: noteableGlobalId,
+        noteId: noteGlobalId,
+      });
+    });
+
+    it('does not query the to-dos when todoForComment is disabled', async () => {
+      createTodoWrapper({ todoForComment: false });
+      await openMoreActions();
+
+      expect(commentTodosHandler).not.toHaveBeenCalled();
+    });
+
+    it('passes an existing pending to-do to note actions', async () => {
+      createTodoWrapper({ pendingTodoNodes: [todoNode()] });
+      await openMoreActions();
+
+      expect(findNoteActions().props()).toMatchObject({
+        hasCommentTodo: true,
+        isCommentTodoLoading: false,
+      });
+    });
+
+    it('marks the to-do state as loading while the query runs', async () => {
+      createTodoWrapper();
+      findNoteActions().vm.$emit('more-actions-shown');
+      await nextTick();
+
+      expect(findNoteActions().props('isCommentTodoLoading')).toBe(true);
+    });
+
+    it('creates a to-do and writes it to the cache without a refetch', async () => {
+      createTodoWrapper();
+      await openMoreActions();
+
+      findNoteActions().vm.$emit('create-comment-todo');
+      await waitForPromises();
+
+      expect(todoCreateHandler).toHaveBeenCalledWith({
+        input: { targetId: noteableGlobalId, noteId: noteGlobalId },
+      });
+      expect(commentTodosHandler).toHaveBeenCalledTimes(1);
+      expect(findNoteActions().props('hasCommentTodo')).toBe(true);
+      expect(showToast).toHaveBeenCalledWith('To-do item added.');
+    });
+
+    it('marks the to-do as done and removes it from the cache without a refetch', async () => {
+      createTodoWrapper({ pendingTodoNodes: [todoNode()] });
+      await openMoreActions();
+
+      findNoteActions().vm.$emit('mark-comment-todo-done');
+      await waitForPromises();
+
+      expect(todoMarkDoneHandler).toHaveBeenCalledWith({ input: { id: todoGlobalId } });
+      expect(commentTodosHandler).toHaveBeenCalledTimes(1);
+      expect(findNoteActions().props('hasCommentTodo')).toBe(false);
+      expect(showToast).toHaveBeenCalledWith('To-do item marked as done.');
+    });
+
+    it('refetches the to-dos when the create returns no to-do', async () => {
+      createTodoWrapper();
+      await openMoreActions();
+
+      todoCreateHandler.mockResolvedValue(todoMutationResponse(null));
+      commentTodosHandler.mockResolvedValue(commentTodosResponse([todoNode()]));
+      findNoteActions().vm.$emit('create-comment-todo');
+      await waitForPromises();
+
+      expect(commentTodosHandler).toHaveBeenCalledTimes(2);
+      expect(findNoteActions().props('hasCommentTodo')).toBe(true);
+      expect(createAlert).not.toHaveBeenCalled();
+    });
+
+    it('ignores a second action while the first mutation runs', async () => {
+      createTodoWrapper();
+      await openMoreActions();
+
+      findNoteActions().vm.$emit('create-comment-todo');
+      findNoteActions().vm.$emit('create-comment-todo');
+      await waitForPromises();
+
+      expect(todoCreateHandler).toHaveBeenCalledTimes(1);
+    });
+
+    it.each`
+      description                      | mockResponse
+      ${'the payload contains errors'} | ${(h) => h.mockResolvedValue(todoMutationResponse(null, ['boom']))}
+      ${'the request fails'}           | ${(h) => h.mockRejectedValue(new Error('network'))}
+    `('shows an alert and keeps the state when $description', async ({ mockResponse }) => {
+      createTodoWrapper();
+      await openMoreActions();
+
+      mockResponse(todoCreateHandler);
+      findNoteActions().vm.$emit('create-comment-todo');
+      await waitForPromises();
+
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Something went wrong while managing the to-do item.' }),
+      );
+      expect(findNoteActions().props('hasCommentTodo')).toBe(false);
+      expect(showToast).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('DuoCodeReviewFindingRow', () => {
+    it('renders the stored finding', () => {
+      const finding = { severity: 'major', category: 'logic-error', depth: 'standard' };
+      createWrapper({ note: { ...note, duo_code_review_finding: finding } });
+
+      expect(findDuoCodeReviewFindingRow().props('finding')).toEqual(finding);
+    });
+
+    it('does not render without a stored finding', () => {
+      createWrapper();
+
+      expect(findDuoCodeReviewFindingRow().exists()).toBe(false);
+    });
+  });
+
+  describe('DuoCodeReviewSummaryCard', () => {
+    it('renders the card for the review findings', () => {
+      createWrapper({
+        note: {
+          ...note,
+          duo_code_review_finding_note_ids: ['11', '12'],
+          duo_code_review_depth: 'standard',
+        },
+      });
+
+      expect(findDuoCodeReviewSummaryCard().props()).toEqual({
+        noteId: note.id,
+        findingNoteIds: ['11', '12'],
+        depth: 'standard',
+      });
+    });
+
+    it('does not render without review findings', () => {
+      createWrapper();
+
+      expect(findDuoCodeReviewSummaryCard().exists()).toBe(false);
+    });
+  });
+
+  describe('Duo Code Review depth badge', () => {
+    const findDepthProp = () => wrapper.findComponent(NoteActions).props('duoCodeReviewDepth');
+
+    it('passes the depth of a review that posted no findings to the note actions', () => {
+      createWrapper({ note: { ...note, duo_code_review_depth: 'standard' } });
+
+      expect(findDepthProp()).toBe('standard');
+    });
+
+    it('leaves the depth to the summary card when the review has findings', () => {
+      createWrapper({
+        note: {
+          ...note,
+          duo_code_review_finding_note_ids: ['11'],
+          duo_code_review_depth: 'standard',
+        },
+      });
+
+      expect(findDepthProp()).toBeNull();
+    });
   });
 
   describe('NoteSessionBar', () => {
@@ -615,9 +872,11 @@ describe('issue_note', () => {
       duo_session_status: 'running',
     };
 
-    describe('when noteAgentSessionBar feature flag is disabled', () => {
+    const createSessionWrapper = (props = {}) => createWrapper({ note: sessionNote, ...props });
+
+    describe('when duo_session_id_triggered is absent', () => {
       beforeEach(() => {
-        createWrapper({ note: sessionNote }, { glFeatures: { noteAgentSessionBar: false } });
+        createSessionWrapper({ note: { ...sessionNote, duo_session_id_triggered: null } });
       });
 
       it('does not render', () => {
@@ -625,79 +884,61 @@ describe('issue_note', () => {
       });
     });
 
-    describe('when noteAgentSessionBar feature flag is enabled', () => {
-      const createSessionWrapper = (props = {}) =>
-        createWrapper(
-          { note: sessionNote, ...props },
-          { glFeatures: { noteAgentSessionBar: true } },
-        );
-
-      describe('when duo_session_id_triggered is absent', () => {
-        beforeEach(() => {
-          createSessionWrapper({ note: { ...sessionNote, duo_session_id_triggered: null } });
-        });
-
-        it('does not render', () => {
-          expect(findNoteSessionBar().exists()).toBe(false);
-        });
+    describe('when duo_session_agent_name is absent', () => {
+      beforeEach(() => {
+        createSessionWrapper({ note: { ...sessionNote, duo_session_agent_name: null } });
       });
 
-      describe('when duo_session_agent_name is absent', () => {
-        beforeEach(() => {
-          createSessionWrapper({ note: { ...sessionNote, duo_session_agent_name: null } });
-        });
+      it('does not render', () => {
+        expect(findNoteSessionBar().exists()).toBe(false);
+      });
+    });
 
-        it('does not render', () => {
-          expect(findNoteSessionBar().exists()).toBe(false);
-        });
+    describe('when session fields are present', () => {
+      beforeEach(() => {
+        createSessionWrapper();
       });
 
-      describe('when session fields are present', () => {
-        beforeEach(() => {
-          createSessionWrapper();
-        });
-
-        it('renders', () => {
-          expect(findNoteSessionBar().exists()).toBe(true);
-        });
-
-        it('passes correct props', () => {
-          expect(findNoteSessionBar().props()).toMatchObject({
-            agentName: AGENT_NAME,
-            sessionId: SESSION_ID,
-            status: 'running',
-          });
-        });
+      it('renders', () => {
+        expect(findNoteSessionBar().exists()).toBe(true);
       });
 
-      describe('when status is finished', () => {
-        beforeEach(() => {
-          createSessionWrapper({ note: { ...sessionNote, duo_session_status: 'finished' } });
-        });
-
-        it('renders (NoteSessionBar handles its own visibility)', () => {
-          expect(findNoteSessionBar().exists()).toBe(true);
+      it('passes correct props', () => {
+        expect(findNoteSessionBar().props()).toMatchObject({
+          agentName: AGENT_NAME,
+          sessionId: SESSION_ID,
+          status: 'running',
         });
       });
+    });
 
-      describe('when discussionRoot is true', () => {
-        beforeEach(() => {
-          createSessionWrapper({ discussionRoot: true });
-        });
-
-        it('passes isReply as false', () => {
-          expect(findNoteSessionBar().props('isReply')).toBe(false);
-        });
+    describe('when status is finished', () => {
+      beforeEach(() => {
+        createSessionWrapper({ note: { ...sessionNote, duo_session_status: 'finished' } });
       });
 
-      describe('when discussionRoot is false', () => {
-        beforeEach(() => {
-          createSessionWrapper({ discussionRoot: false });
-        });
+      it('renders (NoteSessionBar handles its own visibility)', () => {
+        expect(findNoteSessionBar().exists()).toBe(true);
+      });
+    });
 
-        it('passes isReply as true', () => {
-          expect(findNoteSessionBar().props('isReply')).toBe(true);
-        });
+    describe('when discussionRoot is true', () => {
+      beforeEach(() => {
+        createSessionWrapper({ discussionRoot: true });
+      });
+
+      it('passes isReply as false', () => {
+        expect(findNoteSessionBar().props('isReply')).toBe(false);
+      });
+    });
+
+    describe('when discussionRoot is false', () => {
+      beforeEach(() => {
+        createSessionWrapper({ discussionRoot: false });
+      });
+
+      it('passes isReply as true', () => {
+        expect(findNoteSessionBar().props('isReply')).toBe(true);
       });
     });
   });
@@ -707,8 +948,8 @@ describe('issue_note', () => {
       session_id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
       agent_name: 'Developer Agent',
       agent_catalog_web_path: '/-/ai/catalog/agents/3',
-      initiator_type: 'USER',
-      initiator: { label: '@nokafor', web_path: '/nokafor' },
+      trigger_source: 'HUMAN',
+      user: { id: 'gid://gitlab/User/7', username: 'nokafor', web_path: '/nokafor' },
       user_permissions: { read_duo_workflow: true },
     };
 
@@ -768,8 +1009,8 @@ describe('issue_note', () => {
           sessionId: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
           agentName: 'Developer Agent',
           agentCatalogWebPath: '/-/ai/catalog/agents/3',
-          initiatorType: 'USER',
-          initiator: { label: '@nokafor', webPath: '/nokafor' },
+          triggerSource: 'HUMAN',
+          user: { id: 'gid://gitlab/User/7', username: 'nokafor', webPath: '/nokafor' },
           userPermissions: { readDuoWorkflow: true },
         });
       });

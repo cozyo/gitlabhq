@@ -13,7 +13,8 @@ RSpec.describe Gitlab::Database::Diagnostics::Checks::Timeouts, feature_category
       [
         setting_row('statement_timeout', statement_timeout, statement_timeout_default),
         setting_row('lock_timeout', 0, 0),
-        setting_row('idle_in_transaction_session_timeout', 0, 0)
+        setting_row('idle_in_transaction_session_timeout', 0, 0),
+        setting_row('transaction_timeout', 0, 0)
       ]
     end
 
@@ -65,6 +66,14 @@ RSpec.describe Gitlab::Database::Diagnostics::Checks::Timeouts, feature_category
 
         it 'skips it instead of reporting a blank row' do
           expect(result[:settings].keys).to contain_exactly('statement_timeout')
+        end
+      end
+
+      context 'when the server is older than PostgreSQL 17' do
+        let(:setting_rows) { super().reject { |row| row['name'] == 'transaction_timeout' } }
+
+        it 'omits transaction_timeout' do
+          expect(result[:settings].keys).to eq(described_class::SETTING_NAMES - ['transaction_timeout'])
         end
       end
 

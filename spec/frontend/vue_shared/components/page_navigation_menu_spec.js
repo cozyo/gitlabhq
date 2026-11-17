@@ -34,7 +34,7 @@ describe('PageNavigationMenu', () => {
   };
 
   const findNav = () => wrapper.find('nav');
-  const findTitle = () => wrapper.find('h4');
+  const findTitle = () => wrapper.find('p');
   const findAllLinks = () => wrapper.findAll('a');
   const findLinkByIndex = (index) => findAllLinks().at(index);
 
@@ -43,8 +43,23 @@ describe('PageNavigationMenu', () => {
       createComponent();
     });
 
-    it('renders a nav element', () => {
-      expect(findNav().exists()).toBe(true);
+    it('renders a nav element with aria-labelledby pointing to title', () => {
+      const nav = findNav();
+      const title = findTitle();
+
+      expect(nav.exists()).toBe(true);
+      expect(title.exists()).toBe(true);
+      expect(nav.attributes('aria-labelledby')).toBe(title.attributes('id'));
+    });
+
+    it('does not render heading elements', () => {
+      expect(wrapper.find('h1, h2, h3, h4, h5, h6').exists()).toBe(false);
+    });
+
+    it('applies bold and subtle styling to title', () => {
+      expect(findTitle().classes()).toEqual(
+        expect.arrayContaining(['gl-font-bold', 'gl-text-sm', 'gl-text-subtle']),
+      );
     });
 
     it('renders the default title', () => {

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::ProjectMemberRelationEnum do
+RSpec.describe Types::ProjectMemberRelationEnum, feature_category: :groups_and_projects do
   specify { expect(described_class.graphql_name).to eq('ProjectMemberRelation') }
 
   it 'exposes all the existing project member relation type values' do

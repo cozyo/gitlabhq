@@ -22,6 +22,11 @@ export default {
       type: String,
       required: true,
     },
+    isBinaryFileType: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   computed: {
     findFileShortcutKey() {
@@ -33,20 +38,31 @@ export default {
     blameItem() {
       return {
         text: __('Blame'),
-        href: this.blobInfo.blamePath,
         extraAttrs: {
           'data-testid': 'blame',
         },
       };
     },
     showBlameButton() {
-      return showBlameButton(this.blobInfo);
+      // While blame is shown, the header Blame toggle stays visible to turn it off.
+      return (
+        !this.isBinaryFileType && this.$route.query.blame !== '1' && showBlameButton(this.blobInfo)
+      );
     },
   },
   methods: {
     handleFindFile() {
       InternalEvents.trackEvent(FIND_FILE_BUTTON_CLICK);
       Shortcuts.focusSearchFile();
+    },
+    handleBlame() {
+      InternalEvents.trackEvent('open_blame_viewer_on_blob_page');
+      // The header shares the blob viewer's router, which shows blame when the query changes.
+      // Line highlighting sets the hash outside the router, so read it from window.location.
+      this.$router.push({
+        query: { ...this.$route.query, blame: '1' },
+        hash: window.location.hash,
+      });
     },
   },
 };
@@ -57,7 +73,7 @@ export default {
     <gl-disclosure-dropdown-item
       :aria-keyshortcuts="findFileShortcutKey"
       data-testid="find"
-      class="@sm/panel:gl-hidden"
+      class="@md/panel:gl-hidden"
       @action="handleFindFile"
     >
       <template #list-item>
@@ -74,6 +90,7 @@ export default {
       :item="blameItem"
       class="js-blob-blame-link @sm/panel:gl-hidden"
       data-testid="blame-dropdown-item"
+      @action="handleBlame"
     />
     <permalink-dropdown-item :permalink-path="permalinkPath" source="blob" />
   </gl-disclosure-dropdown-group>

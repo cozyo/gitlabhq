@@ -318,6 +318,19 @@ RSpec.describe Gitlab::Database::Partitioning::Time::DailyStrategy, feature_cate
         end
       end
 
+      context 'with a retention callable' do
+        let(:retention_period) { -> { 2.days } }
+
+        it 'reads the callable once per extra_partitions call' do
+          expect(retention_period).to receive(:call).once.and_call_original
+
+          expect(extra_partitions).to contain_exactly(
+            time_partition(table_name, nil, '2020-05-01', "#{model.table_name}_00000000"),
+            time_partition(table_name, '2020-05-01', '2020-05-02', "#{model.table_name}_20200501")
+          )
+        end
+      end
+
       context 'with a time retention policy of 1 day' do
         let(:retention_period) { 1.day }
 

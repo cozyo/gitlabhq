@@ -8,7 +8,14 @@ import {
 
 // EE overrides these.
 export const getRoleDropdownItems = roleDropdownItems;
-export const getMemberRole = initialSelectedRole;
+
+export const getMemberRole = (roles, member) => {
+  const { stringValue, integerValue, memberRoleId } = member.accessLevel;
+  const role = initialSelectedRole(roles, member);
+  // The roles are the ones the current user can assign. The member's role is not always one of them, for example an
+  // Owner seen by a Maintainer, or any project member seen by a logged out user, so fall back to the member's role data.
+  return role || { text: stringValue, value: integerValue, memberRoleId };
+};
 
 // The API to update members uses different property names for the access level, depending on each member's namespace
 const ACCESS_LEVEL_PROPERTY_NAME = {

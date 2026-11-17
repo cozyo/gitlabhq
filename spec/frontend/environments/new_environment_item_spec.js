@@ -27,7 +27,7 @@ describe('~/environments/components/new_environment_item.vue', () => {
     return createMockApollo();
   };
 
-  const createWrapper = ({ propsData = {}, provideData = {}, apolloProvider } = {}) =>
+  const createWrapper = ({ propsData = {}, apolloProvider } = {}) =>
     shallowMountExtended(EnvironmentItem, {
       apolloProvider,
       propsData: { environment: resolvedEnvironment, ...propsData },
@@ -35,7 +35,6 @@ describe('~/environments/components/new_environment_item.vue', () => {
         helpPagePath: '/help',
         projectId: '1',
         projectPath: '/1',
-        ...provideData,
       },
       stubs: { GlSprintf, TimeAgoTooltip },
     });

@@ -279,6 +279,15 @@ RSpec.describe API::DebianProjectPackages, feature_category: :package_registry d
 
       it_behaves_like 'Debian packages write endpoint', 'upload authorize', :created, nil
 
+      context 'for the maximum file size' do
+        include_context 'Debian repository access', :public, :developer, :basic do
+          let(:maximum_size) { container.actual_limits.debian_max_file_size }
+
+          it_behaves_like 'sending the maximum size and its error response to Workhorse',
+            content_type: 'text/plain'
+        end
+      end
+
       it_behaves_like 'updating personal access token last used' do
         let(:containers) { { private: private_container, public: public_container } }
         let(:container) { containers[:private] }

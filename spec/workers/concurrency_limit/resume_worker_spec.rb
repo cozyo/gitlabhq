@@ -10,6 +10,7 @@ RSpec.describe ConcurrencyLimit::ResumeWorker, feature_category: :scalability do
 
   describe '#perform' do
     before do
+      stub_feature_flags("sidekiq_concurrency_limit_use_free_slots_#{worker_with_concurrency_limit.name}" => false)
       allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:resume_processing!)
       allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:cleanup_stale_trackers)
       allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService)
@@ -21,10 +22,10 @@ RSpec.describe ConcurrencyLimit::ResumeWorker, feature_category: :scalability do
 
       context 'when worker is being limited' do
         before do
-          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:queue_size)
-            .and_return(0)
-          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:queue_size)
-            .with(worker_with_concurrency_limit.name).and_return(10000)
+          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:has_jobs_in_queue?)
+            .and_return(false)
+          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:has_jobs_in_queue?)
+            .with(worker_with_concurrency_limit.name).and_return(true)
         end
 
         it 'schedules workers' do
@@ -121,8 +122,8 @@ RSpec.describe ConcurrencyLimit::ResumeWorker, feature_category: :scalability do
       context 'when there are no jobs in the queue' do
         before do
           allow(worker_with_concurrency_limit).to receive(:get_concurrency_limit).and_return(10)
-          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:queue_size)
-            .and_return(0)
+          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:has_jobs_in_queue?)
+            .and_return(false)
         end
 
         it 'does not schedule workers' do
@@ -135,8 +136,8 @@ RSpec.describe ConcurrencyLimit::ResumeWorker, feature_category: :scalability do
       context 'when worker is not enabled to use concurrency limit middleware' do
         before do
           allow(worker_with_concurrency_limit).to receive(:get_concurrency_limit).and_return(0)
-          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:queue_size)
-            .and_return(0)
+          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:has_jobs_in_queue?)
+            .and_return(false)
         end
 
         it 'does not schedule workers' do
@@ -150,15 +151,28 @@ RSpec.describe ConcurrencyLimit::ResumeWorker, feature_category: :scalability do
     context 'when worker_name is present' do
       subject(:perform) { worker.perform(worker_with_concurrency_limit.name) }
 
+      context 'when the worker class cannot be found' do
+        subject(:perform) { worker.perform('NonExistentWorker') }
+
+        it 'does nothing' do
+          expect(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService)
+            .not_to receive(:has_jobs_in_queue?)
+
+          perform
+        end
+      end
+
       context 'when there are no jobs in the queue' do
         before do
           allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive_messages(
-            current_limit: 10, queue_size: 0)
+            current_limit: 10, has_jobs_in_queue?: false)
         end
 
         it 'does nothing' do
           expect(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService)
             .not_to receive(:resume_processing!)
+          expect(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService)
+            .not_to receive(:estimated_queue_size)
 
           perform
         end
@@ -172,15 +186,19 @@ RSpec.describe ConcurrencyLimit::ResumeWorker, feature_category: :scalability do
 
       context 'when there are jobs in the queue' do
         before do
-          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:queue_size)
-            .and_return(0)
-          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:queue_size)
+          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:has_jobs_in_queue?)
+            .and_return(false)
+          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:has_jobs_in_queue?)
+            .with(worker_with_concurrency_limit.name).and_return(true)
+          allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).to receive(:estimated_queue_size)
             .with(worker_with_concurrency_limit.name).and_return(10000)
         end
 
         it 'logs worker concurrency limit stats' do
+          expect(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService).not_to receive(:queue_size)
           # note that we stub all workers limit to 0 except worker_with_concurrency_limit
-          expect(Gitlab::SidekiqLogging::ConcurrencyLimitLogger.instance).to receive(:worker_stats_log).once
+          expect(Gitlab::SidekiqLogging::ConcurrencyLimitLogger.instance)
+            .to receive(:worker_stats_log).with(worker_with_concurrency_limit.name, anything, 10000, anything).once
 
           perform
         end
@@ -194,6 +212,19 @@ RSpec.describe ConcurrencyLimit::ResumeWorker, feature_category: :scalability do
           perform
 
           expect(worker.logging_extras).to eq({ "extra.concurrency_limit_resume_worker.resumed_jobs" => 10 })
+        end
+
+        context 'when resuming drains the queue' do
+          before do
+            allow(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService)
+              .to receive(:has_jobs_in_queue?).with(worker_with_concurrency_limit.name).and_return(true, false)
+          end
+
+          it 'does not reschedule itself' do
+            expect(Sidekiq::Client).not_to receive(:enqueue_to_in)
+
+            perform
+          end
         end
 
         context 'when current_limit is present in Redis' do
@@ -266,6 +297,29 @@ RSpec.describe ConcurrencyLimit::ResumeWorker, feature_category: :scalability do
               .not_to receive(:resume_processing!)
 
             perform
+          end
+
+          it 'waits for the cron instead of rescheduling itself' do
+            expect(Sidekiq::Client).not_to receive(:enqueue_to_in)
+
+            perform
+          end
+
+          context 'when the worker uses free slots' do
+            before do
+              stub_feature_flags(
+                "sidekiq_concurrency_limit_use_free_slots_#{worker_with_concurrency_limit.name}" => true)
+            end
+
+            it 'reschedules itself without resuming', :aggregate_failures do
+              expect(Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService)
+                .not_to receive(:resume_processing!)
+              expect(Sidekiq::Client).to receive(:enqueue_to_in).with(
+                ::Gitlab::SidekiqConfig::WorkerRouter.global.route(worker_with_concurrency_limit),
+                described_class::RESCHEDULE_DELAY, described_class, worker_with_concurrency_limit.name)
+
+              perform
+            end
           end
         end
 

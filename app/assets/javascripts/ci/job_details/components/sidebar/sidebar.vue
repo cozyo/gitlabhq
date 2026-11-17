@@ -56,6 +56,9 @@ export default {
     selectedStageData() {
       return this.stages.find((val) => val.name === this.selectedStage);
     },
+    selectedStageId() {
+      return this.selectedStageData?.id ?? null;
+    },
     shouldShowJobRetryForwardDeploymentModal() {
       return this.job.retry_path && this.hasForwardDeploymentFailure;
     },
@@ -64,16 +67,6 @@ export default {
     },
     reports() {
       return this.job?.reports || [];
-    },
-  },
-  watch: {
-    job(value, oldValue) {
-      const hasNewStatus = value.status.text !== oldValue.status.text;
-      const isCurrentStage = value?.stage === this.selectedStage;
-
-      if (hasNewStatus && isCurrentStage) {
-        this.fetchJobsForStage(this.selectedStageData);
-      }
     },
   },
   methods: {
@@ -112,7 +105,13 @@ export default {
       @request-sidebar-stage-dropdown="fetchJobsForStage"
     />
 
-    <jobs-container v-if="jobs.length" :job-id="job.id" :jobs="jobs" />
+    <jobs-container
+      v-if="jobs.length"
+      :job-id="job.id"
+      :jobs="jobs"
+      :stage-id="selectedStageId"
+      @refetch-jobs="fetchJobsForStage(selectedStageData)"
+    />
 
     <job-retry-forward-deployment-modal
       v-if="shouldShowJobRetryForwardDeploymentModal"

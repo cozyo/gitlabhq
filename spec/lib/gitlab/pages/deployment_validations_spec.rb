@@ -189,7 +189,7 @@ RSpec.describe Gitlab::Pages::DeploymentValidations, :aggregate_failures, featur
         :failed,
         pipeline: pipeline,
         ref: build.ref,
-        stage: "deploy",
+        ci_stage: create(:ci_stage, name: "deploy", pipeline: pipeline),
         name: "pages:deploy"
       )
     end

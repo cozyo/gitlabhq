@@ -377,6 +377,21 @@ RSpec.describe API::PagesDomains, feature_category: :pages do
         let(:boundary_object) { project }
         let(:request) { post api(route, personal_access_token: pat), params: params }
       end
+
+      context 'when the create rate limit is exceeded', :clean_gitlab_redis_rate_limiting do
+        before do
+          20.times { Gitlab::ApplicationRateLimiter.throttled?(:pages_domain_create, scope: { user: user }) }
+        end
+
+        it 'returns 429 with Retry-After', :aggregate_failures do
+          expect { post api(route, user), params: params }.not_to change { PagesDomain.count }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(response.headers['Retry-After']).to eq(1.day.to_i)
+          expect(response.headers['RateLimit-Name']).to eq('pages_domain_create')
+          expect(json_response).to eq('message' => { 'error' => Gitlab::ApplicationRateLimiter.throttled_error_message })
+        end
+      end
     end
 
     context 'when user is a developer' do
@@ -669,6 +684,85 @@ RSpec.describe API::PagesDomains, feature_category: :pages do
 
           expect(response).to have_gitlab_http_status(:unprocessable_entity)
           expect(json_response['message']).to eq('Verification failed')
+        end
+      end
+
+      context 'with the verify rate limit' do
+        let_it_be(:other_user) { create(:user, maintainer_of: project) }
+
+        before do
+          allow_next_instance_of(VerifyPagesDomainService) do |service|
+            allow(service).to receive(:execute).and_return({ status: :success })
+          end
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :pages_domain_verify do
+          let(:current_user) { user }
+
+          def request
+            put api(verify_domain_path, user)
+          end
+
+          def request_with_second_scope
+            put api(verify_domain_path, other_user)
+          end
+        end
+
+        context 'with real counts', :clean_gitlab_redis_rate_limiting do
+          it 'blocks the request after 5 verifies' do
+            5.times do
+              put api(verify_domain_path, user)
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            put api(verify_domain_path, user)
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+
+          context 'when the pages_domain_rate_limits flag is disabled' do
+            before do
+              stub_feature_flags(pages_domain_rate_limits: false)
+            end
+
+            it 'logs but does not block requests over the limit' do
+              rate_limit_state = []
+              allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_wrap_original do |original, *args|
+                original.call(*args)
+                rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+              end
+              expect(Gitlab::AuthLogger).not_to receive(:error)
+
+              6.times do
+                put api(verify_domain_path, user)
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+
+              expect(rate_limit_state).to include('applimiter_pages_domain_verify:limit_pages_domain_verifies_by_user_log:log')
+            end
+          end
+        end
+
+        context 'when an admin sets pages_domain_verify_limit', :clean_gitlab_redis_rate_limiting do
+          it 'uses the setting as the limit' do
+            stub_application_setting(pages_domain_verify_limit: 1)
+
+            put api(verify_domain_path, user)
+            expect(response).to have_gitlab_http_status(:ok)
+
+            put api(verify_domain_path, user)
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+
+          it 'does not limit verifies when the setting is 0' do
+            stub_application_setting(pages_domain_verify_limit: 0)
+
+            6.times { put api(verify_domain_path, user) }
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
         end
       end
     end

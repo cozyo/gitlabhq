@@ -33,13 +33,17 @@ RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
         resolve_work_item_id
       end
 
+      def test_resolve_work_item
+        resolve_work_item
+      end
+
       def test_validate_no_quick_actions!(text, field_name: 'text')
         validate_no_quick_actions!(text, field_name: field_name)
       end
     end
   end
 
-  let(:tool) { test_tool_class.new(current_user: user, params: params) }
+  let(:tool) { test_tool_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -193,6 +197,16 @@ RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
     end
   end
 
+  describe '#resolve_work_item' do
+    let(:params) { { project_id: project.full_path, work_item_iid: work_item.iid } }
+
+    it 'returns the resolved work item record' do
+      expect(::WorkItem).not_to receive(:find_by_id)
+
+      expect(tool.test_resolve_work_item).to eq(work_item)
+    end
+  end
+
   describe '#validate_no_quick_actions!' do
     context 'when text contains no quick actions' do
       it 'does not raise error for regular text' do
@@ -286,31 +300,13 @@ RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
       end
     end
 
-    describe '#resolve_work_item_from_params' do
+    describe '#find_work_item_from_params' do
       let(:params) { { project_id: project.id.to_s, work_item_iid: work_item.iid } }
 
-      it 'finds work item and returns global ID' do
-        result = tool.send(:resolve_work_item_from_params)
+      it 'finds work item and returns the record' do
+        result = tool.send(:find_work_item_from_params)
 
-        expect(result).to eq(work_item.to_global_id.to_s)
-      end
-
-      context 'when work_item_iid is missing' do
-        let(:params) { { project_id: project.id.to_s } }
-
-        it 'raises ArgumentError' do
-          expect { tool.send(:resolve_work_item_from_params) }
-            .to raise_error(ArgumentError, 'Must provide work_item_iid')
-        end
-      end
-
-      context 'when work item does not exist' do
-        let(:params) { { project_id: project.id.to_s, work_item_iid: 99999 } }
-
-        it 'raises ArgumentError' do
-          expect { tool.send(:resolve_work_item_from_params) }
-            .to raise_error(not_found_error, 'Work item #99999 not found or inaccessible')
-        end
+        expect(result).to eq(work_item)
       end
     end
   end

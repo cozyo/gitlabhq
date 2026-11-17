@@ -96,6 +96,9 @@ export default {
   },
   apollo: {
     issuable: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return assigneesQueries[this.issuableType].query;
       },

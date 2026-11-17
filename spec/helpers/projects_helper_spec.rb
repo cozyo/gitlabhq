@@ -809,17 +809,6 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     end
   end
 
-  describe '#remove_project_message' do
-    subject(:message) { helper.remove_project_message }
-
-    specify do
-      deletion_date = helper.permanent_deletion_date_formatted(Date.current)
-
-      expect(message).to eq "Deleting a project places it into a read-only state until #{deletion_date}, " \
-        "at which point the project will be permanently deleted. Are you ABSOLUTELY sure?"
-    end
-  end
-
   describe '#transfer_project_message' do
     let(:project) { build_stubbed(:project, name: 'My Test  Project') }
 
@@ -1021,9 +1010,6 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
         current_user = user if has_user
 
         allow(helper).to receive(:current_user).and_return(current_user)
-        allow(user).to receive(:can?).and_call_original
-        allow(user).to receive(:can?).with(:fork_project, project).and_return(true)
-        allow(user).to receive(:can?).with(:create_projects, anything).and_return(true)
         allow(user).to receive(:already_forked?).with(project).and_return(project_already_forked)
         allow(user).to receive(:has_groups_allowing_project_creation?).and_return(has_groups_allowing_project_creation)
 
@@ -1924,6 +1910,26 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
         expect(data[:service_ping_settings_path]).to be_present
       end
     end
+
+    context 'when registration features can be prompted' do
+      before do
+        allow(helper).to receive(:registration_features_can_be_prompted?).and_return(true)
+      end
+
+      it 'shows the repository size limit CTA' do
+        expect(data).to include(show_repository_size_limit_cta: 'true')
+      end
+    end
+
+    context 'when registration features cannot be prompted' do
+      before do
+        allow(helper).to receive(:registration_features_can_be_prompted?).and_return(false)
+      end
+
+      it 'does not show the repository size limit CTA' do
+        expect(data).to include(show_repository_size_limit_cta: 'false')
+      end
+    end
   end
 
   context 'with a project in a group' do
@@ -1984,6 +1990,56 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
       context 'when project and ancestor is not archived' do
         it { is_expected.to be(false) }
       end
+    end
+  end
+
+  describe '#show_no_code_access_info?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject { helper.show_no_code_access_info?(project) }
+
+    where(:signed_in, :repository_access_level, :empty_repo, :read_code, :expected) do
+      true  | ProjectFeature::PRIVATE  | false | false | true
+      true  | ProjectFeature::ENABLED  | false | false | true
+      true  | ProjectFeature::PRIVATE  | false | true  | false
+      true  | ProjectFeature::DISABLED | false | false | false
+      true  | ProjectFeature::PRIVATE  | true  | false | false
+      false | ProjectFeature::PRIVATE  | false | false | false
+    end
+
+    with_them do
+      before do
+        allow(helper).to receive(:current_user).and_return(signed_in ? user : nil)
+        allow(project).to receive_messages(repository_access_level: repository_access_level, empty_repo?: empty_repo)
+        allow(helper).to receive(:can?).with(user, :read_code, project).and_return(read_code)
+      end
+
+      it { is_expected.to be(expected) }
+    end
+  end
+
+  describe '#show_no_wiki_access_info?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject { helper.show_no_wiki_access_info?(project) }
+
+    where(:signed_in, :wiki_access_level, :read_wiki, :wiki_exists, :expected) do
+      true  | ProjectFeature::PRIVATE  | false | true  | true
+      true  | ProjectFeature::ENABLED  | false | true  | true
+      true  | ProjectFeature::PRIVATE  | false | false | false
+      true  | ProjectFeature::PRIVATE  | true  | true  | false
+      true  | ProjectFeature::DISABLED | false | true  | false
+      false | ProjectFeature::PRIVATE  | false | true  | false
+    end
+
+    with_them do
+      before do
+        allow(helper).to receive(:current_user).and_return(signed_in ? user : nil)
+        allow(project).to receive_messages(wiki_access_level: wiki_access_level, wiki_repository_exists?: wiki_exists)
+        allow(helper).to receive(:can?).with(user, :read_wiki, project).and_return(read_wiki)
+      end
+
+      it { is_expected.to be(expected) }
     end
   end
 

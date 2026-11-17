@@ -31,7 +31,7 @@ RSpec.describe 'User comments on a diff', :js, feature_category: :code_review_wo
     end
   end
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be_with_refind(:project) { create(:project, :repository) }
   let_it_be(:user) { create(:user) }
 
   let(:merge_request) do
@@ -413,6 +413,32 @@ RSpec.describe 'User comments on a diff', :js, feature_category: :code_review_wo
     end
   end
 
+  context 'with a custom suggestion commit message' do
+    let(:file_path) { sample_compare.changes[1][:file_path] }
+    let(:line_code) { sample_compare.changes[1][:line_code] }
+    let(:line_holder) { find_line(line_code, file_path) }
+
+    before do
+      project.update!(suggestion_commit_message: 'Apply to %{branch_name} in %{project_path} by %{username}')
+      visit(diffs_project_merge_request_path(project, merge_request))
+
+      click_diff_line(line_holder)
+      next_discussion_row(line_holder).fill_in('note[note]', with: "```suggestion\n# change to a comment\n```")
+      click_button('Add comment now')
+    end
+
+    it 'fills the branch, project and user placeholders in the default commit message' do
+      within(next_discussion_row(line_holder)) do
+        click_button('Apply suggestion')
+
+        expect(page).to have_field(
+          'Commit message',
+          placeholder: "Apply to #{merge_request.source_branch} in #{project.path} by #{user.username}"
+        )
+      end
+    end
+  end
+
   context 'failed to load metadata' do
     let(:file_path) { sample_compare.changes[1][:file_path] }
     let(:line_code) { sample_compare.changes[1][:line_code] }
@@ -437,9 +463,7 @@ RSpec.describe 'User comments on a diff', :js, feature_category: :code_review_wo
       wait_for_requests
     end
 
-    it 'displays an error',
-      skip: 'Rapid Diffs does not request diffs_metadata, so the warning never renders; ' \
-        'https://gitlab.com/gitlab-org/gitlab/-/issues/628509' do
+    it 'displays an error' do
       within_testid('discussion-content') do
         click_button('Apply suggestion')
 

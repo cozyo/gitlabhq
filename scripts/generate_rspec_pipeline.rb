@@ -11,6 +11,9 @@ require_relative '../tooling/quality/test_level'
 # Class to generate RSpec test child pipeline with dynamically parallelized jobs.
 class GenerateRspecPipeline
   SKIP_PIPELINE_YML_FILE = ".gitlab/ci/overrides/skip.yml"
+  # Predictive pipelines run a small subset of files and never approach the `parallel:`
+  # max, so they keep unit as a single level. The full pipeline splits unit into
+  # unit_a/unit_b (see Quality::TestLevel) but that split is not needed here.
   TEST_LEVELS = %i[migration background_migration unit integration system].freeze
   # 44 matches the highest parallelization used in the full (non-predictive) pipeline (unit tests).
   # Predictive pipelines run a subset of files, so they will never need more than this.
@@ -260,7 +263,7 @@ class GenerateRspecPipeline
   end
 
   def test_level_service
-    @test_level_service ||= Quality::TestLevel.new(test_suite_prefix)
+    @test_level_service ||= Quality::TestLevel.new(test_suite_prefix.to_s)
   end
 
   def tier_2_or_above?

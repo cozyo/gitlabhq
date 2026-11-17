@@ -1,8 +1,8 @@
 ---
 stage: GitLab Dedicated
 group: US Public Sector Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: Single-tenant SaaS solution for government agencies and regulated industries.
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Single-tenant SaaS solution for US government agencies and regulated industries.
 title: GitLab Dedicated for Government
 ---
 
@@ -13,8 +13,7 @@ title: GitLab Dedicated for Government
 
 {{< /details >}}
 
-GitLab Dedicated for Government is a single-tenant SaaS solution designed for
-government agencies and organizations in regulated industries. GitLab manages
+GitLab Dedicated for Government is a single-tenant SaaS solution designed for US government agencies and organizations in regulated industries. GitLab manages
 all infrastructure, operations, and compliance requirements, so your teams can
 focus on development.
 
@@ -23,7 +22,6 @@ Your instance has the following capabilities:
 - The complete GitLab Ultimate feature set and DevSecOps platform
 - Isolated infrastructure in a dedicated AWS account deployed on
   [AWS GovCloud](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/whatis.html)
-  in the US-West region
 - High availability and disaster recovery
 
 ## Compliance certifications
@@ -46,7 +44,7 @@ Your instance includes the following security controls:
 
 - FedRAMP Moderate and GovRAMP compliance with continuous monitoring aligned to
   federal and state requirements
-- Data sovereignty guaranteed through AWS GovCloud infrastructure in the US-West region
+- Data sovereignty guaranteed through AWS GovCloud infrastructure
 - Isolated infrastructure in a dedicated AWS account separate from all other tenants
 - Encryption standards that meet FIPS requirements for data at rest and in transit
 - Access controls that follow the principle of least privilege with comprehensive audit trails
@@ -58,7 +56,7 @@ and the [secure configuration guide](../../security/dedicated_for_government_sec
 ### Data residency and infrastructure isolation
 
 To meet US data residency requirements, your instance is deployed on
-[AWS GovCloud](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/whatis.html) in the US-West region.
+[AWS GovCloud](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/whatis.html).
 The GitLab instance runs exclusively on AWS GovCloud. Your own workloads and adjacent systems can run on any platform,
 including GCP or Azure, and integrate with your instance.
 
@@ -142,8 +140,11 @@ Available features include:
 - [GitLab Duo Vulnerability Explanation](../../user/application_security/analyze/duo.md)
 - [GitLab Duo Vulnerability Resolution](../../user/application_security/remediate/duo.md)
 - [GitLab Duo Chat](../../user/gitlab_duo_chat/_index.md)
+- [GitLab Duo Agentic Chat](../../user/gitlab_duo_chat/agentic_chat.md)
+- [Foundational agents](../../user/duo_agent_platform/agents/foundational_agents/_index.md)
 
-[GitLab Duo Agent Platform](../../user/duo_agent_platform/_index.md) is not available on GitLab Dedicated for Government.
+GitLab Duo Agent Platform capabilities are authorized for use in GitLab Dedicated for Government on a per-capability basis.
+For more information, see the [shared responsibility model](../../security/dedicated_for_government_shared_responsibility_model.md#gitlab-duo-and-gitlab-duo-agent-platform).
 
 ## Unavailable features
 
@@ -169,15 +170,15 @@ some GitLab features are not available in GitLab Dedicated for Government.
 
 | Feature                                                            | Alternative |
 | ------------------------------------------------------------------ | ----------- |
-| [GitLab Duo Agent Platform](../../user/duo_agent_platform/_index.md) | No autonomous workflow alternative. Use [other GitLab Duo features](#gitlab-duo) instead |
+| [GitLab Duo Agent Platform flows and external agents](../../user/duo_agent_platform/_index.md) | Not authorized for use in GitLab Dedicated for Government. Use Agentic Chat or foundational agents instead |
 | [Server-side Git hooks](../../administration/server_hooks.md) | Use [push rules](../../user/project/repository/push_rules.md) or [webhooks](../../user/project/integrations/webhooks.md) |
 | Features configured outside of the GitLab user interface           | Contact support |
 
 ### Application features
 
-GitLab Pages is not available when a custom domain is configured.
-When you configure a custom domain, the original `tenant_name.gitlab-dedicated.com`
-domain is no longer available, which prevents GitLab Pages from functioning.
+GitLab Pages custom domains are not available.
+Pages sites use the default Pages URL, `<tenant_name>.gitlab-dedicated-pages.us`,
+regardless of any custom domain configured for your instance.
 
 ### Operational features
 

@@ -13,6 +13,10 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
     allow(Gitlab.config.gitlab).to receive(:server_fqdn).and_return(server_fqdn)
   end
 
+  around do |example|
+    ::Gitlab::Ci::Config::FeatureFlags.with_actor(nil) { example.run }
+  end
+
   shared_context 'with catalog resource project with components' do
     let_it_be(:project, freeze: false) do
       create(
@@ -403,6 +407,202 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
     end
   end
 
+  describe '#fetch_content! from a bundle' do
+    let_it_be(:bundled_resource) do
+      create(:ci_catalog_bundled_resource, server_fqdn: 'acme.com', full_path: 'components/sast')
+    end
+
+    let_it_be(:source_project) { create(:project, path: 'sast', namespace: create(:group, path: 'components')) }
+
+    let(:address) { "acme.com/components/sast/scan@#{version}" }
+    let(:resolutions_counter) { Gitlab::Ci::Pipeline::Metrics.component_bundle_resolutions_counter }
+
+    before do
+      stub_object_storage_uploader(
+        config: Gitlab.config.ci_catalog_bundles.object_store,
+        uploader: ::Ci::Catalog::BundledResources::ComponentUploader
+      )
+
+      %w[1.0.0 1.2.0 1.2.5 2.0.0-rc1].each { |semver| bundle_version(semver) }
+    end
+
+    def bundle_version(semver)
+      bundled_version = create(:ci_catalog_bundled_resource_version, bundled_resource: bundled_resource,
+        semver: semver)
+
+      create(:ci_catalog_bundled_resource_component, :remote_store, version: bundled_version, name: 'scan',
+        file: ::CarrierWaveStringFile.new_file(
+          file_content: Gitlab::Ci::Catalog::Bundle::Format.dump(
+            name: 'scan', version: semver, sha: "sha-#{semver}", entry_path: 'templates/scan.yml',
+            files: { 'templates/scan.yml' => "image: scan-#{semver}" }
+          ),
+          filename: 'scan', content_type: 'application/json'
+        ))
+    end
+
+    shared_examples 'counted as a bundle miss' do
+      context 'when the source project is a GitLab-maintained catalog resource' do
+        before do
+          create(:ci_catalog_resource, project: source_project, verification_level: :gitlab_maintained)
+        end
+
+        it 'counts a fallback' do
+          expect { path.fetch_content!(current_user: user) }
+            .to change { resolutions_counter.get(result: 'fallback') }.by(1)
+        end
+      end
+
+      context 'when the source project is not GitLab-maintained' do
+        before do
+          create(:ci_catalog_resource, project: source_project)
+        end
+
+        it 'does not count a fallback' do
+          expect { path.fetch_content!(current_user: user) }
+            .not_to change { resolutions_counter.get(result: 'fallback') }
+        end
+      end
+
+      context 'when the source project does not exist on this instance' do
+        before do
+          allow(Project).to receive(:find_by_full_path).and_return(nil)
+        end
+
+        it 'counts a missing source' do
+          expect { path.fetch_content!(current_user: user) }
+            .to change { resolutions_counter.get(result: 'missing_source') }.by(1)
+            .and not_change { resolutions_counter.get(result: 'fallback') }
+        end
+      end
+    end
+
+    shared_examples 'resolved from the bundle' do |semver|
+      it 'returns the bundled entry file without looking up the source project' do
+        expect(Project).not_to receive(:find_by_full_path)
+
+        result = path.fetch_content!(current_user: user)
+
+        expect(result.content).to eq("image: scan-#{semver}")
+        expect(result.path).to eq('templates/scan.yml')
+        expect(path.bundle).to have_attributes(version: semver, sha: "sha-#{semver}")
+      end
+
+      it 'counts a bundle hit' do
+        expect { path.fetch_content!(current_user: user) }
+          .to change { resolutions_counter.get(result: 'hit') }.by(1)
+      end
+    end
+
+    context 'with an exact version' do
+      let(:version) { '1.2.0' }
+
+      it_behaves_like 'resolved from the bundle', '1.2.0'
+    end
+
+    context 'with ~latest' do
+      let(:version) { '~latest' }
+
+      it_behaves_like 'resolved from the bundle', '1.2.5'
+    end
+
+    context 'with a major version' do
+      let(:version) { '1' }
+
+      it_behaves_like 'resolved from the bundle', '1.2.5'
+    end
+
+    context 'with a major and minor version' do
+      let(:version) { '1.0' }
+
+      it_behaves_like 'resolved from the bundle', '1.0.0'
+    end
+
+    context 'when the bundle is fetched twice in one request', :request_store do
+      let(:version) { '1.2.0' }
+
+      it 'reads the bundle once' do
+        described_class.new(address: address).fetch_content!(current_user: user)
+
+        expect(::Gitlab::Ci::Catalog::Bundle::Reader).not_to receive(:new)
+
+        expect(described_class.new(address: address).fetch_content!(current_user: user).content)
+          .to eq('image: scan-1.2.0')
+      end
+    end
+
+    context 'when no bundled version matches' do
+      let(:version) { '3.0.0' }
+
+      it 'falls back to the source project' do
+        expect(Project).to receive(:find_by_full_path).with('components/sast', follow_redirects: true)
+
+        expect(path.fetch_content!(current_user: user)).to be_nil
+        expect(path.bundle).to be_nil
+      end
+
+      it_behaves_like 'counted as a bundle miss'
+    end
+
+    context 'when the path has no bundled resource and no source project' do
+      let(:address) { 'acme.com/other-group/other-project/scan@1.0.0' }
+
+      it 'does not count a resolution' do
+        expect { path.fetch_content!(current_user: user) }
+          .to not_change { resolutions_counter.get(result: 'fallback') }
+          .and not_change { resolutions_counter.get(result: 'missing_source') }
+      end
+    end
+
+    context 'when the stored bundle cannot be loaded' do
+      let(:version) { '1.2.0' }
+
+      where(:error) do
+        [
+          Gitlab::Ci::Catalog::Bundle::Format::UnsupportedVersionError,
+          JSON::ParserError
+        ]
+      end
+
+      with_them do
+        before do
+          allow(Gitlab::Ci::Catalog::Bundle::Format).to receive(:load).and_raise(error)
+        end
+
+        it 'tracks the error and falls back to the source project' do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(an_instance_of(error), full_path: 'components/sast', component_name: 'scan', semver: '1.2.0')
+          expect(Project).to receive(:find_by_full_path).with('components/sast', follow_redirects: true)
+
+          expect(path.fetch_content!(current_user: user)).to be_nil
+          expect(path.bundle).to be_nil
+        end
+
+        it_behaves_like 'counted as a bundle miss'
+      end
+    end
+
+    context 'when the ci_resolve_components_from_bundle feature flag is disabled' do
+      let(:version) { '1.2.0' }
+
+      before do
+        stub_feature_flags(ci_resolve_components_from_bundle: false)
+      end
+
+      it 'uses the source project' do
+        expect(Project).to receive(:find_by_full_path).with('components/sast', follow_redirects: true)
+
+        expect(path.fetch_content!(current_user: user)).to be_nil
+        expect(path.bundle).to be_nil
+      end
+
+      it 'does not count a resolution' do
+        expect { path.fetch_content!(current_user: user) }
+          .to not_change { resolutions_counter.get(result: 'hit') }
+          .and not_change { resolutions_counter.get(result: 'fallback') }
+      end
+    end
+  end
+
   describe '#matched_version' do
     include_context 'with catalog resource project with components'
 
@@ -689,6 +889,46 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
 
         expect(result.content).to eq('job_a: { script: echo a }')
         expect(result.content).not_to eq('cached: value')
+      end
+    end
+
+    context 'when the component file is blank' do
+      let_it_be(:blank_project) do
+        create(
+          :project, :custom_repo,
+          developers: user,
+          files: {
+            'templates/empty.yml' => '',
+            'templates/shadowed.yml' => '',
+            'templates/shadowed/template.yml' => 'job: { script: echo }'
+          }
+        )
+      end
+
+      let(:project_path) { blank_project.full_path }
+
+      def fetch_twice(component_name)
+        address = "acme.com/#{project_path}/#{component_name}@#{version}"
+
+        Array.new(2) { described_class.new(address: address).fetch_content!(current_user: user).to_h }
+      end
+
+      where(:cache_enabled) { [true, false] }
+
+      with_them do
+        before do
+          stub_feature_flags(ci_cache_component_includes: cache_enabled)
+        end
+
+        it 'returns no content' do
+          expect(fetch_twice('empty')).to all(eq(content: nil, path: nil))
+        end
+
+        it 'returns the template directory content over an empty file' do
+          expect(fetch_twice('shadowed')).to all(
+            eq(content: 'job: { script: echo }', path: 'templates/shadowed/template.yml')
+          )
+        end
       end
     end
 

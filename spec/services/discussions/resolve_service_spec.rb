@@ -27,6 +27,19 @@ RSpec.describe Discussions::ResolveService, feature_category: :code_review_workf
       expect(discussion).to be_resolved
     end
 
+    context 'when the user is throttled' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:discussions_resolve, hash_including(scope: { user: user })).and_return(true)
+      end
+
+      it 'raises an error without resolving the discussion' do
+        expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(discussion).not_to be_resolved
+      end
+    end
+
     it 'tracks thread resolve usage data' do
       expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
         .to receive(:track_resolve_thread_action).with(user: user)
@@ -109,6 +122,14 @@ RSpec.describe Discussions::ResolveService, feature_category: :code_review_workf
       service.execute
 
       expect([discussion, other_discussion]).to all(be_resolved)
+    end
+
+    it 'posts the resolved all threads note when it resolves the last open threads at once' do
+      other_discussion = create(:diff_note_on_merge_request, noteable: merge_request, project: project).to_discussion
+
+      expect(SystemNoteService).to receive(:resolve_all_discussions).with(merge_request, project, user).once
+
+      described_class.new(project, user, one_or_more_discussions: [discussion, other_discussion]).execute
     end
 
     it 'raises an argument error if discussions do not belong to the same noteable' do

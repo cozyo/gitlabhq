@@ -18,9 +18,7 @@ module WorkItems
     end
 
     def widget_preloads
-      preloads = [:assignees, :work_item_parent, :milestone, :dates_source, :labels]
-      preloads << :timelogs unless preload_associations_in_batches?
-      preloads
+      [:assignees, :work_item_parent, :milestone, :dates_source, :labels]
     end
 
     def header_to_value_hash
@@ -93,17 +91,11 @@ module WorkItems
     def total_time_spent_for(work_item)
       return unless work_item.get_widget(:time_tracking)
 
-      ::Gitlab::TimeTrackingFormatter.output(batched_time_spent_for(work_item))
+      ::Gitlab::TimeTrackingFormatter.output(@time_spent_by_id[work_item.id].to_i)
     end
 
     def on_batch_loaded(records)
       @time_spent_by_id = ::Timelog.total_time_spent_by_issue_id(records.map(&:id))
-    end
-
-    def batched_time_spent_for(work_item)
-      return @time_spent_by_id[work_item.id].to_i if @time_spent_by_id
-
-      work_item.timelogs.sum(&:time_spent)
     end
 
     def widget_value_for(work_item, widget_name, attr = nil)
@@ -115,7 +107,7 @@ module WorkItems
     end
 
     def preload_associations_in_batches?
-      Feature.enabled?(:export_csv_preload_in_batches, resource_parent)
+      true
     end
   end
 end

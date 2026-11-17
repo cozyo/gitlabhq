@@ -5,7 +5,7 @@ import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 
 const mockCount = 2;
 
-describe('RunnerTypeBadge', () => {
+describe('RunnerManagersBadge', () => {
   let wrapper;
 
   const findBadge = () => wrapper.findComponent(GlBadge);

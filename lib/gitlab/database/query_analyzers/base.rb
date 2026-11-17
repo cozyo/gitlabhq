@@ -36,7 +36,7 @@ module Gitlab
         # globally in RSpec since we don't run
         # different tests concurrently.
         class << self
-          attr_writer :suppress_in_rspec
+          attr_accessor :suppress_in_rspec
         end
 
         # During database decomposition, db migrations using tables that will be decomposed

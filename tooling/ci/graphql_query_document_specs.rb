@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require_relative '../lib/tooling/mappings/graphql_query_document_mappings'
+require_relative '../quality/test_level'
 
 module CI
   # Picks the integration specs that read a changed GraphQL query file.
@@ -31,9 +32,9 @@ module CI
 
       case scope
       when 'ee'
-        specs.select { |spec_file| spec_file.start_with?('ee/') }
+        specs.select { |spec_file| spec_file.match?(Quality::TestLevel::EE_SPEC_PATH) }
       when 'foss'
-        specs.reject { |spec_file| spec_file.start_with?('ee/') }
+        specs.reject { |spec_file| spec_file.match?(Quality::TestLevel::EE_SPEC_PATH) }
       else
         specs
       end

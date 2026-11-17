@@ -1,4 +1,5 @@
-import Vue from 'vue';
+import { GlButton } from '@gitlab/ui';
+import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
@@ -12,8 +13,8 @@ import BoardColumn from '~/work_items/board/components/board_column.vue';
 import ColumnHeader from '~/work_items/board/components/column_header.vue';
 import WorkItemCard from '~/work_items/board/components/work_item_card.vue';
 import WorkItemCardSkeleton from '~/work_items/board/components/work_item_card_skeleton.vue';
-import WorkItemChildrenLoadMore from '~/work_items/components/shared/work_item_children_load_more.vue';
 import { boardColumnQueryVariables } from '~/work_items/board/utils';
+import { FOCUS_NEXT, FOCUS_PREVIOUS } from '~/work_items/board/keyboard_navigation';
 import {
   addWorkItemToColumn,
   removeWorkItemFromColumn,
@@ -55,7 +56,7 @@ describe.each([
   const findWorkItemCards = () => wrapper.findAllComponents(WorkItemCard);
   const findEmptyState = () => wrapper.findByTestId('empty-state');
   const findErrorState = () => wrapper.findByTestId('error-state');
-  const findLoadMore = () => wrapper.findComponent(WorkItemChildrenLoadMore);
+  const findLoadMore = () => wrapper.findComponentByTestId('load-more-button');
   const findLoadMoreError = () => wrapper.findByTestId('load-more-error');
   const findDraggable = () => wrapper.findComponent(DraggableCompat);
 
@@ -72,11 +73,12 @@ describe.each([
     headerDecoration: (value) => ({ type: 'icon', name: value.iconName, color: value.color }),
   };
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = ({ props = {}, stubs = {}, attachTo } = {}) => {
     apolloProvider = createMockApollo([[query, queryHandler]]);
 
     wrapper = shallowMountExtended(BoardColumn, {
       apolloProvider,
+      attachTo,
       provide: {
         glFeatures,
       },
@@ -91,6 +93,7 @@ describe.each([
             <slot name="footer"></slot>
           </ul>`,
         }),
+        ...stubs,
       },
       propsData: {
         value: mockStatus,
@@ -180,6 +183,17 @@ describe.each([
       findColumnHeader().vm.$emit('create-item');
 
       expect(wrapper.emitted('create-item')).toEqual([[mockStatus]]);
+    });
+
+    describe('when the create button should take focus', () => {
+      beforeEach(async () => {
+        createComponent({ props: { canCreateWorkItem: true, focusCreateButton: true } });
+        await waitForPromises();
+      });
+
+      it('passes focusCreateButton to ColumnHeader', () => {
+        expect(findColumnHeader().props('focusCreateButton')).toBe(true);
+      });
     });
   });
 
@@ -438,6 +452,197 @@ describe.each([
     });
   });
 
+  describe('moving a card to another list', () => {
+    const nodes = [buildWorkItemNode(1), buildWorkItemNode(2)];
+    const otherList = { id: 'other-list', name: 'Other list' };
+    const blockedList = { id: 'blocked-list', name: 'Blocked list' };
+    const findMoveTargetIds = () =>
+      findWorkItemCards()
+        .at(0)
+        .props('moveTargets')
+        .map(({ id }) => id);
+
+    beforeEach(() => {
+      queryHandler.mockResolvedValue(buildResponse(nodes));
+    });
+
+    it('offers each card every list except its own', async () => {
+      createComponent({ props: { moveTargets: [mockStatus, otherList] } });
+      await waitForPromises();
+
+      expect(findMoveTargetIds()).toEqual([otherList.id]);
+    });
+
+    it('leaves out lists the strategy does not allow for the card', async () => {
+      const gateData = { allowedStatusesByTypeId: {} };
+      const isDropAllowed = jest.fn(({ value }) => value.id !== blockedList.id);
+      createComponent({
+        props: {
+          moveTargets: [otherList, blockedList],
+          gateData,
+          strategy: { ...mockStrategy, isDropAllowed },
+        },
+      });
+      await waitForPromises();
+
+      expect(findMoveTargetIds()).toEqual([otherList.id]);
+      expect(isDropAllowed).toHaveBeenCalledWith({
+        item: expect.objectContaining({ id: nodes[0].id }),
+        value: blockedList,
+        gateData,
+      });
+    });
+
+    it('emits card-move-to-list with the card and the target list', async () => {
+      createComponent();
+      await waitForPromises();
+
+      const target = { id: 'target-list', name: 'Target list' };
+      findWorkItemCards().at(1).vm.$emit('move-to-list', target);
+
+      expect(wrapper.emitted('card-move-to-list')).toEqual([
+        [{ workItemId: nodes[1].id, oldIndex: 1, toValue: target }],
+      ]);
+    });
+  });
+
+  describe('card list', () => {
+    beforeEach(async () => {
+      createComponent();
+      await waitForPromises();
+    });
+
+    it('names the card list after the column', () => {
+      expect(findDraggable().attributes('aria-label')).toBe('To do');
+    });
+  });
+
+  describe('column body', () => {
+    const findColumnBody = () => wrapper.find('[role="group"]');
+
+    describe('by default', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('is a group named after the column', () => {
+        expect(findColumnBody().attributes('aria-label')).toBe('To do');
+      });
+
+      it('is described by the keyboard hint', () => {
+        const hint = wrapper.findByTestId('column-keyboard-hint');
+
+        expect(findColumnBody().attributes('aria-describedby')).toBe(hint.attributes('id'));
+        expect(hint.text()).toBe(
+          'Use the left and right arrow keys to move between lists. Press Tab to move into the cards, and Escape on a card to return to its list.',
+        );
+      });
+
+      it('is out of the tab order', () => {
+        expect(findColumnBody().attributes('tabindex')).toBe('-1');
+      });
+
+      it('carries the column id the board uses to focus it', () => {
+        expect(findColumnBody().attributes('data-column-body-id')).toBe(mockStatus.id);
+      });
+
+      it.each`
+        key             | delta
+        ${'ArrowLeft'}  | ${FOCUS_PREVIOUS}
+        ${'ArrowRight'} | ${FOCUS_NEXT}
+      `('emits focus-adjacent with $delta on $key', async ({ key, delta }) => {
+        await findColumnBody().trigger('keydown', { key });
+
+        expect(wrapper.emitted('focus-adjacent')).toEqual([[delta]]);
+      });
+    });
+
+    const focusColumnBody = async ({ focusVisible }) => {
+      const body = findColumnBody().element;
+      const { matches } = body;
+      jest
+        .spyOn(body, 'matches')
+        .mockImplementation((selector) =>
+          selector === ':focus-visible' ? focusVisible : matches.call(body, selector),
+        );
+      body.dispatchEvent(new FocusEvent('focus'));
+      await nextTick();
+    };
+
+    describe.each`
+      focusVisible | hasRing
+      ${true}      | ${true}
+      ${false}     | ${false}
+    `('when it gets focus and focus-visible is $focusVisible', ({ focusVisible, hasRing }) => {
+      beforeEach(async () => {
+        createComponent();
+        await focusColumnBody({ focusVisible });
+      });
+
+      it(`${hasRing ? 'shows' : 'does not show'} the focus ring around the column`, () => {
+        expect(wrapper.classes('gl-focus')).toBe(hasRing);
+      });
+    });
+
+    describe('when it loses focus', () => {
+      beforeEach(async () => {
+        createComponent();
+        await focusColumnBody({ focusVisible: true });
+        findColumnBody().element.dispatchEvent(new FocusEvent('blur'));
+        await nextTick();
+      });
+
+      it('removes the focus ring', () => {
+        expect(wrapper.classes('gl-focus')).toBe(false);
+      });
+    });
+
+    describe('when it is the focusable column', () => {
+      beforeEach(() => {
+        createComponent({ props: { focusable: true } });
+      });
+
+      it('is in the tab order', () => {
+        expect(findColumnBody().attributes('tabindex')).toBe('0');
+      });
+    });
+
+    describe('when an arrow key is pressed with Shift', () => {
+      beforeEach(async () => {
+        createComponent();
+        await findColumnBody().trigger('keydown', { key: 'ArrowRight', shiftKey: true });
+      });
+
+      it('does not emit focus-adjacent', () => {
+        expect(wrapper.emitted('focus-adjacent')).toBeUndefined();
+      });
+    });
+
+    describe('when the arrow key comes from a card inside it', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        await findWorkItemCards().at(0).trigger('keydown', { key: 'ArrowRight' });
+      });
+
+      it('does not emit focus-adjacent', () => {
+        expect(wrapper.emitted('focus-adjacent')).toBeUndefined();
+      });
+    });
+
+    describe('when a card inside it gets focus', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        await findWorkItemCards().at(0).trigger('focusin');
+      });
+
+      it('emits column-focus', () => {
+        expect(wrapper.emitted('column-focus')).toHaveLength(1);
+      });
+    });
+  });
+
   describe('drag and drop', () => {
     const nodes = [buildWorkItemNode(1), buildWorkItemNode(2)];
 
@@ -585,6 +790,13 @@ describe.each([
       );
     });
 
+    it('sends includeAiSessions=true when the prop is true', async () => {
+      createComponent({ props: { includeAiSessions: true } });
+      await waitForPromises();
+
+      expect(queryHandler.mock.calls[0][0].includeAiSessions).toBe(true);
+    });
+
     it('uses the strategy groupFilter for the grouped value variables', async () => {
       const strategy = {
         ...mockStrategy,
@@ -671,6 +883,7 @@ describe.each([
       await waitForPromises();
 
       expect(findLoadMore().exists()).toBe(true);
+      expect(findLoadMore().attributes('aria-label')).toBe('Load more To do list items');
     });
 
     it('fetches the next page with the end cursor and subsequent page size', async () => {
@@ -686,7 +899,7 @@ describe.each([
       createComponent();
       await waitForPromises();
 
-      findLoadMore().vm.$emit('fetch-next-page');
+      findLoadMore().vm.$emit('click');
       await waitForPromises();
 
       expect(queryHandler).toHaveBeenLastCalledWith(
@@ -712,14 +925,52 @@ describe.each([
       createComponent();
       await waitForPromises();
 
-      findLoadMore().vm.$emit('fetch-next-page');
+      findLoadMore().vm.$emit('click');
       await waitForPromises();
 
       expect(findWorkItemCards()).toHaveLength(4);
       expect(findLoadMore().exists()).toBe(false);
     });
 
-    it('shows skeleton ghost cards after existing items and hides the load more button while paginating', async () => {
+    describe('when the next page loads', () => {
+      beforeEach(async () => {
+        queryHandler.mockResolvedValueOnce(
+          buildResponse([buildWorkItemNode(1)], { hasNextPage: true, endCursor: 'CURSOR1' }),
+        );
+        queryHandler.mockResolvedValueOnce(
+          buildResponse([buildWorkItemNode(2), buildWorkItemNode(3)], { hasNextPage: false }),
+        );
+        createComponent();
+        await waitForPromises();
+
+        findLoadMore().vm.$emit('click');
+        await waitForPromises();
+      });
+
+      it('emits items-loaded with the number of new items', () => {
+        expect(wrapper.emitted('items-loaded')).toEqual([[2]]);
+      });
+    });
+
+    describe('when the next page has no items', () => {
+      beforeEach(async () => {
+        queryHandler.mockResolvedValueOnce(
+          buildResponse([buildWorkItemNode(1)], { hasNextPage: true, endCursor: 'CURSOR1' }),
+        );
+        queryHandler.mockResolvedValueOnce(buildResponse([], { hasNextPage: false }));
+        createComponent();
+        await waitForPromises();
+
+        findLoadMore().vm.$emit('click');
+        await waitForPromises();
+      });
+
+      it('does not emit items-loaded', () => {
+        expect(wrapper.emitted('items-loaded')).toBeUndefined();
+      });
+    });
+
+    it('shows skeleton ghost cards after existing items and a loading load more button while paginating', async () => {
       queryHandler.mockResolvedValueOnce(
         buildResponse([buildWorkItemNode(1)], {
           hasNextPage: true,
@@ -735,12 +986,12 @@ describe.each([
       createComponent();
       await waitForPromises();
 
-      findLoadMore().vm.$emit('fetch-next-page');
+      findLoadMore().vm.$emit('click');
       await waitForPromises();
 
       expect(findSkeletons()).toHaveLength(3);
       expect(findWorkItemCards()).toHaveLength(1);
-      expect(findLoadMore().exists()).toBe(false);
+      expect(findLoadMore().props('loading')).toBe(true);
 
       resolveSecondPage(buildResponse([buildWorkItemNode(2)], { hasNextPage: false }));
       await waitForPromises();
@@ -762,7 +1013,7 @@ describe.each([
         createComponent();
         await waitForPromises();
 
-        findLoadMore().vm.$emit('fetch-next-page');
+        findLoadMore().vm.$emit('click');
         await waitForPromises();
       });
 
@@ -778,7 +1029,188 @@ describe.each([
       });
 
       it('resets the in-progress state', () => {
-        expect(findLoadMore().props('fetchNextPageInProgress')).toBe(false);
+        expect(findLoadMore().props('loading')).toBe(false);
+      });
+
+      it('does not emit items-loaded', () => {
+        expect(wrapper.emitted('items-loaded')).toBeUndefined();
+      });
+    });
+  });
+
+  describe('focus after load more', () => {
+    const queryError = new Error('GraphQL failure');
+    let outsideButton;
+
+    const findCardLink = (id) =>
+      wrapper.find(`[data-work-item-id="gid://gitlab/WorkItem/${id}"] a`);
+    const findLoadMoreAlert = () => wrapper.find('[data-testid="load-more-error"] [role="alert"]');
+
+    const firstPage = () =>
+      buildResponse([buildWorkItemNode(1), buildWorkItemNode(2)], {
+        hasNextPage: true,
+        endCursor: 'CURSOR1',
+      });
+
+    const createFocusComponent = () =>
+      createComponent({
+        attachTo: document.body,
+        stubs: {
+          GlButton,
+          WorkItemCard,
+        },
+      });
+
+    const clickLoadMore = async () => {
+      findLoadMore().element.focus();
+      await findLoadMore().trigger('click');
+    };
+
+    afterEach(() => {
+      outsideButton?.remove();
+      outsideButton = null;
+    });
+
+    describe('when the next page loads new items', () => {
+      beforeEach(async () => {
+        queryHandler.mockResolvedValueOnce(firstPage());
+        createFocusComponent();
+        await waitForPromises();
+      });
+
+      it('does not focus any card after the initial page loads', () => {
+        expect(document.activeElement).toBe(document.body);
+      });
+
+      it('focuses the link of the first newly loaded card', async () => {
+        queryHandler.mockResolvedValueOnce(
+          buildResponse([buildWorkItemNode(3), buildWorkItemNode(4)], { hasNextPage: false }),
+        );
+        await clickLoadMore();
+        await waitForPromises();
+
+        expect(document.activeElement).toBe(findCardLink(3).element);
+      });
+    });
+
+    describe('when the next page returns no new items', () => {
+      describe('when there is still a next page', () => {
+        beforeEach(async () => {
+          queryHandler.mockResolvedValueOnce(firstPage());
+          queryHandler.mockResolvedValueOnce(
+            buildResponse([], { hasNextPage: true, endCursor: 'CURSOR2' }),
+          );
+          createFocusComponent();
+          await waitForPromises();
+
+          await clickLoadMore();
+          await waitForPromises();
+        });
+
+        it('focuses the Load more button', () => {
+          expect(document.activeElement).toBe(findLoadMore().element);
+        });
+      });
+
+      describe('when there is no next page', () => {
+        beforeEach(async () => {
+          queryHandler.mockResolvedValueOnce(firstPage());
+          queryHandler.mockResolvedValueOnce(buildResponse([], { hasNextPage: false }));
+          createFocusComponent();
+          await waitForPromises();
+
+          await clickLoadMore();
+          await waitForPromises();
+        });
+
+        it('focuses the last card link', () => {
+          expect(document.activeElement).toBe(findCardLink(2).element);
+        });
+      });
+    });
+
+    describe('when the next page fails', () => {
+      beforeEach(async () => {
+        queryHandler.mockResolvedValueOnce(firstPage());
+        queryHandler.mockRejectedValueOnce(queryError);
+        createFocusComponent();
+        await waitForPromises();
+
+        await clickLoadMore();
+        await waitForPromises();
+      });
+
+      it('focuses the error message', () => {
+        expect(document.activeElement).toBe(findLoadMoreAlert().element);
+      });
+
+      it('scrolls the error message into view', () => {
+        expect(findLoadMoreAlert().element.scrollIntoView).toHaveBeenCalled();
+      });
+
+      it('renders the error inside an element with role alert', () => {
+        expect(findLoadMoreAlert().text()).toBe(
+          'An error occurred while fetching more work items.',
+        );
+        expect(findLoadMoreAlert().attributes('tabindex')).toBe('-1');
+      });
+
+      it('drops the tabindex once the error message loses focus', async () => {
+        await findLoadMoreAlert().trigger('blur');
+
+        expect(findLoadMoreAlert().attributes('tabindex')).toBeUndefined();
+      });
+
+      it('announces the error again on a second failure', async () => {
+        let rejectSecondFailure;
+        queryHandler.mockReturnValueOnce(
+          new Promise((resolve, reject) => {
+            rejectSecondFailure = reject;
+          }),
+        );
+        await clickLoadMore();
+
+        expect(findLoadMoreAlert().exists()).toBe(false);
+
+        rejectSecondFailure(queryError);
+        await waitForPromises();
+
+        expect(findLoadMoreAlert().exists()).toBe(true);
+      });
+
+      it('focuses the error message again after a second failure', async () => {
+        queryHandler.mockRejectedValueOnce(queryError);
+        await clickLoadMore();
+        await waitForPromises();
+
+        expect(document.activeElement).toBe(findLoadMoreAlert().element);
+      });
+    });
+
+    describe('when focus moved elsewhere during the fetch', () => {
+      beforeEach(async () => {
+        let resolveSecondPage;
+        queryHandler.mockResolvedValueOnce(firstPage());
+        queryHandler.mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveSecondPage = resolve;
+          }),
+        );
+        createFocusComponent();
+        await waitForPromises();
+
+        await clickLoadMore();
+        outsideButton = document.createElement('button');
+        document.body.appendChild(outsideButton);
+        outsideButton.focus();
+
+        resolveSecondPage(buildResponse([buildWorkItemNode(3)], { hasNextPage: false }));
+        await waitForPromises();
+      });
+
+      it('leaves focus on the element outside the column', () => {
+        expect(findCardLink(3).exists()).toBe(true);
+        expect(document.activeElement).toBe(outsideButton);
       });
     });
   });
@@ -816,7 +1248,7 @@ describe.each([
       createComponent();
       await waitForPromises();
 
-      findLoadMore().vm.$emit('fetch-next-page');
+      findLoadMore().vm.$emit('click');
       await waitForPromises();
     });
 

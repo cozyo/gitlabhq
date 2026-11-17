@@ -18,6 +18,7 @@ module WorkItems
                 decision_log
                 description
                 development
+                email_participants
                 hierarchy
                 iteration
                 labels

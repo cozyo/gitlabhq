@@ -54,6 +54,7 @@ module API
         route_setting :authorization, permissions: :read_wiki, boundary_type: boundary_type
         get ':id/wikis', urgency: :low do
           authorize! :read_wiki, container
+          check_unauthenticated_wiki_read_rate_limit!
 
           entity = params[:with_content] ? Entities::WikiPage : Entities::WikiPageBasic
 
@@ -94,6 +95,7 @@ module API
         route_setting :authorization, permissions: :read_wiki, boundary_type: boundary_type
         get ':id/wikis/:slug', requirements: { slug: /.+/ }, urgency: :low do
           authorize! :read_wiki, container
+          check_unauthenticated_wiki_read_rate_limit!
 
           options = {
             with: Entities::WikiPage,

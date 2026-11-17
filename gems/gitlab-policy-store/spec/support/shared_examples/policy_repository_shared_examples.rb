@@ -10,8 +10,8 @@ RSpec.shared_examples 'a policy repository' do
 
   let(:other_organization_id) { organization_id + 1 }
   let(:namespace_id) { 1 }
-  let(:trigger_type) { 'deployment_requested' }
-  let(:other_trigger_type) { 'deployment_promoted' }
+  let(:trigger_type) { 'project.before_settings_update' }
+  let(:other_trigger_type) { 'project.after_create' }
 
   def non_existing_id
     -1
@@ -142,13 +142,13 @@ RSpec.shared_examples 'a policy repository' do
 
     it 'stores symbol values on text attributes as strings, matching what a text column returns' do
       symbol_valued = attributes.merge(
-        trigger_type: :deployment_requested,
+        trigger_type: :'project.after_create',
         mode: :audit,
         lifecycle_state: :active
       )
 
       expect(repository.create(symbol_valued)).to have_attributes(
-        trigger_type: 'deployment_requested',
+        trigger_type: 'project.after_create',
         mode: 'audit',
         lifecycle_state: 'active'
       )
@@ -260,6 +260,17 @@ RSpec.shared_examples 'a policy repository' do
       )
     end
 
+    it "raises ValidationError for a namespace's policy on a trigger outside NAMESPACE_SCOPED_TYPES" do
+      expect { repository.create(attributes.merge(trigger_type: 'deployment_requested')) }
+        .to raise_error(Gitlab::PolicyStore::ValidationError,
+          "trigger_type deployment_requested cannot be used by a namespace's policy")
+    end
+
+    it 'accepts an organization-wide policy on a trigger outside NAMESPACE_SCOPED_TYPES' do
+      expect(repository.create(attributes.merge(namespace_id: nil, trigger_type: 'deployment_requested')))
+        .to have_attributes(trigger_type: 'deployment_requested')
+    end
+
     it 'raises ValidationError when name is only whitespace' do
       invalid_attributes = attributes.merge(name: "  \t\n ")
 
@@ -282,8 +293,9 @@ RSpec.shared_examples 'a policy repository' do
 
       it "accepts every value in #{attribute}'s vocabulary" do
         vocabulary.each do |value|
-          expect(repository.create(attributes.merge(attribute => value, name: "#{attribute} #{value}")))
-            .to have_attributes(attribute => value)
+          organization_wide = attributes.merge(attribute => value, name: "#{attribute} #{value}", namespace_id: nil)
+
+          expect(repository.create(organization_wide)).to have_attributes(attribute => value)
         end
       end
     end
@@ -546,21 +558,21 @@ RSpec.shared_examples 'a policy repository' do
       expect { repository.create(valid_attributes) }.not_to raise_error
     end
 
-    it 'rejects a name the organization already uses' do
+    it 'rejects a duplicate name within the same organization and namespace' do
       repository.create(attributes)
 
       expect { repository.create(attributes) }
         .to raise_error(Gitlab::PolicyStore::ValidationError, /taken/i)
     end
 
-    it 'rejects a name another policy in the organization uses, whoever owns it' do
+    it 'accepts the same name in a different namespace within the same organization' do
       repository.create(attributes)
 
-      expect { repository.create(attributes.merge(namespace_id: nil)) }
-        .to raise_error(Gitlab::PolicyStore::ValidationError, /taken/i)
+      expect(repository.create(attributes.merge(namespace_id: nil)))
+        .to have_attributes(name: attributes[:name], namespace_id: nil)
     end
 
-    it 'accepts a name another organization already uses, because the name is scoped to one' do
+    it 'accepts a name another organization already uses, because the name is scoped to organization and namespace' do
       repository.create(attributes)
 
       expect(repository.create(attributes.merge(organization_id: other_organization_id, namespace_id: nil)))
@@ -935,6 +947,15 @@ RSpec.shared_examples 'a policy repository' do
 
       expect { repository.update(created.id, trigger_type: nil) }
         .to raise_error(Gitlab::PolicyStore::ValidationError, /trigger/i)
+    end
+
+    it "rejects moving a namespace's policy onto a trigger outside NAMESPACE_SCOPED_TYPES", :aggregate_failures do
+      created = repository.create(attributes)
+
+      expect { repository.update(created.id, trigger_type: 'deployment_requested') }
+        .to raise_error(Gitlab::PolicyStore::ValidationError,
+          "trigger_type deployment_requested cannot be used by a namespace's policy")
+      expect(repository.find(created.id).trigger_type).to eq(trigger_type)
     end
 
     it 'rejects a rename onto a name the organization already uses' do

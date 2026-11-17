@@ -18,6 +18,7 @@ module Gitlab
         return finder.execute(gitaly_pagination: false) if no_pagination?(finder)
 
         return paginate_via_gitaly(finder) if keyset_pagination_enabled?(finder)
+        return paginate_bounded_tag_offset(finder) if bounded_tag_offset?(finder)
         return paginate_with_offset_headers(finder) if paginate_with_offset_headers?(finder)
 
         records = ::Kaminari.paginate_array(finder.execute)
@@ -27,6 +28,10 @@ module Gitlab
       end
 
       private
+
+      def bounded_tag_offset?(finder)
+        finder.is_a?(TagsFinder) && finder.bounded_offset_page?
+      end
 
       def no_pagination?(finder)
         params[:pagination] == 'none' && finder.is_a?(::Repositories::TreeFinder)
@@ -76,6 +81,12 @@ module Gitlab
         records
       end
 
+      def paginate_bounded_tag_offset(finder)
+        records = finder.execute
+        build_bounded_offset_headers(finder)
+        records
+      end
+
       def build_offset_headers(finder)
         total = finder.total
         per_page = (params[:per_page].presence || Kaminari.config.default_per_page).to_i
@@ -95,6 +106,21 @@ module Gitlab
           request_context: request_context, per_page: per_page, page: page,
           next_page: next_page, prev_page: prev_page,
           total: total, total_pages: total_pages
+        ).execute(data_without_counts: without_counts)
+      end
+
+      def build_bounded_offset_headers(finder)
+        per_page = finder.offset_per_page
+        page = finder.offset_page
+        metadata = Kaminari.paginate_array([], limit: per_page, offset: (page - 1) * per_page,
+          total_count: finder.bounded_offset_total)
+        without_counts = metadata.total_count >= Kaminari::ActiveRecordRelationMethods::MAX_COUNT_LIMIT
+
+        Gitlab::Pagination::OffsetHeaderBuilder.new(
+          request_context: request_context, per_page: per_page, page: page,
+          next_page: metadata.next_page, prev_page: metadata.prev_page,
+          total: without_counts ? nil : metadata.total_count,
+          total_pages: without_counts ? nil : [metadata.total_pages, 1].max
         ).execute(data_without_counts: without_counts)
       end
 

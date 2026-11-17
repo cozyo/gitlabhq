@@ -29,7 +29,7 @@ module Gitlab
           def matches_pattern?(pattern, pipeline)
             return true if pipeline.tag? && pattern == 'tags'
             return true if pipeline.branch? && pattern == 'branches'
-            return true if pipeline.workload? && sanitized_source_name(pipeline) == 'duo_workflow'
+            return true if workload_source?(pipeline)
             return true if sanitized_source_name(pipeline) == pattern
             return true if sanitized_source_name(pipeline)&.pluralize == pattern
 
@@ -45,6 +45,12 @@ module Gitlab
                 pattern == pipeline.ref
               end
             end
+          end
+
+          # Same sources Validate::Abilities admits on refs/workloads/*. Matches every pattern,
+          # so a workload job satisfies any only: refs and is excluded by any except: refs.
+          def workload_source?(pipeline)
+            pipeline.workload? && ::Enums::Ci::Pipeline.workload_sources.key?(pipeline.source&.to_sym)
           end
 
           def sanitized_source_name(pipeline)

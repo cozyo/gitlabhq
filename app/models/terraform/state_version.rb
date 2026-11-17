@@ -2,7 +2,6 @@
 
 module Terraform
   class StateVersion < ApplicationRecord
-    include EachBatch
     include FileStoreMounter
     include ObjectStorable
 

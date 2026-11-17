@@ -20,21 +20,6 @@ jest.mock('~/lib/utils/global_alerts', () => ({
   setGlobalAlerts: jest.fn(),
 }));
 
-const shas = {
-  valid: [
-    'ad9be38573f9ee4c4daec22673478c2dd1d81cd8',
-    '76e07a692f65a2f4fd72f107a3e83908bea9b7eb',
-    '9dd8f215b1e8605b1d59eaf9df1178081cda0aaf',
-    'f2e0be58c4091b033203bae1cc0302febd54117d',
-  ],
-  invalid: [
-    'zd9be38573f9ee4c4daec22673478c2dd1d81cd8',
-    ':6e07a692f65a2f4fd72f107a3e83908bea9b7eb',
-    '-dd8f215b1e8605b1d59eaf9df1178081cda0aaf',
-    ' 2e0be58c4091b033203bae1cc0302febd54117d',
-  ],
-};
-
 beforeEach(() => {
   setWindowLocation(TEST_HOST);
 });
@@ -438,42 +423,6 @@ describe('URL utility', () => {
 
     it('should return false when the given string does not exist in the URL hash', () => {
       expect(urlUtils.doesHashExistInUrl('doesnotexist')).toBe(false);
-    });
-  });
-
-  describe('urlContainsSha', () => {
-    it('returns true when there is a valid 40-character SHA1 hash in the URL', () => {
-      shas.valid.forEach((sha) => {
-        expect(urlUtils.urlContainsSha({ url: `http://urlstuff/${sha}/moreurlstuff` })).toBe(true);
-      });
-    });
-
-    it('returns false when there is not a valid 40-character SHA1 hash in the URL', () => {
-      shas.invalid.forEach((str) => {
-        expect(urlUtils.urlContainsSha({ url: `http://urlstuff/${str}/moreurlstuff` })).toBe(false);
-      });
-    });
-  });
-
-  describe('getShaFromUrl', () => {
-    let validUrls = [];
-    let invalidUrls = [];
-
-    beforeAll(() => {
-      validUrls = shas.valid.map((sha) => `http://urlstuff/${sha}/moreurlstuff`);
-      invalidUrls = shas.invalid.map((str) => `http://urlstuff/${str}/moreurlstuff`);
-    });
-
-    it('returns the valid 40-character SHA1 hash from the URL', () => {
-      validUrls.forEach((url, idx) => {
-        expect(urlUtils.getShaFromUrl({ url })).toBe(shas.valid[idx]);
-      });
-    });
-
-    it('returns null from a URL with no valid 40-character SHA1 hash', () => {
-      invalidUrls.forEach((url) => {
-        expect(urlUtils.getShaFromUrl({ url })).toBeNull();
-      });
     });
   });
 
@@ -930,37 +879,6 @@ describe('URL utility', () => {
     });
   });
 
-  describe('isBase64DataUrl', () => {
-    it.each`
-      url                                                      | valid
-      ${undefined}                                             | ${false}
-      ${'http://gitlab.com'}                                   | ${false}
-      ${'data:image/png;base64,abcdef'}                        | ${true}
-      ${'data:application/smil+xml;base64,abcdef'}             | ${true}
-      ${'data:application/vnd.syncml+xml;base64,abcdef'}       | ${true}
-      ${'data:application/vnd.3m.post-it-notes;base64,abcdef'} | ${true}
-      ${'notaurl'}                                             | ${false}
-      ${'../relative_url'}                                     | ${false}
-      ${'<a></a>'}                                             | ${false}
-    `('returns $valid for $url', ({ url, valid }) => {
-      expect(urlUtils.isBase64DataUrl(url)).toBe(valid);
-    });
-  });
-
-  describe('isBlobUrl', () => {
-    it.each`
-      url                               | valid
-      ${undefined}                      | ${false}
-      ${'blob:http://gitlab.com/abcd'}  | ${true}
-      ${'data:image/png;base64,abcdef'} | ${false}
-      ${'notaurl'}                      | ${false}
-      ${'../relative_url'}              | ${false}
-      ${'<a></a>'}                      | ${false}
-    `('returns $valid for $url', ({ url, valid }) => {
-      expect(urlUtils.isBlobUrl(url)).toBe(valid);
-    });
-  });
-
   describe('relativePathToAbsolute', () => {
     it.each`
       path                       | base                                     | result
@@ -1018,28 +936,6 @@ describe('URL utility', () => {
         expect(urlUtils.getNormalizedURL(url, base)).toBe(result);
       },
     );
-  });
-
-  describe('getWebSocketProtocol', () => {
-    it.each`
-      protocol    | expectation
-      ${'http:'}  | ${'ws:'}
-      ${'https:'} | ${'wss:'}
-    `('returns "$expectation" with "$protocol" protocol', ({ protocol, expectation }) => {
-      setWindowLocation(`${protocol}//example.com`);
-
-      expect(urlUtils.getWebSocketProtocol()).toBe(expectation);
-    });
-  });
-
-  describe('getWebSocketUrl', () => {
-    it('joins location host to path', () => {
-      setWindowLocation('http://example.com');
-
-      const path = '/lorem/ipsum?a=bc';
-
-      expect(urlUtils.getWebSocketUrl(path)).toBe('ws://example.com/lorem/ipsum?a=bc');
-    });
   });
 
   describe('urlParamsToArray', () => {
@@ -1236,24 +1132,6 @@ describe('URL utility', () => {
     });
   });
 
-  describe('urlIsDifferent', () => {
-    const current = 'http://current.test/';
-
-    beforeEach(() => {
-      setWindowLocation(current);
-    });
-
-    it('should compare against the window location if no compare value is provided', () => {
-      expect(urlUtils.urlIsDifferent('different')).toBe(true);
-      expect(urlUtils.urlIsDifferent(current)).toBe(false);
-    });
-
-    it('should use the provided compare value', () => {
-      expect(urlUtils.urlIsDifferent('different', current)).toBe(true);
-      expect(urlUtils.urlIsDifferent(current, current)).toBe(false);
-    });
-  });
-
   describe('setUrlParams', () => {
     it('adds new params as query string', () => {
       const url = 'https://gitlab.com/test';
@@ -1376,22 +1254,6 @@ describe('URL utility', () => {
       ${'/foo/bar/index.html'} | ${'/foo/bar/'}
     `('strips the filename from $path => $expected', ({ path, expected }) => {
       expect(urlUtils.stripPathTail(path)).toBe(expected);
-    });
-  });
-
-  describe('getURLOrigin', () => {
-    it('when no url passed, returns correct origin from window location', () => {
-      setWindowLocation('https://user:pass@origin.test:1234/foo/bar?foo=1#bar');
-      expect(urlUtils.getURLOrigin()).toBe('https://origin.test:1234');
-    });
-
-    it.each`
-      url                          | expectation
-      ${'not-a-url'}               | ${null}
-      ${'wss://example.com'}       | ${'wss://example.com'}
-      ${'https://foo.bar/foo/bar'} | ${'https://foo.bar'}
-    `('returns correct origin for $url', ({ url, expectation }) => {
-      expect(urlUtils.getURLOrigin(url)).toBe(expectation);
     });
   });
 
@@ -1596,6 +1458,9 @@ describe('URL utility', () => {
         'http://0.0.0.0/repo.git',
         'http://127.1.2.3/repo.git',
         'http://[::1]/repo.git',
+        'http://1.2.3.999',
+        'http://256.1.1.1',
+        'http://999.999',
       ])('returns false for invalid protocol or format: %s', (url) => {
         expect(urlUtils.isReasonableGitUrl(url)).toBe(false);
       });

@@ -1,14 +1,14 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Foundational agents
 ---
 
 {{< details >}}
 
 - Tier: [Free](../../../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
-- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
 
 {{< /details >}}
 
@@ -42,16 +42,22 @@ Tier availability varies by agent. For details, see each agent's page.
 
 | Agent | Description |
 |-------|-------------|
-| [CI Expert](ci_expert_agent.md) | Create, debug, and optimize GitLab CI/CD pipelines. |
-| [Data Analyst](data_analyst.md) | Analyze and visualize platform data. |
+| [CI Expert](../../../../topics/build_your_application/ci_expert_agent.md) | Create, debug, and optimize GitLab CI/CD pipelines. |
+| [Data Analyst](../../../analytics/data_analyst.md) | Analyze and visualize platform data. |
 | [Flow Creator](flow_creator.md) | Create custom flows for the AI Catalog from Chat. |
 | [Onboarding Agent](onboarding_guide.md) | Adopt the GitLab DevSecOps platform, from first repository import through security and compliance maturity. |
-| [Permissions Assistant](permissions_assistant.md) | Select the correct permissions for a fine-grained personal access token. |
+| [Permissions Assistant](../../../../auth/tokens/permissions_assistant.md) | Select the correct permissions for a fine-grained personal access token. |
 | [Planner](planner.md) | Get assistance with product management and planning workflows. |
 | [Security Analyst](security_analyst_agent.md) | Get assistance with security analysis and vulnerability management. |
 | [Support Assistant](support_assistant.md) | Diagnose and resolve GitLab product problems. |
 
 ## Duplicate an agent
+
+{{< details >}}
+
+- Offering: GitLab.com
+
+{{< /details >}}
 
 To make changes to a foundational agent, create a copy of it.
 

@@ -1,3 +1,4 @@
+@use '../components/rapid_diffs/constants';
 @import 'mixins_and_variables_and_functions';
 
 .diff-comment-avatar-holders {
@@ -279,7 +280,7 @@ $diff-file-header-top: 11px;
 }
 
 .diff-tree-list-floating {
-  z-index: 9;
+  z-index: constants.$file-browser-resizing-z-index;
 }
 
 .diff-tree-list-floating-wrapper {
@@ -303,8 +304,8 @@ $diff-file-header-top: 11px;
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -4px;
-  right: -4px;
+  left: -8px;
+  right: -8px;
 }
 
 .tree-list-holder {
@@ -414,6 +415,13 @@ $diff-file-header-top: 11px;
   transition: color 0.2s ease-in-out;
 }
 
+// Row actions sit outside the row button, so stretch its click target over them.
+.diff-file-row .file-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
 .diff-file-row.is-active {
   @apply gl-bg-strong;
 }
@@ -435,26 +443,6 @@ $diff-file-header-top: 11px;
     &:last-child {
       padding-bottom: 0;
     }
-  }
-
-  &.mr-memory-usage {
-    p {
-      float: left;
-    }
-
-    .memory-graph-container {
-      float: left;
-      margin-left: 5px;
-    }
-  }
-}
-
-.mr-memory-usage {
-  width: 100%;
-
-  p.usage-info-loading .usage-info-load-spinner {
-    margin-right: 10px;
-    font-size: 16px;
   }
 }
 
@@ -571,10 +559,6 @@ $diff-file-header-top: 11px;
     }
   }
 
-  .mr-widget-icon {
-    font-size: 22px;
-  }
-
   .normal {
     flex: 1;
     flex-basis: auto;
@@ -671,16 +655,6 @@ $diff-file-header-top: 11px;
     .commit-message-editor {
       label {
         padding: 0;
-      }
-    }
-
-    &.mr-pipeline-suggest {
-      @apply gl-rounded-base;
-      line-height: 20px;
-      border: 1px solid var(--gl-border-color-default);
-
-      .circle-icon-container {
-        color: var(--gl-border-color-default);
       }
     }
   }
@@ -810,34 +784,6 @@ $diff-file-header-top: 11px;
   }
 }
 
-.mr-widget-extension-icon::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  opacity: 0.3;
-  border-style: solid;
-  border-width: $gl-border-size-4;
-  border-radius: $gl-border-radius-full;
-
-  width: 24px;
-  height: 24px;
-  transform: translate(-50%, -50%);
-}
-
-.mr-widget-extension-icon::after {
-  content: '';
-  position: absolute;
-  border-radius: $gl-border-radius-full;
-  left: 50%;
-  top: 50%;
-
-  width: 16px;
-  height: 16px;
-  border: 4px solid;
-  transform: translate(-50%, -50%);
-}
-
 .mr-widget-section {
   .code-text {
     flex: 1;
@@ -912,9 +858,7 @@ $diff-file-header-top: 11px;
   .flash-container {
     margin-left: auto;
     margin-right: auto;
-    max-width: $container-xl;
-    padding-left: $gl-spacing-scale-5;
-    padding-right: $gl-spacing-scale-5;
+    max-width: calc(#{$fixed-layout-width} - (var(--container-padding-x) * 2));
   }
 }
 
@@ -952,23 +896,6 @@ $diff-file-header-top: 11px;
   &:focus-visible {
     text-decoration: none;
   }
-}
-
-.merge-request-notification-toggle {
-  // stylelint-disable-next-line gitlab/no-gl-class
-  .gl-toggle {
-    margin-left: auto;
-  }
-
-  // stylelint-disable-next-line gitlab/no-gl-class
-  .gl-toggle-label {
-    font-weight: $gl-font-weight-normal;
-  }
-}
-
-.memory-graph-container {
-  @apply gl-bg-default;
-  @apply gl-border;
 }
 
 .pending-review-item:not(:last-child)::before {

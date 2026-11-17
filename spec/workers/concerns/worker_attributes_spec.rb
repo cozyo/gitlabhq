@@ -399,8 +399,128 @@ RSpec.describe WorkerAttributes, feature_category: :sidekiq do
     end
   end
 
+  describe '.concurrency_limit_scope' do
+    let(:limit) { -> { 5 } }
+    let(:enabled) { -> { true } }
+
+    it 'stores the scope' do
+      worker.concurrency_limit_scope(:root_namespace, enabled: enabled, max_percentage: 0.2, limit: limit)
+
+      expect(worker.get_concurrency_limit_scope).to eq(type: :root_namespace, enabled: enabled, max_percentage: 0.2,
+        limit: limit)
+      expect(child_worker.get_concurrency_limit_scope).to eq(worker.get_concurrency_limit_scope)
+    end
+
+    it 'returns nil when not declared' do
+      expect(worker.get_concurrency_limit_scope).to be_nil
+    end
+
+    it 'accepts a user scope without an enabled lambda' do
+      worker.concurrency_limit_scope(:user, limit: limit)
+
+      expect(worker.get_concurrency_limit_scope).to include(type: :user, enabled: nil)
+    end
+
+    where(:scope, :kwargs, :error) do
+      :root_namespace   | { enabled: true }         | /enabled must be a Proc/
+      :group            | { max_percentage: 0.2 }   | /Invalid concurrency limit scope/
+      :project          | { max_percentage: 0.2 }   | /Invalid concurrency limit scope/
+      'root_namespace'  | { max_percentage: 0.2 }   | /Invalid concurrency limit scope/
+      :root_namespace   | {}                        | /max_percentage or limit is required/
+      :root_namespace   | { max_percentage: 0 }     | /max_percentage must be/
+      :root_namespace   | { max_percentage: 1.1 }   | /max_percentage must be/
+      :root_namespace   | { max_percentage: '0.2' } | /max_percentage must be/
+      :root_namespace   | { limit: 5 }              | /limit must be a Proc/
+    end
+
+    with_them do
+      it 'raises ArgumentError' do
+        expect { worker.concurrency_limit_scope(scope, enabled: enabled, **kwargs) }
+          .to raise_error(ArgumentError, error)
+      end
+    end
+  end
+
   describe '.get_concurrency_limit' do
     subject(:get_concurrency_limit) { worker.get_concurrency_limit }
+
+    context 'with a lazy calculated default' do
+      let(:calculated_default) { instance_double(Proc) }
+
+      subject(:get_concurrency_limit) { worker.get_concurrency_limit(calculated_default: calculated_default) }
+
+      before do
+        stub_env('GITLAB_SIDEKIQ_MAX_REPLICAS', 10)
+        stub_env('SIDEKIQ_CONCURRENCY', 10)
+        worker.max_concurrency_limit_percentage 0.4
+      end
+
+      it 'uses the supplied default instead of local capacity' do
+        expect(calculated_default).to receive(:call).and_return(5)
+
+        expect(get_concurrency_limit).to eq(5)
+      end
+
+      it 'preserves a supplied unlimited default' do
+        expect(calculated_default).to receive(:call).and_return(0)
+
+        expect(get_concurrency_limit).to eq(0)
+      end
+
+      it 'falls back to local capacity when the supplied default is missing' do
+        expect(calculated_default).to receive(:call).and_return(nil)
+
+        expect(get_concurrency_limit).to eq(40)
+      end
+
+      context 'with an explicit limit' do
+        before do
+          worker.concurrency_limit -> { 3 }
+        end
+
+        it 'does not evaluate the supplied default' do
+          expect(calculated_default).not_to receive(:call)
+
+          expect(get_concurrency_limit).to eq(3)
+        end
+      end
+
+      context 'with an explicit pause' do
+        before do
+          worker.concurrency_limit -> { -1 }
+        end
+
+        it 'does not evaluate the supplied default' do
+          expect(calculated_default).not_to receive(:call)
+
+          expect(get_concurrency_limit).to eq(-1)
+        end
+      end
+
+      context 'when the middleware is disabled' do
+        before do
+          stub_feature_flags(sidekiq_concurrency_limit_middleware: false)
+        end
+
+        it 'returns unlimited without evaluating the supplied default' do
+          expect(calculated_default).not_to receive(:call)
+
+          expect(get_concurrency_limit).to eq(0)
+        end
+      end
+
+      context 'when default calculation is disabled' do
+        before do
+          stub_feature_flags(sidekiq_concurrency_limit_default_calculation: false)
+        end
+
+        it 'returns unlimited without evaluating the supplied default' do
+          expect(calculated_default).not_to receive(:call)
+
+          expect(get_concurrency_limit).to eq(0)
+        end
+      end
+    end
 
     context 'with concurrency_limit attribute defined' do
       before do

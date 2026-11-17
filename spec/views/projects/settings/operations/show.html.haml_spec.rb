@@ -28,6 +28,27 @@ RSpec.describe 'projects/settings/operations/show' do
     end
   end
 
+  describe 'Operations > Incidents' do
+    it 'renders the incident settings' do
+      render
+
+      expect(rendered).to have_css('.js-incidents-settings')
+    end
+
+    context 'when the user cannot update incident management settings' do
+      before do
+        allow(view).to receive(:can?).and_call_original
+        allow(view).to receive(:can?).with(user, :update_incident_management_setting, project).and_return(false)
+      end
+
+      it 'does not render the incident settings' do
+        render
+
+        expect(rendered).not_to have_css('.js-incidents-settings')
+      end
+    end
+  end
+
   describe 'Operations > Error Tracking' do
     describe 'Settings page' do
       it 'renders the Operations Settings page' do

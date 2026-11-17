@@ -131,6 +131,9 @@ rspec system predictive:
 <% if rspec_files_per_test_level.values.any? { |config| config[:files].size > 0 } %>
 rspec-predictive-artifact-collector:
   stage: post-test
+  image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}alpine:3
+  variables:
+    GIT_STRATEGY: none
   needs:
 <% rspec_files_per_test_level.each do |test_level, config| -%>
 <% if config[:files].size > 0 -%>
@@ -217,6 +220,9 @@ rspec-ee system predictive:
 <% if rspec_files_per_test_level.values.any? { |config| config[:files].size > 0 } %>
 rspec-ee-predictive-artifact-collector:
   stage: post-test
+  image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}alpine:3
+  variables:
+    GIT_STRATEGY: none
   needs:
 <% rspec_files_per_test_level.each do |test_level, config| -%>
 <% if config[:files].size > 0 -%>

@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Reduce container registry storage
 description: Tips for monitoring and reducing storage usage for GitLab container registries.
 ---
@@ -341,7 +341,7 @@ Examples:
   any images with the name `main`, and the policy is enabled:
 
   ```shell
-  curl --fail-with-body --request PUT --header 'Content-Type: application/json;charset=UTF-8'
+  curl --fail-with-body --request PUT --header 'Content-Type: application/json;charset=UTF-8' \
        --header "PRIVATE-TOKEN: <your_access_token>" \
        --data-binary '{"container_expiration_policy_attributes":{"cadence":"1month","enabled":true,"keep_n":1,"older_than":"14d","name_regex":".*","name_regex_keep":".*-main"}}' \
        "https://gitlab.example.com/api/v4/projects/2"

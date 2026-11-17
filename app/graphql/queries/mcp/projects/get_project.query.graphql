@@ -1,5 +1,5 @@
 # @feature_category: mcp_server
-query mcpGetProject($fullPath: ID!) {
+query mcpGetProject($fullPath: ID!, $includeWorkItemTypes: Boolean = false) {
   project(fullPath: $fullPath) {
     id
     fullPath
@@ -7,6 +7,16 @@ query mcpGetProject($fullPath: ID!) {
     webUrl
     repository {
       rootRef
+    }
+    workItemTypes @include(if: $includeWorkItemTypes) {
+      nodes {
+        id
+        name
+        iconName
+        widgetDefinitions {
+          type
+        }
+      }
     }
   }
 }

@@ -3,7 +3,9 @@
 module API
   module WorkItems
     class CurrentUserTodos < ::API::Base
-      include PaginationParams
+      include APIGuard
+
+      allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
       before { authenticate! }
       before { check_work_item_rest_api_feature_flag! }
@@ -12,12 +14,14 @@ module API
       urgency :low
 
       helpers ::API::Helpers::WorkItems::Authorization
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
 
       helpers do
         def render_current_user_todos_for(parent_work_item)
           authorize_work_item_feature!(parent_work_item)
+          check_pagination_param!
 
           # TodosFinder treats a nil state as `pending`, so default to both states to mirror the GraphQL widget.
           state = params[:state] || %w[done pending]
@@ -31,7 +35,12 @@ module API
 
           # Preload the associations Entities::Todo serializes per row (target, author, note, project, group)
           # to avoid N+1 queries proportional to per_page, matching the canonical /todos endpoint.
-          present paginate(todos.with_entity_associations), with: ::API::Entities::Todo, current_user: current_user
+          page = paginate_with_offset_cursor(todos.with_entity_associations)
+
+          # Drops to-dos on internal notes the user can no longer read, as GraphQL's `authorize :read_todo` does.
+          # Filtering the page keeps the decision in TodoPolicy, at the cost of a page shorter than per_page.
+          present ::Todos::AllowedTargetFilterService.new(page, current_user).execute,
+            with: ::API::Entities::Todo, current_user: current_user
         end
       end
 
@@ -42,7 +51,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List current user to-do items on a work item.' do
-            detail 'Get a paginated list of the current user to-do items for a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.2. ' \
+              'Get a paginated list of the current user to-do items for a work item in a namespace. ' \
               'Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::Todo
@@ -54,7 +64,7 @@ module API
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
             optional :state, type: String, values: %w[pending done],
               desc: 'Return to-do items with the given state. Returns both states when omitted.'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,
@@ -76,7 +86,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List current user to-do items on a work item in a project.' do
-            detail 'Get a paginated list of the current user to-do items for a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.2. ' \
+              'Get a paginated list of the current user to-do items for a work item in a project.'
             hidden true
             success ::API::Entities::Todo
             failure FAILURE_RESPONSES
@@ -87,14 +98,14 @@ module API
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
             optional :state, type: String, values: %w[pending done],
               desc: 'Return to-do items with the given state. Returns both states when omitted.'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
             boundary_type: :project
           get ':work_item_iid/current_user_todos' do
-            parent_work_item = work_item_for!(find_project!(params[:id]), params[:work_item_iid])
+            parent_work_item = work_item_for!(user_project, params[:work_item_iid])
 
             render_current_user_todos_for(parent_work_item)
           end
@@ -108,7 +119,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List current user to-do items on a work item in a group.' do
-            detail 'Get a paginated list of the current user to-do items for a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.2. ' \
+              'Get a paginated list of the current user to-do items for a work item in a group.'
             hidden true
             success ::API::Entities::Todo
             failure FAILURE_RESPONSES
@@ -119,7 +131,7 @@ module API
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
             optional :state, type: String, values: %w[pending done],
               desc: 'Return to-do items with the given state. Returns both states when omitted.'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,

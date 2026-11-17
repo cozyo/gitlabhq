@@ -17,7 +17,9 @@ RSpec.describe Mcp::Tools::Groups::ListGroupsService, feature_category: :mcp_ser
     end
 
     it 'is marked read-only' do
-      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq({ readOnlyHint: true })
+      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq(
+        { title: 'List groups', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+      )
     end
 
     it 'locks the description' do
@@ -91,10 +93,10 @@ RSpec.describe Mcp::Tools::Groups::ListGroupsService, feature_category: :mcp_ser
       expect(result[:content].first[:text]).to include('Validation error')
     end
 
-    it 'rejects a first value below the minimum' do
+    it 'strips a zero first value instead of rejecting it' do
       result = service.execute(request: nil, params: { arguments: { first: 0 } })
 
-      expect(result[:content].first[:text]).to include('Validation error')
+      expect(result[:isError]).to be(false)
     end
 
     it 'rejects a first value above the maximum' do
@@ -105,8 +107,27 @@ RSpec.describe Mcp::Tools::Groups::ListGroupsService, feature_category: :mcp_ser
   end
 
   describe '#execute' do
-    let(:request) { instance_double(ActionDispatch::Request) }
+    let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
     let(:params) { { arguments: {} } }
+
+    context 'when CE edition', unless: Gitlab.ee? do
+      it_behaves_like 'an MCP tool that avoids N+1 queries' do
+        let_it_be(:parent) { create(:group, :public) }
+
+        let(:arguments) { { group_id: parent.full_path, include_subgroups: true } }
+
+        before_all do
+          create(:group, :public, parent: parent)
+        end
+
+        def create_additional_records
+          2.times do
+            intermediate = create(:group, :public, parent: parent)
+            create(:group, :public, parent: intermediate)
+          end
+        end
+      end
+    end
 
     it 'returns the groups connection', :aggregate_failures do
       result = service.execute(request: request, params: params)
@@ -120,7 +141,9 @@ RSpec.describe Mcp::Tools::Groups::ListGroupsService, feature_category: :mcp_ser
       expect(Mcp::Tools::Groups::ListGroupsTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)

@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Platform Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 보안 특성
 description: 보안 속성을 사용하면 보안 팀이 프로젝트 및 그룹에 사용자 지정 메타데이터 레이블을 적용하여 비즈니스 컨텍스트에 따라 보안 위험을 필터링하고 우선 순위를 지정할 수 있습니다.
 ---

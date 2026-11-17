@@ -2,11 +2,13 @@
 import { GlBadge, GlSkeletonLoader, GlTab, GlTabs } from '@gitlab/ui';
 import { __, n__, s__ } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { HOMEPAGE_MARK_MERGE_REQUESTS_LOADED } from '~/performance/constants';
 import {
   TRACKING_PROPERTY_ASSIGNED_TO_YOU,
   TRACKING_PROPERTY_REVIEW_REQUESTED,
 } from '../tracking_constants';
 import mergeRequestsWidgetQuery from '../graphql/queries/merge_requests_widget.query.graphql';
+import { markHomepageWidgetLoaded } from '../utils/performance';
 import BaseWidget from './base_widget.vue';
 import MergeRequestsWidgetList from './merge_requests_widget_list.vue';
 
@@ -32,6 +34,8 @@ export default {
     mergeRequests: {
       query: mergeRequestsWidgetQuery,
       update({ currentUser }) {
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_MERGE_REQUESTS_LOADED);
+
         return {
           assigned: currentUser?.assignedMergeRequests ?? { count: 0, nodes: [] },
           reviewRequested: currentUser?.reviewRequestedMergeRequests ?? { count: 0, nodes: [] },
@@ -40,6 +44,7 @@ export default {
       error(error) {
         this.hasError = true;
         Sentry.captureException(error);
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_MERGE_REQUESTS_LOADED);
       },
     },
   },

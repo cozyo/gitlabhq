@@ -59,13 +59,12 @@ describe('OrganizationSettings', () => {
   const createComponent = ({
     handlers = [[organizationUpdateMutation, successfulResponseHandler]],
     provide = {},
-    propsData = {},
   } = {}) => {
     mockApollo = createMockApollo(handlers);
 
     wrapper = shallowMountExtended(OrganizationSettings, {
       provide: { ...defaultProvide, ...provide },
-      propsData: { ...defaultPropsData, ...propsData },
+      propsData: defaultPropsData,
       apolloProvider: mockApollo,
       stubs: { GlSprintf },
     });

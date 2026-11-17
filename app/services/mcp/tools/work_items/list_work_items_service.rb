@@ -15,7 +15,7 @@ module Mcp
           toolset: :work_items,
           description:
             "List or search work items (#{TYPE_VALUES.join(', ')}) " \
-            'in a group or project. Filter by state, author, assignees, labels, milestone, dates, ' \
+            'in a group or project. Filter by state, author, assignees, labels, milestone, dates, parent, ' \
             'type, or free text. Group scope includes work items of descendant projects and ' \
             'subgroups. Each row carries only compact identifying fields: id, iid, title, state, ' \
             'web URL, reference, created and updated timestamps, and work item type. Use ' \
@@ -39,7 +39,7 @@ module Mcp
               state: {
                 type: 'string',
                 enum: %w[opened closed all],
-                description: 'Filter by state. Default is all.'
+                description: 'Filter by state.'
               },
               search: {
                 type: 'string',
@@ -77,6 +77,11 @@ module Mcp
                 items: { type: 'string', enum: TYPE_VALUES },
                 description: 'Work item types to include, for example ["ISSUE", "TASK"].'
               },
+              parent_iid: {
+                type: 'integer',
+                description: 'IID of a parent work item in the given project or group, for example 45 for &45. ' \
+                  'Returns its direct children.'
+              },
               created_after: {
                 type: 'string',
                 description: 'Created after this time (ISO 8601; date-only means start of day, offsets honored).'
@@ -104,13 +109,16 @@ module Mcp
               sort: {
                 type: 'string',
                 enum: SORT_VALUES,
-                description: 'Sort order. Default is CREATED_DESC.'
+                description: 'Sort order.'
               },
               **Mcp::Tools::Concerns::CursorPagination.input_schema_params(items: 'work items')
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'List work items',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

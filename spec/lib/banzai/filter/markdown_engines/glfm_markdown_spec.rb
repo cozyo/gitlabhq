@@ -247,4 +247,52 @@ RSpec.describe Banzai::Filter::MarkdownEngines::GlfmMarkdown, feature_category: 
         "わ〜い！強調記号ができます！</strong>問題なし！</p>\n")
     end
   end
+
+  describe 'wikilinks' do
+    let(:engine) { described_class.new({ no_sourcepos: true }) }
+
+    def render_fragment(markdown)
+      Nokogiri::HTML.fragment(engine.render(markdown))
+    end
+
+    it 'renders a wikilink' do
+      fragment = render_fragment('[[Home]]')
+
+      expect(fragment.at_css('p > a')['href']).to eq('Home')
+      expect(fragment.at_css('p > a')['data-wikilink']).to eq('true')
+      expect(fragment.at_css('p').text).to eq('Home')
+    end
+
+    context 'with embed syntax' do
+      it 'leaves a bare embed as text' do
+        fragment = render_fragment('![[Home]]')
+
+        expect(fragment.css('a')).to be_empty
+        expect(fragment.at_css('p').text).to eq('![[Home]]')
+      end
+
+      it 'leaves an embed with a title as text' do
+        fragment = render_fragment('![[Home|Text]]')
+
+        expect(fragment.css('a')).to be_empty
+        expect(fragment.at_css('p').text).to eq('![[Home|Text]]')
+      end
+
+      it 'renders an image with a bracketed alt' do
+        fragment = render_fragment('![[a]](b)')
+
+        expect(fragment.css('a')).to be_empty
+        expect(fragment.at_css('p > img')['src']).to eq('b')
+        expect(fragment.at_css('p > img')['alt']).to eq('[a]')
+      end
+
+      it 'resolves a reference inside the brackets' do
+        fragment = render_fragment("![[a]]\n\n[a]: b")
+
+        expect(fragment.at_css('p').text).to eq('![a]')
+        expect(fragment.at_css('p > a')['href']).to eq('b')
+        expect(fragment.at_css('p > a')['data-wikilink']).to be_nil
+      end
+    end
+  end
 end

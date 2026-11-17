@@ -174,7 +174,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to include_pagination_headers
         expect(json_response).to be_an Array
-        expect(json_response.map { |p| p['id'] }).to contain_exactly(*projects.map(&:id))
+        expect(json_response.map { |p| p['id'] }).to match_array(projects.map(&:id))
       end
 
       it 'returns the proper security headers' do
@@ -188,18 +188,22 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       let_it_be(:additional_project) { create(:project, :public) }
 
       before do
-        # Stub to prevent cascading settings queries from auto_duo_code_review_settings_available?
+        # Stub to prevent cascading settings queries from automatic_review_available? and depth_settings_available?
         # These queries are unrelated to what this N+1 spec is testing.
         # TODO: Remove this workaround once https://gitlab.com/gitlab-org/gitlab/-/issues/442164 is addressed
         if Gitlab.ee?
-          allow_any_instance_of(EE::Project).to receive_messages(
-            auto_duo_code_review_settings_available?: false,
-            duo_code_review_decisions_available?: false
+          allow(::Gitlab::Duo::CodeReview).to receive_messages(
+            decisions_settings_available?: false,
+            automatic_review_available?: false,
+            depth_settings_available?: false
           )
         end
       end
 
       it 'avoids N + 1 queries', :use_sql_query_cache do
+        # Warm up so one-off first-request queries don't inflate the control and hide an N+1
+        get api(path, current_user)
+
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
           get api(path, current_user)
         end
@@ -369,7 +373,9 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
           create(:project, :public, group: create(:group))
         end
 
-        it_behaves_like 'projects response without N + 1 queries', 3 do
+        # Each group adds root namespace settings, SAML provider and organization lookups:
+        # https://gitlab.com/gitlab-org/gitlab/-/work_items/634473
+        it_behaves_like 'projects response without N + 1 queries', 4 do
           let(:current_user) { user }
           let(:additional_project) { create(:project, :public, group: create(:group)) }
         end
@@ -694,7 +700,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to include_pagination_headers
           expect(json_response).to be_an Array
-          expect(json_response.map { |project| project['id'] }).to contain_exactly(*Project.public_or_visible_to_user(user).pluck(:id))
+          expect(json_response.map { |project| project['id'] }).to match_array(Project.public_or_visible_to_user(user).pluck(:id))
         end
       end
 
@@ -1389,8 +1395,30 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
             ids += Gitlab::Json.parse(response.body).map { |p| p['id'] }
           end
 
-          expect(ids).to contain_exactly(*user_projects.map(&:id))
+          expect(ids).to match_array(user_projects.map(&:id))
         end
+      end
+    end
+
+    context 'when the user is a member of the projects' do
+      let_it_be(:member) { create(:user) }
+      let_it_be(:member_group) { create(:group, developers: member) }
+
+      it 'does not query per project in permission checks' do
+        permission_queries = -> do
+          payload = {}
+          allow(Gitlab::Instrumentation::Authz).to receive(:payload).and_wrap_original { |m| payload = m.call }
+          get api(path, member), params: { membership: true }
+          payload[:authz_db_count]
+        end
+
+        create(:project, namespace: member_group)
+        control = permission_queries.call
+        expect(control).to be_present
+
+        create_list(:project, 2, namespace: member_group)
+
+        expect(permission_queries.call).to eq(control)
       end
     end
 
@@ -1520,19 +1548,18 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
     end
 
-    context 'when filtering by organization', :with_current_organization do
+    context 'when projects are in different organizations', :with_current_organization do
       let_it_be(:other_organization) { create(:organization) }
       let_it_be(:org1_namespace) { create(:namespace, organization: current_organization) }
       let_it_be(:other_namespace) { create(:namespace, organization: other_organization) }
       let_it_be(:org1_project) { create(:project, :public, namespace: org1_namespace) }
       let_it_be(:other_org_project) { create(:project, :public, namespace: other_namespace) }
 
-      it 'returns only projects belonging to the current organization' do
+      it 'returns projects from all organizations' do
         get api(path, user)
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.map { |p| p['id'] }).to include(org1_project.id)
-        expect(json_response.map { |p| p['id'] }).not_to include(other_org_project.id)
+        expect(json_response.map { |p| p['id'] }).to include(org1_project.id, other_org_project.id)
       end
     end
   end
@@ -1911,6 +1938,16 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       expect(json_response['topics']).to eq(%w[topic1 topics2])
     end
 
+    it 'does not create a project with a topic that cannot be created', :aggregate_failures do
+      create(:topic, name: 'bx::code::c', slug: 'bxcodec', organization: user.namespace.organization)
+      project = attributes_for(:project, topics: ['bx::code::c++'])
+
+      expect { post api(path, user), params: project }.not_to change { Project.count }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response['message']['topics']).to eq(["'bx::code::c++' is invalid: Slug has already been taken"])
+    end
+
     it 'uploads avatar for project a project' do
       project = attributes_for(:project, avatar: fixture_file_upload('spec/fixtures/banana_sample.gif', 'image/gif'))
 
@@ -2220,7 +2257,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to include_pagination_headers
         expect(json_response).to be_an Array
-        expect(json_response.map { |project| project['id'] }).to contain_exactly(*more_projects[1..-2].map(&:id))
+        expect(json_response.map { |project| project['id'] }).to match_array(more_projects[1..-2].map(&:id))
       end
     end
 
@@ -2281,27 +2318,16 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
     end
 
-    # This endpoint lists personal projects, and a user has a single personal namespace, so the
-    # organization filter is exercised across two users rather than within one result set.
-    context 'when filtering by organization', :with_current_organization do
+    context 'when the user namespace is in a different organization than the current organization', :with_current_organization do
       let_it_be(:other_organization) { create(:organization) }
-      let_it_be(:org_user) { create(:user, organization: current_organization) }
       let_it_be(:other_org_user) { create(:user, organization: other_organization) }
-      let_it_be(:org_project) { create(:project, :public, namespace: org_user.namespace) }
       let_it_be(:other_org_project) { create(:project, :public, namespace: other_org_user.namespace) }
 
-      it 'returns projects when the user namespace is in the current organization' do
-        get api("/users/#{org_user.id}/projects/", user)
-
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.map { |p| p['id'] }).to contain_exactly(org_project.id)
-      end
-
-      it 'excludes projects when the user namespace is in another organization' do
+      it 'returns the projects of the user' do
         get api("/users/#{other_org_user.id}/projects/", user)
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response).to be_empty
+        expect(json_response.map { |p| p['id'] }).to contain_exactly(other_org_project.id)
       end
     end
   end
@@ -2392,6 +2418,79 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
           expect(json_response.map { |project| project['id'] })
             .to contain_exactly(project.id, project2.id, project3.id)
         end
+      end
+    end
+
+    context 'with custom attributes' do
+      let_it_be(:custom_attribute) { create(:project_custom_attribute, project: project, key: 'foo', value: 'bar') }
+
+      it 'does not include custom attributes by default' do
+        get api(path, admin, admin_mode: true)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).not_to be_empty
+        expect(json_response).to all(exclude('custom_attributes'))
+      end
+
+      it 'includes custom attributes if requested by an administrator' do
+        get api(path, admin, admin_mode: true), params: { with_custom_attributes: true }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.to_h { |entry| [entry['id'], entry['custom_attributes']] }).to eq(
+          project.id => [{ 'key' => 'foo', 'value' => 'bar' }],
+          project2.id => [],
+          project3.id => []
+        )
+      end
+
+      it 'does not include custom attributes for a user who is not an administrator' do
+        get api(path, user), params: { with_custom_attributes: true }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).not_to be_empty
+        expect(json_response).to all(exclude('custom_attributes'))
+      end
+
+      it 'filters by custom attributes for an administrator' do
+        get api(path, admin, admin_mode: true), params: { custom_attributes: { foo: 'bar' } }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(project.id)
+      end
+
+      it 'does not filter by custom attributes for a user who is not an administrator' do
+        get api(path, user), params: { custom_attributes: { foo: 'bar' } }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(project.id, project2.id, project3.id)
+      end
+
+      context 'when with_custom_attributes is a false value' do
+        where(with_custom_attributes: ['false', '0', ''])
+
+        with_them do
+          it 'does not include custom attributes' do
+            get api(path, admin, admin_mode: true), params: { with_custom_attributes: with_custom_attributes }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response).not_to be_empty
+            expect(json_response).to all(exclude('custom_attributes'))
+          end
+        end
+      end
+
+      it 'returns 400 when with_custom_attributes is not a boolean' do
+        get api(path, admin, admin_mode: true), params: { with_custom_attributes: 'not-a-boolean' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('with_custom_attributes is invalid')
+      end
+
+      it 'returns 400 when custom_attributes is not a hash' do
+        get api(path, admin, admin_mode: true), params: { custom_attributes: 'foo' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('custom_attributes is invalid')
       end
     end
   end
@@ -4190,10 +4289,12 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
     describe 'GET /projects/:id/forks' do
       let_it_be_with_refind(:private_fork) { create(:project, :private, :empty_repo) }
       let_it_be(:member) { create(:user) }
+      let_it_be(:guest) { create(:user) }
       let_it_be(:non_member) { create(:user) }
 
       before_all do
         private_fork.add_developer(member)
+        private_fork.add_guest(guest)
       end
 
       context 'for a forked project' do
@@ -4226,6 +4327,55 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
             expect(response).to include_pagination_headers
             expect(json_response.length).to eq(1)
             expect(json_response[0]['name']).to eq(private_fork.name)
+          end
+
+          it 'does not include statistics by default' do
+            get api("/projects/#{project_fork_source.id}/forks", member)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.length).to eq(1)
+            expect(json_response.first).not_to include('statistics')
+          end
+
+          it 'includes statistics if requested' do
+            get api("/projects/#{project_fork_source.id}/forks", member), params: { statistics: true }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.length).to eq(1)
+            expect(json_response.first['statistics']).to include(
+              'commit_count', 'storage_size', 'repository_size', 'wiki_size', 'lfs_objects_size',
+              'job_artifacts_size', 'pipeline_artifacts_size', 'snippets_size', 'packages_size',
+              'uploads_size', 'container_registry_size'
+            )
+          end
+
+          it 'does not include statistics for a user without the Reporter role on the fork' do
+            get api("/projects/#{project_fork_source.id}/forks", guest), params: { statistics: true }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.length).to eq(1)
+            expect(json_response.first).not_to include('statistics')
+          end
+
+          context 'when statistics is a false value' do
+            where(statistics: ['false', '0', ''])
+
+            with_them do
+              it 'does not include statistics' do
+                get api("/projects/#{project_fork_source.id}/forks", member), params: { statistics: statistics }
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(json_response.length).to eq(1)
+                expect(json_response.first).not_to include('statistics')
+              end
+            end
+          end
+
+          it 'returns 400 when statistics is not a boolean' do
+            get api("/projects/#{project_fork_source.id}/forks", member), params: { statistics: 'not-a-boolean' }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['error']).to eq('statistics is invalid')
           end
 
           context 'filter by updated_at' do
@@ -4276,6 +4426,26 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       group.add_developer(group_user)
     end
 
+    context 'when the project is in a group scheduled for deletion' do
+      let_it_be(:group_owner) { create(:user) }
+      let_it_be_with_reload(:pending_deletion_group) { create(:group, owners: group_owner) }
+      let_it_be_with_reload(:pending_deletion_project) { create(:project, group: pending_deletion_group) }
+      let_it_be(:shared_with_group) { create(:group, :private, developers: group_owner) }
+
+      before do
+        ::Groups::MarkForDeletionService.new(pending_deletion_group, group_owner).execute
+      end
+
+      it 'refuses to share the project with a group' do
+        expect do
+          post api("/projects/#{pending_deletion_project.id}/share", group_owner),
+            params: { group_id: shared_with_group.id, group_access: Gitlab::Access::DEVELOPER }
+        end.not_to change { ProjectGroupLink.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
     it "shares project with group" do
       expires_at = 10.days.from_now.to_date
 
@@ -4301,7 +4471,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       expect do
         post api(path, user), params: { group_id: group.id, group_access: Gitlab::Access::DEVELOPER }
       end.to(
-        change { group_user.can?(:read_project, project) }.from(false).to(true)
+        change { Ability.allowed?(group_user, :read_project, project) }.from(false).to(true)
       )
     end
 
@@ -4563,7 +4733,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         expect do
           delete api("/projects/#{project.id}/share/#{group.id}", user)
         end.to(
-          change { group_user.can?(:read_project, project) }.from(true).to(false)
+          change { Ability.allowed?(group_user, :read_project, project) }.from(true).to(false)
         )
       end
 
@@ -4791,6 +4961,25 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       expect(project4).to be_persisted
       expect(project_member2).to be_persisted
       expect(project_member).to be_persisted
+    end
+
+    context 'when the project is in a group scheduled for deletion' do
+      let_it_be(:group_owner) { create(:user) }
+      let_it_be_with_reload(:pending_deletion_group) { create(:group, owners: group_owner) }
+      let_it_be_with_reload(:pending_deletion_project) do
+        create(:project, group: pending_deletion_group, name: 'Original name')
+      end
+
+      before do
+        ::Groups::MarkForDeletionService.new(pending_deletion_group, group_owner).execute
+      end
+
+      it 'refuses to rename the project' do
+        put api("/projects/#{pending_deletion_project.id}", group_owner), params: { name: 'Renamed' }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(pending_deletion_project.reload.name).to eq('Original name')
+      end
     end
 
     it_behaves_like 'PUT request permissions for admin mode' do
@@ -5592,6 +5781,25 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         expect(response).to have_gitlab_http_status(:ok)
 
         expect(json_response['topics']).to eq(%w[topic2])
+      end
+
+      context 'when a new topic cannot be created' do
+        before_all do
+          create(:topic, name: 'bx::code::c', slug: 'bxcodec', organization: project3.organization)
+        end
+
+        it 'returns the topic error and does not update the project', :aggregate_failures do
+          project_param = { topics: 'bx::code::c++', description: 'changed description' }
+
+          expect { put api("/projects/#{project3.id}", user), params: project_param }
+            .to not_change { project3.reload.topic_list }
+            .and not_change { project3.reload.description }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq(
+            'topics' => ["'bx::code::c++' is invalid: Slug has already been taken"]
+          )
+        end
       end
 
       it 'updates enforce_auth_checks_on_uploads' do
@@ -6426,6 +6634,46 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
     end
 
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :project_delete_api do
+      let(:current_user) { user }
+
+      def request
+        delete api(path, user)
+      end
+
+      def request_with_second_scope
+        delete api(path, user2)
+      end
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :project_permanent_delete_api do
+      let(:current_user) { user }
+
+      def request
+        delete api(path, user), params: { permanently_remove: true }
+      end
+
+      def request_with_second_scope
+        delete api(path, user2), params: { permanently_remove: true }
+      end
+    end
+
+    context 'when the group_and_project_delete_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(group_and_project_delete_rate_limit: false)
+      end
+
+      it 'does not check the rate limit' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+
+        api_request
+
+        expect(Gitlab::ApplicationRateLimiter).not_to have_received(:throttled_request?)
+          .with(anything, anything, :project_delete_api, anything)
+        expect(response).not_to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
     context 'when authenticated as user' do
       it 'removes project' do
         api_request
@@ -6819,6 +7067,24 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         expect(json_response).to include("import_error")
       end
 
+      context 'when the source repository uses the MVCC reference backend' do
+        let(:message) { 'MVCC reference backend error' }
+
+        before do
+          allow_next_instance_of(Projects::ForkService) do |instance|
+            allow(instance).to receive(:execute)
+              .and_return(ServiceResponse.error(message: message, reason: :mvcc_reference_backend))
+          end
+        end
+
+        it 'fails with 422' do
+          post api(path, user2)
+
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+          expect(json_response['message']).to eq(message)
+        end
+      end
+
       it 'fails to fork if name is already taken' do
         post api(path, user2), params: { name: 'My Random Project' }
         post api("/projects/#{project2.id}/fork", user2), params: { name: 'My Random Project' }
@@ -7193,6 +7459,23 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         end
       end
 
+      context 'when the project is in a different organization than the current organization' do
+        let_it_be(:other_organization) { create(:organization) }
+        let_it_be(:source_group) { create(:group, organization: other_organization) }
+        let_it_be(:project) { create(:project, group: source_group) }
+        let_it_be(:owner_group_in_other_organization) { create(:group, organization: other_organization) }
+
+        before do
+          owner_group_in_other_organization.add_owner(user)
+        end
+
+        it 'only includes groups in the organization of the project' do
+          request
+
+          expect(project_ids_from_response).to contain_exactly(owner_group_in_other_organization.id)
+        end
+      end
+
       context 'group shares' do
         let_it_be(:shared_to_owner_group) { create(:group) }
         let_it_be(:shared_to_guest_group) { create(:group) }
@@ -7322,7 +7605,9 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
           'visibility' => {
             type: 'string',
             description: '[Visibility level](https://docs.gitlab.com/api/projects/#project-visibility-level) ' \
-              'assigned to the new project after forking.',
+              'assigned to the new project after forking. The resulting visibility is never less restrictive than ' \
+              'the upstream project or the target namespace. A less restrictive value is replaced with a more ' \
+              'restrictive one.',
             enum: %w[private internal public]
           }
         },

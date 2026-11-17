@@ -82,6 +82,7 @@ RSpec.describe WebHookLog, :freeze_time, feature_category: :webhooks do
         interpolated_url: 'http://example.com',
         request_headers: { 'Header' => 'value' },
         request_data: { 'user' => { 'email' => 'user@example.com' } },
+        response_headers: { 'Content-Type' => 'text/plain' },
         response_status: '200'
       }
     end
@@ -96,9 +97,39 @@ RSpec.describe WebHookLog, :freeze_time, feature_category: :webhooks do
         url_hash: Gitlab::CryptoHelper.sha256('http://example.com'),
         request_headers: { 'Header' => 'value' },
         request_data: { 'user' => { 'email' => _('[REDACTED]') } },
+        response_headers: { 'Content-Type' => 'text/plain' },
         project_id: hook.project_id,
         created_at: Time.current
       )
+    end
+
+    it 'does not modify the given request data' do
+      expect { insert_log }.not_to change { attributes[:request_data] }
+    end
+
+    it 'does not round-trip the serialized columns through YAML' do
+      expect(Psych).not_to receive(:safe_load)
+
+      insert_log
+    end
+
+    it 'dumps each serialized column once' do
+      expect(Psych).to receive(:safe_dump).exactly(described_class::SERIALIZED_ATTRIBUTES.size).times.and_call_original
+
+      insert_log
+    end
+
+    context 'when serialized columns are nil or missing' do
+      before do
+        attributes[:response_headers] = nil
+        attributes.delete(:request_headers)
+      end
+
+      it 'stores them as empty hashes' do
+        insert_log
+
+        expect(described_class.last).to have_attributes(request_headers: {}, response_headers: {})
+      end
     end
 
     context 'when the web hook is missing' do
@@ -110,6 +141,24 @@ RSpec.describe WebHookLog, :freeze_time, feature_category: :webhooks do
         expect { insert_log }.to raise_error(ActiveRecord::RecordInvalid)
           .and not_change { described_class.count }
       end
+    end
+  end
+
+  describe '#request_data=' do
+    it 'redacts nested emails without modifying the given data', :aggregate_failures do
+      data = { 'user' => { 'name' => 'User', 'email' => 'user@example.com' }, 'list' => [1, 'other@example.com'] }
+
+      log = described_class.new(request_data: data)
+
+      expect(log.request_data).to eq(
+        'user' => { 'name' => 'User', 'email' => _('[REDACTED]') },
+        'list' => [1, _('[REDACTED]')]
+      )
+      expect(data.dig('user', 'email')).to eq('user@example.com')
+    end
+
+    it 'accepts nil' do
+      expect(described_class.new(request_data: nil).request_data).to eq({})
     end
   end
 

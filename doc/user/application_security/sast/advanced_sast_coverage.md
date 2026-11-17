@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Advanced SAST CWE coverage
 ---
 
@@ -189,7 +189,7 @@ GitLab Advanced SAST finds the following types of weaknesses in each programming
 | [CWE-1341](https://cwe.mitre.org/data/definitions/1341.html) | Multiple Releases of Same Resource or Handle                                                                           | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}             | {{< no >}}  | {{< no >}}  | {{< no >}} |
 | [CWE-1419](https://cwe.mitre.org/data/definitions/1419.html) | Incorrect Initialization of Resource                                                                                   | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}             | {{< no >}}  | {{< no >}}  | {{< no >}} |
 
-## Swift and Objective-C CWE coverage
+## Additional languages CWE coverage
 
 {{< details >}}
 
@@ -197,45 +197,60 @@ GitLab Advanced SAST finds the following types of weaknesses in each programming
 
 {{< /details >}}
 
-Swift and Objective-C analysis is in [beta](../../../policy/development_stages_support.md#beta) and
-runs as a separate CI/CD job, `gitlab-advanced-sast-ext`. For more information, see
-[Swift and Objective-C configuration](advanced_sast_swift_objc.md).
+Dart, Kotlin, Objective-C, Rust, Scala, and Swift analysis is in
+[beta](../../../policy/development_stages_support.md#beta) and runs as a separate CI/CD job,
+`gitlab-advanced-sast-ext`. For more information, see
+[Advanced SAST configuration for additional languages](advanced_sast_ext.md).
 
-GitLab Advanced SAST finds the following types of weaknesses across Swift and Objective-C combined.
-Coverage is not identical for both languages and continues to expand during the beta.
+GitLab Advanced SAST finds the following types of weaknesses in each language. The Objective-C
+and Swift columns list the same combined set, and coverage is not identical for both languages.
+Coverage continues to expand during the beta.
 
-| CWE                                                          | CWE Description                                                                                                         |
-|:-------------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------|
-| [CWE-22](https://cwe.mitre.org/data/definitions/22.html)     | Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')                                          |
-| [CWE-78](https://cwe.mitre.org/data/definitions/78.html)     | Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')                              |
-| [CWE-79](https://cwe.mitre.org/data/definitions/79.html)     | Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')                                    |
-| [CWE-89](https://cwe.mitre.org/data/definitions/89.html)     | Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')                                    |
-| [CWE-90](https://cwe.mitre.org/data/definitions/90.html)     | Improper Neutralization of Special Elements used in an LDAP Query ('LDAP Injection')                                    |
-| [CWE-134](https://cwe.mitre.org/data/definitions/134.html)   | Use of Externally-Controlled Format String                                                                              |
-| [CWE-200](https://cwe.mitre.org/data/definitions/200.html)   | Exposure of Sensitive Information to an Unauthorized Actor                                                              |
-| [CWE-295](https://cwe.mitre.org/data/definitions/295.html)   | Improper Certificate Validation                                                                                         |
-| [CWE-312](https://cwe.mitre.org/data/definitions/312.html)   | Cleartext Storage of Sensitive Information                                                                              |
-| [CWE-319](https://cwe.mitre.org/data/definitions/319.html)   | Cleartext Transmission of Sensitive Information                                                                         |
-| [CWE-321](https://cwe.mitre.org/data/definitions/321.html)   | Use of Hard-coded Cryptographic Key                                                                                     |
-| [CWE-327](https://cwe.mitre.org/data/definitions/327.html)   | Use of a Broken or Risky Cryptographic Algorithm                                                                        |
-| [CWE-328](https://cwe.mitre.org/data/definitions/328.html)   | Use of Weak Hash                                                                                                        |
-| [CWE-329](https://cwe.mitre.org/data/definitions/329.html)   | Generation of Predictable IV with CBC Mode                                                                              |
-| [CWE-330](https://cwe.mitre.org/data/definitions/330.html)   | Use of Insufficiently Random Values                                                                                     |
-| [CWE-347](https://cwe.mitre.org/data/definitions/347.html)   | Improper Verification of Cryptographic Signature                                                                        |
-| [CWE-367](https://cwe.mitre.org/data/definitions/367.html)   | Time-of-check Time-of-use (TOCTOU) Race Condition                                                                       |
-| [CWE-477](https://cwe.mitre.org/data/definitions/477.html)   | Use of Obsolete Function                                                                                                |
-| [CWE-502](https://cwe.mitre.org/data/definitions/502.html)   | Deserialization of Untrusted Data                                                                                       |
-| [CWE-522](https://cwe.mitre.org/data/definitions/522.html)   | Insufficiently Protected Credentials                                                                                    |
-| [CWE-532](https://cwe.mitre.org/data/definitions/532.html)   | Insertion of Sensitive Information into Log File                                                                        |
-| [CWE-598](https://cwe.mitre.org/data/definitions/598.html)   | Use of GET Request Method With Sensitive Query Strings                                                                  |
-| [CWE-601](https://cwe.mitre.org/data/definitions/601.html)   | URL Redirection to Untrusted Site ('Open Redirect')                                                                     |
-| [CWE-611](https://cwe.mitre.org/data/definitions/611.html)   | Improper Restriction of XML External Entity Reference                                                                   |
-| [CWE-639](https://cwe.mitre.org/data/definitions/639.html)   | Authorization Bypass Through User-Controlled Key                                                                        |
-| [CWE-643](https://cwe.mitre.org/data/definitions/643.html)   | Improper Neutralization of Data within XPath Expressions ('XPath Injection')                                            |
-| [CWE-916](https://cwe.mitre.org/data/definitions/916.html)   | Use of Password Hash With Insufficient Computational Effort                                                             |
-| [CWE-917](https://cwe.mitre.org/data/definitions/917.html)   | Improper Neutralization of Special Elements used in an Expression Language Statement ('Expression Language Injection')  |
-| [CWE-918](https://cwe.mitre.org/data/definitions/918.html)   | Server-Side Request Forgery (SSRF)                                                                                      |
-| [CWE-1333](https://cwe.mitre.org/data/definitions/1333.html) | Inefficient Regular Expression Complexity                                                                               |
+| CWE                                                          | CWE Description                                                                                                        | Dart        | Kotlin      | Objective-C | Rust        | Scala       | Swift       |
+|:-------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------|:------------|:------------|:------------|:------------|:------------|:------------|
+| [CWE-22](https://cwe.mitre.org/data/definitions/22.html)     | Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')                                         | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
+| [CWE-78](https://cwe.mitre.org/data/definitions/78.html)     | Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')                             | {{< no >}}  | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
+| [CWE-79](https://cwe.mitre.org/data/definitions/79.html)     | Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')                                   | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< yes >}} | {{< yes >}} |
+| [CWE-89](https://cwe.mitre.org/data/definitions/89.html)     | Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')                                   | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
+| [CWE-90](https://cwe.mitre.org/data/definitions/90.html)     | Improper Neutralization of Special Elements used in an LDAP Query ('LDAP Injection')                                   | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< yes >}} |
+| [CWE-91](https://cwe.mitre.org/data/definitions/91.html)     | XML Injection (aka Blind XPath Injection)                                                                              | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  |
+| [CWE-117](https://cwe.mitre.org/data/definitions/117.html)   | Improper Output Neutralization for Logs                                                                                | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  |
+| [CWE-134](https://cwe.mitre.org/data/definitions/134.html)   | Use of Externally-Controlled Format String                                                                             | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-200](https://cwe.mitre.org/data/definitions/200.html)   | Exposure of Sensitive Information to an Unauthorized Actor                                                             | {{< no >}}  | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-248](https://cwe.mitre.org/data/definitions/248.html)   | Uncaught Exception                                                                                                     | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}  |
+| [CWE-295](https://cwe.mitre.org/data/definitions/295.html)   | Improper Certificate Validation                                                                                        | {{< no >}}  | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< yes >}} |
+| [CWE-312](https://cwe.mitre.org/data/definitions/312.html)   | Cleartext Storage of Sensitive Information                                                                             | {{< no >}}  | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-319](https://cwe.mitre.org/data/definitions/319.html)   | Cleartext Transmission of Sensitive Information                                                                        | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< yes >}} |
+| [CWE-321](https://cwe.mitre.org/data/definitions/321.html)   | Use of Hard-coded Cryptographic Key                                                                                    | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-327](https://cwe.mitre.org/data/definitions/327.html)   | Use of a Broken or Risky Cryptographic Algorithm                                                                       | {{< no >}}  | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-328](https://cwe.mitre.org/data/definitions/328.html)   | Use of Weak Hash                                                                                                       | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< yes >}} |
+| [CWE-329](https://cwe.mitre.org/data/definitions/329.html)   | Generation of Predictable IV with CBC Mode                                                                             | {{< yes >}} | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-330](https://cwe.mitre.org/data/definitions/330.html)   | Use of Insufficiently Random Values                                                                                    | {{< yes >}} | {{< no >}}  | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< yes >}} |
+| [CWE-347](https://cwe.mitre.org/data/definitions/347.html)   | Improper Verification of Cryptographic Signature                                                                       | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-367](https://cwe.mitre.org/data/definitions/367.html)   | Time-of-check Time-of-use (TOCTOU) Race Condition                                                                      | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-441](https://cwe.mitre.org/data/definitions/441.html)   | Unintended Proxy or Intermediary ('Confused Deputy')                                                                   | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}  |
+| [CWE-477](https://cwe.mitre.org/data/definitions/477.html)   | Use of Obsolete Function                                                                                               | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-502](https://cwe.mitre.org/data/definitions/502.html)   | Deserialization of Untrusted Data                                                                                      | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-522](https://cwe.mitre.org/data/definitions/522.html)   | Insufficiently Protected Credentials                                                                                   | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-530](https://cwe.mitre.org/data/definitions/530.html)   | Exposure of Backup File to an Unauthorized Control Sphere                                                              | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}  |
+| [CWE-532](https://cwe.mitre.org/data/definitions/532.html)   | Insertion of Sensitive Information into Log File                                                                       | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-552](https://cwe.mitre.org/data/definitions/552.html)   | Files or Directories Accessible to External Parties                                                                    | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}  |
+| [CWE-598](https://cwe.mitre.org/data/definitions/598.html)   | Use of GET Request Method With Sensitive Query Strings                                                                 | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-601](https://cwe.mitre.org/data/definitions/601.html)   | URL Redirection to Untrusted Site ('Open Redirect')                                                                    | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
+| [CWE-611](https://cwe.mitre.org/data/definitions/611.html)   | Improper Restriction of XML External Entity Reference                                                                  | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-639](https://cwe.mitre.org/data/definitions/639.html)   | Authorization Bypass Through User-Controlled Key                                                                       | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-643](https://cwe.mitre.org/data/definitions/643.html)   | Improper Neutralization of Data within XPath Expressions ('XPath Injection')                                           | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< yes >}} | {{< no >}}  | {{< yes >}} |
+| [CWE-749](https://cwe.mitre.org/data/definitions/749.html)   | Exposed Dangerous Method or Function                                                                                   | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}  |
+| [CWE-798](https://cwe.mitre.org/data/definitions/798.html)   | Use of Hard-coded Credentials                                                                                          | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  |
+| [CWE-829](https://cwe.mitre.org/data/definitions/829.html)   | Inclusion of Functionality from Untrusted Control Sphere                                                               | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}  |
+| [CWE-916](https://cwe.mitre.org/data/definitions/916.html)   | Use of Password Hash With Insufficient Computational Effort                                                            | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-917](https://cwe.mitre.org/data/definitions/917.html)   | Improper Neutralization of Special Elements used in an Expression Language Statement ('Expression Language Injection') | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
+| [CWE-918](https://cwe.mitre.org/data/definitions/918.html)   | Server-Side Request Forgery (SSRF)                                                                                     | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
+| [CWE-925](https://cwe.mitre.org/data/definitions/925.html)   | Improper Verification of Intent by Broadcast Receiver                                                                  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}  |
+| [CWE-926](https://cwe.mitre.org/data/definitions/926.html)   | Improper Export of Android Application Components                                                                      | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}  |
+| [CWE-927](https://cwe.mitre.org/data/definitions/927.html)   | Use of Implicit Intent for Sensitive Communication                                                                     | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}  |
+| [CWE-940](https://cwe.mitre.org/data/definitions/940.html)   | Improper Verification of Source of a Communication Channel                                                             | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< no >}}  | {{< no >}}  |
+| [CWE-1333](https://cwe.mitre.org/data/definitions/1333.html) | Inefficient Regular Expression Complexity                                                                              | {{< no >}}  | {{< no >}}  | {{< yes >}} | {{< no >}}  | {{< no >}}  | {{< yes >}} |
 
 > [!note]
 > Did this page answer the question you had? If not, comment on [epic 15343](https://gitlab.com/groups/gitlab-org/-/epics/15343) to share your use case.

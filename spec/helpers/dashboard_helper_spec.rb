@@ -21,7 +21,7 @@ RSpec.describe DashboardHelper, :enable_admin_mode, feature_category: :shared do
     end
 
     shared_examples "a feature without link" do
-      it do
+      it 'renders neither a Configure nor a Documentation link' do
         is_expected.not_to have_link('Configure')
         is_expected.not_to have_link('Documentation')
       end

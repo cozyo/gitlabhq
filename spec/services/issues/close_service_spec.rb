@@ -184,7 +184,13 @@ RSpec.describe Issues::CloseService, feature_category: :team_planning do
         end
 
         context 'when the escalation status did not change to resolved' do
-          let(:escalation_status) { instance_double('IncidentManagement::IssuableEscalationStatus', resolve: false, status_name: 'acknowledged') }
+          let(:escalation_status) do
+            instance_double(
+              IncidentManagement::IssuableEscalationStatus,
+              resolve: false,
+              status_name: 'acknowledged'
+            )
+          end
 
           before do
             allow(issue).to receive(:incident_management_issuable_escalation_status).and_return(escalation_status)
@@ -303,7 +309,7 @@ RSpec.describe Issues::CloseService, feature_category: :team_planning do
 
       it 'verifies the number of queries', :request_store do
         recorded = ActiveRecord::QueryRecorder.new { close_issue }
-        expected_queries = 42
+        expected_queries = 43
 
         expect(recorded.count).to be <= expected_queries
         expect(recorded.cached_count).to eq(0)

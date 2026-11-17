@@ -18,7 +18,7 @@ module API
 
         params :deprecated_filter_params do
           optional :scope, type: String, values: ::Ci::Runner::AVAILABLE_SCOPES,
-            desc: 'Scope of runners to return. Deprecated. Use `type` or `status` instead.'
+            desc: 'Scope of runners to return. If omitted, all runners are returned. Deprecated. Use `type` or `status` instead.'
         end
 
         params :filter_params do
@@ -26,7 +26,9 @@ module API
           optional :paused, type: Boolean,
             desc: 'If `true`, returns only runners that are ignoring new jobs. If `false`, returns only runners that are accepting new jobs.'
           optional :status, type: String, values: ::Ci::Runner::AVAILABLE_STATUSES_INCL_DEPRECATED,
-            desc: 'Status of runners to return.'
+            desc: 'Status of runners to return. The `active` and `paused` values are deprecated. Use the `paused` ' \
+              'parameter instead. Requesting `offline` runners might also return `stale` runners, because `stale` ' \
+              'is included in `offline`.'
           optional :tag_list, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
             desc: 'List of runner tags.', documentation: { example: %w[macos shell] }
           optional :version_prefix, type: String, desc: 'Version prefix of runners to return.', documentation: { example: '15.1.' },
@@ -121,7 +123,33 @@ module API
         def authenticate_list_runners_jobs!(runner)
           return if current_user.can_read_all_resources?
 
-          forbidden!("No access granted") unless can?(current_user, :read_builds, runner)
+          forbidden!("No access granted") unless can?(current_user, :read_runner_job, runner)
+        end
+
+        def verify_runner_job_list_rate_limit!
+          # The finder filters these users' lists to their projects
+          unless current_user.can_read_all_resources?
+            check_rate_limit!(:runner_job_list_project_filtered, scope: { user: current_user })
+          end
+
+          return unless ::Ci::Build::RUNNER_JOB_LIST_RATE_LIMITED_STATUSES.include?(params[:status])
+          return unless Feature.enabled?(:ci_rate_limit_rest_runner_job_list_completed_statuses, current_user)
+
+          check_rate_limit!(:runner_job_list_completed_statuses, scope: { user: current_user })
+        end
+
+        def check_runner_manager_list_rate_limit!(runner)
+          limit = Gitlab::CurrentSettings.runner_manager_list_limit_per_user
+          return if limit == 0
+
+          scope = { user: current_user }
+          # A user already over the limit is refused before the managers are counted
+          check_rate_limit!(:runner_manager_list, scope: scope, peek: true)
+
+          # A list over the limit can never fit, so the count stops one past it
+          managers_count = runner.runner_managers.limit(limit + 1).count
+
+          check_rate_limit!(:runner_manager_list, scope: scope, cost: managers_count)
         end
 
         def preload_job_associations(jobs)
@@ -141,9 +169,11 @@ module API
       resource :runners do
         desc 'List all available runners' do
           detail 'Lists all runners available to the user. For group runners, you must have the ' \
-            'Owner role in the owner namespace.'
+            'Owner role in the owner namespace. For project runners, you must have the Maintainer or Owner role ' \
+            'in a project assigned to the runner. Requires a token with the `api` or `read_api` scope.'
           summary 'List available runners'
-          success Entities::Ci::Runner
+          success Entities::Ci::RunnerWithUuid
+          is_array true
           failure [[400, 'Scope contains invalid value'], [401, 'Unauthorized']]
           tags %w[runners]
         end
@@ -157,13 +187,14 @@ module API
           runners = filter_runners(runners, params[:scope], allowed_scopes: ::Ci::Runner::AVAILABLE_STATUSES_INCL_DEPRECATED)
           runners = apply_filter(runners, params)
 
-          present paginate(runners), with: Entities::Ci::Runner, current_user: current_user
+          present paginate(runners), with: Entities::Ci::RunnerWithUuid, current_user: current_user
         end
 
         desc 'List all runners' do
           detail 'Lists all runners in the GitLab instance (project and shared). You must have ' \
             'either administrator access or auditor access.'
-          success Entities::Ci::Runner
+          success Entities::Ci::RunnerWithUuid
+          is_array true
           failure [[400, 'Scope contains invalid value'], [401, 'Unauthorized']]
           tags %w[runners]
         end
@@ -179,13 +210,15 @@ module API
           runners = filter_runners(runners, params[:scope])
           runners = apply_filter(runners, params)
 
-          present paginate(runners), with: Entities::Ci::Runner, current_user: current_user
+          present paginate(runners), with: Entities::Ci::RunnerWithUuid, current_user: current_user
         end
 
         desc 'Retrieve details on a runner' do
           detail 'Retrieves details of a runner. Instance runner details are available to all authenticated users ' \
             'through this endpoint. For groups and projects, you must have the Maintainer or Owner role for the ' \
-            'associated project or group.'
+            'associated project or group. The Security Manager role in the associated project or group, or a ' \
+            'custom role with the `admin_runners` permission in the owner group or project, also grants access. ' \
+            'Requires a token with the `api`, `read_api`, or `manage_runner` scope.'
           success Entities::Ci::RunnerDetails
           failure [[401, 'Unauthorized'], [403, 'No access granted'], [404, 'Runner not found']]
           tags %w[runners]
@@ -206,9 +239,14 @@ module API
         end
 
         desc 'List all managers for a runner' do
-          detail 'List all managers for a specified runner.'
+          detail 'List all managers for a specified runner. ' \
+            'Each request counts the runner\'s managers toward a per-user rate limit ' \
+            '(`runner_manager_list_limit_per_user` application setting). Until the ' \
+            '`ci_rate_limit_rest_runner_manager_list` feature flag is enabled, requests over this limit are ' \
+            'logged but not blocked.'
           success Entities::Ci::RunnerManager
-          failure [[403, 'Forbidden']]
+          is_array true
+          failure [[403, 'Forbidden'], [429, 'Too many requests']]
           tags %w[runners]
         end
         params do
@@ -221,8 +259,16 @@ module API
         get ':id/managers' do
           runner = get_runner(params[:id])
           authenticate_show_runner!(runner)
+          check_runner_manager_list_rate_limit!(runner)
 
-          present runner.runner_managers, with: Entities::Ci::RunnerManager
+          runner_managers = runner.runner_managers
+
+          if Feature.enabled?(:ci_batch_rest_runner_manager_cached_attributes, Feature.current_request)
+            runner_managers = runner_managers.to_a
+            ::Ci::RunnerManager.preload_cached_attributes(runner_managers)
+          end
+
+          present runner_managers, with: Entities::Ci::RunnerManager
         end
 
         desc 'Get projects associated with a runner' do
@@ -230,6 +276,7 @@ module API
           detail 'Get a paginated list of all projects associated with the specified runner. ' \
                  'Access is restricted based on user permissions.'
           success Entities::BasicProjectDetails
+          is_array true
           failure [[401, 'Unauthorized'], [403, 'No access granted'], [404, 'Runner not found']]
           tags %w[runners projects]
         end
@@ -255,7 +302,11 @@ module API
         end
 
         desc 'Update a runner' do
-          detail 'Updates a specified runner.'
+          detail 'Updates a specified runner. ' \
+            'For instance runners, you must be an administrator. For group runners, you must have the Owner role in ' \
+            'the owner group. For project runners, you must have the Maintainer or Owner role in a project assigned ' \
+            'to the runner. A custom role with the `admin_runners` permission in the owner group or project also ' \
+            'grants access. Requires a token with the `api` or `manage_runner` scope.'
           summary "Update details of a runner"
           success Entities::Ci::RunnerDetails
           failure [[400, 'Bad Request'], [401, 'Unauthorized'], [403, 'No access granted'], [404, 'Runner not found']]
@@ -297,7 +348,11 @@ module API
         end
 
         desc 'Delete a runner' do
-          detail 'Deletes a specified runner.'
+          detail 'Deletes a specified runner. For instance runners, you must be an administrator. For group ' \
+            'runners, you must have the Owner role in the owner group. For project runners, you must have the ' \
+            'Maintainer or Owner role in the project that owns the runner. A custom role with the ' \
+            '`admin_runners` permission in the owner group or project also grants access. Requires a token with ' \
+            'the `api` or `manage_runner` scope.'
           summary 'Delete a runner'
           success Entities::Ci::Runner
           failure [[401, 'Unauthorized'], [403, 'No access granted'],
@@ -322,9 +377,21 @@ module API
 
         desc 'List all jobs processed by a runner' do
           detail 'Lists all jobs that are being processed or were processed by a specified runner. The list of jobs ' \
-            'is limited to projects where the user has the Reporter, Developer, Maintainer, or Owner role.'
+            'is limited to projects where the user has the Reporter, Developer, Maintainer, or Owner role. ' \
+            'When the `ci_rate_limit_rest_runner_job_list_completed_statuses` feature flag is enabled, requests ' \
+            'filtered by `success`, `failed`, or `canceled` are rate limited per user ' \
+            '(`runner_job_list_completed_statuses_limit_per_user` application setting), and statuses a runner\'s ' \
+            'jobs cannot have, such as `pending`, match no jobs. Until the ' \
+            '`ci_enforce_runner_job_list_completed_statuses_limit` feature flag is enabled, requests over this ' \
+            'limit are logged but not blocked. Requests that list only jobs from the user\'s projects, which is ' \
+            'every user except administrators in Admin Mode and auditors, are rate limited per user ' \
+            '(`runner_job_list_project_filtered_limit_per_user` application setting). Until the ' \
+            '`ci_rate_limit_rest_runner_job_list_project_filtered` feature flag is enabled, requests over this ' \
+            'limit are logged but not blocked.'
           success Entities::Ci::JobBasicWithProject
-          failure [[401, 'Unauthorized'], [403, 'No access granted'], [404, 'Runner not found']]
+          is_array true
+          failure [[401, 'Unauthorized'], [403, 'No access granted'], [404, 'Runner not found'],
+            [429, 'Too Many Requests']]
           tags %w[runners jobs]
         end
         params do
@@ -337,15 +404,19 @@ module API
           use :pagination
         end
         route_setting :authorization,
-          permissions: :read_runner,
+          permissions: :read_runner_job,
           boundary: -> { runner_authz_boundary },
           boundaries: [{ boundary_type: :instance }, { boundary_type: :group }, { boundary_type: :project }]
         get ':id/jobs' do
           runner = get_runner(params[:id])
           authenticate_list_runners_jobs!(runner)
+          verify_runner_job_list_rate_limit!
 
           # Optimize query when filtering by runner managers by not asking for count
           paginator_params = params[:pagination] == :keyset || params[:system_id].blank? ? {} : { without_count: true }
+          if Feature.enabled?(:ci_count_rest_runner_job_list_newest_partitions_first, current_user)
+            paginator_params[:counter] = ::Ci::RunnerJobsCounter.new
+          end
 
           jobs = ::Ci::RunnerJobsFinder.new(runner, current_user, params).execute
           jobs = preload_job_associations(jobs)
@@ -356,7 +427,11 @@ module API
         end
 
         desc 'Reset an authentication token for a runner' do
-          detail 'Resets the authentication token for a specified runner.'
+          detail 'Resets the authentication token for a specified runner. ' \
+            'For instance runners, you must be an administrator. For group runners, you must have the Owner role in ' \
+            'the owner group. For project runners, you must have the Maintainer or Owner role in a project assigned ' \
+            'to the runner. A custom role with the `admin_runners` permission in the owner group or project also ' \
+            'grants access. Requires a token with the `api` or `manage_runner` scope.'
           summary "Reset runner's authentication token"
           success Entities::Ci::ResetTokenResult
           failure [[403, 'No access granted'], [404, 'Runner not found'], [422, 'Unprocessable Entity']]
@@ -390,12 +465,11 @@ module API
 
         desc 'List all runners for a project' do
           detail 'Lists all runners available in the project, including from ancestor groups and any allowed ' \
-            'instance runners. Prerequisites: - You must be an administrator of the GitLab instance or have at least ' \
+            'instance runners. You must be an administrator of the GitLab instance or have at least ' \
             'the Maintainer or Auditor role for the target project.'
           summary "List project's runners"
-          detail 'List all runners available in the project, including from ancestor groups ' \
-                 'and any allowed shared runners.'
-          success Entities::Ci::Runner
+          success Entities::Ci::RunnerWithUuid
+          is_array true
           failure [[400, 'Scope contains invalid value'], [403, 'No access granted']]
           tags %w[runners projects]
         end
@@ -411,12 +485,14 @@ module API
           runners = filter_runners(runners, params[:scope])
           runners = apply_filter(runners, params)
 
-          present paginate(runners), with: Entities::Ci::Runner, current_user: current_user
+          present paginate(runners), with: Entities::Ci::RunnerWithUuid, current_user: current_user
         end
 
         desc 'Assign a runner to a project' do
-          detail 'Assigns an available project runner to a project.'
-          success Entities::Ci::Runner
+          detail 'Assigns an available project runner to a project. You must have the Maintainer or Owner role in ' \
+            'the target project and in a project assigned to the runner, or a custom role with the ' \
+            '`admin_runners` permission. Requires a token with the `api` scope.'
+          success Entities::Ci::RunnerWithUuid
           failure [[400, 'Bad Request'],
             [403, 'No access granted'], [403, 'Runner is a group runner'], [403, 'Runner is locked'],
             [404, 'Runner not found']]
@@ -434,7 +510,7 @@ module API
 
           result = ::Ci::Runners::AssignRunnerService.new(runner, user_project, current_user).execute
           if result.success?
-            present runner, with: Entities::Ci::Runner, current_user: current_user
+            present runner, with: Entities::Ci::RunnerWithUuid, current_user: current_user
           else
             render_api_error_with_reason!(:bad_request, result.message, result.reason)
           end
@@ -442,7 +518,9 @@ module API
 
         desc 'Unassign a runner from a project' do
           detail 'Unassigns a specified project runner from a project. You cannot unassign a runner from the owner ' \
-            'project. Use the delete a runner operation instead.'
+            'project. Use the delete a runner operation instead. If the runner is locked, only administrators can ' \
+            'unassign it. You must have the Maintainer or Owner role in the project, or a custom role with the ' \
+            '`admin_runners` permission. Requires a token with the `api` scope.'
           success Entities::Ci::Runner
           failure [[400, 'Bad Request'],
             [403, 'You cannot unassign a runner from the owner project. Delete the runner instead'],
@@ -472,8 +550,11 @@ module API
 
         desc 'List all runners in a group' do
           detail 'Lists all runners available in a specified group and any ancestor groups, including any allowed ' \
-            'instance runners.'
-          success Entities::Ci::Runner
+            'instance runners. You must be an administrator or auditor, or have the Security Manager, ' \
+            'Maintainer, or Owner role in the group, or a custom role with the `admin_runners` permission in the ' \
+            'group. Requires a token with the `api` or `read_api` scope.'
+          success Entities::Ci::RunnerWithUuid
+          is_array true
           failure [[400, 'Scope contains invalid value'], [403, 'Forbidden']]
           tags %w[runners groups]
         end
@@ -485,7 +566,7 @@ module API
           runners = ::Ci::Runner.group_or_instance_wide(user_group).with_api_entity_associations
           runners = apply_filter(runners, params)
 
-          present paginate(runners), with: Entities::Ci::Runner, current_user: current_user
+          present paginate(runners), with: Entities::Ci::RunnerWithUuid, current_user: current_user
         end
       end
 
@@ -493,7 +574,9 @@ module API
         before { authenticate_non_get! }
 
         desc 'Reset the runner registration token for the instance' do
-          detail 'Resets the runner registration token for the GitLab instance.'
+          detail 'Resets the runner registration token for the GitLab instance. Registering runners with a ' \
+            'registration token is deprecated. Create runners with `POST /user/runners` and use their ' \
+            'authentication token instead.'
           success Entities::Ci::ResetTokenResult
           failure [[403, 'Forbidden']]
           tags %w[runners groups]
@@ -515,7 +598,9 @@ module API
         before { authenticate_non_get! }
 
         desc 'Reset the runner registration token for a project' do
-          detail 'Resets the runner registration token for a specified project.'
+          detail 'Resets the runner registration token for a specified project. Registering runners with a ' \
+            'registration token is deprecated. Create runners with `POST /user/runners` and use their ' \
+            'authentication token instead.'
           success Entities::Ci::ResetTokenResult
           failure [[401, 'Unauthorized'], [403, 'Forbidden'], [404, 'Project Not Found']]
           tags %w[runners projects]
@@ -537,7 +622,9 @@ module API
         before { authenticate_non_get! }
 
         desc 'Reset the runner registration token for a group' do
-          detail "Resets the runner registration token for a specified group."
+          detail 'Resets the runner registration token for a specified group. Registering runners with a ' \
+            'registration token is deprecated. Create runners with `POST /user/runners` and use their ' \
+            'authentication token instead.'
           success Entities::Ci::ResetTokenResult
           failure [[401, 'Unauthorized'], [403, 'Forbidden'], [404, 'Group Not Found']]
           tags %w[runners groups]

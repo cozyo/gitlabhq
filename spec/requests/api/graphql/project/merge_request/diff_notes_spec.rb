@@ -268,6 +268,15 @@ RSpec.describe 'getting notes for a merge request', feature_category: :code_revi
     end
 
     context 'the position of the diffnote' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request, :read_note] do
+        let(:user) { create(:user, developer_of: project) }
+        let(:boundary_object) { project }
+        let(:query) { noteable_query('notes { nodes { position { positionType newLine } } }') }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { %i[project merge_request notes nodes position position_type] }
+      end
+
       it 'includes a correct position' do
         post_graphql(query, current_user: user)
 

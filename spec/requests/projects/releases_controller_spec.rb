@@ -185,4 +185,54 @@ RSpec.describe 'Projects::ReleasesController', feature_category: :release_orches
       end
     end
   end
+
+  describe 'GET #index as Atom' do
+    let_it_be(:older_release) { create(:release, project: project, released_at: 2.days.ago) }
+    let_it_be(:newer_release) { create(:release, project: project, released_at: 1.day.ago) }
+
+    let(:url) { project_releases_url(project, format: :atom) }
+    let(:entry_titles) { Array.wrap(Hash.from_xml(response.body).dig('feed', 'entry')).pluck('title') }
+
+    before do
+      login_as(user)
+    end
+
+    it 'loads no evidences, milestones or links' do
+      recorder = ActiveRecord::QueryRecorder.new { get(url) }
+
+      expect(recorder.log).not_to include(a_string_matching(/FROM "(evidences|milestone_releases|release_links)"/))
+    end
+
+    it 'does not run more queries for more releases' do
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get(url) }
+
+      create_list(:release, 2, project: project)
+
+      expect { get(url) }.not_to exceed_all_query_limit(control)
+    end
+
+    context 'with more releases than the limit' do
+      before do
+        stub_const("#{Projects::ReleasesController}::ATOM_RELEASES_LIMIT", 1)
+      end
+
+      it 'lists the newest releases up to the limit' do
+        get(url)
+
+        expect(entry_titles).to eq([newer_release.name])
+      end
+
+      context 'when project_releases_atom_limit is disabled' do
+        before do
+          stub_feature_flags(project_releases_atom_limit: false)
+        end
+
+        it 'lists every release' do
+          get(url)
+
+          expect(entry_titles).to eq([newer_release.name, older_release.name])
+        end
+      end
+    end
+  end
 end

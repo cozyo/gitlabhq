@@ -154,6 +154,56 @@ RSpec.describe QA::Resource::ApiFabricator do
           end
         end
 
+        context 'when the resource is not available yet' do
+          let(:not_found) { double('Raw GET response', code: 404, headers: {}) }
+          let(:found) { double('Raw GET response', code: 200, body: {}.to_json) }
+
+          before do
+            allow(QA::Support::Retrier).to receive(:sleep)
+          end
+
+          context 'when running against a Cell' do
+            before do
+              allow(QA::Runtime::Env).to receive(:running_against_cell?).and_return(true)
+            end
+
+            it 'retries the check' do
+              expect(subject).to receive(:get).twice.and_return(not_found, found)
+
+              subject.fabricate_via_api!
+            end
+
+            it 'raises after the last attempt' do
+              expect(subject).to receive(:get).exactly(5).times.and_return(not_found)
+
+              expect { subject.fabricate_via_api! }.to raise_error(
+                QA::Resource::Errors::ResourceNotFoundError, /FooBarResource at #{resource_web_url} is not available \(404\)/
+              )
+            end
+
+            it 'includes the correlation ID of the last response in the error' do
+              not_found_with_id = double('Raw GET response', code: 404, headers: { x_request_id: 'abc123' })
+              allow(subject).to receive(:get).and_return(not_found_with_id)
+
+              expect { subject.fabricate_via_api! }.to raise_error(
+                QA::Resource::Errors::ResourceNotFoundError, /is not available \(404\)\.\nCorrelation Id: abc123/
+              )
+            end
+          end
+
+          context 'when not running against a Cell' do
+            before do
+              allow(QA::Runtime::Env).to receive(:running_against_cell?).and_return(false)
+            end
+
+            it 'does not raise after the last attempt' do
+              expect(subject).to receive(:get).exactly(5).times.and_return(not_found)
+
+              expect(subject.fabricate_via_api!).to eq(resource_web_url)
+            end
+          end
+        end
+
         context 'when the resource defines no GET path' do
           let(:resource) do
             Class.new do
@@ -382,6 +432,19 @@ RSpec.describe QA::Resource::ApiFabricator do
         expect(subject).to receive(:get).with(request.url, args).and_return(response)
 
         expect(subject.exists?(**args)).to be(false)
+      end
+    end
+
+    context 'when the resource has query parameters' do
+      let(:response) { double('GET response', code: 200) }
+
+      it 'sends them with the request' do
+        allow(subject).to receive_messages(query_parameters: { ref: 'main' }, get: response)
+
+        subject.exists?
+
+        expect(QA::Runtime::API::Request).to have_received(:new)
+          .with(api_client_instance, "#{subject.api_get_path}?ref=main")
       end
     end
   end

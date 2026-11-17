@@ -13,7 +13,7 @@ module Namespaces
       enable :create_project_fork
       enable :import_projects
       enable :admin_namespace
-      enable :admin_runners
+      enable :update_runners_setting
       enable :read_namespace
       enable :read_namespace_via_membership
       enable :read_statistics

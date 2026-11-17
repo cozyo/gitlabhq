@@ -10,7 +10,6 @@ import { suppressShortcutsUntilInputFocus } from '~/lib/mousetrap';
 import DiscussionReplyPlaceholder from '~/notes/components/discussion_reply_placeholder.vue';
 import ResolveDiscussionButton from '~/notes/components/resolve_discussion_button.vue';
 import { ASC, DESC } from '~/notes/constants';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { updateCacheAfterCreatingNote } from '../../graphql/cache_utils';
 import createNoteMutation from '../../graphql/notes/create_work_item_note.mutation.graphql';
 import workItemNotesByIidQuery from '../../graphql/notes/work_item_notes_by_iid.query.graphql';
@@ -34,7 +33,7 @@ export default {
     WorkItemCommentForm,
     ResolveDiscussionButton,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -84,6 +83,11 @@ export default {
       required: false,
       default: () => ({}),
     },
+    threadParticipants: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
     isDiscussionLocked: {
       type: Boolean,
       required: false,
@@ -115,11 +119,6 @@ export default {
       default: false,
     },
     isResolving: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    hasReplies: {
       type: Boolean,
       required: false,
       default: false,
@@ -174,7 +173,7 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       update(data) {
@@ -183,6 +182,9 @@ export default {
       skip() {
         return !this.workItemIid;
       },
+      // Merge refetch results so `WorkItem.features` keeps the notes and other fields that
+      // other queries store under it. See the `workItem` query in work_item_detail.vue.
+      refetchWritePolicy: 'merge',
       error() {
         this.$emit('error', i18n.fetchError);
       },
@@ -381,7 +383,7 @@ export default {
         variables: {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+          useWorkItemFeatures: true,
         },
       };
       const sourceData = cache.readQuery(queryArgs);
@@ -473,6 +475,7 @@ export default {
             :autosave-key-internal-note="autosaveKeyInternalNote"
             :is-new-discussion="isNewDiscussion"
             :autocomplete-data-sources="autocompleteDataSources"
+            :thread-participants="threadParticipants"
             :markdown-preview-path="markdownPreviewPath"
             :new-comment-template-paths="newCommentTemplatePaths"
             :work-item-state="workItemState"
@@ -485,7 +488,7 @@ export default {
             :is-discussion-resolved="isDiscussionResolved"
             :is-discussion-resolvable="isDiscussionResolvable"
             :full-path="fullPath"
-            :has-replies="hasReplies"
+            is-reply-form
             :work-item-iid="workItemIid"
             :has-email-participants-widget="hasEmailParticipantsWidget"
             :parent-id="parentId"

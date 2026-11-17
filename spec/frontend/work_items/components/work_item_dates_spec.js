@@ -13,8 +13,10 @@ import updateWorkItemMutation from '~/work_items/graphql/update_work_item.mutati
 import {
   mockWorkItemFeaturesData,
   updateWorkItemMutationErrorResponse,
-  updateWorkItemMutationResponse,
+  updateWorkItemMutationResponseFactory,
 } from 'ee_else_ce_jest/work_items/mock_data';
+
+const updateWorkItemMutationResponse = updateWorkItemMutationResponseFactory();
 
 Vue.use(VueApollo);
 
@@ -221,7 +223,7 @@ describe('WorkItemDueDate component', () => {
                 startDate: '2022-01-01',
               },
             },
-            useWorkItemFeatures: false,
+            useWorkItemFeatures: true,
           });
         });
 
@@ -244,7 +246,7 @@ describe('WorkItemDueDate component', () => {
         });
       });
 
-      describe('when workItemFeaturesField feature flag is enabled', () => {
+      describe('when the work item carries features', () => {
         let mutationHandler;
 
         beforeEach(async () => {
@@ -267,7 +269,6 @@ describe('WorkItemDueDate component', () => {
             startDate: '2022-12-31',
             mutationHandler,
             workItem: { ...baseWorkItem, features: featuresFragment },
-            provide: { glFeatures: { workItemFeaturesField: true } },
           });
 
           await editAndApplyStartDate('2022-01-01T00:00:00.000Z');

@@ -35,56 +35,20 @@ module Gitlab
           "#{super}_#{parameters_postfix}"
         end
 
-        def validate_part(part)
-          super
-          validate_parameters(part)
-        end
-
-        private
-
+        # Raw request value of one parameter. Wrapped into an Array when the spec declares `array: true`,
+        # without duplicates: they add nothing to the query, so `[1, 1, 2]` and `[1, 2]` share an instance key.
         def instance_parameter(param_identifier, configuration)
           return unless parameters[param_identifier]
 
           val = configuration.dig(:parameters, param_identifier)
-          return unless val
+          # `false` is a real value, for example a boolean parameter.
+          return if val.nil?
 
-          parameters.dig(param_identifier, :array) ? Array.wrap(val) : val
+          parameters.dig(param_identifier, :array) ? Array.wrap(val).uniq : val
         end
 
         def parameterized?
           parameters.present?
-        end
-
-        def validate_parameters(part)
-          parameters.each do |param_key, param_opts|
-            allowed = param_opts[:in]
-            next unless allowed
-
-            val = instance_parameter(param_key, part.configuration)
-            next unless val
-
-            invalid = Array.wrap(val).reject { |v| allowed_value?(v, allowed) }
-            next if invalid.empty?
-
-            part.errors.add(param_key,
-              format(s_("AggregationEngine|Invalid value(s) for parameter `%{param}`: %{values}"),
-                param: param_key,
-                values: invalid.join(', ')))
-          end
-        end
-
-        # `in:` accepts an Array mixing String, Regexp, and Gitlab::UntrustedRegexp
-        # entries, or any other container responding to `include?` (for example a
-        # Range). Patterns are developer-defined; anchor them with `\A`/`\z`.
-        def allowed_value?(value, allowed)
-          return value.in?(allowed) unless allowed.is_a?(Array)
-
-          allowed.any? do |entry|
-            case entry
-            when Regexp, ::Gitlab::UntrustedRegexp then entry.match?(value.to_s)
-            else entry == value
-            end
-          end
         end
       end
     end

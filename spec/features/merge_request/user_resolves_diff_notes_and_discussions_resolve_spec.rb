@@ -43,8 +43,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'allows user to mark a note as resolved', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                     'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to mark a note as resolved' do
         page.within '.diff-content .note' do
           find_by_testid('resolve-line-button').click
 
@@ -62,8 +61,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'allows user to mark thread as resolved', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                     'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to mark thread as resolved' do
         page.within '.diff-content' do
           find('button[data-testid="resolve-discussion-button"]').click
         end
@@ -75,8 +73,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'allows user to unresolve thread', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                              'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to unresolve thread' do
         page.within '.diff-content' do
           find('button[data-testid="resolve-discussion-button"]').click
         end
@@ -98,25 +95,24 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
             find('button[data-testid="resolve-discussion-button"]').click
           end
 
+          find('.discussions-counter', text: 'All threads resolved', match: :first)
+
           visit_merge_request
         end
 
         describe 'timeline view' do
-          it 'hides when resolve thread is clicked', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                       'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+          it 'hides when resolve thread is clicked' do
             expect(page).to have_selector('.discussion-header')
             expect(page).not_to have_selector('.discussion-body')
           end
 
-          it 'shows resolved thread when toggled', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                     'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+          it 'shows resolved thread when toggled' do
             find("[data-discussion-id='#{note.discussion_id}'] [data-testid='replies-toggle']").click
 
             expect(page.find(".timeline-content #note_#{note.id}")).to be_visible
           end
 
-          it 'renders tables in lazy-loaded resolved diff dicussions', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                                         'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+          it 'renders tables in lazy-loaded resolved diff dicussions' do
             find("[data-discussion-id='#{note.discussion_id}'] [data-testid='replies-toggle']").click
 
             wait_for_requests
@@ -132,8 +128,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
             select_parallel_view
           end
 
-          it 'hides when resolve thread is clicked', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                       'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+          it 'hides when resolve thread is clicked' do
             expect(page).not_to have_selector('[data-testid="noteable-note-container"]')
           end
 
@@ -149,8 +144,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
             click_button _('Expand replies')
           end
 
-          it 'allows user to comment', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                         'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+          it 'allows user to comment' do
             page.within '.diff-content' do
               find_field('Reply…').click
 
@@ -167,8 +161,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
             end
           end
 
-          it 'allows user to unresolve from reply form without a comment', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                                             'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+          it 'allows user to unresolve from reply form without a comment' do
             page.within '.diff-content' do
               click_button 'Reopen thread'
 
@@ -180,8 +173,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
             end
           end
 
-          it 'allows user to comment & unresolve thread', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                            'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+          it 'allows user to comment & unresolve thread' do
             page.within '.diff-content' do
               find_field('Reply…').click
 
@@ -199,8 +191,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'allows user to resolve from reply form without a comment', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                                       'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to resolve from reply form without a comment' do
         page.within '.diff-content' do
           find('button[data-testid="resolve-discussion-button"]').click
         end
@@ -210,8 +201,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'allows user to comment & resolve thread', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                      'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to comment & resolve thread' do
         page.within '.diff-content' do
           find_field('Reply…').click
 
@@ -237,8 +227,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         expect(page.evaluate_script("document.querySelector('.js-static-panel-inner').scrollTop")).to be > 0
       end
 
-      it 'hides jump to next button when all resolved', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                          'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'hides jump to next button when all resolved' do
         page.within '.diff-content' do
           find('button[data-testid="resolve-discussion-button"]').click
         end
@@ -248,8 +237,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         expect(page).not_to have_selector('.discussion-next-btn', visible: :all)
       end
 
-      it 'updates updated text after resolving note', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                        'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'updates updated text after resolving note' do
         page.within '.diff-content .note' do
           resolve_button = find_by_testid('resolve-line-button')
 
@@ -287,12 +275,9 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'resolves thread', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                              'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'resolves thread' do
         resolve_buttons = page.all('.note [data-testid="resolve-line-button"]', count: 1)
-        resolve_buttons.each do |button|
-          button.click
-        end
+        resolve_buttons.each(&:click)
 
         wait_for_requests
 
@@ -318,8 +303,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'allows user to mark a single note as resolved', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                            'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to mark a single note as resolved' do
         click_button('Resolve thread', match: :first)
 
         page.within(first('.discussions-counter')) do
@@ -327,19 +311,15 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'allows user to mark all notes as resolved', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                        'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
-        page.all('.note [data-testid="resolve-line-button"]', count: 2).each do |btn|
-          btn.click
-        end
+      it 'allows user to mark all notes as resolved' do
+        page.all('.note [data-testid="resolve-line-button"]', count: 2).each(&:click)
 
         page.within(first('.discussions-counter')) do
           expect(page).to have_content('All threads resolved')
         end
       end
 
-      it 'allows user to mark all threads as resolved', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                          'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to mark all threads as resolved' do
         page.all('.discussion-reply-holder', count: 2).each do |reply_holder|
           page.within reply_holder do
             find('button[data-testid="resolve-discussion-button"]').click
@@ -406,8 +386,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'allows user to mark a note as resolved', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                     'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to mark a note as resolved' do
         page.within '.diff-content .note' do
           find_by_testid('resolve-line-button').click
         end
@@ -421,8 +400,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'allows user to mark thread as resolved', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                     'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to mark thread as resolved' do
         page.within '.diff-content' do
           find('button[data-testid="resolve-discussion-button"]').click
         end
@@ -448,8 +426,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         end
       end
 
-      it 'allows user to comment & resolve thread', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                      'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to comment & resolve thread' do
         page.within '.diff-content' do
           find_field('Reply…').click
 
@@ -524,8 +501,7 @@ RSpec.describe 'Merge request > User resolves diff notes and threads', :js, feat
         visit_merge_request
       end
 
-      it 'allows user to mark a note as resolved', skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-                                                     'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'allows user to mark a note as resolved' do
         page.within '.diff-content .note' do
           find_by_testid('resolve-line-button').click
         end

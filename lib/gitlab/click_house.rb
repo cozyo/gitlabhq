@@ -14,6 +14,11 @@ module Gitlab
       globally_enabled_for_analytics?
     end
 
+    # contributions_new is fed by Siphon from events, so it is empty unless events replicate.
+    def self.enabled_for_contributions?(group = nil)
+      enabled_for_analytics?(group) && siphon_enabled?('events')
+    end
+
     def self.globally_enabled_for_analytics?
       configured? && ::Gitlab::CurrentSettings.current_application_settings.use_clickhouse_for_analytics?
     end

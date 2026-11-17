@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Package Metadata Database
 description: What the Package Metadata Database contains, how GitLab synchronizes it, and which data format version each GitLab version reads.
 ---
@@ -27,6 +27,14 @@ The Package Metadata Database is licensed under the
 
 ## Datasets
 
+{{< history >}}
+
+- Malware advisories [introduced](https://gitlab.com/groups/gitlab-org/-/epics/20876) as a [beta](../../../policy/development_stages_support.md#beta) in GitLab 19.3 [with flags](../../../administration/feature_flags/_index.md) named `sync_malware_advisories` and `ingest_malware_advisories`. Enabled by default.
+- v3 license data [introduced](https://gitlab.com/groups/gitlab-org/-/epics/22880) in GitLab 19.4 with a flag named `sync_v3_license_expressions`. Enabled by default.
+- Malware advisories [generally available](https://gitlab.com/groups/gitlab-org/-/epics/20876) in GitLab 19.5. Feature flags `sync_malware_advisories` and `ingest_malware_advisories` removed.
+
+{{< /history >}}
+
 The Package Metadata Database holds four datasets:
 
 | Dataset            | Contents                                              | Used by |
@@ -34,7 +42,7 @@ The Package Metadata Database holds four datasets:
 | Licenses           | License data for package versions.                    | License scanning |
 | Advisories         | Security advisories for package versions.             | Dependency scanning, continuous vulnerability scanning, and container scanning for registry |
 | CVE enrichment     | The EPSS score and KEV status of vulnerabilities.     | [Vulnerability risk assessment data](../vulnerabilities/risk_assessment_data.md) |
-| Malware advisories | Known malicious packages found in package registries. | [GitLab malware advisories](../gitlab_advisory_database/_index.md#gitlab-malware-advisories) |
+| Malware advisories | Known malicious packages found in package registries. | Dependency scanning, continuous vulnerability scanning, and merge request approval policies. For more information, see [GitLab advisories for malware](../gitlab_advisory_database/_index.md#gitlab-advisories-for-malware). |
 
 By default, GitLab synchronizes data for all package registry types.
 To synchronize less data, clear the package registry types that you do not use in the
@@ -60,9 +68,6 @@ You do not choose the format version. Your GitLab version determines which one i
 | 19.2 and earlier | v2       | v2         | v2             | Not available      |
 | 19.3             | v2       | v2         | v2             | v3                 |
 | 19.4 and later   | v3       | v2         | v2             | v3                 |
-
-Feature flags control the v3 license data and the malware advisories, and both are enabled by default.
-Malware advisories are in beta.
 
 ## Synchronization
 

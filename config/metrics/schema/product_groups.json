@@ -97,6 +97,7 @@
     "release",
     "release-and-deploy",
     "remote_development",
+    "repository_services",
     "runner_core",
     "runners_platform",
     "runway",

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Create a GitLab Pages website from scratch'
 description: Create a GitLab Pages website from a blank project with Jekyll and a custom CI/CD configuration.
 ---
@@ -195,8 +195,8 @@ After you have completed the preceding steps,
 deploy your website:
 
 1. Save and commit the `.gitlab-ci.yml` file.
-1. Go to **Build** > **Pipelines** to watch the pipeline.
-1. When the pipeline is finished, go to **Deploy** > **Pages** to find the link to
+1. Go to {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}} to watch the pipeline.
+1. When the pipeline is finished, go to {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}} to find the link to
    your Pages website.
 
 When this `pages` job completes successfully, a special `pages:deploy` job
@@ -395,7 +395,8 @@ default:
   image: ruby:3.2
   before_script:
     - gem install bundler
-    - bundle install --path vendor
+    - bundle config set path 'vendor'
+    - bundle install
   cache:
     paths:
       - vendor/

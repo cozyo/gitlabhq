@@ -1,6 +1,6 @@
 ---
-source_checksum: afb67ed4ba6de458
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: ad56454657f7b3b1
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -19,6 +19,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 
 - Include a valid `type` for every exposed field in an entity
 - Define field types as strings inside the `documentation` hash (e.g., `documentation: { type: 'Integer', example: 1 }`)
+- Add a `desc` key to the field's `documentation` hash when the field name alone does not explain the value
 - Use the `using:` option when exposing a field that references another entity; pass only an `API::Entities::*` constant
 - Before expanding a high-impact entity (`UserBasic`, `ProjectIdentity`, `Commit`, etc.), consider a new endpoint with its own entity, then an opt-in field guarded by `if:` and an explicit request parameter; use a feature-bounded entity when neither option fits. Respect the `API/EntityExposureGrowth` cop and its allowlist approval process.
 - Name feature-bounded entities after their domain context (e.g., `Ci::JobOwner`), not after the fields they contain (e.g., `UserWithNotificationEmail`)
@@ -31,21 +32,29 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Use a string literal or interpolated string for `desc` (DO NOT use a variable or method call)
 - Keep the `desc` summary to 120 characters or fewer
 - Put additional details (version introduced, feature flag, deprecation) in `detail`, not in `desc`
+- Describe behavior that is not obvious from the generated OpenAPI definition (parent-type differences for projects/groups/namespaces, ignored vs `400` on unsupported input, who has permission including exceptions for specific resource types, `limit` maximums (not shown by OpenAPI)); DO NOT repeat parameter types, `values`, nested `requires`, or the `mutually_exclusive`/`exactly_one_of`/`at_least_one_of`/`all_or_none_of` validators in descriptions
+- Ensure each `failure` message matches when the endpoint actually returns that code (`authorize!` returns `403`, `not_found!` and `find_project!` return `404`); DO NOT flag a deliberate `404` that hides whether a resource exists (for example, experiment-stage endpoints while their feature flag is disabled)
 - DO NOT include lifecycle terms ("experiment", "beta", "GA") in `desc` or `detail` strings; use `route_setting :lifecycle` instead (enforced by the `API/LifecycleInDescription` RuboCop cop)
 - Use `route_setting :lifecycle, :experiment` or `route_setting :lifecycle, :beta` for non-GA endpoints
 - Use `deprecated true` in the `desc` block when deprecating an endpoint; DO NOT use `route_setting :lifecycle` for deprecation
 - Assign at least one tag per endpoint; use plural entity names (for example, `audit_events`, `users`); DO NOT use singular or product-category-coupled names
+- Describe each tag in `tooling/docs/api/tags/<tag>.md` (checked by `bundle exec rake gitlab:openapi:v3:validate_tag_docs`, which runs in the Lefthook pre-push hook)
+- Treat a tag description as public even when every endpoint with that tag is marked `hidden true`; `hidden true` endpoints are left out of the OpenAPI definition, so check a hidden endpoint's text by temporarily dropping `hidden true`, regenerating with `bin/rake gitlab:openapi:v3:generate`, and reverting both
 - Declare at least one `failure` response (4xx/5xx) in every endpoint's `desc` block using an array of hashes with `code` and optional `message` (enforced by the `API/DescriptionFailureResponse` RuboCop cop)
 - Constrain every `String` parameter with `values:`, `limit:`, or `regexp:` to prevent unbounded payloads
 - Reference route requirement constants (e.g., `NAMESPACE_OR_PROJECT_REQUIREMENTS`) with a leading `::` (e.g., `::API::NAMESPACE_OR_PROJECT_REQUIREMENTS`) to avoid `NameError` from autoloading the entire API surface
+- Use `route_setting :tier, :premium` or `route_setting :tier, :ultimate` for EE endpoints that require a paid tier (values enforced by the `API/RouteSettingTier` RuboCop cop); DO NOT declare a tier for endpoints available on every tier, including CE endpoints
+- DO NOT include tier information in `desc` or `detail` strings; use `route_setting :tier` instead (enforced by the `API/TierInDescription` RuboCop cop)
+- Declare a tier for every EE endpoint (checked by `ee/spec/lib/api/every_ee_api_endpoint_tier_spec.rb`); list endpoints available on every tier, or still needing a tier decision, with a reason in `ee/spec/support/api/routes_without_tier.yml`
 
 ### Endpoint Success Definition
 
 - Include a `success` value in every endpoint's `desc` block
 - DO NOT use the `http_codes` option to document the success response (enforced by the `API/DeprecatedHttpCodes` RuboCop cop)
-- Pass the `Grape::Entity` class directly or via `model:` for JSON responses; omit `model:` only for no-body responses (204, redirects)
+- Pass the `Grape::Entity` class directly or via `model:` for JSON responses; omit `model:` only for no-body responses (204, redirects) or when using `schema:`
+- Use `schema:` (a JSON schema file name under `lib/api/schemas`, without `.json`, as an OpenAPI 3.0 Schema Object) when no Grape entity builds the response; test the response with `match_api_schema_file` (for responses written by another service such as Workhorse, test that service's output against the same file)
 - Use `[Entities::MyEntity]` or `is_array: true` when the endpoint returns a collection
-- Use `example:` (single) or `examples:` (multiple, named) to illustrate response bodies; both require `model:` and are mutually exclusive
+- Use `example:` (single) or `examples:` (multiple, named) to illustrate response bodies; both require `model:` (or `schema:`) and are mutually exclusive
 
 ### Parameters
 
@@ -72,6 +81,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 ### Breaking Changes
 
 - DO NOT remove or rename fields, arguments, or enum values in REST API v4
+- DO NOT remove endpoints or change the content type of any response
 - DO NOT add new required arguments to existing endpoints
 - DO NOT change the type of existing response fields
 - DO NOT change existing authentication, authorization, or header requirements; adding an authentication method is non-breaking only if requests without the new credential type are unaffected.
@@ -121,6 +131,11 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - If endpoint attributes are available only to higher subscription tiers or specific offerings, include this information in the attribute description
 - For complex object types, represent sub-attributes with dots, like `project.name` or `projects[].name` for arrays
 - For cURL commands: use long option names (`--header` instead of `-H`), declare URLs with the `--url` parameter in double quotes, and use line breaks with `\` for readability
+- Include documentation for every new or updated API endpoint in the same merge request (or, if strictly necessary, a follow-up in the same milestone)
+
+### Internal API
+
+- Keep the internal API documentation up to date when changing internal endpoints
 
 ## Authoritative sources
 

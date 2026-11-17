@@ -192,7 +192,8 @@ describe('MR More actions sidebar', () => {
     it('renders tooltip', () => {
       createComponent();
 
-      expect(findMoreDropdownTooltip().value).toBe('Merge request actions');
+      expect(findMoreDropdownTooltip().value).toBe('More actions');
+      expect(findMoreDropdownTooltip().modifiers.bottom).toBe(true);
     });
   });
 });

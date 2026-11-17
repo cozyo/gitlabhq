@@ -158,6 +158,17 @@ RSpec.describe 'Merge Requests Diffs', feature_category: :code_review_workflow d
         it_behaves_like 'serializes diffs with expected arguments'
       end
 
+      context 'when the unfold_diff_note_line_range_start feature flag changes' do
+        let(:collection) { Gitlab::Diff::FileCollection::MergeRequestDiffBatch }
+        let(:expected_options) { collection_arguments(total_pages: 20) }
+
+        before do
+          stub_feature_flags(unfold_diff_note_line_range_start: false)
+        end
+
+        it_behaves_like 'serializes diffs with expected arguments'
+      end
+
       context 'with diff_head option' do
         subject { go(page: 0, per_page: 5, diff_head: true) }
 

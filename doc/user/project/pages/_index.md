@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pages
 description: Publish static websites from your repository with automatic CI/CD deployment.
 ---
@@ -160,10 +160,10 @@ from sharing cookies.
 
 The project maintainer can turn off this feature:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Clear the **Use unique domain** checkbox.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Clear the {{< ui text="GitLabPages|Use unique domain" >}} checkbox.
+1. Select {{< ui text="GitLabPages|Save changes" >}}.
 
 For example URLs, see [GitLab Pages default domain names](getting_started_part_one.md#gitlab-pages-default-domain-names).
 
@@ -184,10 +184,10 @@ Prerequisites:
 - You must have the Maintainer or Owner role for the project.
 - A [custom domain](custom_domains_ssl_tls_certification/_index.md#set-up-a-custom-domain) must be set up.
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. From the **Primary domain** dropdown list, select the domain to redirect to.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. From the {{< ui text="GitLabPages|Primary domain" >}} dropdown list, select the domain to redirect to.
+1. Select {{< ui text="GitLabPages|Save changes" >}}.
 
 ## Expiring deployments
 
@@ -229,24 +229,24 @@ Prerequisites:
 
 To recover a stopped deployment that has not yet been deleted:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Near **Deployments** turn on the **Include stopped deployments** toggle.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Near {{< ui text="Pages|Deployments" >}} turn on the {{< ui text="Pages|Show stopped deployments" >}} toggle.
    If your deployment has not been deleted yet, it should be included in the
    list.
-1. Expand the deployment you want to recover and select **Restore**.
+1. Expand the deployment you want to recover and select {{< ui text="Pages|Restore" >}}.
 
 ### Delete a Deployment
 
 To delete a deployment:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Under **Deployments**, select any area on the deployment you wish to delete.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Under {{< ui text="Pages|Deployments" >}}, select any area on the deployment you wish to delete.
    The deployment details expand.
-1. Select **Delete**.
+1. Select {{< ui text="Pages|Delete" >}}.
 
-When you select **Delete**, your deployment is stopped immediately.
+When you select {{< ui text="Pages|Delete" >}}, your deployment is stopped immediately.
 Stopped deployments are deleted by a cron job running every 10 minutes.
 
 To restore a stopped deployment that has not been deleted yet, see

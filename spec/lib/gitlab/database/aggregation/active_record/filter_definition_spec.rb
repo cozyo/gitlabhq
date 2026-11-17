@@ -7,4 +7,6 @@ RSpec.describe Gitlab::Database::Aggregation::ActiveRecord::FilterDefinition,
   it 'requires #apply definition' do
     expect(described_class.new(:foo, :bar)).to require_method_definition(:apply, nil, nil)
   end
+
+  it_behaves_like 'aggregation filter definition with allowed values'
 end

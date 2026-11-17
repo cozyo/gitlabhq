@@ -88,17 +88,17 @@ export default {
 <template>
   <div class="gl-flex gl-flex-wrap gl-gap-4" data-testid="discussion-with-resolve-btn">
     <discussion-reply-placeholder
-      class="!gl-mb-0 gl-min-w-0 gl-flex-1 gl-basis-full @sm/panel:gl-basis-0"
+      class="!gl-mb-0 gl-min-w-0 gl-grow gl-basis-15"
       @focus="$emit('show-reply-form')"
     />
 
-    <div v-if="userCanResolveDiscussion" class="btn-group gl-w-auto gl-min-w-0" role="group">
+    <div v-if="userCanResolveDiscussion" class="btn-group gl-min-w-0" role="group">
       <resolve-discussion-button
         v-if="discussion.resolvable"
         data-testid="resolve-discussion-button"
         :is-resolving="isResolving"
         :button-title="resolveButtonTitle"
-        class="!gl-m-0"
+        class="!gl-m-0 !gl-w-auto"
         @on-click="$emit('resolve')"
       />
       <gl-disclosure-dropdown
@@ -119,7 +119,11 @@ export default {
           @triggered="isDuoLoading = false"
         />
       </gl-disclosure-dropdown>
-      <resolve-with-issue-button v-else-if="showIssueButton" :url="resolveWithIssuePath" />
+      <resolve-with-issue-button
+        v-else-if="showIssueButton"
+        :url="resolveWithIssuePath"
+        class="!gl-w-auto"
+      />
     </div>
   </div>
 </template>

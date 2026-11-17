@@ -4,6 +4,7 @@ description: Grants the ability to read policies in the policy store
 boundaries:
   - instance
   - group
+  - project
 available_for:
   - granular_access_token
 permissions:

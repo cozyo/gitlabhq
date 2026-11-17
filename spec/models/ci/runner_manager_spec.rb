@@ -250,6 +250,169 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
     it { is_expected.to eq(7.days.ago) }
   end
 
+  describe '.not_contacted_since', :freeze_time do
+    subject(:runner_managers) { described_class.not_contacted_since(1.day.ago) }
+
+    let!(:never_contacted) { create(:ci_runner_machine, created_at: 2.days.ago, contacted_at: nil) }
+    let!(:contacted_before) { create(:ci_runner_machine, created_at: 3.days.ago, contacted_at: 2.days.ago) }
+    let!(:contacted_after) { create(:ci_runner_machine, created_at: 3.days.ago, contacted_at: 1.hour.ago) }
+    let!(:created_after) { create(:ci_runner_machine, created_at: 1.hour.ago, contacted_at: nil) }
+
+    it 'returns managers created and last contacted before the deadline, or never contacted' do
+      expect(runner_managers).to contain_exactly(never_contacted, contacted_before)
+    end
+  end
+
+  describe '.runner_keys_created_since', :freeze_time do
+    let_it_be(:runner_a) { create(:ci_runner) }
+    let_it_be(:runner_b) { create(:ci_runner) }
+
+    before do
+      create_list(:ci_runner_machine, 2, runner: runner_a, created_at: 5.minutes.ago)
+      create(:ci_runner_machine, runner: runner_b, created_at: 1.hour.ago)
+    end
+
+    it 'returns each runner that created a manager since the time once' do
+      expect(described_class.runner_keys_created_since(10.minutes.ago, limit: 10))
+        .to contain_exactly([runner_a.id, runner_a.runner_type])
+    end
+
+    it 'returns at most the limit' do
+      expect(described_class.runner_keys_created_since(2.hours.ago, limit: 1).size).to eq(1)
+    end
+  end
+
+  describe '.count_for_runner_key' do
+    let_it_be(:runner_a) { create(:ci_runner) }
+
+    before do
+      create_list(:ci_runner_machine, 3, runner: runner_a)
+      create(:ci_runner_machine)
+    end
+
+    it 'counts the managers of the runner' do
+      expect(described_class.count_for_runner_key(runner_a.id, runner_a.runner_type, limit: 10)).to eq(3)
+    end
+
+    it 'counts at most the limit' do
+      expect(described_class.count_for_runner_key(runner_a.id, runner_a.runner_type, limit: 2)).to eq(2)
+    end
+  end
+
+  describe '.delete_stale', :freeze_time do
+    let_it_be(:project_runner) { create(:ci_runner, :project, projects: [create(:project)]) }
+    let_it_be(:group_runner) { create(:ci_runner, :group, groups: [create(:group)]) }
+
+    let!(:stale_project_managers) do
+      [
+        create(:ci_runner_machine, runner: project_runner, created_at: 8.days.ago, contacted_at: 8.days.ago),
+        create(:ci_runner_machine, runner: project_runner, created_at: 8.days.ago, contacted_at: nil)
+      ]
+    end
+
+    let!(:new_never_contacted_manager) { create(:ci_runner_machine, runner: project_runner, contacted_at: nil) }
+    let!(:active_manager) do
+      create(:ci_runner_machine, runner: project_runner, created_at: 8.days.ago, contacted_at: 1.hour.ago)
+    end
+
+    let!(:stale_group_manager) do
+      create(:ci_runner_machine, runner: group_runner, created_at: 8.days.ago, contacted_at: 8.days.ago)
+    end
+
+    it 'deletes the stale managers of the runner type only' do
+      expect(described_class.delete_stale(runner_type: :project_type, limit: 10)).to eq([2, 2])
+
+      expect(described_class.all).to contain_exactly(new_never_contacted_manager, active_manager, stale_group_manager)
+    end
+
+    it 'deletes at most the limit' do
+      expect { described_class.delete_stale(runner_type: :project_type, limit: 1) }
+        .to change { described_class.count }.by(-1)
+    end
+
+    it 'deletes the most recently contacted stale managers first' do
+      older_manager, never_contacted_manager = stale_project_managers
+      # Created last, so that an order by id would pick it last.
+      newer_manager = create(:ci_runner_machine, runner: project_runner, created_at: 8.days.ago,
+        contacted_at: 7.days.ago - 1.hour)
+
+      # The limit covers the never contacted manager and the newer of the two contacted ones.
+      described_class.delete_stale(runner_type: :project_type, limit: 2)
+
+      expect(described_class.project_type).to include(older_manager)
+      expect(described_class.project_type).not_to include(never_contacted_manager, newer_manager)
+    end
+
+    it 'returns 0 when nothing matches' do
+      expect(described_class.delete_stale(runner_type: :instance_type, limit: 10)).to eq([0, 0])
+    end
+
+    it 'keeps a manager that contacts GitLab after being selected' do
+      manager_contacting_later = stale_project_managers.first
+
+      allow(described_class).to receive(:not_contacted_since).and_wrap_original do |original, *args|
+        original.call(*args).tap do |scope|
+          # The DELETE builds on the scope with `id_in(ids)`, after the ids have been selected.
+          allow(scope).to receive(:id_in).and_wrap_original do |id_in_original, *id_in_args|
+            manager_contacting_later.update_columns(contacted_at: Time.current)
+            id_in_original.call(*id_in_args)
+          end
+        end
+      end
+
+      expect(described_class.delete_stale(runner_type: :project_type, limit: 10)).to eq([2, 1])
+
+      expect(described_class.project_type).to include(manager_contacting_later)
+    end
+  end
+
+  describe '.delete_not_contacted_since', :freeze_time do
+    let_it_be(:runner_a) { create(:ci_runner) }
+
+    let!(:idle_managers) do
+      create_list(:ci_runner_machine, 2, runner: runner_a, created_at: 3.days.ago, contacted_at: 3.days.ago)
+    end
+
+    let!(:active_manager) do
+      create(:ci_runner_machine, runner: runner_a, created_at: 3.days.ago, contacted_at: 1.hour.ago)
+    end
+
+    let!(:other_runner_manager) { create(:ci_runner_machine, created_at: 3.days.ago, contacted_at: 3.days.ago) }
+
+    it 'deletes the idle managers of the runner only' do
+      expect(described_class.delete_not_contacted_since(runner_a, 1.day.ago, limit: 10)).to eq(2)
+
+      expect(described_class.all).to contain_exactly(active_manager, other_runner_manager)
+    end
+
+    it 'deletes at most the limit' do
+      expect { described_class.delete_not_contacted_since(runner_a, 1.day.ago, limit: 1) }
+        .to change { described_class.count }.by(-1)
+    end
+
+    it 'returns 0 when nothing matches' do
+      expect(described_class.delete_not_contacted_since(runner_a, 4.days.ago, limit: 10)).to eq(0)
+    end
+
+    it 'keeps a manager that contacts GitLab after being selected' do
+      manager_contacting_later = idle_managers.first
+
+      allow(described_class).to receive(:not_contacted_since).and_wrap_original do |original, *args|
+        original.call(*args).tap do |scope|
+          # The DELETE builds on the scope with `where(id: ids)`, after the ids have been selected.
+          allow(scope).to receive(:where).and_wrap_original do |where_original, *where_args|
+            manager_contacting_later.update_columns(contacted_at: Time.current)
+            where_original.call(*where_args)
+          end
+        end
+      end
+
+      expect(described_class.delete_not_contacted_since(runner_a, 1.day.ago, limit: 10)).to eq(1)
+
+      expect(described_class.all).to contain_exactly(manager_contacting_later, active_manager, other_runner_manager)
+    end
+  end
+
   describe '.for_runner' do
     subject(:runner_managers) { described_class.for_runner(runner_arg) }
 
@@ -369,6 +532,65 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
       let(:ids) { [] }
 
       it { is_expected.to be_empty }
+    end
+  end
+
+  describe '.ids_with_running_builds_for_runner_managers' do
+    subject(:result) { described_class.ids_with_running_builds_for_runner_managers(runner_managers) }
+
+    let_it_be(:runner) { create(:ci_runner) }
+
+    let_it_be(:manager_with_running_build) do
+      create(:ci_runner_machine, runner: runner).tap do |manager|
+        create(:ci_build, :picked, runner_manager: manager)
+      end
+    end
+
+    let_it_be(:manager_without_running_build) do
+      create(:ci_runner_machine, runner: runner).tap do |manager|
+        create(:ci_build, :canceling, runner_manager: manager)
+      end
+    end
+
+    let_it_be(:other_runner_manager_with_running_build) do
+      create(:ci_runner_machine).tap do |manager|
+        create(:ci_build, :picked, runner_manager: manager)
+      end
+    end
+
+    shared_examples 'returns the managers with running builds' do
+      context 'when managers of several runners have running builds' do
+        let(:runner_managers) do
+          [manager_with_running_build, manager_without_running_build, other_runner_manager_with_running_build]
+        end
+
+        it 'returns the managers with running builds in one query' do
+          expect { result }.not_to exceed_query_limit(1)
+          expect(result).to contain_exactly(manager_with_running_build.id, other_runner_manager_with_running_build.id)
+        end
+      end
+
+      context 'when only another manager of the runner has running builds' do
+        let(:runner_managers) { [manager_without_running_build] }
+
+        it { is_expected.to be_empty }
+      end
+
+      context 'when runner_managers is empty' do
+        let(:runner_managers) { [] }
+
+        it { is_expected.to be_empty }
+      end
+    end
+
+    it_behaves_like 'returns the managers with running builds'
+
+    context 'when ci_runner_manager_job_status_by_runner is disabled' do
+      before do
+        stub_feature_flags(ci_runner_manager_job_status_by_runner: false)
+      end
+
+      it_behaves_like 'returns the managers with running builds'
     end
   end
 
@@ -856,6 +1078,190 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
             .to change { runner_manager.reload.read_attribute(:labels) }
             .from({}).to({ 'environment' => 'production', 'team' => 'backend' })
             .and change { runner_manager.reload.read_attribute(:updated_at) }
+        end
+      end
+    end
+
+    context 'when limiting version updates per runner', :clean_gitlab_redis_cache do
+      let(:runner) { runner_manager.runner }
+      let(:worker) { Ci::Runners::ProcessRunnerVersionUpdateWorker }
+      let(:versions_key) { "ci:runner:#{runner.id}:version_update_digests" }
+
+      before do
+        # Keeps the persisted version at 15.0.0, so a version is only remembered in the attributes cache
+        runner_manager.update!(contacted_at: Time.current)
+
+        allow(worker).to receive(:perform_async)
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+      end
+
+      def send_version(manager, version)
+        manager.heartbeat(version: version)
+      end
+
+      def forget_cached_attributes(manager)
+        Gitlab::Redis::Cache.with { |redis| redis.del(manager.send(:cache_attribute_key)) }
+        manager.clear_memoization(:cached_attributes_reader)
+      end
+
+      it 'sets a fixed 1 hour window on the first version' do
+        send_version(runner_manager, '15.0.1')
+
+        Gitlab::Redis::Cache.with do |redis|
+          expect(redis.smembers(versions_key)).to contain_exactly(Digest::SHA256.hexdigest('15.0.1'))
+          expect(redis.ttl(versions_key)).to be_within(5).of(1.hour.to_i)
+        end
+      end
+
+      it 'does not extend the window when another version is added' do
+        send_version(runner_manager, '15.0.1')
+        Gitlab::Redis::Cache.with { |redis| redis.expire(versions_key, 100) }
+
+        send_version(runner_manager, '15.0.2')
+
+        Gitlab::Redis::Cache.with do |redis|
+          expect(redis.scard(versions_key)).to eq(2)
+          expect(redis.ttl(versions_key)).to be <= 100
+        end
+      end
+
+      it 'does not track the version when it is unchanged' do
+        send_version(runner_manager, '15.0.1')
+        Gitlab::Redis::Cache.with { |redis| redis.del(versions_key) }
+
+        send_version(runner_manager, '15.0.1')
+
+        Gitlab::Redis::Cache.with { |redis| expect(redis.exists?(versions_key)).to be(false) }
+      end
+
+      context 'with both feature flags disabled' do
+        before do
+          stub_feature_flags(log_runner_version_update_limit: false, enforce_runner_version_update_limit: false)
+        end
+
+        it 'enqueues for a repeated version without tracking versions' do
+          send_version(runner_manager, '15.0.1')
+          forget_cached_attributes(runner_manager)
+          send_version(runner_manager, '15.0.1')
+
+          expect(worker).to have_received(:perform_async).with('15.0.1').twice
+          Gitlab::Redis::Cache.with { |redis| expect(redis.exists?(versions_key)).to be(false) }
+        end
+      end
+
+      context 'with only the log feature flag enabled' do
+        before do
+          stub_feature_flags(enforce_runner_version_update_limit: false)
+        end
+
+        it 'enqueues for a repeated version' do
+          send_version(runner_manager, '15.0.1')
+          forget_cached_attributes(runner_manager)
+          send_version(runner_manager, '15.0.1')
+
+          expect(worker).to have_received(:perform_async).with('15.0.1').twice
+        end
+
+        it 'enqueues for every new manager' do
+          create_list(:ci_runner_machine, 2, runner: runner, version: nil).each do |manager|
+            send_version(manager, '15.0.1')
+          end
+
+          expect(worker).to have_received(:perform_async).with('15.0.1').twice
+        end
+
+        context 'when the runner is over the limit' do
+          before do
+            stub_const("#{described_class}::MAX_RUNNER_VERSIONS_PER_WINDOW", 2)
+          end
+
+          it 'enqueues and logs that the version would have been skipped' do
+            %w[15.0.1 15.0.2 15.0.3].each { |version| send_version(runner_manager, version) }
+
+            expect(worker).to have_received(:perform_async).with('15.0.3').once
+            expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+              a_hash_including(runner_id: runner.id, versions_count: 3, limit: 2, enforced: false)
+            ).once
+          end
+        end
+      end
+
+      context 'with the enforce feature flag enabled' do
+        before do
+          stub_feature_flags(log_runner_version_update_limit: false)
+        end
+
+        it 'enqueues a repeated version only once' do
+          send_version(runner_manager, '15.0.1')
+          forget_cached_attributes(runner_manager)
+          send_version(runner_manager, '15.0.1')
+
+          expect(worker).to have_received(:perform_async).with('15.0.1').once
+        end
+
+        it 'enqueues the version of new managers of the same runner only once' do
+          create_list(:ci_runner_machine, 3, runner: runner, version: nil).each do |manager|
+            send_version(manager, '15.0.1')
+          end
+
+          expect(worker).to have_received(:perform_async).with('15.0.1').once
+        end
+
+        it 'enqueues each version only once when flapping between versions' do
+          %w[15.0.1 15.0.2 15.0.1 15.0.2].each { |version| send_version(runner_manager, version) }
+
+          expect(worker).to have_received(:perform_async).with('15.0.1').once
+          expect(worker).to have_received(:perform_async).with('15.0.2').once
+        end
+
+        it 'tracks versions separately for each runner' do
+          other_manager = create(:ci_runner_machine, version: nil)
+
+          send_version(runner_manager, '15.0.1')
+          send_version(other_manager, '15.0.1')
+
+          expect(worker).to have_received(:perform_async).with('15.0.1').twice
+        end
+
+        context 'when the runner is over the limit' do
+          before do
+            stub_const("#{described_class}::MAX_RUNNER_VERSIONS_PER_WINDOW", 2)
+          end
+
+          it 'does not enqueue and logs the skipped version' do
+            %w[15.0.1 15.0.2 15.0.3].each { |version| send_version(runner_manager, version) }
+
+            expect(worker).to have_received(:perform_async).twice
+            expect(worker).not_to have_received(:perform_async).with('15.0.3')
+            expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+              a_hash_including(runner_id: runner.id, runner_manager_id: runner_manager.id,
+                versions_count: 3, limit: 2, enforced: true)
+            ).once
+          end
+        end
+      end
+
+      context 'when Redis raises an error while tracking versions' do
+        where(:error_class) do
+          [::Redis::CannotConnectError, ::RedisClient::CannotConnectError]
+        end
+
+        with_them do
+          before do
+            Gitlab::Redis::Cache.with do |redis|
+              allow(redis).to receive(:multi).and_raise(error_class)
+            end
+          end
+
+          it 'enqueues, tracks the exception and completes the heartbeat' do
+            expect(Gitlab::ErrorTracking).to receive(:track_exception)
+              .with(an_instance_of(error_class), runner_id: runner.id, runner_manager_id: runner_manager.id)
+
+            expect { send_version(runner_manager, '15.0.1') }.not_to raise_error
+
+            expect(worker).to have_received(:perform_async).with('15.0.1').once
+            expect(runner_manager.version).to eq('15.0.1')
+          end
         end
       end
     end

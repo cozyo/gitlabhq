@@ -60,7 +60,7 @@ RSpec.describe 'Updating the container registry protection rule', :aggregate_fai
       )
     end
 
-    it do
+    it 'persists the updated repository path pattern and push access level' do
       subject.tap do
         expect(container_registry_protection_rule.reload).to have_attributes(
           repository_path_pattern: input[:repository_path_pattern],
@@ -121,7 +121,7 @@ RSpec.describe 'Updating the container registry protection rule', :aggregate_fai
       expect_graphql_errors_to_include(/invalid value for minimumAccessLevelForPush/)
     end
 
-    it do
+    it 'does not update the container registry protection rule' do
       expect { post_graphql_mutation_update_container_registry_protection_rule }
         .not_to(change { container_registry_protection_rule.reload.updated_at })
     end

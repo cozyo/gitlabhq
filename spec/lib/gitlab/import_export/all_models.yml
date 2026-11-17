@@ -118,6 +118,7 @@ notes:
 - duo_workflow_links
 - linked_duo_workflows
 - duo_created_workflow_link
+- duo_code_review_finding
 note_metadata:
   - note
   - email_participant
@@ -142,6 +143,7 @@ commit_notes:
 - duo_workflow_links
 - linked_duo_workflows
 - duo_created_workflow_link
+- duo_code_review_finding
 label_links:
 - target
 - label
@@ -215,6 +217,7 @@ merge_requests:
 - resource_label_events
 - resource_milestone_events
 - resource_state_events
+- merge_source_event
 - resource_iteration_events
 - assignment_events
 - label_links
@@ -1130,7 +1133,6 @@ status_page_published_incident:
 issuable_sla:
   - issue
 push_rule:
-  - organization
 bulk_import_export:
   - group
 service_desk_setting:
@@ -1225,6 +1227,8 @@ vulnerabilities:
   - external_issue_links
   - issue_links
   - related_issues
+  - label_links
+  - labels
   - latest_severity_override
   - severity_overrides
   - state_transitions
@@ -1266,6 +1270,7 @@ vulnerability_finding:
   - project_tracked_context
   - security_finding_enrichments
   - finding_due_date
+  - finding_custom_risk_score
 scanner:
   - findings
   - security_findings

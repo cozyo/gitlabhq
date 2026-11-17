@@ -170,7 +170,7 @@ module IssuableActions
   private
 
   def issuable_action_params
-    params.permit(:serializer, :destroy_confirm, :notes_filter, :persist_filter, :cursor, :per_page)
+    params.permit(:serializer, :destroy_confirm, :notes_filter, :persist_filter, :cursor, :per_page, :sort)
   end
 
   def notes_filter
@@ -302,7 +302,8 @@ module IssuableActions
     {
       notes_filter: notes_filter,
       cursor: issuable_action_params[:cursor],
-      per_page: issuable_action_params[:per_page]
+      per_page: issuable_action_params[:per_page],
+      sort: issuable_action_params[:sort] == 'desc' ? :created_desc : :created_asc
     }
   end
 end

@@ -23,7 +23,7 @@ module Emails
         !@project.import_failed? &&
         @namespace.import_source_users.awaiting_reassignment.any?
 
-      @is_group_owner = user.can?(:admin_namespace, @namespace)
+      @is_group_owner = Ability.allowed?(user, :admin_namespace, @namespace)
       @is_project_creator = user_id == @project.creator_id
 
       title = safe_format(

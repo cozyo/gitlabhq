@@ -29,6 +29,16 @@ RSpec.describe Todos::Destroy::DestroyedIssuableService, feature_category: :team
         expect { subject }
           .to change { pending_todo.user.todos_pending_count }.from(1).to(0)
       end
+
+      it 'schedules a badge sync for todo users with a registered device' do
+        create(:mobile_device_push_subscription, user: user)
+        allow(::Todos::BadgeSyncWorker).to receive(:perform_in)
+
+        subject
+
+        expect(::Todos::BadgeSyncWorker)
+          .to have_received(:perform_in).with(::Todos::BadgeSyncWorker::DELAY, user.id).once
+      end
     end
 
     context 'when target is an work item' do

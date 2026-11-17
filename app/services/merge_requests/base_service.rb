@@ -57,6 +57,10 @@ module MergeRequests
     def execute_group_mention_hooks(merge_request, merge_data)
       return unless merge_request.instance_of?(MergeRequest)
 
+      return unless Integrations::GroupMentionService
+        .new(merge_request, hook_data: nil, is_confidential: false)
+        .mentioned_groups_with_integrations?
+
       args = {
         'mentionable_type' => 'MergeRequest',
         'mentionable_id' => merge_request.id,
@@ -212,7 +216,7 @@ module MergeRequests
       end
 
       reviewer_ids = User.id_in(params[:reviewer_ids]).select do |reviewer|
-        link_composite_identity(reviewer) if reviewer.composite_identity_enforced? && reviewer.service_account?
+        link_composite_identity(reviewer) if reviewer.composite_ai_service_account?
 
         user_can_read?(merge_request, reviewer)
       end.map(&:id)
@@ -370,6 +374,11 @@ module MergeRequests
 
     def close_service
       MergeRequests::CloseService
+    end
+
+    override :available_callbacks
+    def available_callbacks
+      super + [MergeRequests::Callbacks::MergeSchedule]
     end
   end
 end

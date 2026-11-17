@@ -46,18 +46,12 @@ module Gitlab
             numerator / Arel::Nodes::NamedFunction.new('nullIf', [denominator, Arel::Nodes.build_quoted(0)])
           end
 
-          # Both sides are required. Catching a nil expression here, at plan
-          # validation, returns a proper error response instead of raising during
-          # query construction, where it would surface as a 500.
-          def validate_part(part)
-            super
-
-            # An expression may trust the parameter allowlist, so stop before
-            # calling one with values `super` has already rejected.
-            return if part.errors.any?
-
-            missing_sides(part).each do |side|
-              part.errors.add(
+          # Both sides are required. Catching a nil expression at plan validation returns an
+          # error response instead of a 500 during query construction. Runs only after the
+          # spec rules pass, because an expression may trust the parameter allowlist.
+          def validate_parameters(set)
+            missing_sides(set).each do |side|
+              set.errors.add(
                 :base,
                 format(
                   s_("AggregationEngine|metric '%{metric}' has no %{side} for the given parameters"),
@@ -70,17 +64,16 @@ module Gitlab
 
           private
 
-          def missing_sides(part)
-            params = expression_params(name => part.configuration)
+          def missing_sides(set)
+            params = set.expression_params
 
             { numerator: expression, denominator: secondary_expression }.filter_map do |side, expr|
               side unless expr&.call(params)
             end
           end
 
-          # Defence in depth for callers that build a query without validating the
-          # plan first, such as specs invoking the engine internals directly.
-          # `validate_part` is what a request actually goes through.
+          # `validate_parameters` catches this for requests. This guards callers
+          # that build a query without validating the plan first.
           def inner_column!(inner_query, context, alias_key, side)
             alias_name = context[alias_key]
 

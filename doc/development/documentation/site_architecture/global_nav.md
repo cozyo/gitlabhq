@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Learn how GitLab docs' global navigation works and how to add new items.
 title: Global navigation
 ---
@@ -234,18 +234,20 @@ Examples of relative URLs:
 The navigation Vue.js component [`sidebar_menu.vue`](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/themes/gitlab-docs/src/components/sidebar_menu.vue)
 is fed by the [data file](#data-file) and builds the global nav.
 
-The global nav contains links from all [six upstream projects](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/doc/architecture.md).
+The global nav contains links from all [upstream projects](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/doc/architecture.md).
 The [global nav URL](#urls) has a different prefix depending on the documentation file you change.
 
-| Repository                                                                     | Link prefix | Final URL |
-| ------------------------------------------------------------------------------ | ----------- | --------- |
-| <https://gitlab.com/gitlab-org/gitlab/-/tree/master/doc>                       | None        | `https://docs.gitlab.com/` |
-| <https://gitlab.com/charts/gitlab/tree/master/doc>                             | `charts/`   | `https://docs.gitlab.com/charts/` |
-| <https://gitlab.com/gitlab-org/omnibus-gitlab/tree/master/doc>                 | `omnibus/`  | `https://docs.gitlab.com/omnibus/` |
-| <https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/tree/master/doc> | `operator`  | `https://docs.gitlab.com/operator/` |
-| <https://gitlab.com/gitlab-org/gitlab-runner/-/tree/main/docs>                 | `runner/`   | `https://docs.gitlab.com/runner/` |
-| <https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source>                    | `cli/`      | `https://docs.gitlab.com/cli/` |
-| <https://gitlab.com/gitlab-org/ops/artifact-registry/-/tree/main/docs>                    | `artifact-registry/`      | `https://docs.gitlab.com/artifact-registry/` |
+| Repository                                                                             | Link prefix          | Final URL |
+| -------------------------------------------------------------------------------------- | -------------------- | --------- |
+| <https://gitlab.com/gitlab-org/gitlab/-/tree/master/doc>                               | None                 | `https://docs.gitlab.com/` |
+| <https://gitlab.com/gitlab-org/gitlab-runner/-/tree/main/docs>                         | `runner/`            | `https://docs.gitlab.com/runner/` |
+| <https://gitlab.com/gitlab-org/omnibus-gitlab/tree/master/doc>                         | `omnibus/`           | `https://docs.gitlab.com/omnibus/` |
+| <https://gitlab.com/gitlab-org/charts/gitlab/tree/master/doc>                          | `charts/`            | `https://docs.gitlab.com/charts/` |
+| <https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/tree/master/doc>         | `operator/`          | `https://docs.gitlab.com/operator/` |
+| <https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source>                            | `cli/`               | `https://docs.gitlab.com/cli/` |
+| <https://gitlab.com/gitlab-org/ops/artifact-registry/-/tree/main/docs/user>            | `artifact-registry/` | `https://docs.gitlab.com/artifact-registry/` |
+| <https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/tree/main/docs/docs-gitlab-com> | `orbit/`             | `https://docs.gitlab.com/orbit/` |
+| <https://gitlab.com/gitlab-org/release/patch-release-blogs/-/tree/main/doc/releases>   | `releases/patches/`  | `https://docs.gitlab.com/releases/patches/` |
 
 ### CSS classes
 

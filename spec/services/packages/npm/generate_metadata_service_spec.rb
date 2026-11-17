@@ -13,7 +13,7 @@ RSpec.describe ::Packages::Npm::GenerateMetadataService, feature_category: :pack
   let_it_be(:latest_package) { create(:npm_package, version: '2.0.11', project: project, name: package_name) }
 
   let(:packages) { ::Packages::Npm::Package.for_projects(project).with_name(package_name) }
-  let(:metadata) { described_class.new(package_name, packages).execute }
+  let(:metadata) { described_class.new(package_name, packages, include_time: false).execute }
 
   describe '#versions' do
     let_it_be(:version_schema) { 'public_api/v4/packages/npm_package_version' }
@@ -201,8 +201,53 @@ RSpec.describe ::Packages::Npm::GenerateMetadataService, feature_category: :pack
     end
   end
 
+  describe '#time' do
+    let(:metadata) { described_class.new(package_name, packages, include_time: true).execute }
+
+    subject(:time) { metadata[:time] }
+
+    before do
+      {
+        package1 => '2026-01-12T08:41:01.956Z',
+        package2 => '2026-01-13T08:41:01.956Z',
+        latest_package => '2026-01-15T10:36:46.866Z'
+      }.each do |package, created_at|
+        ::Packages::Package.id_in(package.id).update_all(created_at: Time.zone.parse(created_at))
+      end
+    end
+
+    it 'returns the publish time of each version, plus created and modified' do
+      expect(time).to eq(
+        'created' => '2026-01-12T08:41:01.956Z',
+        'modified' => '2026-01-15T10:36:46.866Z',
+        package1.version => '2026-01-12T08:41:01.956Z',
+        package2.version => '2026-01-13T08:41:01.956Z',
+        latest_package.version => '2026-01-15T10:36:46.866Z'
+      )
+    end
+
+    context 'with a version without installable package files' do
+      before do
+        ::Packages::PackageFile.for_package_ids(package2.id)
+          .update_all(status: ::Packages::PackageFile.statuses[:pending_destruction])
+      end
+
+      it 'skips the version' do
+        expect(time.keys).to contain_exactly('created', 'modified', package1.version, latest_package.version)
+      end
+    end
+
+    context 'when include_time is false' do
+      let(:metadata) { described_class.new(package_name, packages, include_time: false).execute }
+
+      it 'does not return time' do
+        expect(metadata.payload).not_to have_key(:time)
+      end
+    end
+  end
+
   context 'when passing only_dist_tags: true' do
-    subject { described_class.new(package_name, packages).execute(only_dist_tags: true) }
+    subject { described_class.new(package_name, packages, include_time: true).execute(only_dist_tags: true) }
 
     it 'returns only dist tags' do
       expect(subject.payload.keys).to contain_exactly(:dist_tags)
@@ -212,7 +257,7 @@ RSpec.describe ::Packages::Npm::GenerateMetadataService, feature_category: :pack
   def check_n_plus_one(only_dist_tags: false)
     pkgs = ::Packages::Npm::Package.for_projects(project).with_name(package_name).preload_files
     control = ActiveRecord::QueryRecorder.new do
-      described_class.new(package_name, pkgs).execute(only_dist_tags: only_dist_tags)
+      described_class.new(package_name, pkgs, include_time: false).execute(only_dist_tags: only_dist_tags)
     end
 
     yield
@@ -220,7 +265,7 @@ RSpec.describe ::Packages::Npm::GenerateMetadataService, feature_category: :pack
     pkgs = ::Packages::Npm::Package.for_projects(project).with_name(package_name).preload_files
 
     expect do
-      described_class.new(package_name, pkgs).execute(only_dist_tags: only_dist_tags)
+      described_class.new(package_name, pkgs, include_time: false).execute(only_dist_tags: only_dist_tags)
     end.not_to exceed_query_limit(control)
   end
 end

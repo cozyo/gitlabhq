@@ -52,7 +52,7 @@ module Mutations
             args[:scope] = authorized_find!(**args)
             args.except!(:group_id, :project_id)
           else
-            raise_resource_not_available_error! unless current_user.can?(:create_instance_runners)
+            raise_resource_not_available_error! unless Ability.allowed?(current_user, :create_instance_runners)
           end
 
           response = { runner: nil, errors: [] }

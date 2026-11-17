@@ -3,6 +3,7 @@ import VueApollo from 'vue-apollo';
 import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import CiAdminVariables from './components/ci_admin_variables.vue';
 import CiGroupVariables from './components/ci_group_variables.vue';
 import CiProjectVariables from './components/ci_project_variables.vue';
@@ -20,6 +21,7 @@ const mountCiVariableListApp = (containerEl) => {
     projectFullPath,
     projectId,
     protectedByDefault,
+    secretsManagerCtaInVariables,
   } = containerEl.dataset;
 
   const parsedIsProject = parseBoolean(isProject);
@@ -33,6 +35,10 @@ const mountCiVariableListApp = (containerEl) => {
   } else if (parsedIsProject) {
     component = CiProjectVariables;
   }
+
+  const parsedSecretsManagerCtaInVariables = secretsManagerCtaInVariables
+    ? convertObjectPropsToCamelCase(JSON.parse(secretsManagerCtaInVariables))
+    : null;
 
   Vue.use(VueApollo);
 
@@ -58,6 +64,7 @@ const mountCiVariableListApp = (containerEl) => {
       maskableRegex,
       projectFullPath,
       projectId,
+      secretsManagerCtaInVariables: parsedSecretsManagerCtaInVariables,
     },
     component,
   });

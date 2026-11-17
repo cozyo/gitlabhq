@@ -102,35 +102,12 @@ export function numberToMetricPrefix(number, uppercase = false) {
     return number.toString();
   }
   const digits = 1;
-  if (number < MILLION) {
-    return `${Number((number / THOUSAND).toFixed(digits))}${uppercase ? 'K' : 'k'}`;
+  const thousands = Number((number / THOUSAND).toFixed(digits));
+  if (thousands < THOUSAND) {
+    return `${thousands}${uppercase ? 'K' : 'k'}`;
   }
   return `${Number((number / MILLION).toFixed(digits))}${uppercase ? 'M' : 'm'}`;
 }
-/**
- * A simple method that returns the value of a + b
- * It seems unessesary, but when combined with a reducer it
- * adds up all the values in an array.
- *
- * e.g. `[1, 2, 3, 4, 5].reduce(sum) // => 15`
- *
- * @param {Float} a
- * @param {Float} b
- * @example
- * // return 15
- * [1, 2, 3, 4, 5].reduce(sum);
- *
- * // returns 6
- * Object.values([{a: 1, b: 2, c: 3].reduce(sum);
- * @returns {Float} The summed value
- */
-export const sum = (a = 0, b = 0) => a + b;
-
-/**
- * Checks if the provided number is odd
- * @param {Int} number
- */
-export const isOdd = (number = 0) => number % 2;
 
 /**
  * Computes the median for a given array.
@@ -253,5 +230,5 @@ export const countFloatingPointDigits = (num = null) => {
   if (!num || !isNumeric(num)) return 0;
 
   const { decimal } = splitDecimalNumber(num);
-  return String(decimal).length;
+  return decimal ? decimal.length : 0;
 };

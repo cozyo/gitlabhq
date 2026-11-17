@@ -11,7 +11,7 @@ RSpec.describe Mcp::Tools::WorkItems::UpdateWorkItemTool, feature_category: :mcp
   let_it_be_with_reload(:work_item) { create(:work_item, :issue, project: project, title: 'Original title') }
 
   let(:params) { { project_id: project.id.to_s, work_item_iid: work_item.iid } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -211,6 +211,133 @@ RSpec.describe Mcp::Tools::WorkItems::UpdateWorkItemTool, feature_category: :mcp
       end
     end
 
+    context 'with description_edits' do
+      let_it_be_with_reload(:work_item_with_desc) do
+        create(:work_item, :issue, project: project, description: "First line.\nSecond line.\nThird line.")
+      end
+
+      let(:params) { { project_id: project.id.to_s, work_item_iid: work_item_with_desc.iid } }
+
+      it 'applies targeted string replacement to the description' do
+        params[:description_edits] = [{ old_str: 'Second line.', new_str: 'Updated middle line.' }]
+
+        expect(tool.build_variables[:input][:descriptionWidget]).to eq(
+          description: "First line.\nUpdated middle line.\nThird line."
+        )
+      end
+
+      it 'applies multiple edits sequentially' do
+        params[:description_edits] = [
+          { old_str: 'First line.', new_str: 'Start.' },
+          { old_str: 'Third line.', new_str: 'End.' }
+        ]
+
+        expect(tool.build_variables[:input][:descriptionWidget]).to eq(
+          description: "Start.\nSecond line.\nEnd."
+        )
+      end
+
+      it 'rejects when both description and description_edits are provided' do
+        params.merge!(
+          description: 'Direct replacement',
+          description_edits: [{ old_str: 'First line.', new_str: 'Start.' }]
+        )
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, 'Provide either description or description_edits, not both')
+      end
+
+      it 'raises error when old_str is not found' do
+        params[:description_edits] = [{ old_str: 'Missing text', new_str: 'Replacement' }]
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, /old_str was not found in description/)
+      end
+
+      it 'raises error when old_str is ambiguous' do
+        work_item_with_desc.update!(description: "repeat repeat")
+        params[:description_edits] = [{ old_str: 'repeat', new_str: 'once' }]
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, /old_str is ambiguous in description \(2 matches found\)/)
+      end
+
+      it 'raises error when old_str is empty' do
+        params[:description_edits] = [{ old_str: '', new_str: 'something' }]
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, 'old_str cannot be empty in description_edits')
+      end
+
+      it 'raises error when description_edits is empty array' do
+        params[:description_edits] = []
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, 'description_edits cannot be empty')
+      end
+
+      it 'raises error when description_edits is not an array' do
+        params[:description_edits] = 'not-an-array'
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, 'description_edits must be an array')
+      end
+
+      it 'raises error when an edit is missing old_str or new_str' do
+        params[:description_edits] = [{ old_str: 'First line.' }]
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, 'Provide both old_str and new_str for each edit in description_edits')
+      end
+
+      it 'raises error when an edit is not a hash' do
+        params[:description_edits] = ['not-a-hash']
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, 'Provide both old_str and new_str for each edit in description_edits')
+      end
+
+      it 'raises error when updated description exceeds maximum length' do
+        stub_const('Mcp::Tools::Concerns::Constants::MARKDOWN_TEXT_MAX_LENGTH', 20)
+        params[:description_edits] = [{ old_str: 'First line.', new_str: 'A very long replacement string' }]
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, /Description exceeds maximum length/)
+      end
+
+      it 'raises error when new_str introduces a quick action' do
+        params[:description_edits] = [{ old_str: 'First line.', new_str: '/close' }]
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, %r{Quick actions \(commands starting with /\) are not allowed})
+      end
+
+      it 'raises error when edit deletes text to leave a quick action at the beginning of a line' do
+        work_item_with_desc.update!(description: "Please don't /close this")
+        params[:description_edits] = [{ old_str: "Please don't ", new_str: '' }]
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, %r{Quick actions \(commands starting with /\) are not allowed})
+      end
+
+      it 'raises error when edit introduces a newline that moves a command to the beginning of a line' do
+        work_item_with_desc.update!(description: "Please don't /close this")
+        params[:description_edits] = [{ old_str: "don't ", new_str: "don't\n" }]
+
+        expect { tool.build_variables }
+          .to raise_error(ArgumentError, %r{Quick actions \(commands starting with /\) are not allowed})
+      end
+
+      it 'allows editing when existing description has a line starting with slash' do
+        work_item_with_desc.update!(description: "Config:\n/etc/gitlab.rb\nOriginal line")
+        params[:description_edits] = [{ old_str: 'Original line', new_str: 'New line' }]
+
+        expect(tool.build_variables[:input][:descriptionWidget]).to eq(
+          description: "Config:\n/etc/gitlab.rb\nNew line"
+        )
+      end
+    end
+
     context 'with quick actions in the description' do
       before do
         params[:description] = '/close'
@@ -275,7 +402,7 @@ RSpec.describe Mcp::Tools::WorkItems::UpdateWorkItemTool, feature_category: :mcp
         { project_id: project.id.to_s, work_item_iid: confidential_work_item.iid, title: 'New title' }
       end
 
-      let(:tool) { described_class.new(current_user: non_member, params: params) }
+      let(:tool) { described_class.new(current_user: non_member, params: params, access_token: nil) }
 
       it 'raises with the same message as a nonexistent work item' do
         expect { tool.execute }
@@ -287,7 +414,7 @@ RSpec.describe Mcp::Tools::WorkItems::UpdateWorkItemTool, feature_category: :mcp
       let_it_be(:non_member) { create(:user) }
 
       let(:params) { { project_id: project.id.to_s, work_item_iid: work_item.iid, title: 'New title' } }
-      let(:tool) { described_class.new(current_user: non_member, params: params) }
+      let(:tool) { described_class.new(current_user: non_member, params: params, access_token: nil) }
 
       it 'returns the same uniform not-found error', :aggregate_failures do
         result = tool.execute

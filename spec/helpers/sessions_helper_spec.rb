@@ -75,17 +75,71 @@ RSpec.describe SessionsHelper, feature_category: :system_access do
   end
 
   describe '#session_expire_modal_data' do
-    before do
-      allow(Gitlab::Auth::SessionExpireFromInitEnforcer).to receive(:session_expires_at).and_return(5)
-    end
-
     subject { helper.session_expire_modal_data }
+
+    before do
+      allow(Gitlab::Sessions::Expiry).to receive_messages(reported?: true, expires_at: 5)
+    end
 
     it 'returns the expected data' do
       expect(subject).to match(a_hash_including({
         session_timeout: 5000,
         sign_in_url: a_string_including(/^http/)
       }))
+    end
+
+    it 'measures the deadline from the timestamp this request will commit' do
+      allow(Gitlab::Sessions::CacheStore).to receive(:last_write_at_after_commit).and_return(42)
+
+      subject
+
+      expect(Gitlab::Sessions::Expiry).to have_received(:expires_at).with(anything, last_write_at: 42)
+    end
+
+    context 'when the session expiry cannot be derived' do
+      before do
+        allow(Gitlab::Sessions::Expiry).to receive(:expires_at).and_return(nil)
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the instance reports no session expiry' do
+      before do
+        allow(Gitlab::Sessions::Expiry).to receive(:reported?).and_return(false)
+        allow(Gitlab::Sessions::CacheStore).to receive(:last_write_at_after_commit)
+      end
+
+      it 'returns nil without predicting the deadline', :aggregate_failures do
+        expect(subject).to be_nil
+        expect(Gitlab::Sessions::CacheStore).not_to have_received(:last_write_at_after_commit)
+      end
+    end
+
+    describe 'remember me deadline' do
+      before do
+        allow(Gitlab::Sessions::RememberMe).to receive(:expires_at).and_return(7)
+      end
+
+      it 'includes when the remember me cookie stops signing the user back in' do
+        expect(subject).to include(remember_me_expires_at: 7000)
+      end
+
+      context 'without a valid remember me cookie' do
+        before do
+          allow(Gitlab::Sessions::RememberMe).to receive(:expires_at).and_return(nil)
+        end
+
+        it { is_expected.not_to have_key(:remember_me_expires_at) }
+      end
+
+      context 'when sessions expire from the time of sign-in' do
+        before do
+          stub_application_setting(session_expire_from_init: true)
+        end
+
+        it { is_expected.not_to have_key(:remember_me_expires_at) }
+      end
     end
   end
 

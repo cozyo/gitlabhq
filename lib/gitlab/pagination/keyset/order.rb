@@ -278,7 +278,7 @@ module Gitlab
 
             error_text.compact
 
-            raise error_text.join('. ')
+            raise InvalidCursorError, error_text.join('. ')
           end
         end
       end

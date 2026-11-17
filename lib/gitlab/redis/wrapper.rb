@@ -131,7 +131,15 @@ module Gitlab
         #
         # this does not play well with spring enabled as the forked process references the old constant
         # we use strings to look up Gitlab::Instrumentation::Redis.storage_hash as a bypass
-        options[:custom] = { instrumentation_class: self.class.store_name }
+        #
+        # The credentials_provider descriptor (a Hash of simple values, safe to
+        # Marshal) is threaded through custom so RedisCloudAuth::ReauthMiddleware
+        # can resolve the shared provider at runtime without embedding it in the
+        # config.
+        options[:custom] = {
+          instrumentation_class: self.class.store_name,
+          credentials_provider: options.delete(:credentials_provider_descriptor)
+        }.compact
 
         if options[:sentinels]
           # name is required in RedisClient::SentinelConfig

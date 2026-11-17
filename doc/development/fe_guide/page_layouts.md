@@ -271,7 +271,7 @@ For more information, see [Index layout](view_component.md#index-layout).
 | `heading` | `String` | `null` | Page title text. |
 | `headingTag` | `String` | `null` | Heading element tag: `'h1'` or `'h2'`. Defaults to the tag provided by context. |
 | `description` | `String` | `null` | Page description text. |
-| `loading` | `Boolean` | `false` | When `true`, renders a loading icon in place of the content. |
+| `loading` | `Boolean` | `false` | When `true`, renders skeleton placeholders in place of the content. The heading and description show skeletons only when the page provides no prop or slot for them. |
 | `pageHeadingSrOnly` | `Boolean` | `false` | When `true`, visually hides the page heading. |
 
 **Slots:**
@@ -283,7 +283,7 @@ For more information, see [Index layout](view_component.md#index-layout).
 | `heading` | Custom heading markup. |
 | `description` | Custom description markup. |
 | `alerts` | Page alerts. Rendered only when the slot is provided. |
-| `loading` | Custom loading state. Falls back to `GlLoadingIcon` when not provided. |
+| `loading` | Custom loading state. Replaces all skeleton placeholders. |
 | Default | Main page content. |
 
 **Example:**

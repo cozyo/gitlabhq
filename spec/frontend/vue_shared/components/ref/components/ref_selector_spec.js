@@ -28,6 +28,7 @@ import {
   TAG_REF_TYPE_ICON,
 } from '~/vue_shared/components/ref/constants';
 import createStore from '~/vue_shared/components/ref/stores/';
+import * as formatRefsModule from '~/vue_shared/components/ref/format_refs';
 
 Vue.use(Vuex);
 jest.mock('~/vue_shared/plugins/global_toast');
@@ -817,12 +818,24 @@ describe('Ref selector component', () => {
   });
 
   describe('badges', () => {
-    beforeEach(async () => {
-      const formatRefsModule = await import('~/vue_shared/components/ref/format_refs');
+    beforeEach(() => {
       jest.spyOn(formatRefsModule, 'formatListBoxItems').mockReturnValue([
-        { text: DEFAULT_I18N.selected, options: [{ text: 'feature' }] },
-        { text: DEFAULT_I18N.branches, options: [{ text: 'main' }, { text: 'dev' }] },
-        { text: DEFAULT_I18N.tags, options: [{ text: 'v1' }, { text: 'v2' }, { text: 'v3' }] },
+        { text: DEFAULT_I18N.selected, options: [{ text: 'feature', value: 'feature' }] },
+        {
+          text: DEFAULT_I18N.branches,
+          options: [
+            { text: 'main', value: 'main' },
+            { text: 'dev', value: 'dev' },
+          ],
+        },
+        {
+          text: DEFAULT_I18N.tags,
+          options: [
+            { text: 'v1', value: 'v1' },
+            { text: 'v2', value: 'v2' },
+            { text: 'v3', value: 'v3' },
+          ],
+        },
       ]);
 
       createComponent();

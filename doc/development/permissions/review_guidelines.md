@@ -21,7 +21,7 @@ Each item links to the section with details.
 - [Policy rules](#anti-patterns) only restrict with `prevent` (except the [private-permission pattern](#exception-private-permissions)), do not look up access levels, do not derive a permission from [other permissions](#do-not-derive-a-permission-from-other-permissions), and do not grant access from another resource.
 - [Condition names](#name-conditions-for-what-they-check) describe what the condition checks, and `can?(:read_project)` is [not used as a membership check](#do-not-use-canread_project-as-a-membership-check).
 - [Custom roles](#custom-roles) are checked when a cascade (one permission enabling another), name, or permission is removed or changed.
-- [Enforcement](#where-to-enforce) uses the policy in every entry point, including services and finders, unless an [exception](authorizations.md#exceptions) applies.
+- [Enforcement](#where-to-enforce) uses the policy in every entry point, including services and finders, unless an [exception](authorizations.md#exceptions) applies. Listing and fetching a resource check the same permission.
 - [Granular tokens](#granular-token-authorization) are declared or explicitly opted out for every new endpoint.
 - [GraphQL authorization](#graphql-authorization) is on the type where possible, rather than on individual fields.
 - [Specs](#testing) cover every policy change, with real memberships and settings instead of stubs.
@@ -82,9 +82,15 @@ Follow the [permission naming conventions](conventions.md#naming-permissions), a
 
 ### Match the permission to the action
 
+Check the permission for the action the code performs, on the resource it changes.
+The name of the service, mutation, or endpoint usually names that action, so the permission should match it.
+Do not check a different permission because the same roles happen to hold it.
+
 Read actions use a read permission, and mutating actions use a mutating permission.
 Do not check a permission whose action implies a state change, such as `start_` or `update_`, on a field or endpoint that only reads data.
 Do not guard a write with a read permission.
+
+The user check and the granular token check on the same endpoint or mutation should name the same permission.
 
 ### Do not encode how or where access happens
 
@@ -473,6 +479,8 @@ See [Avoid cascading permissions through intermediate abilities](#avoid-cascadin
   Do not re-implement it in controllers, helpers, or views, because the copy can drift and bypass the policy.
 - Enforce in services and finders too, and use the same permission across REST, GraphQL, and controllers.
   For guidance on where to check, see [Where should permissions be checked?](authorizations.md).
+- Use the same permission to list a resource and to fetch one by ID.
+  If they differ, a resource can appear in a list but return "not found" when fetched, or the other way around.
 - Give bots, service accounts, and internal tokens the narrowest permission that does the job.
 - Do not pass `skip_authorization: true` for requests a user or bot makes, because it bypasses the policy checks, including custom roles.
   Reserve it for system-driven flows such as provisioning, and never derive it from user input.
@@ -520,6 +528,10 @@ For the structure, see the [testing guidelines](testing_guidelines.md).
 - Use `expect_allowed` and `expect_disallowed`.
   The `Gitlab/Authz/UsePolicyHelpers` cop enforces this.
 - Use real memberships and settings instead of stubbing `can?` or `Ability.allowed?`.
+- Exception: when a rule checks another permission on the same policy, such as `rule { can?(:read_code) }`,
+  use `stub_permissions(read_code: false)` instead of building the setup that permission needs.
+  This helper does not stub checks on other subjects, such as `@user.can?(:read_code, project)`.
+  Never stub the permission under test.
 
 ## Automated checks
 

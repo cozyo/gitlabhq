@@ -6,7 +6,12 @@ describe('DashboardFilters', () => {
 
   const ScopePickerStub = {
     name: 'ScopePicker',
-    props: { initialPaths: Array, multiSelect: Boolean, requirePermissions: Array },
+    props: {
+      initialPaths: Array,
+      multiSelect: Boolean,
+      requirePermissions: Array,
+      requireDuoAgentPlatform: Boolean,
+    },
     template: '<div />',
   };
   const DateRangeFilterStub = {
@@ -118,6 +123,14 @@ describe('DashboardFilters', () => {
       expect(findScopePicker().props('requirePermissions')).toEqual(['readProAiAnalytics']);
     });
 
+    it('hands the YAML requireDuoAgentPlatform to the scope picker', () => {
+      createComponent({
+        props: { dashboardFilters: { scope: { requireDuoAgentPlatform: true } } },
+      });
+
+      expect(findScopePicker().props('requireDuoAgentPlatform')).toBe(true);
+    });
+
     it('falls back to the built-in defaults when the YAML omits the filters section', () => {
       createComponent({ props: { dashboardFilters: {} } });
 
@@ -127,6 +140,7 @@ describe('DashboardFilters', () => {
       expect(findScopePicker().exists()).toBe(true);
       expect(findScopePicker().props('multiSelect')).toBe(false);
       expect(findScopePicker().props('requirePermissions')).toEqual([]);
+      expect(findScopePicker().props('requireDuoAgentPlatform')).toBe(false);
     });
   });
 
@@ -207,6 +221,12 @@ describe('DashboardFilters', () => {
       findScopePicker().vm.$emit('ready');
 
       expect(wrapper.emitted('ready')).toEqual([[]]);
+    });
+
+    it('re-emits the scope picker no-qualifying-groups event', () => {
+      findScopePicker().vm.$emit('no-qualifying-groups');
+
+      expect(wrapper.emitted('no-qualifying-groups')).toEqual([[]]);
     });
 
     it('re-emits date-range filter change as set-date-range', () => {

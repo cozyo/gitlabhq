@@ -2,6 +2,25 @@
 
 # Helper methods for per-User preferences
 module PreferencesHelper
+  def preferences_tabs
+    [
+      { id: 'appearance', title: s_('Preferences|Appearance'), partial: 'appearance' },
+      { id: 'behavior', title: s_('Preferences|Behavior'), partial: 'behavior' },
+      { id: 'editing', title: s_('Preferences|Editing'), partial: 'editing' },
+      { id: 'localization', title: _('Localization'), partial: 'localization' },
+      duo_preferences_tab,
+      integrations_preferences_tab
+    ].compact
+  end
+
+  # `js-preferences-form` makes radio changes submit the form (see profile/profile.js).
+  def preferences_section(heading, id: nil, testid: nil, section_class: nil)
+    ::Layouts::SettingsSectionComponent.new(heading,
+      id: id,
+      testid: testid,
+      options: { class: ['js-preferences-form', section_class].compact })
+  end
+
   def layout_choices
     [
       [s_('Layout|Fixed'), :fixed],
@@ -79,11 +98,27 @@ module PreferencesHelper
     ]
   end
 
+  # Items for the default emoji skin tone listbox: the thumbs up in each tone, then the tone's Unicode name
+  def emoji_skin_tone_choices
+    {
+      'default' => ['thumbsup', s_('EmojiSkinTone|Default')],
+      'light' => ['thumbsup_tone1', s_('EmojiSkinTone|Light')],
+      'medium_light' => ['thumbsup_tone2', s_('EmojiSkinTone|Medium-light')],
+      'medium' => ['thumbsup_tone3', s_('EmojiSkinTone|Medium')],
+      'medium_dark' => ['thumbsup_tone4', s_('EmojiSkinTone|Medium-dark')],
+      'dark' => ['thumbsup_tone5', s_('EmojiSkinTone|Dark')]
+    }.map do |value, (emoji, label)|
+      { text: "#{TanukiEmoji.find_by_alpha_code(emoji).codepoints} #{label}", value: value }
+    end
+  end
+
   def first_day_of_week_choices
+    days = UserPreference::FIRST_DAYS_OF_WEEK
+
     [
-      [_('Sunday'), 0],
-      [_('Monday'), 1],
-      [_('Saturday'), 6]
+      [_('Sunday'), days[:sunday]],
+      [_('Monday'), days[:monday]],
+      [_('Saturday'), days[:saturday]]
     ]
   end
 
@@ -198,6 +233,16 @@ module PreferencesHelper
   end
 
   private
+
+  def duo_preferences_tab; end
+
+  def integrations_preferences_tab
+    views = integration_views
+    return if views.empty?
+
+    { id: 'integrations', title: s_('Preferences|Integrations'), partial: 'integrations',
+      locals: { integration_views: views } }
+  end
 
   def extensions_marketplace_view
     return unless WebIde::ExtensionMarketplace.feature_enabled_from_application_settings?

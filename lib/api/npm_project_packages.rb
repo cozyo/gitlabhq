@@ -60,15 +60,7 @@ module API
       end
       strong_memoize_attr :npm_command_deprecate?
 
-      # Overridden in EE to enforce the Dependency Firewall before a locally
-      # hosted package tarball is served. CE intentionally does nothing.
-      def enforce_dependency_firewall_on_download!(_package); end
-
-      # Forwards a not-locally-hosted tarball to the upstream registry (302) when npm
-      # request forwarding is enabled, mirroring the metadata forward; otherwise 404s
-      # via the block. Overridden in EE to firewall-gate the redirect; the plain forward
-      # stays in CE so GitLab tarball URLs baked into committed lockfiles keep resolving
-      # even if the Dependency Firewall license or flag lapses.
+      # pnpm and Bun build tarball URLs from the registry config, so frozen-lockfile installs rely on this forward.
       def forward_npm_tarball_download_or_404!(project, package_name, file_name)
         redirect_registry_request(
           forward_to_registry: true,
@@ -82,9 +74,7 @@ module API
       end
 
       # Serves local npm metadata or, when the package isn't hosted locally,
-      # 302-redirects to the upstream registry. Overridden in EE to hand the
-      # upstream packument off to Workhorse (with a tarball-rewriting transform)
-      # and firewall-gate the follow-up download when forwarding enforcement is on.
+      # 302-redirects to the upstream registry.
       def present_or_forward_npm_metadata!(package_name, packages)
         redirect_request = project_or_nil.blank? || packages.empty?
 
@@ -98,7 +88,8 @@ module API
 
           not_found!('Packages') if packages.empty?
 
-          if metadata_cache&.file&.exists?
+          include_time = npm_metadata_time_enabled?(project)
+          if metadata_cache&.servable?(include_time: include_time)
             metadata_cache.touch_last_downloaded_at unless request.head?
             present_carrierwave_file!(metadata_cache.file)
 
@@ -107,7 +98,7 @@ module API
 
           enqueue_sync_npm_metadata_cache_worker(project, package_name)
 
-          metadata = generate_metadata_service(packages).execute.payload
+          metadata = generate_metadata_service(packages, include_time: include_time).execute.payload
           present metadata, with: ::API::Entities::NpmPackage
         end
       end
@@ -124,7 +115,8 @@ module API
       include ::API::Concerns::Packages::NpmEndpoints
 
       desc 'Download the NPM tarball' do
-        detail 'This feature was introduced in GitLab 11.8'
+        detail 'Downloads a specified npm package file for a project. The metadata endpoint provides this URL. ' \
+          'This feature was introduced in GitLab 11.8'
         success code: 200
         failure [
           { code: 403, message: 'Forbidden' },
@@ -149,8 +141,6 @@ module API
           package_file = ::Packages::PackageFileFinder
             .new(package, params[:file_name]).execute!
 
-          enforce_dependency_firewall_on_download!(package)
-
           track_package_event('pull_package', :npm, category: 'API::NpmPackages', project: project, namespace: project.namespace)
 
           present_package_file!(package_file)
@@ -171,6 +161,7 @@ module API
         tags %w[packages_npm]
         hidden true
       end
+      route_setting :openapi_hidden_reason, :internal
       route_setting :authentication, job_token_allowed: true, deploy_token_allowed: true
       route_setting :authorization, skip_granular_token_authorization: :workhorse_pre_authorization,
         job_token_policies: :admin_packages
@@ -230,7 +221,7 @@ module API
       # Caution: This is a globbing wildcard for GET requests
       # Do not put other GET routes below this one
       desc 'NPM registry metadata endpoint' do
-        detail 'This feature was introduced in GitLab 11.8'
+        detail 'Retrieves the metadata for a specified package. This feature was introduced in GitLab 11.8'
         success [
           { code: 200, model: ::API::Entities::NpmPackage, message: 'Ok' },
           { code: 302, message: 'Found (redirect)' }
@@ -262,5 +253,3 @@ module API
     end
   end
 end
-
-API::NpmProjectPackages.prepend_mod

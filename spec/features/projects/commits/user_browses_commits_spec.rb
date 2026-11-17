@@ -9,8 +9,15 @@ RSpec.describe 'User browses commits', feature_category: :source_code_management
   let_it_be(:user) { create(:user) }
   let_it_be(:project, freeze: false) { create(:project, :public, :repository, namespace: user.namespace) }
 
+  let(:expected_breadcrumbs_json) do
+    [
+      { text: user.name, href: "/#{user.username}", avatarPath: nil },
+      { text: project.name, href: "/#{project.full_path}", avatarPath: nil },
+      { text: "Commits", href: "/#{project.full_path}/-/commits/master/files/ruby/regex.rb?limit=5", avatarPath: nil }
+    ].to_json
+  end
+
   before do
-    stub_feature_flags(project_commits_refactor: false)
     sign_in(user)
   end
 
@@ -113,6 +120,7 @@ RSpec.describe 'User browses commits', feature_category: :source_code_management
 
     context 'when a commit links to a confidential issue' do
       let(:confidential_issue) { create(:issue, confidential: true, title: 'Secret issue!', project: project) }
+      let(:issue_reference_selector) { "a.gfm-issue[data-iid='#{confidential_issue.iid}']" }
 
       before do
         project.repository.create_file(
@@ -124,13 +132,16 @@ RSpec.describe 'User browses commits', feature_category: :source_code_management
         )
       end
 
-      context 'when the user cannot see confidential issues but was cached with a link', :use_clean_rails_memory_store_fragment_caching do
+      context 'when the user cannot see confidential issues but was cached with a link', :js, :use_clean_rails_memory_store_fragment_caching do
         it 'does not render the confidential issue' do
           visit project_commits_path(project, branch_name)
+          expect(page).to have_css(issue_reference_selector)
+
           sign_in(create(:user))
           visit project_commits_path(project, branch_name)
 
-          expect(page).not_to have_link(href: project_issue_path(project, confidential_issue))
+          expect(page).to have_content("Linking #{confidential_issue.to_reference}")
+          expect(page).not_to have_css(issue_reference_selector)
         end
       end
     end
@@ -240,8 +251,8 @@ RSpec.describe 'User browses commits', feature_category: :source_code_management
   it 'renders breadcrumbs on specific commit path' do
     visit project_commits_path(project, project.repository.root_ref + '/files/ruby/regex.rb', limit: 5)
 
-    expect(page).to have_selector('#content-body ul.breadcrumb')
-      .and have_selector('#content-body ul.breadcrumb a', count: 4)
+    expect(page).to have_selector("#js-vue-page-breadcrumbs")
+      .and have_selector("#js-vue-page-breadcrumbs[data-breadcrumbs-json='#{expected_breadcrumbs_json}']")
   end
 
   describe 'commits list' do
@@ -249,19 +260,15 @@ RSpec.describe 'User browses commits', feature_category: :source_code_management
       visit project_commits_path(project, project.repository.root_ref, limit: 5)
     end
 
-    it_behaves_like 'commits list common features', branch_name: 'feature-legacy'
+    it_behaves_like 'commits list common features', branch_name: 'feature-refactored'
 
-    it 'searches commit', :js do
-      visit_commits_page
-      fill_in 'commits-search', with: 'submodules'
-
-      expect(page).to have_content 'More submodules'
-      expect(page).not_to have_content 'Change some files'
-    end
+    # Filtered search, keyset pagination, CI status icons, signature badges,
+    # slash refs, commit description expansion and the merge request button
+    # are covered by the frontend integration suite in
+    # ee/spec/frontend/integration/commits/.
 
     it 'renders commits atom feed' do
-      visit_commits_page
-      click_link('Commits feed')
+      visit project_commits_path(project, project.repository.root_ref, format: :atom)
 
       commit = project.repository.commit
 
@@ -287,159 +294,24 @@ RSpec.describe 'User browses commits', feature_category: :source_code_management
       it 'searches commit', :js do
         expect(page).to have_content(message)
 
-        fill_in 'commits-search', with: 'bogus12345'
+        click_filtered_search_bar
+        select_tokens('Message', submit: false)
+        find_by_testid('filtered-search-token-segment-input').send_keys('bogus12345')
+        send_keys :enter
+        wait_for_requests
 
         expect(page).to have_content "No results found"
 
-        fill_in 'commits-search', with: 'Glob'
+        click_button 'Clear filters'
 
         expect(page).to have_content message
-      end
-    end
 
-    context 'feature branch', :js do
-      let(:visit_commits_page) do
-        visit project_commits_path(project, 'feature')
-      end
+        select_tokens('Message', submit: false)
+        find_by_testid('filtered-search-token-segment-input').send_keys('Glob')
+        send_keys :enter
+        wait_for_requests
 
-      context 'when project does not have open merge requests' do
-        before do
-          visit_commits_page
-        end
-
-        it 'renders create merge request button' do
-          expect(page).to have_link 'Create merge request'
-        end
-
-        context 'when click the compare tab' do
-          before do
-            wait_for_requests
-            click_link('Compare')
-          end
-
-          it 'renders create merge request button', :js do
-            expect(page).to have_link 'Create merge request'
-          end
-        end
-      end
-
-      context 'when project have open merge request' do
-        let!(:merge_request) do
-          create(
-            :merge_request,
-            title: 'Feature',
-            source_project: project,
-            source_branch: 'feature',
-            target_branch: 'master',
-            author: project.users.first
-          )
-        end
-
-        before do
-          visit_commits_page
-        end
-
-        it 'renders button to the merge request' do
-          expect(page).not_to have_link 'Create merge request'
-          expect(page).to have_link 'View open merge request', href: project_merge_request_path(project, merge_request)
-        end
-
-        context 'when click the compare tab' do
-          before do
-            wait_for_requests
-            click_link('Compare')
-          end
-
-          it 'renders button to the merge request', :js do
-            expect(page).not_to have_link 'Create merge request'
-            expect(page).to have_link 'View open merge request', href: project_merge_request_path(project, merge_request)
-          end
-        end
-      end
-    end
-  end
-
-  context 'when project_commits_refactor is enabled' do
-    let(:expected_breadcrumbs_json) do
-      [
-        { text: user.name, href: "/#{user.username}", avatarPath: nil },
-        { text: project.name, href: "/#{project.full_path}", avatarPath: nil },
-        { text: "Commits", href: "/#{project.full_path}/-/commits/master/files/ruby/regex.rb?limit=5", avatarPath: nil }
-      ].to_json
-    end
-
-    before do
-      stub_feature_flags(project_commits_refactor: true)
-    end
-
-    it_behaves_like 'single commit page features'
-
-    it 'renders breadcrumbs on specific commit path' do
-      visit project_commits_path(project, project.repository.root_ref + '/files/ruby/regex.rb', limit: 5)
-
-      expect(page).to have_selector("#js-vue-page-breadcrumbs")
-        .and have_selector("#js-vue-page-breadcrumbs[data-breadcrumbs-json='#{expected_breadcrumbs_json}']")
-    end
-
-    describe 'commits list' do
-      let(:visit_commits_page) do
-        visit project_commits_path(project, project.repository.root_ref, limit: 5)
-      end
-
-      it_behaves_like 'commits list common features', branch_name: 'feature-refactored'
-
-      # Filtered search, keyset pagination, CI status icons, signature badges,
-      # slash refs, commit description expansion and the merge request button
-      # are covered by the frontend integration suite in
-      # ee/spec/frontend/integration/commits/.
-
-      it 'renders commits atom feed' do
-        visit project_commits_path(project, project.repository.root_ref, format: :atom)
-
-        commit = project.repository.commit
-
-        expect(response_headers['Content-Type']).to have_content("application/atom+xml")
-        expect(body).to have_selector('title', text: "#{project.name}:master commits")
-          .and have_selector('author email', text: commit.author_email)
-      end
-
-      context "when commit has a filename with pathspec characters" do
-        let(:path) { ':wq' }
-        let(:filename) { File.join(path, 'test.txt') }
-        let(:ref) { project.repository.root_ref }
-        let(:newrev) { project.repository.commit('master').sha }
-        let(:short_newrev) { project.repository.commit('master').short_id }
-        let(:message) { 'Glob characters' }
-
-        before do
-          create_file_in_repo(project, ref, ref, filename, 'Test file', commit_message: message)
-          visit project_commits_path(project, "#{ref}/#{path}", limit: 1)
-          wait_for_requests
-        end
-
-        it 'searches commit', :js do
-          expect(page).to have_content(message)
-
-          click_filtered_search_bar
-          select_tokens('Message', submit: false)
-          find_by_testid('filtered-search-token-segment-input').send_keys('bogus12345')
-          send_keys :enter
-          wait_for_requests
-
-          expect(page).to have_content "No commits found"
-
-          click_button 'Clear'
-
-          within_testid('filtered-search-input') do
-            find_by_testid('filtered-search-token-segment-input').click
-          end
-          click_button 'Message'
-          find_by_testid('filtered-search-token-segment-input').send_keys('Glob')
-          send_keys :enter
-          wait_for_requests
-
-          expect(page).to have_content message
-        end
+        expect(page).to have_content message
       end
     end
   end

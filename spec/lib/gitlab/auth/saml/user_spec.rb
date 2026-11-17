@@ -414,7 +414,7 @@ RSpec.describe Gitlab::Auth::Saml::User, feature_category: :system_access do
             stub_omniauth_config(block_auto_created_users: false)
           end
 
-          it do
+          it 'does not block the user' do
             saml_user.save # rubocop:disable Rails/SaveBang
             expect(gl_user).to be_valid
             expect(gl_user).not_to be_blocked
@@ -426,7 +426,7 @@ RSpec.describe Gitlab::Auth::Saml::User, feature_category: :system_access do
             stub_omniauth_config(block_auto_created_users: true)
           end
 
-          it do
+          it 'does not block the already activated user' do
             saml_user.save # rubocop:disable Rails/SaveBang
             expect(gl_user).to be_valid
             expect(gl_user).not_to be_blocked

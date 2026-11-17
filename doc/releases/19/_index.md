@@ -2,10 +2,12 @@
 stage: Release Notes
 group: Monthly Release
 title: GitLab 19 release notes
+layout: landing
 ---
 
 {{< cards >}}
 
+- [GitLab 19.6](gitlab-19-6-released/index.md)
 - [GitLab 19.5](gitlab-19-5-released/index.md)
 - [GitLab 19.4](gitlab-19-4-released/index.md)
 - [GitLab 19.3](gitlab-19-3-released/index.md)

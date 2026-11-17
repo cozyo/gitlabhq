@@ -9,7 +9,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesService, feature_category:
   let_it_be(:note) { create(:note, noteable: work_item, project: project, author: user, note: 'Test comment') }
 
   let(:service) { described_class.new(name: 'get_workitem_notes') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     project.add_developer(user)
@@ -152,7 +152,9 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesService, feature_category:
       expect(Mcp::Tools::WorkItems::GetWorkItemNotesTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)
@@ -177,7 +179,9 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesService, feature_category:
             first: 10,
             after: 'cursor123'
           ),
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil,
+          request: request
         ).and_call_original
 
         service.execute(request: request, params: params)
@@ -194,6 +198,29 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesService, feature_category:
 
         expect(result[:isError]).to be(true)
         expect(result[:content].first[:text]).to include('current_user is not set')
+      end
+    end
+
+    it_behaves_like 'an MCP tool that avoids N+1 queries' do
+      let_it_be(:notes_project) { create(:project, :public) }
+      let_it_be(:notes_work_item) { create(:work_item, :issue, project: notes_project) }
+
+      let(:arguments) { { project_id: notes_project.full_path, work_item_iid: notes_work_item.iid } }
+
+      before_all do
+        notes_project.add_developer(user)
+        create_note_pair
+      end
+
+      def create_additional_records
+        create_note_pair
+      end
+
+      def create_note_pair
+        noteable = WorkItem.find(notes_work_item.id)
+        create(:discussion_note, noteable: noteable, project: notes_project, author: create(:user))
+        create(:note, :with_system_note_metadata, noteable: noteable,
+          project: notes_project, author: create(:user))
       end
     end
   end

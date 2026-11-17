@@ -1,16 +1,81 @@
 import {
   popCreateReleaseNotification,
   putCreateReleaseNotification,
+  popCreateReleaseWarnings,
+  putCreateReleaseWarnings,
   popDeleteReleaseNotification,
   putDeleteReleaseNotification,
 } from '~/releases/release_notification_service';
-import { createAlert, VARIANT_SUCCESS } from '~/alert';
+import { createAlert, VARIANT_SUCCESS, VARIANT_WARNING } from '~/alert';
 
 jest.mock('~/alert');
 
 describe('~/releases/release_notification_service', () => {
   const projectPath = 'test-project-path';
   const releaseName = 'test-release-name';
+
+  describe('create release warnings', () => {
+    const storageKey = `createReleaseWarnings:${projectPath}`;
+    const warnings = ['First warning', 'Second warning'];
+
+    it('stores the warnings with the project path key', () => {
+      putCreateReleaseWarnings(projectPath, warnings);
+
+      expect(window.sessionStorage.getItem(storageKey)).toBe(JSON.stringify(warnings));
+    });
+
+    describe('when warnings are stored', () => {
+      beforeEach(() => {
+        window.sessionStorage.setItem(storageKey, JSON.stringify(warnings));
+        popCreateReleaseWarnings(projectPath);
+      });
+
+      it('removes the storage key', () => {
+        expect(window.sessionStorage.getItem(storageKey)).toBe(null);
+      });
+
+      it('creates a warning alert for each warning, keeping earlier alerts', () => {
+        expect(createAlert).toHaveBeenCalledTimes(2);
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'First warning',
+          variant: VARIANT_WARNING,
+          preservePrevious: true,
+        });
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Second warning',
+          variant: VARIANT_WARNING,
+          preservePrevious: true,
+        });
+      });
+    });
+
+    describe('when no warnings are stored', () => {
+      it('does not create an alert', () => {
+        popCreateReleaseWarnings(projectPath);
+
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+    });
+
+    describe.each`
+      description                    | stored
+      ${'the value is not JSON'}     | ${'not json'}
+      ${'the value is not an array'} | ${'{"message":"First warning"}'}
+    `('when $description', ({ stored }) => {
+      beforeEach(() => {
+        window.sessionStorage.setItem(storageKey, stored);
+        popCreateReleaseWarnings(projectPath);
+      });
+
+      it('removes the storage key', () => {
+        expect(window.sessionStorage.getItem(storageKey)).toBe(null);
+      });
+
+      it('does not create an alert', () => {
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+    });
+  });
 
   describe('create release', () => {
     const storageKey = `createRelease:${projectPath}`;

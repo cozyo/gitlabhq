@@ -12,8 +12,8 @@ Workhorse-side instrumentation is not covered.
 
 ### Existing metrics
 
-All three metrics live in `ProcessAuditEventsWorker`
-(`ee/app/workers/ai/duo_workflows/process_audit_events_worker.rb`) and track
+All three metrics live in `AuditEvents::AiAuditEvents::WriteService`
+(`ee/app/services/audit_events/ai_audit_events/write_service.rb`) and track
 AI audit event persistence only.
 
 | Metric name | Type | Labels | What it tracks |
@@ -62,6 +62,7 @@ and `value` (session ID). Identifiers: `user`, `project`, `namespace`.
 | `agent_platform_session_stopped` | `WorkflowEventTracking` concern | Session stopped by user |
 | `agent_platform_session_dropped` | `WorkflowEventTracking` concern | Session dropped on error |
 | `agent_platform_session_resumed` | `WorkflowEventTracking` concern | Session resumed after pause |
+| `agent_platform_session_input_required` | `WorkflowEventTracking` concern | Session paused to wait for user input. Not sent for chat or interactive Duo CLI sessions (including ACP) |
 | `cleanup_stuck_agent_platform_session` | `CleanStuckWorkflowsService` | Stuck session cleaned up by cron. `property` = new status |
 
 ### Workflow execution
@@ -93,7 +94,17 @@ Also have an extra tracker (`Gitlab::Tracking::AiTracking`), which does not stor
 | Event | Additional properties | What it tracks |
 | --- | --- | --- |
 | `start_mcp_tool_call` | none | MCP tool call started |
-| `finish_mcp_tool_call` | `has_tool_call_success`, `failure_reason`, `error_status` | MCP tool call finished |
+| `finish_mcp_tool_call` | `has_tool_call_success`, `failure_reason`, `error_status`, `dispatched_tool_name` | MCP tool call finished. `dispatched_tool_name` is set only for aggregated tools. |
+
+### MCP connection failures
+
+Fired before a request reaches tool dispatch, so failed connections appear next to tool calls.
+Both events carry `mcp_client_name` and `mcp_client_version`, and `oauth_application_id` when known.
+
+| Event | Identifiers | Additional properties | What it tracks |
+| --- | --- | --- | --- |
+| `register_oauth_dynamic_application` | none | `response_status` | OAuth dynamic client registration (`POST /oauth/register`), on success and failure. The client fields come from the `User-Agent`. |
+| `deny_mcp_server_access` | `user` | `denial_reason` | MCP request rejected because the MCP server is not available to the user. Matches the `permission_denied` line in `mcp.log`. |
 
 ### Vulnerability workflow triggers
 
@@ -135,7 +146,7 @@ available in GitLab 19.0), `archived`, `stalled`.
 | Field | What it does |
 | --- | --- |
 | `toolCallApproved(toolName, toolCallArgs)` | Checks whether a specific tool call is approved for the session. Called on every tool invocation |
-| `auditEvents` | Returns AI audit events for the session. Gated by `read_agent_artifacts` ability and `agent_artifacts_page` feature flag (GitLab 19.0+) |
+| `auditEvents` | Returns AI audit events for the session. Gated by `read_agent_artifacts` ability (GitLab 19.0+) |
 
 ### Mutations
 
@@ -180,7 +191,10 @@ No dedicated Prometheus counter tracks rate limit hits (see the gaps section abo
 ## Audit events
 
 `IngestAuditEventsService` receives events from the GitLab Duo Workflow Service
-by using gRPC, batches them, and enqueues `ProcessAuditEventsWorker`. The worker:
+by using gRPC, batches them, and enqueues `ProcessAuditEventsWorker`.
+When AI audit event storage is off for the project or namespace and streaming is off
+for the organization, the service does not enqueue the worker. The worker calls
+`AuditEvents::AiAuditEvents::WriteService`, which:
 
 1. Writes to ClickHouse by using the Redis write buffer (preferred path).
 1. Falls back to PostgreSQL bulk insert when ClickHouse is unavailable.
@@ -193,7 +207,7 @@ A unique index on `(cloud_event_id, created_at)` guarantees idempotency.
 
 | File | Role |
 | --- | --- |
-| `ee/app/workers/ai/duo_workflows/process_audit_events_worker.rb` | Only file with Prometheus counters |
+| `ee/app/services/audit_events/ai_audit_events/write_service.rb` | Only file with Prometheus counters |
 | `ee/app/services/ai/duo_workflows/concerns/workload_metrics.rb` | `duo_workflow_workload_completed` internal event |
 | `ee/app/services/ai/duo_workflows/concerns/workflow_event_tracking.rb` | Session and execution internal events |
 | `ee/app/services/ai/duo_workflows/code_review/observability.rb` | Code review error tracking and conditional logging |

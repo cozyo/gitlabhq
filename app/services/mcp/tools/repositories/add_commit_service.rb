@@ -27,8 +27,11 @@ module Mcp
           toolset: :repository,
           description: 'Add a commit with one or more file actions to a project branch.',
           annotations: {
+            title: 'Create commit',
             readOnlyHint: false,
-            destructiveHint: true
+            destructiveHint: true,
+            idempotentHint: false,
+            openWorldHint: true
           },
           input_schema: {
             type: 'object',
@@ -132,7 +135,11 @@ module Mcp
           validation_error = validate_project_identifier(arguments)
           return validation_error if validation_error
 
-          execute_graphql_tool(arguments.merge(actions: expand_partial_edits(arguments)))
+          actions = expand_partial_edits(arguments)
+          size_limit_error = enforce_size_limits(arguments, actions)
+          return size_limit_error if size_limit_error
+
+          execute_graphql_tool(arguments.merge(actions: actions))
         rescue PartialEditError => error
           Base::Response.error(
             error.message,
@@ -156,12 +163,56 @@ module Mcp
           )
         end
 
+        def enforce_size_limits(arguments, actions)
+          size = request_size_bytes(arguments, actions)
+
+          if size > ::Repositories::CommitsUploader.max_request_size
+            request_too_large_error
+          elsif size > ::Repositories::CommitsUploader::MAX_RATE_LIMITED_REQUEST_SIZE
+            large_commit_rate_limit_error
+          end
+        end
+
+        def request_size_bytes(arguments, actions)
+          actions_size = actions.sum do |action|
+            action[:content].to_s.bytesize + action[:file_path].to_s.bytesize + action[:previous_path].to_s.bytesize
+          end
+
+          actions_size + arguments[:commit_message].to_s.bytesize
+        end
+
+        def request_too_large_error
+          limit = ActiveSupport::NumberHelper.number_to_human_size(::Repositories::CommitsUploader.max_request_size)
+
+          Base::Response.error(
+            "The commit exceeds the #{limit} request size limit",
+            reason: ::Mcp::Tools::Base::Response::Reason::BAD_REQUEST
+          )
+        end
+
+        def large_commit_rate_limit_error
+          return unless ::Gitlab::ApplicationRateLimiter.throttled?(
+            :user_large_commit_request, scope: { user: current_user }
+          )
+
+          Base::Response.rate_limited_error(
+            ::Gitlab::ApplicationRateLimiter.throttled_error_message,
+            retry_after: ::Gitlab::ApplicationRateLimiter.period_for(:user_large_commit_request),
+            limit: :user_large_commit_request
+          )
+        end
+
         def partial?(action)
-          action.key?(:old_str) || action.key?(:new_str)
+          !action[:old_str].to_s.empty? || !action[:new_str].to_s.empty?
+        end
+
+        def content?(action)
+          !action[:content].to_s.empty?
         end
 
         def expand_partial_edits(arguments)
           actions = arguments[:actions].map(&:with_indifferent_access)
+          validate_updates_have_content!(actions)
           partial_actions = actions.select { |action| partial?(action) }
           return actions if partial_actions.empty?
 
@@ -178,6 +229,13 @@ module Mcp
           actions.map { |action| partial?(action) ? expand_partial_action(action, contents) : action }
         end
 
+        # An update without content or a partial edit would replace the file with an empty one.
+        def validate_updates_have_content!(actions)
+          return unless actions.any? { |action| action[:action] == 'update' && !partial?(action) && !content?(action) }
+
+          raise PartialEditError, 'Provide content, or old_str and new_str, for an update action'
+        end
+
         def validate_partial_actions!(actions)
           actions.each do |action|
             unless action[:action] == 'update'
@@ -189,7 +247,7 @@ module Mcp
             end
 
             raise PartialEditError, 'old_str cannot be empty' if action[:old_str].empty?
-            raise PartialEditError, 'Provide either content or old_str and new_str, not both' if action.key?(:content)
+            raise PartialEditError, 'Provide either content or old_str and new_str, not both' if content?(action)
 
             if action[:encoding].present? && action[:encoding] != 'text'
               raise PartialEditError, 'Partial edits require text encoding'
@@ -222,7 +280,9 @@ module Mcp
             params: arguments.slice(:project_id, :url).merge(
               paths: paths,
               ref: partial_edit_ref(arguments)
-            )
+            ),
+            access_token: access_token,
+            request: request
           ).execute
         end
 

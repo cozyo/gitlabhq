@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Roles and permissions
 description: Understand the permissions and capabilities available to each user role in GitLab.
 ---
@@ -156,8 +156,8 @@ Group permissions for [Application Security](application_security/secure_your_ap
 | View [dependency list](application_security/dependency_list/_index.md)           |       |         |          |        ✓         |     ✓     |     ✓      |   ✓   |
 | View [vulnerability report](application_security/vulnerability_report/_index.md) |       |         |          |        ✓         |     ✓     |     ✓      |   ✓   |
 | View [security dashboard](application_security/security_dashboard/_index.md)     |       |         |          |        ✓         |     ✓     |     ✓      |   ✓   |
-| Create [security policy project](application_security/policies/_index.md)        |       |         |          |           ✓       |           |            |   ✓   |
-| Assign [security policy project](application_security/policies/_index.md)        |       |         |          |          ✓        |           |            |   ✓   |
+| Create [security policy project](application_security/policies/_index.md)        |       |         |          |                  |           |            |   ✓   |
+| Assign [security policy project](application_security/policies/_index.md)        |       |         |          |                  |           |            |   ✓   |
 
 ### Group CI/CD
 
@@ -291,7 +291,7 @@ Group permissions for [GitLab Secrets Manager](../ci/secrets/secrets_manager/_in
 
 [^com-top-level]: On GitLab.com, only a top-level group Owner can enable Secrets Manager for subgroups and projects. On GitLab Self-Managed, an administrator must enable it for the instance.
 [^owners-grant-action]: Owners can grant these actions to other roles, specific users, or custom roles. See [Manage secrets permissions](../ci/secrets/secrets_manager/_index.md#manage-secrets-permissions).
-[^secret-values]: No role can read a secret's value. CI/CD jobs read values through job authentication. Other workloads read values through the [Secrets Manager API](../ci/secrets/secrets_manager/non_cicd_access.md), and only if they have been granted the read value permission for that secret.
+[^secret-values]: No role can read a secret's value. CI/CD jobs read values through job authentication. [External applications and tools](../ci/secrets/secrets_manager/external-tools.md) read values through the Secrets Manager API, and only if they have been granted the read value permission for that secret.
 
 ### Group user management
 
@@ -602,6 +602,8 @@ Project permissions for [merge requests](project/merge_requests/_index.md):
 | [Approve](project/merge_requests/approvals/_index.md) merge requests[^approval-planner-reporter]         |       |    ✓    |    ✓     |        ✓         |     ✓     |     ✓      |   ✓   |
 | Add internal note[^project-merge-planner-members-only]                                    |       |    ✓    |    ✓     |        ✓         |     ✓     |     ✓      |   ✓   |
 | Comment and add suggestions[^project-merge-planner-members-only]                          |       |    ✓    |    ✓     |        ✓         |     ✓     |     ✓      |   ✓   |
+| [Submit a review](project/merge_requests/reviews/_index.md#submit-a-review) with **Comment**[^project-merge-guest-role-limited] |   ✓   |    ✓    |    ✓     |        ✓         |     ✓     |     ✓      |   ✓   |
+| [Submit a review](project/merge_requests/reviews/_index.md#submit-a-review) with **Request changes**[^approval-planner-reporter] |       |    ✓    |    ✓     |        ✓         |     ✓     |     ✓      |   ✓   |
 | Create [snippets](snippets.md)                                                            |       |         |    ✓     |        ✓         |     ✓     |     ✓      |   ✓   |
 | Create [merge request](project/merge_requests/creating_merge_requests.md)[^external-contributions]    |       |         |          |                  |     ✓     |     ✓      |   ✓   |
 | Update merge request details[^project-merge-external-contributions]                                                 |       |         |          |                  |     ✓     |     ✓      |   ✓   |
@@ -647,10 +649,12 @@ Project permissions for [model registry](project/ml/model_registry/_index.md) an
 | Edit experiments and candidates                                                 |       |         |          |                  |     ✓     |     ✓      |   ✓   |
 | Delete experiments and candidates                                               |       |         |          |                  |     ✓     |     ✓      |   ✓   |
 
-[^non-members-view]: Non-members can only view models and versions in public projects with the **Everyone with access**
-    visibility level. Non-members can't view internal projects, even if they're logged in.
-[^project-model-non-members-view]: Non-members can only view model experiments in public projects with the **Everyone with access**
-    visibility level. Non-members can't view internal projects, even if they're logged in.
+[^non-members-view]: Non-members can view models and versions in public projects by default. In internal and private projects,
+    only members can view them by default. If the feature is set to **Everyone with access**, logged-in
+    users can view them in internal projects.
+[^project-model-non-members-view]: Non-members can view model experiments in public projects by default. In internal and private projects,
+    only members can view them by default. If the feature is set to **Everyone with access**, logged-in
+    users can view them in internal projects.
 [^upload-download-artifacts]: You can also upload and download artifacts with the package registry API, which uses
     a different set of permissions.
 
@@ -862,7 +866,7 @@ Project permissions for [GitLab Secrets Manager](../ci/secrets/secrets_manager/_
 [^users-owner-role]: Users with the Owner role can grant these actions to other roles, specific users, or custom roles. See [Manage secrets permissions](../ci/secrets/secrets_manager/_index.md#manage-secrets-permissions).
 [^users-maintainer-role]: Users with the Maintainer role have this permission by default for secrets managers enabled in GitLab 19.4 and later. Users with the Owner role can remove or change the default permissions for the Maintainer role.
 [^users-developer-role]: Users with the Developer role have this permission by default for secrets managers enabled in GitLab 19.5 and later. Users with the Owner role can remove or change the default permissions for the Developer role.
-[^project-secrets-secret-values]: No role can read a secret's value. CI/CD jobs read values through job authentication. Other workloads read values through the [Secrets Manager API](../ci/secrets/secrets_manager/non_cicd_access.md), and only if they have been granted the read value permission for that secret.
+[^project-secrets-secret-values]: No role can read a secret's value. CI/CD jobs read values through job authentication. [External applications and tools](../ci/secrets/secrets_manager/external-tools.md) read values through the Secrets Manager API, and only if they have been granted the read value permission for that secret.
 
 ### Project user management
 

@@ -2,7 +2,13 @@ import Vue, { computed, nextTick, ref } from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
 import MockAdapter from 'axios-mock-adapter';
-import { GlAlert, GlEmptyState, GlIntersectionObserver } from '@gitlab/ui';
+import {
+  GlAlert,
+  GlEmptyState,
+  GlFormCheckbox,
+  GlIntersectionObserver,
+  GlSprintf,
+} from '@gitlab/ui';
 import { createMockSubscription } from 'mock-apollo-client';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import axios from '~/lib/utils/axios_utils';
@@ -107,12 +113,12 @@ import WorkItemViewModeToggle from '~/work_items/components/work_item_view_mode_
 import WorkItemDisplaySettingsButton from '~/work_items/components/work_item_display_settings_button.vue';
 import InfoBanner from '~/work_items/list/components/info_banner.vue';
 import WorkItemListActions from '~/work_items/list/components/work_item_list_actions.vue';
-import EmptyStateWithAnyTickets from '~/work_items/list/components/empty_state_with_any_tickets.vue';
-import EmptyStateWithoutAnyTickets from '~/work_items/list/components/empty_state_without_any_tickets.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
+import TicketEmptyState from '~/work_items/list/components/ticket_empty_state.vue';
 import CreateWorkItemModal from '~/work_items/components/create_work_item_modal.vue';
-import EmptyStateWithoutAnyIssues from '~/work_items/list/components/empty_state_without_any_issues.vue';
-import EmptyStateWithAnyIssues from '~/work_items/list/components/empty_state_with_any_issues.vue';
-import NewResourceDropdown from '~/vue_shared/components/new_resource_dropdown/new_resource_dropdown.vue';
+import EmptyState from '~/work_items/list/components/empty_state.vue';
+import FilterEmptyState from '~/work_items/list/components/filter_empty_state.vue';
 import WorkItemDetailPanel from '~/work_items/components/work_item_detail_panel.vue';
 
 import {
@@ -197,7 +203,7 @@ const hasWorkItemsData = {
     namespace: {
       id: 'namespace',
       workItems: {
-        nodes: [{ id: 'thing' }],
+        count: 1,
       },
     },
   },
@@ -234,7 +240,7 @@ const defaultCountsOnlyHandler = jest.fn().mockResolvedValue(workItemCountsOnlyR
 
 const emptyHasWorkItemsHandler = jest
   .fn()
-  .mockResolvedValue({ data: { namespace: { id: 'namespace', workItems: { nodes: [] } } } });
+  .mockResolvedValue({ data: { namespace: { id: 'namespace', workItems: { count: 0 } } } });
 const mockPreferencesQueryHandler = jest.fn().mockResolvedValue({
   data: {
     currentUser: null,
@@ -276,7 +282,6 @@ const boardViewStub = {
     'canManageColumns',
     'activeItem',
     'detailPanelEnabled',
-    'preselectedWorkItemType',
     'canCreateWorkItem',
     'hasWorkItems',
     'hasWorkItemsLoading',
@@ -301,15 +306,20 @@ const findToolbarViewActions = () => wrapper.findByTestId('toolbar-view-actions'
 const findDisplaySettingsButton = () => wrapper.findComponent(WorkItemDisplaySettingsButton);
 const findServiceDeskInfoBanner = () => wrapper.findComponent(InfoBanner);
 const findWorkItemListActions = () => wrapper.findComponent(WorkItemListActions);
+const findIndexLayout = () => wrapper.findComponent(IndexLayout);
+const findPanelActionsPortal = () => wrapper.findComponent(PanelActionsPortal);
 const findBulkEditStartButton = () => wrapper.findComponentByTestId('bulk-edit-start-button');
-const findServiceDeskEmptyStateWithAnyIssues = () =>
-  wrapper.findComponent(EmptyStateWithAnyTickets);
-const findServiceDeskEmptyStateWithoutAnyIssues = () =>
-  wrapper.findComponent(EmptyStateWithoutAnyTickets);
+const findSelectAllCheckbox = () => wrapper.findComponent(GlFormCheckbox);
+const emitWorkItemsChanged = async (
+  ids = ['gid://gitlab/WorkItem/1', 'gid://gitlab/WorkItem/2'],
+) => {
+  findListView().vm.$emit('work-items-changed', { count: ids.length, ids });
+  await nextTick();
+};
+const findTicketEmptyState = () => wrapper.findComponent(TicketEmptyState);
 const findCreateWorkItemModal = () => wrapper.findComponent(CreateWorkItemModal);
-const findEmptyStateWithoutAnyIssues = () => wrapper.findComponent(EmptyStateWithoutAnyIssues);
-const findEmptyStateWithAnyIssues = () => wrapper.findComponent(EmptyStateWithAnyIssues);
-const findNewResourceDropdown = () => wrapper.findComponent(NewResourceDropdown);
+const findEmptyState = () => wrapper.findComponent(EmptyState);
+const findFilterEmptyState = () => wrapper.findComponent(FilterEmptyState);
 
 const getCache = () => apolloProvider.defaultClient.cache;
 
@@ -363,18 +373,16 @@ const mountComponent = async ({
       },
       metadataLoading: false,
       isGroup: true,
-      isGroupIssuesList: false,
       isServiceDeskSupported: true,
       hasEpicsFeature: false,
       workItemType: null,
       isIssueRepositioningDisabled: false,
-      groupId: 'gid://gitlab/Group/1',
       subscribedSavedViewLimit: 5,
       canCreateSavedView: true,
       newWorkItemEmailAddress: null,
       canReadCrmOrganization: true,
       canReadCrmContact: true,
-      hasStatusFeature: false,
+      hasStatusFeature: true,
       showNewWorkItem: true,
       releasesPath: RELEASES_ENDPOINT,
       hasBlockedIssuesFeature: false,
@@ -405,7 +413,6 @@ const mountComponent = async ({
     },
     propsData: {
       rootPageFullPath: 'full/path',
-      withTabs: false,
       ...props,
     },
     mocks: {
@@ -417,6 +424,7 @@ const mountComponent = async ({
       ListView: stubComponent(ListView, {
         template: `<div><slot></slot><slot name="list-empty-state"></slot></div>`,
       }),
+      PanelActionsPortal: stubComponent(PanelActionsPortal, { template: '<div><slot /></div>' }),
       ...stubs,
     },
   });
@@ -624,6 +632,56 @@ describe('planning-view', () => {
         TOKEN_TYPE_ORGANIZATION,
         TOKEN_TYPE_CONTACT,
       ]);
+    });
+
+    describe('when the URL has no state parameter', () => {
+      const findStateTokens = () =>
+        findFilteredSearchBar()
+          .props('initialFilterValue')
+          .filter((token) => token.type === TOKEN_TYPE_STATE);
+
+      it('adds an Open state token next to other filters', async () => {
+        setWindowLocation('?label_name[]=bug');
+
+        await mountComponent();
+
+        expect(findFilteredSearchBar().props('initialFilterValue')).toEqual([
+          { type: TOKEN_TYPE_LABEL, value: { data: 'bug', operator: OPERATOR_IS } },
+          { type: TOKEN_TYPE_STATE, value: { data: 'opened', operator: OPERATOR_IS } },
+        ]);
+      });
+
+      it('does not add a state token when the URL has no filters', async () => {
+        setWindowLocation('?sort=created_date');
+
+        await mountComponent();
+
+        expect(findStateTokens()).toHaveLength(0);
+      });
+
+      it('keeps the state from the URL without adding another token', async () => {
+        setWindowLocation('?label_name[]=bug&state=closed');
+
+        await mountComponent();
+
+        expect(findStateTokens()).toEqual([
+          { type: TOKEN_TYPE_STATE, value: { data: 'closed', operator: OPERATOR_IS } },
+        ]);
+      });
+
+      it('adds an Open state token after navigating to a URL with filters', async () => {
+        // Start without a state token so only the route watcher can add one.
+        setWindowLocation('?sort=created_date');
+        await mountComponent();
+
+        await router.push({ query: { sort: 'created_date', 'label_name[]': 'bug' } });
+        await nextTick();
+
+        expect(findFilteredSearchBar().props('initialFilterValue')).toEqual([
+          { type: TOKEN_TYPE_LABEL, value: { data: 'bug', operator: OPERATOR_IS } },
+          { type: TOKEN_TYPE_STATE, value: { data: 'opened', operator: OPERATOR_IS } },
+        ]);
+      });
     });
 
     describe('when workItemType is defined', () => {
@@ -1117,22 +1175,28 @@ describe('planning-view', () => {
     });
 
     describe('when service desk list', () => {
-      it('does not render "Status" sort options', async () => {
-        await mountComponent({
-          provide: {
-            hasBlockedIssuesFeature: true,
-            hasIssuableHealthStatusFeature: true,
-            hasIssueWeightsFeature: true,
-            hasStatusFeature: true,
-            workItemType: WORK_ITEM_TYPE_NAME_TICKET,
-          },
-        });
-        const sortOptions = findDisplaySettingsDrawer()
-          .props('sortOptions')
-          .map((sort) => sort.title);
+      it.each`
+        workItemTicketMigration | hasStatusFeature | rendered
+        ${false}                | ${true}          | ${false}
+        ${true}                 | ${true}          | ${true}
+        ${true}                 | ${false}         | ${false}
+      `(
+        'renders "Status" sort option is $rendered when workItemTicketMigration=$workItemTicketMigration and hasStatusFeature=$hasStatusFeature',
+        async ({ workItemTicketMigration, hasStatusFeature, rendered }) => {
+          await mountComponent({
+            provide: {
+              glFeatures: { workItemTicketMigration },
+              hasStatusFeature,
+              workItemType: WORK_ITEM_TYPE_NAME_TICKET,
+            },
+          });
+          const sortOptions = findDisplaySettingsDrawer()
+            .props('sortOptions')
+            .map((sort) => sort.title);
 
-        expect(sortOptions).not.toContain('Status');
-      });
+          expect(sortOptions.includes('Status')).toBe(rendered);
+        },
+      );
     });
 
     describe('when sort is manual and issue repositioning is disabled', () => {
@@ -1174,16 +1238,6 @@ describe('planning-view', () => {
           message: 'Sort order rebalancing in progress. Reordering is temporarily disabled.',
           variant: VARIANT_INFO,
         });
-      });
-    });
-  });
-
-  describe('when isGroupIssuesList is true', () => {
-    it('passes excludeGroupWorkItems: true to list-view queryVariables', async () => {
-      await mountComponent({ provide: { isGroupIssuesList: true } });
-
-      expect(findListView().props('queryVariables')).toMatchObject({
-        excludeGroupWorkItems: true,
       });
     });
   });
@@ -1319,37 +1373,16 @@ describe('planning-view', () => {
     });
   });
 
-  describe('work item features field feature flag', () => {
-    describe('when the feature flag is off', () => {
-      it('passes useWorkItemFeatures: false to list-view queryVariables', async () => {
-        await mountComponent({
-          provide: {
-            isServiceDeskSupported: true,
-            workItemType: WORK_ITEM_TYPE_NAME_TICKET,
-            glFeatures: { workItemFeaturesField: false },
-          },
-        });
-
-        expect(findListView().props('queryVariables')).toMatchObject({
-          useWorkItemFeatures: false,
-        });
-      });
+  it('passes useWorkItemFeatures: true to list-view queryVariables', async () => {
+    await mountComponent({
+      provide: {
+        isServiceDeskSupported: true,
+        workItemType: WORK_ITEM_TYPE_NAME_TICKET,
+      },
     });
 
-    describe('when the feature flag is on', () => {
-      it('passes useWorkItemFeatures: true to list-view queryVariables', async () => {
-        await mountComponent({
-          provide: {
-            isServiceDeskSupported: true,
-            workItemType: WORK_ITEM_TYPE_NAME_TICKET,
-            glFeatures: { workItemFeaturesField: true },
-          },
-        });
-
-        expect(findListView().props('queryVariables')).toMatchObject({
-          useWorkItemFeatures: true,
-        });
-      });
+    expect(findListView().props('queryVariables')).toMatchObject({
+      useWorkItemFeatures: true,
     });
   });
 
@@ -1436,7 +1469,7 @@ describe('planning-view', () => {
       await nextTick();
       await waitForPromises();
 
-      expect(findListView().props('filterTokens')).toEqual(
+      expect(findFilteredSearchBar().props('initialFilterValue')).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             type: TOKEN_TYPE_STATE,
@@ -1444,6 +1477,55 @@ describe('planning-view', () => {
           }),
         ]),
       );
+    });
+  });
+
+  describe('browser history', () => {
+    it('replaces the history entry when it syncs the default params to the URL on load', async () => {
+      setWindowLocation('/work_items');
+      const historyLength = window.history.length;
+
+      await mountComponent();
+
+      expect(window.location.search).toContain('sort=created_date');
+      expect(window.location.search).toContain('state=opened');
+      expect(window.history).toHaveLength(historyLength);
+    });
+
+    it('adds a history entry when the user changes the sort', async () => {
+      setWindowLocation('/work_items');
+      await mountComponent();
+      const historyLength = window.history.length;
+
+      findFilteredSearchBar().vm.$emit('on-sort', UPDATED_DESC);
+      await waitForPromises();
+
+      expect(window.location.search).toContain('sort=updated_desc');
+      expect(window.history).toHaveLength(historyLength + 1);
+    });
+
+    it('replaces the history entry when list-view restores the stored page size', async () => {
+      setWindowLocation('/work_items');
+      await mountComponent();
+      const historyLength = window.history.length;
+
+      findListView().vm.$emit('set-page-params', { firstPageSize: 50 }, { replace: true });
+      await waitForPromises();
+
+      expect(window.location.search).toContain('first_page_size=50');
+      expect(window.history).toHaveLength(historyLength);
+    });
+
+    it('adds a history entry when the user changes the page', async () => {
+      setWindowLocation('/work_items');
+      await mountComponent();
+      const historyLength = window.history.length;
+
+      findListView().vm.$emit('set-page-params', { afterCursor: 'cursor', firstPageSize: 20 });
+      await waitForPromises();
+
+      expect(window.location.search).toContain('page_after=cursor');
+      expect(window.history).toHaveLength(historyLength + 1);
     });
   });
 
@@ -1524,6 +1606,44 @@ describe('planning-view', () => {
       findListView().vm.$emit('dismiss-alert');
       await nextTick();
       expect(findListView().props('error')).toBeUndefined();
+    });
+  });
+
+  describe('page heading', () => {
+    it('renders a screen reader only "Work items" heading', async () => {
+      await mountComponent();
+
+      expect(findIndexLayout().props()).toMatchObject({
+        heading: 'Work items',
+        pageHeadingSrOnly: true,
+      });
+    });
+
+    it('renders "Service Desk" for the service desk list', async () => {
+      await mountComponent({
+        provide: { isServiceDeskSupported: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET },
+      });
+
+      expect(findIndexLayout().props('heading')).toBe('Service Desk');
+    });
+  });
+
+  describe('panel header actions', () => {
+    it('renders the list actions and a small new item button in the panel header', async () => {
+      await mountComponent({ provide: { showNewWorkItem: true, isGroup: false } });
+
+      expect(findPanelActionsPortal().findComponent(WorkItemListActions).exists()).toBe(true);
+      expect(findPanelActionsPortal().findComponent(CreateWorkItemModal).props('buttonSize')).toBe(
+        'small',
+      );
+    });
+
+    it('does not render for the service desk list', async () => {
+      await mountComponent({
+        provide: { isServiceDeskSupported: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET },
+      });
+
+      expect(findPanelActionsPortal().exists()).toBe(false);
     });
   });
 
@@ -1921,6 +2041,149 @@ describe('planning-view', () => {
     });
 
     describe('when on a saved view', () => {
+      describe('with a Type filter that has more than one value', () => {
+        const stateToken = {
+          type: TOKEN_TYPE_STATE,
+          value: { data: 'opened', operator: OPERATOR_IS },
+        };
+        const groupedTypeToken = { type: 'type', value: { data: ['1', '5'], operator: '||' } };
+
+        beforeEach(async () => {
+          await mountDefault({
+            savedViewHandler: jest.fn().mockResolvedValue(
+              savedViewResponseFactory({
+                savedViews: [
+                  {
+                    ...singleSavedView[0],
+                    filters: {
+                      state: 'opened',
+                      workItemTypeIds: [
+                        'gid://gitlab/WorkItems::Type/1',
+                        'gid://gitlab/WorkItems::Type/5',
+                      ],
+                    },
+                  },
+                ],
+              }),
+            ),
+            route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+          });
+          await waitForPromises();
+        });
+
+        it('passes the types to the filter bar as one grouped token', () => {
+          expect(findFilteredSearchBar().props('initialFilterValue')).toEqual([
+            stateToken,
+            groupedTypeToken,
+          ]);
+        });
+
+        describe('when the filter bar emits the same filters back', () => {
+          beforeEach(async () => {
+            findFilteredSearchBar().vm.$emit('on-filter', [
+              { ...stateToken, id: 'token-1' },
+              { ...groupedTypeToken, id: 'token-2' },
+            ]);
+            await waitForPromises();
+          });
+
+          it('does not render the "Save changes" and "Reset to defaults" buttons', () => {
+            expect(findUpdateViewButton().exists()).toBe(false);
+            expect(findResetViewButton().exists()).toBe(false);
+          });
+        });
+      });
+
+      describe('with an "is one of" Label filter next to an "is" Label filter', () => {
+        beforeEach(async () => {
+          await mountDefault({
+            savedViewHandler: jest.fn().mockResolvedValue(
+              savedViewResponseFactory({
+                savedViews: [
+                  {
+                    ...singleSavedView[0],
+                    filters: {
+                      state: 'opened',
+                      labelName: ['Orange'],
+                      or: { labelNames: ['Blue', 'Rose'] },
+                    },
+                  },
+                ],
+              }),
+            ),
+            route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+          });
+          await waitForPromises();
+        });
+
+        describe('when the filter bar emits the same filters in a different order', () => {
+          beforeEach(async () => {
+            findFilteredSearchBar().vm.$emit('on-filter', [
+              {
+                type: TOKEN_TYPE_STATE,
+                value: { data: 'opened', operator: OPERATOR_IS },
+                id: 't1',
+              },
+              { type: 'label', value: { data: ['Rose', 'Blue'], operator: '||' }, id: 't2' },
+              { type: 'label', value: { data: 'Orange', operator: OPERATOR_IS }, id: 't3' },
+            ]);
+            await waitForPromises();
+          });
+
+          it('does not render the "Save changes" and "Reset to defaults" buttons', () => {
+            expect(findUpdateViewButton().exists()).toBe(false);
+            expect(findResetViewButton().exists()).toBe(false);
+          });
+        });
+      });
+
+      describe('with a single-select filter that uses the "is not" operator', () => {
+        const stateToken = {
+          type: TOKEN_TYPE_STATE,
+          value: { data: 'opened', operator: OPERATOR_IS },
+        };
+        const milestoneToken = { type: 'milestone', value: { data: 'v1.0', operator: '!=' } };
+
+        beforeEach(async () => {
+          await mountDefault({
+            savedViewHandler: jest.fn().mockResolvedValue(
+              savedViewResponseFactory({
+                savedViews: [
+                  {
+                    ...singleSavedView[0],
+                    filters: { state: 'opened', not: { milestoneTitle: ['v1.0'] } },
+                  },
+                ],
+              }),
+            ),
+            route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+          });
+          await waitForPromises();
+        });
+
+        it('passes the milestone to the filter bar as a plain value', () => {
+          expect(findFilteredSearchBar().props('initialFilterValue')).toEqual([
+            stateToken,
+            milestoneToken,
+          ]);
+        });
+
+        describe('when the filter bar emits the same filters back', () => {
+          beforeEach(async () => {
+            findFilteredSearchBar().vm.$emit('on-filter', [
+              { ...stateToken, id: 'token-1' },
+              { ...milestoneToken, id: 'token-2' },
+            ]);
+            await waitForPromises();
+          });
+
+          it('does not render the "Save changes" and "Reset to defaults" buttons', () => {
+            expect(findUpdateViewButton().exists()).toBe(false);
+            expect(findResetViewButton().exists()).toBe(false);
+          });
+        });
+      });
+
       describe('base functionality', () => {
         beforeEach(async () => {
           await mountDefault({
@@ -2061,6 +2324,54 @@ describe('planning-view', () => {
         expect(window.location.search).toContain('sv_not_found');
       });
 
+      it('replaces the saved view history entry when saved view cannot be found', async () => {
+        const historyLength = window.history.length;
+
+        await mountComponent({
+          savedViewHandler: jest.fn().mockResolvedValue(emptySavedViewsResult),
+          route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+        });
+
+        expect(window.location.search).toContain('sv_not_found');
+        // The one new entry is the saved view route that mountComponent pushes.
+        // The redirect replaces it instead of adding a second entry.
+        expect(window.history).toHaveLength(historyLength + 1);
+      });
+
+      it('waits for metadata to load before checking whether a board view is available', async () => {
+        const metadataLoading = ref(true);
+        const hasStatusFeature = ref(undefined);
+        mockHasBoardViewMode = true;
+        const boardSavedView = {
+          ...singleSavedView[0],
+          subscribed: true,
+          displaySettings: { viewMode: VIEW_MODE_BOARD },
+        };
+        const savedViewHandler = jest
+          .fn()
+          .mockResolvedValue(savedViewResponseFactory({ savedViews: [boardSavedView] }));
+
+        await mountComponent({
+          savedViewHandler,
+          provide: {
+            glFeatures: { planningViewBoards: true },
+            metadataLoading: computed(() => metadataLoading.value),
+            hasStatusFeature: computed(() => hasStatusFeature.value),
+          },
+          route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+        });
+
+        expect(savedViewHandler).not.toHaveBeenCalled();
+        expect(window.location.search).not.toContain('sv_not_found');
+
+        hasStatusFeature.value = true;
+        metadataLoading.value = false;
+        await waitForPromises();
+
+        expect(savedViewHandler).toHaveBeenCalledTimes(1);
+        expect(window.location.search).not.toContain('sv_not_found');
+      });
+
       it('does not track saved_view_view event when saved view is not found', async () => {
         await mountComponent({
           savedViewHandler: jest.fn().mockResolvedValue(emptySavedViewsResult),
@@ -2089,13 +2400,20 @@ describe('planning-view', () => {
       });
 
       it.each`
-        message                      | hasBoardViewMode | planningViewBoards | listViewExists | boardViewExists
-        ${'falls back to list view'} | ${false}         | ${true}            | ${true}        | ${false}
-        ${'falls back to list view'} | ${true}          | ${false}           | ${true}        | ${false}
-        ${'restores board view'}     | ${true}          | ${true}            | ${false}       | ${true}
+        message                      | hasBoardViewMode | planningViewBoards | hasStatusFeature | listViewExists | boardViewExists
+        ${'falls back to list view'} | ${false}         | ${true}            | ${true}          | ${true}        | ${false}
+        ${'falls back to list view'} | ${true}          | ${false}           | ${true}          | ${true}        | ${false}
+        ${'falls back to list view'} | ${true}          | ${true}            | ${false}         | ${true}        | ${false}
+        ${'restores board view'}     | ${true}          | ${true}            | ${true}          | ${false}       | ${true}
       `(
-        '$message from the unsaved draft when hasBoardViewMode is $hasBoardViewMode and planningViewBoards is $planningViewBoards',
-        async ({ hasBoardViewMode, planningViewBoards, listViewExists, boardViewExists }) => {
+        '$message from the unsaved draft when hasBoardViewMode is $hasBoardViewMode, planningViewBoards is $planningViewBoards and hasStatusFeature is $hasStatusFeature',
+        async ({
+          hasBoardViewMode,
+          planningViewBoards,
+          hasStatusFeature,
+          listViewExists,
+          boardViewExists,
+        }) => {
           mockHasBoardViewMode = hasBoardViewMode;
           localStorage.setItem(
             'full/path-saved-view-3',
@@ -2107,7 +2425,7 @@ describe('planning-view', () => {
           );
 
           await mountComponent({
-            provide: { glFeatures: { planningViewBoards } },
+            provide: { glFeatures: { planningViewBoards }, hasStatusFeature },
             route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
           });
 
@@ -2129,6 +2447,22 @@ describe('planning-view', () => {
 
             expect(window.location.pathname).toBe('/work_items');
             expect(window.location.search).toContain('sv_limit_id');
+          });
+
+          it('replaces the saved view history entry', async () => {
+            const historyLength = window.history.length;
+
+            await mountComponent({
+              route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+              savedViewHandler: jest
+                .fn()
+                .mockResolvedValue(savedViewResponseFactory({ subscribed: false, limit: 1 })),
+            });
+
+            expect(window.location.search).toContain('sv_limit_id');
+            // The one new entry is the saved view route that mountComponent pushes.
+            // The redirect replaces it instead of adding a second entry.
+            expect(window.history).toHaveLength(historyLength + 1);
           });
         });
 
@@ -2428,6 +2762,39 @@ describe('planning-view', () => {
     expect(wrapper.text()).toContain('3 items');
   });
 
+  it('requests the count without the sort or pagination of the list', async () => {
+    const countsOnlyHandler = jest.fn().mockResolvedValue(workItemCountsOnlyResponse);
+    await mountComponent({ countsOnlyHandler });
+
+    findFilteredSearchBar().vm.$emit('on-sort', TITLE_ASC);
+    await waitForPromises();
+
+    expect(findListView().props('queryVariables')).toMatchObject({ sort: TITLE_ASC });
+    countsOnlyHandler.mock.calls.forEach(([variables]) => {
+      expect(variables).not.toHaveProperty('sort');
+      expect(variables).not.toHaveProperty('firstPageSize');
+      expect(variables).not.toHaveProperty('afterCursor');
+      expect(variables).not.toHaveProperty('beforeCursor');
+      expect(variables).not.toHaveProperty('lastPageSize');
+    });
+    expect(countsOnlyHandler).toHaveBeenCalled();
+  });
+
+  it('keeps the sort in the count request when searching, since it changes the search matches', async () => {
+    const countsOnlyHandler = jest.fn().mockResolvedValue(workItemCountsOnlyResponse);
+    await mountComponent({ countsOnlyHandler });
+
+    findFilteredSearchBar().vm.$emit('on-sort', TITLE_ASC);
+    findFilteredSearchBar().vm.$emit('on-filter', [
+      { type: FILTERED_SEARCH_TERM, value: { data: 'find issues', operator: 'undefined' } },
+    ]);
+    await waitForPromises();
+
+    expect(countsOnlyHandler).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'find issues', sort: TITLE_ASC }),
+    );
+  });
+
   describe('showWorkItemByEmail computed property', () => {
     describe.each`
       canCreateWorkItem | isGroup  | newWorkItemEmailAddress | expected
@@ -2459,17 +2826,101 @@ describe('planning-view', () => {
 
   describe('when there are no work items in group context', () => {
     describe('when group has no projects', () => {
-      it('disables the bulk edit button', async () => {
+      it('hides the bulk edit button', async () => {
         await mountComponent({
           hasWorkItemsHandler: emptyHasWorkItemsHandler,
         });
 
-        expect(findBulkEditStartButton().props('disabled')).toBe(true);
+        expect(findBulkEditStartButton().exists()).toBe(false);
       });
     });
   });
 
   describe('when bulk editing', () => {
+    describe('when the bulk edit sidebar is open', () => {
+      let focusSpy;
+
+      beforeEach(async () => {
+        focusSpy = jest.spyOn(HTMLInputElement.prototype, 'focus');
+        const countsOnlyHandler = jest.fn().mockResolvedValue({
+          data: {
+            namespace: {
+              id: 'gid://gitlab/Group/3',
+              __typename: 'Group',
+              name: 'Test',
+              workItems: { count: 10 },
+            },
+          },
+        });
+        await mountComponent({
+          provide: { isGroup: false, canAdminIssue: true },
+          countsOnlyHandler,
+          stubs: { GlFormCheckbox },
+        });
+        await emitWorkItemsChanged();
+        findBulkEditStartButton().vm.$emit('click');
+        await nextTick();
+        await nextTick();
+      });
+
+      it('hides the bulk edit button', () => {
+        expect(findBulkEditStartButton().exists()).toBe(false);
+      });
+
+      it('shows the select all checkbox next to the selected count', () => {
+        expect(findSelectAllCheckbox().props('checked')).toBe(false);
+        expect(wrapper.findByTestId('work-item-count').text()).toBe('10 total · 0 selected');
+      });
+
+      it('moves focus to the select all checkbox', () => {
+        expect(focusSpy.mock.contexts).toEqual([findSelectAllCheckbox().find('input').element]);
+      });
+
+      it('shows the checkbox as indeterminate when some work items are selected', async () => {
+        findListView().vm.$emit('set-checked-issuable-ids', ['gid://gitlab/WorkItem/1']);
+        await nextTick();
+
+        expect(findSelectAllCheckbox().props('indeterminate')).toBe(true);
+        expect(wrapper.findByTestId('work-item-count').text()).toBe('10 total · 1 selected');
+      });
+
+      it('ignores selected ids that are no longer on the page', async () => {
+        findSelectAllCheckbox().vm.$emit('change', true);
+        await emitWorkItemsChanged(['gid://gitlab/WorkItem/2']);
+
+        expect(findSelectAllCheckbox().props('checked')).toBe(true);
+        expect(wrapper.findByTestId('work-item-count').text()).toBe('10 total · 1 selected');
+      });
+
+      it('selects all work items when the checkbox is checked', async () => {
+        findSelectAllCheckbox().vm.$emit('change', true);
+        await nextTick();
+
+        expect(findSelectAllCheckbox().props('checked')).toBe(true);
+        expect(findListView().props('checkedIssuableIds')).toEqual([
+          'gid://gitlab/WorkItem/1',
+          'gid://gitlab/WorkItem/2',
+        ]);
+        expect(wrapper.findByTestId('work-item-count').text()).toBe('10 total · 2 selected');
+      });
+
+      it.each`
+        change      | emit
+        ${'page'}   | ${() => findListView().vm.$emit('set-page-params', { afterCursor: 'cursor', firstPageSize: 20 })}
+        ${'filter'} | ${() => findFilteredSearchBar().vm.$emit('on-filter', [{ type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } }])}
+        ${'sort'}   | ${() => findFilteredSearchBar().vm.$emit('on-sort', RELATIVE_POSITION_ASC)}
+      `('clears the selection when the $change changes', async ({ emit }) => {
+        findSelectAllCheckbox().vm.$emit('change', true);
+        await nextTick();
+
+        emit();
+        await nextTick();
+
+        expect(findListView().props('checkedIssuableIds')).toEqual([]);
+        expect(wrapper.findByTestId('work-item-count').text()).toBe('10 total · 0 selected');
+      });
+    });
+
     describe('user permissions', () => {
       describe('when group', () => {
         it.each`
@@ -2489,6 +2940,7 @@ describe('planning-view', () => {
                 hasEpicsFeature: true,
               },
             });
+            await emitWorkItemsChanged();
 
             expect(findBulkEditStartButton().exists()).toBe(renders);
           },
@@ -2505,6 +2957,7 @@ describe('planning-view', () => {
               hasEpicsFeature: false,
             },
           });
+          await emitWorkItemsChanged();
 
           expect(findBulkEditStartButton().exists()).toBe(true);
         });
@@ -2518,6 +2971,7 @@ describe('planning-view', () => {
               hasEpicsFeature: false,
             },
           });
+          await emitWorkItemsChanged();
 
           expect(findBulkEditStartButton().exists()).toBe(false);
         });
@@ -2531,6 +2985,7 @@ describe('planning-view', () => {
               hasEpicsFeature: false,
             },
           });
+          await emitWorkItemsChanged();
 
           expect(findBulkEditStartButton().exists()).toBe(false);
         });
@@ -2539,6 +2994,7 @@ describe('planning-view', () => {
       describe('when project', () => {
         it.each([true, false])('renders depending on canAdminIssue=%s', async (canAdminIssue) => {
           await mountComponent({ provide: { isGroup: false, canAdminIssue } });
+          await emitWorkItemsChanged();
 
           expect(findBulkEditStartButton().exists()).toBe(canAdminIssue);
         });
@@ -2554,6 +3010,52 @@ describe('planning-view', () => {
         await waitForPromises();
 
         expect(findBulkEditStartButton().exists()).toBe(false);
+      });
+
+      it('hides the select all checkbox and selected count when switching from bulk edit', async () => {
+        await mountComponent({
+          provide: {
+            isGroup: false,
+            canAdminIssue: true,
+            glFeatures: { planningViewBoards: true },
+          },
+          stubs: { GlFormCheckbox },
+        });
+        await emitWorkItemsChanged();
+        findBulkEditStartButton().vm.$emit('click');
+        await nextTick();
+        expect(findSelectAllCheckbox().exists()).toBe(true);
+
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+
+        expect(findSelectAllCheckbox().exists()).toBe(false);
+        expect(wrapper.findByTestId('work-item-count').text()).not.toContain('selected');
+      });
+
+      it('ends bulk edit, so switching back to the list does not reopen it', async () => {
+        await mountComponent({
+          provide: {
+            isGroup: false,
+            canAdminIssue: true,
+            glFeatures: { planningViewBoards: true },
+          },
+          stubs: { GlFormCheckbox },
+        });
+        await emitWorkItemsChanged();
+        findBulkEditStartButton().vm.$emit('click');
+        await nextTick();
+        findSelectAllCheckbox().vm.$emit('change', true);
+        await nextTick();
+
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+        await waitForPromises();
+
+        expect(findListView().props('showBulkEditSidebar')).toBe(false);
+        expect(findListView().props('checkedIssuableIds')).toEqual([]);
+        expect(findBulkEditStartButton().exists()).toBe(true);
       });
     });
   });
@@ -2571,7 +3073,7 @@ describe('planning-view', () => {
     });
 
     describe('empty state', () => {
-      it('renders EmptyStateWithAnyTickets when there are work items', async () => {
+      it('renders FilterEmptyState when there are work items', async () => {
         await mountComponent({
           provide: { isServiceDeskSupported: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET },
           props: {
@@ -2580,16 +3082,16 @@ describe('planning-view', () => {
           },
         });
 
-        expect(findServiceDeskEmptyStateWithAnyIssues().exists()).toBe(true);
+        expect(findFilterEmptyState().exists()).toBe(true);
       });
 
-      it('renders EmptyStateWithoutAnyTickets when there are no work items', async () => {
+      it('renders TicketEmptyState when there are no work items', async () => {
         await mountComponent({
           hasWorkItemsHandler: emptyHasWorkItemsHandler,
           provide: { isServiceDeskSupported: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET },
         });
 
-        expect(findServiceDeskEmptyStateWithoutAnyIssues().exists()).toBe(true);
+        expect(findTicketEmptyState().exists()).toBe(true);
       });
     });
 
@@ -2734,8 +3236,18 @@ describe('planning-view', () => {
         });
       });
 
-      it('renders EmptyStateWithAnyIssues component with empty results', () => {
-        expect(findEmptyStateWithAnyIssues().exists()).toBe(true);
+      it('renders FilterEmptyState component with empty results', () => {
+        expect(findFilterEmptyState().exists()).toBe(true);
+      });
+    });
+
+    describe('hasWorkItems query', () => {
+      it('includes work items from descendant groups and projects', async () => {
+        await mountComponent();
+
+        expect(defaultHasWorkItemsHandler).toHaveBeenCalledWith(
+          expect.objectContaining({ fullPath: 'full/path', includeDescendants: true }),
+        );
       });
     });
 
@@ -2744,27 +3256,18 @@ describe('planning-view', () => {
         await mountComponent({
           hasWorkItemsHandler: emptyHasWorkItemsHandler,
           provide: {
-            isGroupIssuesList: true,
+            isGroup: true,
             hasProjects: true,
-            hasEpicsFeature: true,
-            showNewWorkItem: false,
           },
         });
       });
 
       it('renders the list empty state', () => {
-        expect(findEmptyStateWithoutAnyIssues().exists()).toBe(true);
+        expect(findEmptyState().exists()).toBe(true);
       });
 
-      it('passes correct props to empty state component for groups', () => {
-        expect(findEmptyStateWithoutAnyIssues().props()).toMatchObject({
-          showNewIssueDropdown: true,
-        });
-      });
-
-      it('renders the new resource dropdown when group has projects', () => {
-        expect(findNewResourceDropdown().exists()).toBe(true);
-        expect(findCreateWorkItemModal().exists()).toBe(false);
+      it('renders the "work item create" modal', () => {
+        expect(findCreateWorkItemModal().exists()).toBe(true);
       });
 
       describe('when group has no projects', () => {
@@ -2774,14 +3277,14 @@ describe('planning-view', () => {
               ...getEmptyPropValues(),
             },
             provide: {
-              isGroupIssuesList: true,
+              isGroup: true,
               hasProjects: false,
             },
           });
         });
 
-        it('does not render the new resource dropdown when group has projects', () => {
-          expect(findNewResourceDropdown().exists()).toBe(false);
+        it('renders the "work item create" modal', () => {
+          expect(findCreateWorkItemModal().exists()).toBe(true);
         });
       });
     });
@@ -2795,13 +3298,13 @@ describe('planning-view', () => {
           isGroup: false,
         },
         stubs: {
-          EmptyStateWithoutAnyIssues: {
+          EmptyState: {
             template: `<div><slot name="import-export-buttons"></slot></div>`,
           },
         },
       };
 
-      it('passes correct props to empty state component for projects', async () => {
+      it('renders empty state', async () => {
         await mountComponent({
           ...emptyStateConfig,
           hasWorkItemsHandler: emptyHasWorkItemsHandler,
@@ -2809,15 +3312,13 @@ describe('planning-view', () => {
           stubs: {},
         });
 
-        expect(findEmptyStateWithoutAnyIssues().props()).toMatchObject({
-          showNewIssueDropdown: false,
-        });
+        expect(findEmptyState().props('hasProjects')).toBe(true);
       });
     });
 
     describe('when there are work items', () => {
       describe('in group context', () => {
-        it('renders the with issues empty state and the new resource dropdown', async () => {
+        it('renders the with issues empty state', async () => {
           await mountComponent({
             props: {
               ...getEmptyPropValues({
@@ -2825,12 +3326,12 @@ describe('planning-view', () => {
               }),
             },
             provide: {
-              isGroupIssuesList: true,
+              isGroup: true,
             },
           });
 
-          expect(findEmptyStateWithAnyIssues().exists()).toBe(true);
-          expect(findNewResourceDropdown().exists()).toBe(true);
+          expect(findFilterEmptyState().exists()).toBe(true);
+          expect(findCreateWorkItemModal().exists()).toBe(true);
         });
       });
 
@@ -2843,11 +3344,11 @@ describe('planning-view', () => {
               }),
             },
             provide: {
-              isGroupIssuesList: false,
+              isGroup: false,
             },
           });
 
-          expect(findEmptyStateWithAnyIssues().exists()).toBe(true);
+          expect(findFilterEmptyState().exists()).toBe(true);
           expect(findCreateWorkItemModal().exists()).toBe(true);
         });
       });
@@ -2921,6 +3422,10 @@ describe('planning-view', () => {
 
     it('renders the view mode toggle with the current view mode', () => {
       expect(findViewModeToggle().props('viewMode')).toBe(VIEW_MODE_LIST);
+    });
+
+    it('asks the main toolbar view mode toggle to show the board popover', () => {
+      expect(findViewModeToggle().props('showBoardPopover')).toBe(true);
     });
 
     it('right-aligns the view mode toggle and Display button as a group', () => {
@@ -3005,13 +3510,105 @@ describe('planning-view', () => {
         workItemTypeId: 'gid://gitlab/WorkItems::Type/1',
       });
     });
+
+    it('saves drawer settings to the server for signed-in users', async () => {
+      findDisplaySettingsDrawer().vm.$emit('update-settings', { hiddenMetadataKeys: ['labels'] });
+      await waitForPromises();
+
+      expect(userPreferenceMutationHandler).toHaveBeenCalledWith({
+        namespace: 'full/path',
+        displaySettings: { hiddenMetadataKeys: ['labels'] },
+      });
+    });
+
+    it('lets signed-in users save their own preferences', () => {
+      expect(findDisplaySettingsDrawer().props('isSignedIn')).toBe(true);
+    });
+
+    describe('when user is signed out', () => {
+      beforeEach(async () => {
+        await mountComponent({ isLoggedInValue: false });
+      });
+
+      afterEach(() => {
+        localStorage.clear();
+      });
+
+      it('does not let signed-out users save their own preferences', () => {
+        expect(findDisplaySettingsDrawer().props('isSignedIn')).toBe(false);
+      });
+
+      it('applies display preferences without saving them', async () => {
+        findDisplaySettingsDrawer().vm.$emit('update-settings', { hiddenMetadataKeys: ['labels'] });
+        await nextTick();
+
+        expect(findDisplaySettingsDrawer().props('namespacePreferences')).toEqual({
+          hiddenMetadataKeys: ['labels'],
+        });
+        expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+      });
+
+      it('does not write a saved-view draft on All Items', async () => {
+        findFilteredSearchBar().vm.$emit('on-filter', [
+          { type: FILTERED_SEARCH_TERM, value: { data: 'find me', operator: 'undefined' } },
+        ]);
+        findDisplaySettingsDrawer().vm.$emit('update-settings', { hiddenMetadataKeys: ['labels'] });
+        await nextTick();
+
+        expect(localStorage.getItem('full/path-saved-view-undefined')).toBeNull();
+      });
+
+      it('applies common preferences without saving them', async () => {
+        findDisplaySettingsDrawer().vm.$emit('update-common-settings', {
+          shouldOpenItemsInSidePanel: false,
+        });
+        await nextTick();
+
+        expect(findDisplaySettingsDrawer().props('commonPreferences')).toEqual({
+          shouldOpenItemsInSidePanel: false,
+        });
+      });
+
+      it('stores the settings in localStorage', async () => {
+        findDisplaySettingsDrawer().vm.$emit('update-settings', { hiddenMetadataKeys: ['labels'] });
+        findDisplaySettingsDrawer().vm.$emit('update-common-settings', {
+          shouldOpenItemsInSidePanel: false,
+        });
+        await nextTick();
+
+        expect(JSON.parse(localStorage.getItem('full/path-work-items-display-settings'))).toEqual({
+          namespacePreferences: { hiddenMetadataKeys: ['labels'] },
+          commonPreferences: { shouldOpenItemsInSidePanel: false },
+        });
+      });
+    });
+
+    describe('when user is signed out and has stored settings', () => {
+      beforeEach(async () => {
+        localStorage.setItem(
+          'full/path-work-items-display-settings',
+          JSON.stringify({ namespacePreferences: { hiddenMetadataKeys: ['labels'] } }),
+        );
+        await mountComponent({ isLoggedInValue: false });
+      });
+
+      afterEach(() => {
+        localStorage.clear();
+      });
+
+      it('restores the stored settings', () => {
+        expect(findDisplaySettingsDrawer().props('namespacePreferences')).toEqual({
+          hiddenMetadataKeys: ['labels'],
+        });
+      });
+    });
   });
 
   describe('view mode toggle', () => {
     const savedViewsSelectorsStub = {
       name: 'WorkItemsSavedViewsSelectors',
       props: ['displaySettings'],
-      template: '<div><slot name="header-area"></slot></div>',
+      template: '<div></div>',
     };
 
     // get_user_preferences response carrying namespace-level display settings.
@@ -3066,6 +3663,19 @@ describe('planning-view', () => {
       });
     });
 
+    describe('when planningViewBoards is enabled but the status feature is not licensed', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          provide: { glFeatures: { planningViewBoards: true }, hasStatusFeature: false },
+        });
+      });
+
+      it('does not enable the board in the view mode toggle or the drawer', () => {
+        expect(findViewModeToggle().props('isBoardEnabled')).toBe(false);
+        expect(findDisplaySettingsDrawer().props('isBoardEnabled')).toBe(false);
+      });
+    });
+
     describe('when planningViewBoards feature flag is enabled', () => {
       beforeEach(async () => {
         await mountComponent({
@@ -3083,6 +3693,11 @@ describe('planning-view', () => {
 
       it('passes the current viewMode to the drawer (list by default)', () => {
         expect(findDisplaySettingsDrawer().props('viewMode')).toBe(VIEW_MODE_LIST);
+      });
+
+      it('enables the board in the view mode toggle and the drawer', () => {
+        expect(findViewModeToggle().props('isBoardEnabled')).toBe(true);
+        expect(findDisplaySettingsDrawer().props('isBoardEnabled')).toBe(true);
       });
 
       it('switches to board view when the view mode toggle emits toggle-view-mode with "board"', async () => {
@@ -3104,13 +3719,6 @@ describe('planning-view', () => {
           sort: RELATIVE_POSITION_ASC,
           state: STATUS_OPEN,
         });
-      });
-
-      it('passes the preselected work item type to the board view for in-column creation', async () => {
-        findViewModeToggle().vm.$emit('toggle-view-mode', 'board');
-        await waitForPromises();
-
-        expect(findBoardView().props('preselectedWorkItemType')).toBe('Issue');
       });
 
       describe('when the board view is shown', () => {
@@ -3149,7 +3757,7 @@ describe('planning-view', () => {
               .mockRejectedValueOnce(new Error('Network error'))
               .mockRejectedValueOnce(new Error('Network error'))
               .mockResolvedValue({
-                data: { namespace: { id: 'namespace', workItems: { nodes: [] } } },
+                data: { namespace: { id: 'namespace', workItems: { count: 0 } } },
               }),
             provide: { glFeatures: { planningViewBoards: true } },
             stubs: {
@@ -3172,8 +3780,7 @@ describe('planning-view', () => {
       });
 
       describe('when the board view is shown for a namespace with no work items', () => {
-        const findBoardEmptyStateModal = () =>
-          findEmptyStateWithoutAnyIssues().findComponent(CreateWorkItemModal);
+        const findBoardEmptyStateModal = () => findEmptyState().findComponent(CreateWorkItemModal);
 
         beforeEach(async () => {
           await mountComponent({
@@ -3192,10 +3799,7 @@ describe('planning-view', () => {
 
         it('fills the board empty state with the list empty state', () => {
           expect(findBoardView().props('hasWorkItems')).toBe(false);
-          expect(findEmptyStateWithoutAnyIssues().props()).toMatchObject({
-            hasProjects: true,
-            showNewIssueDropdown: false,
-          });
+          expect(findEmptyState().props('hasProjects')).toBe(true);
         });
 
         it('offers the list create modal with the board create source', () => {
@@ -3222,9 +3826,6 @@ describe('planning-view', () => {
       });
 
       describe('when the board shows its empty state for a namespace with work items', () => {
-        const findBoardEmptyStateModal = () =>
-          findEmptyStateWithAnyIssues().findComponent(CreateWorkItemModal);
-
         beforeEach(async () => {
           await mountComponent({
             provide: { glFeatures: { planningViewBoards: true } },
@@ -3233,7 +3834,7 @@ describe('planning-view', () => {
               BoardView: stubComponent(boardViewStub, {
                 template: '<div><slot name="empty-state"></slot></div>',
               }),
-              EmptyStateWithAnyIssues,
+              FilterEmptyState,
               GlEmptyState: stubComponent(GlEmptyState, { template: RENDER_ALL_SLOTS_TEMPLATE }),
             },
           });
@@ -3243,58 +3844,104 @@ describe('planning-view', () => {
 
         it('fills the board empty state with the no results state', () => {
           expect(findBoardView().props('hasWorkItems')).toBe(true);
-          expect(findEmptyStateWithAnyIssues().props('withTabs')).toBe(false);
-          expect(findEmptyStateWithAnyIssues().findComponent(GlEmptyState).props()).toMatchObject({
+          expect(findFilterEmptyState().findComponent(GlEmptyState).props()).toMatchObject({
             title: 'No results found',
             description: 'To widen your search, change or remove filters above.',
           });
-          expect(findEmptyStateWithoutAnyIssues().exists()).toBe(false);
+          expect(findEmptyState().exists()).toBe(false);
+        });
+      });
+
+      describe('when the board reaches its group limit', () => {
+        const findGroupLimitWarning = () => wrapper.findByTestId('board-group-limit-warning');
+        const findGroupLimitLink = () => wrapper.findComponentByTestId('board-group-limit-link');
+
+        beforeEach(async () => {
+          await mountComponent({
+            provide: { glFeatures: { planningViewBoards: true } },
+            stubs: {
+              WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+              BoardView: boardViewStub,
+              GlSprintf,
+            },
+          });
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+
+          findBoardView().vm.$emit('group-limit-change', 30);
+          await nextTick();
         });
 
-        it('offers the list create modal with the board create source', () => {
-          expect(findBoardEmptyStateModal().props()).toMatchObject({
-            creationContext: CREATION_CONTEXT_LIST_ROUTE,
-            createSource: 'work_item_board',
+        it('shows a warning next to the item count', () => {
+          expect(findGroupLimitWarning().text()).toBe(
+            'Boards show up to 25 groups at a time. Showing the first 25 of 30. Choose groups',
+          );
+        });
+
+        it('hides the warning once the board is back within the limit', async () => {
+          findBoardView().vm.$emit('group-limit-change', 0);
+          await nextTick();
+
+          expect(findGroupLimitWarning().exists()).toBe(false);
+        });
+
+        it('hides the warning when switching away from the board view', async () => {
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+          await waitForPromises();
+
+          expect(findGroupLimitWarning().exists()).toBe(false);
+        });
+
+        describe('when Choose groups is clicked', () => {
+          beforeEach(async () => {
+            findGroupLimitLink().vm.$emit('click');
+            await nextTick();
+          });
+
+          it('opens the drawer on the group by page', () => {
+            expect(findDisplaySettingsDrawer().props('open')).toBe(true);
+            expect(findDisplaySettingsDrawer().props('page')).toBe('groupBy');
+          });
+
+          it('goes back to the root page the next time the Display button is used', async () => {
+            findDisplaySettingsButton().vm.$emit('click');
+            await nextTick();
+
+            expect(findDisplaySettingsDrawer().props('page')).toBe('root');
+          });
+
+          it('goes back to the root page when switching away from the board view', async () => {
+            findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+            await waitForPromises();
+
+            expect(findDisplaySettingsDrawer().props('page')).toBe('root');
+          });
+
+          it('re-opens the group by page after the drawer navigates itself back to root', async () => {
+            findDisplaySettingsDrawer().vm.$emit('page-change', 'root');
+            await nextTick();
+
+            findGroupLimitLink().vm.$emit('click');
+            await nextTick();
+
+            expect(findDisplaySettingsDrawer().props('page')).toBe('groupBy');
           });
         });
       });
 
-      describe('when the board asks for the group by settings', () => {
+      describe('when the board asks for the display settings', () => {
         beforeEach(async () => {
           findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
           await waitForPromises();
 
-          findBoardView().vm.$emit('open-group-by-settings');
+          findDisplaySettingsDrawer().vm.$emit('page-change', 'groupBy');
+          findBoardView().vm.$emit('open-display-settings');
           await nextTick();
         });
 
-        it('opens the drawer on the group by page', () => {
+        it('opens the drawer on the root page', () => {
           expect(findDisplaySettingsDrawer().props('open')).toBe(true);
-          expect(findDisplaySettingsDrawer().props('page')).toBe('groupBy');
-        });
-
-        it('goes back to the root page the next time the Display button is used', async () => {
-          findDisplaySettingsButton().vm.$emit('click');
-          await nextTick();
-
           expect(findDisplaySettingsDrawer().props('page')).toBe('root');
-        });
-
-        it('goes back to the root page when switching away from the board view', async () => {
-          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
-          await waitForPromises();
-
-          expect(findDisplaySettingsDrawer().props('page')).toBe('root');
-        });
-
-        it('re-opens the group by page after the drawer navigates itself back to root', async () => {
-          findDisplaySettingsDrawer().vm.$emit('page-change', 'root');
-          await nextTick();
-
-          findBoardView().vm.$emit('open-group-by-settings');
-          await nextTick();
-
-          expect(findDisplaySettingsDrawer().props('page')).toBe('groupBy');
         });
       });
 
@@ -3585,8 +4232,8 @@ describe('planning-view', () => {
           });
         });
 
-        it('does not render the item count row border, which the table would double up on', () => {
-          expect(findStateCountRow().classes()).not.toContain('gl-border-b');
+        it('hides the item count row border, which the table would double up on', () => {
+          expect(findStateCountRow().classes()).toContain('gl-border-b-transparent');
         });
       });
 
@@ -3602,6 +4249,136 @@ describe('planning-view', () => {
         it('restores the table view mode', () => {
           expect(findTableView().exists()).toBe(true);
           expect(findDisplaySettingsDrawer().props('viewMode')).toBe(VIEW_MODE_TABLE);
+        });
+      });
+
+      describe('column management', () => {
+        it('lets logged-in users manage table columns', async () => {
+          resetPlanningViewState();
+          await mountComponent({
+            ...tableProvideAndStubs,
+            mockPreferencesHandler: preferencesHandlerWith({ viewMode: VIEW_MODE_TABLE }),
+          });
+
+          expect(findTableView().props('canManageColumns')).toBe(true);
+        });
+
+        it('does not let logged-out users manage table columns', async () => {
+          resetPlanningViewState();
+          await mountComponent({ ...tableProvideAndStubs, isLoggedInValue: false });
+
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_TABLE);
+          await waitForPromises();
+
+          expect(findTableView().props('canManageColumns')).toBe(false);
+        });
+
+        it('does not pass canManageColumns to the list view', async () => {
+          resetPlanningViewState();
+          await mountComponent(tableProvideAndStubs);
+
+          expect(findListView().attributes('can-manage-columns')).toBeUndefined();
+        });
+      });
+
+      describe('when the table view changes its columns', () => {
+        const mountTable = async (mutationHandler) => {
+          resetPlanningViewState();
+          await mountComponent({
+            ...tableProvideAndStubs,
+            mockPreferencesHandler: preferencesHandlerWith({
+              viewMode: VIEW_MODE_TABLE,
+              hiddenMetadataKeys: ['labels'],
+            }),
+            userPreferenceMutationResponse: mutationHandler,
+          });
+        };
+
+        it('persists a column reorder, merged with existing display settings', async () => {
+          const mutationHandler = userPrefUpdateHandlerWith({});
+          await mountTable(mutationHandler);
+
+          findTableView().vm.$emit('update-table-settings', {
+            tableColumnOrder: ['status', 'reference'],
+          });
+          await waitForPromises();
+
+          expect(mutationHandler).toHaveBeenCalledWith({
+            namespace: 'full/path',
+            displaySettings: {
+              viewMode: VIEW_MODE_TABLE,
+              hiddenMetadataKeys: ['labels'],
+              tableColumnOrder: ['status', 'reference'],
+            },
+          });
+        });
+
+        it('persists a hidden column as a hidden field', async () => {
+          const mutationHandler = userPrefUpdateHandlerWith({});
+          await mountTable(mutationHandler);
+
+          findTableView().vm.$emit('update-table-settings', {
+            hiddenMetadataKeys: ['labels', 'status'],
+          });
+          await waitForPromises();
+
+          expect(mutationHandler).toHaveBeenCalledWith({
+            namespace: 'full/path',
+            displaySettings: {
+              viewMode: VIEW_MODE_TABLE,
+              hiddenMetadataKeys: ['labels', 'status'],
+            },
+          });
+        });
+
+        describe('on a saved view', () => {
+          const mountSavedViewTable = async () => {
+            resetPlanningViewState();
+            const savedView = {
+              ...singleSavedView[0],
+              displaySettings: { viewMode: VIEW_MODE_TABLE },
+            };
+            await mountComponent({
+              ...tableProvideAndStubs,
+              savedViewHandler: jest
+                .fn()
+                .mockResolvedValue(savedViewResponseFactory({ savedViews: [savedView] })),
+              route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+            });
+            await waitForPromises();
+          };
+
+          it('writes a column reorder to the localStorage draft without calling the mutation', async () => {
+            await mountSavedViewTable();
+
+            findTableView().vm.$emit('update-table-settings', {
+              tableColumnOrder: ['status', 'reference'],
+            });
+            await nextTick();
+
+            expect(localStorage.setItem).toHaveBeenCalledWith(
+              'full/path-saved-view-3',
+              expect.stringContaining('"tableColumnOrder":["status","reference"]'),
+            );
+            expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+            expect(findUpdateViewButton().exists()).toBe(true);
+          });
+
+          it('writes a hidden column to the localStorage draft without calling the mutation', async () => {
+            await mountSavedViewTable();
+
+            findTableView().vm.$emit('update-table-settings', {
+              hiddenMetadataKeys: ['status'],
+            });
+            await nextTick();
+
+            expect(localStorage.setItem).toHaveBeenCalledWith(
+              'full/path-saved-view-3',
+              expect.stringContaining('"hiddenMetadataKeys":["status"]'),
+            );
+            expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+            expect(findUpdateViewButton().exists()).toBe(true);
+          });
         });
       });
     });
@@ -3621,6 +4398,7 @@ describe('planning-view', () => {
 
       it('keeps the item count row border', () => {
         expect(findStateCountRow().classes()).toContain('gl-border-b');
+        expect(findStateCountRow().classes()).not.toContain('gl-border-b-transparent');
       });
     });
 
@@ -3794,6 +4572,10 @@ describe('planning-view', () => {
       };
 
       describe('on All Items', () => {
+        afterEach(() => {
+          localStorage.clear();
+        });
+
         it('passes the persisted collapsed columns to the board view', async () => {
           await mountAllItemsBoard({
             mockPreferencesHandler: preferencesHandlerWith({ collapsedGroups: [collapsedId] }),
@@ -3921,12 +4703,13 @@ describe('planning-view', () => {
           });
         });
 
-        it('does not call the mutation when signed out', async () => {
+        it('collapses the column locally when signed out', async () => {
           await mountAllItemsBoard({ isLoggedInValue: false });
 
           findBoardView().vm.$emit('toggle-collapse', collapsedId);
           await waitForPromises();
 
+          expect(findBoardView().props('collapsedGroups')).toEqual([collapsedId]);
           expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
         });
 
@@ -4263,6 +5046,27 @@ describe('planning-view', () => {
           replace: true,
         });
       });
+
+      describe('when the URL carries a bare page number', () => {
+        beforeEach(async () => {
+          setWindowLocation('?page_after=2');
+          await mountComponent({ provide: restProvide });
+        });
+
+        it('resets pagination to page 1', () => {
+          const queryVariables = findListView().props('queryVariables');
+          expect(queryVariables.afterCursor).toBeUndefined();
+          expect(queryVariables.beforeCursor).toBeUndefined();
+        });
+
+        it('removes page_after and page_before params from URL', () => {
+          expect(removeParams).toHaveBeenCalledWith(['page_after', 'page_before']);
+          expect(updateHistory).toHaveBeenCalledWith({
+            url: '/work_items',
+            replace: true,
+          });
+        });
+      });
     });
 
     describe('when the REST API flag is not enabled', () => {
@@ -4309,6 +5113,15 @@ describe('planning-view', () => {
           replace: true,
         });
       });
+
+      it('resets pagination to page 1 when the URL carries a bare page number', async () => {
+        setWindowLocation('?page_after=2');
+        await mountComponent();
+
+        const queryVariables = findListView().props('queryVariables');
+        expect(queryVariables.afterCursor).toBeUndefined();
+        expect(removeParams).toHaveBeenCalledWith(['page_after', 'page_before']);
+      });
     });
   });
 
@@ -4342,13 +5155,7 @@ describe('planning-view', () => {
 
       await mountComponent({
         ...options,
-        provide: {
-          ...provide,
-          glFeatures: {
-            workItemsRealtime: true,
-            ...provide.glFeatures,
-          },
-        },
+        provide,
         additionalHandlers: [
           [namespaceWorkItemChangesSubscription, subscriptionHandler],
           [getWorkItemsSlimQuery, slimMatchHandler],
@@ -4679,15 +5486,6 @@ describe('planning-view', () => {
       expect(Sentry.captureException).toHaveBeenCalledWith(error);
     });
 
-    describe('when the workItemsRealtime feature flag is off', () => {
-      it('never subscribes to namespace work item changes', async () => {
-        await mountWithSubscription({ provide: { glFeatures: { workItemsRealtime: false } } });
-        await flushChanges();
-
-        expect(subscriptionHandler).not.toHaveBeenCalled();
-      });
-    });
-
     describe('when the user is not logged in', () => {
       it('never subscribes to namespace work item changes', async () => {
         await mountWithSubscription({ isLoggedInValue: false });
@@ -4707,17 +5505,6 @@ describe('planning-view', () => {
 
         expect(evictedFields(evictSpy)).toEqual(['workItems']);
         expect(markRealtimeRefetch).toHaveBeenCalledWith('reconnect');
-      });
-
-      it('does nothing when the workItemsRealtime feature flag is off', async () => {
-        await mountWithSubscription({ provide: { glFeatures: { workItemsRealtime: false } } });
-        const evictSpy = jest.spyOn(getCache(), 'evict');
-
-        document.dispatchEvent(new CustomEvent('actioncable:reconnected'));
-        await flushChanges();
-
-        expect(evictSpy).not.toHaveBeenCalled();
-        expect(markRealtimeRefetch).not.toHaveBeenCalled();
       });
 
       it('does not act on a reconnect that arrives just before the component is destroyed', async () => {
@@ -4793,7 +5580,6 @@ describe('planning-view', () => {
           ...provide,
           glFeatures: {
             planningViewBoards: true,
-            workItemsRealtime: true,
             ...provide.glFeatures,
           },
         },
@@ -4928,16 +5714,6 @@ describe('planning-view', () => {
         flushUnsubscribe();
 
         expect(subscription.closed).toBe(true);
-      });
-    });
-
-    describe('when the workItemsRealtime feature flag is off', () => {
-      it('does not subscribe to saved view updates', async () => {
-        await mountWithSavedViewSubscription({
-          provide: { glFeatures: { workItemsRealtime: false } },
-        });
-
-        expect(subscriptionHandler).not.toHaveBeenCalled();
       });
     });
 

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CD YAML syntax reference
 description: Pipeline configuration keywords, syntax, examples, and inputs.
 ---
@@ -68,6 +68,7 @@ A GitLab CI/CD pipeline configuration includes:
   | [`coverage`](#coverage)                       | Code coverage settings for a given job. |
   | [`dast_configuration`](#dast_configuration)   | Use configuration from DAST profiles on a job level. |
   | [`dependencies`](#dependencies)               | Restrict which artifacts are passed to a specific job by providing a list of jobs to fetch artifacts from. |
+  | [`description`](#description)                 | Short text that explains the purpose of the job. |
   | [`environment`](#environment)                 | Name of an environment to which the job deploys. |
   | [`extends`](#extends)                         | Configuration entries that this job inherits from. |
   | [`identity`](#identity)                       | Authenticate with third party services using identity federation. |
@@ -107,6 +108,16 @@ or import additional pipeline configuration.
 
 ### `default`
 
+{{< history >}}
+
+- Support for `timeout` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/213634) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_default_timeout_inheritance`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of `timeout` in `default` is controlled by a feature flag.
+> For more information, see the history.
+
 You can set global defaults for some keywords. Each default keyword is copied to every job
 that doesn't already have it defined.
 
@@ -128,6 +139,7 @@ the job keyword takes precedence and the default configuration for that keyword 
 - [`retry`](#retry)
 - [`services`](#services)
 - [`tags`](#tags)
+- [`timeout`](#timeout)
 
 **Example of `default`**:
 
@@ -737,6 +749,12 @@ In this example, if `job2` fails, `job1` is canceled if it is still running and 
 
 #### `workflow:name`
 
+{{< history >}}
+
+- Long names are truncated at 255 characters, [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/632045) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_truncate_workflow_name`. Enabled by default.
+
+{{< /history >}}
+
 You can use `name` in `workflow:` to define a name for pipelines.
 
 All pipelines are assigned the defined name. Any leading or trailing spaces in the name are removed.
@@ -776,6 +794,7 @@ workflow:
 
 **Additional details**:
 
+- If the name is longer than 255 characters after CI/CD variable expansion, it is truncated to 255 characters.
 - If the name is an empty string, the pipeline is not assigned a name. A name consisting
   of only CI/CD variables could evaluate to an empty string if all the variables are also empty.
 - `workflow:rules:variables` become [default variables](#default-variables) available in all jobs,
@@ -1012,6 +1031,9 @@ scan-website:
   different input type.
 - A string containing an interpolation block must not exceed 1 MB.
 - The string inside an interpolation block must not exceed 1 KB.
+- A `spec:inputs` section can declare at most 500 inputs. Publishing a CI/CD component
+  version with more inputs fails. For pipelines, the limit is behind the
+  `ci_limit_spec_inputs_count` feature flag, which is disabled by default.
 - You can define input values [when running a new pipeline](../inputs/_index.md#for-a-pipeline).
 
 **Related topics**:
@@ -1070,7 +1092,7 @@ understand the input.
 **Keyword type**: Header keyword. `spec` must be declared at the top of the configuration file,
 in a header section.
 
-**Supported values**: A string representing the description.
+**Supported values**: A string representing the description. You can use Markdown.
 
 **Example of `spec:inputs:description`**:
 
@@ -1448,7 +1470,7 @@ The following topics explain how to use keywords to configure CI/CD pipelines.
 
 {{< /history >}}
 
-Use `after_script` to define an array of commands to run last, after a job's `before_script` and
+Use `after_script` to define commands to run last, after a job's `before_script` and
 `script` sections complete. `after_script` commands also run when:
 
 - The job is canceled while the `before_script` or `script` sections are still running.
@@ -1461,7 +1483,7 @@ the job configuration takes precedence and the default configuration is not used
 **Keyword type**: Job keyword. You can use it only as part of a job or in the
 [`default` section](#default).
 
-**Supported values**: An array including:
+**Supported values**: A string or an array of strings, including:
 
 - Single line commands.
 - Long commands [split over multiple lines](script.md#split-long-commands).
@@ -2071,13 +2093,13 @@ job:
 
 ### `before_script`
 
-Use `before_script` to define an array of commands that should run before each job's
+Use `before_script` to define commands that should run before each job's
 `script` commands, but after [artifacts](#artifacts) are restored.
 
 **Keyword type**: Job keyword. You can use it only as part of a job or in the
 [`default` section](#default).
 
-**Supported values**: An array including:
+**Supported values**: A string or an array of strings, including:
 
 - Single line commands.
 - Long commands [split over multiple lines](script.md#split-long-commands).
@@ -2582,7 +2604,7 @@ MR widget, pipeline job list, and analytics graphs.
 - An RE2 regular expression. Must start and end with `/`. Must match the coverage number.
   May match surrounding text as well, so you don't need to use a regular expression character group
   to capture the exact number.
-  Because it uses RE2 syntax, all groups must be non-capturing.
+  Use a capturing group to select the coverage percentage when the matched line contains other numbers.
 
 **Example of `coverage`**:
 
@@ -2603,6 +2625,7 @@ In this example:
 
 - If there is more than one matched line in the job output, the last line is used.
 - If there are multiple matches in a single line, the last match is used.
+- If the regular expression uses capturing groups, the last matched capture is used as the fragment.
 - If there are multiple coverage numbers in the matched fragment, the first number is used.
 - Leading zeros are removed.
 - Coverage output from [child pipelines](../pipelines/downstream_pipelines.md#parent-child-pipelines)
@@ -2735,6 +2758,43 @@ the [stage](#stages) precedence.
   the dependent job still runs and does not generate an error.
 - If the artifacts of a dependent job are [expired](#artifactsexpire_in) or
   [deleted](../jobs/job_artifacts.md#delete-job-log-and-artifacts), then the job fails.
+
+---
+
+### `description`
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/16481) in GitLab 19.6.
+
+{{< /history >}}
+
+Use `description` to add a short text that explains the purpose of a job.
+
+**Keyword type**: Job keyword. You can use it only as part of a job.
+
+**Supported values**:
+
+- A string of 128 characters or fewer.
+
+**Example of `description`**:
+
+```yaml
+rspec:
+  script: bundle exec rspec
+  description: Unit tests for the application
+
+rubocop:
+  script: bundle exec rubocop
+  description: Static code analysis
+```
+
+**Additional details**:
+
+- If the description is empty or contains only whitespace, GitLab ignores it.
+- GitLab does not expand CI/CD variables in the description.
+- The description is stored with the job configuration. It is no longer available
+  after the pipeline is archived.
 
 ---
 
@@ -5970,7 +6030,7 @@ All jobs except [trigger jobs](#trigger) require a `script` keyword.
 
 **Keyword type**: Job keyword. You can use it only as part of a job.
 
-**Supported values**: An array including:
+**Supported values**: A string or an array of strings, including:
 
 - Single line commands.
 - Long commands [split over multiple lines](script.md#split-long-commands).
@@ -6114,7 +6174,7 @@ Use `secrets:gitlab_secrets_manager` to specify secrets from the [GitLab Secrets
 **Supported values**:
 
 - `name`: Name of the secret.
-- `source`: Optional. Source of the secret. Defaults to the current project when not specified. For a group secret, use `group/<full-path-to-group>`.
+- `source`: Optional. Source of the secret. Defaults to the current project when not specified. For a group secret, use `group/<full-path-to-group>`. The group must be the project's group or one of its parent groups.
 
 **Example of `secrets:gitlab_secrets_manager`**:
 
@@ -6708,6 +6768,8 @@ the job configuration takes precedence and the default configuration is not used
 **Supported values**:
 
 - An array of tag names, which are case-sensitive.
+- An empty array (`[]`), to remove tags inherited from `default:tags` or [`extends`](#extends).
+  Only runners configured to run untagged jobs can run the job.
 - CI/CD variables [are supported](../variables/where_variables_can_be_used.md#gitlab-ciyml-file).
 
 **Example of `tags`**:
@@ -6745,7 +6807,8 @@ than the timeout, the job fails.
 The job-level timeout can be longer than the [project timeout](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run),
 but can't be longer than the [runner's timeout](../runners/configure_runners.md#set-the-maximum-job-timeout).
 
-**Keyword type**: Job keyword. You can use it only as part of a job.
+**Keyword type**: Job keyword. You can use it only as part of a job or in the
+[`default` section](#default).
 
 **Supported values**: A period of time written in natural language. For example, these are all equivalent:
 
@@ -6767,8 +6830,8 @@ test:
 
 **Additional details**:
 
-- The `timeout` keyword is not supported in the `default` configuration. Define `timeout` in individual job configurations instead.
-  For more information, see [issue 213634](https://gitlab.com/gitlab-org/gitlab/-/issues/213634).
+- You can set a default `timeout` for all jobs with [`default`](#default).
+  Jobs that define their own `timeout` use that value instead.
 
 ---
 
@@ -6887,6 +6950,7 @@ trigger-child-pipeline:
 Use:
 
 - `trigger:include:artifact` to trigger a [dynamic child pipeline](../pipelines/downstream_pipelines.md#dynamic-child-pipelines).
+- [`trigger:include:component`](#triggerincludecomponent) to trigger a child pipeline with a [CI/CD component](../components/_index.md).
 - `trigger:include:inputs` to set the [inputs](../inputs/_index.md) when the downstream pipeline configuration
   uses [`spec:inputs`](#specinputs).
 - `trigger:include:local` for a path to a child pipeline configuration file when:
@@ -6910,6 +6974,39 @@ Use:
 **Related topics**:
 
 - [Child pipeline configuration examples](../pipelines/downstream_pipelines.md#trigger-a-downstream-pipeline-from-a-job-in-the-gitlab-ciyml-file).
+
+---
+
+#### `trigger:include:component`
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/109154) in GitLab 15.9 [with a flag](../../administration/feature_flags/_index.md) named `ci_include_components`. Disabled by default.
+- [Feature flag `ci_include_components` removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/128617) in GitLab 16.3.
+
+{{< /history >}}
+
+Use `trigger:include:component` to trigger a child pipeline with a
+[CI/CD component](../components/_index.md) as its configuration.
+
+**Supported values**: The full address of the CI/CD component, formatted as
+`<fully-qualified-domain-name>/<project-path>/<component-name>@<specific-version>`.
+
+**Example of `trigger:include:component`**:
+
+```yaml
+trigger-job:
+  trigger:
+    include:
+      - component: $CI_SERVER_FQDN/my-org/deploy-components/deploy@1.0
+        inputs:
+          environment: staging
+```
+
+**Additional details**:
+
+- Use `inputs` to set the component's [`spec:inputs`](#specinputs).
+- The same access rules as [`include:component`](#includecomponent) apply.
 
 ---
 

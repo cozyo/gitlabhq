@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe ProjectMember, feature_category: :groups_and_projects do
+  include LooseForeignKeysHelper
+
   describe 'associations' do
     it { is_expected.to belong_to(:project).with_foreign_key(:source_id) }
   end
@@ -315,7 +317,10 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
 
     context 'when the source project of the project member is destroyed' do
       it 'refreshes the authorization of user to the project in the group' do
-        expect { project.destroy! }.to change { user.can?(:read_project, project) }.from(true).to(false)
+        expect do
+          project.destroy!
+          process_loose_foreign_key_deletions(record: project)
+        end.to change { Ability.allowed?(user, :read_project, project) }.from(true).to(false)
       end
 
       it 'refreshes the authorization without calling AuthorizedProjectUpdate::ProjectRecalculatePerUserWorker' do
@@ -397,11 +402,17 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
       let(:action) { project.add_member(user, Gitlab::Access::GUEST) }
 
       it 'changes access level' do
-        expect { action }.to change { user.can?(:read_project, project) }.from(false).to(true)
+        expect { action }.to change { Ability.allowed?(user, :read_project, project) }.from(false).to(true)
       end
 
       it_behaves_like 'calls AuthorizedProjectUpdate::ProjectRecalculatePerUserWorker inline to recalculate authorizations'
       it_behaves_like 'calls UserProjectAccessChangedService with a delay to update project authorizations'
+
+      it_behaves_like 'leaves the project refresh to the refresh queue' do
+        let(:refresh_action) { action }
+        let(:queued_refresh_event) { { target_type: :user_in_project, target_id: user.id, scope_id: project.id } }
+        let(:skipped_user_refresh_ids) { user.id }
+      end
     end
 
     context 'on update' do
@@ -412,11 +423,17 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
       end
 
       it 'changes access level' do
-        expect { action }.to change { user.can?(:push_code, project) }.from(false).to(true)
+        expect { action }.to change { Ability.allowed?(user, :push_code, project) }.from(false).to(true)
       end
 
       it_behaves_like 'calls AuthorizedProjectUpdate::ProjectRecalculatePerUserWorker inline to recalculate authorizations'
       it_behaves_like 'calls UserProjectAccessChangedService with a delay to update project authorizations'
+
+      it_behaves_like 'leaves the project refresh to the refresh queue' do
+        let(:refresh_action) { action }
+        let(:queued_refresh_event) { { target_type: :user_in_project, target_id: user.id, scope_id: project.id } }
+        let(:skipped_user_refresh_ids) { user.id }
+      end
     end
 
     context 'on destroy' do
@@ -427,11 +444,17 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
       end
 
       it 'changes access level' do
-        expect { action }.to change { user.can?(:read_project, project) }.from(true).to(false)
+        expect { action }.to change { Ability.allowed?(user, :read_project, project) }.from(true).to(false)
       end
 
       it_behaves_like 'calls AuthorizedProjectUpdate::ProjectRecalculatePerUserWorker inline to recalculate authorizations'
       it_behaves_like 'calls UserProjectAccessChangedService with a delay to update project authorizations'
+
+      it_behaves_like 'leaves the project refresh to the refresh queue' do
+        let(:refresh_action) { action }
+        let(:queued_refresh_event) { { target_type: :user_in_project, target_id: user.id, scope_id: project.id } }
+        let(:skipped_user_refresh_ids) { user.id }
+      end
     end
   end
 

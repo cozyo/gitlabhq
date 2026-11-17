@@ -64,11 +64,7 @@ module RuboCop
       end
 
       def ee_model?(path)
-        path.include?(ee_directory)
-      end
-
-      def ee_directory
-        File.join(rails_root, 'ee')
+        path.match?(%r{\A#{Regexp.escape(rails_root)}/(?:domains/[^/]+/)?ee/})
       end
 
       def rails_root

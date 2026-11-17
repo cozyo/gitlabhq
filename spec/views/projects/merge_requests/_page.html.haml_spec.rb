@@ -21,7 +21,10 @@ RSpec.describe 'projects/merge_requests/_page.html.haml', feature_category: :cod
     assign(:merge_request, merge_request)
     assign(:noteable, merge_request)
 
-    allow(view).to receive(:rapid_diffs_page_enabled?)
+    allow(view).to receive(:rapid_diffs_presenter)
+    allow_next_instance_of(RapidDiffs::MergeRequestAppComponent) do |component|
+      allow(component).to receive(:render_in).and_return('')
+    end
     allow(view).to receive(:sticky_header_data)
 
     stub_template 'projects/merge_requests/_mr_title.html.haml' => ''
@@ -44,6 +47,38 @@ RSpec.describe 'projects/merge_requests/_page.html.haml', feature_category: :cod
         end
 
         specify { expect(rendered).to have_selector("#js-vue-mr-discussions[data-archived=\"#{archived_status}\"]") }
+      end
+    end
+  end
+
+  describe 'description position' do
+    before do
+      allow(merge_request).to receive(:description).and_return('Description')
+      stub_template 'projects/merge_requests/_description.html.haml' => ''
+    end
+
+    it 'renders the description after the widget' do
+      render
+
+      expect(rendered).to have_selector('#js-vue-mr-widget ~ .detail-page-description.gl-border.gl-rounded-lg')
+    end
+
+    it 'renders a skeleton inside the widget mount point' do
+      render
+
+      expect(rendered).to have_selector('#js-vue-mr-widget [aria-hidden="true"] .gl-animate-skeleton-loader')
+    end
+
+    context 'when mr_description_after_widget is disabled' do
+      before do
+        stub_feature_flags(mr_description_after_widget: false)
+      end
+
+      it 'renders the description before the widget' do
+        render
+
+        expect(rendered).to have_selector('.detail-page-description.gl-pb-0:not(.gl-border) ~ #js-vue-mr-widget')
+        expect(rendered).not_to have_selector('#js-vue-mr-widget .gl-animate-skeleton-loader')
       end
     end
   end

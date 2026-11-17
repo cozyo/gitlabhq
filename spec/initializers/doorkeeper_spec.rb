@@ -4,6 +4,13 @@ require 'spec_helper'
 require_relative '../../config/initializers/doorkeeper'
 
 RSpec.describe Doorkeeper.configuration, feature_category: :system_access do
+  describe '#access_token_generator' do
+    it 'generates routable access tokens' do
+      expect(Doorkeeper.configuration.access_token_generator)
+        .to eq('Gitlab::DoorkeeperSecretStoring::Token::RoutableAccessToken')
+    end
+  end
+
   describe '#custom_access_token_expires_in' do
     subject(:expires_in) { Doorkeeper.configuration.custom_access_token_expires_in.call }
 
@@ -111,6 +118,83 @@ RSpec.describe Doorkeeper.configuration, feature_category: :system_access do
         subject
 
         expect(controller.session[:user_return_to]).to eq '/return-path'
+      end
+    end
+  end
+
+  describe '#access_token_methods' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:resolved_token) do
+      Doorkeeper::OAuth::Token.from_request(request, *Doorkeeper.configuration.access_token_methods)
+    end
+
+    let(:request) do
+      ActionDispatch::Request.new(
+        Rack::MockRequest.env_for(
+          '/',
+          params: { access_token: access_token, bearer_token: bearer_token }.compact,
+          'HTTP_AUTHORIZATION' => authorization
+        )
+      )
+    end
+
+    # First wins, in this order. Doorkeeper >= 5.9.7 rejects multi-method token requests by default.
+    where(:access_token, :authorization, :bearer_token, :expected) do
+      'param' | nil             | nil      | 'param'
+      nil     | 'Bearer header' | nil      | 'header'
+      nil     | nil             | 'bearer' | 'bearer'
+      'param' | 'Bearer header' | nil      | 'param'
+      nil     | 'Bearer header' | 'bearer' | 'header'
+      'param' | nil             | 'bearer' | 'param'
+      'param' | 'Bearer header' | 'bearer' | 'param'
+      ''      | 'Bearer header' | nil      | 'header'
+      nil     | 'Bearer '       | 'bearer' | 'bearer'
+      nil     | 'Basic Zm9v'    | nil      | nil
+      nil     | nil             | ''       | nil
+      nil     | nil             | nil      | nil
+    end
+
+    with_them do
+      it 'resolves the first token present' do
+        expect(resolved_token).to eq(expected)
+      end
+    end
+  end
+
+  describe '#client_credentials_methods' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:resolved_uid) do
+      Doorkeeper::OAuth::Client::Credentials
+        .from_request(request, *Doorkeeper.configuration.client_credentials_methods)&.uid
+    end
+
+    let(:request) do
+      ActionDispatch::Request.new(
+        Rack::MockRequest.env_for('/', params: params, 'HTTP_AUTHORIZATION' => authorization)
+      )
+    end
+
+    let(:basic) { ActionController::HttpAuthentication::Basic.encode_credentials('basic_id', 'basic_secret') }
+    let(:blank_basic) { ActionController::HttpAuthentication::Basic.encode_credentials('', '') }
+    # A uid with a blank secret is a public client, so Basic still wins over params.
+    # See https://github.com/doorkeeper-gem/doorkeeper/blob/v5.9.9/lib/doorkeeper/oauth/client/credentials.rb
+    let(:public_basic) { ActionController::HttpAuthentication::Basic.encode_credentials('basic_id', '') }
+    let(:client_params) { { client_id: 'param_id', client_secret: 'param_secret' } }
+
+    where(:authorization, :params, :expected) do
+      ref(:basic)        | {}                  | 'basic_id'
+      nil                | ref(:client_params) | 'param_id'
+      ref(:basic)        | ref(:client_params) | 'basic_id'
+      ref(:blank_basic)  | ref(:client_params) | 'param_id'
+      ref(:public_basic) | ref(:client_params) | 'basic_id'
+      nil                | {}                  | nil
+    end
+
+    with_them do
+      it 'resolves the first client credentials present' do
+        expect(resolved_uid).to eq(expected)
       end
     end
   end

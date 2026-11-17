@@ -65,7 +65,7 @@ describe('Redact text', () => {
       });
 
       expect(findDrawer().text()).toContain(
-        'Regex and glob patterns supported. Enter multiple entries on separate lines.',
+        'Only exact matches are redacted. Enter multiple entries on separate lines.',
       );
     });
 

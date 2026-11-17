@@ -154,8 +154,7 @@ module ContainerRegistry
     end
 
     def decode_user_info(encoded_user_jwt)
-      registry_key_file = File.read(Gitlab.config.registry.key)
-      registry_key = OpenSSL::PKey::RSA.new(registry_key_file)
+      registry_key = JSONWebToken::RSAToken.cached_key(Gitlab.config.registry.key)
 
       JSONWebToken::RSAToken.decode(encoded_user_jwt, registry_key).first
     rescue Errno::ENOENT, JWT::VerificationError, JWT::DecodeError, JWT::ExpiredSignature, JWT::ImmatureSignature

@@ -294,9 +294,9 @@ RSpec.describe ::Ml::CreateModelVersionService, feature_category: :mlops do
         end
       end
 
-      it 'returns an error response with the exception message' do
+      it 'returns an error response without the database message' do
         expect(service).to be_error
-        expect(service.message).to include(pg_error)
+        expect(service.message).to eq(['Model version already exists'])
         expect(service.payload[:model_version]).to be_nil
       end
 

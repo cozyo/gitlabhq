@@ -203,6 +203,8 @@ module ObjectStorage
         Gitlab::HashedPath.new(sub_path, root_hash: root_hash).to_s
       end
 
+      # maximum_size_response is the response Workhorse sends when the upload is over
+      # maximum_size, as { status_code:, content_type:, body: }. Without it Workhorse sends 413.
       # final_store_path_config is only used if use_final_store_path is set to true
       # Two keys are available:
       # - :root_hash. The root hash used in Gitlab::HashedPath for the path generation.
@@ -211,6 +213,7 @@ module ObjectStorage
       def workhorse_authorize(
         has_length:,
         maximum_size: nil,
+        maximum_size_response: nil,
         upload_hash_functions: nil,
         use_final_store_path: false,
         final_store_path_config: {})
@@ -227,8 +230,9 @@ module ObjectStorage
             hash[:TempPath] = workhorse_local_upload_path
           end
 
-          # If UploadHashFunctions is not specified, all available functions
-          # will be used: md5, sha1, sha256, sha512.
+          # Rails sets no default here. When UploadHashFunctions is omitted,
+          # Workhorse computes all four (md5, sha1, sha256, sha512); see
+          # workhorse/internal/upload/destination/multi_hash.go.
           if upload_hash_functions.present?
             validate_hash_functions!(upload_hash_functions)
 
@@ -238,6 +242,14 @@ module ObjectStorage
           end
 
           hash[:MaximumSize] = maximum_size if maximum_size.present?
+
+          if maximum_size_response.present?
+            hash[:MaximumSizeResponse] = {
+              StatusCode: maximum_size_response[:status_code],
+              ContentType: maximum_size_response[:content_type],
+              Body: maximum_size_response[:body]
+            }
+          end
         end
       end
 

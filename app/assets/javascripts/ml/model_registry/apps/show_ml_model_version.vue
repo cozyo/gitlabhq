@@ -16,12 +16,12 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { createAlert, VARIANT_DANGER } from '~/alert';
 import { __, s__, sprintf } from '~/locale';
 import { setUrlFragment, visitUrlWithAlerts } from '~/lib/utils/url_utility';
+import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import getModelVersionQuery from '~/ml/model_registry/graphql/queries/get_model_version.query.graphql';
 import deleteModelVersionMutation from '~/ml/model_registry/graphql/mutations/delete_model_version.mutation.graphql';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { convertCandidateFromGraphql } from '~/ml/model_registry/utils';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import timeagoMixin from '~/vue_shared/mixins/timeago';
 import ModelVersionDetail from '../components/model_version_detail.vue';
 import ModelVersionPerformance from '../components/model_version_performance.vue';
 import LoadOrErrorOrShow from '../components/load_or_error_or_show.vue';
@@ -72,7 +72,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [timeagoMixin],
   provide() {
     return {
       projectPath: this.projectPath,
@@ -255,8 +254,7 @@ export default {
       }
     },
     copyMlflowId() {
-      // eslint-disable-next-line no-restricted-properties
-      navigator.clipboard.writeText(this.candidate.info.eid);
+      copyToClipboard(this.candidate.info.eid);
     },
   },
   i18n: {

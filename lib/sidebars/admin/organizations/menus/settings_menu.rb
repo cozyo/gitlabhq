@@ -9,6 +9,7 @@ module Sidebars
           def configure_menu_items
             add_item(general_menu_item)
             add_item(integrations_menu_item)
+            add_item(hooks_menu_item)
 
             true
           end
@@ -53,6 +54,22 @@ module Sidebars
               active_routes: { controller: 'admin/organizations/integrations' },
               item_id: :organization_admin_settings_integrations
             ) { can?(context.current_user, :update_integration, context.current_organization) }
+          end
+
+          def hooks_menu_item
+            build_menu_item(
+              title: _('Webhooks'),
+              # rubocop:disable Gitlab/AvoidOrganizationUrlRoutes -- Org-scoped path
+              link: organization_admin_settings_hooks_path(context.current_organization),
+              # rubocop:enable Gitlab/AvoidOrganizationUrlRoutes
+              active_routes: { controller: 'admin/organizations/hooks' },
+              item_id: :organization_admin_settings_hooks
+            ) do
+              !Gitlab.com? && # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- Not related to SaaS offerings
+                !context.current_organization.default? &&
+                ::Feature.enabled?(:org_admin_hooks, context.current_organization) &&
+                can?(context.current_user, :read_webhook, context.current_organization)
+            end
           end
         end
       end

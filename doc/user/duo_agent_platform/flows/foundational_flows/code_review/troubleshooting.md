@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting Code Review Flow
 ---
 
@@ -160,7 +160,7 @@ This can occur when the pre-scan results exceed the
 To improve the review:
 
 - Split the merge request into smaller merge requests.
-- [Exclude context](../../../context.md#exclude-context-from-gitlab-duo) for files that are not
+- [Exclude context](../../../context.md#manage-context-exclusions) for files that are not
   relevant to the review.
 - Ask a group Owner or instance administrator to select a different model for
   [GitLab.com](../../../model_selection.md#select-a-model-for-a-feature)

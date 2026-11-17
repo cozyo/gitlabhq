@@ -12,6 +12,8 @@ import {
   WORK_ITEM_TOGGLE_SIDEBAR,
 } from './keybindings';
 
+const DYNAMIC_PANEL_SELECTOR = '#contextual-panel-portal .js-paneled-view';
+
 export default class ShortcutsWorkItem {
   constructor(shortcuts) {
     this.refInMemoryButton = document.createElement('button');
@@ -58,7 +60,7 @@ export default class ShortcutsWorkItem {
     setTimeout(() => {
       const shortcutSelector = `.${selector} .shortcut-sidebar-dropdown-toggle`;
       const editBtn =
-        document.querySelector(`.work-item-detail-panel ${shortcutSelector}`) ||
+        document.querySelector(`${DYNAMIC_PANEL_SELECTOR} ${shortcutSelector}`) ||
         document.querySelector(`.modal ${shortcutSelector}`) ||
         document.querySelector(shortcutSelector);
       editBtn?.click();
@@ -71,7 +73,7 @@ export default class ShortcutsWorkItem {
     // on merge request, editing is on a different page
     const editDescriptionSelector = '.shortcut-edit-wi-description';
     const editButton =
-      document.querySelector(`.work-item-detail-panel ${editDescriptionSelector}`) ||
+      document.querySelector(`${DYNAMIC_PANEL_SELECTOR} ${editDescriptionSelector}`) ||
       document.querySelector(`.modal ${editDescriptionSelector}`) ||
       document.querySelector(editDescriptionSelector);
 
@@ -92,7 +94,7 @@ export default class ShortcutsWorkItem {
   async copyReference() {
     const refSelector = '.shortcut-copy-reference';
     const refButton =
-      document.querySelector(`.work-item-detail-panel ${refSelector}`) ||
+      document.querySelector(`${DYNAMIC_PANEL_SELECTOR} ${refSelector}`) ||
       document.querySelector(`.modal ${refSelector}`) ||
       document.querySelector(refSelector);
     const copiedRef = refButton?.dataset.clipboardText;

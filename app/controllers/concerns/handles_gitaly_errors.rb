@@ -26,11 +26,8 @@ module HandlesGitalyErrors
 
     respond_to do |format|
       format.html do
-        # Streaming and component-rendering actions have no template for
-        # `render action:`, which would turn this 503 into a MissingTemplate 500.
-        # Called on lookup_context because some controllers include
-        # ApplicationHelper, whose single-argument #template_exists? shadows the
-        # Rails one.
+        # Some actions have no template, so `render action:` would turn this 503 into a 500.
+        # Use lookup_context: ApplicationHelper#template_exists? shadows the Rails one.
         if lookup_context.exists?(action_name, _prefixes) # rubocop:disable CodeReuse/ActiveRecord -- lookup_context is a view lookup, not a model
           render action: action_name, status: :service_unavailable
         else
@@ -42,11 +39,8 @@ module HandlesGitalyErrors
       format.any { render_plain_gitaly_error }
     end
   rescue StandardError => e
-    # Re-rendering the action's own template can itself fail for reasons
-    # unrelated to Gitaly (e.g. a helper generating a URL from a param the
-    # gitaly failure prevented us from setting), which would otherwise surface
-    # as an unhandled 500 and mask the original Gitaly 503. Fall back to the
-    # plain error response instead.
+    # Re-rendering the template can fail for other reasons (e.g. a missing param),
+    # which would hide the Gitaly 503 behind a 500. Fall back to the plain error.
     Gitlab::ErrorTracking.track_exception(e)
 
     render_plain_gitaly_error unless performed?

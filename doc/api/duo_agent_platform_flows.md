@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to create, start, and manage GitLab Duo Agent Platform flows.
 title: Flows API
 ---
@@ -24,7 +24,7 @@ such as fixing bugs, writing code, or resolving vulnerabilities.
 
 - Requirement for a composite identity service account when `start_workflow` is `true` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/601901) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `enforce_composite_identity_for_api_started_workflows`. Disabled by default.
 - `callback_hook_id` and `client_reference` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249147) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `duo_flow_callback_hooks`. Disabled by default.
-- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258242) in GitLab 19.5.
+- Endpoint [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/607860) in GitLab 19.5.
 
 {{< /history >}}
 
@@ -88,7 +88,7 @@ attributes:
 | `pre_approved_agent_privileges` | integer array | Privilege IDs the agent can use without asking for approval. |
 | `pre_approved_agent_privileges_names` | string array | Names corresponding to `pre_approved_agent_privileges`. |
 | `project_id` | integer | ID of the associated project. `null` if not set. |
-| `status` | string | Current flow status. One of `created`, `running`, `paused`, `finished`, `failed`, `stopped`, `input_required`, `plan_approval_required`, or `tool_call_approval_required`. GitLab might add new values. |
+| `status` | string | Current flow status. One of `created`, `running`, `paused`, `finished`, `failed`, `stopped`, `input_required`, `plan_approval_required`, `tool_call_approval_required`, or `idle`. GitLab might add new values. |
 | `summary` | string | Short text summary of the workflow. |
 | `title` | string | Title of the session. |
 | `web_url` | string | URL of the session in the GitLab UI. `null` if the session is not for a project. |
@@ -114,6 +114,17 @@ is set and either of the following is true:
   project or namespace the flow runs in.
 - The ID does not reference a webhook that has GitLab Duo flow callbacks turned on in the project
   or namespace the flow runs in, or in one of its ancestor groups.
+
+If `start_workflow` is `true` and the target project has an empty repository, GitLab returns
+[`422 Unprocessable entity`](rest/troubleshooting.md#status-codes) with a `reason` of
+`repository_empty`:
+
+```json
+{
+  "message": "Repository is empty",
+  "reason": "repository_empty"
+}
+```
 
 ### Look up the consumer ID
 
@@ -197,6 +208,40 @@ Example response:
   "gitlab_url": "https://gitlab.example.com"
 }
 ```
+
+### Check the status of a flow
+
+To check the status of a flow after you trigger it, use the
+[`duoWorkflowWorkflows`](graphql/reference/queries.md#duoworkflowworkflows) GraphQL query:
+
+```graphql
+query {
+  duoWorkflowWorkflows(workflowId: "gid://gitlab/Ai::DuoWorkflows::Workflow/<flow_id>") {
+    nodes {
+      status
+      webUrl
+    }
+  }
+}
+```
+
+Replace `<flow_id>` with the `id` from the response.
+
+When the flow ends, the `status` can be any of the following:
+
+- `FINISHED`
+- `FAILED`
+- `STOPPED`.
+
+The following statuses mean that the flow is waiting for a user:
+
+- `PAUSED`
+- `INPUT_REQUIRED`
+- `PLAN_APPROVAL_REQUIRED`
+- `TOOL_CALL_APPROVAL_REQUIRED`
+
+To receive lifecycle events instead of polling, use
+[webhook callbacks](../user/duo_agent_platform/flows/webhook_callbacks.md).
 
 ## Restart a flow
 

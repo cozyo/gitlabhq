@@ -579,11 +579,62 @@ principles:
       - 'ee/app/services/ee/ci/register_job_service.rb'
       - 'ee/app/presenters/ee/ci/build_runner_presenter.rb'
       - 'ee/app/helpers/secrets_management/**/*.rb'
+      - 'ee/app/helpers/secrets_helper.rb'
       - 'ee/app/controllers/projects/secrets_controller.rb'
       - 'ee/app/controllers/groups/secrets_controller.rb'
       - 'ee/app/assets/javascripts/ci/secrets/**/*'
+      - 'ee/app/assets/javascripts/pages/projects/shared/permissions/secrets_manager/**/*'
+      - 'ee/app/assets/javascripts/admin/application_settings/general/secrets_manager_instance_enrollment/**/*'
+      - 'ee/app/assets/javascripts/vulnerabilities/components/vulnerability_details/sidebar/secrets_manager_cta.vue'
+      - 'ee/app/assets/javascripts/vulnerabilities/components/rotate_secret_modal.vue'
+      - 'ee/app/assets/javascripts/vulnerabilities/graphql/mutations/project_secret_create_from_leaked_token.mutation.graphql'
+      - 'ee/app/controllers/concerns/secrets_management/**/*.rb'
+      - 'ee/app/mailers/emails/secrets_management.rb'
+      - 'ee/app/views/notify/*secret_rotation_reminder_email*'
+      - 'ee/app/views/groups/secrets/**/*'
+      - 'ee/app/views/projects/secrets/**/*'
+      - 'ee/app/views/groups/settings/_secret_manager.html.haml'
+      - 'ee/app/views/admin/application_settings/_secrets_manager_instance_enrollment.html.haml'
+      - 'ee/app/views/ci/variables/_nudge_secrets_manager.html.haml'
+      - 'ee/app/assets/javascripts/pages/groups/secrets/**/*'
+      - 'ee/app/assets/javascripts/pages/projects/secrets/**/*'
+      - 'ee/app/assets/javascripts/ci/ci_variable_list/components/secrets_manager_cta_in_variables.vue'
+      - 'ee/app/assets/javascripts/delete_modal/components/delete_modal_secrets_count.vue'
+      - 'ee/app/services/gitlab_subscriptions/add_on_purchases/**/secrets_manager.rb'
+      - 'ee/lib/api/entities/secrets_management/**/*.rb'
+      - 'ee/lib/gitlab/subscription_portal/secrets_manager_*.rb'
+      - 'ee/lib/gitlab/ci/config/entry/gitlab_secrets_manager/**/*.rb'
+      - 'ee/lib/gitlab/usage/metrics/instrumentations/secrets_management/**/*.rb'
+      - 'ee/lib/tasks/gitlab/secrets_management/**/*.rake'
+      - 'ee/config/initializers/secrets_manager.rb'
+      - 'ee/app/validators/json_schemas/application_setting_secrets_manager_settings.json'
+      - 'lib/gitlab/instrumentation/openbao.rb'
+      - 'lib/gitlab/metrics/openbao_client_slis.rb'
       - 'ee/spec/**/secrets_management/**/*.rb'
+      - 'ee/spec/helpers/secrets_helper_spec.rb'
       - 'ee/spec/frontend/ci/secrets/**/*'
+      - 'ee/spec/frontend/pages/projects/shared/permissions/secrets_manager/**/*'
+      - 'ee/spec/frontend/admin/application_settings/general/secrets_manager_instance_enrollment/**/*'
+      - 'ee/spec/frontend/vulnerabilities/components/vulnerability_details/sidebar/secrets_manager_cta_spec.js'
+      - 'ee/spec/frontend/vulnerabilities/components/rotate_secret_modal_spec.js'
+      - 'ee/spec/frontend/ci/ci_variable_list/components/secrets_manager_cta_in_variables_spec.js'
+      - 'ee/spec/frontend/vulnerabilities/vulnerabilities_init_secrets_manager_cta_spec.js'
+      - 'spec/frontend/ci/ci_variable_list/index_secrets_manager_cta_in_variables_spec.js'
+      - 'ee/spec/views/ci/variables/_nudge_secrets_manager.html.haml_spec.rb'
+      - 'ee/spec/views/groups/settings/_secret_manager.html.haml_spec.rb'
+      - 'ee/spec/requests/groups/secrets_controller_spec.rb'
+      - 'ee/spec/requests/projects/secrets_controller_spec.rb'
+      - 'ee/spec/requests/api/internal/secrets_manager_spec.rb'
+      - 'ee/spec/requests/api/graphql/group/secrets_manager_entitlement_spec.rb'
+      - 'ee/spec/initializers/secrets_manager_spec.rb'
+      - 'ee/spec/support/shared_examples/**/*secrets_manager*'
+      - 'ee/spec/support/helpers/secrets_management/**/*'
+      - 'ee/spec/lib/gitlab/ci/config/entry/gitlab_secrets_manager/**/*_spec.rb'
+      - 'ee/spec/lib/gitlab/subscription_portal/secrets_manager_*_spec.rb'
+      - 'ee/spec/services/gitlab_subscriptions/add_on_purchases/**/secrets_manager_spec.rb'
+      - 'ee/spec/validators/json_schemas/application_setting_secrets_manager_settings_spec.rb'
+      - 'spec/lib/gitlab/instrumentation/openbao_spec.rb'
+      - 'spec/lib/gitlab/metrics/openbao_client_slis_spec.rb'
     sources:
       - path: doc/development/secrets_manager/states_and_side_effects.md
         url: https://docs.gitlab.com/development/secrets_manager/states_and_side_effects/
@@ -593,8 +644,10 @@ principles:
         url: https://docs.gitlab.com/development/secrets_manager/enrollment/
       - path: doc/development/secrets_manager/change_guidelines.md
         url: https://docs.gitlab.com/development/secrets_manager/change_guidelines/
+      - path: doc/development/secrets_manager/frontend.md
+        url: https://docs.gitlab.com/development/secrets_manager/frontend/
 
-  # ── Frontend (4 sub-domains) ──────────────────────────────────────────────
+  # ── Frontend (5 sub-domains) ──────────────────────────────────────────────
 
   frontend-vue:
     description: Vue.js components, state management, patterns
@@ -612,6 +665,8 @@ principles:
     sources:
       - path: doc/development/fe_guide/_index.md
         url: https://docs.gitlab.com/development/fe_guide/
+      - path: doc/development/fe_guide/package_boundaries.md
+        url: https://docs.gitlab.com/development/fe_guide/package_boundaries/
       - path: doc/development/fe_guide/style/vue.md
         url: https://docs.gitlab.com/development/fe_guide/style/vue/
       - path: doc/development/fe_guide/style/javascript.md
@@ -628,6 +683,26 @@ principles:
         url: https://docs.gitlab.com/development/fe_guide/axios/
       - path: doc/development/code_comments.md
         url: https://docs.gitlab.com/development/code_comments/
+
+  frontend-graphql:
+    description: Frontend GraphQL with Apollo and Vue Apollo (queries, cache, pagination, subscriptions, mocking Apollo in Jest)
+    group: Frontend
+    owner_team: '@gitlab-org/maintainers/frontend'
+    fallback_ping_team: false
+    secondary_teams:
+      - '@gitlab-org/graphql-experts'
+    file_filters:
+      - 'app/assets/javascripts/**/*.vue'
+      - 'app/assets/javascripts/**/*.js'
+      - 'app/assets/javascripts/**/*.graphql'
+      - 'ee/app/assets/javascripts/**/*.vue'
+      - 'ee/app/assets/javascripts/**/*.js'
+      - 'ee/app/assets/javascripts/**/*.graphql'
+      - 'spec/frontend/**/*_spec.js'
+      - 'ee/spec/frontend/**/*_spec.js'
+    sources:
+      - path: doc/development/fe_guide/graphql.md
+        url: https://docs.gitlab.com/development/fe_guide/graphql/
 
   internationalization:
     description: Internationalization across Ruby, Haml, ERB, Vue, JavaScript, TypeScript, and locale/gitlab.pot (externalization, interpolation, sentence boundaries, and pluralization)
@@ -904,6 +979,22 @@ principles:
     sources:
       - path: doc/development/documentation/styleguide/_index.md
         url: https://docs.gitlab.com/development/documentation/styleguide/
+      - path: doc/development/documentation/styleguide/tables.md
+        url: https://docs.gitlab.com/development/documentation/styleguide/tables/
+      - path: doc/development/documentation/styleguide/markdown.md
+        url: https://docs.gitlab.com/development/documentation/styleguide/markdown/
+      - path: doc/development/documentation/styleguide/language.md
+        url: https://docs.gitlab.com/development/documentation/styleguide/language/
+      - path: doc/development/documentation/styleguide/text_and_formatting.md
+        url: https://docs.gitlab.com/development/documentation/styleguide/text_and_formatting/
+      - path: doc/development/documentation/styleguide/products_and_sections.md
+        url: https://docs.gitlab.com/development/documentation/styleguide/products_and_sections/
+      - path: doc/development/documentation/styleguide/links.md
+        url: https://docs.gitlab.com/development/documentation/styleguide/links/
+      - path: doc/development/documentation/styleguide/shortcodes.md
+        url: https://docs.gitlab.com/development/documentation/styleguide/shortcodes/
+      - path: doc/development/documentation/styleguide/images_and_diagrams.md
+        url: https://docs.gitlab.com/development/documentation/styleguide/images_and_diagrams/
       - path: doc/development/documentation/workflow.md
         url: https://docs.gitlab.com/development/documentation/workflow/
       - path: doc/development/documentation/styleguide/availability_details.md
@@ -912,6 +1003,8 @@ principles:
         url: https://docs.gitlab.com/development/documentation/styleguide/deprecations_and_removals/
       - path: doc/development/documentation/metadata.md
         url: https://docs.gitlab.com/development/documentation/metadata/
+      - path: doc/development/documentation/styleguide/ui_text.md
+        url: https://docs.gitlab.com/development/documentation/styleguide/ui_text/
 
   documentation-topics:
     description: Documentation authoring guidelines per topic type (for example, Concept, Task, Reference, Troubleshooting, Tutorial, etc.)
@@ -1126,7 +1219,6 @@ principles:
       # Workers
       - 'app/workers/web_hooks/**/*.rb'
       - 'app/workers/web_hook_worker.rb'
-      - 'app/workers/system_hook_push_worker.rb'
       - 'app/workers/merge_requests/refresh/web_hooks_worker.rb'
       # Services
       - 'app/services/web_hooks/**/*.rb'
@@ -1207,7 +1299,6 @@ principles:
       - 'spec/policies/web_hook_log_policy_spec.rb'
       - 'spec/workers/web_hooks/**/*_spec.rb'
       - 'spec/workers/web_hook_worker_spec.rb'
-      - 'spec/workers/system_hook_push_worker_spec.rb'
       - 'spec/workers/merge_requests/refresh/web_hooks_worker_spec.rb'
       - 'spec/services/web_hooks/**/*_spec.rb'
       - 'spec/services/web_hook_service_spec.rb'
@@ -1311,3 +1402,33 @@ principles:
         url: https://docs.gitlab.com/development/duo_agent_platform/mcp/
       - path: doc/development/duo_agent_platform/mcp/graphql_integration.md
         url: https://docs.gitlab.com/development/duo_agent_platform/mcp/graphql_integration/
+
+  # ── Geo ────────────────────────────────────────────────────────────
+
+  geo:
+    description: Geo replication and verification (Self-Service Framework replicators, registries, tracking database, primary/secondary semantics, proxying)
+    group: Geo
+    owner_team: '@gitlab-org/geo-team/geo-backend'
+    team_slug: geo
+    file_filters:
+      - 'ee/app/**/geo*.rb'
+      - 'ee/lib/**/geo*.rb'
+      - 'ee/spec/**/geo*.rb'
+      - 'ee/**/geo/**/*'
+      - 'ee/config/feature_flags/**/geo_*.yml'
+      - 'ee/config/initializers/geo.rb'
+      - 'ee/lib/**/geo*.rake'
+    baseline: .ai/principles/baselines/geo.md
+    sources:
+      - path: doc/development/geo.md
+        url: https://docs.gitlab.com/development/geo/
+      - path: doc/development/geo/framework.md
+        url: https://docs.gitlab.com/development/geo/framework/
+      - path: doc/development/geo/blob_replication.md
+        url: https://docs.gitlab.com/development/geo/blob_replication/
+      - path: doc/development/geo/repository_sync.md
+        url: https://docs.gitlab.com/development/geo/repository_sync/
+      - path: doc/development/geo/api.md
+        url: https://docs.gitlab.com/development/geo/api/
+      - path: doc/development/geo/proxying.md
+        url: https://docs.gitlab.com/development/geo/proxying/

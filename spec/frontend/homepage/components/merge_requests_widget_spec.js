@@ -10,6 +10,7 @@ import MergeRequestsWidget from '~/homepage/components/merge_requests_widget.vue
 import MergeRequestsWidgetList from '~/homepage/components/merge_requests_widget_list.vue';
 import BaseWidget from '~/homepage/components/base_widget.vue';
 import mergeRequestsWidgetQuery from '~/homepage/graphql/queries/merge_requests_widget.query.graphql';
+import { markHomepageWidgetLoaded } from '~/homepage/utils/performance';
 import {
   mergeRequestsResponse,
   emptyMergeRequestsResponse,
@@ -17,6 +18,7 @@ import {
 } from './mocks/merge_requests_widget_query_mocks';
 
 jest.mock('~/sentry/sentry_browser_wrapper');
+jest.mock('~/homepage/utils/performance');
 
 Vue.use(VueApollo);
 
@@ -65,6 +67,10 @@ describe('MergeRequestsWidget', () => {
       expect(findSkeletons()).toHaveLength(4);
     });
 
+    it('does not mark the widget as loaded yet', () => {
+      expect(markHomepageWidgetLoaded).not.toHaveBeenCalled();
+    });
+
     it('does not render the tabs', () => {
       expect(findTabs()).toHaveLength(0);
     });
@@ -78,6 +84,10 @@ describe('MergeRequestsWidget', () => {
 
     it('stops rendering the loading state', () => {
       expect(findLoadingState().exists()).toBe(false);
+    });
+
+    it('marks the widget as loaded', () => {
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-merge-requests-loaded');
     });
 
     it('renders both tabs', () => {
@@ -173,6 +183,10 @@ describe('MergeRequestsWidget', () => {
 
     it('does not render the loading state', () => {
       expect(findLoadingState().exists()).toBe(false);
+    });
+
+    it('marks the widget as loaded', () => {
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-merge-requests-loaded');
     });
 
     it('reports the error to Sentry', () => {

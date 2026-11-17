@@ -9,11 +9,11 @@ describe('~/lib/utils/favicon', () => {
   });
 
   describe.each`
-    fnName                 | managerFn                                    | args
-    ${'setFaviconOverlay'} | ${FaviconOverlayManager.setFaviconOverlay}   | ${['test']}
-    ${'resetFavicon'}      | ${FaviconOverlayManager.resetFaviconOverlay} | ${[]}
-  `('$fnName', ({ fnName, managerFn, args }) => {
-    const call = () => faviconUtils[fnName](...args);
+    fnName                 | fn                                | managerFn                                    | args
+    ${'setFaviconOverlay'} | ${faviconUtils.setFaviconOverlay} | ${FaviconOverlayManager.setFaviconOverlay}   | ${['test']}
+    ${'resetFavicon'}      | ${faviconUtils.resetFavicon}      | ${FaviconOverlayManager.resetFaviconOverlay} | ${[]}
+  `('$fnName', ({ fn, managerFn, args }) => {
+    const call = () => fn(...args);
 
     it('initializes only once when called', async () => {
       expect(FaviconOverlayManager.initialize).not.toHaveBeenCalled();

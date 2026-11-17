@@ -12,7 +12,7 @@ RSpec.describe IncidentManagement::IssuableEscalationStatus, feature_category: :
   describe 'associations' do
     it { is_expected.to belong_to(:issue) }
 
-    it do
+    it 'has one project through the issue' do
       is_expected.to have_one(:project).through(:issue).inverse_of(:incident_management_issuable_escalation_statuses)
     end
   end

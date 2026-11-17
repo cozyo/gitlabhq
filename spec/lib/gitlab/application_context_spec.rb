@@ -18,7 +18,9 @@ RSpec.describe Gitlab::ApplicationContext, feature_category: :shared do
         :auth_fail_auth_header_type,
         :duo_workflow_id,
         :organization_source,
-        :client_service
+        :client_service,
+        :root_started_at,
+        :correlation_depth
       )
     end
   end
@@ -159,6 +161,22 @@ RSpec.describe Gitlab::ApplicationContext, feature_category: :shared do
       # A later read must pick up the now-known user, not a memoized nil.
       expect(context.to_lazy_hash[:user].call).to eq(user.username)
       expect(context.to_lazy_hash[Labkit::Fields::GL_USER_ID].call).to eq(user.id)
+    end
+
+    it 're-resolves the project and namespace lambdas instead of caching a nil result', :aggregate_failures do
+      current_project = nil
+      current_namespace = nil
+      context = described_class.new(project: -> { current_project }, namespace: -> { current_namespace })
+
+      # First read happens before the request has loaded either record (e.g. a log line during authorization).
+      expect(context.to_lazy_hash[:project].call).to be_nil
+      expect(context.to_lazy_hash[:root_namespace].call).to be_nil
+
+      current_project = project
+      current_namespace = subgroup
+
+      expect(context.to_lazy_hash[:project].call).to eq(project.full_path)
+      expect(context.to_lazy_hash[:root_namespace].call).to eq(namespace.full_path)
     end
 
     it 'falls back to a projects namespace when a project is passed but no namespace' do

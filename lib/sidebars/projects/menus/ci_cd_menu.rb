@@ -93,7 +93,7 @@ module Sidebars
             container_html_options: { class: 'shortcuts-builds' },
             active_routes: { controller: :jobs },
             item_id: :jobs,
-            description: _('Monitor individual build tasks and their results'),
+            description: _('Monitor build tasks and their results'),
             library_icon: 'job'
           )
         end

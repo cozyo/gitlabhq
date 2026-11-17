@@ -20,9 +20,17 @@ RSpec.describe Authn::IamReplication, feature_category: :system_access do
   end
 
   describe '.replicator_for' do
-    it 'returns the replicator class for a known entity type' do
-      expect(described_class.replicator_for('oauth_application'))
-        .to eq(Authn::IamReplication::OauthApplicationReplicator)
+    using RSpec::Parameterized::TableSyntax
+
+    where(:entity_type, :replicator) do
+      'oauth_application'  | Authn::IamReplication::OauthApplicationReplicator
+      'oauth_access_token' | Authn::IamReplication::OauthAccessTokenReplicator
+    end
+
+    with_them do
+      it 'returns the replicator class for a known entity type' do
+        expect(described_class.replicator_for(entity_type)).to eq(replicator)
+      end
     end
 
     it 'raises for an unknown entity type' do

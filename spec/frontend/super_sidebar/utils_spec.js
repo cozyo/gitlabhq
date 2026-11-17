@@ -7,11 +7,16 @@ import {
   formatAsyncCount,
   isPinnedGroupExpanded,
   setPinnedGroupExpanded,
+  isNavItemHidden,
 } from '~/super_sidebar/utils';
 import axios from '~/lib/utils/axios_utils';
 import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import AccessorUtilities from '~/lib/utils/accessor';
-import { FREQUENT_ITEMS, FIFTEEN_MINUTES_IN_MS } from '~/super_sidebar/constants';
+import {
+  FREQUENT_ITEMS,
+  FIFTEEN_MINUTES_IN_MS,
+  HIDDEN_NAV_ITEM_CLASS,
+} from '~/super_sidebar/constants';
 import {
   HTTP_STATUS_OK,
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
@@ -250,6 +255,20 @@ describe('Super sidebar utils spec', () => {
       ${100234}       | ${'100.2k'}
     `('returns `$result` when count is `$asyncCountValue`', ({ asyncCountValue, result }) => {
       expect(formatAsyncCount(asyncCountValue)).toBe(`${result}`);
+    });
+  });
+
+  describe('isNavItemHidden', () => {
+    it.each`
+      linkClasses                                 | expected
+      ${HIDDEN_NAV_ITEM_CLASS}                    | ${true}
+      ${`shortcuts-foo ${HIDDEN_NAV_ITEM_CLASS}`} | ${true}
+      ${'shortcuts-foo'}                          | ${false}
+      ${''}                                       | ${false}
+      ${null}                                     | ${false}
+      ${undefined}                                | ${false}
+    `('returns $expected when link_classes is `$linkClasses`', ({ linkClasses, expected }) => {
+      expect(isNavItemHidden({ link_classes: linkClasses })).toBe(expected);
     });
   });
 

@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Connect AI tools to your GitLab instance with the GitLab MCP server.
 title: GitLab MCP server
 ---
@@ -21,12 +21,13 @@ title: GitLab MCP server
 - Support for `2025-03-26` and `2025-06-18` MCP protocol specifications [added](https://gitlab.com/gitlab-org/gitlab/-/issues/581459) in GitLab 18.7.
 - Support for the `2025-11-25` MCP protocol specification [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216219) in GitLab 18.7.
 - [Changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/590729) to a separate setting and [moved](https://gitlab.com/groups/gitlab-org/-/work_items/21183) from GitLab Premium to GitLab Free in GitLab 19.2.
-- `orbit` toolset [added](https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/work_items/1294) in GitLab 19.4.
 - Toolset selection [added](https://gitlab.com/gitlab-org/gitlab/-/work_items/607755) in GitLab 19.5.
 - `duo_agent_platform` toolset [included by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/630992) in GitLab 19.5.
 - Changed from [beta](../../policy/development_stages_support.md#beta) to [generally available](../../policy/development_stages_support.md#generally-available) in GitLab 19.5.
 - `duo_agent_platform` toolset [listed only](https://gitlab.com/gitlab-org/gitlab/-/work_items/631747) when GitLab Duo Agent Platform is available for the user in GitLab 19.5.
 - `code_security` tools [listed only](https://gitlab.com/gitlab-org/gitlab/-/work_items/629267) when the licensed feature behind each tool is available for the user in GitLab 19.5.
+- `orbit` toolset [added](https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/work_items/1294) in GitLab 19.6.
+- Server instructions for GitLab Duo flows [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267999) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -62,12 +63,32 @@ For a click-through demo, see [GitLab Duo Agent Platform - GitLab MCP server](ht
   - On GitLab.com, [for the top-level group](../group/access_and_permissions.md#allow-access-to-the-mcp-server).
   - On GitLab Self-Managed and GitLab Dedicated, [for the instance](../../administration/settings/visibility_and_access_controls.md#allow-access-to-the-mcp-server).
 
+## Authentication
+
+The GitLab MCP server accepts the following tokens:
+
+- An OAuth access token with the `mcp` scope. MCP clients get this token through the OAuth flow
+  when they connect, either with dynamic client registration or with a
+  [pre-registered OAuth application](#reuse-a-single-oauth-application).
+- A [fine-grained personal access token](../../auth/tokens/fine_grained_access_tokens.md) with the
+  [MCP tool resource and the Execute permission](../../auth/tokens/fine_grained_access_tokens_rest.md#mcp-tool).
+
+These tokens cannot have the `mcp` scope, so the GitLab MCP server rejects them, even with scopes such as `api`:
+
+- Legacy personal access tokens
+- Project access tokens
+- Group access tokens
+
+If you use one of these tokens, the GitLab MCP server returns `403 Forbidden` with the `insufficient_scope` error.
+The response names the `mcp` scope, which you can't add to these tokens.
+Support for these authentication methods is proposed in [issue 586184](https://gitlab.com/gitlab-org/gitlab/-/work_items/586184).
+
 ## Connect a client to the GitLab MCP server
 
 The GitLab MCP server supports two transport types:
 
-- **HTTP transport (recommended)**: Direct connection without additional dependencies.
-- **stdio transport with `mcp-remote`**: Connection through a proxy (requires Node.js).
+- HTTP transport (recommended): Direct connection without additional dependencies.
+- stdio transport with `mcp-remote`: Connection through a proxy (requires Node.js).
 
 Common AI tools support the JSON configuration format for the `mcpServers` key
 and provide different methods to configure the GitLab MCP server settings.
@@ -125,6 +146,7 @@ The prefix is truncated to the first 32 characters if it exceeds this limit.
 
 To limit the tools returned by the GitLab MCP server to specific groups, configure the
 `X-Gitlab-Enabled-Mcp-Server-Toolsets` HTTP header with a comma-separated list of toolset names.
+For the full list of tools, see the [tools reference](mcp_server_tools.md).
 
 Available toolsets:
 
@@ -161,6 +183,11 @@ On GitLab Self-Managed and GitLab Dedicated, all of the following must be true:
 For more information, see the [GitLab Duo Agent Platform prerequisites](../duo_agent_platform/_index.md#prerequisites)
 and [how to turn GitLab Duo Agent Platform on or off](../duo_agent_platform/turn_on_off.md).
 
+When you have access to GitLab Duo Agent Platform, the GitLab MCP server also sends server
+instructions when your client connects. The instructions tell your AI tool to propose a matching
+GitLab Duo flow, and to confirm with you before it starts one. The server sends them even when
+the header leaves out the `duo_agent_platform` toolset.
+
 The `code_security` tools are listed only when the feature behind each tool is available for you.
 This applies even when you request the toolset in the header or set the header to `all`.
 
@@ -172,6 +199,7 @@ on the Ultimate plan, including Ultimate trials. Access to a project in that gro
 On GitLab Self-Managed and GitLab Dedicated, the tools are listed if the instance license includes the feature.
 
 The `orbit` toolset has one tool for each Orbit command, for example `query_graph`.
+For more information, see [Orbit tools](mcp_server_tools.md#orbit-tools).
 The Orbit server sets the tool names, descriptions, and input schemas.
 The tools are listed and run only when you meet the [Orbit requirements](https://docs.gitlab.com/orbit/).
 
@@ -773,20 +801,22 @@ GitLab accepts PKCE parameters for pre-registered applications, but does not req
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/629883) in GitLab 19.5 [with feature flags](../../administration/feature_flags/_index.md) named `rate_limiter_mcp_limits_free_info`, `rate_limiter_mcp_limits_free_enforce`, `rate_limiter_mcp_limits_premium_info`, `rate_limiter_mcp_limits_premium_enforce`, `rate_limiter_mcp_limits_ultimate_info`, and `rate_limiter_mcp_limits_ultimate_enforce`. Disabled by default.
+- Hourly limits [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264022) in GitLab 19.6 [with feature flags](../../administration/feature_flags/_index.md) named `rate_limiter_mcp_sustained_limits_free_info`, `rate_limiter_mcp_sustained_limits_free_enforce`, `rate_limiter_mcp_sustained_limits_premium_info`, `rate_limiter_mcp_sustained_limits_premium_enforce`, `rate_limiter_mcp_sustained_limits_ultimate_info`, and `rate_limiter_mcp_sustained_limits_ultimate_enforce`. Disabled by default.
+- Limits each minute [generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/633216) in GitLab 19.6. Feature flags `rate_limiter_mcp_limits_free_info`, `rate_limiter_mcp_limits_free_enforce`, `rate_limiter_mcp_limits_premium_info`, `rate_limiter_mcp_limits_premium_enforce`, `rate_limiter_mcp_limits_ultimate_info`, and `rate_limiter_mcp_limits_ultimate_enforce` removed.
 
 {{< /history >}}
 
 > [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
+> The availability of the limits each hour is controlled by feature flags. For more information, see the history.
 
 Requests to the MCP server endpoint, `POST /api/v4/mcp`, are limited for each user by the plan of
 their namespace:
 
-| Plan     | Limit            |
-| -------- | ---------------- |
-| Free     | 60 each minute   |
-| Premium  | 600 each minute  |
-| Ultimate | 600 each minute  |
+| Plan     | Limit each minute | Limit each hour |
+| -------- | ----------------- | --------------- |
+| Free     | 60                | 3,600           |
+| Premium  | 600               | 5,000           |
+| Ultimate | 600               | 5,000           |
 
 These limits apply for each user, not for each client or token. A user who connects several MCP
 clients shares one allowance across all of them.
@@ -798,6 +828,10 @@ reach either limit. The MCP server limit is the lower of the two for every plan.
 When you exceed the limit, GitLab returns `429 Too Many Requests` with the
 [standard rate limit headers](../../administration/settings/user_and_ip_rate_limits.md#response-headers),
 including `Retry-After` and `RateLimit-Reset`. `RateLimit-Name` identifies which limit you reached.
+
+A request rejected by the limit each minute still counts toward the limit each hour.
+If a client retries without waiting after a `429` response, the client can reach the limit each
+hour, and GitLab rejects its requests until that limit resets.
 
 A rate limit on the GitLab API endpoint behind a tool is reported differently. For that case, see
 [the `rate_limited` tool result](mcp_server_troubleshooting.md#error-rate_limited-tool-result).
@@ -823,6 +857,12 @@ GitLab continues to support a protocol version after the MCP specification depre
 The removal of a protocol version is a breaking change.
 GitLab announces the removal in the [deprecations and removals](../../update/deprecations.md) page
 before the version is removed.
+
+## Audit events
+
+GitLab can record an AI audit event for each tool call that a client makes to the GitLab MCP server.
+For more information, see
+[audit events for the GitLab MCP server](../ai-governance/ai-audit-events.md#audit-events-for-the-gitlab-mcp-server).
 
 ## Related topics
 

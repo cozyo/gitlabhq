@@ -135,6 +135,59 @@ RSpec.describe Packages::Nuget::UpdatePackageFromMetadataService, :clean_gitlab_
       end
     end
 
+    context 'with an existing package of an equivalent version' do
+      let!(:existing_package) do
+        create(:nuget_package, :with_metadatum, project: package.project, name: package_name, version: '1.0.0')
+      end
+
+      let(:metadata) do
+        { package_name: package_name, package_version: '1.0.0.0', authors: 'author1', description: 'test description' }
+      end
+
+      before do
+        create(
+          :namespace_package_setting,
+          namespace: package.project.namespace,
+          nuget_duplicates_allowed: duplicates_allowed,
+          nuget_duplicate_exception_regex: ''
+        )
+        allow(service).to receive(:metadata).and_return(metadata)
+      end
+
+      context 'when duplicates are allowed' do
+        let(:duplicates_allowed) { true }
+
+        it 'links the existing package and names the package file after its version', :aggregate_failures do
+          expect { subject }.to change { ::Packages::Package.count }.by(-1)
+          expect(package_file.reload.package).to eq(existing_package)
+          expect(package_file.file_name).to eq('dummyproject.dummypackage.1.0.0.nupkg')
+        end
+
+        context 'with a prerelease version' do
+          # The normalized version stored for 1.0-rc.1.0 is 1.0-rc.1, so this push finds it.
+          let!(:existing_package) do
+            create(:nuget_package, :with_metadatum, project: package.project, name: package_name, version: '1.0-rc.1.0')
+          end
+
+          let(:metadata) { super().merge(package_version: '1.0-rc.1') }
+
+          it 'names the package file after the pushed version', :aggregate_failures do
+            subject
+
+            expect(package_file.reload.package).to eq(existing_package)
+            expect(package_file.file_name).to eq('dummyproject.dummypackage.1.0-rc.1.nupkg')
+          end
+        end
+      end
+
+      context 'when duplicates are not allowed' do
+        let(:duplicates_allowed) { false }
+
+        it_behaves_like 'raising an', described_class::DuplicatePackageError,
+          with_message: "A package 'DummyProject.DummyPackage' with version '1.0.0.0' already exists"
+      end
+    end
+
     context 'with a nuspec file with metadata' do
       let(:nuspec_filepath) { 'packages/nuget/with_metadata.nuspec' }
       let(:expected_tags) { %w[foo bar test tag1 tag2 tag3 tag4 tag5] }

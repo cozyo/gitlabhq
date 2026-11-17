@@ -17,15 +17,12 @@ namespace :gitlab do
         Tasks::Gitlab::Openapi::ValidateTagDocsTask.run
       end
 
-      task generate: :environment do
-        unless Rails.env.development? || Rails.env.test?
-          raise 'This task can only be run in the development or test environment'
-        end
+      task :generate do
+        require_relative 'pinned_environment'
+        Tasks::Gitlab::Openapi::PinnedEnvironment.boot!
 
         require_relative 'v3_document'
 
-        # Force deterministic output unless the caller explicitly opts in for THIS task
-        ENV['GITLAB_SIMULATE_SAAS'] = ENV['OPENAPI_SIMULATE_SAAS'].presence || 'false'
         puts "Generating OpenAPI v3 docs with GITLAB_SIMULATE_SAAS=#{ENV['GITLAB_SIMULATE_SAAS']} " \
           "(override with OPENAPI_SIMULATE_SAAS=true|false)"
 
@@ -35,11 +32,12 @@ namespace :gitlab do
       task generate_and_validate: [:generate, :validate]
 
       desc 'GitLab | OpenAPI | Check if OpenAPI v3 doc is up to date'
-      task check_docs: :environment do
+      task :check_docs do
+        require_relative 'pinned_environment'
+        Tasks::Gitlab::Openapi::PinnedEnvironment.boot!
+
         require_relative 'v3_document'
 
-        # Force deterministic output unless the caller explicitly opts in for THIS task
-        ENV['GITLAB_SIMULATE_SAAS'] = ENV['OPENAPI_SIMULATE_SAAS'].presence || 'false'
         puts "Checking OpenAPI v3 docs with GITLAB_SIMULATE_SAAS=#{ENV['GITLAB_SIMULATE_SAAS']} " \
           "(override with OPENAPI_SIMULATE_SAAS=true|false)"
 

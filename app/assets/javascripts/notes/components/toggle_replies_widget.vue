@@ -100,7 +100,7 @@ export default {
         <template #avatar="{ avatar }">
           <gl-avatar-link
             target="_blank"
-            :href="avatar.path || avatar.webUrl"
+            :href="avatar.path || avatar.webPath"
             :data-user-id="avatar.id"
             :data-username="avatar.username"
             class="js-user-link"
@@ -120,7 +120,7 @@ export default {
       <gl-sprintf :message="$options.i18n.lastReplyBy">
         <template #name>
           <gl-link
-            :href="lastReply.author.path || lastReply.author.webUrl"
+            :href="lastReply.author.path || lastReply.author.webPath"
             class="gl-mx-2 !gl-text-default !gl-no-underline"
           >
             {{ lastReply.author.name }}

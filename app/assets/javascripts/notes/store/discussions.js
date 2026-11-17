@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { mergeWith } from 'lodash-es';
 import { isCurrentUser } from '~/lib/utils/common_utils';
+import { isOtherToneOfSameEmoji } from '~/emoji/skin_tone';
 
 function addReactiveNoteProps(note) {
   return { isEditing: undefined, editedNote: null, ...note };
@@ -111,6 +112,10 @@ export const useDiscussions = defineStore('discussions', {
       if (existingAwardIndex !== -1) {
         note.award_emoji.splice(existingAwardIndex, 1);
       } else {
+        // The server keeps one tone per user and emoji, so the other tones leave with the add.
+        note.award_emoji = note.award_emoji.filter(
+          (emoji) => !(isCurrentUser(emoji.user.id) && isOtherToneOfSameEmoji(award, emoji.name)),
+        );
         note.award_emoji.push({
           name: award,
           user: {

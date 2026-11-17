@@ -62,7 +62,7 @@ RSpec.describe Gitlab::SidekiqCluster, feature_category: :scalability do # ruboc
     let(:env) { { "ENABLE_SIDEKIQ_CLUSTER" => "1", "SIDEKIQ_WORKER_ID" => first_worker_id.to_s } }
     let(:args) { ['bundle', 'exec', 'sidekiq', anything, '-eproduction', '-t10', *([anything] * 5)] }
 
-    let(:waiter_thread) { instance_double('Process::Waiter') }
+    let(:waiter_thread) { instance_double(Process::Waiter) }
 
     it 'starts a Sidekiq process' do
       allow(Process).to receive(:spawn).and_return(1)

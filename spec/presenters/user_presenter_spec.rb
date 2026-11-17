@@ -18,8 +18,8 @@ RSpec.describe UserPresenter do
   end
 
   describe '#can?' do
-    it 'forwards call to the given user' do
-      expect(user).to receive(:can?).with("a", b: 24)
+    it 'checks the ability for the given user' do
+      expect(Ability).to receive(:allowed?).with(user, "a", b: 24)
 
       presenter.send(:can?, "a", b: 24)
     end
@@ -42,7 +42,7 @@ RSpec.describe UserPresenter do
       end
 
       describe '#profile_enable_gitpod_path' do
-        it do
+        it 'returns the profile settings path that enables Ona for the user' do
           expect(presenter.profile_enable_gitpod_path).to eq(
             "/-/user_settings/profile?user%5Bgitpod_enabled%5D=true")
         end

@@ -9,6 +9,7 @@ module RuboCop
       # Detects duplicate EE spec files
       #
       # There should not be files in both ee/spec/*/ee/my_spec.rb and ee/spec/*/my_spec.rb
+      # The same applies to domains/<name>/ee/spec/.
       #
       # @example
       #   # bad
@@ -40,18 +41,18 @@ module RuboCop
         private
 
         def ee_spec?(path)
-          File.fnmatch?('ee/spec/**/*.rb', path, File::FNM_PATHNAME)
+          File.fnmatch?('{ee,domains/*/ee}/spec/**/*.rb', path, File::FNM_PATHNAME | File::FNM_EXTGLOB)
         end
 
         def find_duplicate_path(path)
           return unless ee_spec?(path)
 
-          if File.fnmatch?('ee/spec/**/ee/**', path)
-            path.match('\A(ee/spec/[^/]+)/ee/(.+)') do |match|
+          if File.fnmatch?('{ee,domains/*/ee}/spec/**/ee/**', path, File::FNM_EXTGLOB)
+            path.match('\A((?:domains/[^/]+/)?ee/spec/[^/]+)/ee/(.+)') do |match|
               File.join(match[1], match[2])
             end
           else
-            path.match('\A(ee/spec/[^/]+)/(.+)') do |match|
+            path.match('\A((?:domains/[^/]+/)?ee/spec/[^/]+)/(.+)') do |match|
               File.join(match[1], 'ee', match[2])
             end
           end

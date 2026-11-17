@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'User comments on a merge request', :js, feature_category: :code_review_workflow do
   include RepoHelpers
+  include RichTextEditorHelpers
 
   let(:project) { create(:project, :repository) }
   let(:diagramsnet_url) { 'https://embed.diagrams.net' }
@@ -32,7 +33,18 @@ RSpec.describe 'User comments on a merge request', :js, feature_category: :code_
     end
   end
 
-  it_behaves_like 'rich text editor - common'
+  it 'adds a comment written in the rich text editor', feature_category: :markdown do
+    page.within('.js-main-target-form') do
+      switch_to_content_editor
+      type_in_content_editor '**bold** text'
+      wait_until_hidden_field_is_updated(/\*\*bold\*\* text/)
+      click_button('Comment')
+    end
+
+    page.within('.note') do
+      expect(page).to have_css('strong', text: 'bold')
+    end
+  end
 
   it 'replys to a new comment' do
     page.within('.js-main-target-form') do

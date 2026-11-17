@@ -14,12 +14,16 @@ module Subscriptions
 
       payload_type Types::WorkItems::NamespaceWorkItemChangesPayloadType
 
+      # Budgeted per delivered namespace, not per hierarchy: a storm in one project (e.g. a CSV import) exhausts only
+      # its own chain, so sibling namespaces keep broadcasting. Shared ancestors still share their budget.
+      rate_limit :namespace_work_item_changes_broadcast,
+        scope: ->(args, _payload) { { namespace: args[:namespace_id].model_id } }
+
       argument :namespace_id, ::Types::GlobalIDType[::Namespace],
         required: true,
         description: 'Namespace to receive work item updates for.'
 
       def authorized?(namespace_id:)
-        return unauthorized! unless Feature.enabled?(:work_items_realtime, current_user)
         return unauthorized! unless current_user
         return unauthorized! unless member?(namespace_id)
 

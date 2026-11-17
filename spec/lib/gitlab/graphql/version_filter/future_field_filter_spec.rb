@@ -184,6 +184,79 @@ RSpec.describe Gitlab::Graphql::VersionFilter::FutureFieldFilter, feature_catego
     end
   end
 
+  context 'when a variable is used only in directives of the stripped subtree' do
+    let(:version) { Gitlab.version_info.to_s }
+    let(:query) do
+      format(<<~GRAPHQL, version: version)
+      query fetchData($include: Boolean = false, $skipChild: Boolean = false) {
+        name
+        futureField @include(if: $include) @gl_introduced(version: "%{version}") {
+          childField @skip(if: $skipChild)
+        }
+      }
+      GRAPHQL
+    end
+
+    before do
+      filtered_document
+    end
+
+    it 'suppresses unused errors for those variables', :aggregate_failures do
+      include_error = GraphQL::StaticValidation::VariablesAreUsedAndDefinedError.new(
+        'Variable $include is declared by fetchData but not used',
+        name: 'include', error_type: 'variableNotUsed'
+      )
+      skip_error = GraphQL::StaticValidation::VariablesAreUsedAndDefinedError.new(
+        'Variable $skipChild is declared by fetchData but not used',
+        name: 'skipChild', error_type: 'variableNotUsed'
+      )
+
+      expect(filter.suppress?(include_error)).to be(true)
+      expect(filter.suppress?(skip_error)).to be(true)
+    end
+  end
+
+  context 'when a variable is used only in directives of fragments spread from the stripped subtree' do
+    let(:version) { Gitlab.version_info.to_s }
+    let(:query) do
+      format(<<~GRAPHQL, version: version)
+      query fetchData($inFragment: Boolean = false, $inNestedFragment: Boolean = false) {
+        name
+        futureField @gl_introduced(version: "%{version}") {
+          ...outerFields
+        }
+      }
+
+      fragment outerFields on Item {
+        title @include(if: $inFragment)
+        ...innerFields
+      }
+
+      fragment innerFields on Item {
+        description @skip(if: $inNestedFragment)
+      }
+      GRAPHQL
+    end
+
+    before do
+      filtered_document
+    end
+
+    it 'suppresses unused errors for variables in the spread and nested fragments', :aggregate_failures do
+      fragment_error = GraphQL::StaticValidation::VariablesAreUsedAndDefinedError.new(
+        'Variable $inFragment is declared by fetchData but not used',
+        name: 'inFragment', error_type: 'variableNotUsed'
+      )
+      nested_fragment_error = GraphQL::StaticValidation::VariablesAreUsedAndDefinedError.new(
+        'Variable $inNestedFragment is declared by fetchData but not used',
+        name: 'inNestedFragment', error_type: 'variableNotUsed'
+      )
+
+      expect(filter.suppress?(fragment_error)).to be(true)
+      expect(filter.suppress?(nested_fragment_error)).to be(true)
+    end
+  end
+
   context 'when stripping empties a selection set' do
     let(:version) { Gitlab.version_info.to_s }
     let(:query) do

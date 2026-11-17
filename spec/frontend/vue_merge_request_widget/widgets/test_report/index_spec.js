@@ -91,6 +91,15 @@ describe('Test report extension', () => {
     expect(wrapper.emitted('loaded')[0]).toContain(2);
   });
 
+  it('does not emit loaded while the report is parsing', async () => {
+    mock.onGet(endpoint).reply(HTTP_STATUS_NO_CONTENT, '', { 'poll-interval': 3000 });
+    createComponent();
+
+    await waitForPromises();
+
+    expect(wrapper.emitted('loaded')).toBeUndefined();
+  });
+
   describe('summary', () => {
     describe('loading state', () => {
       it('displays loading state initially', () => {

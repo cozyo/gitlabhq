@@ -2,7 +2,6 @@
 
 class Upload < ApplicationRecord
   include Checksummable
-  include EachBatch
   include ObjectStorable
 
   self.primary_key = :id

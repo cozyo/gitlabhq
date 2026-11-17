@@ -9,10 +9,12 @@ import BaseImageDiffOverlay from '~/diffs/components/base_image_diff_overlay.vue
 import NoteForm from '~/rapid_diffs/app/discussions/note_form.vue';
 import { useDiffDiscussions } from '~/rapid_diffs/stores/diff_discussions';
 import { clearDraft } from '~/lib/utils/autosave';
+import { showQuickActionMessages } from '~/rapid_diffs/app/discussions/quick_actions';
 import { stubComponent } from 'helpers/stub_component';
 
 jest.mock('~/lib/utils/autosave');
 jest.mock('~/alert');
+jest.mock('~/rapid_diffs/app/discussions/quick_actions');
 
 describe('ImageDiffViewerWithDiscussions', () => {
   let wrapper;
@@ -355,6 +357,18 @@ describe('ImageDiffViewerWithDiscussions', () => {
           await findNoteForm().props('saveNote')('My comment');
 
           expect(clearDraft).toHaveBeenCalled();
+        });
+
+        it('shows the quick action messages returned by the store', async () => {
+          const status = { messages: ['Tagged this commit to v1.0.'] };
+          store.createImageDiscussion.mockResolvedValue(status);
+          createComponent();
+          findOverlay().vm.$emit('image-click', formData);
+          await nextTick();
+
+          await findNoteForm().props('saveNote')('/tag v1.0');
+
+          expect(showQuickActionMessages).toHaveBeenCalledWith(status);
         });
       });
 

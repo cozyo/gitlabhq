@@ -17,7 +17,6 @@ import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 import AccessorUtilities from '~/lib/utils/accessor';
 import SystemNote from '~/work_items/components/notes/system_note.vue';
 import gfmEventHub from '~/vue_shared/components/markdown/eventhub';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import WorkItemNotesLoading from '~/work_items/components/notes/work_item_notes_loading.vue';
 import WorkItemNotesActivityHeader from '~/work_items/components/notes/work_item_notes_activity_header.vue';
 import {
@@ -37,6 +36,7 @@ import {
 } from '~/work_items/graphql/cache_utils';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { scrollToTargetOnResize } from '~/lib/utils/resize_observer';
+import { handleLocationHash } from '~/lib/utils/common_utils';
 import { getLocationHash } from '~/lib/utils/url_utility';
 import { collapseSystemNotes } from '~/work_items/notes/collapse_utils';
 import WorkItemDiscussion from '~/work_items/components/notes/work_item_discussion.vue';
@@ -61,7 +61,6 @@ export default {
     WorkItemHistoryOnlyFilterNote,
     WorkItemNotesLoading,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: ['isGroup'],
   props: {
     fullPath: {
@@ -153,6 +152,7 @@ export default {
   data() {
     return {
       isLoadingMore: false,
+      locationHash: getLocationHash(),
       initialSortOrder:
         (AccessorUtilities.canUseLocalStorage()
           ? localStorage.getItem(WORK_ITEM_NOTES_SORT_ORDER_KEY)
@@ -294,6 +294,7 @@ export default {
     },
   },
   mounted() {
+    window.addEventListener('hashchange', this.handleHashChange);
     if (this.shouldScrollToTargetNote) {
       this.cleanupScrollListener = scrollToTargetOnResize();
     }
@@ -306,6 +307,7 @@ export default {
     }
   },
   beforeDestroy() {
+    window.removeEventListener('hashchange', this.handleHashChange);
     if (this.canCreateNote) {
       Mousetrap.unbind(keysFor(ISSUABLE_COMMENT_OR_REPLY), this.quoteReply);
       gfmEventHub.$off('edit-current-user-last-note', this.editCurrentUserLastNote);
@@ -355,7 +357,7 @@ export default {
           after: this.after,
           pageSize: DEFAULT_PAGE_SIZE_NOTES,
           sort: DISCUSSIONS_SORT_ENUM[this.initialSortOrder],
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       update(data) {
@@ -381,6 +383,8 @@ export default {
         {
           document: workItemNoteCreatedSubscription,
           updateQuery(previousResult, { subscriptionData: { data } }) {
+            // A resource event without a synthetic note, such as a work item link event,
+            // arrives as a null note: updateCacheAfterCreatingNote must keep its null check.
             return updateCacheAfterCreatingNote(previousResult, data?.workItemNoteCreated, {
               prepend: this.initialSortOrder === DESC,
             });
@@ -490,7 +494,7 @@ export default {
 
       const discussionId = this.getDiscussionIdFromSelection();
       // The split-view panel is portaled outside #content-body, which is selectionToGfm's default root.
-      const root = this.isDrawer ? this.$el.closest('.work-item-detail-panel') : undefined;
+      const root = this.isDrawer ? this.$el.closest('.js-paneled-view') : undefined;
       const text = await CopyAsGFM.selectionToGfm(root);
 
       // Prevent 'r' being written.
@@ -538,10 +542,20 @@ export default {
     noteId(note) {
       return getIdFromGraphQLId(note.id);
     },
+    async handleHashChange() {
+      this.locationHash = getLocationHash();
+
+      if (!this.locationHash?.startsWith('note_') || this.isDrawer) {
+        return;
+      }
+
+      await this.$nextTick();
+      handleLocationHash();
+    },
     isHashTargeted(discussion) {
       return (
         discussion.notes.nodes.length &&
-        discussion.notes.nodes.some((note) => this.targetNoteHash === `note_${this.noteId(note)}`)
+        discussion.notes.nodes.some((note) => this.locationHash === `note_${this.noteId(note)}`)
       );
     },
     isDiscussionExpandedOnLoad(discussion) {

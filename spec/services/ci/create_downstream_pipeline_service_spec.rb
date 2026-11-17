@@ -413,6 +413,27 @@ RSpec.describe Ci::CreateDownstreamPipelineService, '#execute', feature_category
           expect(subject).to be_success
         end
 
+        context 'when every job in the child pipeline has a rules error' do
+          let(:file_content) do
+            YAML.dump(
+              rspec: {
+                script: 'rspec',
+                rules: [{ changes: { paths: ['README.md'], compare_to: 'invalid-ref' } }]
+              })
+          end
+
+          it 'does not create the child pipeline and drops the bridge', :aggregate_failures do
+            expect { subject }.not_to change { Ci::Pipeline.count }
+            expect(subject).to be_error
+
+            expect(bridge.reload).to be_failed
+            expect(bridge.failure_reason).to eq('downstream_pipeline_creation_failed')
+            expect(bridge.downstream_errors).to contain_exactly(
+              a_string_including('The resulting pipeline would have been empty')
+            )
+          end
+        end
+
         shared_examples 'bridge with a strategy' do
           it 'updates the bridge status to `running`' do
             expect { subject }.to change { bridge.status }.from('pending').to('running')
@@ -466,6 +487,70 @@ RSpec.describe Ci::CreateDownstreamPipelineService, '#execute', feature_category
 
           # it does not auto-cancel pipelines from the same family
           it_behaves_like 'creates a child pipeline'
+        end
+
+        context 'when the parent pipeline ref has been deleted' do
+          shared_examples 'does not create a child pipeline for the deleted ref' do
+            it 'does not create a child pipeline' do
+              expect(pipeline).not_to be_persisted
+              expect(pipeline.errors.full_messages).to include('Reference not found')
+            end
+          end
+
+          context 'when the ref was a merge train ref' do
+            let(:merge_request) { create(:merge_request, source_project: upstream_project) }
+
+            let(:file_content) do
+              YAML.dump(
+                rspec: { script: 'rspec', rules: [{ when: 'always' }] },
+                echo: { script: 'echo', rules: [{ when: 'always' }] })
+            end
+
+            before do
+              upstream_project.repository.create_ref(upstream_pipeline.sha, merge_request.train_ref_path)
+              upstream_pipeline.update!(
+                ref: merge_request.train_ref_path, source: :merge_request_event, merge_request: merge_request)
+              upstream_project.repository.delete_refs(merge_request.train_ref_path)
+            end
+
+            it_behaves_like 'creates a child pipeline'
+
+            it 'fetches only the persistent pipeline ref in child jobs' do
+              build = pipeline.builds.first
+
+              expect(Ci::BuildRunnerPresenter.new(build).refspecs).to eq([
+                "+#{pipeline.sha}:#{pipeline.persistent_ref.path}"
+              ])
+            end
+
+            context 'when skip_reference_existence_check_for_child_pipelines is disabled' do
+              before do
+                stub_feature_flags(skip_reference_existence_check_for_child_pipelines: false)
+              end
+
+              it_behaves_like 'does not create a child pipeline for the deleted ref'
+            end
+          end
+
+          context 'when the ref was a branch' do
+            before do
+              upstream_project.repository.add_branch(user, 'deleted-branch', upstream_pipeline.sha)
+              upstream_pipeline.update!(ref: 'deleted-branch')
+              upstream_project.repository.rm_branch(user, 'deleted-branch')
+            end
+
+            it_behaves_like 'does not create a child pipeline for the deleted ref'
+          end
+
+          context 'when the ref was a tag' do
+            before do
+              upstream_project.repository.add_tag(user, 'deleted-tag', upstream_pipeline.sha)
+              upstream_pipeline.update!(ref: 'deleted-tag', tag: true)
+              upstream_project.repository.rm_tag(user, 'deleted-tag')
+            end
+
+            it_behaves_like 'does not create a child pipeline for the deleted ref'
+          end
         end
 
         context 'when a child job uses needs:pipeline:job with optional: true' do
@@ -1463,6 +1548,25 @@ RSpec.describe Ci::CreateDownstreamPipelineService, '#execute', feature_category
 
       expect(bridge.reload).to be_failed
       expect(bridge.failure_reason).to eq('data_integrity_failure')
+    end
+  end
+
+  context 'when the pipeline variables file is missing from storage', :aggregate_failures do
+    before do
+      downstream_project.add_developer(user)
+
+      create_or_replace_pipeline_variables(upstream_pipeline, key: 'PIPELINE_VARIABLE', value: 'my-value')
+      upstream_pipeline.pipeline_artifacts_pipeline_variables.file.remove!
+      upstream_pipeline.clear_memoization(:variables)
+    end
+
+    it 'drops the bridge without creating a pipeline' do
+      expect { subject }.not_to change { Ci::Pipeline.count }
+
+      expect(subject).to be_error
+      expect(subject.message).to eq('Pipeline variables file is missing')
+      expect(bridge.reload).to be_failed
+      expect(bridge.failure_reason).to eq('pipeline_variables_file_missing')
     end
   end
 

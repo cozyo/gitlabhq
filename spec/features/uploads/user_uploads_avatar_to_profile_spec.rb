@@ -54,7 +54,7 @@ RSpec.describe 'User uploads avatar to profile', feature_category: :user_profile
 
       visit user_path(user)
 
-      avatar_src = page.find(%(img[src*="/uploads/-/system/user/avatar/#{user.id}/dk.png?"]))['src']
+      avatar_src = page.find(%(img[src*="/uploads/-/system/user/avatar/#{user.id}/dk.png?"]), match: :first)['src']
       expect(avatar_src).to include("width=")
 
       # Cheating here to verify something that isn't user-facing, but is important

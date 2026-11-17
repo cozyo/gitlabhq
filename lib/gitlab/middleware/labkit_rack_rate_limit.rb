@@ -27,10 +27,11 @@ module Gitlab
     #
     # The middleware blocks only when an enforcing cohort's rule blocks, or when a
     # rule with no registry entry (a plan rule) blocks, otherwise it never blocks.
-    # The request's own errors propagate (@app.call is not wrapped);
-    # the labkit decision is guarded, so a failure there is tracked and falls open to
-    # Rack::Attack rather than affecting the response. labkit itself also fails open
-    # on any Redis error.
+    # The request's own errors propagate (@app.call is not wrapped), and so do ours
+    # on the way in: the flag reads and request.labkit_facts can reach Redis and the
+    # database, and if those are down the request fails anyway. Outbound decoration
+    # stays guarded, since it runs after @app.call and must never turn a good
+    # response into a 500.
     #
     # Collaborators are referenced lazily inside methods rather than via class-body
     # constants: this file is require_dependency'd from config/application.rb before
@@ -38,13 +39,28 @@ module Gitlab
     # load time.
     class LabkitRackRateLimit
       BLOCK_MESSAGE = 'Rate_Limit_Block'
+      COUNT_HEADERS = %w[RateLimit-Limit RateLimit-Observed RateLimit-Remaining].freeze
+      # The logging team set these to keep lines low on gprd. Raise them with that team.
+      BLOCK_SUMMARY_INTERVAL_SECONDS = 900
+      BLOCK_SUMMARY_MAX_PAIRS = 5
+
+      # Not a constant, for the autoload reason above. The initializer first calls this on
+      # worker start, before any request. The flush thread has no request store, so the
+      # logger is built once: AuthLogger.info would reopen the log file for every line.
+      def self.block_summary
+        @block_summary ||= ::Labkit::RateLimit::BlockSummary.new(
+          logger: ::Gitlab::AuthLogger.build,
+          interval: BLOCK_SUMMARY_INTERVAL_SECONDS,
+          max_pairs: BLOCK_SUMMARY_MAX_PAIRS
+        )
+      end
 
       def initialize(app)
         @app = app
       end
 
       def call(env)
-        decision = guard { run(env) }
+        decision = run(env)
 
         return decision[:response] if decision && decision[:response]
 
@@ -62,14 +78,13 @@ module Gitlab
       # :allow for a bypassed/skipped/unmatched request, otherwise the matched
       # throttle's decision). Returns those results (read again on the way out) and
       # the byte-identical 429 to return in place of calling the app (nil unless an
-      # enforcing cohort's rule blocks), or nil when it did not run (nothing enabled
-      # it, or a guarded failure).
+      # enforcing cohort's rule blocks), or nil when nothing enabled it.
       def run(env)
         return unless any_active_cohort? || plan_rules.active?
 
         request = build_request(env)
         context = with_isolated_throttle_instrumentation { request.labkit_facts }
-        checks = limiters.all.transform_values { |limiter| limiter.check(context) }
+        checks = limiters.all.transform_values { |limiter| limiter.check(context, rule_context: context) }
         results = checks.values
         blocked = enforced_block(results)
         decision = { results: results, response: blocked && throttled_response(blocked) }
@@ -82,6 +97,8 @@ module Gitlab
         # Its own guard, same reason as above. Must follow track: the line reads the
         # state that call records.
         guard { log_block(blocked, context) } if blocked
+
+        guard { count_block(blocked, request) } if blocked
 
         decision
       end
@@ -105,14 +122,14 @@ module Gitlab
       end
 
       # The most constraining evaluation across all limiters, skipping :log rules: a
-      # :log rule never enforces, so its quota is never advertised. Ties keep the
-      # earlier evaluation, as Enumerable#min would.
+      # :log rule never enforces, so its quota is never advertised. Concealed rules
+      # are skipped too. Ties keep the earlier evaluation, as Enumerable#min would.
       def most_constraining_enforced(results)
         evaluation = nil
 
         results.each do |result|
           result.evaluations.each do |counted|
-            next if counted.rule.action == :log
+            next if counted.rule.action == :log || concealed_rules.key?(counted.rule.name)
 
             evaluation = counted if evaluation.nil? || counted < evaluation
           end
@@ -122,8 +139,7 @@ module Gitlab
       end
 
       # The first blocking rule that enforces: a registry rule whose cohort enforces,
-      # or a rule with no entry (a plan rule is only built as :limit when its enforce
-      # flag is on). Nil when none does.
+      # or a plan rule (no registry entry), which enforces whenever it is a :limit rule.
       def enforced_block(results)
         results.find do |result|
           # An unmatched or synthetic-allow result carries no rule, so its cohort can
@@ -141,10 +157,16 @@ module Gitlab
       # limiter check, so reading the decision here never double-counts. Mirrors
       # Gitlab::RackAttack's throttled_responder so a promoted throttle is
       # indistinguishable from the legacy stack to clients.
+      #
+      # A concealed rule's 429 carries its shared name and only the reset headers, so
+      # it doesn't say which of the rules sharing that name blocked.
       def throttled_response(blocked)
+        concealed_name = concealed_rules[blocked.rule.name]
+
         headers = ::Gitlab::RackAttack::RequestThrottleData
-          .from_labkit_result(name: throttle_name_for(blocked.rule.name), result: blocked)
+          .from_labkit_result(name: concealed_name || throttle_name_for(blocked.rule.name), result: blocked)
           &.throttled_response_headers
+        headers = headers&.except(*COUNT_HEADERS) if concealed_name
 
         [429, { 'Content-Type' => 'text/plain' }.merge(headers || {}), [::Gitlab::Throttle.rate_limiting_response_text]]
       end
@@ -171,7 +193,7 @@ module Gitlab
             rule: rule.name,
             # Same keys as the legacy Rack_Attack line, so one saved search reads both.
             # remote_ip is unconditional: counted_by holds the IP only for IP-keyed rules.
-            remote_ip: context[:ip],
+            remote_ip: context[:remote_ip],
             path: context[:path],
             method: context[:method],
             limit: info.resolved_limit,
@@ -180,6 +202,28 @@ module Gitlab
             counted_by: counted_by(rule, context)
           }.merge(::Gitlab::Instrumentation::RateLimitState.payload)
         )
+      end
+
+      # A blocked request never reaches the app, so RequestsRackMiddleware records it as
+      # endpoint_id "unknown". This counts it against the endpoint it was headed for.
+      def count_block(blocked, request)
+        return unless ::Feature.enabled?(
+          :rate_limiter_endpoint_block_summary, ::Feature.current_request, type: :gitlab_com_derisk
+        )
+
+        self.class.block_summary.add(
+          endpoint_id: block_endpoint_id(request) || ::Gitlab::Metrics::RequestsRackMiddleware::ENDPOINT_MISSING,
+          rule: blocked.rule.name
+        )
+      end
+
+      # Reported about once per process: a path that raises would raise on every block of an attack.
+      def block_endpoint_id(request)
+        ::Gitlab::RackAttack::LabkitRateLimit::EndpointResolver.instance.endpoint_id(request.env)
+      rescue StandardError => e
+        ::Gitlab::ErrorTracking.track_exception(e) unless @endpoint_error_reported
+        @endpoint_error_reported = true
+        nil
       end
 
       # The first block is one past the limit. After that only the doublings, so a
@@ -282,6 +326,10 @@ module Gitlab
 
       def plan_rules
         ::Gitlab::RateLimit::PlanRules
+      end
+
+      def concealed_rules
+        plan_rules.concealed_rules
       end
     end
   end

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Types of pipelines
 ---
 
@@ -21,7 +21,7 @@ Multiple types of pipelines can run in a project, including:
 - Merge trains
 - Workload pipelines (for the GitLab Duo Agent Platform only)
 
-These types of pipelines all appear on the **Pipelines** tab of a merge request.
+These types of pipelines all appear on the {{< ui text="Pipelines" >}} tab of a merge request.
 
 ## Branch pipeline
 

@@ -13,6 +13,8 @@ additional_properties:
     description: how long the entire migration request took, including queued time and every entity in it
   imported_objects_count:
     description: total number of objects imported across every entity in the migration request
+  fidelity_rate:
+    description: ratio (0 and up) of objects imported to objects found on the source, summed over trackers that recorded a source object count of at least 1 across the migration request. Omitted when no tracker recorded a source count, such as offline transfers
   migrated_entities_count:
     description: number of entities (top-level and nested) in the migration request that finished successfully
 product_group: import

@@ -41,6 +41,27 @@ RSpec.describe Gitlab::ClickHouse, feature_category: :database do
     end
   end
 
+  describe '.enabled_for_contributions?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject { described_class.enabled_for_contributions? }
+
+    where(:analytics_enabled, :siphon_enabled, :expected) do
+      true  | true  | true
+      true  | false | false
+      false | true  | false
+    end
+
+    with_them do
+      before do
+        allow(described_class).to receive(:enabled_for_analytics?).and_return(analytics_enabled)
+        allow(described_class).to receive(:siphon_enabled?).with('events').and_return(siphon_enabled)
+      end
+
+      it { is_expected.to eq(expected) }
+    end
+  end
+
   describe '.siphon_enabled?' do
     let(:table_name) { 'duo_workflows_workflows' }
 

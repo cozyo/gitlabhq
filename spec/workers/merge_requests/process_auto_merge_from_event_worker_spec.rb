@@ -21,13 +21,57 @@ RSpec.describe MergeRequests::ProcessAutoMergeFromEventWorker, feature_category:
   it_behaves_like 'process auto merge from event worker' do
     let(:data) { { merge_request_id: merge_request_id, project_id: project.id } }
     let(:event) { ::MergeRequests::PipelineCreationCompletedEvent.new(data: data) }
+
+    before do
+      merge_request.update!(auto_merge_enabled: true)
+    end
   end
 
-  it_behaves_like 'subscribes to event' do
+  describe 'PipelineCreationCompletedEvent subscription' do
+    let_it_be_with_reload(:auto_merge_request) do
+      create(:merge_request, :merge_when_checks_pass,
+        source_project: project, source_branch: 'auto-merge', merge_user: user)
+    end
+
+    let(:pipeline_id) { nil }
     let(:event) do
       ::MergeRequests::PipelineCreationCompletedEvent.new(
-        data: { merge_request_id: merge_request.id, project_id: project.id }
+        data: { merge_request_id: auto_merge_request.id, project_id: project.id, pipeline_id: pipeline_id }.compact
       )
+    end
+
+    it_behaves_like 'subscribes to event'
+
+    it 'checks for the merge request on the primary' do
+      lb_session = ::Gitlab::Database::LoadBalancing::SessionMap.current(MergeRequest.load_balancer)
+      allow(::Gitlab::Database::LoadBalancing::SessionMap).to receive(:current).and_call_original
+      allow(::Gitlab::Database::LoadBalancing::SessionMap)
+        .to receive(:current).with(MergeRequest.load_balancer).and_return(lb_session)
+      expect(lb_session).to receive(:use_primary).and_call_original
+
+      ::Gitlab::EventStore.publish(event)
+    end
+
+    context 'when a pipeline was created' do
+      let(:pipeline_id) { non_existing_record_id }
+
+      it_behaves_like 'ignores the published event'
+    end
+
+    context 'when the merge request is closed' do
+      before do
+        auto_merge_request.update_column(:state_id, MergeRequest.available_states[:closed])
+      end
+
+      it_behaves_like 'ignores the published event'
+    end
+
+    context 'when auto-merge is not enabled' do
+      before do
+        auto_merge_request.update_column(:auto_merge_enabled, false)
+      end
+
+      it_behaves_like 'ignores the published event'
     end
   end
 end

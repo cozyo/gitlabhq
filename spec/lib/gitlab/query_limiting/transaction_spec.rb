@@ -142,6 +142,14 @@ RSpec.describe Gitlab::QueryLimiting::Transaction, feature_category: :database d
         )
       end.not_to change { transaction.count }
     end
+
+    it 'does not increment the number of executed queries while counting is skipped' do
+      transaction = described_class.new
+
+      expect do
+        Gitlab::QueryLimiting.without_counting { transaction.increment('SELECT 1') }
+      end.not_to change { transaction.count }
+    end
   end
 
   describe '#raise_error?' do

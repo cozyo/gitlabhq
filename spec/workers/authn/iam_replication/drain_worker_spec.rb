@@ -103,6 +103,28 @@ RSpec.describe Authn::IamReplication::DrainWorker, feature_category: :system_acc
       end
     end
 
+    context 'with an oauth_access_token row' do
+      let(:token_replicator) do
+        instance_double(Authn::IamReplication::OauthAccessTokenReplicator, deliver: :delivered)
+      end
+
+      let_it_be(:token) { create(:oauth_access_token) }
+
+      before do
+        allow(Authn::IamReplication::OauthAccessTokenReplicator).to receive(:new).and_return(token_replicator)
+      end
+
+      it 'delivers through the token replicator and marks the row delivered', :aggregate_failures do
+        row = create(:iam_outbox, entity_type: 'oauth_access_token', entity_id: token.id, event_type: :upsert)
+
+        worker.perform('oauth_access_token', token.id, 'upsert')
+
+        expect(token_replicator).to have_received(:deliver).with(row)
+        expect(Authn::IamReplication::OauthApplicationReplicator).not_to have_received(:new)
+        expect(row.reload.l0_delivered_at).to be_present
+      end
+    end
+
     context 'when the replicator raises a RequestError' do
       before do
         allow(replicator).to receive(:deliver)

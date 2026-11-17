@@ -15,21 +15,14 @@ import { resolveOrganizationScope, splitProjectFullPath } from '~/lib/utils/path
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyMirrorRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyMirrorRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"mirror"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyMirrorRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"mirror"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyMirrorRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyMirrorRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyMirrorRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -41,21 +34,14 @@ export const projectLegacyMirrorRedirectPath = /*#__PURE__*/ (projectFullPath, .
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyTagsRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyTagsRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"tags"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyTagsRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"tags"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyTagsRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyTagsRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyTagsRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -67,21 +53,14 @@ export const projectLegacyTagsRedirectPath = /*#__PURE__*/ (projectFullPath, ...
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyHooksRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyHooksRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"hooks"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyHooksRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"hooks"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyHooksRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyHooksRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyHooksRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -93,21 +72,14 @@ export const projectLegacyHooksRedirectPath = /*#__PURE__*/ (projectFullPath, ..
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyCommitsRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyCommitsRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"commits"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyCommitsRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"commits"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyCommitsRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyCommitsRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyCommitsRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -119,21 +91,14 @@ export const projectLegacyCommitsRedirectPath = /*#__PURE__*/ (projectFullPath, 
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyCommitRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyCommitRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"commit"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyCommitRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"commit"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyCommitRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyCommitRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyCommitRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -145,21 +110,14 @@ export const projectLegacyCommitRedirectPath = /*#__PURE__*/ (projectFullPath, .
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyFindFileRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyFindFileRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"find_file"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyFindFileRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"find_file"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyFindFileRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyFindFileRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyFindFileRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -171,21 +129,14 @@ export const projectLegacyFindFileRedirectPath = /*#__PURE__*/ (projectFullPath,
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyFilesRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyFilesRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"files"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyFilesRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"files"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyFilesRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyFilesRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyFilesRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -197,21 +148,14 @@ export const projectLegacyFilesRedirectPath = /*#__PURE__*/ (projectFullPath, ..
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyCompareRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyCompareRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"compare"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyCompareRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"compare"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyCompareRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyCompareRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyCompareRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -223,21 +167,14 @@ export const projectLegacyCompareRedirectPath = /*#__PURE__*/ (projectFullPath, 
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyCycleAnalyticsRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyCycleAnalyticsRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"cycle_analytics"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyCycleAnalyticsRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"cycle_analytics"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyCycleAnalyticsRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyCycleAnalyticsRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyCycleAnalyticsRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -249,21 +186,14 @@ export const projectLegacyCycleAnalyticsRedirectPath = /*#__PURE__*/ (projectFul
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyMattermostRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyMattermostRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"mattermost"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyMattermostRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"mattermost"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyMattermostRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyMattermostRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyMattermostRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -275,21 +205,14 @@ export const projectLegacyMattermostRedirectPath = /*#__PURE__*/ (projectFullPat
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyVariablesRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyVariablesRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"variables"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyVariablesRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"variables"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyVariablesRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyVariablesRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyVariablesRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -301,21 +224,14 @@ export const projectLegacyVariablesRedirectPath = /*#__PURE__*/ (projectFullPath
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyTriggersRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyTriggersRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"triggers"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyTriggersRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"triggers"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyTriggersRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyTriggersRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyTriggersRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -327,21 +243,14 @@ export const projectLegacyTriggersRedirectPath = /*#__PURE__*/ (projectFullPath,
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyEnvironmentsRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyEnvironmentsRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"environments"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyEnvironmentsRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"environments"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyEnvironmentsRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyEnvironmentsRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyEnvironmentsRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -353,21 +262,14 @@ export const projectLegacyEnvironmentsRedirectPath = /*#__PURE__*/ (projectFullP
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyProtectedEnvironmentsRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyProtectedEnvironmentsRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"protected_environments"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyProtectedEnvironmentsRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"protected_environments"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyProtectedEnvironmentsRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyProtectedEnvironmentsRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyProtectedEnvironmentsRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -379,21 +281,14 @@ export const projectLegacyProtectedEnvironmentsRedirectPath = /*#__PURE__*/ (pro
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyErrorTrackingRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyErrorTrackingRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"error_tracking"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyErrorTrackingRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"error_tracking"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyErrorTrackingRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyErrorTrackingRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyErrorTrackingRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -405,21 +300,14 @@ export const projectLegacyErrorTrackingRedirectPath = /*#__PURE__*/ (projectFull
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyAlertManagementRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyAlertManagementRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"alert_management"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyAlertManagementRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"alert_management"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyAlertManagementRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyAlertManagementRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyAlertManagementRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -431,21 +319,14 @@ export const projectLegacyAlertManagementRedirectPath = /*#__PURE__*/ (projectFu
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyServerlessRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyServerlessRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"serverless"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyServerlessRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"serverless"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyServerlessRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyServerlessRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyServerlessRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -457,21 +338,14 @@ export const projectLegacyServerlessRedirectPath = /*#__PURE__*/ (projectFullPat
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyClustersRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyClustersRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"clusters"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyClustersRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"clusters"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyClustersRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyClustersRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyClustersRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -483,21 +357,14 @@ export const projectLegacyClustersRedirectPath = /*#__PURE__*/ (projectFullPath,
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyAuditEventsRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyAuditEventsRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"audit_events"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyAuditEventsRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"audit_events"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyAuditEventsRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyAuditEventsRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyAuditEventsRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -509,21 +376,14 @@ export const projectLegacyAuditEventsRedirectPath = /*#__PURE__*/ (projectFullPa
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyWikisRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyWikisRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"wikis"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyWikisRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"wikis"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyWikisRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyWikisRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyWikisRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -535,21 +395,14 @@ export const projectLegacyWikisRedirectPath = /*#__PURE__*/ (projectFullPath, ..
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyMergeRequestsRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyMergeRequestsRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"merge_requests"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyMergeRequestsRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"merge_requests"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyMergeRequestsRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyMergeRequestsRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyMergeRequestsRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -561,21 +414,14 @@ export const projectLegacyMergeRequestsRedirectPath = /*#__PURE__*/ (projectFull
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyVulnerabilityFeedbackRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyVulnerabilityFeedbackRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"vulnerability_feedback"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyVulnerabilityFeedbackRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"vulnerability_feedback"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyVulnerabilityFeedbackRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyVulnerabilityFeedbackRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyVulnerabilityFeedbackRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -587,21 +433,14 @@ export const projectLegacyVulnerabilityFeedbackRedirectPath = /*#__PURE__*/ (pro
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacySecurityRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacySecurityRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"security"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacySecurityRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"security"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacySecurityRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacySecurityRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacySecurityRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -613,21 +452,14 @@ export const projectLegacySecurityRedirectPath = /*#__PURE__*/ (projectFullPath,
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyDependenciesRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyDependenciesRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"dependencies"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyDependenciesRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"dependencies"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyDependenciesRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyDependenciesRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyDependenciesRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -639,21 +471,14 @@ export const projectLegacyDependenciesRedirectPath = /*#__PURE__*/ (projectFullP
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyIssuesRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyIssuesRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"issues"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyIssuesRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"issues"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyIssuesRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyIssuesRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyIssuesRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -665,21 +490,14 @@ export const projectLegacyIssuesRedirectPath = /*#__PURE__*/ (projectFullPath, .
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyPipelinesRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyPipelinesRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"pipelines"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyPipelinesRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"pipelines"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyPipelinesRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyPipelinesRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyPipelinesRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -691,21 +509,14 @@ export const projectLegacyPipelinesRedirectPath = /*#__PURE__*/ (projectFullPath
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyPipelineSchedulesRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyPipelineSchedulesRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyPipelineSchedulesRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"pipeline_schedules"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyPipelineSchedulesRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyPipelineSchedulesRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyPipelineSchedulesRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -717,21 +528,14 @@ export const projectLegacyPipelineSchedulesRedirectPath = /*#__PURE__*/ (project
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacyRunnersRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacyRunnersRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"runners"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacyRunnersRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"runners"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacyRunnersRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacyRunnersRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacyRunnersRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**
@@ -743,21 +547,14 @@ export const projectLegacyRunnersRedirectPath = /*#__PURE__*/ (projectFullPath, 
  *
  * @param {string} projectFullPath
  * @param {object | undefined} options
- * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const projectLegacySnippetsRedirectPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectLegacySnippetsRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"snippets"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]);
   const _namespaceProjectLegacySnippetsRedirectPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"rest":{},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"snippets"],[2,[1,[2,[7,"/"],[5,[3,"rest"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]);
 
   const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-  if (organizationPath) {
-    return _organizationNamespaceProjectLegacySnippetsRedirectPath(organizationPath, namespacePath, projectPath, ...routeArgs);
-  }
-
-  return _namespaceProjectLegacySnippetsRedirectPath(namespacePath, projectPath, ...routeArgs);
+  return _namespaceProjectLegacySnippetsRedirectPath(namespacePath, projectPath, ...args);
 };
 
 /**

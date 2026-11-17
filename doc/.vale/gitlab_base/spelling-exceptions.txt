@@ -61,6 +61,7 @@ autoloaded
 autoloader
 autoloading
 automatable
+automations
 autoscale
 autoscaled
 autoscaler
@@ -208,6 +209,7 @@ Configs
 Consul
 containerd
 Contentful
+Corepack
 Corosync
 corpuses
 Cosign
@@ -1291,6 +1293,7 @@ URIs
 URL
 userland
 UUIDs
+uv
 Vagrantfile
 validator
 validators

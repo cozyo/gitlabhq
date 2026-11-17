@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Log system
 description: Access comprehensive logging and monitoring capabilities.
 ---
@@ -265,6 +265,18 @@ additionally log `openbao_calls` and `openbao_duration_s`, which correspond to:
 
 - `openbao_calls`: Total number of calls to OpenBao
 - `openbao_duration_s`: Total time taken by OpenBao calls
+
+[In GitLab 19.6 and later](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267120), requests that
+query [ClickHouse](../../integration/clickhouse.md) additionally log:
+
+- `clickhouse_queries_count`: Total number of ClickHouse queries
+- `clickhouse_rows_read`: Total number of rows ClickHouse read to answer those queries
+- `clickhouse_bytes_read`: Total number of bytes ClickHouse read to answer those queries
+- `clickhouse_duration_s`: Total time taken by ClickHouse queries
+- `clickhouse_read_duration_s`: Time taken by queries run with `ClickHouse::Client.select`
+  (GitLab 19.7 and later)
+- `clickhouse_execute_duration_s`: Time taken by all other queries, such as inserts and
+  `ClickHouse::Client.execute` calls (GitLab 19.7 and later)
 
 [In GitLab 19.5 and later](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256645), requests that
 the LabKit rate limiter evaluates also log `rate_limit_state`. The field is added to the
@@ -660,6 +672,22 @@ file. For example:
 }
 ```
 
+Jobs enqueued by a request, or by another job, share the `correlation_id` of that request or job.
+The `correlation_duration_s` field is the time in seconds since the root request or job of that chain
+started, so a filter like `correlation_duration_s > 3600` finds jobs that belong to a long-running chain.
+The start time does not cross HTTP or gRPC calls, so a chain that passes through a request, for example
+when a job pushes to a repository and Gitaly calls the internal API, starts a new measurement at that request.
+The `correlation_depth` field is the depth of the job in that chain. A job enqueued by a request, or outside
+one, has depth 1, and a job enqueued by another job is one deeper than that job, so a filter like
+`correlation_depth > 100` finds jobs that keep enqueueing themselves.
+Sidekiq pushes retried, deferred, and scheduled jobs again, and both fields keep their values across such a
+push. The duration therefore includes retry backoff and the delay of a scheduled job, and the depth of the
+job does not change.
+
+> [!flag]
+> The availability of `correlation_duration_s` and `correlation_depth` is controlled by the
+> `log_correlation_duration` feature flag. This flag is disabled by default.
+
 Instead of JSON logs, you can opt to generate text logs for Sidekiq. For example:
 
 ```plaintext
@@ -899,10 +927,130 @@ This file contains the JSON version of the logs in `auth.log`, for example:
     "message":"Rack_Attack",
     "env":"blocklist",
     "remote_ip":"x.x.x.x",
-    "request_method":"GET",
+    "method":"GET",
     "path":"/group/project.git/info/refs?service=git-upload-pack"
 }
 ```
+
+### `Rate_Limit_Block` messages
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258338) in GitLab 19.5.
+- `remote_ip`, `path`, and `method` fields [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265941) in GitLab 19.6.
+
+{{< /history >}}
+
+When the LabKit rate limiter blocks a request, GitLab returns a `429` status code
+before the request reaches a controller or an API endpoint.
+`production_json.log` and `api_json.log` have no entry for the blocked request.
+Instead, GitLab logs a `Rate_Limit_Block` message to `auth_json.log`.
+
+To limit the log volume, GitLab does not log a message for every blocked request.
+GitLab logs a message only when the request count of a rule reaches one of these values:
+
+- One more than the limit.
+- Two, four, eight, or a higher power of two times the limit.
+
+For example, for a limit of 60 requests each hour, GitLab logs a message for requests 61, 120, 240, and 480 in that hour.
+The count is separate for each client that the rule counts, as shown in the `counted_by` field.
+
+For example:
+
+```json
+{
+    "severity":"ERROR",
+    "time":"2026-10-30T09:21:14.512Z",
+    "correlation_id":"01JBRZ6Q7J5Y0T8V2N4K6M8P0R",
+    "message":"Rate_Limit_Block",
+    "status":429,
+    "matched":"throttle_unauthenticated_api",
+    "rule":"unauthenticated_api",
+    "remote_ip":"x.x.x.x",
+    "path":"/api/v4/projects",
+    "method":"GET",
+    "limit":500,
+    "period_s":60,
+    "count":501,
+    "counted_by":{"ip":"x.x.x.x"},
+    "rate_limit_state":["rack_request:unauthenticated_api:block"]
+}
+```
+
+The message has these fields:
+
+| Field              | Description |
+| ------------------ | ----------- |
+| `severity`         | Always `ERROR`. |
+| `time`             | Time that GitLab logged the message, in UTC. |
+| `correlation_id`   | Correlation ID of the blocked request that GitLab logged. |
+| `message`          | Always `Rate_Limit_Block`. |
+| `status`           | Always `429`. |
+| `matched`          | Name of the throttle that blocked the request. For a rule with no throttle, the name of the rule. The `Rack_Attack` message uses the same field name. |
+| `rule`             | Name of the LabKit rule that blocked the request. |
+| `remote_ip`        | IP address of the client. GitLab logs this field for every rule, also for rules that count requests by requester. |
+| `path`             | Path of the request, without the query string. If GitLab is installed under a relative URL, the path does not include the relative URL. The `path` field of a `Rack_Attack` message includes both. |
+| `method`           | HTTP method of the request. |
+| `limit`            | Number of requests that the rule allows in each period. |
+| `period_s`         | Length of the period, in seconds. |
+| `count`            | Number of requests that the rule counted for this client in the current period. |
+| `counted_by`       | Values that the rule counts requests by, for example `ip` for a rule that counts by IP address. For a rule that counts by authenticated requester, the field contains `requester_type` (`user` or `deploy_token`) and `requester_id`. Some rules count by other values, such as `aid`. For an IPv6 client, the `ip` value can be the network of the client instead of its exact address. |
+| `rate_limit_state` | Rate limit rules that counted the request or ended the check. The format is the same as the `rate_limit_state` field in `production_json.log`. |
+
+To find the requests that GitLab blocked for a user or an IP address:
+
+1. In `auth_json.log`, search for `Rate_Limit_Block` messages in the time period of the problem.
+1. Filter the messages by `counted_by`, `remote_ip`, or `path`.
+
+GitLab does not log most blocked requests, so most blocked requests have no `Rate_Limit_Block` message.
+If you search for the `correlation_id` of a blocked request, you find a `Rate_Limit_Block` message only if GitLab logged that request.
+
+### `rate_limit_block_summary` messages
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268019) in GitLab 19.6 [with a feature flag](../feature_flags/_index.md) named `rate_limiter_endpoint_block_summary`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Each Puma worker counts the requests that the LabKit rate limiter blocks, by endpoint and rule.
+About every 15 minutes, the worker logs one `rate_limit_block_summary` message to `auth_json.log`
+for each endpoint and rule that it blocked requests for.
+When a worker stops gracefully, it logs the counts it has left.
+
+Each message has the counts of one worker only.
+To get the number of blocked requests for an endpoint, add the `block_count` values of all messages in the time period.
+
+Each worker counts up to five endpoint and rule pairs in each period.
+The worker counts the blocks for any other pair in one message, with `endpoint_id` and `rate_limit_rule` set to `other`.
+
+For example:
+
+```json
+{
+    "severity":"INFO",
+    "time":"2026-11-05T09:25:00.104Z",
+    "message":"rate_limit_block_summary",
+    "endpoint_id":"GET /api/:version/projects",
+    "rate_limit_rule":"unauthenticated_api",
+    "block_count":42
+}
+```
+
+The message has these fields:
+
+| Field             | Description |
+| ----------------- | ----------- |
+| `severity`        | Always `INFO`. |
+| `time`            | Time that GitLab logged the message, in UTC. |
+| `message`         | Always `rate_limit_block_summary`. |
+| `endpoint_id`     | Endpoint that the blocked requests were for. `unknown` when GitLab cannot find the endpoint without a database lookup, such as for project and group pages, and for an API path with no endpoint. `other` for the blocks of pairs over the limit of five. |
+| `rate_limit_rule` | Name of the LabKit rule that blocked the requests. The same value as the `rule` field of a `Rate_Limit_Block` message. `other` for the blocks of pairs over the limit of five. |
+| `block_count`     | Number of requests that the rule blocked for this endpoint on this worker since the worker's previous message. |
 
 ## `graphql_json.log`
 
@@ -1272,7 +1420,7 @@ The log file is located at:
 {{< /history >}}
 
 The `mcp.log` file logs information related to the
-[GitLab MCP server](../../user/gitlab_duo/model_context_protocol/mcp_server.md). Logging includes
+[GitLab MCP server](../../user/model_context_protocol/mcp_server.md). Logging includes
 MCP server availability denials, with a `denial_reason` field that explains why a request was
 refused.
 
@@ -1285,6 +1433,12 @@ Tool calls are logged with a `tool_status` field that records how the call ended
 | `unauthorized` | The user lacks access to the resource. The message returned to the agent might say the resource was not found. |
 | `not_found` | The resource does not exist, or could not be distinguished from one the user cannot see. |
 | `error` | A backend or downstream failure, or a failure the tool could not categorize. |
+
+Calls to tools that run a REST API route also include a `status` field with the HTTP status code
+that the route returned, for example `404`. Unlike `tool_status`, which groups outcomes into
+categories, `status` is the exact HTTP status code. The route runs inside the MCP request, so it has
+no `api_json.log` line of its own. The MCP request is logged once in `api_json.log` as a `POST`
+to `/api/:version/mcp`.
 
 When a tool raises an unexpected exception, it is reported to the error tracking service.
 `error_type` is recorded only for unknown tool names, with `not_found`.
@@ -1301,9 +1455,25 @@ line also has `declared_client_name` and `declared_client_version` fields from t
 the request. The values are reported by the client and are not verified. Each value is truncated
 to 64 characters.
 
+Calls to tools that run one of several underlying tools, such as `search` or `save_merge_request`,
+also include a `dispatched_tool_name` field. It records which underlying tool handled the call,
+for example `gitlab_search_in_project`.
+
+When a tool runs database queries, the `tool_call` line includes database fields that count only
+the queries the tool ran. Queries for authentication and tool lookup are not included.
+The fields have the same names as in `api_json.log`, for example `db_count`, `db_main_count`, and
+`db_main_duration_s`. `db_duration_s` is the total query time across all databases.
+Fields whose value did not change are left out. The `*_txn_max_duration_s` fields are always
+left out, because they hold the longest transaction in the whole request. Calls to unknown tools
+and calls denied by tool rules have no database fields.
+
+For tool calls from a GitLab Duo Agent Platform session, the `tool_call` line has a `meta.duo_workflow_id`
+field with the session ID. Workhorse reports this value, and GitLab does not verify it.
+
 When a GitLab Duo session is created through the MCP server, a line with `event_name` set to
 `duo_session_created` is logged. This line has `source_type` set to `mcp`.
-The `duo_workflow_id` field holds the session ID.
+The `duo_workflow_id` field holds the session ID. The `mcp_client_name` and `mcp_client_version`
+fields hold the MCP client that created the session, when the client identifies itself.
 The line also shows which flow or agent the session runs, in the fields `item_type`, `flow_name`,
 `component_name`, `custom_item_id`, `item_version`, and `item_schema_version`.
 Fields that do not apply are left out.

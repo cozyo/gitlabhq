@@ -15,6 +15,14 @@ class RootController < Dashboard::ProjectsController
   before_action :redirect_unlogged_user, if: -> { current_user.nil? }
   before_action :redirect_logged_user, if: -> { current_user.present? }
 
+  # The homepage renders here for users routed to it from `/`, not only via
+  # DashboardController#home, so its to-do widget needs the flag on both paths.
+  before_action only: [:index] do
+    push_frontend_feature_flag(:review_decision_todo_actions, current_user)
+  end
+
+  feature_category :navigation, [:index]
+
   CACHE_CONTROL_HEADER = 'no-store'
 
   DASHBOARD_PATHS = {

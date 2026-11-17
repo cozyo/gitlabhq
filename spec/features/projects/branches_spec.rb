@@ -167,7 +167,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
 
         delete_branch_and_confirm
 
-        expect(page).to have_content('Branch was deleted')
+        expect(page).to have_content(/Branch \S+ was deleted\./)
       end
     end
 
@@ -251,7 +251,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
 
         delete_branch_and_confirm
 
-        expect(page).to have_content('Branch was deleted')
+        expect(page).to have_content('Branch fix was deleted.')
 
         page.refresh
 
@@ -295,7 +295,9 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
       visit project_branches_path(project)
 
       page.within first('.all-branches li') do
-        expect(page).to have_content 'New'
+        branch_name = find_by_testid('branch-link').text
+
+        expect(page).to have_css("a[aria-label='New merge request from #{branch_name}']", text: 'New')
       end
     end
 
@@ -310,7 +312,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
         visit project_branches_path(project)
 
         page.within first('.all-branches li') do
-          expect(page).not_to have_content 'New'
+          expect(page).not_to have_css("a[aria-label^='New merge request from']")
         end
       end
 
@@ -378,7 +380,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
 
     it 'does not show merge request button' do
       page.within first('.all-branches li') do
-        expect(page).not_to have_content 'New'
+        expect(page).not_to have_css("a[aria-label^='New merge request from']")
       end
     end
   end
@@ -503,7 +505,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
     find_by_testid('delete-branch-button').click
 
     within '.modal-footer' do
-      click_button 'Yes, delete branch'
+      click_button 'Delete branch'
     end
   end
 

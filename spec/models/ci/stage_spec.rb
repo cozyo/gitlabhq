@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Ci::Stage, :models, feature_category: :continuous_integration do
-  let_it_be(:pipeline) { create(:ci_empty_pipeline) }
+  let_it_be(:pipeline) { create(:ci_pipeline) }
 
   let(:stage) { create(:ci_stage, pipeline: pipeline, project: pipeline.project) }
 
@@ -96,7 +96,7 @@ RSpec.describe Ci::Stage, :models, feature_category: :continuous_integration do
     end
 
     with_them do
-      it do
+      it 'returns true only when the transition is not a loopback or excluded' do
         stage.status = from_status.to_s
 
         if from_status != to_status && transitionable?(from_status, to_status)

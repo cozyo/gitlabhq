@@ -2,6 +2,8 @@
 
 module SupplyChain
   class SigningCertificate < ::ApplicationRecord
+    include Expirable
+
     CERTIFICATE_MAX_LENGTH = 3072
     # Above the usual guideline for encrypted attributes because PEM private
     # keys are inherently large (RSA-2048 is ~1.7KB, RSA-8192 is ~6.4KB).

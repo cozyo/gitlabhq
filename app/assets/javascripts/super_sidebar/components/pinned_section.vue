@@ -2,12 +2,13 @@
 import { s__ } from '~/locale';
 import Draggable from '~/lib/utils/vue3compat/draggable_compat.vue';
 import { setCookie, getCookie } from '~/lib/utils/common_utils';
+import { saveSessionStorageValue } from '~/lib/utils/local_storage';
 import {
   PINNED_NAV_STORAGE_KEY,
   SIDEBAR_PINS_EXPANDED_COOKIE,
   SIDEBAR_COOKIE_EXPIRATION,
 } from '../constants';
-import { isPinnedGroupExpanded, setPinnedGroupExpanded } from '../utils';
+import { isPinnedGroupExpanded, pinnedGroupCollapseKey, setPinnedGroupExpanded } from '../utils';
 import MenuSection from './menu_section.vue';
 import NavItem from './nav_item.vue';
 
@@ -73,7 +74,7 @@ export default {
       default: () => ({}),
     },
   },
-  emits: ['pin-remove', 'pin-reorder'],
+  emits: ['collapse-toggle', 'pin-remove', 'pin-reorder'],
   data() {
     const storedExpanded = this.groupItem
       ? isPinnedGroupExpanded(this.pinnedGroupCollapseKey())
@@ -149,10 +150,9 @@ export default {
     },
   },
   methods: {
-    // Scoped by panel so the same category id stays independent across the
-    // project and group sidebars. A method, not a computed, so data() can reuse it.
+    // A method, not a computed, so data() can reuse it.
     pinnedGroupCollapseKey() {
-      return this.groupItem ? `${this.panelType}-${this.groupItem.id}` : null;
+      return this.groupItem ? pinnedGroupCollapseKey(this.panelType, this.groupItem.id) : null;
     },
     updateDraggableItems(items) {
       this.draggableItems = items;
@@ -172,11 +172,15 @@ export default {
         return { ...i, title };
       });
     },
+    onCollapseToggle(expanded) {
+      this.expanded = expanded;
+      this.$emit('collapse-toggle', expanded);
+    },
     onPinRemove(itemId, itemTitle) {
       this.$emit('pin-remove', itemId, itemTitle, { fromPinnedSection: true });
     },
     writePinnedClick() {
-      sessionStorage.setItem(PINNED_NAV_STORAGE_KEY, true);
+      saveSessionStorageValue(PINNED_NAV_STORAGE_KEY, true);
     },
   },
 };
@@ -189,8 +193,9 @@ export default {
     :has-flyout="hasFlyout"
     :headerless="headerless"
     :bold-title="Boolean(groupItem)"
+    :reveal-chevron-on-hover="Boolean(groupItem)"
     :async-count="asyncCount"
-    @collapse-toggle="expanded = $event"
+    @collapse-toggle="onCollapseToggle"
     @pin-remove="onPinRemove"
     @nav-link-click="writePinnedClick"
   >

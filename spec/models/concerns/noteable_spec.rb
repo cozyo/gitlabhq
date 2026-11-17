@@ -310,88 +310,6 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
       allow(subject).to receive(:resolvable_discussions).and_return([first_discussion, second_discussion, third_discussion])
     end
 
-    describe '#discussions_resolvable?' do
-      context 'when all discussions are unresolvable' do
-        before do
-          allow(first_discussion).to receive(:resolvable?).and_return(false)
-          allow(second_discussion).to receive(:resolvable?).and_return(false)
-          allow(third_discussion).to receive(:resolvable?).and_return(false)
-        end
-
-        it 'returns false' do
-          expect(subject.discussions_resolvable?).to be false
-        end
-      end
-
-      context 'when some discussions are unresolvable and some discussions are resolvable' do
-        before do
-          allow(first_discussion).to receive(:resolvable?).and_return(true)
-          allow(second_discussion).to receive(:resolvable?).and_return(false)
-          allow(third_discussion).to receive(:resolvable?).and_return(true)
-        end
-
-        it 'returns true' do
-          expect(subject.discussions_resolvable?).to be true
-        end
-      end
-
-      context 'when all discussions are resolvable' do
-        before do
-          allow(first_discussion).to receive(:resolvable?).and_return(true)
-          allow(second_discussion).to receive(:resolvable?).and_return(true)
-          allow(third_discussion).to receive(:resolvable?).and_return(true)
-        end
-
-        it 'returns true' do
-          expect(subject.discussions_resolvable?).to be true
-        end
-      end
-    end
-
-    describe '#discussions_resolved?' do
-      context 'when discussions are not resolvable' do
-        before do
-          allow(subject).to receive(:discussions_resolvable?).and_return(false)
-        end
-
-        it 'returns false' do
-          expect(subject.discussions_resolved?).to be false
-        end
-      end
-
-      context 'when discussions are resolvable' do
-        before do
-          allow(subject).to receive(:discussions_resolvable?).and_return(true)
-
-          allow(first_discussion).to receive(:resolvable?).and_return(true)
-          allow(second_discussion).to receive(:resolvable?).and_return(false)
-          allow(third_discussion).to receive(:resolvable?).and_return(true)
-        end
-
-        context 'when all resolvable discussions are resolved' do
-          before do
-            allow(first_discussion).to receive(:resolved?).and_return(true)
-            allow(third_discussion).to receive(:resolved?).and_return(true)
-          end
-
-          it 'returns true' do
-            expect(subject.discussions_resolved?).to be true
-          end
-        end
-
-        context 'when some resolvable discussions are not resolved' do
-          before do
-            allow(first_discussion).to receive(:resolved?).and_return(true)
-            allow(third_discussion).to receive(:resolved?).and_return(false)
-          end
-
-          it 'returns false' do
-            expect(subject.discussions_resolved?).to be false
-          end
-        end
-      end
-    end
-
     describe '#discussions_to_be_resolved' do
       before do
         allow(first_discussion).to receive(:to_be_resolved?).and_return(true)
@@ -429,6 +347,38 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
         it 'allows a user to resolve the discussions' do
           expect(subject.discussions_can_be_resolved_by?(user)).to be(false)
         end
+      end
+    end
+  end
+
+  describe '#discussions_resolved?' do
+    let_it_be(:merge_request) { create(:merge_request) }
+
+    subject(:discussions_resolved) { merge_request.discussions_resolved? }
+
+    context 'when there are no resolvable notes' do
+      before_all do
+        create(:note_on_merge_request, noteable: merge_request, project: merge_request.project)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when there are resolvable notes' do
+      before_all do
+        create(:discussion_note_on_merge_request, :resolved, noteable: merge_request, project: merge_request.project)
+      end
+
+      context 'when all resolvable notes are resolved' do
+        it { is_expected.to be(true) }
+      end
+
+      context 'when a resolvable note is not resolved' do
+        before_all do
+          create(:discussion_note_on_merge_request, noteable: merge_request, project: merge_request.project)
+        end
+
+        it { is_expected.to be(false) }
       end
     end
   end
@@ -519,7 +469,7 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
     let_it_be(:user) { create(:user) }
     let_it_be(:source_branch) { 'compare-with-merge-head-source' }
 
-    let(:issue) { create(:issue, project: project) }
+    let(:issue) { build_stubbed(:issue, project: project) }
     let(:snippet) { build(:personal_snippet) }
 
     context 'incoming email enabled' do

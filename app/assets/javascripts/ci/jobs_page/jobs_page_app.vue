@@ -56,7 +56,8 @@ export default {
         };
       },
       error(error) {
-        this.error = this.$options.i18n.jobsFetchErrorMsg;
+        // GraphQL errors explain invalid filter combinations, such as name with the Trigger kind
+        this.error = error.graphQLErrors?.[0]?.message || this.$options.i18n.jobsFetchErrorMsg;
         reportToSentry(this.$options.name, error);
       },
       result({ data }) {
@@ -80,27 +81,23 @@ export default {
                 },
               },
             ) {
-              if (ciJobProcessed) {
-                const jobs = previousData?.project?.jobs?.nodes || [];
-                const { updatedJobs, processedJobDone } = updateJobsNodes(jobs, ciJobProcessed);
+              const jobs = previousData?.project?.jobs?.nodes || [];
+              const { updatedJobs, processedJobDone } = updateJobsNodes(jobs, ciJobProcessed);
 
-                if (!processedJobDone) {
-                  updatedJobs.unshift(ciJobProcessed);
-                }
-
-                return {
-                  ...previousData,
-                  project: {
-                    ...previousData.project,
-                    jobs: {
-                      ...previousData.project.jobs,
-                      nodes: updatedJobs,
-                    },
-                  },
-                };
+              if (!processedJobDone) {
+                updatedJobs.unshift(ciJobProcessed);
               }
 
-              return previousData;
+              return {
+                ...previousData,
+                project: {
+                  ...previousData.project,
+                  jobs: {
+                    ...previousData.project.jobs,
+                    nodes: updatedJobs,
+                  },
+                },
+              };
             },
           });
         }

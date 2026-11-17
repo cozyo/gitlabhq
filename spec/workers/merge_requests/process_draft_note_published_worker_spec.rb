@@ -19,10 +19,24 @@ RSpec.describe MergeRequests::ProcessDraftNotePublishedWorker, feature_category:
     expect_next_instance_of(TodoService) do |todo_service|
       expect(todo_service)
         .to receive(:new_review)
-        .with(merge_request, user)
+        .with(merge_request, user, review: nil, review_state: nil)
     end
 
     consume_event(subscriber: described_class, event: approved_event)
+  end
+
+  context 'with the state the review was submitted with' do
+    let(:data) { { current_user_id: user.id, merge_request_id: merge_request.id, reviewer_state: 'approved' } }
+
+    it 'passes it to TodoService#new_review' do
+      expect_next_instance_of(TodoService) do |todo_service|
+        expect(todo_service)
+          .to receive(:new_review)
+          .with(merge_request, user, review: nil, review_state: 'approved')
+      end
+
+      consume_event(subscriber: described_class, event: approved_event)
+    end
   end
 
   context 'with review for merge request' do
@@ -42,6 +56,16 @@ RSpec.describe MergeRequests::ProcessDraftNotePublishedWorker, feature_category:
         expect(notification_service)
           .to receive(:new_review)
                 .with(review, summary_note.id)
+      end
+
+      consume_event(subscriber: described_class, event: approved_event)
+    end
+
+    it 'passes the review to TodoService#new_review' do
+      expect_next_instance_of(TodoService) do |todo_service|
+        expect(todo_service)
+          .to receive(:new_review)
+          .with(merge_request, user, review: review, review_state: nil)
       end
 
       consume_event(subscriber: described_class, event: approved_event)

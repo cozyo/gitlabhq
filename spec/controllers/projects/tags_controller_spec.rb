@@ -17,6 +17,35 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
       expect(assigns(:tags).map(&:name)).to include('v1.1.0', 'v1.0.0')
     end
 
+    context 'when requesting a later page' do
+      before do
+        allow(Kaminari.config).to receive(:default_per_page).and_return(2)
+      end
+
+      it 'returns the remaining tags and the full total', :aggregate_failures do
+        get :index, params: {
+          namespace_id: project.namespace.to_param, project_id: project,
+          sort: 'name_asc', page: 2, per_page: 2
+        }
+
+        expect(assigns(:tags).map(&:name)).to eq(['v1.1.1'])
+        expect(assigns(:tags).total_count).to eq(3)
+        expect(assigns(:tags).total_pages).to eq(2)
+      end
+
+      it 'paginates the complete search results', :aggregate_failures do
+        allow(Kaminari.config).to receive(:default_per_page).and_return(1)
+
+        get :index, params: {
+          namespace_id: project.namespace.to_param, project_id: project,
+          sort: 'name_asc', search: 'v1.1', page: 2, per_page: 1
+        }
+
+        expect(assigns(:tags).map(&:name)).to eq(['v1.1.1'])
+        expect(assigns(:tags).total_count).to eq(2)
+      end
+    end
+
     context 'when batch loading signatures' do
       let(:per_page_limit) { 2 }
       let(:tags) do
@@ -216,15 +245,12 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
       sign_in(user)
     end
 
-    let(:release_description) { nil }
-
     subject(:request) do
       post(:create, params: {
         namespace_id: project.namespace.to_param,
         project_id: project,
         tag_name: '1.0',
-        ref: 'master',
-        release_description: release_description
+        ref: 'master'
       })
     end
 
@@ -254,47 +280,21 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
       end
     end
 
-    # TODO: remove this with the release creation moved to it's own form https://gitlab.com/gitlab-org/gitlab/-/issues/214245
-    context 'when release description is set' do
-      let(:release_description) { 'some release description' }
-
-      it 'creates tag and release' do
-        subject
-
-        expect(response).to have_gitlab_http_status(:found)
-        expect(project.repository.find_tag('1.0')).to be_present
-
-        release = project.releases.find_by_tag!('1.0')
-
-        expect(release).to be_present
-        expect(release.description).to eq(release_description)
+    context 'when tag creation fails' do
+      subject(:request) do
+        post(:create, params: {
+          namespace_id: project.namespace.to_param,
+          project_id: project,
+          tag_name: 'v1.0.0',
+          ref: 'master'
+        })
       end
 
-      it 'passes the last pipeline for evidence creation', :sidekiq_inline do
-        sha = project.repository.commit('master').sha
-        create(:ci_empty_pipeline, sha: sha, project: project) # old pipeline
-        pipeline = create(:ci_empty_pipeline, sha: sha, project: project)
+      it 'renders the new template with the error', :aggregate_failures do
+        request
 
-        # simulating pipeline creation by new tag
-        expect_any_instance_of(Repository).to receive(:add_tag).and_wrap_original do |m, *args|
-          create(:ci_empty_pipeline, sha: sha, project: project)
-          m.call(*args)
-        end
-
-        expect_next_instance_of(Releases::CreateEvidenceService, anything, pipeline: pipeline) do |service|
-          expect(service).to receive(:execute).and_call_original
-        end
-
-        subject
-
-        aggregate_failures do
-          expect(response).to have_gitlab_http_status(:found)
-
-          release = project.releases.find_by_tag('1.0')
-
-          expect(release).to be_present
-          expect(release&.description).to eq(release_description)
-        end
+        expect(response).to render_template(:new)
+        expect(assigns(:error)).to be_present
       end
     end
 

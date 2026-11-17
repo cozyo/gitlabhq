@@ -55,7 +55,7 @@ module API
       end
 
       desc 'Add a cluster to a project' do
-        detail 'Adds a cluster to a specified project.'
+        detail 'Adds an existing Kubernetes cluster to a specified project.'
         success Entities::ClusterProject
         failure [
           { code: 400, message: 'Validation error' },
@@ -96,7 +96,8 @@ module API
       end
 
       desc 'Update a cluster in a project' do
-        detail 'Updates a cluster in a specified project.'
+        detail 'Updates a cluster in a specified project. The `name`, `api_url`, `ca_cert`, and `token` ' \
+          'attributes can be updated only if the cluster was added as an existing Kubernetes cluster.'
         success Entities::ClusterProject
         failure [
           { code: 400, message: 'Validation error' },

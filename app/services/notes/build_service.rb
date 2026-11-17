@@ -2,6 +2,8 @@
 
 module Notes
   class BuildService < ::BaseService
+    include Gitlab::Utils::StrongMemoize
+
     def execute(executing_user: nil)
       in_reply_to_discussion_id = params.delete(:in_reply_to_discussion_id)
       handle_external_author
@@ -62,17 +64,33 @@ module Notes
       return discussion_not_found if parent_confidential && !can_set_confidential
 
       note.confidential = (parent_confidential.nil? && can_set_confidential ? params.delete(:confidential) : parent_confidential)
-      note.resolve_without_save(current_user) if discussion&.resolved?
+      note.resolve_without_save(current_user) if discussion && discussion_resolved?(discussion)
       note
     end
 
     def find_discussion(discussion_id)
-      if project
-        project.notes.find_discussion(discussion_id)
-      else
-        Note.find_discussion(discussion_id)
-      end
+      return notes_scope.find_discussion(discussion_id) unless loads_first_note?
+
+      # Loading every note into Rails made each reply cost O(N) in the thread length. A reply needs only the first
+      # note, and `to_discussion` gives the discussion methods that depend on it.
+      notes_scope.first_note_of_discussion(discussion_id)&.to_discussion
     end
+
+    def discussion_resolved?(discussion)
+      return discussion.resolved? unless loads_first_note?
+
+      discussion.first_note.discussion_resolved?
+    end
+
+    def notes_scope
+      project ? project.notes : Note
+    end
+
+    # Checked once, so that both uses agree within a call.
+    def loads_first_note?
+      Feature.enabled?(:reply_build_service_loads_first_note, project)
+    end
+    strong_memoize_attr :loads_first_note?
 
     def discussion_not_found
       note = Note.new

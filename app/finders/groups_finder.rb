@@ -203,7 +203,7 @@ class GroupsFinder < UnionFinder
     # Auditors can :read_all_resources while admins can :read_all_resources and
     # read_admin_groups. In EE, a regular user can read_admin_groups through
     # custom admin roles.
-    current_user.can_read_all_resources? || current_user.can?(:read_admin_groups)
+    current_user.can_read_all_resources? || Ability.allowed?(current_user, :read_admin_groups)
   end
 
   def all_available?

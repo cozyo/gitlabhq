@@ -31,6 +31,8 @@ module Gitlab
       :artifacts_dependencies_size,
       :artifacts_dependencies_count,
       :root_caller_id,
+      :root_started_at,
+      :correlation_depth,
       :merge_action_status,
       :bulk_import_entity_id,
       :sidekiq_destination_shard_redis,
@@ -62,7 +64,9 @@ module Gitlab
       :auth_fail_auth_header_type,
       :duo_workflow_id,
       :organization_source,
-      :client_service
+      :client_service,
+      :root_started_at,
+      :correlation_depth
     ].freeze
     private_constant :WEB_ONLY_KEYS
 
@@ -83,6 +87,8 @@ module Gitlab
       Attribute.new(:artifacts_dependencies_size, Integer),
       Attribute.new(:artifacts_dependencies_count, Integer),
       Attribute.new(:root_caller_id, String),
+      Attribute.new(:root_started_at, Numeric),
+      Attribute.new(:correlation_depth, Integer),
       Attribute.new(:merge_action_status, String),
       Attribute.new(:bulk_import_entity_id, Integer),
       Attribute.new(:sidekiq_destination_shard_redis, String),
@@ -99,6 +105,11 @@ module Gitlab
       Attribute.new(:client_version, String)
     ].freeze
     private_constant :APPLICATION_ATTRIBUTES
+
+    # Pushed as lambdas (e.g. `-> { @project }`) that are nil until the request loads the record.
+    # A read before then, such as any log line, must not cache that nil for the rest of the request.
+    NIL_RERESOLVED_ATTRIBUTES = %i[user project namespace].freeze
+    private_constant :NIL_RERESOLVED_ATTRIBUTES
 
     def self.known_keys
       KNOWN_KEYS
@@ -159,6 +170,8 @@ module Gitlab
       {}.tap do |hash|
         assign_hash_if_value(hash, :caller_id)
         assign_hash_if_value(hash, :root_caller_id)
+        assign_hash_if_value(hash, :root_started_at)
+        assign_hash_if_value(hash, :correlation_depth)
         assign_hash_if_value(hash, :remote_ip)
         assign_hash_if_value(hash, :related_class)
         assign_hash_if_value(hash, :feature_category)
@@ -209,11 +222,7 @@ module Gitlab
 
     def set_attr_readers
       self.class.application_attributes.each do |attr|
-        # The user can be pushed as a lazy lambda (e.g. `-> { @current_user }`)
-        # that resolves to nil until authentication completes. Caching that nil
-        # would drop user attribution for the rest of the request (username,
-        # user_id, client_id, and the Gitaly RPC metadata), so re-resolve it.
-        cache_nil = attr.name != :user
+        cache_nil = NIL_RERESOLVED_ATTRIBUTES.exclude?(attr.name)
         self.class.lazy_attr_reader attr.name, type: attr.type, cache_nil: cache_nil
       end
     end

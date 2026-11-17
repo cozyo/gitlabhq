@@ -20,19 +20,26 @@ module Mcp
         # entry, or one 128 KB Range request per chunk for a stored one on object storage.
         # A stored entry cannot exceed its archive, so the archive cap bounds both.
         MAX_BYTE_OFFSET = MAX_ARCHIVE_BYTES
+        # The furthest byte any window can reach. Counting past it inflates data for a
+        # number no caller can use, so a gzip count stops there and reports a floor.
+        MAX_COUNTED_BYTES = MAX_BYTE_OFFSET + MAX_BYTE_LIMIT
         # libgit2's binary sniff window: binary detection looks at the first 8000 bytes.
         SAMPLE_BYTES = 8000
         LISTED_PATHS_LIMIT = 20
         NOT_FOUND = 'Job not found or inaccessible'
-        JOB_URL_PATTERN = %r{\A/(?<project>.+)/-/jobs/(?<job_id>\d+)(?:/artifacts/(?:file|raw)/(?<path>.+))?\z}
+        ARCHIVE_TYPE = 'archive'
 
         register_version '0.1.0', {
           toolset: :ci,
-          description: 'Read a file from inside the artifacts archive of a CI/CD job as text. ' \
-            'To discover what a job or pipeline produced, use get_job or get_pipeline with ' \
+          description: 'Read a file from the artifacts of a CI/CD job as text: a file inside the artifacts ' \
+            'archive, or a report artifact such as junit or sast that is stored as its own file (set ' \
+            'file_type). To discover what a job or pipeline produced, use get_job or get_pipeline with ' \
             'include: artifacts. For large files, page through with byte_offset and byte_limit.',
           annotations: {
-            readOnlyHint: true
+            title: 'Get job artifact file',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           },
           input_schema: {
             type: 'object',
@@ -53,7 +60,14 @@ module Mcp
               },
               artifact_path: {
                 type: 'string',
-                description: 'Path of the file inside the artifacts archive, for example coverage/index.html.'
+                description: 'Path of the file inside the artifacts archive, for example coverage/index.html. ' \
+                  'Required when file_type is archive.'
+              },
+              file_type: {
+                type: 'string',
+                description: 'Type of artifact to read. Omit to read the zip archive collected from ' \
+                  'artifacts:paths. For a report stored as its own file, pass its artifacts:reports type, ' \
+                  'for example junit or sast; artifact_path is then not needed.'
               },
               byte_offset: {
                 type: 'integer',
@@ -67,8 +81,7 @@ module Mcp
                 maximum: MAX_BYTE_LIMIT,
                 description: 'Maximum number of bytes to return.'
               }
-            },
-            required: %w[artifact_path]
+            }
           }
         }
 
@@ -87,6 +100,10 @@ module Mcp
           :read_job_artifacts
         end
 
+        def granular_permissions
+          [:download_job_artifact]
+        end
+
         def auth_target(params)
           @arguments = params[:arguments] || {}
 
@@ -96,7 +113,9 @@ module Mcp
         def perform_default(arguments = {})
           @arguments = arguments || {}
 
-          return excluded_response if file_excluded?(job.project, artifact_path)
+          return read_standalone_artifact unless file_type == ARCHIVE_TYPE
+
+          return excluded_response(artifact_path) if file_excluded?(job.project, artifact_path)
           # available_artifacts?, not artifacts?: artifacts past expire_at but kept by
           # "Keep artifacts from most recent successful jobs" stay downloadable.
           return no_archive_error unless job.available_artifacts?
@@ -127,7 +146,7 @@ module Mcp
               raise ArgumentError, 'Provide either url, or project_id and job_id, not both'
             end
 
-            parse_job_url(arguments[:url])
+            target_from_job_url(arguments[:url])
           else
             if arguments[:project_id].blank? || arguments[:job_id].blank?
               raise ArgumentError, 'Provide either url, or project_id and job_id'
@@ -138,31 +157,26 @@ module Mcp
         end
         strong_memoize_attr :target
 
-        def parse_job_url(url)
-          path = "/#{extract_path_from_url(url)}"
-
-          match = path.match(JOB_URL_PATTERN)
-
-          unless match
-            raise ArgumentError, "Invalid job URL: '#{url}'. Expected a URL like " \
-              'https://gitlab.com/<project path>/-/jobs/<job id>'
-          end
-
-          # Rails percent-encodes artifact file URLs, so decode before comparing.
-          url_artifact_path = match[:path] && unescape_and_scrub_uri(match[:path])
+        def target_from_job_url(url)
+          parsed = parse_job_url(url, allow_artifact_path: true)
+          url_artifact_path = parsed[:artifact_path]
 
           if url_artifact_path.present? && normalized_input_path.present? && url_artifact_path != normalized_input_path
             raise ArgumentError, "Artifact path mismatch: artifact_path is '#{normalized_input_path}' " \
               "but url contains '#{url_artifact_path}'"
           end
 
-          { project: match[:project], job_id: match[:job_id].to_i }
+          { project: parsed[:project_path], job_id: parsed[:job_id] }
         end
 
         def artifact_path
           path = normalized_input_path
 
-          raise ArgumentError, 'artifact_path must not be empty' if path.blank?
+          if path.blank?
+            raise ArgumentError, 'artifact_path is required to read from the artifacts archive. ' \
+              'To read a report artifact stored as its own file, set file_type instead.'
+          end
+
           raise ArgumentError, "artifact_path must be a file path, not a directory: '#{path}'" if path.end_with?('/')
 
           unless ::Gitlab::Ci::Build::Artifacts::Path.new(path).valid?
@@ -176,6 +190,138 @@ module Mcp
           path
         end
         strong_memoize_attr :artifact_path
+
+        # Same values the REST artifacts download endpoint accepts.
+        def file_type
+          type = arguments[:file_type].to_s.strip
+          return ARCHIVE_TYPE if type.blank?
+
+          unless ::Enums::Ci::JobArtifact.downloadable_types.include?(type)
+            raise ArgumentError, "file_type is not a downloadable artifact type: '#{type}'. " \
+              "Valid types: #{::Enums::Ci::JobArtifact.downloadable_types.join(', ')}"
+          end
+
+          type
+        end
+        strong_memoize_attr :file_type
+
+        # One file per report type, so file_type selects it and artifact_path is ignored.
+        def read_standalone_artifact
+          artifact = job.artifact_for_type(file_type)
+          # The build-level authorization covers the archive only; report artifacts
+          # carry their own accessibility, as the REST download checks.
+          unless artifact && ::Ability.allowed?(current_user, :read_job_artifacts, artifact)
+            return no_artifact_of_type_error
+          end
+
+          path = standalone_path(artifact)
+          return excluded_response(path) if file_excluded?(job.project, path)
+          # Caps the stored size; the inflated bytes are streamed, never held whole.
+          return artifact_too_large_error(artifact) if artifact.size.to_i > MAX_ARCHIVE_BYTES
+
+          with_report_stream(artifact) { |stream, total_bytes| read_report(stream, total_bytes, path) }
+        rescue ::Gitlab::HttpIO::FailedToGetChunkError, Errno::ENOENT, Zlib::Error
+          artifact_unreadable_error
+        end
+
+        # Reports are served inflated, so the path is the runner's file name, not the .gz blob.
+        def standalone_path(artifact)
+          ::Enums::Ci::JobArtifact.default_file_names[file_type.to_sym] || artifact.file.filename
+        end
+
+        # Not each_blob: it inflates the whole file in memory, so a small gzip can hit the 4 GB cap.
+        # A gzip report's size cannot be read up front: the trailer describes the last member only.
+        def with_report_stream(artifact)
+          io = artifact.file.open
+          return artifact_unreadable_error unless io
+
+          if artifact.gzip_file_format?
+            stream = GzipMembers.new(io)
+
+            yield stream, nil
+          else
+            yield io, artifact.size.to_i
+          end
+        ensure
+          stream&.finish
+          io&.close
+        end
+
+        # Reads across gzip members. The runner writes one member per file that
+        # artifacts:reports matched, and Zlib::GzipReader stops at the end of the first.
+        class GzipMembers
+          attr_reader :pos
+
+          def initialize(io)
+            @io = io
+            @gz = Zlib::GzipReader.new(io)
+            @pos = 0
+          end
+
+          def read(length)
+            buffer = String.new(capacity: length)
+
+            while @gz && buffer.bytesize < length
+              chunk = @gz.read(length - buffer.bytesize)
+
+              if chunk.nil? || chunk.empty?
+                next_member
+              else
+                buffer << chunk
+              end
+            end
+
+            @pos += buffer.bytesize
+            buffer.empty? && length > 0 ? nil : buffer
+          end
+
+          def finish
+            @gz&.finish
+            @gz = nil
+          end
+
+          private
+
+          # The reader over-reads into the next member and keeps the surplus in
+          # `unused`, so seek back to it and open a reader there.
+          def next_member
+            unused = @gz.unused
+            @gz.finish
+            @io.seek(-unused.bytesize, IO::SEEK_CUR) if unused
+
+            @gz = @io.eof? ? nil : Zlib::GzipReader.new(@io)
+          end
+        end
+
+        def read_report(stream, total_bytes, path)
+          byte_offset = arguments[:byte_offset] || MIN_BYTE_OFFSET
+          byte_limit = arguments[:byte_limit] || MAX_BYTE_LIMIT
+          view_url = download_url(file_type)
+
+          if total_bytes
+            if byte_offset >= total_bytes
+              return success_response(+'', byte_offset, total_bytes, truncated: false, path: path, view_url: view_url)
+            end
+
+            byte_limit = [byte_limit, total_bytes - byte_offset].min
+          end
+
+          read_stream(stream, byte_offset, byte_limit, total_bytes, path: path, view_url: view_url)
+        end
+
+        # A report has two names, the stored file get_job lists (junit.xml.gz) and the
+        # one the runner collected (junit.xml); artifact_path may carry either.
+        def standalone_hint
+          name = File.basename(artifact_path)
+          report = job.job_artifacts.all_reports.find do |artifact|
+            name == artifact.filename ||
+              name == ::Enums::Ci::JobArtifact.default_file_names[artifact.file_type.to_sym]
+          end
+          return unless report
+
+          " The job has a #{report.file_type} report artifact with that name; " \
+            "call again with {\"file_type\": \"#{report.file_type}\"}."
+        end
 
         def normalized_input_path
           arguments[:artifact_path].to_s.strip.delete_prefix('/')
@@ -254,17 +400,25 @@ module Mcp
           # archive bytes into the window.
           byte_limit = [byte_limit, total_bytes - byte_offset].min
 
-          entry.get_input_stream do |stream|
-            sample = stream.read([SAMPLE_BYTES, total_bytes].min).to_s
+          entry.get_input_stream { |stream| read_stream(stream, byte_offset, byte_limit, total_bytes) }
+        end
 
-            if ::Gitlab::EncodingHelper.detect_libgit2_binary?(sample)
-              binary_error(sample, total_bytes)
-            else
-              content, more_data = window_from(stream, sample, byte_offset, byte_limit)
-              truncated = more_data && byte_offset + content.bytesize < total_bytes
+        # The first SAMPLE_BYTES double as the binary sniff and the head of the window.
+        # A nil total_bytes is counted by reading to the end once the window is filled.
+        def read_stream(stream, byte_offset, byte_limit, total_bytes, path: artifact_path, view_url: raw_artifact_url)
+          sample = stream.read([SAMPLE_BYTES, total_bytes].compact.min).to_s
 
-              success_response(content, byte_offset, total_bytes, truncated: truncated)
-            end
+          if ::Gitlab::EncodingHelper.detect_libgit2_binary?(sample)
+            binary_error(sample, total_bytes || consumed_bytes(stream), path: path, view_url: view_url)
+          else
+            content, more_data = window_from(stream, sample, byte_offset, byte_limit)
+            exact = !total_bytes.nil?
+            total_bytes ||= consumed_bytes(stream)
+            exact ||= total_bytes < MAX_COUNTED_BYTES
+            truncated = more_data && byte_offset + content.bytesize < total_bytes
+
+            success_response(content, byte_offset, total_bytes, truncated: truncated, exact: exact,
+              path: path, view_url: view_url)
           end
         end
 
@@ -297,17 +451,26 @@ module Mcp
           end
         end
 
-        def success_response(content, byte_offset, total_bytes, truncated:)
+        # Chunks are dropped as they are counted, so memory stays at one chunk, and the
+        # work per call is bounded by MAX_COUNTED_BYTES rather than by the file.
+        def consumed_bytes(stream)
+          while stream.pos < MAX_COUNTED_BYTES
+            chunk = stream.read([128.kilobytes, MAX_COUNTED_BYTES - stream.pos].min)
+            break if chunk.nil? || chunk.empty?
+          end
+
+          stream.pos
+        end
+
+        def success_response(
+          content, byte_offset, total_bytes, truncated:, exact: true, path: artifact_path, view_url: raw_artifact_url)
           returned_start = [byte_offset, total_bytes].min
           returned_end = returned_start + content.bytesize
 
-          system_instruction = if truncated
-                                 "Artifact file truncated. Remaining: #{total_bytes - returned_end} bytes. " \
-                                   "Call again with {\"byte_offset\": #{returned_end}}."
-                               end
+          system_instruction = truncation_instruction(total_bytes, returned_end, view_url, exact: exact) if truncated
 
           data = {
-            path: artifact_path,
+            path: path,
             job_id: job.id,
             metadata: {
               total_bytes: total_bytes,
@@ -324,9 +487,23 @@ module Mcp
           ::Mcp::Tools::Base::Response.success(formatted_content, data)
         end
 
+        # The schema caps byte_offset at MAX_BYTE_OFFSET, so past it there is no next window to offer.
+        def truncation_instruction(total_bytes, returned_end, view_url, exact: true)
+          remaining = "#{'at least ' unless exact}#{total_bytes - returned_end} bytes"
+
+          if returned_end > MAX_BYTE_OFFSET
+            "Artifact file truncated. Remaining: #{remaining}, beyond the #{MAX_BYTE_OFFSET} bytes " \
+              "this tool reads. Download it from #{view_url} instead."
+          else
+            "Artifact file truncated. Remaining: #{remaining}. " \
+              "Call again with {\"byte_offset\": #{returned_end}}."
+          end
+        end
+
         def no_archive_error
           message = "Job #{job.id} has no artifacts archive."
           message += ' The artifacts have expired.' if job.artifacts_expired?
+          message += standalone_hint.to_s
 
           error(message, reason: ::Mcp::Tools::Base::Response::Reason::NOT_FOUND)
         end
@@ -348,10 +525,30 @@ module Mcp
             reason: ::Mcp::Tools::Base::Response::Reason::ERROR)
         end
 
+        def no_artifact_of_type_error
+          message = "Job #{job.id} has no #{file_type} artifact."
+          message += ' The artifacts have expired.' if job.artifacts_expired?
+
+          error(message, reason: ::Mcp::Tools::Base::Response::Reason::NOT_FOUND)
+        end
+
+        def artifact_too_large_error(artifact)
+          error("The #{file_type} artifact of job #{job.id} is #{artifact.size} bytes, which exceeds " \
+            "the #{MAX_ARCHIVE_BYTES} bytes this tool reads. Download it from #{download_url(file_type)} instead.",
+            reason: ::Mcp::Tools::Base::Response::Reason::BAD_REQUEST)
+        end
+
+        def artifact_unreadable_error
+          error("Could not read the #{file_type} artifact of job #{job.id}. " \
+            "Download it from #{download_url(file_type)} instead.",
+            reason: ::Mcp::Tools::Base::Response::Reason::ERROR)
+        end
+
         def entry_not_found_error
           message = "Artifact file '#{artifact_path}' not found in the artifacts archive of job #{job.id}."
           paths = listable_paths
           message += " Files in the archive include: #{paths.join(', ')}." if paths.any?
+          message += standalone_hint.to_s
 
           error(message, reason: ::Mcp::Tools::Base::Response::Reason::NOT_FOUND)
         end
@@ -366,18 +563,21 @@ module Mcp
           false
         end
 
-        def excluded_response
-          error("File '#{artifact_path}' is excluded from AI context by this project's settings and cannot be read.",
+        def excluded_response(path)
+          error("File '#{path}' is excluded from AI context by this project's settings and cannot be read.",
             reason: ::Mcp::Tools::Base::Response::Reason::UNAUTHORIZED)
         end
 
-        def binary_error(sample, total_bytes)
-          file_type = ::Gitlab::Utils::MimeType.from_string(sample) || 'binary'
+        def binary_error(sample, total_bytes, path: artifact_path, view_url: raw_artifact_url)
+          mime_type = ::Gitlab::Utils::MimeType.from_string(sample) || 'binary'
 
-          error("Artifact file '#{artifact_path}' in job #{job.id} is binary (#{file_type}) and cannot be " \
-            "returned as text. Size: #{total_bytes} bytes. It can be viewed at " \
-            "#{::Gitlab::Routing.url_helpers.raw_project_job_artifacts_url(job.project, job, path: artifact_path)}.",
+          error("Artifact file '#{path}' in job #{job.id} is binary (#{mime_type}) and cannot be " \
+            "returned as text. Size: #{total_bytes} bytes. It can be viewed at #{view_url}.",
             reason: ::Mcp::Tools::Base::Response::Reason::BAD_REQUEST)
+        end
+
+        def raw_artifact_url
+          ::Gitlab::Routing.url_helpers.raw_project_job_artifacts_url(job.project, job, path: artifact_path)
         end
 
         def listable_paths
@@ -388,8 +588,9 @@ module Mcp
           []
         end
 
-        def download_url
-          ::Gitlab::Routing.url_helpers.download_project_job_artifacts_url(job.project, job)
+        def download_url(type = ARCHIVE_TYPE)
+          options = type == ARCHIVE_TYPE ? {} : { file_type: type }
+          ::Gitlab::Routing.url_helpers.download_project_job_artifacts_url(job.project, job, **options)
         end
 
         def error(message, reason:)

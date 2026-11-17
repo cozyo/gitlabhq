@@ -12,6 +12,7 @@ import workItemNotesByIidQuery from '~/work_items/graphql/notes/work_item_notes_
 import {
   mockAwardEmojiThumbsUp,
   mockWorkItemNotesResponseWithComments,
+  withNotesFeatures,
 } from 'ee_else_ce_jest/work_items/mock_data';
 import { EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN } from '~/emoji/constants';
 
@@ -62,7 +63,7 @@ describe('Work Item Note Awards List', () => {
     apolloProvider.clients.defaultClient.writeQuery({
       query,
       variables: { fullPath, iid: workItemIid },
-      ...mockWorkItemNotesResponseWithComments(),
+      ...withNotesFeatures(mockWorkItemNotesResponseWithComments()),
     });
 
     wrapper = shallowMount(WorkItemNoteAwardsList, {

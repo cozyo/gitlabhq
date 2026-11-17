@@ -251,7 +251,7 @@ RSpec.describe PersonalAccessToken, feature_category: :system_access do
 
       subject { described_class.created_before(last_used_at) }
 
-      it do
+      it 'returns tokens created before the given time regardless of last use' do
         is_expected.to contain_exactly(
           old_unused_token,
           old_formerly_used_token,
@@ -395,8 +395,8 @@ RSpec.describe PersonalAccessToken, feature_category: :system_access do
       end
     end
 
-    describe '#can?' do
-      it { expect(granular_pat.can?(:create_issue, boundary)).to be true }
+    describe 'permissions' do
+      it { expect(Ability.allowed?(granular_pat, :create_issue, boundary)).to be true }
     end
   end
 
@@ -522,21 +522,7 @@ RSpec.describe PersonalAccessToken, feature_category: :system_access do
       let_it_be(:user) { create(:user) }
       let_it_be(:personal_access_token) { create(:granular_pat, user: user) }
 
-      context 'when the granular_personal_access_tokens feature flag is enabled for the token owner' do
-        before do
-          stub_feature_flags(granular_personal_access_tokens: user)
-        end
-
-        it { is_expected.to be true }
-      end
-
-      context 'when the granular_personal_access_tokens feature flag is disabled' do
-        before do
-          stub_feature_flags(granular_personal_access_tokens: false)
-        end
-
-        it { is_expected.to be false }
-      end
+      it { is_expected.to be true }
     end
   end
 

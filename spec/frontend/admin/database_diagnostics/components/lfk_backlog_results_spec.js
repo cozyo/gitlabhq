@@ -40,10 +40,49 @@ describe('LfkBacklogResults component', () => {
       expect(firstRow).toContain('days');
     });
 
-    it('appends "+" to a capped pending count only', () => {
+    it('appends "+" to the pending count of a capped table only', () => {
       // public.projects is capped -> "100000+"; public.users is exact (no marker)
       expect(wrapper.text()).toContain('100000+');
       expect(wrapper.findAllByTestId('pending-capped')).toHaveLength(1);
+    });
+  });
+
+  describe('with a capped deferred count', () => {
+    beforeEach(() => {
+      createComponent({
+        backlog: [
+          {
+            parent_table: 'public.projects',
+            pending_records: 10000,
+            capped: true,
+            oldest_pending_age_seconds: 3888000,
+            deferred_records: 10000,
+          },
+          {
+            parent_table: 'public.namespaces',
+            pending_records: 10000,
+            capped: true,
+            oldest_pending_age_seconds: 86400,
+            deferred_records: 0,
+          },
+          {
+            parent_table: 'public.users',
+            pending_records: 30,
+            capped: false,
+            oldest_pending_age_seconds: 600,
+            deferred_records: 30,
+          },
+        ],
+      });
+    });
+
+    it('appends "+" to the deferred count of every capped table, including 0', () => {
+      const deferredCells = findTable()
+        .findAll('tbody tr')
+        .wrappers.map((row) => row.findAll('td').at(3).text());
+
+      expect(deferredCells).toEqual(['10000+', '0+', '30']);
+      expect(wrapper.findAllByTestId('deferred-capped')).toHaveLength(2);
     });
   });
 

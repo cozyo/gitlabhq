@@ -23,7 +23,9 @@ RSpec.describe PaginatedCollection, feature_category: :team_planning do
   end
 
   describe '#paginate_for_collection' do
-    subject(:result) { controller.send(:paginate_for_collection, User.all, row_count: 250) }
+    let(:row_count) { -> { 250 } }
+
+    subject(:result) { controller.send(:paginate_for_collection, User.all, row_count: row_count) }
 
     context 'when sorting by relative position' do
       let(:request_params) { { sort: 'relative_position' } }
@@ -50,6 +52,8 @@ RSpec.describe PaginatedCollection, feature_category: :team_planning do
       end
 
       it 'skips counting and reports one page beyond the current one' do
+        expect(row_count).not_to receive(:call)
+
         expect(result[:total_pages]).to eq(5)
       end
     end

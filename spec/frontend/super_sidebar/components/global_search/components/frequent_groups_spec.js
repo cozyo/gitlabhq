@@ -11,7 +11,7 @@ import { frecentGroupsMock } from '../../../mock_data';
 
 Vue.use(VueApollo);
 
-describe('FrequentlyVisitedGroups', () => {
+describe('FrequentGroups', () => {
   /** @type {import('@vue/test-utils').Wrapper} */
   let wrapper;
   /** @type {jest.Mock} */

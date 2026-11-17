@@ -2,9 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe VerifyPagesDomainService, feature_category: :pages do
+RSpec.describe VerifyPagesDomainService, factory_default: :keep, feature_category: :pages do
   using RSpec::Parameterized::TableSyntax
   include EmailHelpers
+
+  let_it_be(:project) { create_default(:project) }
 
   let(:service) { described_class.new(domain) }
 
@@ -223,7 +225,7 @@ RSpec.describe VerifyPagesDomainService, feature_category: :pages do
     end
 
     context 'email notifications' do
-      let(:notification_service) { instance_double('NotificationService') }
+      let(:notification_service) { instance_double(NotificationService) }
 
       where(:factory, :verification_succeeds, :expected_notification) do
         nil         | true  | nil

@@ -2,10 +2,32 @@
 
 require 'spec_helper'
 
-RSpec.describe CreatePipelineWorker, feature_category: :pipeline_composition do
+RSpec.describe CreatePipelineWorker, :clean_gitlab_redis_shared_state, feature_category: :pipeline_composition do
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :user, max_percentage: 0.3, feature_flag: :ci_pipeline_creation_concurrency_limit_scope
+
+  describe 'concurrency limit hooks' do
+    let(:request) { { 'key' => 'k', 'id' => 'i' } }
+    let(:args) { [1, 2, 'main', 'push', {}, { 'pipeline_creation_request' => request }] }
+
+    it 'keeps the pipeline creation request alive when the job is deferred' do
+      expect(Ci::PipelineCreation::Requests).to receive(:keep_alive)
+        .with(request, ttl: described_class::DEFERRED_REQUEST_TTL)
+
+      described_class.on_concurrency_limit_deferred(args)
+    end
+
+    it 'keeps the pipeline creation request alive when the job is resumed' do
+      expect(Ci::PipelineCreation::Requests).to receive(:keep_alive).with(request)
+
+      described_class.on_concurrency_limit_resumed(args)
+    end
+  end
+
   describe '.sidekiq_retries_exhausted' do
     let_it_be(:project) { create(:project) }
-    let(:job) { { 'args' => [project.id, non_existing_record_id, 'main', :push, {}, {}] } }
+    let(:creation_params) { {} }
+    let(:job) { { 'args' => [project.id, non_existing_record_id, 'main', :push, {}, creation_params] } }
 
     it 'calls perform_failure with extracted args and the exception' do
       exception = RuntimeError.new('something went wrong')
@@ -15,6 +37,102 @@ RSpec.describe CreatePipelineWorker, feature_category: :pipeline_composition do
       end
 
       described_class.sidekiq_retries_exhausted_block.call(job, exception)
+    end
+
+    context 'when pipeline_creation_request is present' do
+      let(:pipeline_creation_request) { { 'key' => 'test-key', 'id' => 'test-id' } }
+      let(:creation_params) { { 'pipeline_creation_request' => pipeline_creation_request } }
+
+      it 'marks the pipeline creation request as failed' do
+        expect(Ci::PipelineCreation::Requests)
+          .to receive(:failed)
+          .with(pipeline_creation_request, 'Cannot create a pipeline after multiple retries.')
+
+        described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new('test'))
+      end
+    end
+
+    context 'when pipeline_creation_request is not present' do
+      it 'does not call failed' do
+        expect(Ci::PipelineCreation::Requests).not_to receive(:failed)
+
+        described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new('test'))
+      end
+    end
+
+    context 'when the request is a ref pipeline creation request' do
+      let_it_be(:project) { create(:project, :repository) }
+      let_it_be(:auto_merge_merge_request) do
+        create(:merge_request, :merge_when_checks_pass,
+          source_project: project, source_branch: 'feature', target_branch: 'master')
+      end
+
+      let(:ref_request) { Ci::PipelineCreation::Requests.start_for_ref(project, 'refs/heads/feature') }
+      let(:job) do
+        { 'args' => [project.id, non_existing_record_id, 'refs/heads/feature', :push, {},
+          { 'pipeline_creation_request' => ref_request }] }
+      end
+
+      it 'fails the request and runs auto-merge for the merge requests from that branch' do
+        expect(AutoMergeProcessWorker).to receive(:perform_async)
+          .with({ 'merge_request_id' => [auto_merge_merge_request.id] })
+
+        described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new('test'))
+
+        expect(Ci::PipelineCreation::Requests.hget(ref_request)).to be_nil
+      end
+
+      context 'when the project no longer exists' do
+        let(:job) do
+          { 'args' => [non_existing_record_id, non_existing_record_id, 'refs/heads/feature', :push, {},
+            { 'pipeline_creation_request' => ref_request }] }
+        end
+
+        it 'fails the request without running auto-merge' do
+          expect(AutoMergeProcessWorker).not_to receive(:perform_async)
+
+          described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new('test'))
+
+          expect(Ci::PipelineCreation::Requests.hget(ref_request)).to be_nil
+        end
+      end
+    end
+
+    context 'when creation_params is nil' do
+      let(:job) { { 'args' => [project.id, non_existing_record_id, 'main', :push, {}] } }
+
+      it 'does not raise an error' do
+        expect { described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new('test')) }
+          .not_to raise_error
+      end
+    end
+
+    context 'when run through Sidekiq::JobRetry', :clean_gitlab_redis_queues do
+      let(:retry_handler) { Sidekiq::JobRetry.new(Sidekiq::Capsule.new('test', Sidekiq.default_configuration)) }
+      let(:retry_request) { Ci::PipelineCreation::Requests.start_for_ref(project, 'refs/heads/main') }
+
+      def run_failing_job(retry_count)
+        job = described_class.get_sidekiq_options.merge(
+          'class' => described_class.name, 'args' => [project.id, non_existing_record_id, 'main', 'push', {}, { 'pipeline_creation_request' => retry_request }], 'retry_count' => retry_count
+        )
+
+        Gitlab::SidekiqSharding::Validator.allow_unrouted_sidekiq_calls do
+          retry_handler.local(described_class.new, job.to_json, described_class.queue) { raise StandardError }
+        end
+      end
+
+      it 'leaves the request in progress while retries remain' do
+        expect { run_failing_job(0) }.to raise_error(Sidekiq::JobRetry::Handled)
+
+        expect(Ci::PipelineCreation::Requests.hget(retry_request)['status']).to eq('in_progress')
+      end
+
+      it 'fails the request when the last retry fails' do
+        expect { run_failing_job(described_class.get_sidekiq_options['retry'] - 1) }
+          .to raise_error(Sidekiq::JobRetry::Handled)
+
+        expect(Ci::PipelineCreation::Requests.hget(retry_request)).to be_nil
+      end
     end
   end
 
@@ -117,6 +235,101 @@ RSpec.describe CreatePipelineWorker, feature_category: :pipeline_composition do
       end
     end
 
+    context 'with a ref pipeline creation request' do
+      let_it_be(:project) { create(:project, :repository) }
+      let_it_be(:auto_merge_merge_request) do
+        create(:merge_request, :merge_when_checks_pass,
+          source_project: project, source_branch: 'feature', target_branch: 'master')
+      end
+
+      let_it_be(:other_merge_request) do
+        create(:merge_request, source_project: project, source_branch: 'feature', target_branch: 'markdown')
+      end
+
+      let(:persisted) { false }
+      let(:pipeline) { instance_double(Ci::Pipeline, persisted?: persisted, project_id: project.id) }
+      let(:service_response) { instance_double(ServiceResponse, payload: pipeline, error?: false) }
+      let(:request) { Ci::PipelineCreation::Requests.start_for_ref(project, 'refs/heads/feature') }
+      let(:creation_params) { { 'pipeline_creation_request' => request } }
+      let(:perform_args) { [project.id, user.id, 'refs/heads/feature', :push, {}, creation_params] }
+
+      before do
+        allow(Ci::CreatePipelineService).to receive(:new).and_return(create_pipeline_service)
+        allow(create_pipeline_service).to receive(:execute).and_return(service_response)
+        allow(Ci::PipelineCreation::ExperienceReporter).to receive(:report)
+      end
+
+      context 'when no pipeline is saved' do
+        it 'runs auto-merge for the merge requests from that branch' do
+          expect(AutoMergeProcessWorker).to receive(:perform_async)
+            .with({ 'merge_request_id' => [auto_merge_merge_request.id] })
+
+          worker.perform(*perform_args)
+        end
+
+        context 'when the request is a project request' do
+          let(:request) { Ci::PipelineCreation::Requests.start_for_project(project) }
+
+          it 'does not run auto-merge' do
+            expect(AutoMergeProcessWorker).not_to receive(:perform_async)
+
+            worker.perform(*perform_args)
+          end
+        end
+
+        context 'when the job will be retried for a transient Gitaly read' do
+          let(:service_response) do
+            instance_double(ServiceResponse, payload: pipeline, error?: true,
+              message: Gitlab::Ci::Pipeline::Chain::Validate::Repository::REFERENCE_NOT_FOUND_MESSAGE)
+          end
+
+          let(:creation_params) do
+            { 'before' => Gitlab::Git::SHA1_BLANK_SHA, 'pipeline_creation_request' => request }
+          end
+
+          it 'does not run auto-merge' do
+            expect(AutoMergeProcessWorker).not_to receive(:perform_async)
+
+            expect { worker.perform(*perform_args) }.to raise_error(described_class::TransientGitalyReadError)
+          end
+        end
+
+        context 'when the error will not be retried' do
+          let(:service_response) do
+            instance_double(ServiceResponse, payload: pipeline, error?: true, message: 'error message')
+          end
+
+          it 'fails the request before running auto-merge' do
+            expect(AutoMergeProcessWorker).to receive(:perform_async) do
+              expect(Ci::PipelineCreation::Requests.hget(request)).to be_nil
+            end
+
+            worker.perform(*perform_args)
+          end
+
+          context 'when the request is a project request' do
+            let(:request) { Ci::PipelineCreation::Requests.start_for_project(project) }
+
+            it 'leaves failing the request to the service' do
+              expect(Ci::PipelineCreation::Requests).not_to receive(:failed)
+
+              worker.perform(*perform_args)
+            end
+          end
+        end
+      end
+
+      context 'when the pipeline is saved' do
+        let(:persisted) { true }
+
+        it 'leaves auto-merge to the pipeline' do
+          expect(AutoMergeProcessWorker).not_to receive(:perform_async)
+
+          worker.perform(*perform_args)
+        end
+      end
+    end
+
     context 'when reference not found retry conditions are met' do
       let(:blank_sha) { Gitlab::Git::SHA1_BLANK_SHA }
       let(:ref_not_found_message) { Gitlab::Ci::Pipeline::Chain::Validate::Repository::REFERENCE_NOT_FOUND_MESSAGE }
@@ -133,6 +346,24 @@ RSpec.describe CreatePipelineWorker, feature_category: :pipeline_composition do
 
         expect { worker.perform(*push_args) }
           .to raise_error(described_class::TransientGitalyReadError)
+      end
+
+      context 'with a ref pipeline creation request', :clean_gitlab_redis_shared_state do
+        let(:request) { Ci::PipelineCreation::Requests.start_for_ref(project, "refs/heads/#{project.default_branch}") }
+        let(:push_args) do
+          [project.id, user.id, project.default_branch, :push, {},
+            { 'before' => blank_sha, 'pipeline_creation_request' => request }]
+        end
+
+        it 'leaves the request in progress for the retry' do
+          expect(Ci::PipelineCreation::Requests).not_to receive(:failed)
+
+          expect { worker.perform(*push_args) }
+            .to raise_error(described_class::TransientGitalyReadError)
+
+          expect(Ci::PipelineCreation::Requests.hget(request)['status'])
+            .to eq(Ci::PipelineCreation::Requests::IN_PROGRESS)
+        end
       end
 
       context 'when before SHA is not blank' do
@@ -251,6 +482,10 @@ RSpec.describe CreatePipelineWorker, feature_category: :pipeline_composition do
       let(:blank_sha) { Gitlab::Git::SHA1_BLANK_SHA }
       let(:ref_not_found) { Gitlab::Ci::Pipeline::Chain::Validate::Repository::REFERENCE_NOT_FOUND_MESSAGE }
       let(:service_response) { instance_double(ServiceResponse, error?: true, message: ref_not_found, payload: pipeline) }
+      let(:creation_request) do
+        { 'pipeline_creation_request' => { 'key' => 'test-key', 'id' => 'test-id', 'started_at' => started_at } }
+      end
+
       let(:perform_args) do
         [sli_project.id, sli_user.id, sli_project.default_branch, :push, {},
           creation_request.merge('before' => blank_sha)]
@@ -264,9 +499,11 @@ RSpec.describe CreatePipelineWorker, feature_category: :pipeline_composition do
     end
 
     describe 'when retries are exhausted' do
+      let(:exhausted_request) { { 'key' => 'test-key', 'id' => 'test-id', 'started_at' => started_at } }
+
       let(:job) do
         { 'args' => [sli_project.id, sli_user.id, 'main', 'push', {},
-          { 'pipeline_creation_request' => { 'started_at' => started_at } }] }
+          { 'pipeline_creation_request' => exhausted_request }] }
       end
 
       it 'reports an errored experience' do
@@ -281,7 +518,7 @@ RSpec.describe CreatePipelineWorker, feature_category: :pipeline_composition do
       context 'when the source is merge_request_event' do
         let(:job) do
           { 'args' => [sli_project.id, sli_user.id, 'main', 'merge_request_event', {},
-            { 'pipeline_creation_request' => { 'started_at' => started_at } }] }
+            { 'pipeline_creation_request' => exhausted_request }] }
         end
 
         it 'does not report' do

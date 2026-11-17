@@ -23,7 +23,7 @@ module Ci
       attr_reader :project, :user, :params, :variable, :pipeline_schedule
 
       def allowed_to_update_pipeline_schedule?
-        user.can?(:update_pipeline_schedule, pipeline_schedule)
+        Ability.allowed?(user, :update_pipeline_schedule, pipeline_schedule)
       end
 
       def forbidden_to_update_pipeline_schedule
@@ -35,7 +35,7 @@ module Ci
       end
 
       def allowed_to_save_variables?
-        user.can?(:set_pipeline_variables, project)
+        Ability.allowed?(user, :set_pipeline_variables, project)
       end
 
       def forbidden_to_save_variables

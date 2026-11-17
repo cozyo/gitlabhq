@@ -157,9 +157,7 @@ RSpec.describe 'Merge request > Batch comments', :js, feature_category: :code_re
         visit_overview
       end
 
-      it 'can add comment to review',
-        skip: 'Rapid Diffs: thread resolution counter/timeline not reactive under useMergeRequestDiscussions store (gitlab#602723); ' \
-          'https://gitlab.com/gitlab-org/gitlab/-/issues/628497' do
+      it 'can add comment to review' do
         write_comment(selector: '.js-main-target-form', field: 'note-body', text: 'Its a draft comment', button_text: 'Add to review')
 
         expect(page).to have_selector('.draft-note', text: 'Its a draft comment')
@@ -282,16 +280,9 @@ RSpec.describe 'Merge request > Batch comments', :js, feature_category: :code_re
   end
 
   def write_parallel_comment(file_path, side, number, button_text: 'Start a review', text: 'Line is wrong')
-    retries = 0
-    begin
-      line_holder = line_by_number(file_path, side, number)
-      click_diff_line(line_holder, side == 'old' ? 'left' : 'right')
-      next_discussion_row(line_holder).fill_in('note[note]', with: text)
-    rescue Selenium::WebDriver::Error::StaleElementReferenceError
-      raise if (retries += 1) > 3
-
-      retry
-    end
+    line_holder = line_by_number(file_path, side, number)
+    click_diff_line(line_holder, side == 'old' ? 'left' : 'right')
+    next_discussion_row(line_holder).fill_in('note[note]', with: text)
     click_button(button_text)
 
     wait_for_requests

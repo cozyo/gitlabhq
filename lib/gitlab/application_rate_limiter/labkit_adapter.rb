@@ -56,29 +56,27 @@ module Gitlab
         # through rule_context, which only resolves limit/period and never moves
         # the counter. Ignored (labkit defaults to 1) for count/set-mode entries.
         #
-        # @return [Boolean] labkit's decision (exceeded?)
+        # @return [Boolean] labkit's decision (block?)
         def run!(key, scope:, context: {}, cost: nil)
           rule = SupportedRateLimits.rule_for(key)
           limiter = limiter_for(key)
           identifier = identifier_for(scope)
           apply_bypass_header!(identifier, context)
+          apply_enforced_fact!(identifier, key, scope)
 
           member_slot = rule.count_distinct
           resource_id = context[:resource_id]
           identifier[member_slot] = resource_id if member_slot && resource_id
 
-          # Cost-mode (resource-usage) entries add the measured cost; everything
-          # else is a plain count, labkit's default cost of 1. A zero-cost job
-          # must not create an empty counter, mirroring the resource-usage
-          # strategy, and only cost-mode can be 0.
-          check_cost = SupportedRateLimits.cost_mode?(key) ? cost.to_f : 1
+          check_cost = check_cost_for(key, cost)
           return false if check_cost == 0
 
           result = limiter.check(identifier, cost: check_cost, rule_context: context)
+          track_state(key, result)
 
           return false if result.error?
 
-          result.exceeded?
+          result.block?
         end
 
         # Reads the labkit counter without incrementing and returns labkit's
@@ -88,30 +86,18 @@ module Gitlab
         # call site increments. count_distinct (set-mode) rules do not need the
         # SET member on peek; labkit reads SCARD on the bucket key directly.
         #
-        # @return [Boolean] labkit's decision (exceeded?)
+        # @return [Boolean] labkit's decision (block?)
         def run_peek!(key, scope:, context: {})
           limiter = limiter_for(key)
           identifier = identifier_for(scope)
           apply_bypass_header!(identifier, context)
+          apply_enforced_fact!(identifier, key, scope)
 
           result = limiter.peek(identifier, rule_context: context)
 
           return false if result.error?
 
-          result.exceeded?
-        end
-
-        private
-
-        # Copies :bypass_header from +context+ onto +identifier+ only when the
-        # caller supplied it: true for anything going through #throttled?,
-        # false for callers that bypass it (e.g. resource_usage_throttled?).
-        def apply_bypass_header!(identifier, context)
-          identifier[:bypass_header] = context[:bypass_header] if context.key?(:bypass_header)
-        end
-
-        def limiter_for(key)
-          SupportedRateLimits.limiter_for(key)
+          result.block?
         end
 
         # Builds the labkit identifier hash from a characteristic-keyed
@@ -128,8 +114,67 @@ module Gitlab
           scope.each_with_object({}) do |(characteristic, value), identifier|
             next if value.nil?
 
-            identifier[characteristic] = value.is_a?(::ActiveRecord::Base) ? value.id : value.to_s
+            identifier[characteristic] = identifier_value(characteristic, value)
           end
+        end
+
+        private
+
+        # Cost-mode (resource-usage) entries add the measured float cost.
+        # Count-mode entries add 1 per call by default, but a caller may pass an
+        # integer cost to charge a whole batch in one call (e.g. N emails);
+        # absent that, the default stays 1. The cost is passed to labkit as-is,
+        # which rejects a negative and requires a Numeric, so a bad value raises
+        # rather than being silently coerced to a no-op.
+        def check_cost_for(key, cost)
+          return cost.to_f if SupportedRateLimits.cost_mode?(key)
+
+          cost.nil? ? 1 : cost
+        end
+
+        # Copies :bypass_header from +context+ onto +identifier+ only when the
+        # caller supplied it: true for anything going through #throttled?,
+        # false for callers that bypass it (e.g. resource_usage_throttled?).
+        def apply_bypass_header!(identifier, context)
+          identifier[:bypass_header] = context[:bypass_header] if context.key?(:bypass_header)
+        end
+
+        # Uses the raw scope rather than the identifier so the enforce gate gets
+        # ActiveRecord objects to pass to Feature.enabled? as the actor.
+        def apply_enforced_fact!(identifier, key, scope)
+          return unless SupportedRateLimits.staged?(key)
+
+          identifier[SupportedRateLimits::ENFORCED_FACT] = enforced?(key, scope)
+        end
+
+        # Only an exact true enforces: the rules match the fact with ==, so any
+        # other value would match neither rule and silently stop counting.
+        def enforced?(key, scope)
+          SupportedRateLimits.enforced?(key, scope) == true
+        rescue StandardError => e
+          ::Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e, rate_limit_key: key.to_s)
+          false
+        end
+
+        # Only staged keys: their log twin is the one result nothing else records. The
+        # entry rides the request or job log line, as the rack :log rules' results do.
+        def track_state(key, result)
+          return unless SupportedRateLimits.staged?(key)
+
+          ::Gitlab::Instrumentation::RateLimitState.track(SupportedRateLimits.limiter_name(key) => result)
+        rescue StandardError => e
+          ::Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e, rate_limit_key: key.to_s)
+        end
+
+        def limiter_for(key)
+          SupportedRateLimits.limiter_for(key)
+        end
+
+        def identifier_value(characteristic, value)
+          return value.id if value.is_a?(::ActiveRecord::Base)
+          return ::Gitlab::RateLimit::IpBucket.for(value.to_s) if characteristic == :ip
+
+          value.to_s
         end
       end
     end

@@ -23,7 +23,7 @@ module Types
 
         if permission.nil? ||
             PUBLIC_FIELDS.include?(ctx[:current_field].original_name) ||
-            current_user.can?(permission, object)
+            Ability.allowed?(current_user, permission, object)
           return super
         end
 

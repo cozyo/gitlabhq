@@ -14,11 +14,112 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
   let_it_be(:user) { create(:user, guest_of: [project, group]) }
   let_it_be(:non_member) { create(:user) }
 
+  let_it_be(:archived_project) { create(:project, :private, :archived) }
+  let_it_be(:archived_group) { create(:group, :private, :archived) }
+
+  before_all do
+    archived_project.add_guest(user)
+    archived_group.add_guest(user)
+  end
+
+  shared_examples 'peeking at the markdown upload byte budget' do
+    context 'with a 1 MB markdown upload byte budget', :clean_gitlab_redis_rate_limiting do
+      include_context 'with a 1 MB markdown upload byte budget'
+
+      context 'when the budget is exceeded' do
+        before do
+          spend_markdown_upload_bytes(1.megabyte + 1, scope: { user: user })
+        end
+
+        it 'returns 429' do
+          post api(path, user), headers: headers
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        context 'when markdown_uploads_rate_limit_enforce is disabled' do
+          before do
+            stub_feature_flags(markdown_uploads_rate_limit_enforce: false)
+          end
+
+          it 'returns 200' do
+            post api(path, user), headers: headers
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+      end
+
+      context 'when the budget is exactly spent' do
+        before do
+          spend_markdown_upload_bytes(1.megabyte, scope: { user: user })
+        end
+
+        it 'does not charge the budget' do
+          2.times do
+            post api(path, user), headers: headers
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+      end
+    end
+  end
+
+  shared_examples 'charging the markdown upload byte budget' do
+    context 'with a 1 MB markdown upload byte budget', :clean_gitlab_redis_rate_limiting do
+      include WorkhorseHelpers
+      include_context 'workhorse headers'
+      include_context 'with a 1 MB markdown upload byte budget'
+
+      let(:file) { fixture_file_upload("spec/fixtures/dk.png", "image/png") }
+
+      def upload
+        workhorse_finalize(
+          api(path, user),
+          file_key: :file,
+          params: { file: file },
+          headers: workhorse_headers,
+          send_rewritten_field: true
+        )
+      end
+
+      it 'accepts an upload that fits in the remaining budget' do
+        spend_markdown_upload_bytes(1.megabyte - file.size, scope: { user: user })
+
+        expect { upload }.to change { Upload.count }.by(1)
+        expect(response).to have_gitlab_http_status(:created)
+      end
+
+      it 'rejects an upload one byte over the remaining budget' do
+        spend_markdown_upload_bytes(1.megabyte - file.size + 1, scope: { user: user })
+
+        expect { upload }.not_to change { Upload.count }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      context 'when markdown_uploads_rate_limit_enforce is disabled' do
+        before do
+          stub_feature_flags(markdown_uploads_rate_limit_enforce: false)
+        end
+
+        it 'accepts an upload over the budget' do
+          spend_markdown_upload_bytes(1.megabyte, scope: { user: user })
+
+          expect { upload }.to change { Upload.count }.by(1)
+          expect(response).to have_gitlab_http_status(:created)
+        end
+      end
+    end
+  end
+
   describe "POST /projects/:id/uploads/authorize" do
     include WorkhorseHelpers
 
     let(:headers) { workhorse_internal_api_request_header.merge({ 'HTTP_GITLAB_WORKHORSE' => 1 }) }
     let(:path) { "/projects/#{project.id}/uploads/authorize" }
+
+    it_behaves_like 'peeking at the markdown upload byte budget'
 
     context 'with authorized user' do
       it "returns 200" do
@@ -34,6 +135,16 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
         post api(path, non_member), headers: headers
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the project is archived' do
+      let(:project) { archived_project }
+
+      it 'returns 403' do
+        post api(path, user), headers: headers
+
+        expect(response).to have_gitlab_http_status(:forbidden)
       end
     end
 
@@ -70,6 +181,8 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
   describe "POST /projects/:id/uploads" do
     let(:file) { fixture_file_upload("spec/fixtures/dk.png", "image/png") }
     let(:path) { "/projects/#{project.id}/uploads" }
+
+    it_behaves_like 'charging the markdown upload byte budget'
 
     it "uploads the file through the upload service and returns its info" do
       expect(UploadService).to receive(:new).with(project, anything, uploaded_by_user_id: user.id).and_call_original
@@ -127,6 +240,16 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
         post api(path), params: { file: file }
 
         expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'when the project is archived' do
+      let(:project) { archived_project }
+
+      it 'returns 403 and stores nothing' do
+        expect { post api(path, user), params: { file: file } }.not_to change { Upload.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
       end
     end
   end
@@ -371,6 +494,8 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
     let(:headers) { workhorse_internal_api_request_header.merge({ 'HTTP_GITLAB_WORKHORSE' => 1 }) }
     let(:path) { "/groups/#{group.id}/uploads/authorize" }
 
+    it_behaves_like 'peeking at the markdown upload byte budget'
+
     context 'with authorized user' do
       it "returns 200" do
         post api(path, user), headers: headers
@@ -388,6 +513,16 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
       end
     end
 
+    context 'when the group is archived' do
+      let(:group) { archived_group }
+
+      it 'returns 403' do
+        post api(path, user), headers: headers
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
     context 'with no Workhorse headers' do
       it "returns 403" do
         post api(path, user)
@@ -400,6 +535,8 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
   describe "POST /groups/:id/uploads" do
     let(:file) { fixture_file_upload("spec/fixtures/dk.png", "image/png") }
     let(:path) { "/groups/#{group.id}/uploads" }
+
+    it_behaves_like 'charging the markdown upload byte budget'
 
     it "uploads the file through the upload service and returns its info" do
       expect(UploadService).to receive(:new)
@@ -428,6 +565,16 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
         post api(path, non_member), params: { file: file }
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the group is archived' do
+      let(:group) { archived_group }
+
+      it 'returns 403 and stores nothing' do
+        expect { post api(path, user), params: { file: file } }.not_to change { Upload.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
       end
     end
 

@@ -84,6 +84,18 @@ describe('Suggestion component', () => {
       window.gon = { current_user_id: 1 };
     });
 
+    it('replaces the suggestion code block with the rendered suggestion', async () => {
+      createComponent({
+        noteHtml: `<div class="markdown-code-block"><pre class="code"><code class="js-render-suggestion">+newtest</code></pre></div>`,
+      });
+      await nextTick();
+
+      const codeBlock = findSuggestionsContainer().element.querySelector('.markdown-code-block');
+
+      expect(codeBlock.querySelector('pre')).toBeNull();
+      expect(codeBlock.firstElementChild.classList).toContain('md-suggestion');
+    });
+
     it('emits `add-to-batch` when the add to batch button is clicked', async () => {
       await createWithRenderedSuggestion();
 

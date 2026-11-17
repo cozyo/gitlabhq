@@ -53,6 +53,7 @@ RSpec.describe Packages::Cleanup::ExecutePolicyWorker, feature_category: :packag
           expect_log_extra_metadata(:execution_timeout, false)
           expect_log_extra_metadata(:marked_package_files_total_count, 1)
           expect_log_extra_metadata(:unique_package_id_and_file_name_total_count, 1)
+          expect_log_extra_metadata(:marked_packages_total_count, 0)
 
           expect { perform_work }
             .to change { package.package_files.installable.count }.by(-1)
@@ -76,6 +77,7 @@ RSpec.describe Packages::Cleanup::ExecutePolicyWorker, feature_category: :packag
             expect_log_extra_metadata(:execution_timeout, true)
             expect_log_extra_metadata(:marked_package_files_total_count, 1)
             expect_log_extra_metadata(:unique_package_id_and_file_name_total_count, 1)
+            expect_log_extra_metadata(:marked_packages_total_count, 0)
 
             expect { perform_work }
               .to change { policy.reload.next_run_at.future? }.from(false).to(true)
@@ -98,6 +100,7 @@ RSpec.describe Packages::Cleanup::ExecutePolicyWorker, feature_category: :packag
           expect_log_extra_metadata(:execution_timeout, false)
           expect_log_extra_metadata(:marked_package_files_total_count, 0)
           expect_log_extra_metadata(:unique_package_id_and_file_name_total_count, 0)
+          expect_log_extra_metadata(:marked_packages_total_count, 0)
 
           expect { perform_work }
             .to change { policy2.reload.next_run_at.future? }.from(false).to(true)
@@ -111,6 +114,26 @@ RSpec.describe Packages::Cleanup::ExecutePolicyWorker, feature_category: :packag
       let_it_be(:package) { create(:generic_package, project: policy.project) }
 
       it_behaves_like 'not executing any policy'
+    end
+
+    context 'with runnable policy that only deletes generic packages not downloaded' do
+      let_it_be(:policy) do
+        create(:packages_cleanup_policy, :runnable, keep_n_duplicated_package_files: 'all',
+          delete_generic_packages_not_downloaded_in_days: 30)
+      end
+
+      let_it_be(:package) { create(:generic_package, project: policy.project, created_at: 40.days.ago) }
+      let_it_be(:package_file) { create(:package_file, package: package, created_at: 40.days.ago) }
+
+      it 'executes the policy' do
+        expect_log_extra_metadata(:project_id, policy.project_id)
+        expect_log_extra_metadata(:execution_timeout, false)
+        expect_log_extra_metadata(:marked_package_files_total_count, 1)
+        expect_log_extra_metadata(:unique_package_id_and_file_name_total_count, 0)
+        expect_log_extra_metadata(:marked_packages_total_count, 1)
+
+        expect { perform_work }.to change { package.reload.status }.from('default').to('pending_destruction')
+      end
     end
 
     def expect_log_extra_metadata(key, value)

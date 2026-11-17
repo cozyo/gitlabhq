@@ -952,6 +952,12 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
       execute_transfer
     end
 
+    it_behaves_like 'leaves the project refresh to the refresh queue' do
+      let(:refresh_action) { execute_transfer }
+      let(:queued_refresh_event) { { target_type: :project, target_id: project.id } }
+      let(:skipped_user_refresh_ids) { [user_ids] }
+    end
+
     it 'calls UserProjectAccessChangedService with user_ids to update project authorizations' do
       expect_next_instance_of(UserProjectAccessChangedService, user_ids) do |instance|
         expect(instance).to receive(:execute).with(priority: UserProjectAccessChangedService::LOW_PRIORITY)

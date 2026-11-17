@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Customize instructions for AI to use in merge request reviews.
 title: Customize review instructions for GitLab Duo
 ---
@@ -117,10 +117,12 @@ To configure custom merge request review instructions:
 
 1. Optional: Add a [Code Owners](../../project/codeowners/_index.md) entry to
    protect changes to the `mr-review-instructions.yaml` file.
+   Replace `<owner>` and `<reviewer>` with the usernames of the people
+   who should approve any changes:
 
-   ```markdown
+   ```plaintext
    [GitLab Duo]
-   .gitlab/duo @default-owner @tech-lead
+   .gitlab/duo @<owner> @<reviewer>
    ```
 
 1. [Create a merge request](../../project/merge_requests/creating_merge_requests.md)

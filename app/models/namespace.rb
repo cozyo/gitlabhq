@@ -16,7 +16,6 @@ class Namespace < ApplicationRecord
   include Namespaces::AdjournedDeletable
   include Namespaces::Stateful
   include Organizations::Isolatable
-  include EachBatch
   include BlocksUnsafeSerialization
   include Ci::NamespaceSettings
   include Referable
@@ -31,8 +30,8 @@ class Namespace < ApplicationRecord
 
   cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::ORGANIZATION, subject_key: :organization_id
 
-  ignore_column :file_template_project_id, remove_with: '19.6', remove_after: '2026-10-12'
-  ignore_column :custom_project_templates_group_id, remove_with: '19.6', remove_after: '2026-10-12'
+  ignore_column :file_template_project_id, remove_with: '19.7', remove_after: '2026-11-13'
+  ignore_column :custom_project_templates_group_id, remove_with: '19.7', remove_after: '2026-11-13'
   ignore_columns %i[marked_for_deletion_at marked_for_deletion_by_user_id], remove_with: '19.4', remove_after: '2026-09-17'
   ignore_column :max_personal_access_token_lifetime, remove_with: '19.7', remove_after: '2026-11-13'
 
@@ -93,6 +92,10 @@ class Namespace < ApplicationRecord
     inverse_of: :namespace
 
   attribute :description
+
+  # NULL is enforced as locked by project authorizations, so store it as locked.
+  normalizes :share_with_group_lock, with: ->(lock) { lock != false }, apply_to_nil: true
+
   accepts_nested_attributes_for :namespace_descendants, allow_destroy: true
 
   has_many :runner_namespaces, inverse_of: :namespace, class_name: 'Ci::RunnerNamespace'
@@ -222,7 +225,6 @@ class Namespace < ApplicationRecord
       :lock_resource_access_token_notify_inherited,
       :lock_resource_access_token_notify_inherited=,
       :resource_access_token_notify_inherited?,
-      :resource_access_token_notify_inherited_locked?,
       :resource_access_token_notify_inherited_locked_by_ancestor?,
       :resource_access_token_notify_inherited_locked_by_application_setting?
     delegate :jwt_ci_cd_job_token_enabled?
@@ -237,7 +239,7 @@ class Namespace < ApplicationRecord
       delegate :emails_enabled, :emails_enabled=
       delegate :web_based_commit_signing_enabled?, :lock_web_based_commit_signing_enabled?
       delegate :web_based_commit_signing_enabled, :lock_web_based_commit_signing_enabled
-      delegate :require_sha_for_merge?, :lock_require_sha_for_merge?
+      delegate :require_sha_for_merge?
       delegate :require_sha_for_merge, :lock_require_sha_for_merge
       delegate :granular_tokens_enforced?
     end
@@ -494,6 +496,15 @@ class Namespace < ApplicationRecord
     return namespace_settings&.archived.present? if parent_id.nil? # It's a top level, no need to check ancestors. Fixes N+1
 
     self_and_ancestors(skope: Namespace).archived.exists?
+  end
+
+  # Mirrors self_or_ancestors_archived?: reads the column computed by
+  # NamespaceSetting.with_ancestors_inherited_settings, so a preloaded collection answers this
+  # without a query per namespace.
+  def preloaded_self_or_ancestors_deletion_scheduled
+    return unless association(:namespace_settings_with_ancestors_inherited_settings).loaded?
+
+    namespace_settings_with_ancestors_inherited_settings&.self_or_ancestors_deletion_scheduled
   end
 
   def ancestors_archived?
@@ -780,7 +791,7 @@ class Namespace < ApplicationRecord
   end
 
   def actual_plan
-    Plan.default
+    ::GitlabSubscriptions::SystemDefined::Plan.default
   end
 
   def paid?
@@ -1033,6 +1044,8 @@ class Namespace < ApplicationRecord
   end
 
   def refresh_access_of_projects_invited_groups
+    return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+
     Project
       .where(namespace_id: id)
       .joins(:project_group_links)

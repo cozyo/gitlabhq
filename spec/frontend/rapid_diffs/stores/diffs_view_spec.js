@@ -373,6 +373,45 @@ describe('Diffs view store', () => {
     });
   });
 
+  describe('active file selection', () => {
+    beforeEach(() => {
+      useFileBrowser().tree = [
+        { type: 'blob', filePaths: { old: 'a.js', new: 'a.js' }, fileHash: 'aaa' },
+        { type: 'blob', filePaths: { old: 'b.js', new: 'b.js' }, fileHash: 'bbb' },
+      ];
+    });
+
+    it('has no current file by default', () => {
+      expect(store.currentDiffFileHash).toBe(null);
+    });
+
+    it('reports the file selected with setCurrentFile in multi-file mode', () => {
+      store.setCurrentFile('bbb');
+      expect(store.currentDiffFileHash).toBe('bbb');
+    });
+
+    describe('in single file mode', () => {
+      beforeEach(() => {
+        store.singleFileMode = true;
+      });
+
+      it.each([
+        [0, 'aaa'],
+        [1, 'bbb'],
+        [2, null],
+      ])('reports the file at index %i as %s', (index, expected) => {
+        store.currentFileIndex = index;
+        expect(store.currentDiffFileHash).toBe(expected);
+      });
+
+      it('ignores the file selected with setCurrentFile', () => {
+        store.currentFileIndex = 0;
+        store.setCurrentFile('bbb');
+        expect(store.currentDiffFileHash).toBe('aaa');
+      });
+    });
+  });
+
   describe('#updateDiffView in single file mode', () => {
     it('loads current file instead of reloading all diffs', () => {
       store.singleFileMode = true;

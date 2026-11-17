@@ -19,6 +19,11 @@ module Gitlab
 
       TREE_ENTRIES_DEFAULT_LIMIT = 100_000
 
+      # ListCommitsRequest.revisions changed from string to bytes in
+      # https://gitlab.com/gitlab-org/gitaly/-/merge_requests/9515. Once the gitaly gem includes it,
+      # drop this constant and the guard but keep encode_binary: https://gitlab.com/gitlab-org/gitlab/-/work_items/638815
+      LIST_COMMITS_BINARY_REVISIONS = Gitaly::ListCommitsRequest.descriptor.lookup('revisions').type == :bytes
+
       # Bounds commits fetched per ListCommitsByOid RPC so a single streamed
       # response cannot exceed gRPC's 4 MiB receive cap on large commit sets.
       # See https://gitlab.com/gitlab-org/gitlab/-/issues/362327.
@@ -324,6 +329,7 @@ module Gitlab
       def list_commits(revisions, params = {}) # rubocop:disable Metrics/AbcSize -- request building requires many field assignments
         # We want to include the commit ref in the revisions if present.
         revisions = Array.wrap(params[:ref].presence || []) + Array.wrap(revisions)
+        revisions = revisions.map { |r| encode_binary(r) } if LIST_COMMITS_BINARY_REVISIONS
 
         request = Gitaly::ListCommitsRequest.new(
           repository: @gitaly_repo,
@@ -518,8 +524,7 @@ module Gitlab
           first_parent: !!options[:first_parent],
           global_options: parse_global_options!(options),
           disable_walk: true, # This option is deprecated. The 'walk' implementation is being removed.
-          trailers: options[:trailers],
-          include_shortstat: !!options[:include_shortstat]
+          trailers: options[:trailers]
         )
         request.after    = GitalyClient.timestamp(options[:after]) if options[:after]
         request.before   = GitalyClient.timestamp(options[:before]) if options[:before]
@@ -676,16 +681,7 @@ module Gitlab
 
         request = Gitaly::CommitDiffRequest.new(request_params)
         response = gitaly_client_call(@repository.storage, :diff_service, :commit_diff, request, timeout: GitalyClient.medium_timeout)
-        GitalyClient::DiffStitcher.new(response, lookahead: single_file_lookahead?)
-      end
-
-      # Wikis and snippets are repository containers but cannot be flag actors,
-      # so they follow the flag's global state rather than raising.
-      def single_file_lookahead?
-        container = @repository.container
-        container = nil unless container.respond_to?(:flipper_id)
-
-        Feature.enabled?(:diff_stitcher_single_file_lookahead, container)
+        GitalyClient::DiffStitcher.new(response)
       end
 
       def diff_from_parent_request_params(commit, options = {})

@@ -24,12 +24,16 @@ describe('DetailLayout', () => {
   const findContent = () => wrapper.find('[data-testid="detail-layout-content"]');
 
   describe('loading', () => {
+    const findSkeleton = () => wrapper.find('[data-testid="detail-layout-skeleton"]');
+    const findSkeletonRegion = (region) =>
+      wrapper.find(`[data-testid="detail-layout-skeleton-${region}"]`);
+
     it('does not render container, content, or sidebar slot when loading', () => {
       createComponent(
         { heading: 'Test Heading', loading: true },
         { default: '<div>Content</div>', sidebar: '<div>Sidebar</div>' },
       );
-      expect(findLoadingIcon().exists()).toBe(true);
+      expect(findSkeleton().exists()).toBe(true);
       expect(findContainer().exists()).toBe(false);
       expect(findContent().exists()).toBe(false);
       expect(findSidebar().exists()).toBe(false);
@@ -40,10 +44,42 @@ describe('DetailLayout', () => {
         { heading: 'Test Heading', loading: false },
         { default: '<div>Content</div>', sidebar: '<div>Sidebar</div>' },
       );
+      expect(findSkeleton().exists()).toBe(false);
       expect(findLoadingIcon().exists()).toBe(false);
       expect(findContainer().exists()).toBe(true);
       expect(findContent().text()).toContain('Content');
       expect(findSidebar().text()).toContain('Sidebar');
+    });
+
+    it('only renders skeleton regions for the slots that are used', () => {
+      createComponent({ loading: true }, { default: 'Content', activity: 'Activity' });
+      expect(findSkeletonRegion('content').exists()).toBe(true);
+      expect(findSkeletonRegion('activity').exists()).toBe(true);
+      expect(findSkeletonRegion('sidebar').exists()).toBe(false);
+      expect(findSkeletonRegion('widgets').exists()).toBe(false);
+      expect(findSkeleton().classes()).not.toContain('gl-detail-layout-container-has-sidebar');
+    });
+
+    it('renders all skeleton regions when all slots are used', () => {
+      createComponent(
+        { loading: true },
+        { default: 'Content', sidebar: 'Sidebar', widgets: 'Widgets', activity: 'Activity' },
+      );
+      ['content', 'sidebar', 'widgets', 'activity'].forEach((region) => {
+        expect(findSkeletonRegion(region).exists()).toBe(true);
+      });
+      expect(findSkeleton().classes()).toContain('gl-detail-layout-container-has-sidebar');
+    });
+
+    it('does not render the sidebar skeleton when showSidebar is false', () => {
+      createComponent({ loading: true, showSidebar: false }, { sidebar: 'Sidebar' });
+      expect(findSkeletonRegion('sidebar').exists()).toBe(false);
+    });
+
+    it('renders a custom loading slot instead of the skeleton', () => {
+      createComponent({ loading: true }, { loading: '<div>Custom loading</div>' });
+      expect(wrapper.text()).toContain('Custom loading');
+      expect(findSkeleton().exists()).toBe(false);
     });
   });
 
@@ -177,6 +213,17 @@ describe('DetailLayout', () => {
       expect(getSpace()).toBe('45px');
     });
 
+    it('re-measures when the sidebar top transition ends', async () => {
+      mountInScrollContainer({ containerTop: 0, sidebarTop: 12 });
+      await flush();
+
+      setSidebarTop(30);
+      findSidebar().element.dispatchEvent(new Event('transitionend'));
+      await flush();
+
+      expect(getSpace()).toBe('30px');
+    });
+
     describe('when the sidebar is sticky', () => {
       const STICKY_HEADER_HEIGHT = 21;
       const SPACING = 12;
@@ -244,6 +291,14 @@ describe('DetailLayout', () => {
     });
   });
 
+  describe('hidePageHeading', () => {
+    it('passes hidePageHeading to BaseLayout', () => {
+      createComponent({ heading: 'Test Heading', hidePageHeading: true });
+      expect(wrapper.findComponent(BaseLayout).props('hidePageHeading')).toBe(true);
+      expect(wrapper.find('[data-testid="page-heading"]').exists()).toBe(false);
+    });
+  });
+
   describe('showSidebar', () => {
     it('applies the has-sidebar class by default when sidebar slot is provided', () => {
       createComponent({}, { sidebar: '<div>Sidebar</div>' });
@@ -265,5 +320,20 @@ describe('DetailLayout', () => {
       createComponent({}, { sidebar: '<div>Sidebar</div>' });
       expect(findSidebar().classes()).not.toContain('gl-contents');
     });
+  });
+
+  describe('animateStickyHeader', () => {
+    it.each`
+      animateStickyHeader | hasClass
+      ${true}             | ${false}
+      ${false}            | ${true}
+    `(
+      'sets the sidebar no-animation class to $hasClass when animateStickyHeader is $animateStickyHeader',
+      ({ animateStickyHeader, hasClass }) => {
+        createComponent({ animateStickyHeader }, { sidebar: '<div>Sidebar</div>' });
+
+        expect(findSidebar().classes('gl-detail-layout-sidebar-no-animation')).toBe(hasClass);
+      },
+    );
   });
 });

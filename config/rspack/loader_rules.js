@@ -5,6 +5,8 @@ const ROOT_PATH = path.resolve(__dirname, '../..');
 
 const WORKER_LOADER_PATH = path.join(__dirname, 'worker_loader.js');
 const WORKER_QUERY_RE = /(^|[?&])worker(&|$)/;
+const STYLESHEET_QUERY = 'stylesheet';
+const STYLESHEET_QUERY_RE = new RegExp(`(^|[?&])${STYLESHEET_QUERY}(&|$)`);
 
 const shouldExcludeFromCompiling = (modulePath) => {
   if (/\.vue\.js$/.test(modulePath)) {
@@ -25,7 +27,8 @@ const shouldExcludeFromCompiling = (modulePath) => {
   );
 };
 
-const BROWSERSLIST_TARGETS = browserslist(browserslist.loadConfig({ path: ROOT_PATH }));
+const BROWSERSLIST_QUERIES = browserslist.loadConfig({ path: ROOT_PATH });
+const BROWSERSLIST_TARGETS = browserslist(BROWSERSLIST_QUERIES);
 
 function buildSwcOptions() {
   const isIstanbul = process.env.BABEL_ENV === 'istanbul';
@@ -116,6 +119,8 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
 
     {
       test: /@gitlab\/svgs\/.+\.svg$/,
+      // Every matching rule applies, so without this `type` would override the `?raw` rule above
+      resourceQuery: { not: [/raw/] },
       type: 'asset/resource',
       generator: {
         filename: '[name].[contenthash:8][ext]',
@@ -169,6 +174,7 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
 
     {
       test: /\.css$/,
+      resourceQuery: { not: [STYLESHEET_QUERY_RE] },
       type: 'javascript/auto',
       use: [
         'style-loader',
@@ -184,6 +190,7 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
 
     {
       test: /\.scss$/,
+      resourceQuery: { not: [STYLESHEET_QUERY_RE] },
       type: 'javascript/auto',
       use: [
         'style-loader',
@@ -205,4 +212,11 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
   ].filter(Boolean);
 }
 
-module.exports = { buildLoaderRules, shouldExcludeFromCompiling };
+module.exports = {
+  buildLoaderRules,
+  shouldExcludeFromCompiling,
+  BROWSERSLIST_TARGETS,
+  BROWSERSLIST_QUERIES,
+  STYLESHEET_QUERY,
+  STYLESHEET_QUERY_RE,
+};

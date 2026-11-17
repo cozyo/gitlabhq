@@ -47,9 +47,9 @@ module Gitlab
             groups = ids.present? && ids.all? ? ::Group.id_in(ids).to_a : []
 
             if ids.empty? || groups.size != ids.size
-              part.errors.add(:values,
-                format(s_("AggregationEngine|must be Global IDs of existing groups for filter `%{key}`"),
-                  key: part.instance_key))
+              part.errors.add(:base,
+                format(s_("AggregationEngine|Values for filter `%{key}` must be Global IDs of existing groups"),
+                  key: part.identifier))
               return
             end
 
@@ -67,9 +67,9 @@ module Gitlab
           def validate_trailing_slashes(part, paths)
             return if paths.all? { |path| path.end_with?('/') }
 
-            part.errors.add(:values,
-              format(s_("AggregationEngine|must be traversal paths ending with `/` for filter `%{key}`"),
-                key: part.instance_key))
+            part.errors.add(:base,
+              format(s_("AggregationEngine|Values for filter `%{key}` must be traversal paths ending with `/`"),
+                key: part.identifier))
           end
         end
       end

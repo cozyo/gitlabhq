@@ -1,7 +1,15 @@
-import { GlLabel, GlTruncate } from '@gitlab/ui';
+import { nextTick } from 'vue';
+import { GlLabel } from '@gitlab/ui';
+import { resetHTMLFixture, setHTMLFixture } from 'helpers/fixtures';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { visitUrl } from '~/lib/utils/url_utility';
 import WorkItemCard from '~/work_items/board/components/work_item_card.vue';
+import {
+  BOARD_CARD_LINK_CLASS,
+  BOARD_CARD_LIST_CLASS,
+  BOARD_COLUMN_BODY_CLASS,
+} from '~/work_items/board/constants';
 import WorkItemTypeIcon from '~/work_items/components/work_item_type_icon.vue';
 import IssuableAssignees from '~/issuable/components/issue_assignees.vue';
 import IssueMilestone from '~/issuable/components/issue_milestone.vue';
@@ -16,6 +24,7 @@ import {
   buildWorkItemNode,
   buildAssigneesWidget,
   buildLabelsWidget,
+  buildAiSessionWidget,
   buildStatusWidget,
   buildMilestoneWidget,
   buildStartAndDueDateWidget,
@@ -24,6 +33,7 @@ import {
   buildHealthStatusWidget,
   buildLinkedItemsWidget,
   buildHierarchyWidget,
+  buildBoardFeatures,
   mockParent,
 } from '../mock_data';
 
@@ -38,12 +48,15 @@ describe('WorkItemCard', () => {
   let wrapper;
 
   const findLink = () => wrapper.findByTestId('work-item-link');
-  const findTitle = () => wrapper.findComponent(GlTruncate);
+  const findTypeDescription = () => wrapper.findByTestId('work-item-type-description');
+  const findTitle = () => wrapper.findByTestId('work-item-title');
+  const findConfidentialIcon = () => wrapper.findComponentByTestId('confidential-icon');
   const findReference = () => wrapper.findByTestId('work-item-reference');
   const findTypeIcon = () => wrapper.findComponent(WorkItemTypeIcon);
   const findLabels = () => wrapper.findAllComponents(GlLabel);
   const findAssigneesComponent = () => wrapper.findComponent(IssuableAssignees);
   const findStatusBadge = () => wrapper.findComponent({ name: 'WorkItemStatusBadge' });
+  const findAiSessionStatus = () => wrapper.findComponent({ name: 'WorkItemCardAiSessionStatus' });
   const findMetadataRow = () => wrapper.findByTestId('work-item-metadata');
   const findMilestone = () => wrapper.findComponent(IssueMilestone);
   const findDates = () => wrapper.findComponent(WorkItemDatesAttribute);
@@ -57,7 +70,8 @@ describe('WorkItemCard', () => {
 
   const findCard = () => wrapper.findByTestId('work-item-board-card');
   const findActionsMenu = () => wrapper.findComponentByTestId('card-actions-menu');
-  const findActionItems = () => findActionsMenu().props('items');
+  const findActionGroups = () => findActionsMenu().props('items');
+  const findActionItems = () => findActionGroups().flatMap((group) => group.items);
   const findActionItem = (text) => findActionItems().find((item) => item.text === text);
 
   const createComponent = ({
@@ -69,8 +83,14 @@ describe('WorkItemCard', () => {
     canReorder = false,
     isFirst = false,
     isLast = false,
+    moveTargets = [],
+    attachTo,
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemCard, {
+      attachTo,
+      directives: {
+        TooltipOnTruncate: createMockDirective('tooltip-on-truncate'),
+      },
       propsData: {
         item,
         hiddenMetadataKeys,
@@ -80,9 +100,11 @@ describe('WorkItemCard', () => {
         canReorder,
         isFirst,
         isLast,
+        moveTargets,
       },
       stubs: {
         WorkItemStatusBadge: stubFrom('WorkItemStatusBadge', ['item']),
+        WorkItemCardAiSessionStatus: stubFrom('WorkItemCardAiSessionStatus', ['session']),
         IssueWeight: stubFrom('IssueWeight'),
         WorkItemIterationAttribute: stubFrom('WorkItemIterationAttribute'),
         IssueHealthStatus: {
@@ -103,6 +125,86 @@ describe('WorkItemCard', () => {
       createComponent({ item: buildItem({ webPath: '/some/path/-/issues/42' }) });
 
       expect(findLink().attributes('href')).toBe('/some/path/-/issues/42');
+    });
+
+    it('wraps only the title, so the metadata is not nested inside it', () => {
+      createComponent();
+
+      expect(findLink().element.contains(findTitle().element)).toBe(true);
+      expect(findLink().element.contains(findMetadataRow().element)).toBe(false);
+    });
+
+    it('sets the id the side panel focuses on close', () => {
+      createComponent();
+
+      expect(findLink().attributes('id')).toBe('listItem-group/1');
+    });
+
+    describe('when the item is from another namespace', () => {
+      beforeEach(() => {
+        createComponent({
+          item: buildItem({
+            namespace: {
+              __typename: 'Project',
+              id: 'gid://gitlab/Project/2',
+              fullPath: 'other/project',
+            },
+          }),
+        });
+      });
+
+      it('uses that namespace in the id', () => {
+        expect(findLink().attributes('id')).toBe('listItem-other/project/1');
+      });
+    });
+  });
+
+  describe('screen reader description', () => {
+    const describedByIds = () => findLink().attributes('aria-describedby').split(' ');
+
+    it('describes the link with the work item type and the reference', () => {
+      createComponent({ item: buildItem({ reference: 'group/project#42' }) });
+
+      const [typeId, referenceId] = describedByIds();
+
+      expect(findTypeDescription().attributes('id')).toBe(typeId);
+      expect(findTypeDescription().text()).toBe('Issue');
+      expect(findReference().attributes('id')).toBe(referenceId);
+      expect(findReference().text()).toBe('group/project#42');
+    });
+
+    describe('when the item is confidential', () => {
+      it('describes the link with the confidential icon as well', () => {
+        createComponent({ item: buildItem({ confidential: true }) });
+
+        expect(describedByIds()).toContain(findConfidentialIcon().attributes('id'));
+      });
+    });
+
+    describe('when the item has no work item type', () => {
+      it('describes the link with the reference alone', () => {
+        createComponent({ item: buildItem({ workItemType: null }) });
+
+        expect(findTypeDescription().exists()).toBe(false);
+        expect(describedByIds()).toEqual([findReference().attributes('id')]);
+      });
+    });
+  });
+
+  describe('aria-current', () => {
+    it('is not set when the card is not the active item', () => {
+      createComponent();
+
+      expect(findLink().attributes('aria-current')).toBeUndefined();
+    });
+
+    describe('when the card is the active item', () => {
+      it('marks the link as current', () => {
+        const item = buildItem();
+        createComponent({ item, activeItem: item });
+
+        expect(findLink().attributes('aria-current')).toBe('true');
+      });
     });
   });
 
@@ -151,14 +253,135 @@ describe('WorkItemCard', () => {
     });
   });
 
+  describe('keyboard navigation', () => {
+    const otherCard = (testId) =>
+      `<li><a class="${BOARD_CARD_LINK_CLASS}" href="#" data-testid="${testId}"></a></li>`;
+
+    const findOtherCard = (testId) => document.querySelector(`[data-testid="${testId}"]`);
+
+    const pressKey = (element, key, options = {}) => {
+      const event = new KeyboardEvent('keydown', { key, cancelable: true, ...options });
+      element.dispatchEvent(event);
+      return event;
+    };
+
+    beforeEach(() => {
+      setHTMLFixture(`
+        <ul class="${BOARD_CARD_LIST_CLASS}">${otherCard('previous-column-card')}</ul>
+        <div class="${BOARD_COLUMN_BODY_CLASS}" tabindex="-1" data-testid="column-body">
+          <ul class="${BOARD_CARD_LIST_CLASS}">
+            ${otherCard('first-card')}
+            ${otherCard('card-above')}
+            ${otherCard('card-below')}
+            ${otherCard('last-card')}
+          </ul>
+        </div>
+        <ul class="${BOARD_CARD_LIST_CLASS}">${otherCard('next-column-card')}</ul>
+      `);
+      // VTU1 replaces the attachTo element and VTU2 appends into it, so mount
+      // detached and move the card in to get a valid ul > li on both.
+      createComponent({ canReorder: true, attachTo: document.createElement('div') });
+      findOtherCard('card-below').parentElement.before(wrapper.element);
+      findLink().element.focus();
+    });
+
+    afterEach(() => {
+      resetHTMLFixture();
+    });
+
+    it.each`
+      key             | testId
+      ${'ArrowDown'}  | ${'card-below'}
+      ${'ArrowUp'}    | ${'card-above'}
+      ${'ArrowLeft'}  | ${'previous-column-card'}
+      ${'ArrowRight'} | ${'next-column-card'}
+      ${'Home'}       | ${'first-card'}
+      ${'End'}        | ${'last-card'}
+    `('moves focus to $testId on $key', ({ key, testId }) => {
+      pressKey(findLink().element, key);
+
+      expect(document.activeElement).toBe(findOtherCard(testId));
+    });
+
+    it.each(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])(
+      'prevents the default %s scroll on the card link',
+      (key) => {
+        expect(pressKey(findLink().element, key).defaultPrevented).toBe(true);
+      },
+    );
+
+    it('moves focus to the column on Escape', () => {
+      pressKey(findLink().element, 'Escape');
+
+      expect(document.activeElement).toBe(findOtherCard('column-body'));
+    });
+
+    describe('when the detail panel is open', () => {
+      beforeEach(() => {
+        wrapper.destroy();
+        createComponent({
+          canReorder: true,
+          activeItem: { id: 'gid://gitlab/WorkItem/99' },
+          attachTo: document.createElement('div'),
+        });
+        findOtherCard('card-below').parentElement.before(wrapper.element);
+        findLink().element.focus();
+        pressKey(findLink().element, 'Escape');
+      });
+
+      it('leaves Escape to the panel and keeps focus on the card', () => {
+        expect(document.activeElement).toBe(findLink().element);
+      });
+    });
+
+    it('does not handle Shift+ArrowDown on the card link', () => {
+      const event = pressKey(findLink().element, 'ArrowDown', { shiftKey: true });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(findLink().element);
+    });
+
+    it.each(['ArrowDown', 'End'])('does not handle %s on the card actions menu', (key) => {
+      const event = pressKey(findActionsMenu().element, key);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(findLink().element);
+    });
+
+    it('does not handle Ctrl+End on the card link', () => {
+      const event = pressKey(findLink().element, 'End', { ctrlKey: true });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(findLink().element);
+    });
+  });
+
   describe('title', () => {
-    it('renders the title via GlTruncate with a tooltip', () => {
+    it('renders the title HTML without nested links', () => {
+      createComponent({
+        item: buildItem({
+          title: 'Fix `code` in #2',
+          titleHtml: 'Fix <code>code</code> in <a href="/issues/2">#2</a>',
+        }),
+      });
+
+      expect(findTitle().element.innerHTML).toBe('Fix <code>code</code> in #2');
+      expect(getBinding(findTitle().element, 'tooltip-on-truncate').value).toBe('Fix `code` in #2');
+    });
+  });
+
+  describe('confidential icon', () => {
+    it('is shown when the item is confidential', () => {
+      createComponent({ item: buildItem({ confidential: true }) });
+
+      expect(findConfidentialIcon().props('name')).toBe('eye-slash');
+      expect(findConfidentialIcon().props('ariaLabel')).toBe('Confidential');
+    });
+
+    it('is not shown when the item is not confidential', () => {
       createComponent();
 
-      expect(findTitle().props()).toMatchObject({
-        text: 'Work item 1',
-        withTooltip: true,
-      });
+      expect(findConfidentialIcon().exists()).toBe(false);
     });
   });
 
@@ -186,6 +409,12 @@ describe('WorkItemCard', () => {
         iconVariant: 'subtle',
         showTooltipOnHover: true,
       });
+    });
+
+    it('keeps the type icon out of the tab order, so the title link is the first tab stop', () => {
+      createComponent();
+
+      expect(findTypeIcon().attributes('tabindex')).toBe('-1');
     });
 
     it('does not render the type icon when workItemType is null', () => {
@@ -284,6 +513,69 @@ describe('WorkItemCard', () => {
       });
 
       expect(findStatusBadge().exists()).toBe(false);
+    });
+  });
+
+  describe('AI session status', () => {
+    const session = { status: 'RUNNING', humanStatus: 'running' };
+
+    it('renders the session from the widget', () => {
+      createComponent({ item: buildItem({ widgets: [buildAiSessionWidget(session)] }) });
+
+      expect(findAiSessionStatus().props('session')).toEqual({
+        id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/1',
+        canViewSession: true,
+        ...session,
+      });
+    });
+
+    it('marks the session as not viewable when the user cannot read it', () => {
+      createComponent({
+        item: buildItem({
+          widgets: [buildAiSessionWidget({ ...session, readDuoWorkflow: false })],
+        }),
+      });
+
+      expect(findAiSessionStatus().props('session').canViewSession).toBe(false);
+    });
+
+    it('opens the item when "View all sessions" is clicked', () => {
+      const item = buildItem({ widgets: [buildAiSessionWidget(session)] });
+      createComponent({ item, activeItem: item });
+
+      findAiSessionStatus().vm.$emit('view-all-sessions');
+
+      expect(wrapper.emitted('set-active-item')).toEqual([[item]]);
+    });
+
+    it('navigates to the item page on "View all sessions" if the side panel is disabled', () => {
+      createComponent({
+        detailPanelEnabled: false,
+        item: buildItem({
+          webPath: '/group/project/-/work_items/1',
+          widgets: [buildAiSessionWidget(session)],
+        }),
+      });
+
+      findAiSessionStatus().vm.$emit('view-all-sessions');
+
+      expect(wrapper.emitted('set-active-item')).toBeUndefined();
+      expect(visitUrl).toHaveBeenCalledWith('/group/project/-/work_items/1');
+    });
+
+    it('does not render without a session', () => {
+      createComponent({ item: buildItem({ widgets: [buildAiSessionWidget()] }) });
+
+      expect(findAiSessionStatus().exists()).toBe(false);
+    });
+
+    it('does not render when "aiSession" is in hiddenMetadataKeys', () => {
+      createComponent({
+        item: buildItem({ widgets: [buildAiSessionWidget(session)] }),
+        hiddenMetadataKeys: ['aiSession'],
+      });
+
+      expect(findAiSessionStatus().exists()).toBe(false);
     });
   });
 
@@ -425,6 +717,55 @@ describe('WorkItemCard', () => {
       createComponent({ item: buildItem({ widgets: [buildLinkedItemsWidget()] }) });
 
       expect(findRelationshipIcons().exists()).toBe(false);
+    });
+  });
+
+  describe('when the item only has `features`', () => {
+    beforeEach(() => {
+      createComponent({ item: buildItem({ widgets: [], features: buildBoardFeatures() }) });
+    });
+
+    it('renders the labels', () => {
+      expect(findLabels()).toHaveLength(mockLabels.length);
+    });
+
+    it('renders the assignees', () => {
+      expect(findAssigneesComponent().props('assignees')).toEqual(mockAssignees);
+    });
+
+    it('renders the status badge', () => {
+      expect(findStatusBadge().props('item')).toEqual(mockStatus);
+    });
+
+    it('renders the milestone', () => {
+      expect(findMilestone().props('milestone')).toEqual(mockMilestone);
+    });
+
+    it('renders the dates', () => {
+      expect(findDates().props()).toMatchObject({ startDate: '2026-02-01', dueDate: '2026-03-01' });
+    });
+
+    it('renders the weight', () => {
+      expect(findWeight().exists()).toBe(true);
+    });
+
+    it('renders the iteration', () => {
+      expect(findIteration().exists()).toBe(true);
+    });
+
+    it('renders the health status', () => {
+      expect(findHealthStatus().props('healthStatus')).toBe('onTrack');
+    });
+
+    it('renders the parent', () => {
+      expect(findParent().props('parent')).toEqual(mockParent);
+    });
+
+    it('renders the relationship icons', () => {
+      expect(findRelationshipIcons().props()).toMatchObject({
+        blockingCount: 2,
+        blockedByCount: 1,
+      });
     });
   });
 
@@ -581,6 +922,60 @@ describe('WorkItemCard', () => {
       findActionItem('Move to end of list').action();
 
       expect(wrapper.emitted('move-to-end')).toEqual([[]]);
+    });
+
+    describe('when opened', () => {
+      beforeEach(async () => {
+        createComponent({ canReorder: true });
+        findActionsMenu().vm.$emit('shown');
+        await nextTick();
+      });
+
+      it('stacks above the content of the next card', () => {
+        expect(findActionsMenu().classes()).toContain('gl-z-2');
+      });
+
+      it('drops back to the card content level when closed', async () => {
+        findActionsMenu().vm.$emit('hidden');
+        await nextTick();
+
+        expect(findActionsMenu().classes()).toContain('gl-z-1');
+      });
+    });
+
+    describe('when there are other lists to move to', () => {
+      const moveTargets = [
+        { id: 'in-progress', name: 'In progress' },
+        { id: 'done', name: 'Done' },
+      ];
+
+      it('is rendered even when canReorder is false', () => {
+        createComponent({ canReorder: false, moveTargets });
+
+        expect(findActionGroups()).toEqual([
+          {
+            name: 'Move to list',
+            items: [
+              expect.objectContaining({ text: 'In progress' }),
+              expect.objectContaining({ text: 'Done' }),
+            ],
+          },
+        ]);
+      });
+
+      it('shows the "Move to list" group after the reorder actions', () => {
+        createComponent({ canReorder: true, moveTargets });
+
+        expect(findActionGroups().map((group) => group.name)).toEqual([undefined, 'Move to list']);
+      });
+
+      it('emits move-to-list with the list when a list is actioned', () => {
+        createComponent({ moveTargets });
+
+        findActionItem('Done').action();
+
+        expect(wrapper.emitted('move-to-list')).toEqual([[moveTargets[1]]]);
+      });
     });
   });
 });

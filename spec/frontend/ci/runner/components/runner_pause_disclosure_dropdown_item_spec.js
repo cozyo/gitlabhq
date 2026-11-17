@@ -7,7 +7,7 @@ import { getSlotFunction } from '~/lib/utils/vue3compat/normalize_render';
 import RunnerPauseDisclosureDropdownItem from '~/ci/runner/components/runner_pause_disclosure_dropdown_item.vue';
 import RunnerPauseAction from '~/ci/runner/components/runner_pause_action.vue';
 
-describe('RunnerPauseButton', () => {
+describe('RunnerPauseDisclosureDropdownItem', () => {
   let wrapper;
 
   const findRunnerPauseAction = () => wrapper.findComponent(RunnerPauseAction);

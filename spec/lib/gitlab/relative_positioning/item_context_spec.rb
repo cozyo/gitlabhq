@@ -116,7 +116,8 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     where(:current_pos) { range.select(&:even?) }
 
     with_them do
-      let(:subject) { subjects.find { |s| s.relative_position == current_pos } }
+      subject { subjects.find { |s| s.relative_position == current_pos } }
+
       let(:siblings) { subjects.reject { |s| s.relative_position == current_pos } }
 
       def covered_by_range(pos)
@@ -127,11 +128,11 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
         closest_gap_before = gaps
           .map { |gap| gap[:before] }
           .select { |gap| gap.start_pos <= subject.relative_position }
-          .max_by { |gap| gap.start_pos }
+          .max_by(&:start_pos)
         closest_gap_after = gaps
           .map { |gap| gap[:after] }
           .select { |gap| gap.start_pos >= subject.relative_position }
-          .min_by { |gap| gap.start_pos }
+          .min_by(&:start_pos)
 
         expect(subject).to have_attributes(
           find_next_gap_before: closest_gap_before,
@@ -201,7 +202,7 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     let_it_be(:issue) { create_issue(500) }
     let_it_be(:issue_2) { create_issue(510) }
 
-    let(:subject) { described_class.new(issue, range) }
+    subject { described_class.new(issue, range) }
 
     it 'finds the item at the specified position' do
       expect(subject.at_position(500)).to eq(described_class.new(issue, range))

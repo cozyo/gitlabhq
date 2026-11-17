@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Developer documentation about GitLab feature flags.
 title: Feature flags in the development of GitLab
 ---
@@ -34,8 +34,8 @@ Moved to the ["When to use feature flags"](https://handbook.gitlab.com/handbook/
 
 Feature flags are internal implementation details and are not part of the public API contract.
 External API consumers (such as IDE extensions, Duo CLI, and CI integrations) that query feature
-flags via the GraphQL [`metadata.featureFlags`](../../api/graphql/reference/_index.md#metadatafeatureflags)
-field or the deprecated [`featureFlagEnabled`](../../api/graphql/reference/_index.md#queryfeatureflagenabled)
+flags via the GraphQL [`metadata.featureFlags`](../../api/graphql/reference/objects.md#metadata)
+field or the deprecated [`featureFlagEnabled`](../../api/graphql/reference/queries.md#featureflagenabled)
 field face a specific risk: when a flag is removed from the monolith, external consumers may not
 have been updated yet, which can range from a minor UI issue to a customer-impacting incident.
 
@@ -412,6 +412,36 @@ the feature flag is set to enabled. If the feature contains any database migrati
 > [!note]
 > To create a feature flag that is only used in EE, add the `--ee` flag: `bin/feature-flag --ee`
 
+### Create a feature flag without prompts
+
+When you run `bin/feature-flag` with `--non-interactive`, the tool doesn't prompt for input or open an editor:
+
+- `--type` and `--group` are required.
+  If either value is missing or invalid, the tool exits with an error that lists the valid values.
+- Optional values you don't pass, like `--feature-issue-url` or `--username`, stay empty.
+- If the feature flag type requires a rollout issue and you don't pass `--rollout-issue-url`,
+  the tool writes the rollout issue description to `tmp/feature_flags/<name>_rollout_issue.md`.
+  The tool also prints a suggested issue title.
+  To write the description to a different path, pass `--rollout-issue-file`.
+- With `--amend`, the tool amends the previous commit without opening an editor.
+
+```shell
+bin/feature-flag my_feature_flag --non-interactive \
+  --type beta \
+  --group "group::project management" \
+  --description "Show the new widget on the issue page" \
+  --introduced-by-url https://gitlab.com/gitlab-org/gitlab/-/merge_requests/141023
+```
+
+You can also pass `--rollout-issue-file` without `--non-interactive`.
+The tool then writes the rollout issue description to the file instead of your clipboard.
+The tool doesn't prompt for the rollout issue URL.
+
+When the tool writes the rollout issue description to a file, the tool doesn't create the rollout issue.
+Create the issue yourself from the file, only once.
+For example, run `glab issue create --description-file <file>`.
+Then set `rollout_issue_url` in the feature flag YAML definition.
+
 ### Naming new flags
 
 When choosing a name for a new feature flag, consider the following guidelines:
@@ -670,6 +700,9 @@ GitLab supports the following feature flag actors:
 - `User` model
 - `Project` model
 - `Group` model
+- `Namespace` model, including user namespaces
+- `Organizations::Organization` model
+- `Authn::OauthApplication` model
 - `Ci::Runner` model
 - Current request
 
@@ -708,6 +741,18 @@ This group can be found by calling `#root_ancestor` on any group or project.
 ```ruby
 Feature.enabled?(:feature_flag, group.root_ancestor)
 ```
+
+#### Namespace actor
+
+Use a `Namespace` actor when the feature applies to any kind of namespace, for example both groups
+and user namespaces. `Group` is a subclass of `Namespace`, so a group is also a valid namespace actor.
+
+```ruby
+Feature.enabled?(:feature_flag, namespace)
+```
+
+To enable the flag for a namespace with ChatOps, use the `--namespace` option.
+See [Process](controls.md#process).
 
 #### Mixing actor types
 
@@ -834,9 +879,10 @@ feature for a given feature group via the [`feature_group` parameter of the feat
 
 The available feature groups are:
 
-| Group name            | Scoped to | Description |
-| --------------------- | --------- | ----------- |
-| `gitlab_team_members` | Users     | Enables the feature for users who are members of [`gitlab-com`](https://gitlab.com/gitlab-com) |
+| Group name                 | Scoped to | Description |
+| -------------------------- | --------- | ----------- |
+| `gitlab_team_members`      | Users     | Enables the feature for users who are members of [`gitlab-com`](https://gitlab.com/gitlab-com) |
+| `friends_of_the_slack_app` | Users     | Enables the feature for direct human members of the internal `gitlab-com/ai-engineering/friends-of-the-slack-app` project, the early-access roster for GitLab Duo in Slack |
 
 Feature groups can be enabled via the group name:
 
@@ -1154,6 +1200,10 @@ Feature flags with [`worker` type](#worker-type) can be used to control the beha
 
 When disabled, feature flags with the format of `run_sidekiq_jobs_{WorkerName}` delay the execution of the worker
 by scheduling the job at a later time. This feature flag is enabled by default for all workers.
+For ActiveJob jobs, `{WorkerName}` is the wrapped job class, for example
+`run_sidekiq_jobs_ActionMailer::MailDeliveryJob` or `drop_sidekiq_jobs_ActionMailer::MailDeliveryJob`.
+All emails sent with `deliver_later` run as `ActionMailer::MailDeliveryJob`,
+so these flags affect every email sent this way, across all mailers.
 Deferring jobs can be useful during an incident where contentious behavior from
 worker instances is saturating infrastructure resources (such as database and database connection pool).
 The implementation can be found at [SkipJobs Sidekiq server middleware](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/sidekiq_middleware/skip_jobs.rb).

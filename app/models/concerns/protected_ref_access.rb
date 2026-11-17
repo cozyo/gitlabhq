@@ -121,7 +121,7 @@ module ProtectedRefAccess
     # current_user could be a group member with inherited membership in project
     # or could have direct membership to project with a higher role so we check
     # max_member_access
-    current_user.can?(:push_code, project) &&
+    Ability.allowed?(current_user, :push_code, project) &&
       project.team.max_member_access(current_user.id) >= access_level
   end
 end

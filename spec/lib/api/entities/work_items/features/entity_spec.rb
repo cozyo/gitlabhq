@@ -4,15 +4,15 @@ require 'spec_helper'
 
 # Features not yet implemented in the REST API
 UNIMPLEMENTED_FEATURES = %w[
-  agent_plan ai_session crm_contacts current_user_todos decision_log
+  ai_session crm_contacts current_user_todos decision_log
   email_participants escalation_policy escalation_status linked_resources notes
-  participants severity test_reports vulnerabilities
+  participants requester severity test_reports vulnerabilities
 ].freeze
 
-# linked_items and custom_fields are only exposed via the EE prepend on Features::Entity. In
-# FOSS-only test runs the prepend doesn't apply, so add them to the exception list for that
+# agent_plan, linked_items and custom_fields are only exposed via the EE prepend on Features::Entity.
+# In FOSS-only test runs the prepend doesn't apply, so add them to the exception list for that
 # context only.
-FOSS_ONLY_UNIMPLEMENTED_FEATURES = Gitlab.ee? ? [] : %w[linked_items custom_fields].freeze
+FOSS_ONLY_UNIMPLEMENTED_FEATURES = Gitlab.ee? ? [] : %w[agent_plan linked_items custom_fields].freeze
 
 RSpec.describe API::Entities::WorkItems::Features::Entity, feature_category: :team_planning do
   let(:requested_features) { [] }

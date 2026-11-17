@@ -5,14 +5,11 @@ require "json"
 module Gitlab
   module Cells
     module HttpRouter
-      # Compares two serialized routing snapshots: the one committed in GitLab and
-      # the copy the HTTP Router mirrors. The router replays the examples in its
-      # own copy, so a route GitLab knows about and the router does not can be
-      # classified to the wrong cell.
+      # Checks that the HTTP Router's copy of the routing snapshot has every
+      # route a branch adds or changes, compared with the snapshot on its target.
       #
-      # The verdict is coverage: the router must have every GitLab template. A
-      # template only the router has is the safe direction, because it only adds a
-      # guard, and the router keeps the routes of open GitLab merge requests.
+      # Routes that only the router has do not count. Other open merge requests
+      # add their routes there too, and an extra route is the safe direction.
       class SnapshotComparison
         # A payload with fewer routes than this is a truncated response or an
         # error page rather than a snapshot. Real snapshots hold thousands.
@@ -21,7 +18,11 @@ module Gitlab
         # Carries the side that failed, so a caller can report a bad download
         # separately from a bad file on the branch.
         class InvalidSnapshotError < StandardError
-          LABELS = { gitlab: "The GitLab snapshot", router: "The HTTP Router snapshot" }.freeze
+          LABELS = {
+            gitlab: "The GitLab snapshot",
+            base: "The GitLab snapshot on the target branch",
+            router: "The HTTP Router snapshot"
+          }.freeze
 
           attr_reader :source
 
@@ -35,6 +36,8 @@ module Gitlab
         # Raises InvalidSnapshotError rather than returning a comparison, so a
         # caller can report a bad download separately from route drift. Reporting
         # them the same way would let a 404 HTML page read as wholesale drift.
+        #
+        # @return [Hash{String => Hash}] each route entry, keyed by its template
         def self.parse(payload, source:)
           routes = begin
             JSON.parse(payload)
@@ -57,22 +60,33 @@ module Gitlab
             raise InvalidSnapshotError.new(source, "has an entry without a template")
           end
 
-          templates
+          # Entries are keyed by template, so a duplicate would hide one of them.
+          duplicate = templates.tally.find { |_template, count| count > 1 }&.first
+          raise InvalidSnapshotError.new(source, "has a duplicate template: #{duplicate}") if duplicate
+
+          templates.zip(routes).to_h
         end
 
-        attr_reader :gitlab_only, :router_only
+        # missing: templates the branch adds or changes that the router does not have.
+        # outdated: templates the branch adds or changes that the router has with other fields.
+        attr_reader :missing, :outdated
 
-        # Both arguments are the raw file contents.
-        def initialize(gitlab_payload:, router_payload:)
-          gitlab_templates = self.class.parse(gitlab_payload, source: :gitlab)
-          router_templates = self.class.parse(router_payload, source: :router)
+        # Each argument is the raw file contents. The whole entry is compared, so
+        # a change to `acceptsFormat` or `dottedExample` counts as a change.
+        def initialize(gitlab_payload:, base_payload:, router_payload:)
+          gitlab_routes = self.class.parse(gitlab_payload, source: :gitlab)
+          base_routes = self.class.parse(base_payload, source: :base)
+          router_routes = self.class.parse(router_payload, source: :router)
 
-          @gitlab_only = (gitlab_templates - router_templates).sort
-          @router_only = (router_templates - gitlab_templates).sort
+          @missing, @outdated = gitlab_routes
+            .reject { |template, route| base_routes[template] == route || router_routes[template] == route }
+            .keys
+            .sort
+            .partition { |template| !router_routes.key?(template) }
         end
 
-        def covered?
-          gitlab_only.empty?
+        def in_sync?
+          missing.empty? && outdated.empty?
         end
       end
     end

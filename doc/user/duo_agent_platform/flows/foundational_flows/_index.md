@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Foundational flows
 ---
 
@@ -29,14 +29,40 @@ The following foundational flows are available:
 | [Agentic Breaking Change Resolution](../../../application_security/dependency_scanning/agentic-breaking-change-resolution.md) | Automatically resolve breaking changes in dependency bump merge requests. |
 | [Code Review](code_review/_index.md) | Automate code review with AI-native analysis and feedback. |
 | [Convert to GitLab CI/CD](../../../../ci/migration/convert_to_gitlab_ci.md) | Migrate Jenkins pipelines to CI/CD. |
-| [Developer](../../../project/merge_requests/developer.md) | Create actionable merge requests from issues, or complete different tasks in GitLab Duo Agentic Chat. |
+| [Developer](../../../project/merge_requests/developer.md) | Convert issues into merge requests, or complete coding tasks in Agentic Chat or the GitLab Duo CLI. |
 | [Fix CI/CD Pipeline](../../../../ci/pipelines/fix_pipeline.md) | Diagnose and repair failed jobs. |
+| [Generate Workplan](../../../work_items/workplan.md) | Draft a workplan for a work item and add it to the **Workplan** widget. |
 | [Recommend Reviewers](../../../project/merge_requests/reviews/automatic_reviewer_assignment.md#recommend-reviewers-flow) | Recommend the reviewers best suited to review a merge request. |
 | [SAST False Positive Detection](../../../application_security/vulnerabilities/false_positive_detection.md) | Automatically identify and filter false positives in SAST findings. |
-| [SAST Vulnerability Resolution](../../../application_security/vulnerabilities/agentic_vulnerability_resolution.md) | Automatically generate merge requests to resolve SAST vulnerabilities. |
+| [Resolve SAST Vulnerability](../../../application_security/vulnerabilities/agentic_vulnerability_resolution.md) | Automatically generate merge requests to resolve SAST vulnerabilities. Ultimate only. |
 | [Secret False Positive Detection](secret_false_positive_detection.md) | Automatically identify and filter false positives in secret detection findings. |
 | [Security Review](../../../application_security/security_review.md) | Detect business logic security vulnerabilities in merge request changes. |
-| [Software Development](../../../../editor_extensions/software_development.md) | Create AI-generated solutions for work across the software development lifecycle. |
+| [Software Development](../../../../editor_extensions/software_development.md) | In your IDE, create and work through a plan for a coding task. |
+| [Vulnerability Context Flow](../../../application_security/vulnerabilities/vulnerability_context_flow.md) | Generate security context for a project to help prioritize vulnerabilities. |
+
+## Choose a flow for coding tasks
+
+The Developer Flow and the Software Development Flow both write code.
+Which one runs depends on where you start the task.
+
+For most coding tasks, use the Developer Flow in the GitLab UI or the GitLab Duo CLI.
+
+| Where you start | Flow | Where it runs | What happens |
+|-----------------|------|---------------|--------------|
+| GitLab UI | Developer Flow | On a runner | The flow runs in the background, then creates or updates a merge request for you to review. |
+| [Agentic Chat](../../../gitlab_duo_chat/agentic_chat.md#foundational-flows) in the GitLab UI | Developer Flow | On a runner | Chat starts the flow as a separate session. Chat tool approvals do not apply to the flow. |
+| [GitLab Duo CLI](../../../gitlab_duo_cli/_index.md) | Developer Flow | Where you run the CLI, usually your computer | In interactive mode, you work with the flow in your terminal and [approve tool calls](../../../gitlab_duo_cli/use.md#tool-approvals) unless you use auto mode. |
+| **Flows** tab in VS Code, Visual Studio, or JetBrains | Software Development Flow | Your IDE | The flow creates a plan for you to review, then works through it and stages changes for you to accept or reject. |
+
+In the GitLab UI, the Developer Flow starts when you:
+
+- Assign the flow to an issue.
+- Mention `@duo-developer-<namespace>`.
+- Select **Implement**.
+- Change a work item status.
+
+Some foundational flows use automations that you can create or manage.
+For more information, see [automations for foundational flows](../../automations/_index.md#automations-for-foundational-flows).
 
 ## For developers
 
@@ -74,6 +100,39 @@ For more information, see [composite identity workflow](../../composite_identity
 
 When a foundational flow creates a merge request, the merge request is attributed to the human user who triggered the flow instead of the service account.
 This is done to adhere to compliance frameworks that require segregation of duties. See [compliance considerations](../../composite_identity.md#compliance-considerations-for-merge-requests).
+
+This attribution does not determine [who is billed for usage](../../../../subscriptions/gitlab_credits.md#billing-subjects-for-credit-usage).
+
+#### Service account and automation setup
+
+When you turn on a foundational flow, GitLab completes the following actions:
+
+- Creates a service account for the flow in the top-level group.
+  The username is similar to `duo-<flow_name>-<top_level_group_name>`.
+- Adds the service account with the Developer role as a direct member of each project
+  in the group that has foundational flows turned on.
+- Creates the automations for the flow in each of those projects, if the flow has automations.
+
+GitLab completes these steps in background jobs, so changes to a large group can take time to reach every project.
+
+When you turn on a foundational flow, it does not scan, index, or read any repository or project.
+The service account acts only when a flow runs, and each session is attributed to a user.
+
+#### Events that start a foundational flow
+
+A foundational flow runs when the following events occur:
+
+- A user performs an action that matches an [automation](../../automations/_index.md) for the flow. For example, the user mentions the service account or assigns the service account as a reviewer.
+  For actions that can't start a flow, see [actions that don't initiate an automation](../../automations/_index.md#actions-that-dont-initiate-an-automation).
+- A user starts the flow from an issue, a merge request, or a pipeline.
+- An event in the project starts the flow automatically. For example:
+  - The SAST False Positive Detection and Secret False Positive Detection flows run
+    after security scans, on behalf of the author of the vulnerability.
+  - The Agentic Breaking Change Resolution flow runs when a pipeline fails for a dependency update merge request.
+    The run is attributed to the user who turned on breaking change resolution for the project.
+
+Each run creates a [session](../../sessions/_index.md) and uses a
+[composite identity](../../composite_identity.md) of the user and the service account.
 
 ## Turn foundational flows on or off
 
@@ -207,3 +266,15 @@ Prerequisites:
 {{< /tab >}}
 
 {{< /tabs >}}
+
+### Effects of turning off a foundational flow
+
+When you turn off a foundational flow for a group or project:
+
+- GitLab deletes the automations for the flow.
+  Mentions, assignments, and other events no longer start the flow.
+- The service account might remain a member of projects.
+  For more information, see [service account remains a project member](../../troubleshooting.md#service-account-remains-a-project-member-after-foundational-flows-are-turned-off).
+
+To check whether a flow accessed a project, see
+[investigate activity by a service account](../../composite_identity.md#investigate-activity-by-a-service-account).

@@ -24,6 +24,7 @@ module API
         desc 'List all secure files for a project' do
           detail 'Lists all secure files for a specified project.'
           success Entities::Ci::SecureFile
+          is_array true
           tags %w[secure_files]
         end
         params do
@@ -92,7 +93,7 @@ module API
           params do
             requires :name, type: String, desc: 'The name of the file being uploaded. The filename must be unique within
             the project'
-            requires :file, types: [Rack::Multipart::UploadedFile, ::API::Validations::Types::WorkhorseFile], desc: 'The secure file being uploaded', documentation: { type: 'file' }
+            requires :file, types: [Rack::Multipart::UploadedFile, ::API::Validations::Types::WorkhorseFile], desc: 'The secure file being uploaded. Maximum size is 5 MB.', documentation: { type: 'file' }
           end
           route_setting :authentication, basic_auth_personal_access_token: true, job_token_allowed: true
           route_setting :authorization, job_token_policies: :admin_secure_files,

@@ -5,8 +5,6 @@ import {
   numberToHumanSizeSplit,
   numberToHumanSize,
   numberToMetricPrefix,
-  sum,
-  isOdd,
   median,
   changeInPercent,
   formattedChangeInPercent,
@@ -98,6 +96,9 @@ describe('Number Utils', () => {
       ${1234}      | ${'1.2k'}
       ${12345}     | ${'12.3k'}
       ${123456}    | ${'123.5k'}
+      ${999949}    | ${'999.9k'}
+      ${999950}    | ${'1m'}
+      ${999999}    | ${'1m'}
       ${1000000}   | ${'1m'}
       ${1234567}   | ${'1.2m'}
       ${12345678}  | ${'12.3m'}
@@ -105,26 +106,6 @@ describe('Number Utils', () => {
     `('returns $expected given $number', ({ number, expected }) => {
       expect(numberToMetricPrefix(number)).toBe(expected);
       expect(numberToMetricPrefix(number, true)).toBe(expected.toUpperCase());
-    });
-  });
-
-  describe('sum', () => {
-    it('should add up two values', () => {
-      expect(sum(1, 2)).toEqual(3);
-    });
-
-    it('should add up all the values in an array when passed to a reducer', () => {
-      expect([1, 2, 3, 4, 5].reduce(sum)).toEqual(15);
-    });
-  });
-
-  describe('isOdd', () => {
-    it('should return 0 with a even number', () => {
-      expect(isOdd(2)).toEqual(0);
-    });
-
-    it('should return 1 with a odd number', () => {
-      expect(isOdd(1)).toEqual(1);
     });
   });
 
@@ -252,6 +233,9 @@ describe('Number Utils', () => {
       value          | digits
       ${null}        | ${0}
       ${0}           | ${0}
+      ${5}           | ${0}
+      ${12}          | ${0}
+      ${'7'}         | ${0}
       ${'1.0'}       | ${1}
       ${'5.3'}       | ${1}
       ${'3.20'}      | ${2}

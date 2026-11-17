@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Releases
 description: Releases, versioning, assets, tags, milestones, and evidence.
 ---
@@ -87,7 +87,20 @@ By default, GitLab fetches the release using `released_at` time. The use of the 
 
 ### Track releases with an RSS feed
 
-GitLab provides an RSS feed of a project's releases. To view the feed:
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269594) in GitLab 19.6 to list only the newest 100 releases [with a feature flag](../../../administration/feature_flags/_index.md) named `project_releases_atom_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+GitLab provides an RSS feed of a project's releases. The feed lists the newest 100 releases.
+To list all releases of a project, use the [Releases API](../../../api/releases/_index.md#list-releases).
+
+To view the feed:
 
 1. For projects you are a member of:
    1. In the top bar, select **Search or go to** and find your project.
@@ -426,12 +439,6 @@ and set **Maintainer** in the **Allowed to create** column.
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
-
-{{< history >}}
-
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/259703) in GitLab Premium 13.9.
-
-{{< /history >}}
 
 Group-level release metrics are available by navigating to **Group** > **Analytics** > **CI/CD**.
 These metrics include:

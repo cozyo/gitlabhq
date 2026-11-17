@@ -25,7 +25,7 @@ module API
     end
 
     desc 'List all deploy keys' do
-      detail 'Lists all deploy keys for the instance.'
+      detail 'Lists all deploy keys for the instance. Requires administrator access.'
       success Entities::DeployKey
       failure [
         { code: 401, message: 'Unauthorized' },
@@ -50,7 +50,8 @@ module API
     end
 
     desc 'Create a deploy key' do
-      detail 'Creates a deploy key for the GitLab instance. Requires administrator access.'
+      detail 'Creates a deploy key for the GitLab instance. Requires administrator access. This feature was ' \
+        'introduced in GitLab 17.5.'
       success Entities::DeployKey
       failure [
         { code: 400, message: 'Bad request' },
@@ -157,7 +158,10 @@ module API
         end
 
         # Check for available deploy keys in other projects
-        key = current_user.accessible_deploy_keys.find_by(key: params[:key])
+        key = current_user.accessible_deploy_keys
+          .within_organization_boundary(user_project.organization)
+          .find_by(key: params[:key])
+
         if key
           deploy_key_project = add_deploy_keys_project(user_project, deploy_key: key, can_push: !!params[:can_push])
 
@@ -166,7 +170,7 @@ module API
         end
 
         # Create a new deploy key
-        deploy_key_attributes = declared_params.except(:can_push).merge(user: current_user, organization: Current.organization)
+        deploy_key_attributes = declared_params.except(:can_push).merge(user: current_user, organization: user_project.organization)
         deploy_key_project = add_deploy_keys_project(user_project, deploy_key_attributes: deploy_key_attributes, can_push: !!params[:can_push])
 
         if deploy_key_project.valid?

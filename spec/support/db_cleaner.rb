@@ -1,17 +1,8 @@
 # frozen_string_literal: true
 
 module DbCleaner
-  def base_class_for(pool)
-    if pool.respond_to?(:connection_class)
-      pool.connection_class
-    else
-      pool.connection_descriptor.name.constantize
-    end
-  end
-
   def all_connection_classes
-    # In Rails 8, connection_pool_list(:writing) is no longer available.
-    # Use GitLab's database_base_models instead, which returns the model
+    # Use GitLab's database_base_models, which returns the model
     # classes (ActiveRecord::Base, Ci::ApplicationRecord, etc.) directly.
     Gitlab::Database.database_base_models.values
   end

@@ -68,6 +68,35 @@ func TestUploadPackTimesOut(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
+func TestUploadPackFlushesProgress(t *testing.T) {
+	release := make(chan struct{})
+
+	addr := startSmartHTTPServer(t, &smartHTTPServiceServer{
+		handler: func(ctx context.Context, _ *gitalypb.PostUploadPackWithSidechannelRequest) (*gitalypb.PostUploadPackWithSidechannelResponse, error) {
+			conn, err := client.OpenServerSidechannel(ctx)
+			if err != nil {
+				return nil, err
+			}
+			defer conn.Close()
+
+			if _, err := io.Copy(io.Discard, conn); err != nil {
+				return nil, err
+			}
+			if _, err := io.WriteString(conn, progressPacket); err != nil {
+				return nil, err
+			}
+
+			select {
+			case <-release:
+				return &gitalypb.PostUploadPackWithSidechannelResponse{}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+	})
+	requireProgressFlushed(t, addr, release, "git-upload-pack", handleUploadPack)
+}
+
 // startSmartHTTPServer is a convenience wrapper around startGRPCServer
 // that registers a SmartHTTPService.
 func startSmartHTTPServer(t testing.TB, s gitalypb.SmartHTTPServiceServer) string {

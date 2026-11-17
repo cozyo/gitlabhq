@@ -74,6 +74,11 @@ module Mutations
           reason: 'Please use namespacePath instead. That will cover for both projects and groups',
           milestone: '15.10'
         }
+      argument :severity_widget,
+        ::Types::WorkItems::Widgets::SeverityInputType,
+        required: false,
+        experiment: { milestone: '19.6' },
+        description: 'Input for severity widget.'
       argument :start_and_due_date_widget,
         ::Types::WorkItems::Widgets::StartAndDueDateUpdateInputType,
         required: false,

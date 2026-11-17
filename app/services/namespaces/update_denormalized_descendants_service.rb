@@ -62,19 +62,6 @@ module Namespaces
       end
     end
 
-    def update_namespace_descendants(namespace)
-      ids = collect_namespace_ids
-
-      Namespaces::Descendants.upsert_with_consistent_data(
-        namespace: namespace,
-        self_and_descendant_ids: (ids[:group_ids] + ids[:project_namespace_ids]).sort,
-        self_and_descendant_group_ids: ids[:group_ids].sort,
-        all_project_ids: Project.where(project_namespace_id: ids[:project_namespace_ids]).order(:id).pluck_primary_key, # rubocop: disable CodeReuse/ActiveRecord -- Service specific record lookup
-        all_unarchived_project_ids: Project.self_and_ancestors_non_archived.where(project_namespace_id: ids[:project_namespace_ids]) # rubocop: disable CodeReuse/ActiveRecord -- Service specific record lookup
-          .order(:id).pluck_primary_key # rubocop: disable CodeReuse/ActiveRecord -- Service specific record lookup
-      )
-    end
-
     def collect_namespace_ids
       denormalized_ids = { group_ids: [], project_namespace_ids: [] }
 

@@ -27,7 +27,7 @@ RSpec.describe Mutations::IncidentManagement::TimelineEvent::PromoteFromNote, fe
     context 'when a user has permissions to create timeline event' do
       let(:expected_timeline_event) do
         instance_double(
-          'IncidentManagement::TimelineEvent',
+          IncidentManagement::TimelineEvent,
           note: "@#{comment.author.username} [commented](#{noteable_note_url(comment)}): '#{comment.note}'",
           occurred_at: comment.created_at.to_s,
           incident: incident,

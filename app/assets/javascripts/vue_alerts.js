@@ -23,4 +23,4 @@ const mountVueAlert = (el) => {
   });
 };
 
-export default () => [...document.querySelectorAll('.js-vue-alert')].map(mountVueAlert);
+export default () => [...document.querySelectorAll('.js-vue-alert')].map((el) => mountVueAlert(el));

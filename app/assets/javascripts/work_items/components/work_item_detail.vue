@@ -13,6 +13,7 @@ import DuoWorkItemToMrAction from 'ee_component/ai/shared/widgets/duo_work_item_
 import DesignDropzone from '~/vue_shared/components/upload_dropzone/upload_dropzone.vue';
 import DetailLayout from '~/vue_shared/components/detail_layout.vue';
 import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
+import UserCalloutDismisser from '~/vue_shared/components/user_callout_dismisser.vue';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { s__, __ } from '~/locale';
 import { InternalEvents } from '~/tracking';
@@ -31,15 +32,14 @@ import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import {
   i18n,
   WIDGET_TYPE_WORKPLAN,
-  WIDGET_TYPE_DESCRIPTION,
   WORK_ITEM_TYPE_NAME_OBJECTIVE,
-  WIDGET_TYPE_DESIGNS,
   WORK_ITEM_REFERENCE_CHAR,
   WORK_ITEM_TYPE_NAME_EPIC,
   STATE_OPEN,
   WORK_ITEM_TYPE_NAME_INCIDENT,
   VIEW_CONTEXT,
   WORK_ITEM_DETAIL_PANEL,
+  WORK_ITEM_TYPE_NAME_TICKET,
 } from '../constants';
 
 import workItemUpdatedSubscription from '../graphql/work_item_updated.subscription.graphql';
@@ -52,6 +52,8 @@ import {
   findAssigneesWidget,
   findAwardEmojiWidget,
   findCurrentUserTodosWidget,
+  findDescriptionWidget,
+  findDesignsWidget,
   findDevelopmentWidget,
   findErrorTrackingWidget,
   findHierarchyWidget,
@@ -61,6 +63,7 @@ import {
   findHierarchyWidgetDefinition,
   findMilestoneWidget,
   findNotesWidget,
+  findNotificationsWidget,
   activeWorkItemIds,
 } from '../utils';
 
@@ -98,6 +101,7 @@ import DesignUploadButton from './design_management/upload_button.vue';
 import WorkItemDevelopment from './work_item_development/work_item_development.vue';
 import WorkItemCreateBranchMergeRequestSplitButton from './work_item_development/work_item_create_branch_merge_request_split_button.vue';
 import WorkItemMetadataProvider from './work_item_metadata_provider.vue';
+import WorkItemTicketModal from './work_item_ticket_modal.vue';
 
 const defaultWorkspacePermissions = {
   createDesign: false,
@@ -127,6 +131,11 @@ export default {
     GlIntersectionObserver,
     LocalStorageSync,
     PanelActionsPortal,
+    ServiceDeskEnabledAlert: defineAsyncComponent(
+      () => import('~/work_items/components/service_desk_enabled_alert.vue'),
+    ),
+    UserCalloutDismisser,
+    WorkItemTicketModal,
     WorkItemActions,
     WorkItemTodosWidget,
     WorkItemNotificationsWidget,
@@ -173,6 +182,9 @@ export default {
       default: false,
     },
     isGroup: {},
+    workItemTypesConfiguration: {
+      from: 'workItemTypesConfiguration',
+    },
   },
   props: {
     workItemId: {
@@ -250,19 +262,23 @@ export default {
         if (this.workItemId) {
           return {
             id: this.workItemId,
-            useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+            useWorkItemFeatures: true,
           };
         }
 
         return {
           fullPath: this.workItemFullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {
         return !this.workItemIid && !this.workItemId;
       },
+      // Merge refetch results into the cache. With Apollo's default `overwrite`, custom merge
+      // functions get no `existing` value, so `WorkItem.features` would drop the data other
+      // queries store under it, such as `features.notes.discussions`.
+      refetchWritePolicy: 'merge',
       update(data) {
         if (this.workItemId) {
           return data.workItem ?? {};
@@ -306,7 +322,7 @@ export default {
         variables() {
           return {
             id: this.workItem.id,
-            useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+            useWorkItemFeatures: true,
           };
         },
         skip() {
@@ -332,6 +348,10 @@ export default {
   computed: {
     isLoggedIn() {
       return isLoggedIn();
+    },
+    isTicket() {
+      return this.workItemTypesConfiguration.find((config) => config.name === this.workItemType)
+        ?.isServiceDesk;
     },
     showGenerateMrWithDuoButton() {
       if (!this.duoRemoteFlowsAvailability) return false;
@@ -407,6 +427,11 @@ export default {
 
       return Boolean(parentWorkItem);
     },
+    showTicketModal() {
+      return (
+        this.glFeatures.workItemTicketMigration && this.workItemType === WORK_ITEM_TYPE_NAME_TICKET
+      );
+    },
     shouldShowAncestors() {
       // Checks whether current work item has parent
       // or it is in hierarchy but there is no permission to view the parent
@@ -416,10 +441,10 @@ export default {
       return this.parentWorkItem?.confidential;
     },
     hasDescriptionWidget() {
-      return this.findWidget(WIDGET_TYPE_DESCRIPTION);
+      return findDescriptionWidget(this.workItem);
     },
     hasDesignWidget() {
-      return this.findWidget(WIDGET_TYPE_DESIGNS) && (this.$router || this.isBoard);
+      return findDesignsWidget(this.workItem) && (this.$router || this.isBoard);
     },
     showUploadDesign() {
       return this.hasDesignWidget && this.canAddDesign;
@@ -441,6 +466,9 @@ export default {
     },
     workItemErrorTracking() {
       return findErrorTrackingWidget(this.workItem) ?? {};
+    },
+    workItemNotifications() {
+      return findNotificationsWidget(this.workItem);
     },
     hasLinkedResourcesWidget() {
       return Boolean(findLinkedResourcesWidget(this.workItem));
@@ -516,7 +544,7 @@ export default {
         variables: {
           id: this.workItem.id,
           atVersion: null,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         },
       };
     },
@@ -560,6 +588,7 @@ export default {
         canUpdate: this.canUpdate,
         canUpdateMetadata: this.canUpdateMetadata,
         canMove: this.canMove && !this.workItem.movedToWorkItemUrl,
+        hasNotes: Boolean(this.workItemNotes),
         isConfidential: this.workItem.confidential,
         isDiscussionLocked: this.isDiscussionLocked,
         isParentConfidential: this.parentWorkItemConfidentiality,
@@ -670,7 +699,7 @@ export default {
               id: this.workItem.id,
               confidential: confidentialStatus,
             },
-            useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
         })
         .then(
@@ -755,7 +784,7 @@ export default {
                 description: this.draftData.description,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
         });
 
@@ -795,7 +824,7 @@ export default {
                 taskListToggle: { checked, lineSource, lineSourcepos },
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
         });
 
@@ -994,6 +1023,12 @@ export default {
       @dragleave.prevent.stop="onDragLeaveMain"
       @drop.prevent.stop="onDrop"
     >
+      <user-callout-dismisser v-if="showTicketModal" feature-name="work_item_ticket_migration">
+        <template #default="{ dismiss, shouldShowCallout }">
+          <work-item-ticket-modal v-if="shouldShowCallout" @hide="dismiss" />
+        </template>
+      </user-callout-dismisser>
+
       <!-- Do not remove the element below, it allows for scrolling to top on click of sticky header -->
       <div id="top"></div>
       <detail-layout :loading="workItemLoading" :show-sidebar="showSidebar">
@@ -1020,6 +1055,7 @@ export default {
             <component :is="isDetailPanel ? 'h2' : 'h1'" v-if="editMode" class="gl-sr-only">
               {{ s__('WorkItem|Edit work item') }}
             </component>
+            <service-desk-enabled-alert v-if="isTicket" :full-path="workItemFullPath" />
             <work-item-ancestors v-if="shouldShowAncestors" :work-item="workItem" class="gl-mb-1" />
             <div v-if="!error" :class="titleClassHeader" data-testid="work-item-type">
               <work-item-title
@@ -1073,6 +1109,15 @@ export default {
 
         <template #actions>
           <panel-actions-portal>
+            <slot
+              name="plan-cta"
+              :work-item="workItem"
+              :can-update="canUpdate"
+              :edit-mode="editMode"
+              :agent-plan-widget="agentPlanWidget"
+              :is-detail-panel="isDetailPanel"
+              :on-error="(e) => (updateError = e)"
+            ></slot>
             <gl-button
               v-if="shouldShowEditButton"
               v-gl-tooltip.bottom.html
@@ -1085,14 +1130,6 @@ export default {
             >
               {{ __('Edit') }}
             </gl-button>
-            <slot
-              name="plan-cta"
-              :work-item="workItem"
-              :can-update="canUpdate"
-              :edit-mode="editMode"
-              :agent-plan-widget="agentPlanWidget"
-              :on-error="(e) => (updateError = e)"
-            ></slot>
             <slot
               name="header-actions"
               :work-item="workItem"
@@ -1108,6 +1145,7 @@ export default {
               @error="updateError = $event"
             />
             <work-item-notifications-widget
+              v-if="workItemNotifications"
               :work-item-id="workItem.id"
               @error="updateError = $event"
             />
@@ -1184,7 +1222,7 @@ export default {
           </section>
         </template>
 
-        <template v-if="showWidgets" #widgets>
+        <template v-if="showWidgets && !error" #widgets>
           <work-item-linked-resources
             v-if="hasLinkedResourcesWidget"
             :full-path="workItemFullPath"
@@ -1326,6 +1364,7 @@ export default {
                 <slot
                   name="widgets-top"
                   :work-item="workItem"
+                  :can-update="canUpdate"
                   :is-detail-panel="isDetailPanel"
                   :active-panel="activePanel"
                   :edit-mode="editMode"
@@ -1339,7 +1378,6 @@ export default {
                   :work-item-id="workItem.id"
                   :work-item-iid="workItem.iid"
                   :update-in-progress="updateInProgress"
-                  :without-heading-anchors="isDetailPanel"
                   :hide-fullscreen-markdown-button="isDetailPanel"
                   :truncation-enabled="truncationEnabled"
                   @update-work-item="updateWorkItem"

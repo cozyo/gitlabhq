@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Sharing projects and groups
 description: Invitations, group inheritance, and project visibility.
 ---
@@ -289,7 +289,7 @@ Similar to how you invite a group to a project, you can invite a group to anothe
 Prerequisites:
 
 - You must have the Owner role for the group you want to invite others to.
-- You must be able to access the group you want to invite.
+- You must be a member of the invited group or subgroup.
 
 To invite a group to your group:
 

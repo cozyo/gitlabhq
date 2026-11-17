@@ -64,6 +64,11 @@ export default {
       required: false,
       default: () => [],
     },
+    urlInputValues: {
+      type: Object,
+      required: false,
+      default: () => ({}),
+    },
     descriptionText: {
       type: String,
       required: false,
@@ -113,7 +118,7 @@ export default {
         this.stopPolling();
         const { processedInputs, hasDynamicRules } = processQueryInputs(
           queryInputs,
-          this.savedInputs,
+          { savedInputs: this.savedInputs, urlInputValues: this.urlInputValues },
           this.preselectAllInputs,
         );
 
@@ -131,6 +136,7 @@ export default {
         if (queryInputs !== null) {
           // Cache hit - initialize inputs
           this.initializeInputs(this.sourceInputs);
+          if (Object.keys(this.urlInputValues).length) this.emitEvents();
         } else if (this.isLastPollAttempt) {
           this.stopPolling();
           this.sourceInputs = [];
@@ -180,7 +186,9 @@ export default {
           return [baseNameValuePair];
         }
         if (input.savedValue !== undefined) {
-          return [{ ...baseNameValuePair, destroy: true }];
+          // The value is ignored when destroying, but the mutation rejects null.
+          const value = baseNameValuePair.value ?? input.savedValue ?? '';
+          return [{ ...baseNameValuePair, value, destroy: true }];
         }
         return [];
       });
@@ -239,15 +247,21 @@ export default {
           if (matchingRule) {
             const options = matchingRule.options || [];
             const ruleIndex = input.rules.indexOf(matchingRule);
-            const ruleChanged = input.lastMatchedRuleIndex !== ruleIndex;
+            const isInitialEvaluation =
+              !input.rulesEvaluated &&
+              (input.savedValue !== undefined || input.urlValue !== undefined);
+            const ruleChanged = !isInitialEvaluation && input.lastMatchedRuleIndex !== ruleIndex;
             const hasOptions = options.length > 0;
+            const valueInOptions = Array.isArray(input.value)
+              ? input.value.every((value) => options.includes(value))
+              : options.includes(input.value);
 
             let value = matchingRule.default ?? '';
 
-            if (hasOptions && options.includes(input.value)) {
+            if (hasOptions && valueInOptions) {
               value = input.value;
             } else if (!hasOptions && !ruleChanged) {
-              value = input.value;
+              value = input.value ?? matchingRule.default ?? '';
             }
 
             processed.push({
@@ -291,7 +305,7 @@ export default {
     if (this.initialInputs?.length) {
       const { processedInputs, hasDynamicRules } = processQueryInputs(
         this.initialInputs,
-        this.savedInputs,
+        { savedInputs: this.savedInputs, urlInputValues: this.urlInputValues },
         this.preselectAllInputs,
       );
 
@@ -332,14 +346,27 @@ export default {
     initializeInputs(inputs) {
       if (!inputs) return;
       this.inputs = cloneDeep(inputs);
+      this.syncRuleInputs();
 
       this.selectedInputNames = this.inputs
         .filter((input) => input.isSelected && !input.hasRules)
         .map((input) => input.name);
 
       this.$emit('update-inputs-metadata', {
-        totalAvailable: this.inputs.length,
+        totalAvailable: this.inputs.filter((input) => !input.isOrphaned).length,
         totalModified: this.modifiedInputs.length,
+      });
+    },
+    syncRuleInputs() {
+      if (!this.hasDynamicRules) return;
+
+      const processed = this.processedInputs;
+
+      this.inputs = this.inputs.map((input, index) => {
+        if (!input.hasRules) return input;
+
+        const { value, lastMatchedRuleIndex } = processed[index];
+        return { ...input, value, lastMatchedRuleIndex, rulesEvaluated: true };
       });
     },
     formatInputValue(input) {
@@ -359,6 +386,7 @@ export default {
     },
     handleInputsUpdated(updatedInput) {
       this.updateInputs(updatedInput);
+      this.syncRuleInputs();
       this.emitEvents();
     },
     updateInputs(updatedInput) {
@@ -393,6 +421,7 @@ export default {
       });
 
       this.selectedInputNames = items;
+      this.syncRuleInputs();
 
       // Emit events for inputs that had selection changes
       if (selectionChangedInputs.length > 0) {
@@ -411,6 +440,7 @@ export default {
       }));
 
       this.selectedInputNames = [];
+      this.syncRuleInputs();
       this.emitEvents();
     },
     handleSearch(searchTerm) {

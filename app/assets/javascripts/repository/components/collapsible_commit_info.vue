@@ -67,7 +67,6 @@ export default {
   },
   i18n: {
     toggleCommitDescription: __('Toggle commit description'),
-    authored: __('authored'),
   },
 };
 </script>
@@ -143,7 +142,7 @@ export default {
         <template v-else>
           {{ commit.authorName }}
         </template>
-        {{ $options.i18n.authored }}
+        {{ __('authored') }}
         <timeago-tooltip :time="commit.authoredDate" tooltip-placement="bottom" />
       </div>
       <pre

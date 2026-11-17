@@ -26,11 +26,11 @@ module API
         route_setting :model_registry, write: true
         params do
           optional :path, type: String,
-            desc: 'Path to the artifact, model version id, optionally followed by path. E.g. 15/MLmodel'
+            desc: 'Model version ID, optionally followed by `/` and the path to the artifact, for example `15/MLmodel`.'
         end
         route_setting :authorization, permissions: :read_ml_flow_artifact, boundary_type: :project
         get 'artifacts', urgency: :low do
-          model_version, path = params[:path].split('/', 2)
+          model_version, path = params[:path].to_s.split('/', 2)
 
           # MLflow handles directories differently than GitLab does so when MLflow checks if a path is a directory
           # we return an empty array as 404s would cause issues for MLflow

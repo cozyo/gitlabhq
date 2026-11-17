@@ -5,7 +5,10 @@ import oneReleaseQueryResponse from 'test_fixtures/graphql/releases/graphql/quer
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
-import { popCreateReleaseNotification } from '~/releases/release_notification_service';
+import {
+  popCreateReleaseNotification,
+  popCreateReleaseWarnings,
+} from '~/releases/release_notification_service';
 import ReleaseShowApp from '~/releases/components/app_show.vue';
 import ReleaseBlock from '~/releases/components/release_block.vue';
 import ReleaseSkeletonLoader from '~/releases/components/release_skeleton_loader.vue';
@@ -88,6 +91,11 @@ describe('Release show component', () => {
     it('shows info notification on mount', () => {
       expect(popCreateReleaseNotification).toHaveBeenCalledTimes(1);
       expect(popCreateReleaseNotification).toHaveBeenCalledWith(MOCK_FULL_PATH);
+    });
+
+    it('shows create warnings on mount', () => {
+      expect(popCreateReleaseWarnings).toHaveBeenCalledTimes(1);
+      expect(popCreateReleaseWarnings).toHaveBeenCalledWith(MOCK_FULL_PATH);
     });
 
     it('builds a GraphQL with the expected variables', () => {

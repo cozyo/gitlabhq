@@ -24,6 +24,8 @@ export default function mountBranchRulesListing(el) {
     groupSettingsRepositoryPath,
     securityPoliciesPath,
     canCreateBranchRule,
+    canCreateApprovalRule,
+    canCreateExternalStatusCheck,
   } = el.dataset;
 
   return initVueApp({
@@ -40,6 +42,8 @@ export default function mountBranchRulesListing(el) {
       groupSettingsRepositoryPath,
       securityPoliciesPath,
       canCreateBranchRule: parseBoolean(canCreateBranchRule),
+      canCreateApprovalRule: parseBoolean(canCreateApprovalRule),
+      canCreateExternalStatusCheck: parseBoolean(canCreateExternalStatusCheck),
     },
     component: BranchRulesApp,
   });

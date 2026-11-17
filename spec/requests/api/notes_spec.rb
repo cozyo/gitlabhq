@@ -39,6 +39,11 @@ RSpec.describe API::Notes, feature_category: :team_planning do
       let(:note) { issue_note }
     end
 
+    it_behaves_like 'a GET that leaves stale markdown caches to the refresh worker' do
+      let(:stale_note) { issue_note }
+      let(:perform_get) { get api("/projects/#{project.id}/issues/#{issue.iid}/notes", user) }
+    end
+
     context 'when user does not have access to create noteable' do
       let_it_be(:private_issue) { create(:issue, project: create(:project, :private, namespace: project.namespace)) }
 
@@ -276,6 +281,33 @@ RSpec.describe API::Notes, feature_category: :team_planning do
       end
     end
 
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+      let(:note_url) { "/projects/#{project.id}/issues/#{issue.iid}/notes/#{issue_note.id}" }
+
+      describe 'a put request updates an issue note' do
+        subject(:update_note) { put api(note_url, oauth_access_token: oauth_token), params: { body: 'Hello!' } }
+
+        it 'is successful and updates the note' do
+          update_note
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(issue_note.reload.note).to eq('Hello!')
+        end
+      end
+
+      describe 'a delete request deletes an issue note' do
+        subject(:delete_note) { delete api(note_url, oauth_access_token: oauth_token) }
+
+        it 'is forbidden and keeps the note' do
+          expect { delete_note }.not_to change { Note.count }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+    end
+
     describe 'granular token permissions for issue notes' do
       let(:url) { "/projects/#{project.id}/issues/#{issue.iid}/notes" }
       let(:note_url) { "/projects/#{project.id}/issues/#{issue.iid}/notes/#{issue_note.id}" }
@@ -444,6 +476,11 @@ RSpec.describe API::Notes, feature_category: :team_planning do
       let(:note) { merge_request_note }
     end
 
+    it_behaves_like 'a GET that leaves stale markdown caches to the refresh worker' do
+      let(:stale_note) { merge_request_note }
+      let(:perform_get) { get api(request_path, user) }
+    end
+
     it_behaves_like 'enforcing job token policies', :read_merge_requests,
       allow_public_access_for_enabled_project_features: [:repository, :merge_requests] do
       let(:request) do
@@ -602,6 +639,31 @@ RSpec.describe API::Notes, feature_category: :team_planning do
           subject
 
           expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'a put request updates a merge request note' do
+        subject(:update_note) do
+          put api("#{request_path}/#{merge_request_note.id}", oauth_access_token: oauth_token), params: { body: 'Hello!' }
+        end
+
+        it 'is successful and updates the note' do
+          update_note
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(merge_request_note.reload.note).to eq('Hello!')
+        end
+      end
+
+      context 'a delete request deletes a merge request note' do
+        subject(:delete_note) do
+          delete api("#{request_path}/#{merge_request_note.id}", oauth_access_token: oauth_token)
+        end
+
+        it 'is forbidden and keeps the note' do
+          expect { delete_note }.not_to change { Note.count }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
         end
       end
     end

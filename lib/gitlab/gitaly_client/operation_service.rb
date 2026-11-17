@@ -329,6 +329,8 @@ module Gitlab
         when :target_branch_diverged
           raise Gitlab::Git::CommitError, 'branch diverged'
         else
+          raise Gitlab::Git::Repository::CommitNotFound, e if commit_not_found_error?(e)
+
           raise e
         end
       end
@@ -388,6 +390,8 @@ module Gitlab
             raise Gitlab::Git::CommandError, e
           end
 
+          raise Gitlab::Git::Repository::CommitNotFound, e if commit_not_found_error?(e)
+
           raise e
         end
       end
@@ -410,7 +414,7 @@ module Gitlab
           Gitaly::UserRebaseConfirmableRequest.new(
             header: Gitaly::UserRebaseConfirmableRequest::Header.new(
               repository: @gitaly_repo,
-              user: gitaly_user(user),
+              user: rebase_gitaly_user(user),
               rebase_id: rebase_id.to_s,
               branch: encode_binary(branch),
               branch_sha: branch_sha,
@@ -671,6 +675,17 @@ module Gitlab
           .to_gitaly
       end
 
+      # A rebase rewrites the committer of every commit. When a service account rebases on a
+      # human's behalf, Gitaly still acts as the service account, but the human stays the
+      # committer so the committers-approval filter keeps excluding them.
+      def rebase_gitaly_user(user)
+        actor = Gitlab::Auth::Identity.resolve_composite_identity_actor(user)
+
+        Gitlab::Git::User.new(
+          actor.username, user.name, user.commit_email_or_default, Gitlab::GlId.gl_id(actor), user.timezone
+        ).to_gitaly
+      end
+
       # consume_final_message consumes the final message that contains the status from the response
       # stream and raises an exception if it wasn't the last one.
       def consume_final_message(response_enum)
@@ -759,6 +774,12 @@ module Gitlab
         files << "and #{remaining} more" if remaining > 0
 
         error.exception("#{error.message.chomp('.')}. Conflicts in: #{files.join(', ')}.")
+      end
+
+      # UserCherryPick and UserRevert only return NOT_FOUND with this message when the commit
+      # is missing; a missing repository is also NOT_FOUND and must keep raising NoRepository.
+      def commit_not_found_error?(error)
+        error.code == GRPC::Core::StatusCodes::NOT_FOUND && error.message.include?('commit lookup: commit not found')
       end
 
       def handle_undetailed_bad_status_errors(error)

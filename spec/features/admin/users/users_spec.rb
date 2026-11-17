@@ -593,7 +593,7 @@ RSpec.describe 'Admin::Users', feature_category: :user_management do
   end
 
   describe 'show breadcrumbs', :js do
-    it do
+    it 'shows the user name or page name as the last breadcrumb on each user page' do
       visit admin_user_path(user)
 
       check_breadcrumb(user.name)
@@ -681,7 +681,7 @@ RSpec.describe 'Admin::Users', feature_category: :user_management do
     end
 
     describe 'update username to non ascii char' do
-      it do
+      it 'shows a username error and keeps the original username in the form action' do
         fill_in 'user_username', with: '\u3042\u3044'
         click_button('Save')
 

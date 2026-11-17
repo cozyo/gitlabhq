@@ -14,10 +14,12 @@ import NoteForm from '~/rapid_diffs/app/discussions/note_form.vue';
 import NoteSignedOutWidget from '~/rapid_diffs/app/discussions/note_signed_out_widget.vue';
 import NoteableDiscussion from '~/rapid_diffs/app/discussions/noteable_discussion.vue';
 import DiscussionNotes from '~/rapid_diffs/app/discussions/discussion_notes.vue';
+import { showQuickActionMessages } from '~/rapid_diffs/app/discussions/quick_actions';
 import { isLoggedIn } from '~/lib/utils/common_utils';
 import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 
 jest.mock('~/alert');
+jest.mock('~/rapid_diffs/app/discussions/quick_actions');
 jest.mock('~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal');
 jest.mock('~/lib/utils/secret_detection');
 jest.mock('~/lib/utils/common_utils');
@@ -140,6 +142,25 @@ describe('NoteableDiscussion', () => {
     createComponent({ props: { discussion: createDiscussion({ isReplying: true }) } });
     expect(wrapper.findComponent(NoteForm).exists()).toBe(true);
     expect(wrapper.findComponent(DiscussionReplyPlaceholder).exists()).toBe(false);
+  });
+
+  it('passes the thread participants, most recent first, to the reply form', () => {
+    createComponent({
+      props: {
+        discussion: createDiscussion({
+          isReplying: true,
+          notes: [
+            { id: 'note-1', author: { username: 'arlie' } },
+            { id: 'note-2', author: { username: 'deloras' } },
+          ],
+        }),
+      },
+    });
+
+    expect(wrapper.findComponent(NoteForm).props('threadParticipants')).toEqual([
+      'deloras',
+      'arlie',
+    ]);
   });
 
   it('stops replying', async () => {
@@ -281,6 +302,16 @@ describe('NoteableDiscussion', () => {
       createComponent({ props: { discussion: createDiscussion({ isReplying: true }) } });
       await wrapper.findComponent(NoteForm).props('saveNote')('test note');
       expect(store.replyToDiscussion).not.toHaveBeenCalled();
+    });
+
+    it('shows the quick action messages returned by the store', async () => {
+      const status = { messages: ['Tagged this commit to v1.0.'] };
+      store.replyToDiscussion.mockResolvedValue(status);
+      createComponent({ props: { discussion: createDiscussion({ isReplying: true }) } });
+
+      await wrapper.findComponent(NoteForm).props('saveNote')('/tag v1.0');
+
+      expect(showQuickActionMessages).toHaveBeenCalledWith(status);
     });
 
     it('propagates save failure and keeps the form open', async () => {

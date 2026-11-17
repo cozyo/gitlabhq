@@ -40,11 +40,6 @@ module API
       def project
         user_project(action: :read_package)
       end
-
-      # Overridden in EE to enforce the Dependency Firewall; no-ops in CE.
-      def enforce_dependency_firewall_on_upload!; end
-
-      def enforce_dependency_firewall_on_download!(_package); end
     end
 
     before do
@@ -63,7 +58,10 @@ module API
       namespace ':id/packages/rubygems' do
         desc 'Download the spec index file' do
           detail 'Downloads a RubyGems spec index file (specs.4.8.gz, latest_specs.4.8.gz, or ' \
-            'prerelease_specs.4.8.gz) for a project.'
+            'prerelease_specs.4.8.gz) for a project. The index lists the gems available in the project registry. ' \
+            '`specs.4.8.gz` lists released versions, `latest_specs.4.8.gz` lists the latest released version of ' \
+            'each gem, and `prerelease_specs.4.8.gz` lists prerelease versions. The response is a Gzip-compressed, ' \
+            'marshalled array of `[name, version, platform]` entries.'
           produces %w[application/octet-stream]
           success code: 200
           failure [
@@ -93,7 +91,8 @@ module API
         end
 
         desc 'Download a gemspec file' do
-          detail 'Downloads a gemspec file in Marshal format for a specified gem version.'
+          detail 'Downloads a gemspec file in Marshal format for a specified gem version. The response is a ' \
+            'deflate-compressed, marshalled `Gem::Specification` object.'
           produces %w[application/octet-stream]
           success code: 200
           failure [
@@ -143,8 +142,6 @@ module API
 
           package_file = package_files.installable.last!
 
-          enforce_dependency_firewall_on_download!(package_file.package)
-
           track_package_event('pull_package', :rubygems, project: project, namespace: project.namespace)
 
           present_package_file!(package_file)
@@ -187,8 +184,6 @@ module API
             authorize_upload!(project)
             bad_request!('File is too large') if project.actual_limits.exceeded?(:rubygems_max_file_size, params[:file].size)
 
-            enforce_dependency_firewall_on_upload!
-
             track_package_event('push_package', :rubygems, project: project, namespace: project.namespace)
 
             response = nil
@@ -219,7 +214,9 @@ module API
           desc 'Retrieve dependencies' do
             detail 'Retrieves a list of dependencies for specified gems. The response is a marshalled array of ' \
               'hashes for all versions of the requested gems. Because the response is marshalled, you can store it in ' \
-              'a file.'
+              'a file. Each hash contains `name`, `number`, `platform`, and `dependencies`, where `dependencies` ' \
+              'is an array of `[name, requirement]` pairs. To read the response with Ruby, authenticate the request ' \
+              'with an access token or with credentials set in `~/.gem/credentials`.'
             produces %w[application/octet-stream]
             success code: 200
             failure [
@@ -257,5 +254,3 @@ module API
     end
   end
 end
-
-API::RubygemPackages.prepend_mod

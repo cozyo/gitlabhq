@@ -58,6 +58,8 @@ export default {
           return !this.pipeline?.id;
         },
         result({ data }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (!data.ciPipelineStatusUpdated) return;
 
           this.mr.setPipelineStatusData(data.ciPipelineStatusUpdated, this.isPostMerge);

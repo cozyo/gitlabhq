@@ -93,11 +93,11 @@ describe('Create work item page component', () => {
 
   describe('preselected work item type', () => {
     describe.each`
-      type            | expected
-      ${'ISSUE'}      | ${'Issue'}
-      ${'INCIDENT'}   | ${'Incident'}
-      ${'KEY_RESULT'} | ${'Key Result'}
-      ${'test_case'}  | ${'Test Case'}
+      type          | expected
+      ${'ISSUE'}    | ${'Issue'}
+      ${'INCIDENT'} | ${'Incident'}
+      ${'AVNR'}     | ${'AVNR'}
+      ${'bug'}      | ${'bug'}
     `('when the `type` query param is $type', ({ type, expected }) => {
       beforeEach(() => {
         setWindowLocation(`?type=${type}`);

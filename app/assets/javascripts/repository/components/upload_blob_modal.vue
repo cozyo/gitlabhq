@@ -19,14 +19,6 @@ export default {
     FileIcon,
     CommitChangesModal,
   },
-  i18n: {
-    REMOVE_FILE_TEXT: __('Remove file'),
-    ERROR_MESSAGE: __('Error uploading file. Please try again.'),
-    DIRECTORY_FILE_ERROR: __(
-      'Directories cannot be uploaded. Please upload a single file instead.',
-    ),
-    FILE_TOO_BIG_ERROR: __('File is too big (%{fileSize}MiB). Max filesize: %{maxFileSize}MiB.'),
-  },
   mixins: [InternalEvents.mixin()],
   props: {
     modalId: {
@@ -103,10 +95,13 @@ export default {
 
       if (maxFileSizeMiB && fileSizeMiB > maxFileSizeMiB) {
         this.removeFile();
-        this.error = sprintf(this.$options.i18n.FILE_TOO_BIG_ERROR, {
-          fileSize: fileSizeMiB.toFixed(2),
-          maxFileSize: maxFileSizeMiB,
-        });
+        this.error = sprintf(
+          __('File is too big (%{fileSize}MiB). Max filesize: %{maxFileSize}MiB.'),
+          {
+            fileSize: fileSizeMiB.toFixed(2),
+            maxFileSize: maxFileSizeMiB,
+          },
+        );
 
         return;
       }
@@ -171,7 +166,7 @@ export default {
           this.error =
             e.response?.data?.message ||
             e.response?.data?.error ||
-            this.$options.i18n.ERROR_MESSAGE;
+            __('Error uploading file. Please try again.');
         })
         .finally(() => {
           this.loading = false;
@@ -236,12 +231,12 @@ export default {
             variant="confirm"
             :disabled="loading"
             @click="removeFile"
-            >{{ $options.i18n.REMOVE_FILE_TEXT }}</gl-button
+            >{{ __('Remove file') }}</gl-button
           >
         </div>
       </upload-dropzone>
       <div v-if="hasDirectoryUploadError" class="gl-mb-6 gl-text-left gl-text-danger">
-        {{ $options.i18n.DIRECTORY_FILE_ERROR }}
+        {{ __('Directories cannot be uploaded. Please upload a single file instead.') }}
       </div>
     </template>
   </commit-changes-modal>

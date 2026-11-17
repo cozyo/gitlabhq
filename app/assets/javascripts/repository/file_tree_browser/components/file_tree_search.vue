@@ -133,20 +133,18 @@ export default {
       this.searchQuery = query;
       this.showSearchPanel = Boolean(query);
 
+      if (query && !this.filesLoaded && !this.isLoading) this.loadAllFiles();
+
       if (!query || !this.filesLoaded) {
         return;
       }
 
       this.debouncedSearchFiles(query);
     },
-    async onSearchFocus() {
+    onSearchFocus() {
       this.trackEvent('focus_file_tree_browser_filter_bar_on_repository_page', {
         label: 'click',
       });
-
-      if (!this.filesLoaded && !this.isLoading) {
-        await this.loadAllFiles();
-      }
     },
     searchFiles(query) {
       if (!query || query.length < 1) {
@@ -219,8 +217,6 @@ export default {
   },
   i18n: {
     searchLabel: s__('Repository|Search files (*.vue, *.rb...)'),
-    noResults: s__('Repository|No results found'),
-    errorMessage: s__('Repository|Something went wrong while loading the files'),
   },
 };
 </script>
@@ -277,7 +273,7 @@ export default {
             class="gl-px-4 gl-py-3 gl-text-center gl-text-danger"
             data-testid="load-error-message"
           >
-            {{ $options.i18n.errorMessage }}
+            {{ s__('Repository|Something went wrong while loading the files') }}
           </div>
 
           <ul
@@ -317,7 +313,7 @@ export default {
             v-else-if="!hasResults && !isLoading"
             class="gl-px-4 gl-py-5 gl-text-center gl-text-subtle"
           >
-            {{ $options.i18n.noResults }}
+            {{ s__('Repository|No results found') }}
           </div>
         </div>
       </div>

@@ -33,6 +33,18 @@ RSpec.describe Import::Offline::Configuration, feature_category: :importers do
     it { is_expected.not_to allow_value('CapitalLetters').for(:bucket) }
     it { is_expected.not_to allow_value('special.characters/\?<>@&=_ ').for(:bucket) }
 
+    describe '#export_prefix' do
+      it { is_expected.to allow_value('2026-03-25_18-17-27_export_4B2u4G61').for(:export_prefix) }
+      it { is_expected.to allow_value('My-Export_prefix-123').for(:export_prefix) }
+      it { is_expected.not_to allow_value('..').for(:export_prefix) }
+      it { is_expected.not_to allow_value('../other_export').for(:export_prefix) }
+      it { is_expected.not_to allow_value('export/prefix').for(:export_prefix) }
+      it { is_expected.not_to allow_value('export.prefix').for(:export_prefix) }
+      it { is_expected.not_to allow_value('export prefix').for(:export_prefix) }
+      it { is_expected.not_to allow_value("export_prefix\nother").for(:export_prefix) }
+      it { is_expected.not_to allow_value('export_prefix?<>@&=').for(:export_prefix) }
+    end
+
     describe '#source_hostname' do
       it { is_expected.to allow_value(nil).for(:source_hostname) }
       it { is_expected.to allow_value('http://example.com:8080').for(:source_hostname) }

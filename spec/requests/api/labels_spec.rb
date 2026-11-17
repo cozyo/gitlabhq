@@ -497,6 +497,33 @@ RSpec.describe API::Labels, feature_category: :team_planning do
       expect(json_response['message']).to eq('404 Label Not Found')
     end
 
+    context 'when the user reaches the label delete limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(label_delete_limit: 1)
+      end
+
+      it 'returns 429 and keeps the label' do
+        delete api("/projects/#{project.id}/labels/#{create(:label, project: project).id}", user)
+        expect(response).to have_gitlab_http_status(:no_content)
+
+        delete api("/projects/#{project.id}/labels/#{label1.id}", user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['message']['error'])
+          .to eq('This endpoint has been requested too many times. Try again later.')
+        expect(project.labels).to include(label1)
+      end
+
+      it 'does not throttle another user' do
+        other_user = create(:user, maintainer_of: project)
+
+        delete api("/projects/#{project.id}/labels/#{create(:label, project: project).id}", user)
+        delete api("/projects/#{project.id}/labels/#{create(:label, project: project).id}", other_user)
+
+        expect(response).to have_gitlab_http_status(:no_content)
+      end
+    end
+
     it 'returns 400 for wrong parameters' do
       delete api("/projects/#{project.id}/labels", user)
 

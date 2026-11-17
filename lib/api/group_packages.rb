@@ -34,7 +34,15 @@ module API
       desc 'List all packages for a group' do
         detail 'Lists all packages for a specified group. When accessed without authentication, only packages of ' \
           'public projects are returned. By default, packages with `default`, `deprecated`, and `error` status are ' \
-          'returned. Use the `status` parameter to view other packages.'
+          'returned. Use the `status` parameter to view other packages. Packages of non-public projects are ' \
+          'returned only for projects where you have at least the Reporter role. ' \
+          'Packages with `processing` status can contain malformed data or be broken. ' \
+          'In the response, `creator_id` is the ID of the user who created the package, and is `null` when a ' \
+          'deploy token created the package. For a Conan package, `name` contains the recipe, and ' \
+          '`conan_package_name` contains the package name. Other package types do not have this field. ' \
+          'In `_links`, `web_path` is the path to the package details page in GitLab, returned only if the ' \
+          'package has status `default` or `deprecated`, and `delete_api_path` is the API path to delete the ' \
+          'package, returned only if you have permission to delete it.'
         success ::API::Entities::Package
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -81,11 +89,14 @@ module API
           declared(params).slice(
             :exclude_subgroups, :order_by, :sort, :package_type, :package_name,
             :package_version, :include_versionless, :status
-          )
+          ).merge(preload_pipelines: false)
         ).execute
 
-        present paginate(packages), with: ::API::Entities::Package, user: current_user, group: true,
-          namespace: user_group
+        paginated_packages = paginate(packages)
+
+        present paginated_packages, with: ::API::Entities::Package, user: current_user, group: true,
+          namespace: user_group,
+          last_build_infos: ::Packages::BuildInfo.latest_per_package(paginated_packages.map(&:id))
       end
     end
   end

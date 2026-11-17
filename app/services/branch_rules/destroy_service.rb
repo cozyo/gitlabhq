@@ -5,13 +5,13 @@ module BranchRules
     private
 
     def authorized?
-      can?(current_user, :destroy_protected_branch, branch_rule)
+      can?(current_user, :delete_branch_rule, branch_rule)
     end
 
     def execute_on_branch_rule
       service = ProtectedBranches::DestroyService.new(project, current_user)
 
-      return ServiceResponse.success if service.execute(branch_rule.protected_branch)
+      return ServiceResponse.success if service.execute(branch_rule.protected_branch, skip_authorization: true)
 
       ServiceResponse.error(message: 'Failed to delete branch rule.')
     end

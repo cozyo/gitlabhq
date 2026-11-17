@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: External agent configuration examples
 ---
 
@@ -16,7 +16,9 @@ title: External agent configuration examples
 
 - Introduced in GitLab 18.3 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_flow_triggers`. Enabled by default.
 - [Enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218840) in GitLab 18.8.
+- Feature flag `ai_flow_triggers` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/560138) in GitLab 19.1.
 - `$AI_FLOW_GOAL` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257218) in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_flow_trigger_goals`. Disabled by default.
+- `$AI_FLOW_GOAL` generally available in GitLab 19.7. Feature flag `ai_flow_trigger_goals` removed.
 
 {{< /history >}}
 
@@ -26,9 +28,9 @@ These examples contain the following variables:
 - `AI_FLOW_CONTEXT`: the JSON-serialized parent object, including:
   - In merge requests, the diff and comments (up to a limit)
   - In issues or epics, the comments (up to a limit)
-- `$AI_FLOW_EVENT`: the type of trigger event (for example, `mention`)
+- `$AI_FLOW_EVENT`: the type of event (for example, `mention`)
 - `$AI_FLOW_INPUT`: the prompt the user enters as a comment in the merge request, issue, or epic
-- `$AI_FLOW_GOAL`: the goal set on the trigger for the event that fired, if a goal is set
+- `$AI_FLOW_GOAL`: the goal set on the automation for the event that fired, if a goal is set
 - `$AI_FLOW_GITLAB_TOKEN`: the OAuth token for authenticating to the GitLab API
 - `$AI_FLOW_GITLAB_HOSTNAME`: the hostname of the GitLab instance (for example, `gitlab.com`)
 - `$AI_FLOW_PROJECT_PATH`: the full path of the project (for example, `my-group/my-project`)
@@ -48,7 +50,7 @@ commands:
   - echo "Installing glab"
   - apt-get update --quiet && apt-get install --yes curl wget gpg git && rm --recursive --force /var/lib/apt/lists/*
   - |
-    if command -v glab > /dev/null 2>&1; then echo "glab already present, skipping installation"; else ( set -o pipefail && echo "Installing glab@1.111.0..." && GLAB_OS=$(uname -s | tr '[:upper:]' '[:lower:]') && GLAB_ARCH=$(uname -m) && case "$GLAB_ARCH" in x86_64) GLAB_ARCH=amd64 ;; aarch64|arm64) GLAB_ARCH=arm64 ;; *) echo "Unsupported architecture: $GLAB_ARCH" >&2; exit 1 ;; esac && mkdir -p /tmp/bin /tmp/glab && curl --silent --show-error --fail --location --output /tmp/glab/glab.tar.gz "https://gitlab.com/gitlab-org/cli/-/releases/v1.111.0/downloads/glab_1.111.0_${GLAB_OS}_${GLAB_ARCH}.tar.gz" && case "${GLAB_OS}_${GLAB_ARCH}" in darwin_amd64) GLAB_SHA256=bf97aee449ae37e31e0ce9c052dd42840487317fa6159a42bce633ebda4f7333 ;; darwin_arm64) GLAB_SHA256=5cef8943f7aa73dcd619928d13ece8465a07962f1b036d74eef4f3d258d5cec3 ;; linux_amd64) GLAB_SHA256=d3aa186428ce6668455e2e35184c6f60b013840d759c7ea4cf02bac68d2a1827 ;; linux_arm64) GLAB_SHA256=13737967bf713574ac6c9b7316a8878c9a5920e1c1c3ccdc99772eafd274020a ;; *) echo "No vetted glab checksum for ${GLAB_OS}_${GLAB_ARCH}" >&2; exit 1 ;; esac && echo "$GLAB_SHA256 */tmp/glab/glab.tar.gz" | sha256sum --check --quiet && tar --extract --gzip --file /tmp/glab/glab.tar.gz --directory /tmp/glab && mv /tmp/glab/bin/glab /tmp/bin/ ) || echo "Warning: glab installation failed; continuing without glab" >&2; fi
+    if command -v glab > /dev/null 2>&1; then echo "glab already present, skipping installation"; else ( set -o pipefail && echo "Installing glab@1.124.0..." && GLAB_OS=$(uname -s | tr '[:upper:]' '[:lower:]') && GLAB_ARCH=$(uname -m) && case "$GLAB_ARCH" in x86_64) GLAB_ARCH=amd64 ;; aarch64|arm64) GLAB_ARCH=arm64 ;; *) echo "Unsupported architecture: $GLAB_ARCH" >&2; exit 1 ;; esac && mkdir -p /tmp/bin /tmp/glab && curl --silent --show-error --fail --location --output /tmp/glab/glab.tar.gz "https://gitlab.com/gitlab-org/cli/-/releases/v1.124.0/downloads/glab_1.124.0_${GLAB_OS}_${GLAB_ARCH}.tar.gz" && case "${GLAB_OS}_${GLAB_ARCH}" in darwin_amd64) GLAB_SHA256=6adb7155566bedd6272d8f286e6c75b080d0050a349de4bed79661226d10d954 ;; darwin_arm64) GLAB_SHA256=04aad4d989d98cb030318e09359f02e0ba2637ede682ec0dee1f5974dedd44c1 ;; linux_amd64) GLAB_SHA256=63df684842b0697e418649dd64374d37ac1da0fbcdcb422d6a5557222f8bb40f ;; linux_arm64) GLAB_SHA256=0716395a0efeb991fc844b33fe55310645afcbd9b9746e50c725e9d1cd1b8d16 ;; *) echo "No vetted glab checksum for ${GLAB_OS}_${GLAB_ARCH}" >&2; exit 1 ;; esac && echo "$GLAB_SHA256 */tmp/glab/glab.tar.gz" | sha256sum --check --quiet && tar --extract --gzip --file /tmp/glab/glab.tar.gz --directory /tmp/glab && mv /tmp/glab/bin/glab /tmp/bin/ ) || echo "Warning: glab installation failed; continuing without glab" >&2; fi
   - export PATH="/tmp/bin:$PATH"
   - mkdir -p ~/.config/glab-cli
   - |
@@ -115,7 +117,7 @@ commands:
   - export OPENAI_API_KEY=$AI_FLOW_AI_GATEWAY_TOKEN
   - apt-get update --quiet && apt-get install --yes curl wget gpg git && rm --recursive --force /var/lib/apt/lists/*
   - |
-    if command -v glab > /dev/null 2>&1; then echo "glab already present, skipping installation"; else ( set -o pipefail && echo "Installing glab@1.111.0..." && GLAB_OS=$(uname -s | tr '[:upper:]' '[:lower:]') && GLAB_ARCH=$(uname -m) && case "$GLAB_ARCH" in x86_64) GLAB_ARCH=amd64 ;; aarch64|arm64) GLAB_ARCH=arm64 ;; *) echo "Unsupported architecture: $GLAB_ARCH" >&2; exit 1 ;; esac && mkdir -p /tmp/bin /tmp/glab && curl --silent --show-error --fail --location --output /tmp/glab/glab.tar.gz "https://gitlab.com/gitlab-org/cli/-/releases/v1.111.0/downloads/glab_1.111.0_${GLAB_OS}_${GLAB_ARCH}.tar.gz" && case "${GLAB_OS}_${GLAB_ARCH}" in darwin_amd64) GLAB_SHA256=bf97aee449ae37e31e0ce9c052dd42840487317fa6159a42bce633ebda4f7333 ;; darwin_arm64) GLAB_SHA256=5cef8943f7aa73dcd619928d13ece8465a07962f1b036d74eef4f3d258d5cec3 ;; linux_amd64) GLAB_SHA256=d3aa186428ce6668455e2e35184c6f60b013840d759c7ea4cf02bac68d2a1827 ;; linux_arm64) GLAB_SHA256=13737967bf713574ac6c9b7316a8878c9a5920e1c1c3ccdc99772eafd274020a ;; *) echo "No vetted glab checksum for ${GLAB_OS}_${GLAB_ARCH}" >&2; exit 1 ;; esac && echo "$GLAB_SHA256 */tmp/glab/glab.tar.gz" | sha256sum --check --quiet && tar --extract --gzip --file /tmp/glab/glab.tar.gz --directory /tmp/glab && mv /tmp/glab/bin/glab /tmp/bin/ ) || echo "Warning: glab installation failed; continuing without glab" >&2; fi
+    if command -v glab > /dev/null 2>&1; then echo "glab already present, skipping installation"; else ( set -o pipefail && echo "Installing glab@1.124.0..." && GLAB_OS=$(uname -s | tr '[:upper:]' '[:lower:]') && GLAB_ARCH=$(uname -m) && case "$GLAB_ARCH" in x86_64) GLAB_ARCH=amd64 ;; aarch64|arm64) GLAB_ARCH=arm64 ;; *) echo "Unsupported architecture: $GLAB_ARCH" >&2; exit 1 ;; esac && mkdir -p /tmp/bin /tmp/glab && curl --silent --show-error --fail --location --output /tmp/glab/glab.tar.gz "https://gitlab.com/gitlab-org/cli/-/releases/v1.124.0/downloads/glab_1.124.0_${GLAB_OS}_${GLAB_ARCH}.tar.gz" && case "${GLAB_OS}_${GLAB_ARCH}" in darwin_amd64) GLAB_SHA256=6adb7155566bedd6272d8f286e6c75b080d0050a349de4bed79661226d10d954 ;; darwin_arm64) GLAB_SHA256=04aad4d989d98cb030318e09359f02e0ba2637ede682ec0dee1f5974dedd44c1 ;; linux_amd64) GLAB_SHA256=63df684842b0697e418649dd64374d37ac1da0fbcdcb422d6a5557222f8bb40f ;; linux_arm64) GLAB_SHA256=0716395a0efeb991fc844b33fe55310645afcbd9b9746e50c725e9d1cd1b8d16 ;; *) echo "No vetted glab checksum for ${GLAB_OS}_${GLAB_ARCH}" >&2; exit 1 ;; esac && echo "$GLAB_SHA256 */tmp/glab/glab.tar.gz" | sha256sum --check --quiet && tar --extract --gzip --file /tmp/glab/glab.tar.gz --directory /tmp/glab && mv /tmp/glab/bin/glab /tmp/bin/ ) || echo "Warning: glab installation failed; continuing without glab" >&2; fi
   - export PATH="/tmp/bin:$PATH"
   - mkdir -p ~/.config/glab-cli
   - |

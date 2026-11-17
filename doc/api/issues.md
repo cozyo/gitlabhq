@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for issues in GitLab.
 title: Issues API
 ---
@@ -33,7 +33,15 @@ Responses in this API are [paginated](rest/_index.md#pagination) and return 20 r
 
 ## List all issues
 
-Lists all issues the authenticated user has access to. By default, returns only issues created by the current user. To list all issues, use parameter `scope=all`.
+Lists all issues the authenticated user has access to. By default, returns only issues created by the current user.
+
+> [!note]
+> On GitLab.com, when the `restrict_global_issues_scope_all` feature flag is enabled, listing issues
+> across the entire instance with `scope=all` is not supported on this endpoint and returns
+> `400 Bad Request`. To list issues you created or are assigned to, use `scope=created_by_me`
+> or `scope=assigned_to_me`. To list all issues in a group or project, use the
+> [group](#list-all-group-issues) or [project](#list-all-project-issues) issues endpoint.
+> This restriction does not apply to GitLab Self-Managed or GitLab Dedicated.
 
 ```plaintext
 GET /issues
@@ -78,7 +86,7 @@ Supported attributes:
 | `non_archived`                  | boolean       | No         | Return issues only from non-archived projects. If `false`, the response returns issues from both archived and non-archived projects. Default is `true`.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `not`                           | Hash          | No         | Return issues that do not match the parameters supplied. Accepts: `assignee_id`, `assignee_username`, `author_id`, `author_username`, `iids`, `iteration_id`, `iteration_title`, `labels`, `milestone`, `milestone_id` and `weight`.                                                                                                                                                                                                                                                                                                                                   |
 | `order_by`                      | string        | No         | Return issues ordered by `created_at`, `due_date`, `label_priority`, `milestone_due`, `popularity`, `priority`, `relative_position`, `title`, `updated_at`, or `weight` fields. Default is `created_at`.                                                                                                                                                                                                                                                                                                                                                               |
-| `scope`                         | string        | No         | Return issues for the given scope: `created_by_me`, `assigned_to_me` or `all`. Defaults to `created_by_me`.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `scope`                         | string        | No         | Return issues for the given scope: `created_by_me`, `assigned_to_me` or `all`. Defaults to `created_by_me`. On GitLab.com, when the `restrict_global_issues_scope_all` feature flag is enabled, `scope=all` returns `400 Bad Request` on this endpoint.                                                                                                                                                                                                                                                                          |
 | `search`                        | string        | No         | Search issues against their `title` and `description`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `sort`                          | string        | No         | Return issues sorted in `asc` or `desc` order. Default is `desc`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `state`                         | string        | No         | Return `all` issues or just those that are `opened` or `closed`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -86,6 +94,7 @@ Supported attributes:
 | `updated_before`                | datetime      | No         | Return issues updated on or before the given time. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`).                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `weight`                        | integer       | No         | Return issues with the specified `weight`. `None` returns issues with no weight assigned. `Any` returns issues with a weight assigned. Premium and Ultimate only.                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `with_labels_details`           | boolean       | No         | If `true`, the response returns more details for each label in the labels field: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. Default is `false`.                                                                                                                                                                                                                                                                                                                                                                                                |
+{.sortable}
 
 Example request:
 
@@ -317,6 +326,7 @@ Supported attributes:
 | `updated_before`    | datetime         | No         | Return issues updated on or before the given time. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
 | `weight` | integer       | No         | Return issues with the specified `weight`. `None` returns issues with no weight assigned. `Any` returns issues with a weight assigned. Premium and Ultimate only. |
 | `with_labels_details` | boolean        | No         | If `true`, the response returns more details for each label in the labels field: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. Default is `false`. |
+{.sortable}
 
 Example request:
 
@@ -529,6 +539,7 @@ Supported attributes:
 | `weight`              | integer        | No       | Return issues with the specified `weight`. `None` returns issues with no weight assigned. `Any` returns issues with a weight assigned. Premium and Ultimate only. |
 | `with_labels_details` | boolean        | No       | If `true`, the response returns more details for each label in the labels field: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. Default is `false`. |
 | `cursor`              | string         | No       | Parameter used in keyset pagination. |
+{.sortable}
 
 This endpoint supports both offset-based and [keyset-based](rest/_index.md#keyset-based-pagination) pagination. You should use keyset-based
 pagination when requesting consecutive pages of results.
@@ -1050,7 +1061,7 @@ Supported attributes:
 | `epic_iid`                                | integer | No | IID of the epic to add the issue to. Valid values are greater than or equal to 0. (deprecated, [scheduled for removal](https://gitlab.com/gitlab-org/gitlab/-/issues/35157) in API version 5). Premium and Ultimate only. |
 | `iid`                                     | integer or string | No       | The internal ID of the project's issue (requires administrator or project owner rights). |
 | `issue_type`                              | string         | No       | The type of issue. One of `issue`, `incident`, `test_case` or `task`. Default is `issue`. |
-| `labels`                                  | string         | No       | Comma-separated label names to assign to the new issue. If a label does not already exist, this creates a new project label and assigns it to the issue.  |
+| `labels`                                  | string         | No       | Comma-separated label names to assign to the new issue. If a label does not already exist, this creates a new project label and assigns it to the issue. The number of labels on an issue is limited. For more information, see [maximum number of labels on a work item](../administration/instance_limits.md#maximum-number-of-labels-on-a-work-item). |
 | `merge_request_to_resolve_discussions_of` | integer        | No       | The IID of a merge request in which to resolve all issues. This fills out the issue with a default description and marks all discussions as resolved. When passing a description or title, these values take precedence over the default values.|
 | `milestone_id`                            | integer        | No       | The global ID of a milestone to assign issue. To find the `milestone_id` associated with a milestone, view an issue with the milestone assigned and [use the API](#retrieve-a-project-issue) to retrieve the issue's details. Mutually exclusive with `milestone`. |
 | `milestone`                               | string         | No       | The title of a project or ancestor-group milestone to assign the issue to. Matched exactly (case-sensitive). Mutually exclusive with `milestone_id`. |
@@ -1058,6 +1069,7 @@ Supported attributes:
 | `start_date`                              | string         | No       | The start date. Date time string in the format `YYYY-MM-DD`, for example `2016-03-11`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/238041) in GitLab 19.1. |
 | `title`                                   | string         | Yes      | The title of an issue. |
 | `weight`                                  | integer        | No       | The weight of the issue. Valid values are greater than or equal to 0. Premium and Ultimate only. |
+{.sortable}
 
 Example request:
 
@@ -1196,7 +1208,22 @@ For more information, see [content creation rate limits](../rate_limits/content_
 
 ## Update an issue
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268180) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `work_item_update_rate_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Updates a specified issue for a project. This request is also used to close or reopen an issue using the `state_event` parameter
+
+By default, this endpoint is rate limited to 1,000 requests every minute for each user.
+The limit is shared with other issue, epic, and work item updates in the UI, the REST API, and GraphQL.
+Administrators can change the limit with the `work_item_update_limit` [application setting](settings.md#available-settings).
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 At least one of the following parameters is required for the request to be successful:
 
@@ -1225,7 +1252,7 @@ Supported attributes:
 |----------------|---------|----------|------------------------------------------------------------------------------------------------------------|
 | `id`           | integer or string | Yes | The global ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `issue_iid`    | integer | Yes      | The internal ID of a project's issue.                                                                       |
-| `add_labels`   | string  | No       | Comma-separated label names to add to an issue. If a label does not already exist, this creates a new project label and assigns it to the issue. |
+| `add_labels`   | string  | No       | Comma-separated label names to add to an issue. If a label does not already exist, this creates a new project label and assigns it to the issue. The number of labels on an issue is limited. For more information, see [maximum number of labels on a work item](../administration/instance_limits.md#maximum-number-of-labels-on-a-work-item). |
 | `assignee_ids` | integer array | No | The ID of the users to assign the issue to. Set to `0` or provide an empty value to unassign all assignees. |
 | `confidential` | boolean | No       | Updates an issue to be confidential.                                                                        |
 | `description`  | string  | No       | The description of an issue. Limited to 1,048,576 characters.        |
@@ -1234,7 +1261,7 @@ Supported attributes:
 | `epic_id`      | integer | No | ID of the epic to add the issue to. Valid values are greater than or equal to 0. Premium and Ultimate only. |
 | `epic_iid`     | integer | No | IID of the epic to add the issue to. Valid values are greater than or equal to 0. (deprecated, [scheduled for removal](https://gitlab.com/gitlab-org/gitlab/-/issues/35157) in API version 5). Premium and Ultimate only. |
 | `issue_type`   | string  | No       | Updates the type of issue. One of `issue`, `incident`, or `test_case`. |
-| `labels`       | string  | No       | Comma-separated label names for an issue. Set to an empty string to unassign all labels. If a label does not already exist, this creates a new project label and assigns it to the issue. |
+| `labels`       | string  | No       | Comma-separated label names for an issue. Set to an empty string to unassign all labels. If a label does not already exist, this creates a new project label and assigns it to the issue. The number of labels on an issue is limited. For more information, see [maximum number of labels on a work item](../administration/instance_limits.md#maximum-number-of-labels-on-a-work-item). |
 | `milestone_id` | integer | No       | The global ID of a milestone to assign the issue to. Set to `0` or provide an empty value to unassign a milestone. Mutually exclusive with `milestone`.|
 | `milestone`    | string  | No       | The title of a project or ancestor-group milestone to assign the issue to. Matched exactly (case-sensitive). Mutually exclusive with `milestone_id`. |
 | `remove_labels`| string  | No       | Comma-separated label names to remove from an issue.                                                       |
@@ -1244,6 +1271,7 @@ Supported attributes:
 | `title`        | string  | No       | The title of an issue.                                                                                      |
 | `updated_at`   | string  | No       | When the issue was updated. Date time string, ISO 8601 formatted, for example `2016-03-11T03:45:40Z` (requires administrator or project owner rights). Empty string or null values are not accepted.|
 | `weight`       | integer | No       | The weight of the issue. Valid values are greater than or equal to 0. Premium and Ultimate only.           |
+{.sortable}
 
 Example request:
 
@@ -1434,10 +1462,25 @@ curl --request PUT \
 
 ## Move an issue
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268181) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `work_item_move_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Moves a specified issue to a different project. If the target project is the source project or the user has insufficient permissions, an error message with status code `400` is returned.
 
 If a given label or milestone with the same name also exists in the target
 project, it's then assigned to the issue being moved.
+
+By default, this endpoint is rate limited to 30 requests every minute for each user.
+The limit is shared with cloning issues and with moving and cloning issues in the UI and GraphQL.
+Administrators can change the limit with the `work_item_move_limit` [application setting](settings.md#available-settings).
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 POST /projects/:id/issues/:issue_iid/move
@@ -1586,9 +1629,24 @@ Issues created by users on GitLab Ultimate include the `health_status` property:
 
 ## Clone an issue
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268181) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `work_item_move_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Clones a specified issue to a given project. Copies as much data as possible as long as the target project contains equivalent criteria, such as labels or milestones.
 
 If you have insufficient permissions, an error message with status code `400` is returned.
+
+By default, this endpoint is rate limited to 30 requests every minute for each user.
+The limit is shared with moving issues and with moving and cloning issues in the UI and GraphQL.
+Administrators can change the limit with the `work_item_move_limit` [application setting](settings.md#available-settings).
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 POST /projects/:id/issues/:issue_iid/clone
@@ -2410,7 +2468,7 @@ Example response:
       "sha": "81c6a84c7aebd45a1ac2c654aa87f11e32338e0a",
       "ref": "test-branch",
       "status": "success",
-      "web_url": "https://gitlab.com/gitlab-org/gitlab/pipelines/38980952"
+      "web_url": "https://gitlab.com/gitlab-org/gitlab/-/pipelines/38980952"
     },
     "head_pipeline": {
       "id": 38980952,
@@ -2662,6 +2720,7 @@ Supported attributes:
 | `file` | file | Yes      | The image file to be uploaded. |
 | `url` | string | No      | The URL to view more metric information. |
 | `url_text` | string | No      | A description of the image or URL. |
+{.sortable}
 
 Example request:
 
@@ -2750,6 +2809,7 @@ Supported attributes:
 | `image_id` | integer | Yes      | The ID of the image. |
 | `url` | string | No      | The URL to view more metric information. |
 | `url_text` | string | No      | A description of the image or URL. |
+{.sortable}
 
 Example request:
 

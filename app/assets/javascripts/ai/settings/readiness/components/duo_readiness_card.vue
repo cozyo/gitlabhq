@@ -5,6 +5,7 @@ import DuoReadinessPlatformRow from 'ee_component/ai/settings/readiness/componen
 import DuoReadinessRunnerRow from 'ee_component/ai/settings/readiness/components/duo_readiness_runner_row.vue';
 import DuoReadinessOrbitRow from 'ee_component/ai/settings/readiness/components/duo_readiness_orbit_row.vue';
 import DuoReadinessMcpRow from 'ee_component/ai/settings/readiness/components/duo_readiness_mcp_row.vue';
+import DuoReadinessInheritedList from 'ee_component/ai/settings/readiness/components/duo_readiness_inherited_list.vue';
 import CascadingLockIcon from '~/namespaces/cascading_settings/components/cascading_lock_icon.vue';
 import { n__, s__, sprintf } from '~/locale';
 import { duoFlowHelpPath } from '~/ai/constants';
@@ -28,6 +29,7 @@ export default {
     DuoReadinessAgentConfigRow,
     DuoReadinessOrbitRow,
     DuoReadinessMcpRow,
+    DuoReadinessInheritedList,
     DuoLocalSetupSection,
   },
   props: {
@@ -75,6 +77,11 @@ export default {
       required: false,
       default: () => ({}),
     },
+    duoScheduledTriggersCascadingSettings: {
+      type: Object,
+      required: false,
+      default: () => ({}),
+    },
     duoEnabled: {
       type: Boolean,
       required: false,
@@ -90,11 +97,17 @@ export default {
       required: false,
       default: false,
     },
+    duoScheduledTriggersAvailability: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
   },
   emits: [
     'update:duo-enabled',
     'update:duo-remote-flows-availability',
     'update:duo-foundational-flows-availability',
+    'update:duo-scheduled-triggers-availability',
   ],
   data() {
     return {
@@ -137,8 +150,40 @@ export default {
 
       return this.duoFoundationalFlowsAvailability ? STATUS_DONE : STATUS_TODO;
     },
+    scheduledTriggersRowStatus() {
+      if (!this.effectiveFlowExecutionEnabled) return STATUS_BLOCKED;
+
+      return this.duoScheduledTriggersAvailability ? STATUS_DONE : STATUS_TODO;
+    },
+    areScheduledTriggersLocked() {
+      return (
+        this.duoScheduledTriggersCascadingSettings?.lockedByAncestor ||
+        this.duoScheduledTriggersCascadingSettings?.lockedByApplicationSetting
+      );
+    },
     effectiveFlowExecutionEnabled() {
       return this.platformEnabled && this.duoEnabled && this.duoRemoteFlowsAvailability;
+    },
+    inheritedFlows() {
+      return this.duoReadiness.foundationalFlows ?? [];
+    },
+    // Null when no top-level group reports agents to this project; an empty list means it turned none on.
+    showInheritedAgentsRow() {
+      return Boolean(this.duoReadiness.foundationalAgents);
+    },
+    inheritedAgents() {
+      return this.duoReadiness.foundationalAgents ?? [];
+    },
+    inheritedAgentsDescription() {
+      return this.inheritedAgents.length
+        ? s__(
+            'DuoAgentPlatform|This project can use these agents built and maintained by GitLab. Set by %{group}.',
+          )
+        : s__('DuoAgentPlatform|No foundational agents are turned on by %{group}.');
+    },
+    // Agents run in the project only while the Agent Platform and GitLab Duo are on for it.
+    agentsUsable() {
+      return this.platformEnabled && this.duoEnabled;
     },
     showOrbitRow() {
       return Boolean(this.duoOrbit.rootGroupPath);
@@ -216,6 +261,12 @@ export default {
     flowExecutionTitle: s__('DuoAgentPlatform|Flow execution'),
     flowExecutionDescription: s__(
       'DuoAgentPlatform|Turn on flows so agents can review merge requests, fix pipelines, and more.',
+    ),
+    foundationalFlowsDescription: s__(
+      'DuoAgentPlatform|Production-ready flows built and maintained by GitLab.',
+    ),
+    foundationalFlowsInheritedDescription: s__(
+      'DuoAgentPlatform|Production-ready flows built and maintained by GitLab. Set by %{group}.',
     ),
     stateNotSetUp: s__('DuoAgentPlatform|Not set up yet. To get started, turn on GitLab Duo.'),
     stateReady: s__('DuoAgentPlatform|Ready. Flows can run in this project.'),
@@ -297,6 +348,35 @@ export default {
         />
       </duo-readiness-row>
 
+      <!-- The top-level group picks the agents, so this row only reports them: no status, no control. -->
+      <duo-readiness-row
+        v-if="showInheritedAgentsRow"
+        nested
+        :disabled="!agentsUsable"
+        :title="s__('DuoAgentPlatform|Foundational agents')"
+        data-testid="foundational-agents-row"
+      >
+        <template #description>
+          <gl-sprintf :message="inheritedAgentsDescription">
+            <template #group>
+              <gl-link
+                v-if="duoReadiness.groupSettingsPath"
+                :href="duoReadiness.groupSettingsPath"
+                data-testid="foundational-agents-group-link"
+                >{{ duoReadiness.rootGroupName }}</gl-link
+              >
+              <template v-else>{{ duoReadiness.rootGroupName }}</template>
+            </template>
+          </gl-sprintf>
+        </template>
+      </duo-readiness-row>
+      <duo-readiness-inherited-list
+        v-if="inheritedAgents.length"
+        :items="inheritedAgents"
+        :disabled="!agentsUsable"
+        data-testid="foundational-agent-list-row"
+      />
+
       <duo-readiness-row
         :title="$options.i18n.flowExecutionTitle"
         :status="flowExecutionRowStatus"
@@ -336,12 +416,26 @@ export default {
       <duo-readiness-row
         nested
         :title="s__('DuoAgentPlatform|Allow foundational flows')"
-        :description="
-          s__('DuoAgentPlatform|Production-ready flows built and maintained by GitLab.')
-        "
         :status="foundationalFlowsRowStatus"
         data-testid="foundational-flows-row"
       >
+        <template #description>
+          <gl-sprintf
+            v-if="inheritedFlows.length"
+            :message="$options.i18n.foundationalFlowsInheritedDescription"
+          >
+            <template #group>
+              <gl-link
+                v-if="duoReadiness.groupSettingsPath"
+                :href="duoReadiness.groupSettingsPath"
+                data-testid="foundational-flows-group-link"
+                >{{ duoReadiness.rootGroupName }}</gl-link
+              >
+              <template v-else>{{ duoReadiness.rootGroupName }}</template>
+            </template>
+          </gl-sprintf>
+          <template v-else>{{ $options.i18n.foundationalFlowsDescription }}</template>
+        </template>
         <template #title-icon>
           <cascading-lock-icon
             v-if="areFoundationalFlowsLocked"
@@ -368,6 +462,51 @@ export default {
           data-testid="duo-foundational-flows-enabled"
           @change="$emit('update:duo-foundational-flows-availability', $event)"
         />
+        <template v-if="inheritedFlows.length" #body>
+          <ul
+            class="gl-m-0 gl-ml-5 gl-list-none gl-p-0"
+            :class="{ 'gl-text-disabled': !effectiveFlowExecutionEnabled }"
+            data-testid="foundational-flow-list"
+          >
+            <li v-for="flow in inheritedFlows" :key="flow.reference" class="gl-py-1">
+              {{ flow.name }}
+            </li>
+          </ul>
+        </template>
+      </duo-readiness-row>
+
+      <duo-readiness-row
+        nested
+        :title="s__('DuoAgentPlatform|Allow scheduled automations')"
+        :description="
+          s__(
+            'DuoAgentPlatform|Let flows run on a schedule. Turning this off keeps existing schedules but stops them from running, and does not cancel runs already in progress.',
+          )
+        "
+        :status="scheduledTriggersRowStatus"
+        data-testid="scheduled-triggers-row"
+      >
+        <template #title-icon>
+          <cascading-lock-icon
+            v-if="areScheduledTriggersLocked"
+            data-testid="duo-scheduled-triggers-cascading-lock-icon"
+            :is-locked-by-group-ancestor="duoScheduledTriggersCascadingSettings.lockedByAncestor"
+            :is-locked-by-application-settings="
+              duoScheduledTriggersCascadingSettings.lockedByApplicationSetting
+            "
+            :ancestor-namespace="duoScheduledTriggersCascadingSettings.ancestorNamespace"
+            class="gl-ml-1"
+          />
+        </template>
+        <gl-toggle
+          :value="duoScheduledTriggersAvailability"
+          :disabled="!effectiveFlowExecutionEnabled || areScheduledTriggersLocked"
+          :label="s__('DuoAgentPlatform|Scheduled automations')"
+          label-position="hidden"
+          name="project[project_setting_attributes][duo_scheduled_triggers_enabled]"
+          data-testid="duo-scheduled-triggers-enabled"
+          @change="$emit('update:duo-scheduled-triggers-availability', $event)"
+        />
       </duo-readiness-row>
 
       <duo-readiness-runner-row
@@ -392,7 +531,7 @@ export default {
         <duo-readiness-orbit-row
           v-if="showOrbitRow"
           :orbit="duoOrbit"
-          :project-full-path="projectFullPath"
+          :full-path="projectFullPath"
         />
         <duo-readiness-mcp-row
           v-if="showMcpRow"

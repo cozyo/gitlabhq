@@ -10,6 +10,7 @@ import PathNavigation from '~/analytics/cycle_analytics/components/path_navigati
 import StageTable from '~/analytics/cycle_analytics/components/stage_table.vue';
 import ValueStreamFilters from '~/analytics/cycle_analytics/components/value_stream_filters.vue';
 import { NOT_ENOUGH_DATA_ERROR } from '~/analytics/cycle_analytics/constants';
+import { DATE_RANGE_MIN_DATE } from '~/analytics/shared/constants';
 import initState from '~/analytics/cycle_analytics/store/state';
 import { filterParams } from '~/analytics/cycle_analytics/store/getters';
 import {
@@ -164,6 +165,7 @@ describe('Value stream analytics component', () => {
       selectedProjects: [],
       startDate: createdAfter,
       predefinedDateRange: null,
+      minDate: DATE_RANGE_MIN_DATE,
     });
   });
 

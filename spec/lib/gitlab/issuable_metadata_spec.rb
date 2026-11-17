@@ -36,6 +36,31 @@ RSpec.describe Gitlab::IssuableMetadata do
       expect(data[closed_issue.id].user_notes_count).to eq(0)
       expect(data[closed_issue.id].merge_requests_count).to eq(0)
     end
+
+    context 'with skin tone thumbs' do
+      let!(:toned_upvote) { create(:award_emoji, name: 'thumbsup_tone3', awardable: issue) }
+      let!(:toned_downvote) { create(:award_emoji, name: 'thumbsdown_tone1', awardable: issue) }
+
+      it 'counts every skin tone as a vote' do
+        data = described_class.new(user, Issue.all.limit(10)).data
+
+        expect(data[issue.id].upvotes).to eq(2)
+        expect(data[issue.id].downvotes).to eq(1)
+      end
+
+      context 'when the emoji_skin_tone_preference feature flag is disabled' do
+        before do
+          stub_feature_flags(emoji_skin_tone_preference: false)
+        end
+
+        it 'counts the plain thumbs only' do
+          data = described_class.new(user, Issue.all.limit(10)).data
+
+          expect(data[issue.id].upvotes).to eq(1)
+          expect(data[issue.id].downvotes).to eq(0)
+        end
+      end
+    end
   end
 
   context 'merge requests' do

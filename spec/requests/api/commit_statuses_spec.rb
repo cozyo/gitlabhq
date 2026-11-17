@@ -45,7 +45,9 @@ RSpec.describe API::CommitStatuses, :clean_gitlab_redis_cache, feature_category:
         let_it_be(:status3) { create_status(develop, status: 'running', allow_failure: true) }
         let_it_be(:status4) { create_status(master, name: 'coverage', status: 'success') }
         let_it_be(:status5) { create_status(develop, name: 'coverage', status: 'success') }
-        let_it_be(:status6) { create_status(master, status: 'success', stage: 'deploy') }
+        let_it_be(:status6) do
+          create_status(master, status: 'success', ci_stage: create(:ci_stage, pipeline: master, name: 'deploy'))
+        end
 
         context 'latest commit statuses' do
           before do
@@ -123,10 +125,9 @@ RSpec.describe API::CommitStatuses, :clean_gitlab_redis_cache, feature_category:
           it_behaves_like 'get commit statuses'
         end
 
-        context 'return commit statuses sort by desc pipeline_id',
-          quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/525204' do
+        context 'return commit statuses sort by desc pipeline_id' do
           let(:params) { { all: 1, order_by: "pipeline_id", sort: "desc" } }
-          let(:expected_statuses) { develop.statuses.order(id: :asc).ids + master.statuses.order(id: :asc).ids }
+          let(:expected_statuses) { develop.statuses.order(id: :desc).ids + master.statuses.order(id: :desc).ids }
 
           it_behaves_like 'get commit statuses'
         end
@@ -136,6 +137,20 @@ RSpec.describe API::CommitStatuses, :clean_gitlab_redis_cache, feature_category:
           let(:expected_statuses) { master.statuses.order(id: :asc).ids + develop.statuses.order(id: :asc).ids }
 
           it_behaves_like 'get commit statuses'
+        end
+
+        context 'when paginating commit statuses sorted by pipeline_id' do
+          let(:params) { { all: 1, order_by: 'pipeline_id', sort: 'desc', per_page: 2 } }
+          let(:expected_statuses) { develop.statuses.order(id: :desc).ids + master.statuses.order(id: :desc).ids }
+
+          it 'returns every status exactly once across pages' do
+            ids = (1..3).flat_map do |page|
+              get api(get_url, reporter), params: params.merge(page: page)
+              json_response.pluck('id')
+            end
+
+            expect(ids).to eq(expected_statuses)
+          end
         end
 
         context 'Bad filter commit statuses' do
@@ -224,7 +239,7 @@ RSpec.describe API::CommitStatuses, :clean_gitlab_redis_cache, feature_category:
           let(:params) { { state: 'pending' } }
 
           shared_examples_for 'creates a commit status for the existing pipeline with an external stage' do
-            it do
+            it 'adds a pending job to the external stage without creating a pipeline' do
               expect do
                 post api(post_url, developer), params: params
               end.not_to change { Ci::Pipeline.count }

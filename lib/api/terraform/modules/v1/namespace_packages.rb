@@ -85,7 +85,10 @@ module API
           end
 
           params do
-            requires :module_namespace, type: String, desc: "Group's ID or slug.", regexp: ::API::NO_SLASH_URL_PART_REGEX
+            requires :module_namespace, type: String,
+              desc: "Group's ID or slug. The slug is the path of the top-level group (namespace) that the module's " \
+                "project or subgroup belongs to.",
+              regexp: ::API::NO_SLASH_URL_PART_REGEX
             includes :module_name
           end
           params do
@@ -123,7 +126,11 @@ module API
             end
 
             desc 'Retrieve download URL for latest module version' do
-              detail 'Retrieves download URL for latest module version.'
+              detail 'Retrieves download URL for latest module version. Redirects to ' \
+                '`packages/terraform/modules/v1/:module_namespace/:module_name/:module_system/:module_version/' \
+                'download` ' \
+                'for the latest version, which returns the URL in the `X-Terraform-Get` header with an empty ' \
+                '`204 No Content` response.'
               success code: 302
               failure [
                 { code: 403, message: 'Forbidden' },
@@ -183,7 +190,8 @@ module API
               end
 
               desc 'Get download location for specific version of a module' do
-                detail 'Download specific version of a module'
+                detail 'Returns the download URL for a specified module version in the `X-Terraform-Get` header, ' \
+                  'with an empty `204 No Content` response.'
                 success code: 204
                 failure [
                   { code: 403, message: 'Forbidden' },

@@ -340,6 +340,26 @@ RSpec.describe Packages::Npm::CreatePackageService, feature_category: :package_r
       end
     end
 
+    context 'with the attachment under a different file name' do
+      let(:params) do
+        super().tap do |params|
+          params[:_attachments] = { "my-app-#{version}.tgz" => params[:_attachments].each_value.first }
+        end
+      end
+
+      it_behaves_like 'returning an error service response', message: 'Attachment is missing.' do
+        it { is_expected.to have_attributes reason: :invalid_parameter }
+      end
+    end
+
+    context 'without attachments' do
+      let(:params) { super().except(:_attachments) }
+
+      it_behaves_like 'returning an error service response', message: 'Attachment is missing.' do
+        it { is_expected.to have_attributes reason: :invalid_parameter }
+      end
+    end
+
     described_class::INSTALL_SCRIPT_KEYS.each do |field|
       context "with script #{field}" do
         let(:package) { subject[:package] }

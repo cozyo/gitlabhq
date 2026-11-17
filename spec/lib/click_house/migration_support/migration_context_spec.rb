@@ -29,7 +29,7 @@ RSpec.describe ClickHouse::MigrationSupport::MigrationContext,
     describe 'when creating a table' do
       let(:migrations_dirname) { 'plain_table_creation' }
       let(:lease_key) { 'click_house:migrations' }
-      let(:lease_timeout) { 1.hour }
+      let(:lease_timeout) { ClickHouse::MigrationSupport::ExclusiveLock::MIGRATION_LOCK_DURATION }
 
       it 'executes migration through ClickHouse::MigrationSupport::ExclusiveLock.execute_migration' do
         expect(ClickHouse::MigrationSupport::ExclusiveLock).to receive(:execute_migration)

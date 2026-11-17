@@ -35,7 +35,7 @@ module Tooling
         return unless applicable?
 
         comparison = compare
-        return if comparison.nil? || comparison.covered?
+        return if comparison.nil? || comparison.in_sync?
 
         warn(construct_message(comparison))
       rescue StandardError => e
@@ -58,11 +58,15 @@ module Tooling
         local_payload = read_local_snapshot
         return unless local_payload
 
-        router_payload = download
+        base_payload = download(Gitlab::Cells::HttpRouter::BaseSnapshot.url_from_env)
+        return unless base_payload
+
+        router_payload = download(Gitlab::Cells::HttpRouter::RouterSnapshot.url_from_env)
         return unless router_payload
 
         Gitlab::Cells::HttpRouter::SnapshotComparison.new(
           gitlab_payload: local_payload,
+          base_payload: base_payload,
           router_payload: router_payload
         )
       end
@@ -74,8 +78,8 @@ module Tooling
         nil
       end
 
-      def download
-        uri = URI(snapshot_url)
+      def download(url)
+        uri = URI(url)
 
         response = Net::HTTP.start(
           uri.host, uri.port,
@@ -86,7 +90,7 @@ module Tooling
 
         return response.body if response.is_a?(Net::HTTPSuccess)
 
-        puts "cells_routes: #{snapshot_url} returned #{response.code} #{response.message}. Ignoring."
+        puts "cells_routes: #{url} returned #{response.code} #{response.message}. Ignoring."
         nil
       end
 
@@ -97,15 +101,11 @@ module Tooling
         request
       end
 
-      def snapshot_url
-        Gitlab::Cells::HttpRouter::RouterSnapshot.url_from_env
-      end
-
       def construct_message(comparison)
         <<~MSG
           <details>
           <summary>
-          HTTP Router route snapshot has drifted from this merge request.
+          HTTP Router route snapshot does not have every route this merge request adds or changes.
           </summary>
 
           #{drift_detail(comparison)}
@@ -124,8 +124,8 @@ module Tooling
 
       def drift_detail(comparison)
         lists = [
-          template_list(comparison.gitlab_only, "GitLab but not in the HTTP Router"),
-          template_list(comparison.router_only, "the HTTP Router but not in GitLab")
+          template_list(comparison.missing, "added or changed by this merge request but not in the HTTP Router"),
+          template_list(comparison.outdated, "added or changed by this merge request but different in the HTTP Router")
         ].compact.join("\n")
 
         <<~DETAIL
@@ -154,7 +154,7 @@ module Tooling
         subject = templates.one? ? "route template is" : "route templates are"
 
         <<~LIST
-          #{templates.size} #{subject} in #{label}:
+          #{templates.size} #{subject} #{label}:
 
           #{listed.join("\n")}
         LIST

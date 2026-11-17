@@ -175,13 +175,29 @@ RSpec.describe 'Admin updates network settings', :request_store, :enable_admin_m
     end
   end
 
-  it 'changes gitlab shell operation limits settings' do
+  it 'changes gitlab shell operation limits settings', :aggregate_failures do
     within_testid('gitlab-shell-operation-limits') do
       fill_field_with_new_value(s_('ShellOperations|Maximum number of Git operations per minute'), '100')
+      fill_field_with_new_value(s_(
+        'ShellOperations|Maximum number of Git operations each user can perform every minute'), '7000'
+      )
 
       expect_save_settings
 
       expect_field_value(s_('ShellOperations|Maximum number of Git operations per minute'), '100')
+      expect_field_value(s_(
+        'ShellOperations|Maximum number of Git operations each user can perform every minute'), '7000'
+      )
+    end
+  end
+
+  it 'changes git push rate limit settings' do
+    within_testid('git-push-limits') do
+      fill_field_with_new_value(s_('PushRateLimits|Maximum number of pushes every minute for each project'), '100')
+
+      expect_save_settings
+
+      expect_field_value(s_('PushRateLimits|Maximum number of pushes every minute for each project'), '100')
     end
   end
 

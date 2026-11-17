@@ -1070,6 +1070,43 @@ RSpec.describe Projects::JobsController, :clean_gitlab_redis_shared_state, featu
 
             expect(job.reload.job_variables.map(&:key)).to contain_exactly('first')
           end
+
+          context 'when a variable value is over the size limit' do
+            let(:variable_attributes) { [{ key: 'first', value: 'a' * 11 }] }
+
+            before do
+              project.update!(ci_pipeline_variables_minimum_override_role: :developer)
+              project.actual_limits.update!(ci_variable_value_size: 10)
+            end
+
+            it 'redirects back with the error naming the variable' do
+              post_play
+
+              expect(response).to redirect_to(namespace_project_job_path(id: job.id))
+              expect(flash[:alert]).to include('Value for variable first exceeds the 10 B limit')
+              expect(job.reload).to be_manual
+            end
+
+            it 'returns the error in the body for a JSON request' do
+              post_play(format: :json)
+
+              expect(response).to have_gitlab_http_status(:unprocessable_entity)
+              expect(json_response['message']).to include('Value for variable first exceeds the 10 B limit')
+              expect(job.reload).to be_manual
+            end
+
+            context 'when the variables arrive as a numeric-key hash' do
+              let(:variable_attributes) { { '0' => { key: 'first', value: 'a' * 11 } } }
+
+              it 'still applies the limit' do
+                post_play
+
+                expect(flash[:alert]).to include('Value for variable first exceeds the 10 B limit')
+                expect(job.reload).to be_manual
+                expect(job.job_variables).to be_empty
+              end
+            end
+          end
         end
 
         context 'when job is bridge' do
@@ -1137,6 +1174,33 @@ RSpec.describe Projects::JobsController, :clean_gitlab_redis_shared_state, featu
 
       before do
         sign_in(user)
+      end
+
+      context 'when the job cancel rate limit is exceeded', :clean_gitlab_redis_rate_limiting, :freeze_time do
+        let(:job) { create(:ci_build, :running, pipeline: pipeline) }
+        let(:other_job) { create(:ci_build, :running, pipeline: pipeline) }
+        let(:throttle_message) { ::Gitlab::ApplicationRateLimiter.throttled_error_message }
+
+        before do
+          stub_application_setting(job_cancel_limit_per_user_project: 1)
+          post_cancel(id: other_job.id)
+        end
+
+        it 'redirects back to the job with a flash alert for HTML', :aggregate_failures do
+          post_cancel
+
+          expect(response).to have_gitlab_http_status(:found)
+          expect(response).to redirect_to(namespace_project_job_path(id: job.id))
+          expect(flash[:alert]).to eq(throttle_message)
+        end
+
+        it 'returns 429 with Retry-After for JSON', :aggregate_failures do
+          post_cancel(format: :json)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(response.headers['Retry-After']).to eq(::Gitlab::ApplicationRateLimiter.period_for(:job_cancel).to_s)
+          expect(json_response['message']).to eq(throttle_message)
+        end
       end
 
       context 'a running job which supports canceling' do
@@ -1294,10 +1358,10 @@ RSpec.describe Projects::JobsController, :clean_gitlab_redis_shared_state, featu
       end
     end
 
-    def post_cancel(additional_params = {})
+    def post_cancel(format: nil, **additional_params)
       post :cancel, params: { namespace_id: project.namespace,
                               project_id: project,
-                              id: job.id }.merge(additional_params)
+                              id: job.id }.merge(additional_params), format: format
     end
   end
 
@@ -1547,6 +1611,39 @@ RSpec.describe Projects::JobsController, :clean_gitlab_redis_shared_state, featu
                 expect(response).to have_gitlab_http_status(:ok)
               end
             end
+          end
+        end
+      end
+
+      context 'when the pipeline variables file is missing from storage' do
+        let(:pipeline) { create(:ci_pipeline, project: project) }
+
+        render_views
+
+        before do
+          create_or_replace_pipeline_variables(pipeline, { key: 'SOME_VARIABLE', value: 'value' })
+          pipeline.pipeline_artifacts_pipeline_variables.file.remove!
+          sign_in(user)
+        end
+
+        context 'with proper permissions for debug logging on a project' do
+          let(:user) { developer }
+
+          it 'returns response ok' do
+            response = subject
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+
+        context 'without proper permissions for debug logging on a project' do
+          let(:user) { reporter }
+
+          it 'returns response forbidden with the reason', :aggregate_failures do
+            response = subject
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(response.body).to include('The pipeline variables file for this job is missing.')
           end
         end
       end

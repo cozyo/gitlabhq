@@ -140,6 +140,20 @@ bundle exec rails g migration migration_name_here
 
 This generates the migration file in `db/migrate`.
 
+Do not type the migration version by hand.
+
+The version is the 14-digit timestamp at the start of the filename.
+The version must be unique across the repository, and hand-typed versions often collide with existing migrations.
+
+Use the Rails generator above, which picks a valid version for you.
+
+If you want to create the migration file by hand, use one of these options to ensure the filename has a proper version:
+
+- Use the version from the current UTC time with `date -u +%Y%m%d%H%M%S`.
+- Or run `scripts/refresh-migrations-timestamps`. See [Migration timestamp age](#migration-timestamp-age).
+
+The RuboCop cop `Migration/RoundTimestamp` rejects a version that ends in `0000`, because that pattern points to a hand-typed value.
+
 ### Regular schema migrations to add new models
 
 To create a new model you can use the following Rails generator:
@@ -455,9 +469,11 @@ For example, if we are currently developing against GitLab 16.0, the previous
 required stop is 15.11. 15.11 was released on April 23rd, 2023. Therefore, the
 minimum acceptable timestamp would be 20230424000000.
 
-#### Best practice
+#### Three-week limit
 
-While the above should be considered a hard rule, it is a best practice to try to keep migration timestamps to within three weeks of the date it is anticipated that the migration will be merged upstream, regardless of how much time has elapsed since the last required stop.
+A new migration's timestamp must also be no more than three weeks (21 days) old.
+This limit applies regardless of how long ago the last required stop was.
+The [`db:check-migrations` job](database/dbcheck-migrations-job.md) enforces it and measures the age when the job runs, not when the migration merges.
 
 The limit does not apply to merge requests that target a stable branch (for example, `19-5-stable-ee`).
 A backport must keep the migration timestamp from the default branch.
@@ -485,8 +501,13 @@ This script:
 
 1. Updates all migration timestamps to be current
 1. Maintains the relative order of the migrations
-1. Updates both the filename and the timestamp within the migration class
+1. Updates the filename of the migration
 1. Handles both regular and post-deployment migrations
+
+By default, the script compares your branch against `origin/master`, or `master`
+if that ref doesn't exist, to find the migrations it should rename. To compare
+against a different branch, set the `TARGET` environment variable, for example
+`TARGET=upstream/master`.
 
 > [!note]
 > Run this script before merging if your migrations have been in review for a long time (_> 3 weeks_) or when rebasing old migration branches.
@@ -1244,6 +1265,32 @@ class AddOptionsToBuildMetadata < Gitlab::Database::Migration[2.1]
   end
 end
 ```
+
+New `JSONB` and `JSON` columns must also have a database-level size limit, added as an
+`octet_length(column::text) <= N` `CHECK` constraint:
+
+```ruby
+class AddOptionsToBuildMetadataSizeLimit < Gitlab::Database::Migration[2.1]
+  disable_ddl_transaction!
+
+  CONSTRAINT_NAME = 'check_ci_builds_metadata_config_options_size'
+
+  def up
+    add_check_constraint :ci_builds_metadata, 'octet_length(config_options::text) <= 65536', CONSTRAINT_NAME
+  end
+
+  def down
+    remove_check_constraint :ci_builds_metadata, CONSTRAINT_NAME
+  end
+end
+```
+
+The `spec/db/open_ended_columns_spec.rb` spec fails for any new `text`, `varchar` without a length,
+`bytea`, `json`, or `jsonb` column that has no such limit. Use `add_text_limit` for text columns
+(see [Strings and the Text data type](database/strings_and_the_text_data_type.md)) and an
+`octet_length(column) <= N` `CHECK` constraint for `bytea` columns. Array columns cannot be fully
+bounded: add a `cardinality(column) <= N` constraint, then add the column to
+`spec/support/database/open-ended-columns-allowlist.yml`.
 
 By default hash keys will be strings. Optionally you can add a custom data type to provide different access to keys.
 

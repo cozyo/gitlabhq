@@ -151,8 +151,12 @@ RSpec.describe 'Creation of a new commit', feature_category: :source_code_manage
 
         let(:input) { super().merge(start_project_path: unrelated.full_path) }
 
-        it_behaves_like 'a mutation that returns top-level errors',
-          errors: ['startProjectPath is not the project or a member of its fork network, or you cannot read its code.']
+        it 'returns the fork network error in the mutation response' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(mutation_response['errors'])
+            .to contain_exactly("Project is not included in the fork network for #{unrelated.full_name}")
+        end
       end
 
       context 'when the start project cannot be read' do
@@ -170,14 +174,14 @@ RSpec.describe 'Creation of a new commit', feature_category: :source_code_manage
         end
 
         it_behaves_like 'a mutation that returns top-level errors',
-          errors: ['startProjectPath is not the project or a member of its fork network, or you cannot read its code.']
+          errors: ['startProjectPath does not exist or you cannot read it.']
       end
 
       context 'when the start project does not exist' do
         let(:input) { super().merge(start_project_path: 'does/not-exist') }
 
         it_behaves_like 'a mutation that returns top-level errors',
-          errors: ['startProjectPath is not the project or a member of its fork network, or you cannot read its code.']
+          errors: ['startProjectPath does not exist or you cannot read it.']
       end
     end
 

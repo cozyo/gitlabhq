@@ -1,10 +1,5 @@
 <script>
-import {
-  GlModal,
-  GlTooltipDirective,
-  GlDisclosureDropdownItem,
-  GlModalDirective,
-} from '@gitlab/ui';
+import { GlModal, GlDisclosureDropdownItem, GlModalDirective } from '@gitlab/ui';
 import { __, s__, sprintf } from '~/locale';
 
 export default {
@@ -14,7 +9,6 @@ export default {
     GlDisclosureDropdownItem,
   },
   directives: {
-    GlTooltip: GlTooltipDirective,
     GlModalDirective,
   },
   props: {

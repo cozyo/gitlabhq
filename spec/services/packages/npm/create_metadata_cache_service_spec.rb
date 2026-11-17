@@ -27,10 +27,29 @@ RSpec.describe Packages::Npm::CreateMetadataCacheService, :clean_gitlab_redis_sh
       expect(npm_metadata_cache.size).to eq(metadata.to_json.bytesize)
       expect(metadata['name']).to eq(package_name)
       expect(metadata['versions'].keys).to contain_exactly('1.0.0')
+      expect(metadata['time'].keys).to contain_exactly('created', 'modified', '1.0.0')
+      expect(npm_metadata_cache.metadata_version).to eq(Packages::Npm::MetadataCache::METADATA_VERSION_WITH_TIME)
+    end
+
+    context 'when the npm_metadata_time feature flag is disabled' do
+      before do
+        stub_feature_flags(npm_metadata_time: false)
+      end
+
+      it 'creates a metadata cache without time', :aggregate_failures do
+        subject
+
+        expect(Gitlab::Json.parse(npm_metadata_cache.file.read)).not_to have_key('time')
+        expect(npm_metadata_cache.metadata_version).to eq(Packages::Npm::MetadataCache::METADATA_VERSION_WITHOUT_TIME)
+      end
     end
 
     context 'with existing metadata cache' do
-      let_it_be(:npm_metadata_cache) { create(:npm_metadata_cache, package_name: package_name, project_id: project.id) }
+      let_it_be(:npm_metadata_cache) do
+        create(:npm_metadata_cache, package_name: package_name, project_id: project.id,
+          metadata_version: Packages::Npm::MetadataCache::METADATA_VERSION_WITHOUT_TIME)
+      end
+
       let_it_be(:metadata) { Gitlab::Json.parse(npm_metadata_cache.file.read) }
       let_it_be(:metadata_size) { npm_metadata_cache.size }
       let_it_be(:tag_name) { 'new-tag' }
@@ -48,6 +67,7 @@ RSpec.describe Packages::Npm::CreateMetadataCacheService, :clean_gitlab_redis_sh
         expect(new_metadata).not_to eq(metadata)
         expect(new_metadata['dist-tags'].keys).to include(tag_name)
         expect(npm_metadata_cache.reload.size).not_to eq(metadata_size)
+        expect(npm_metadata_cache.metadata_version).to eq(Packages::Npm::MetadataCache::METADATA_VERSION_WITH_TIME)
       end
     end
 

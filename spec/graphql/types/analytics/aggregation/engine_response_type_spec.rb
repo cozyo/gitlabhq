@@ -32,6 +32,12 @@ RSpec.describe Types::Analytics::Aggregation::EngineResponseType, feature_catego
 
       metrics do
         metric :total, :integer, description: 'Total count'
+        metric :events, :integer, description: 'Event count', parameters: {
+          event: { type: :string, array: true, description: 'Only count the given events.',
+                   experiment: { milestone: '19.6' } },
+          label: { type: :string, array: true, max_size: 5 },
+          scope: { type: :string, description: 'Scope to count.' }
+        }
         metric :"duration.max", :integer, ->(_params) { Arel.sql('max(duration)') }, description: 'Maximum duration'
         metric :"duration.mean", :float, ->(_params) { Arel.sql('avg(duration)') }, description: 'Mean duration'
         quantile :"duration.quantile", :float, ->(_params) { Arel.sql('duration') },
@@ -49,7 +55,43 @@ RSpec.describe Types::Analytics::Aggregation::EngineResponseType, feature_catego
 
   it 'declares flat metrics and dimensions as top-level fields' do
     expect(response_type.fields.keys)
-      .to contain_exactly('dimensions', 'total', 'duration', 'creditsPerMrRatio')
+      .to contain_exactly('dimensions', 'total', 'events', 'duration', 'creditsPerMrRatio')
+  end
+
+  describe 'metric parameter arguments' do
+    let(:arguments) { response_type.fields['events'].arguments }
+
+    def length_validator(argument)
+      argument.validators.grep(GraphQL::Schema::Validator::LengthValidator).first
+    end
+
+    def length_error(argument, size)
+      length_validator(argument).validate(nil, nil, Array.new(size, 'x'))
+    end
+
+    it 'marks a parameter declared with experiment: as experimental' do
+      expect(arguments['event'].deprecation_reason).to eq('Status: Experiment. Introduced in GitLab 19.6.')
+      expect(arguments['scope'].deprecation_reason).to be_nil
+    end
+
+    it 'caps array parameters at MAX_ARRAY_SIZE and states the limit in the description' do
+      max_size = Types::BaseArgument::MAX_ARRAY_SIZE
+
+      expect(length_error(arguments['event'], max_size)).to be_nil
+      expect(length_error(arguments['event'], max_size + 1)).to be_present
+      expect(arguments['event'].description).to start_with("Only count the given events. Up to #{max_size} values.")
+    end
+
+    it 'uses max_size: when the parameter declares one' do
+      expect(length_error(arguments['label'], 5)).to be_nil
+      expect(length_error(arguments['label'], 6)).to be_present
+      expect(arguments['label'].description).to eq('Up to 5 values.')
+    end
+
+    it 'adds no length validation to scalar parameters' do
+      expect(length_validator(arguments['scope'])).to be_nil
+      expect(arguments['scope'].description).to eq('Scope to count.')
+    end
   end
 
   it 'exposes a ratio metric as a nullable Float field' do

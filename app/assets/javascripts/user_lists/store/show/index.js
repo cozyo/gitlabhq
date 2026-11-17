@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import Api from '~/api';
+import { HTTP_STATUS_TOO_MANY_REQUESTS } from '~/lib/utils/http_status';
 import { states } from '../../constants/show';
 import { parseUserIds, stringifyUserIds } from '../utils';
 
@@ -11,6 +12,7 @@ export const useUserListShow = defineStore('userListShow', {
       userListIid: '',
       userIds: [],
       userList: null,
+      errorMessage: '',
     };
   },
   actions: {
@@ -55,7 +57,11 @@ export const useUserListShow = defineStore('userListShow', {
           user_xids: stringifyUserIds(this.userIds),
         });
         this.receiveSuccess(response.data);
-      } catch {
+      } catch (error) {
+        this.errorMessage =
+          error?.response?.status === HTTP_STATUS_TOO_MANY_REQUESTS
+            ? (error.response.data?.message?.error ?? '')
+            : '';
         this.state = states.ERROR;
       }
     },

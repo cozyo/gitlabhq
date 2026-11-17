@@ -7,7 +7,8 @@ module API
       include PaginationParams
 
       desc 'List all events' do
-        detail 'Lists all events for a specified webhook.'
+        detail 'Lists all events from the past seven days for a specified webhook. ' \
+          'This feature was introduced in GitLab 17.3.'
         success code: 200
         failure [
           { code: 400, message: 'Bad request' },
@@ -33,6 +34,8 @@ module API
       end
       route_setting :authorization, permissions: :read_webhook_event, boundary_type: configuration[:boundary_type]
       get "events" do
+        authorize! :read_webhook_event, hook_authorization_subject
+
         search_params = declared_params(include_missing: false)
         hook = find_hook
 

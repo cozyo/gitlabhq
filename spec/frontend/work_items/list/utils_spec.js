@@ -61,11 +61,11 @@ import {
   reorderSavedView,
   convertNumberToGid,
   convertLegacyTypeFormat,
-  updateNamespaceDisplaySettings,
   mapWorkItemWidgetsToIssuableFields,
 } from 'ee_else_ce/work_items/list/utils';
 import {
   OPERATOR_IS,
+  OPERATOR_NOT,
   TOKEN_TYPE_ASSIGNEE,
   TOKEN_TYPE_AUTHOR,
   TOKEN_TYPE_EPIC,
@@ -78,7 +78,6 @@ import {
   TOKEN_TYPE_WEIGHT,
 } from '~/vue_shared/components/filtered_search_bar/constants';
 import { DEFAULT_PAGE_SIZE } from '~/vue_shared/issuable/list/constants';
-import updateWorkItemListUserPreference from '~/work_items/graphql/update_work_item_list_user_preferences.mutation.graphql';
 
 jest.mock('~/alert');
 
@@ -163,6 +162,13 @@ describe('getInitialPageParams', () => {
     expect(getInitialPageParams(pageSize)).toEqual({ firstPageSize: pageSize });
   });
 
+  it('normalizes null cursors to undefined', () => {
+    const pageParams = getInitialPageParams(100, undefined, undefined, null, null);
+
+    expect(pageParams.afterCursor).toBeUndefined();
+    expect(pageParams.beforeCursor).toBeUndefined();
+  });
+
   it('does not return firstPageSize when lastPageSize is provided', () => {
     const firstPageSize = 100;
     const lastPageSize = 50;
@@ -193,6 +199,8 @@ describe('isCursorCompatibleWithApi', () => {
     }),
   );
 
+  const restOffsetCursor = btoa(JSON.stringify({ offset: 20 }));
+
   it.each([null, undefined, ''])('returns true when cursor is %p', (cursor) => {
     expect(isCursorCompatibleWithApi(cursor, true)).toBe(true);
     expect(isCursorCompatibleWithApi(cursor, false)).toBe(true);
@@ -200,6 +208,14 @@ describe('isCursorCompatibleWithApi', () => {
 
   it('returns true when a REST cursor is used with REST API mode', () => {
     expect(isCursorCompatibleWithApi(restCursor, true)).toBe(true);
+  });
+
+  it('returns true when a REST offset cursor is used with REST API mode', () => {
+    expect(isCursorCompatibleWithApi(restOffsetCursor, true)).toBe(true);
+  });
+
+  it('returns false when a REST offset cursor is used with GraphQL API mode', () => {
+    expect(isCursorCompatibleWithApi(restOffsetCursor, false)).toBe(false);
   });
 
   it('returns false when a GraphQL cursor is used with REST API mode', () => {
@@ -214,15 +230,29 @@ describe('isCursorCompatibleWithApi', () => {
     expect(isCursorCompatibleWithApi(restCursor, false)).toBe(false);
   });
 
+  it.each(['1', '2', '12'])('returns false for page number %p in either API mode', (cursor) => {
+    expect(isCursorCompatibleWithApi(cursor, true)).toBe(false);
+    expect(isCursorCompatibleWithApi(cursor, false)).toBe(false);
+  });
+
   it('returns true (passes through) when the cursor cannot be base64-decoded', () => {
     expect(isCursorCompatibleWithApi('not-a-valid-cursor!!!', true)).toBe(true);
     expect(isCursorCompatibleWithApi('not-a-valid-cursor!!!', false)).toBe(true);
   });
 
-  it('returns true (passes through) when the decoded cursor is not a JSON object', () => {
-    const nonObjectCursor = btoa('"just a string"');
-    expect(isCursorCompatibleWithApi(nonObjectCursor, true)).toBe(true);
-    expect(isCursorCompatibleWithApi(nonObjectCursor, false)).toBe(true);
+  describe('when the decoded cursor is not a JSON object', () => {
+    const graphqlOffsetCursor = btoa('20');
+    const stringCursor = btoa('"just a string"');
+
+    it('returns true with GraphQL API mode, which issues bare integer offset cursors', () => {
+      expect(isCursorCompatibleWithApi(graphqlOffsetCursor, false)).toBe(true);
+      expect(isCursorCompatibleWithApi(stringCursor, false)).toBe(true);
+    });
+
+    it('returns false with REST API mode, which rejects such cursors', () => {
+      expect(isCursorCompatibleWithApi(graphqlOffsetCursor, true)).toBe(false);
+      expect(isCursorCompatibleWithApi(stringCursor, true)).toBe(false);
+    });
   });
 });
 
@@ -401,6 +431,19 @@ describe('groupMultiSelectFilterTokens', () => {
       ]),
     ).toEqual(groupedFilteredTokens);
   });
+
+  it('flattens tokens that already carry array data instead of nesting them', () => {
+    expect(
+      groupMultiSelectFilterTokens(
+        [
+          { type: 'assignee', value: { data: ['patty', 'selma'], operator: '!=' } },
+          { type: 'assignee', value: { data: 'selma', operator: '!=' } },
+          { type: 'assignee', value: { data: ['carl'], operator: '!=' } },
+        ],
+        [{ type: 'assignee', multiSelect: true }],
+      ),
+    ).toEqual([{ type: 'assignee', value: { data: ['patty', 'selma', 'carl'], operator: '!=' } }]);
+  });
 });
 
 describe('getSavedViewFilterTokens', () => {
@@ -442,6 +485,36 @@ describe('getSavedViewFilterTokens', () => {
     expect(getSavedViewFilterTokens(savedViewFiltersWithMultipleSearchTokens)).toEqual(
       savedViewFilterTokensWithMultipleSearchTokens,
     );
+  });
+
+  describe('not filters', () => {
+    // The server resolves ids back to names, so it returns an array even for one value. The
+    // filter bar emits a plain string for these tokens, so they have to be unwrapped here.
+    it.each`
+      apiParamKey         | tokenType               | value
+      ${'milestoneTitle'} | ${TOKEN_TYPE_MILESTONE} | ${'v1.0'}
+      ${'releaseTag'}     | ${TOKEN_TYPE_RELEASE}   | ${'v1.0'}
+      ${'iterationId'}    | ${TOKEN_TYPE_ITERATION} | ${'1'}
+    `('unwraps a single-valued not[$apiParamKey]', ({ apiParamKey, tokenType, value }) => {
+      expect(getSavedViewFilterTokens({ not: { [apiParamKey]: [value] } })).toEqual([
+        { type: tokenType, value: { data: value, operator: OPERATOR_NOT } },
+      ]);
+    });
+
+    it('returns one token per value for a single-select filter', () => {
+      expect(getSavedViewFilterTokens({ not: { milestoneTitle: ['v1.0', 'v2.0'] } })).toEqual([
+        { type: TOKEN_TYPE_MILESTONE, value: { data: 'v1.0', operator: OPERATOR_NOT } },
+        { type: TOKEN_TYPE_MILESTONE, value: { data: 'v2.0', operator: OPERATOR_NOT } },
+      ]);
+    });
+
+    it('regroups a multi-select filter into one token', () => {
+      const tokens = getSavedViewFilterTokens({ not: { labelName: ['Blue', 'Rose'] } });
+
+      expect(groupMultiSelectFilterTokens(tokens, [{ type: 'label', multiSelect: true }])).toEqual([
+        { type: 'label', value: { data: ['Blue', 'Rose'], operator: OPERATOR_NOT } },
+      ]);
+    });
   });
 
   describe('date filters', () => {
@@ -1241,45 +1314,6 @@ describe('reorderSavedView', () => {
 
     const mutateCall = mockMutate.mock.calls[0][0];
     expect(mutateCall.update).toBeInstanceOf(Function);
-  });
-});
-
-describe('updateNamespaceDisplaySettings', () => {
-  const displaySettings = { collapsedGroups: ['status:gid://gitlab/Status/1'] };
-
-  const callUpdate = (overrides = {}) => {
-    const apolloClient = { mutate: jest.fn().mockResolvedValue({ data: {} }) };
-    updateNamespaceDisplaySettings({
-      apolloClient,
-      namespacePath: 'full/path',
-      workItemTypeId: 'gid://gitlab/WorkItems::Type/1',
-      sort: 'CREATED_DESC',
-      displaySettings,
-      ...overrides,
-    });
-    return apolloClient;
-  };
-
-  it('mutates the namespace preference with the display settings', () => {
-    const apolloClient = callUpdate();
-
-    expect(apolloClient.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        mutation: updateWorkItemListUserPreference,
-        variables: { namespace: 'full/path', displaySettings },
-      }),
-    );
-  });
-
-  it('provides an optimistic response carrying the new display settings', () => {
-    const apolloClient = callUpdate();
-
-    expect(apolloClient.mutate.mock.calls[0][0].optimisticResponse).toMatchObject({
-      workItemUserPreferenceUpdate: {
-        errors: [],
-        userPreferences: { displaySettings, sort: 'CREATED_DESC' },
-      },
-    });
   });
 });
 

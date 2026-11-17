@@ -278,6 +278,32 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
     end
   end
 
+  describe 'tag scopes' do
+    let_it_be(:instance_runner) { create(:ci_runner, :instance, tag_list: %w[docker linux]) }
+    let_it_be(:group_runner) { create(:ci_runner, :group, groups: [group], tag_list: %w[docker linux]) }
+    let_it_be(:docker_runner) { create(:ci_runner, :project, projects: [project], tag_list: %w[docker]) }
+
+    shared_examples 'filtering runners by tag names' do
+      it 'returns the runners with every tag' do
+        expect(described_class.tagged_with('docker, linux')).to contain_exactly(instance_runner, group_runner)
+      end
+
+      it 'returns the runners of the scoped type with the tag' do
+        expect(described_class.group_type.with_tag('docker')).to contain_exactly(group_runner)
+      end
+    end
+
+    it_behaves_like 'filtering runners by tag names'
+
+    context 'when ci_runner_tag_filter_by_tag_ids is disabled' do
+      before do
+        stub_feature_flags(ci_runner_tag_filter_by_tag_ids: false)
+      end
+
+      it_behaves_like 'filtering runners by tag names'
+    end
+  end
+
   describe 'validations' do
     it { is_expected.to validate_length_of(:name).is_at_most(256) }
     it { is_expected.to validate_length_of(:description).is_at_most(1024) }
@@ -1809,7 +1835,11 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       end
 
       it 'keeps the short SHA after the feature flag is disabled' do
-        expect { stub_feature_flags(custom_prefix_for_all_token_types: false) }.not_to change { runner.short_sha }
+        generated_prefix = "#{instance_prefix}-#{described_class::CREATED_RUNNER_TOKEN_PREFIX}"
+        short_sha = runner.token.delete_prefix(generated_prefix)[0...described_class::RUNNER_SHORT_SHA_LENGTH]
+
+        expect { stub_feature_flags(custom_prefix_for_all_token_types: false) }
+          .not_to change { runner.short_sha }.from(short_sha)
       end
     end
 
@@ -2257,6 +2287,46 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       end
     end
 
+    context 'with before_creating' do
+      subject(:ensure_manager) { runner.ensure_manager(system_xid, before_creating: before_creating) }
+
+      let_it_be(:runner) { create(:ci_runner, :project, projects: [project]) }
+
+      let(:before_creating) { instance_double(Proc, call: nil) }
+
+      context 'when the runner manager does not exist' do
+        it 'calls before_creating and creates the runner manager' do
+          expect { ensure_manager }
+            .to change { runner.runner_managers.with_system_xid(system_xid).count }.from(0).to(1)
+
+          expect(before_creating).to have_received(:call).once
+        end
+
+        context 'when before_creating raises' do
+          before do
+            allow(before_creating).to receive(:call).and_raise(StandardError, 'limited')
+          end
+
+          it 'does not create the runner manager' do
+            expect { ensure_manager }.to raise_error(StandardError, 'limited')
+
+            expect(runner.runner_managers.with_system_xid(system_xid)).to be_empty
+          end
+        end
+      end
+
+      context 'when the runner manager already exists' do
+        # `system_xid` is a `let`, so it isn't available to `let_it_be`.
+        let_it_be(:runner_manager) { create(:ci_runner_machine, runner: runner, system_xid: 'r_system_id') }
+
+        it 'returns it without calling before_creating' do
+          expect(ensure_manager).to eq(runner_manager)
+
+          expect(before_creating).not_to have_received(:call)
+        end
+      end
+    end
+
     # `ci_runner_machines` is LIST-partitioned by `runner_type`. Adding
     # `runner_type` to the find conditions lets PostgreSQL prune partitions and
     # use the unique (runner_id, runner_type, system_xid) index on this hot path.
@@ -2370,44 +2440,15 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
     end
   end
 
-  describe '#uuid' do
-    context 'when runner has no uuid' do
-      let(:runner) { create(:ci_runner).tap { |r| r.update_column(:uuid, nil) } }
+  describe 'uuid immutability' do
+    let_it_be_with_reload(:runner) { create(:ci_runner) }
 
-      it 'generates and persists a uuid on read' do
-        uuid = runner.uuid
+    it 'does not change the uuid of a persisted runner' do
+      original_uuid = runner.uuid
 
-        expect(uuid).to be_present
-        expect(runner.reload.read_attribute(:uuid)).to eq(uuid)
-      end
-    end
+      runner.update!(uuid: '01966aa0-f383-7a6b-b694-cd4f2f96cca1')
 
-    context 'when runner already has a uuid' do
-      let(:existing_uuid) { '01966aa0-f383-7a6b-b694-cd4f2f96cca1' }
-      let(:runner) { build_stubbed(:ci_runner, uuid: existing_uuid) }
-
-      it 'returns the existing uuid without changing it' do
-        expect(runner.uuid).to eq(existing_uuid)
-      end
-    end
-
-    context 'when uuid is populated concurrently' do
-      let(:bbm_uuid) { '01966aa0-f383-7a6b-b694-cd4f2f96cca1' }
-
-      it 'adopts the persisted uuid instead of overwriting it' do
-        runner = create(:ci_runner)
-        runner.update_column(:uuid, nil)
-
-        # Simulate BBM writing the uuid between the in-memory nil check
-        # and the conditional UPDATE issued by ensure_uuid!.
-        allow(Gitlab::Utils).to receive(:uuid_v7).and_wrap_original do |original|
-          described_class.where(id: runner.id).update_all(uuid: bbm_uuid)
-          original.call
-        end
-
-        expect(runner.uuid).to eq(bbm_uuid)
-        expect(runner.reload.uuid).to eq(bbm_uuid)
-      end
+      expect(runner.reload.uuid).to eq(original_uuid)
     end
   end
 

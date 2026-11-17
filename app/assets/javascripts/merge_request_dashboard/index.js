@@ -125,7 +125,6 @@ export function initMergeRequestDashboard(el) {
     router,
     apolloProvider,
     provide: {
-      mergeRequestsSearchDashboardPath: el.dataset.mergeRequestsSearchDashboardPath,
       autocompleteAwardEmojisPath: el.dataset.autocompleteAwardEmojisPath,
       autocompleteUsersPath: el.dataset.autocompleteUsersPath,
       dashboardLabelsPath: el.dataset.dashboardLabelsPath,
@@ -136,7 +135,6 @@ export function initMergeRequestDashboard(el) {
       isSignedIn: parseBoolean(el.dataset.isSignedIn),
       savedViewLimit: Number(el.dataset.savedViewLimit),
       savedViewsEnabled: parseBoolean(el.dataset.savedViewsEnabled),
-      vueSearchEnabled: parseBoolean(el.dataset.vueSearchEnabled),
     },
     component: App,
     props: {

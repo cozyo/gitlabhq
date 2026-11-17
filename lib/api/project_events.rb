@@ -27,6 +27,7 @@ module API
           'Bulk push events have limited commit details: `commit_count` is `0`, `ref_count` shows the ' \
           'number of refs pushed, and individual commit attributes are `null`.'
         success Entities::Event
+        is_array true
         tags ['events']
       end
       params do

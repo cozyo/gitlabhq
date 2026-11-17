@@ -56,10 +56,66 @@ RSpec.describe Projects::CycleAnalytics::EventsController do
     end
   end
 
+  describe 'date range validation' do
+    context 'when the date range is within 180 days' do
+      it 'renders 200' do
+        get_issue(additional_params: { cycle_analytics: { created_after: 30.days.ago.to_date.to_s } })
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when the date range is longer than 180 days' do
+      it 'renders 422' do
+        get_issue(additional_params: { cycle_analytics: { created_after: '2010-01-01' } })
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['errors']['created_after'])
+          .to include(s_('CycleAnalytics|The given date range is larger than 180 days'))
+      end
+
+      context 'when the format is HTML' do
+        it 'renders 422' do
+          get_issue(additional_params: { cycle_analytics: { created_after: '2010-01-01' } }, format: :html)
+
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        end
+      end
+    end
+
+    context 'when created_before is earlier than created_after' do
+      it 'renders 422' do
+        get_issue(additional_params: {
+          cycle_analytics: { created_after: 10.days.ago.to_date.to_s, created_before: 20.days.ago.to_date.to_s }
+        })
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['errors']['created_before']).to include(I18n.t('errors.messages.invalid'))
+      end
+    end
+
+    context 'when created_after is not a date' do
+      it 'renders 422' do
+        get_issue(additional_params: { cycle_analytics: { created_after: 'not-a-date' } })
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['errors']['created_after']).to include(I18n.t('errors.messages.invalid'))
+      end
+
+      context 'when the format is HTML' do
+        it 'renders 422' do
+          get_issue(additional_params: { cycle_analytics: { created_after: 'not-a-date' } }, format: :html)
+
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        end
+      end
+    end
+  end
+
   include_examples GracefulTimeoutHandling
 
-  def get_issue(additional_params: {})
+  def get_issue(additional_params: {}, format: :json)
     params = additional_params.merge(namespace_id: project.namespace, project_id: project)
-    get(:issue, params: params, format: :json)
+    get(:issue, params: params, format: format)
   end
 end

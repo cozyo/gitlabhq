@@ -39,6 +39,18 @@ namespace :gitlab do
       end
     end
 
+    desc "GitLab | Cleanup | Move orphaned package files on local storage to lost and found"
+    task orphan_package_files: :gitlab_environment do
+      warn_user_is_not_gitlab
+
+      cleaner = Gitlab::Cleanup::OrphanPackageFiles.new(logger: logger)
+      cleaner.run!(dry_run: dry_run?)
+
+      if dry_run?
+        logger.info Rainbow("To clean up these files run this command with DRY_RUN=false").yellow
+      end
+    end
+
     desc 'GitLab | Cleanup | Clean orphan remote upload files that do not exist in the db'
     task remote_upload_files: :environment do
       cleaner = Gitlab::Cleanup::RemoteUploads.new(logger: logger)

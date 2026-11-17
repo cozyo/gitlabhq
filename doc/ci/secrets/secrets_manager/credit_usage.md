@@ -1,7 +1,7 @@
 ---
-stage: Software Supply Chain Security
-group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Platform
+group: Secrets Manager Application
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Understand how GitLab Secrets Manager is billed, how it consumes GitLab Credits, and how to trial it.
 title: GitLab Secrets Manager credit usage
 ---
@@ -160,10 +160,10 @@ Prerequisites:
 
 To start a trial:
 
-1. In the top bar, select **Search or go to**, and find your top-level group.
-1. In the left sidebar, select **Secure** > **Secrets manager**.
-1. Select **Start 30-day trial**.
-1. In the confirmation dialog, select **Start 30-day trial**.
+1. In the top bar, select {{< ui text="Search or go to" >}}, and find your top-level group.
+1. In the left sidebar, select {{< ui text="Navigation|Secure" >}} > {{< ui text="Secrets manager" >}}.
+1. Select {{< ui text="Start 30-day trial" >}}.
+1. In the confirmation dialog, select {{< ui text="Start 30-day trial" >}}.
 
 ### On GitLab Self-Managed
 
@@ -179,8 +179,8 @@ Prerequisites:
 
 To start a trial:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **GitLab Secrets Manager**.
-1. Select **Start 30-day trial**.
-1. In the confirmation dialog, select **Start 30-day trial**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="SecretsManager|GitLab Secrets Manager" >}}.
+1. Select {{< ui text="Start 30-day trial" >}}.
+1. In the confirmation dialog, select {{< ui text="Start 30-day trial" >}}.

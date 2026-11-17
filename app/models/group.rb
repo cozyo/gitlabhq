@@ -15,7 +15,6 @@ class Group < Namespace
   include WithUploads
   include Gitlab::Utils::StrongMemoize
   include GroupAPICompatibility
-  include EachBatch
   include BulkMemberAccessLoad
   include BulkUsersByEmailLoad
   include ChronicDurationAttribute
@@ -145,9 +144,6 @@ class Group < Namespace
 
   has_one :deletion_schedule, class_name: 'GroupDeletionSchedule'
   delegate :deleting_user, :marked_for_deletion_on, to: :deletion_schedule, allow_nil: true
-  delegate :mcp_server_enabled, :mcp_server_enabled=, to: :namespace_settings, allow_nil: true
-
-  scope :with_mcp_server_enabled, -> { joins(:namespace_settings).where(namespace_settings: { mcp_server_enabled: true }) }
 
   scope :aimed_for_deletion, -> { where.associated(:deletion_schedule) }
   scope :self_or_ancestors_aimed_for_deletion, -> { where(self_or_ancestors_deletion_schedule_subquery.exists) }
@@ -164,6 +160,17 @@ class Group < Namespace
   end
 
   scope :with_integrations, -> { joins(:integrations) }
+  scope :with_user_membership_in_lineage, ->(user) do
+    where(user.group_members.where('members.source_id = ANY (namespaces.traversal_ids)').arel.exists)
+  end
+  scope :with_user_share_in_lineage, ->(user) do
+    memberships = user.group_members.where('members.source_id = group_group_links.shared_with_group_id')
+
+    where(
+      GroupGroupLink.where('group_group_links.shared_group_id = ANY (namespaces.traversal_ids)')
+        .where(memberships.arel.exists).arel.exists
+    )
+  end
   scope :excluding_self_and_ancestors_archived, -> {
     where(
       "NOT (namespaces.traversal_ids::bigint[] && ARRAY(?)::bigint[])",
@@ -296,11 +303,6 @@ class Group < Namespace
       .where("access_level >= ?", Gitlab::Access::GUEST)
   end
 
-  scope :for_authorized_project_members, ->(user_ids) do
-    joins(projects: :project_authorizations)
-      .where(project_authorizations: { user_id: user_ids })
-  end
-
   scope :with_project_creation_levels, ->(project_creation_levels) do
     where(project_creation_level: project_creation_levels)
   end
@@ -366,7 +368,7 @@ class Group < Namespace
     if user
       Preloaders::GroupPolicyPreloader.new(self, user).execute
 
-      select { |group| user.can?(:read_group, group) }
+      select { |group| Ability.allowed?(user, :read_group, group) }
     else
       public_to_user
     end
@@ -1084,6 +1086,15 @@ class Group < Namespace
     ancestor_settings.allow_mfa_for_subgroups
   end
 
+  # `require_two_factor_authentication` is this group's own setting. Members
+  # of the group must also set up 2FA when any ancestor requires it, which
+  # this answers.
+  def require_two_factor_authentication_from_ancestor?
+    return false unless has_parent?
+
+    ancestors.requiring_two_factor_authentication(true).exists?
+  end
+
   def has_project_with_service_desk_enabled?
     ::ServiceDesk.supported? && all_projects.service_desk_enabled.exists?
   end
@@ -1140,22 +1151,6 @@ class Group < Namespace
     feature_flag_enabled_for_self_or_ancestor?(:work_item_tasks_on_boards, type: :wip)
   end
 
-  def markdown_placeholders_feature_flag_enabled?
-    feature_flag_enabled_for_self_or_ancestor?(:markdown_placeholders, type: :gitlab_com_derisk)
-  end
-
-  def glql_load_on_click_feature_flag_enabled?
-    feature_flag_enabled_for_self_or_ancestor?(:glql_load_on_click, type: :ops)
-  end
-
-  def allow_iframes_in_markdown_feature_flag_enabled?
-    feature_flag_enabled_for_self_or_ancestor?(:allow_iframes_in_markdown, type: :wip)
-  end
-
-  def use_mermaid_v12_feature_flag_enabled?
-    feature_flag_enabled_for_self_or_ancestor?(:use_mermaid_v12, type: :gitlab_com_derisk)
-  end
-
   def use_work_item_url?
     !feature_flag_enabled_for_self_or_ancestor?(:work_item_legacy_url, type: :gitlab_com_derisk)
   end
@@ -1168,15 +1163,6 @@ class Group < Namespace
   # overridden in EE
   def enterprise_user_settings_available?(user = nil)
     false
-  end
-
-  # SaaS only feature, overridden in EE
-  def mcp_server_setting_available?
-    false
-  end
-
-  def mcp_server_enabled?
-    root? && !!namespace_settings&.mcp_server_enabled?
   end
 
   def supports_lock_on_merge?
@@ -1383,6 +1369,8 @@ class Group < Namespace
   # Overriding of Namespaces::AdjournedDeletable method
   override :ancestors_scheduled_for_deletion
   def ancestors_scheduled_for_deletion
+    return [] if preloaded_self_or_ancestors_deletion_scheduled == false
+
     cache_key = "ancestors_scheduled_for_deletion:#{ancestor_ids(hierarchy_order: :desc).join(',')}"
 
     Gitlab::SafeRequestStore.fetch(cache_key) do

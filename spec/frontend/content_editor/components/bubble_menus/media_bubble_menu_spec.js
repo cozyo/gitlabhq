@@ -4,6 +4,7 @@ import BubbleMenu from '~/content_editor/components/bubble_menus/bubble_menu.vue
 import MediaBubbleMenu from '~/content_editor/components/bubble_menus/media_bubble_menu.vue';
 import { stubComponent } from 'helpers/stub_component';
 import { iframeProviders } from 'helpers/iframe_providers';
+import { buildParagraphWithIframeEmbed } from 'helpers/iframe_embeds';
 import eventHubFactory from '~/helpers/event_hub_factory';
 import waitForPromises from 'helpers/wait_for_promises';
 import Audio from '~/content_editor/extensions/audio';
@@ -27,7 +28,13 @@ const TIPTAP_IMAGE_HTML = `<p dir="auto"><img src="https://gitlab.com/favicon.pn
 
 const TIPTAP_VIDEO_HTML = `<p dir="auto"><span class="media-container video-container"><video src="https://gitlab.com/favicon.png" controls="true" data-setup="{}" data-title="gitlab favicon"></video><a href="https://gitlab.com/favicon.png" class="with-attachment-icon">gitlab favicon</a></span></p>`;
 
-const TIPTAP_IFRAME_HTML = `<p dir="auto"><span class="media-container img-container"><img class="js-render-iframe" src="https://www.youtube.com/embed/abc" data-iframe-canonical-src="https://www.youtube.com/watch?v=abc" data-iframe-provider-id="youtube" data-title="test-video" width="560" height="315"></span></p>`;
+const TIPTAP_IFRAME_HTML = buildParagraphWithIframeEmbed({
+  src: 'https://www.youtube.com/embed/abc',
+  canonicalSrc: 'https://www.youtube.com/watch?v=abc',
+  title: 'test-video',
+  width: '560',
+  height: '315',
+}).outerHTML;
 
 const createFakeEvent = () => ({ preventDefault: jest.fn(), stopPropagation: jest.fn() });
 
@@ -41,7 +48,7 @@ describe('content_editor/components/bubble_menus/media_bubble_menu', () => {
     tiptapEditor = createTestEditor({ extensions: [Image, Audio, Video, DrawioDiagram, Iframe] });
     contentEditor = {
       resolveUrl: jest.fn(),
-      resolveIframeSrc: jest.fn(),
+      resolveEmbed: jest.fn(),
     };
     eventHub = eventHubFactory();
   };
@@ -150,6 +157,50 @@ describe('content_editor/components/bubble_menus/media_bubble_menu', () => {
       expect(wrapper.text()).toContain('Uploading: 100%');
     });
 
+    describe('when the media is still uploading', () => {
+      beforeEach(async () => {
+        jest.spyOn(tiptapEditor, 'isActive').mockImplementation((name) => name === mediaType);
+
+        await buildWrapperAndDisplayMenu();
+        contentEditor.resolveUrl.mockClear();
+
+        tiptapEditor
+          .chain()
+          .selectAll()
+          .updateAttributes(mediaType, {
+            uploading: 'file-123',
+            src: 'blob:https://gitlab.com/upload',
+            canonicalSrc: null,
+          })
+          .run();
+        await emitEditorEvent({ event: 'selectionUpdate', tiptapEditor });
+      });
+
+      it('does not resolve its local URL', () => {
+        expect(contentEditor.resolveUrl).not.toHaveBeenCalled();
+      });
+
+      describe('when the upload completes without the selection changing', () => {
+        beforeEach(async () => {
+          tiptapEditor
+            .chain()
+            .updateAttributes(mediaType, {
+              uploading: false,
+              src: `/group1/project1/-/wikis/${filePath}`,
+              canonicalSrc: filePath,
+            })
+            .run();
+          await waitForPromises();
+        });
+
+        it('shows a clickable link to the uploaded media', () => {
+          const link = wrapper.findComponent(GlLink);
+          expect(link.attributes('href')).toBe(`/group1/project1/-/wikis/${filePath}`);
+          expect(link.text()).toBe(filePath);
+        });
+      });
+    });
+
     describe('when BubbleMenu emits hidden event', () => {
       it('resets media bubble menu state', async () => {
         await buildWrapperAndDisplayMenu();
@@ -185,6 +236,10 @@ describe('content_editor/components/bubble_menus/media_bubble_menu', () => {
 
       it('hides the link and copy/edit/remove link buttons', () => {
         expectLinkButtonsToExist(false);
+      });
+
+      it('labels the alt text field as alt text', () => {
+        expect(wrapper.find('label[for="media-alt"]').text()).toBe('Alt text');
       });
 
       it(`shows a form to edit the ${mediaType} src/alt`, () => {
@@ -251,15 +306,22 @@ describe('content_editor/components/bubble_menus/media_bubble_menu', () => {
   });
 
   describe('iframe', () => {
-    const editEmbedUrl = async (url) => {
+    const findForm = () => wrapper.findComponent(GlForm);
+    const findSrcInput = () => wrapper.findByTestId('media-src');
+    const findAltLabel = () => wrapper.find('label[for="media-alt"]');
+    const findInvalidFeedback = () => wrapper.find('.invalid-feedback');
+
+    const startEditing = async () => {
       buildWrapper();
       await showMenu();
 
       await wrapper.findComponentByTestId('edit-media').vm.$emit('click');
+    };
 
-      wrapper.findByTestId('media-src').setValue(url);
+    const submitEmbedUrl = async (url) => {
+      findSrcInput().setValue(url);
 
-      await wrapper.findComponent(GlForm).vm.$emit('submit', createFakeEvent());
+      await findForm().vm.$emit('submit', createFakeEvent());
       await waitForPromises();
     };
 
@@ -284,92 +346,137 @@ describe('content_editor/components/bubble_menus/media_bubble_menu', () => {
       expect(wrapper.findByTestId('edit-media').exists()).toBe(true);
     });
 
-    it('calls resolveIframeSrc when saving an iframe edit, not resolveUrl', async () => {
-      contentEditor.resolveUrl.mockResolvedValue('https://www.youtube.com/embed/abc');
-      contentEditor.resolveIframeSrc.mockResolvedValue({
-        src: 'https://www.youtube.com/embed/xyz',
-        providerId: 'youtube',
+    describe('when editing', () => {
+      beforeEach(async () => {
+        await startEditing();
       });
 
-      buildWrapper();
-      await showMenu();
-
-      await wrapper.findComponentByTestId('edit-media').vm.$emit('click');
-
-      const mediaSrcInput = wrapper.findByTestId('media-src');
-      mediaSrcInput.setValue('https://www.youtube.com/watch?v=xyz');
-
-      contentEditor.resolveUrl.mockClear();
-
-      await wrapper.findComponent(GlForm).vm.$emit('submit', createFakeEvent());
-      await waitForPromises();
-
-      expect(contentEditor.resolveIframeSrc).toHaveBeenCalledWith(
-        'https://www.youtube.com/watch?v=xyz',
-      );
-      expect(contentEditor.resolveUrl).not.toHaveBeenCalled();
-
-      const { src, canonicalSrc, providerId } = tiptapEditor.getAttributes('iframe');
-      expect(src).toBe('https://www.youtube.com/embed/xyz');
-      expect(canonicalSrc).toBe('https://www.youtube.com/watch?v=xyz');
-      expect(providerId).toBe('youtube');
-    });
-
-    it('adopts the provider the edited URL resolves to', async () => {
-      contentEditor.resolveIframeSrc.mockResolvedValue({
-        src: 'https://embed.figma.com/design/xyz?embed-host=gitlab',
-        providerId: 'figma',
+      it('labels the alt text field as the title', () => {
+        expect(findAltLabel().text()).toBe('Title');
       });
 
-      await editEmbedUrl('https://www.figma.com/design/xyz');
+      describe('when the edited URL resolves to an embed', () => {
+        beforeEach(async () => {
+          contentEditor.resolveEmbed.mockResolvedValue({
+            src: 'https://www.youtube.com/embed/xyz',
+            providerId: 'youtube',
+          });
+          contentEditor.resolveUrl.mockClear();
 
-      const { src, providerId } = tiptapEditor.getAttributes('iframe');
-      expect(src).toBe('https://embed.figma.com/design/xyz?embed-host=gitlab');
-      expect(providerId).toBe('figma');
-    });
-
-    describe('#security: when the edited URL does not resolve to a src its provider allows', () => {
-      const expectNodeUntouched = () => {
-        const { src, canonicalSrc, providerId } = tiptapEditor.getAttributes('iframe');
-
-        expect(src).toBe('https://www.youtube.com/embed/abc');
-        expect(canonicalSrc).toBe('https://www.youtube.com/watch?v=abc');
-        expect(providerId).toBe('youtube');
-      };
-
-      // eslint-disable-next-line no-script-url
-      it.each(['javascript:alert(document.domain)', 'https://evil.example.com/embed/abc'])(
-        'leaves the node untouched for %s',
-        async (url) => {
-          contentEditor.resolveUrl.mockResolvedValue(url);
-          contentEditor.resolveIframeSrc.mockResolvedValue({ src: url, providerId: 'youtube' });
-
-          await editEmbedUrl(url);
-
-          expectNodeUntouched();
-        },
-      );
-
-      it('leaves the node untouched when the resolved src belongs to no provider', async () => {
-        contentEditor.resolveIframeSrc.mockResolvedValue({
-          src: 'https://evil.example.com/embed/xyz',
-          providerId: null,
+          await submitEmbedUrl('https://www.youtube.com/watch?v=xyz');
         });
 
-        await editEmbedUrl('https://www.youtube.com/watch?v=xyz');
-
-        expectNodeUntouched();
-      });
-
-      it("leaves the node untouched when the resolved src belongs to another provider's origin", async () => {
-        contentEditor.resolveIframeSrc.mockResolvedValue({
-          src: 'https://embed.figma.com/design/xyz?embed-host=gitlab',
-          providerId: 'youtube',
+        it('resolves the URL as an embed, not as a URL', () => {
+          expect(contentEditor.resolveEmbed).toHaveBeenCalledWith(
+            'https://www.youtube.com/watch?v=xyz',
+          );
+          expect(contentEditor.resolveUrl).not.toHaveBeenCalled();
         });
 
-        await editEmbedUrl('https://www.figma.com/design/xyz');
+        it('updates the node', () => {
+          const { src, canonicalSrc, providerId } = tiptapEditor.getAttributes('iframe');
 
-        expectNodeUntouched();
+          expect(src).toBe('https://www.youtube.com/embed/xyz');
+          expect(canonicalSrc).toBe('https://www.youtube.com/watch?v=xyz');
+          expect(providerId).toBe('youtube');
+        });
+
+        it('closes the form', () => {
+          expect(findForm().exists()).toBe(false);
+        });
+      });
+
+      describe('when the edited URL resolves to another provider', () => {
+        beforeEach(async () => {
+          contentEditor.resolveEmbed.mockResolvedValue({
+            src: 'https://embed.figma.com/design/xyz?embed-host=gitlab',
+            providerId: 'figma',
+          });
+
+          await submitEmbedUrl('https://www.figma.com/design/xyz');
+        });
+
+        it('adopts that provider', () => {
+          const { src, providerId } = tiptapEditor.getAttributes('iframe');
+
+          expect(src).toBe('https://embed.figma.com/design/xyz?embed-host=gitlab');
+          expect(providerId).toBe('figma');
+        });
+      });
+
+      describe('#security: when the edited URL cannot be embedded', () => {
+        beforeEach(async () => {
+          contentEditor.resolveEmbed.mockResolvedValue(null);
+
+          await submitEmbedUrl('https://evil.example.com/embed/xyz');
+        });
+
+        it('leaves the node untouched', () => {
+          const { src, canonicalSrc, providerId } = tiptapEditor.getAttributes('iframe');
+
+          expect(src).toBe('https://www.youtube.com/embed/abc');
+          expect(canonicalSrc).toBe('https://www.youtube.com/watch?v=abc');
+          expect(providerId).toBe('youtube');
+        });
+
+        it('keeps the form open with the entered URL', () => {
+          expect(findForm().exists()).toBe(true);
+          expect(findSrcInput().element.value).toBe('https://evil.example.com/embed/xyz');
+        });
+
+        it('names the allowed embed providers', () => {
+          expect(findInvalidFeedback().text()).toBe(
+            'Enter a URL from an allowed embed provider: YouTube or Figma.',
+          );
+        });
+
+        describe('when the URL is changed', () => {
+          beforeEach(async () => {
+            await findSrcInput().setValue('https://www.youtube.com/watch?v=xyz');
+          });
+
+          it('clears the error', () => {
+            expect(findInvalidFeedback().exists()).toBe(false);
+          });
+        });
+
+        describe('when editing is cancelled and restarted', () => {
+          beforeEach(async () => {
+            await wrapper.findComponentByTestId('cancel-editing-media').vm.$emit('click');
+            await wrapper.findComponentByTestId('edit-media').vm.$emit('click');
+          });
+
+          it('clears the error', () => {
+            expect(findInvalidFeedback().exists()).toBe(false);
+          });
+        });
+      });
+
+      describe('when the URL changes while it resolves', () => {
+        let resolveEmbed;
+
+        beforeEach(async () => {
+          contentEditor.resolveEmbed.mockReturnValue(
+            new Promise((resolve) => {
+              resolveEmbed = resolve;
+            }),
+          );
+
+          await findSrcInput().setValue('https://www.youtube.com/watch?v=xyz');
+          await findForm().vm.$emit('submit', createFakeEvent());
+
+          await findSrcInput().setValue('https://www.figma.com/design/xyz');
+          resolveEmbed({ src: 'https://www.youtube.com/embed/xyz', providerId: 'youtube' });
+          await waitForPromises();
+        });
+
+        it('updates the node with the URL that was resolved', () => {
+          const { src, canonicalSrc, providerId } = tiptapEditor.getAttributes('iframe');
+
+          expect(src).toBe('https://www.youtube.com/embed/xyz');
+          expect(canonicalSrc).toBe('https://www.youtube.com/watch?v=xyz');
+          expect(providerId).toBe('youtube');
+        });
       });
     });
   });

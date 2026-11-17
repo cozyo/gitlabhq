@@ -22,7 +22,7 @@ Types live in `ee/app/graphql/types/secrets_management/`.
 | `SecretRotationInfoType` | `SecretRotationInfo` | `ProjectSecretRotationInfo` or `GroupSecretRotationInfo`. Authorization is handled by the parent secret type, not this type. |
 | `ProjectSecretsPermissionType` | `ProjectSecretsPermission` | A project secrets permission. Includes `SecretsPermissionInterface`. |
 | `GroupSecretsPermissionType` | `GroupSecretsPermission` | Same, for group permissions. |
-| `EntitlementType` | `SecretsManagerEntitlement` | The `SecretsManagement::Entitlement` value object. See [Entitlement states](fulfillment.md#entitlement-states). |
+| `EntitlementType` | `SecretsManagerEntitlement` | The `SecretsManagement::Entitlement` value object of the top-level group, also returned when queried through a subgroup. Users with at least the Maintainer role in the queried group can read it in every state. Reporters and Developers can read it only in the states where they can read secrets, through the private `_read_secrets_manager_entitlement` permission. See [Entitlement states](fulfillment.md#entitlement-states). |
 | `EnrollmentType` | `SecretsManagerEnrollment` | A `SecretsManagement::NamespaceEnrollment` or the instance-wide enrollment. |
 
 `SecretsPermissionInterface`, at `ee/app/graphql/types/secrets_management/secrets_permission_interface.rb`, is a shared `ActiveSupport::Concern` that adds the `principal`, `actions`, `grantedBy`, and `expiredAt` fields to both permission types.
@@ -162,6 +162,14 @@ Write mutations also include two more concerns:
 
 Secret delete mutations do not include `EnforcesWriteEntitlement`. Permission delete and deprovision mutations do.
 
+The project and group Initialize mutations also include `SecretsManagement::EnforcesInitializeRateLimit` (`ee/app/graphql/mutations/concerns/secrets_management/enforces_initialize_rate_limit.rb`).
+It adds `initialize_rate_limited?`, which applies the `secrets_manager_initialize` rate limit to the top-level group.
+Call it after `authorized_find!` and `raise_if_namespace_inactive!`, so rejected requests are not counted.
+When `initialize_rate_limited?` returns `true`, return `initialize_rate_limited_response`.
+This response puts the rate limit message in the payload `errors`, so the frontend shows the message as-is.
+The trial and add-on mutations do not include it.
+For more information, see [rate limits](performance.md#rate-limits).
+
 ## Authorization
 
 Authorization on a mutation or resolver combines up to three checks.
@@ -212,6 +220,6 @@ For the Vue components that use these documents, see [Secrets Manager frontend d
 1. Mount the mutation with `mount_mutation` in `ee/app/graphql/ee/types/mutation_type.rb`, next to the other `SecretsManagement` mutations.
 1. Add the internal event definition under `config/events/` if the mutation tracks a new event.
 1. Create the frontend `.mutation.graphql` file under `ee/app/assets/javascripts/ci/secrets/graphql/mutations/`.
-1. Regenerate the GraphQL reference documentation and schema with `bundle exec rake gitlab:graphql:compile_docs`, or `bundle exec rake gitlab:graphql:update_all` to also update the schema dump.
+1. Regenerate the GraphQL reference documentation and schema with `bundle exec rake gitlab:graphql:docs:compile`, or `bundle exec rake gitlab:graphql:update_all` to also update the schema dump.
 1. Add a request spec under `ee/spec/requests/api/graphql/secrets_management/`. See [Secrets Manager testing](testing.md).
 1. Add a frontend spec under `ee/spec/frontend/ci/secrets/`.

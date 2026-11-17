@@ -1,5 +1,5 @@
 <script>
-import { GlTableLite, GlTooltipDirective } from '@gitlab/ui';
+import { GlTableLite } from '@gitlab/ui';
 import DuoWorkflowAction from 'ee_component/ai/shared/widgets/duo_workflow_action.vue';
 import { buildFixPipelineContext } from '~/ci/utils';
 import { cleanLeadingSeparator } from '~/lib/utils/url_utility';
@@ -46,9 +46,6 @@ export default {
     PipelineTriggerer,
     PipelineUrl,
     DuoWorkflowAction,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   mixins: [Tracking.mixin()],
   inject: {

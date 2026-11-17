@@ -23,14 +23,14 @@ module API
 
           expose :runner_inputs, as: :inputs
           expose :runner_variables, as: :variables
-          expose :steps, using: Entities::Ci::JobRequest::Step, if: ->(job) { job.run_steps.blank? }
+          expose :steps, using: Entities::Ci::JobRequest::Step, if: ->(job) { job.run_steps.blank? }, documentation: { is_array: true }
 
-          expose :runtime_hooks, as: :hooks, using: Entities::Ci::JobRequest::Hook
+          expose :runtime_hooks, as: :hooks, using: Entities::Ci::JobRequest::Hook, documentation: { is_array: true }
           expose :image, using: Entities::Ci::JobRequest::Image
-          expose :services, using: Entities::Ci::JobRequest::Service
-          expose :artifacts, using: Entities::Ci::JobRequest::Artifacts
-          expose :cache, using: Entities::Ci::JobRequest::Cache
-          expose :credentials, using: Entities::Ci::JobRequest::Credentials
+          expose :services, using: Entities::Ci::JobRequest::Service, documentation: { is_array: true }
+          expose :artifacts, using: Entities::Ci::JobRequest::Artifacts, documentation: { is_array: true }
+          expose :cache, using: Entities::Ci::JobRequest::Cache, documentation: { is_array: true }
+          expose :credentials, using: Entities::Ci::JobRequest::Credentials, documentation: { is_array: true }
           expose :features
           expose :dependencies do |job, options|
             Entities::Ci::JobRequest::Dependency.represent(job.all_dependencies, options.merge(running_job: job))

@@ -105,5 +105,5 @@ Empty.args = { ...defaultArgs, items: [] };
 
 export default {
   component: FocusCarousel,
-  title: 'vue_shared/focus_carousel',
+  title: 'vue_shared/components/focus_carousel/focus_carousel',
 };

@@ -204,6 +204,27 @@ export_reorders:
       nulls_position: :nulls_last
 ```
 
+### Ignored exported attributes
+
+`lib/gitlab/import_export/project/ignored_exported_attributes.yml` lists the columns of exported models
+that are deliberately not exported. For each model in the file, `AttributeConfigurationSpec` fails when a column
+is not in `included_attributes`, `excluded_attributes`, or the file itself.
+
+Before you add a column to `included_attributes`, check [Security in the code](#security-in-the-code):
+users can edit an export file before they import it.
+
+When you add a column to one of these models, add it to `included_attributes` to export it, to `excluded_attributes`,
+or to the file with one of these keys:
+
+- `note`: Why the column must not be exported. For example, it holds sensitive data or is derived from other data.
+- `migrate_issue_url`: The issue to export the column later.
+
+```yaml
+ProjectCiCdSetting:
+  project_id:
+    note: "Set from the parent project on import"
+```
+
 ### Conditional export
 
 When associated resources are from outside the project, you might need to

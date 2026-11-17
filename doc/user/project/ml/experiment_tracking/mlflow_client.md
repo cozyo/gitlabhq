@@ -1,7 +1,7 @@
 ---
 stage: ModelOps
 group: MLOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: MLflow client compatibility
 ---
 
@@ -70,6 +70,28 @@ experiment_id = mlflow.create_experiment(name="<your_experiment>")
 # Setting the active experiment also creates a new experiment if it doesn't exist.
 mlflow.set_experiment(experiment_name="<your_experiment>")
 ```
+
+### Listing experiments
+
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263896) to return experiments in pages from the `experiments/list` endpoint in GitLab 19.6 [with a feature flag](../../../../administration/feature_flags/_index.md) named `mlflow_bounded_list_responses`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+MLflow 1.x clients list experiments with `list_experiments`, which calls the `experiments/list` endpoint.
+MLflow 2.0 removed `list_experiments`.
+
+When the `mlflow_bounded_list_responses` feature flag is enabled, `experiments/list` returns at most
+1,000 experiments and a `next_page_token`:
+
+- `mlflow.list_experiments()` requests every page.
+- `MlflowClient().list_experiments()` returns one page. To get the next page, pass the returned token as `page_token`.
+- If you call the endpoint directly, pass `next_page_token` as the `page_token` parameter.
 
 ### Creating a run
 
@@ -164,6 +186,32 @@ sample_input = [[1,0,3,4],[2,0,1,2]]
 model.predict(data=sample_input)
 ```
 
+### Searching experiments, runs, and models
+
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268355) to accept `order_by` as a list in GitLab 19.6.
+
+{{< /history >}}
+
+`search_runs` and `search_experiments` send `order_by` as a list.
+GitLab orders by the first entry only and breaks ties on the ID. Later entries are ignored.
+
+```python
+runs = mlflow.search_runs(experiment_ids=["<experiment_id>"], order_by=["metrics.accuracy DESC"])
+```
+
+Accepted names, each optionally followed by `ASC` or `DESC`:
+
+- `search_runs`: `metrics.<name>`, `created_at` or `start_time`, `name` or `run_name`, and `id`. The `attributes.` prefix is accepted.
+  A metric name can contain dots, like `metrics.val.loss`.
+  Put a metric name that contains spaces in backticks, like ``metrics.`val loss` DESC``.
+- `search_experiments` and `search_registered_models`: `name`, `created_at`, `updated_at` or `last_updated_timestamp`, and `id`.
+
+For `search_runs` and `search_experiments`, an empty entry or a name that is not in this list returns `INVALID_PARAMETER_VALUE`.
+
+For `search_registered_models`, the MLflow client sends `order_by` as query parameters, and GitLab uses only the last entry. Pass one entry. GitLab orders by `created_at` when the name is not in this list.
+
 ### Associating a run to a CI/CD job
 
 {{< history >}}
@@ -215,11 +263,20 @@ model = client.create_registered_model(model_name, description=description)
 
 **Notes**
 
-- `create_registered_model` argument `tags` is ignored.
 - `name` must be unique within the project.
 - `name` cannot be the name of an existing experiment.
 
 #### Fetching a model
+
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263896) to return only the latest model version in `latest_versions` in GitLab 19.6 [with a feature flag](../../../../administration/feature_flags/_index.md) named `mlflow_bounded_list_responses`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
 
 ```python
 from mlflow import MlflowClient
@@ -228,6 +285,13 @@ client = MlflowClient()
 model_name = '<your_model_name>'
 model = client.get_registered_model(model_name)
 ```
+
+`latest_versions` contains every version of the model.
+When the `mlflow_bounded_list_responses` feature flag is enabled,
+`latest_versions` contains only the latest model version,
+which is the same version `get_latest_versions` returns.
+
+`search_registered_models` and `update_registered_model` return `latest_versions` the same way.
 
 #### Updating a model
 
@@ -472,6 +536,42 @@ Other MLflowClient methods:
 | `update_model_version`    | Yes              | 16.8          |                                                  |
 | `create_registered_model` | Yes              | 16.8          |                                                  |
 | `create_registered_model` | Yes              | 16.8          |                                                  |
+
+## Request limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263921) in GitLab 19.6 [with a feature flag](../../../../administration/feature_flags/_index.md) named `mlflow_enforce_request_limits`. Disabled by default.
+- Enabled on GitLab.com in GitLab 19.6.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+GitLab limits the number of items in some MLflow requests.
+When a request has more items than a limit, GitLab rejects the full request.
+The response is `400 Bad Request` with the `INVALID_PARAMETER_VALUE` error code.
+Endpoint paths are relative to `<MLFLOW_TRACKING_URI>/api/2.0/mlflow/`.
+
+| Endpoint                   | Client method             | Limit                                                              |
+|----------------------------|---------------------------|--------------------------------------------------------------------|
+| `runs/log-batch`           | `log_batch`               | 1,000 metrics, 100 parameters, 100 tags, and 1,000 items in total. |
+| `runs/create`              | `create_run`, `start_run` | 1,000 tags.                                                        |
+| `experiments/create`       | `create_experiment`       | 1,000 tags.                                                        |
+| `registered-models/create` | `create_registered_model` | 100 tags.                                                          |
+| `model-versions/create`    | `create_model_version`    | 100 tags.                                                          |
+
+The `runs/log-batch` limits are the same as the limits of the MLflow tracking server.
+The MLflow Python client splits `log_batch`, `log_metrics`, `log_params`, and `set_tags` calls
+into requests that stay in these limits, so you do not have to split them.
+Only direct calls to the REST API can go over the `runs/log-batch` limits.
+
+MLflow does not limit the tags in create requests, so the create limits apply only to GitLab.
+You can add tags to a registered model or a model version only when you create it,
+so each one has at most 100 tags.
+To add more tags to a run or an experiment later, use `set_tag`, `log_batch`, or `set_experiment_tag`.
 
 ## Known issues
 

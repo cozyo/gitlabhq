@@ -464,7 +464,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       it_behaves_like 'iterating through a page', expected_tags: false
     end
 
-    context 'when the Gitlab API is is not supported' do
+    context 'when the Gitlab API is not supported' do
       before do
         allow(repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
       end
@@ -599,7 +599,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       end
     end
 
-    context 'when the Gitlab API is is not supported' do
+    context 'when the Gitlab API is not supported' do
       before do
         allow(repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
       end

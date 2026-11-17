@@ -226,7 +226,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
             create(:ci_job_artifact, :archive, file: artifacts_file, job: build)
           end
 
-          it do
+          it 'links to the archive artifact download for the job' do
             visit builds_project_pipeline_path(project, pipeline)
             wait_for_requests
             expect(page).to have_link('Download artifacts', href: download_project_job_artifacts_path(project, build, file_type: :archive))
@@ -274,7 +274,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
           expect(page).not_to have_link('Retry')
         end
 
-        it do
+        it 'shows the download artifacts link' do
           expect(page).to have_link('Download artifacts')
         end
       end
@@ -289,7 +289,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
           visit pipeline_path(pipeline)
         end
 
-        it do
+        it 'shows pipeline data without cancel or retry actions' do
           expect(page).to have_content pipeline.sha[0..7]
           expect(page).to have_content pipeline.user.name
 
@@ -300,47 +300,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
     end
   end
 
-  context 'viewing commits for a branch' do
-    let(:branch_name) { 'master' }
-
-    before do
-      stub_feature_flags(project_commits_refactor: false)
-      project.add_maintainer(user)
-      sign_in(user)
-      project.repository.create_branch(ref_with_hash, branch_name)
-      visit project_commits_path(project, branch_name)
-    end
-
-    it 'includes a date on which the commits were authored' do
-      commits = project.repository.commits(branch_name, limit: 40)
-      commits.chunk { |c| c.committed_date.in_time_zone.to_date }.each do |day, _daily_commits|
-        expect(page).to have_content(day.strftime("%b %d, %Y"))
-      end
-    end
-
-    it 'includes the committed_date for each commit' do
-      commits = project.repository.commits(branch_name, limit: 40)
-
-      commits.each do |commit|
-        expect(page).to have_content("authored #{commit.authored_date.strftime('%b %d, %Y')}")
-      end
-    end
-
-    it 'switches ref to ref containing a hash', :js do
-      switch_ref_to(ref_with_hash)
-
-      expect(page).to have_selector ref_selector, text: ref_with_hash
-    end
-
-    it 'shows the ref switcher with the multi-file editor enabled', :js do
-      set_cookie('new_repo', 'true')
-      visit project_commits_path(project, branch_name)
-
-      expect(find(ref_selector)).to have_content branch_name
-    end
-  end
-
-  context 'viewing commits for a branch with refactored UI', :js do
+  context 'viewing commits for a branch', :js do
     let(:branch_name) { 'master' }
 
     before do
@@ -386,45 +346,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
     end
   end
 
-  context 'viewing commits for an author' do
-    let(:author_commit) { project.repository.commits(nil, limit: 1).first }
-    let(:commits) { project.repository.commits(nil, author: author, limit: 40) }
-
-    before do
-      stub_feature_flags(project_commits_refactor: false)
-      project.add_maintainer(user)
-      sign_in(user)
-      visit project_commits_path(project, nil, author: author)
-    end
-
-    shared_examples 'show commits by author' do
-      it "includes the author's commits" do
-        commits.each do |commit|
-          expect(page).to have_content("#{author_commit.author_name} authored #{commit.authored_date.strftime('%b %d, %Y')}")
-        end
-      end
-    end
-
-    context 'author is complete' do
-      let(:author) { "#{author_commit.author_name} <#{author_commit.author_email}>" }
-
-      it_behaves_like 'show commits by author'
-    end
-
-    context 'author is just a name' do
-      let(:author) { author_commit.author_name.to_s }
-
-      it_behaves_like 'show commits by author'
-    end
-
-    context 'author is just an email' do
-      let(:author) { author_commit.author_email.to_s }
-
-      it_behaves_like 'show commits by author'
-    end
-  end
-
-  context 'viewing commits for an author with refactored UI', :js do
+  context 'viewing commits for an author', :js do
     let(:author_commit) { project.repository.commit }
     let(:other_author_commit) do
       # A commit on the first (unfiltered) page authored by someone else,

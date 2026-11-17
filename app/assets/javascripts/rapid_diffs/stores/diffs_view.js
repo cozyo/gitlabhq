@@ -26,6 +26,7 @@ export const useDiffsView = defineStore('diffsView', {
       fileByFileMode: false,
       singleFileMode: false,
       currentFileIndex: 0,
+      currentFileHash: null,
       updateUserEndpoint: undefined,
       diffFileEndpoint: undefined,
       streamUrl: undefined,
@@ -82,8 +83,8 @@ export const useDiffsView = defineStore('diffsView', {
     },
     loadCurrentFile() {
       const file = useFileBrowser().flatBlobsList[this.currentFileIndex];
-      if (!file) return;
-      useDiffsList().loadSingleFile({
+      if (!file) return undefined;
+      return useDiffsList().loadSingleFile({
         endpoint: this.diffFileEndpoint,
         oldPath: file.filePaths.old,
         newPath: file.filePaths.new,
@@ -116,6 +117,9 @@ export const useDiffsView = defineStore('diffsView', {
     },
     goToPrevFile() {
       this.goToFile(this.currentFileIndex - 1);
+    },
+    setCurrentFile(fileHash) {
+      this.currentFileHash = fileHash;
     },
     updateViewType(view) {
       this.viewType = view;
@@ -159,6 +163,13 @@ export const useDiffsView = defineStore('diffsView', {
     },
     currentFileNumber() {
       return this.currentFileIndex + 1;
+    },
+    currentDiffFileHash() {
+      if (this.singleFileMode) {
+        return useFileBrowser().flatBlobsList[this.currentFileIndex]?.fileHash ?? null;
+      }
+
+      return this.currentFileHash;
     },
     hasNextFile() {
       return this.currentFileIndex < useFileBrowser().flatBlobsList.length - 1;

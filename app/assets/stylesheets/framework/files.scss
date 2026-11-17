@@ -118,11 +118,9 @@
     }
 
     &.md {
-      padding: $gl-padding;
-
-      @include gl-container-width-up(md, panel) {
-        padding: $gl-padding * 2;
-      }
+      @apply gl-p-4;
+      @apply @md:gl-px-6;
+      @apply @md:gl-py-5;
     }
 
     &.blob-no-preview {

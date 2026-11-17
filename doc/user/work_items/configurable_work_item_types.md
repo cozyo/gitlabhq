@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create, control, and configure work item types with names and icons to match your organization's planning processes.
 title: Configurable work item types
 ---
@@ -78,20 +78,20 @@ To create a work item type:
 
 1. Go to the work items settings:
    - On GitLab.com: In the top bar, select
-     **Search or go to** and find your top-level group.
+     {{< ui text="Search or go to" >}} and find your top-level group.
      In the left sidebar, select
-     **Settings** > **Work items**.
-   - On GitLab Self-Managed: In the upper-right corner, select **Admin**.
+     {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+   - On GitLab Self-Managed: In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
      In the left sidebar, select
-     **Settings** > **Work items**.
-1. In the **Work item types** section, select
-   **New type**.
+     {{< ui text="Admin|Settings" >}} > {{< ui text="Work items" >}}.
+1. In the {{< ui text="WorkItem|Work item types" >}} section, select
+   {{< ui text="WorkItem|New type" >}}.
 1. Enter a name for the type.
 1. Select an icon.
-1. Optional. Select the **Enabled by default** checkbox to automatically
+1. Optional. Select the {{< ui text="WorkItem|Enabled by default" >}} checkbox to automatically
    turn on this type in any new projects created under the group.
    Existing projects are not affected.
-1. Select **Save**.
+1. Select {{< ui text="WorkItem|Save" >}}.
 
 ## Edit a work item type
 
@@ -109,17 +109,17 @@ To edit a work item type:
 
 1. Go to the work items settings:
    - On GitLab.com: In the top bar, select
-     **Search or go to** and find your top-level group.
+     {{< ui text="Search or go to" >}} and find your top-level group.
      In the left sidebar, select
-     **Settings** > **Work items**.
-   - On GitLab Self-Managed: In the upper-right corner, select **Admin**.
+     {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+   - On GitLab Self-Managed: In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
      In the left sidebar, select
-     **Settings** > **Work items**.
-1. In the **Work item types** section, find the type
+     {{< ui text="Admin|Settings" >}} > {{< ui text="Work items" >}}.
+1. In the {{< ui text="WorkItem|Work item types" >}} section, find the type
    you want to edit.
-1. Select **Edit name and icon**.
+1. Select {{< ui text="WorkItem|Edit name and icon" >}}.
 1. Update the name, icon, or both.
-1. Select **Save**.
+1. Select {{< ui text="WorkItem|Save" >}}.
 
 > [!note]
 > Types that are tied to certain GitLab features cannot
@@ -145,19 +145,19 @@ To archive a work item type:
 
 1. Go to the work items settings:
    - On GitLab.com: In the top bar, select
-     **Search or go to** and find your top-level group.
+     {{< ui text="Search or go to" >}} and find your top-level group.
      In the left sidebar, select
-     **Settings** > **Work items**.
-   - On GitLab Self-Managed: In the upper-right corner, select **Admin**.
+     {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+   - On GitLab Self-Managed: In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
      In the left sidebar, select
-     **Settings** > **Work items**.
-1. In the **Work item types** section, find the type
+     {{< ui text="Admin|Settings" >}} > {{< ui text="Work items" >}}.
+1. In the {{< ui text="WorkItem|Work item types" >}} section, find the type
    you want to archive.
-1. Select **Archive**.
-1. In the confirmation dialog, select **Archive**.
+1. Select {{< ui text="WorkItem|Archive" >}}.
+1. In the confirmation dialog, select {{< ui text="WorkItem|Archive" >}}.
 
 Archived types are visible only in the top-level group
-or organization in the **Archived** tab. They are
+or organization in the {{< ui text="WorkItem|Archived" >}} tab. They are
 not visible in subgroups or projects.
 
 ## Unarchive a work item type
@@ -178,24 +178,24 @@ To unarchive a work item type:
 
 1. Go to the work items settings:
    - On GitLab.com: In the top bar, select
-     **Search or go to** and find your top-level group.
+     {{< ui text="Search or go to" >}} and find your top-level group.
      In the left sidebar, select
-     **Settings** > **Work items**.
-   - On GitLab Self-Managed: In the upper-right corner, select **Admin**.
+     {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+   - On GitLab Self-Managed: In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
      In the left sidebar, select
-     **Settings** > **Work items**.
-1. In the **Work item types** section, select the
-   **Archived** tab.
+     {{< ui text="Admin|Settings" >}} > {{< ui text="Work items" >}}.
+1. In the {{< ui text="WorkItem|Work item types" >}} section, select the
+   {{< ui text="WorkItem|Archived" >}} tab.
 1. Find the type you want to restore.
-1. Select **Unarchive**.
-1. In the confirmation dialog, select **Unarchive**.
+1. Select {{< ui text="WorkItem|Unarchive" >}}.
+1. In the confirmation dialog, select {{< ui text="WorkItem|Unarchive" >}}.
 
 ## Type availability controls
 
 Control which work item types are available in your
 projects. Type availability has three layers:
 
-- **Type customization in projects**: A switch
+- {{< ui text="WorkItem|Type customization in projects" >}}: A switch
   at the top-level group or organization that
   allows or prevents projects from customizing type
   availability. Disabled by default.
@@ -221,14 +221,14 @@ To toggle type customization:
 
 1. Go to the work items settings:
    - On GitLab.com: In the top bar, select
-     **Search or go to** and find your top-level group.
+     {{< ui text="Search or go to" >}} and find your top-level group.
      In the left sidebar, select
-     **Settings** > **Work items**.
-   - On GitLab Self-Managed: In the upper-right corner, select **Admin**.
+     {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+   - On GitLab Self-Managed: In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
      In the left sidebar, select
-     **Settings** > **Work items**.
-1. In the **Type customization in projects** section,
-   select **Enable** or **Disable**.
+     {{< ui text="Admin|Settings" >}} > {{< ui text="Work items" >}}.
+1. In the {{< ui text="WorkItem|Type customization in projects" >}} section,
+   select {{< ui text="WorkItem|Enable" >}} or {{< ui text="WorkItem|Disable" >}}.
 
 When you disable type customization, all types are
 treated as enabled in all projects regardless of
@@ -253,16 +253,16 @@ To enable or disable a type for all projects:
 
 1. Go to the work items settings:
    - On GitLab.com: In the top bar, select
-     **Search or go to** and find your top-level group.
+     {{< ui text="Search or go to" >}} and find your top-level group.
      In the left sidebar, select
-     **Settings** > **Work items**.
-   - On GitLab Self-Managed: In the upper-right corner, select **Admin**.
+     {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+   - On GitLab Self-Managed: In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
      In the left sidebar, select
-     **Settings** > **Work items**.
-1. In the **Work item types** section, find the type.
+     {{< ui text="Admin|Settings" >}} > {{< ui text="Work items" >}}.
+1. In the {{< ui text="WorkItem|Work item types" >}} section, find the type.
 1. From the type actions menu, select
-   **Enable for all projects** or
-   **Disable for all projects**.
+   {{< ui text="WorkItem|Enable for all projects" >}} or
+   {{< ui text="WorkItem|Disable for all projects" >}}.
 
 ### Enable or disable a type in a project
 
@@ -276,11 +276,11 @@ Prerequisites:
 
 To enable or disable a type in a project:
 
-1. In the top bar, select **Search or go to** and
+1. In the top bar, select {{< ui text="Search or go to" >}} and
    find your project.
 1. In the left sidebar, select
-   **Settings** > **Work items**.
-1. In the **Enabled work item types** section, find
+   {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+1. In the {{< ui text="WorkItem|Enabled work item types" >}} section, find
    the type.
 1. Toggle the type on or off.
 

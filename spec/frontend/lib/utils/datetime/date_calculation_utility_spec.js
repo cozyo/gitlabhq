@@ -27,7 +27,6 @@ import {
   getStartOfWeek,
   getSundays,
   getTimeframeWindowFrom,
-  getTimeRemainingInWords,
   isInFuture,
   isInPast,
   isInTimePeriod,
@@ -45,13 +44,10 @@ import {
   nWeeksBefore,
   nYearsAfter,
   nYearsBefore,
-  removeTime,
   secondsToDays,
   secondsToMinutes,
   secondsToMilliseconds,
   totalDaysInMonth,
-  daysToSeconds,
-  millisecondsToSeconds,
 } from '~/lib/utils/datetime/date_calculation_utility';
 import { useFakeDate } from 'helpers/fake_date';
 
@@ -541,14 +537,6 @@ describe('secondsToMilliseconds', () => {
   });
 });
 
-describe('millisecondsToSeconds', () => {
-  it('converts milliseconds to seconds correctly', () => {
-    expect(millisecondsToSeconds(0)).toBe(0);
-    expect(millisecondsToSeconds(60000)).toBe(60);
-    expect(millisecondsToSeconds(123000)).toBe(123);
-  });
-});
-
 describe('secondsToDays', () => {
   it('converts seconds to days correctly', () => {
     expect(secondsToDays(0)).toBe(0);
@@ -980,43 +968,6 @@ describe('fallsBefore', () => {
   });
 });
 
-describe('removeTime', () => {
-  it.each`
-    date                                   | expected
-    ${new Date('2020-07-07')}              | ${new Date('2020-07-07T00:00:00.000')}
-    ${new Date('2020-07-07T00:00:00.001')} | ${new Date('2020-07-07T00:00:00.000')}
-    ${new Date('2020-07-07T23:59:59.999')} | ${new Date('2020-07-07T00:00:00.000')}
-    ${new Date('2020-07-07T12:34:56.789')} | ${new Date('2020-07-07T00:00:00.000')}
-  `('returns $expected for $date', ({ date, expected }) => {
-    expect(removeTime(date)).toEqual(expected);
-  });
-});
-
-describe('getTimeRemainingInWords', () => {
-  it.each`
-    date                                   | expected
-    ${new Date('2020-07-06T12:34:56.789')} | ${'0 days remaining'}
-    ${new Date('2020-07-07T12:34:56.789')} | ${'1 day remaining'}
-    ${new Date('2020-07-08T12:34:56.789')} | ${'2 days remaining'}
-    ${new Date('2020-07-12T12:34:56.789')} | ${'6 days remaining'}
-    ${new Date('2020-07-13T12:34:56.789')} | ${'1 week remaining'}
-    ${new Date('2020-07-19T12:34:56.789')} | ${'1 week remaining'}
-    ${new Date('2020-07-20T12:34:56.789')} | ${'2 weeks remaining'}
-    ${new Date('2020-07-27T12:34:56.789')} | ${'3 weeks remaining'}
-    ${new Date('2020-08-03T12:34:56.789')} | ${'4 weeks remaining'}
-    ${new Date('2020-08-05T12:34:56.789')} | ${'4 weeks remaining'}
-    ${new Date('2020-08-06T12:34:56.789')} | ${'1 month remaining'}
-    ${new Date('2020-09-06T12:34:56.789')} | ${'2 months remaining'}
-    ${new Date('2021-06-06T12:34:56.789')} | ${'11 months remaining'}
-    ${new Date('2021-07-06T12:34:56.789')} | ${'1 year remaining'}
-    ${new Date('2022-07-06T12:34:56.789')} | ${'2 years remaining'}
-    ${new Date('2030-07-06T12:34:56.789')} | ${'10 years remaining'}
-    ${new Date('2119-07-06T12:34:56.789')} | ${'99 years remaining'}
-  `('returns $expected for $date', ({ date, expected }) => {
-    expect(getTimeRemainingInWords(date)).toEqual(expected);
-  });
-});
-
 describe('getStartOfDay', () => {
   beforeEach(() => {
     timezoneMock.register('US/Eastern');
@@ -1073,18 +1024,6 @@ describe('getStartOfWeek', () => {
       expect(actual.toISOString()).toEqual(expectedAsString);
     },
   );
-});
-
-describe('daysToSeconds', () => {
-  it('converts days to seconds correctly', () => {
-    expect(daysToSeconds(0)).toBe(0);
-    expect(daysToSeconds(0.1)).toBe(8640);
-    expect(daysToSeconds(0.5)).toBe(43200);
-    expect(daysToSeconds(1)).toBe(86400);
-    expect(daysToSeconds(2.5)).toBe(216000);
-    expect(daysToSeconds(3)).toBe(259200);
-    expect(daysToSeconds(5)).toBe(432000);
-  });
 });
 
 describe('getDueDateStatus', () => {

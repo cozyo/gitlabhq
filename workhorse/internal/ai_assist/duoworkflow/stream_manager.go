@@ -5,18 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 	"sync"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
-	"gitlab.com/gitlab-org/gitlab/workhorse/internal/log"
 
 	pb "gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/clients/gopb/contract"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
 var errUsageQuotaExceededError = errors.New("usage quota exceeded")
@@ -45,13 +42,36 @@ func (e *invalidRequestError) Error() string { return e.msg }
 
 func (e *invalidRequestError) Is(target error) bool { return target == errInvalidRequest }
 
+// errPermissionDenied is returned by Recv when DWS aborts the gRPC stream with a
+// PermissionDenied status code. DWS raises this when it refuses to run the session
+// at all: the pre-run claim checks (flow id, version, schema, digest, workflow
+// binding), a forbidden status event at start, or a restricted-model denial. Without
+// a case for it the error falls through to the generic path and the stream closes
+// with 1000, which every client reads as a normal finish.
+var errPermissionDenied = errors.New("permission denied: workflow service refused to run the session")
+
+// permissionDeniedError carries the DWS gRPC status message for a PermissionDenied
+// abort while still matching errPermissionDenied via errors.Is. This lets the caller
+// both detect the case and forward the clean status message to the WebSocket close
+// frame, the same way invalidRequestError does for InvalidArgument.
+type permissionDeniedError struct{ msg string }
+
+func (e *permissionDeniedError) Error() string { return e.msg }
+
+func (e *permissionDeniedError) Is(target error) bool { return target == errPermissionDenied }
+
 type streamManager struct {
 	wf                 workflowStream
 	client             *Client
 	cloudServiceClient *Client
 	cloudServiceStream selfHostedWorkflowStream
-	originalReq        *http.Request
+	session            *session
 	sendMu             sync.Mutex
+
+	// cloudServiceMu pairs each send on cloudServiceStream with the receive
+	// that follows it, so concurrent actions don't take each other's
+	// acknowledgments.
+	cloudServiceMu sync.Mutex
 
 	// teardownReason reports what workhorse recorded as the cause for the
 	// stream ending. runner wires this to its own tracker; it is nil where
@@ -67,16 +87,16 @@ func (sm *streamManager) teardownReasonLabel() string {
 	return sm.teardownReason().String()
 }
 
-func newStreamManager(r *http.Request, cfg *api.DuoWorkflow) (*streamManager, error) {
-	userAgent := r.Header.Get("User-Agent")
-	clientName := r.Header.Get("X-Gitlab-Client-Name")
+func newStreamManager(sess *session, cfg *api.DuoWorkflow) (*streamManager, error) {
+	userAgent := sess.req.Header.Get("User-Agent")
+	clientName := sess.req.Header.Get("X-Gitlab-Client-Name")
 
 	client, err := NewClient(cfg.Service, userAgent, clientName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize client: %v", err)
 	}
 
-	wf, err := client.ExecuteWorkflow(r.Context())
+	wf, err := client.ExecuteWorkflow(sess.Context())
 	if err != nil {
 		closeErr := client.Close()
 		return nil, fmt.Errorf("failed to initialize stream: %w", errors.Join(err, closeErr))
@@ -89,13 +109,13 @@ func newStreamManager(r *http.Request, cfg *api.DuoWorkflow) (*streamManager, er
 	if cfg.CloudServiceForSelfHosted != nil && cfg.CloudServiceForSelfHosted.URI != "" {
 		cloudServiceClient, err = NewClient(cfg.CloudServiceForSelfHosted, userAgent, clientName)
 		if err != nil {
-			return nil, fmt.Errorf("failed to initialize cloud service client: %v", err)
+			return nil, fmt.Errorf("failed to initialize cloud service client: %w", errors.Join(err, client.Close()))
 		}
 
-		cloudServiceStream, err = cloudServiceClient.TrackSelfHostedExecuteWorkflow(r.Context())
+		cloudServiceStream, err = cloudServiceClient.TrackSelfHostedExecuteWorkflow(sess.Context())
 		if err != nil {
-			_ = cloudServiceClient.Close()
-			return nil, fmt.Errorf("failed to initialize cloud service stream: %w", err)
+			closeErr := errors.Join(cloudServiceClient.Close(), client.Close())
+			return nil, fmt.Errorf("failed to initialize cloud service stream: %w", errors.Join(err, closeErr))
 		}
 	}
 
@@ -104,19 +124,13 @@ func newStreamManager(r *http.Request, cfg *api.DuoWorkflow) (*streamManager, er
 		client:             client,
 		cloudServiceClient: cloudServiceClient,
 		cloudServiceStream: cloudServiceStream,
-		originalReq:        r,
+		session:            sess,
 	}, nil
 }
 
 func (sm *streamManager) Send(event *pb.ClientEvent) error {
 	sm.sendMu.Lock()
 	defer sm.sendMu.Unlock()
-
-	log.WithContextFields(sm.originalReq.Context(), log.Fields{
-		"payload_size": proto.Size(event),
-		"event_type":   fmt.Sprintf("%T", event.Response),
-		"request_id":   event.GetActionResponse().GetRequestID(),
-	}).Info("Sending action response")
 
 	return sm.wf.Send(event)
 }
@@ -134,47 +148,39 @@ func (sm *streamManager) Close() error {
 	}
 
 	var workflowErr error
-	// Skip the half-close once the caller is gone: grpc-go is already resetting
-	// the stream, and an END_STREAM that wins that race shows DWS a clean EOF.
-	if sm.originalReq.Context().Err() == nil {
+	// Skip the half-close once the caller is gone: grpc-go then resets the
+	// stream, and an END_STREAM that wins that race would reach DWS as a clean
+	// EOF. Go cancels the request context before its child session context, so
+	// checking the request context too closes the window where the client has
+	// gone but the session context has not caught up yet. On WebSocket and
+	// detached runs the request context stays live while the run closes, so the
+	// half-close still happens.
+	if sm.session.req.Context().Err() == nil && sm.session.Context().Err() == nil {
 		workflowErr = sm.wf.CloseSend()
 	}
 
 	return errors.Join(workflowErr, sm.client.Close(), cloudServiceErrs)
 }
 
-// handleCloudServiceTracking sends tracking data to cloud service for self-hosted deployments
-func (sm *streamManager) HandleCloudServiceTracking(ctx context.Context, action *pb.Action) error {
+// HandleCloudServiceTracking sends tracking data to cloud service for self-hosted deployments
+func (sm *streamManager) HandleCloudServiceTracking(_ context.Context, action *pb.Action) error {
 	if sm.cloudServiceStream == nil {
 		return fmt.Errorf("cloud service stream not initialized")
 	}
 
 	trackAction := action.GetTrackLlmCallForSelfHosted()
 
-	log.WithContextFields(ctx, log.Fields{
-		"request_id":  action.GetRequestID(),
-		"workflow_id": trackAction.WorkflowID,
-	}).Info("Sending TrackLlmCallForSelfHosted to cloud service")
-
 	clientEvent := &pb.TrackSelfHostedClientEvent{
 		RequestID:            action.GetRequestID(),
 		WorkflowID:           trackAction.WorkflowID,
 		FeatureQualifiedName: trackAction.FeatureQualifiedName,
 		FeatureAiCatalogItem: trackAction.FeatureAiCatalogItem,
+		SourceType:           trackAction.SourceType,
 	}
 
-	if err := sm.cloudServiceStream.Send(clientEvent); err != nil {
-		return fmt.Errorf("failed to send to cloud service: %v", err)
+	if err := sm.trackOnCloudService(clientEvent); err != nil {
+		return err
 	}
-
-	selfHostedAction, err := sm.cloudServiceStream.Recv()
-	if err != nil {
-		return fmt.Errorf("failed to receive from cloud service: %v", err)
-	}
-
-	log.WithContextFields(ctx, log.Fields{
-		"request_id": selfHostedAction.GetRequestID(),
-	}).Info("Received acknowledgment from cloud service")
 
 	// Send empty event to acknowledge
 	event := &pb.ClientEvent{
@@ -189,6 +195,21 @@ func (sm *streamManager) HandleCloudServiceTracking(ctx context.Context, action 
 	}
 	if err := sm.Send(event); err != nil {
 		return fmt.Errorf("failed to send gRPC message: %v", err)
+	}
+
+	return nil
+}
+
+func (sm *streamManager) trackOnCloudService(event *pb.TrackSelfHostedClientEvent) error {
+	sm.cloudServiceMu.Lock()
+	defer sm.cloudServiceMu.Unlock()
+
+	if err := sm.cloudServiceStream.Send(event); err != nil {
+		return fmt.Errorf("failed to send to cloud service: %v", err)
+	}
+
+	if _, err := sm.cloudServiceStream.Recv(); err != nil {
+		return fmt.Errorf("failed to receive from cloud service: %v", err)
 	}
 
 	return nil
@@ -243,6 +264,15 @@ func (sm *streamManager) Recv() (*pb.Action, error) {
 		// and caused the 4400 close frame to be silently dropped.
 		if grpcCode == codes.InvalidArgument {
 			return nil, &invalidRequestError{msg: status.Convert(err).Message()}
+		}
+
+		// PermissionDenied means DWS refused to run the session (a claim check, a
+		// forbidden start, or a restricted-model denial). Carry only the DWS status
+		// message so the caller can detect it via errors.Is(err, errPermissionDenied)
+		// and forward a close reason that fits the control-frame limit, the same way
+		// InvalidArgument is handled above.
+		if grpcCode == codes.PermissionDenied {
+			return nil, &permissionDeniedError{msg: status.Convert(err).Message()}
 		}
 
 		return nil, fmt.Errorf("failed to read a gRPC message: %w", err)

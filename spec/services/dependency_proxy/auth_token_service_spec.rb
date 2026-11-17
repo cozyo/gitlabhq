@@ -29,7 +29,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
 
     context 'with an expired signature error' do
       it 'returns nil' do
-        travel_to(Time.zone.now + Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
+        travel_to(Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
           expect(subject).to be_nil
         end
       end
@@ -58,7 +58,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
 
       context 'with an expired signature error' do
         it 'returns nil' do
-          travel_to(Time.zone.now + Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
+          travel_to(Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
             expect(subject).to be_nil
           end
         end

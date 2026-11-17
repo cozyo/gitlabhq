@@ -15,10 +15,6 @@ module API
 
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       segment ':id/error_tracking' do
-        before do
-          authorize! :admin_operations, user_project
-        end
-
         desc 'List all project client keys' do
           detail 'Lists all integrated error tracking client keys for a specified project.'
           success Entities::ErrorTracking::ClientKey
@@ -27,6 +23,8 @@ module API
         end
         route_setting :authorization, permissions: :read_error_tracking_client_key, boundary_type: :project
         get '/client_keys' do
+          authorize! :read_error_tracking_client_key, user_project
+
           collection = user_project.error_tracking_client_keys
 
           present paginate(collection), with: Entities::ErrorTracking::ClientKey
@@ -40,6 +38,8 @@ module API
         end
         route_setting :authorization, permissions: :create_error_tracking_client_key, boundary_type: :project
         post '/client_keys' do
+          authorize! :create_error_tracking_client_key, user_project
+
           key = user_project.error_tracking_client_keys.create!
 
           present key, with: Entities::ErrorTracking::ClientKey
@@ -60,6 +60,8 @@ module API
         end
         route_setting :authorization, permissions: :delete_error_tracking_client_key, boundary_type: :project
         delete '/client_keys/:key_id' do
+          authorize! :delete_error_tracking_client_key, user_project
+
           key = user_project.error_tracking_client_keys.find(params[:key_id])
           key.destroy!
 

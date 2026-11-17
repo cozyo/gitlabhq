@@ -16,18 +16,20 @@ class Namespace::Detail < ApplicationRecord
 
   jsonb_accessor :state_metadata,
     last_updated_at: :datetime,
-    last_changed_by_user_id: :integer,
+    last_changed_by_user_id: :big_integer,
     last_error: :string,
     deletion_error: :string,
     deletion_attempt_count: :integer,
     deletion_last_failed_at: :datetime,
-    deletion_scheduled_by_user_id: :integer,
+    deletion_scheduled_by_user_id: :big_integer,
     transfer_initiated_at: :datetime,
-    transfer_initiated_by_user_id: :integer,
-    transfer_target_parent_id: :integer,
+    transfer_initiated_by_user_id: :big_integer,
+    transfer_target_parent_id: :big_integer,
     transfer_attempt_count: :integer,
     transfer_last_error: :string,
-    organization_transfer_source_id: :integer
+    organization_transfer_source_id: :big_integer,
+    organization_transfer_completed_at: :datetime,
+    organization_transfer_completed_organization_id: :big_integer
 
   scope :deletion_scheduled_before, ->(time) { where(deletion_scheduled_at: ..time) }
 

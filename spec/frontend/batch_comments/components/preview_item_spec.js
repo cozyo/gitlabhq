@@ -113,6 +113,23 @@ describe('Batch comments draft preview item component', () => {
     expect(findDeleteButton().exists()).toBe(true);
   });
 
+  it('renders a not published badge with the reasons when the draft failed to publish', () => {
+    createComponent({ publish_errors: ["Line code can't be blank", 'Position is incomplete'] });
+
+    const badge = wrapper.findByTestId('preview-item-publish-error');
+
+    expect(badge.text()).toBe('Not published');
+    expect(badge.attributes('title')).toBe(
+      "This comment could not be published: Line code can't be blank, Position is incomplete",
+    );
+  });
+
+  it('does not render a not published badge for a draft that has not failed to publish', () => {
+    createComponent();
+
+    expect(wrapper.findByTestId('preview-item-publish-error').exists()).toBe(false);
+  });
+
   it('does not render the edit and delete buttons when the user cannot edit the draft', () => {
     createComponent({ current_user: { can_edit: false } });
 

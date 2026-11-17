@@ -6,7 +6,7 @@ module IncidentManagement
       include Gitlab::Utils::UsageData
 
       def allowed?
-        user&.can?(:admin_incident_management_timeline_event, incident)
+        Ability.allowed?(user, :admin_incident_management_timeline_event, incident)
       end
 
       def success(timeline_event)

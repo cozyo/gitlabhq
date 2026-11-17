@@ -97,6 +97,15 @@ describe('Merge request merge checks component', () => {
     expect(wrapper.findComponent(StateContainer).props('isLoading')).toBe(true);
   });
 
+  it('renders an error when the merge checks fail to load', async () => {
+    mountComponent({ mergeabilityChecks: null });
+
+    await waitForPromises();
+
+    expect(wrapper.text()).toBe('Unable to load the merge checks. Try reloading the page.');
+    expect(wrapper.findComponent(StateContainer).props('status')).toBe('failed');
+  });
+
   it('renders ready to merge text if user can merge', async () => {
     mountComponent({ canMerge: true });
 

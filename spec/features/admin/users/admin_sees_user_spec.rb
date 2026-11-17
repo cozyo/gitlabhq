@@ -213,7 +213,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
         create :email, email: 'secondary@example.com', user: user
       end
 
-      it do
+      it 'removes the secondary email from the user page' do
         visit admin_user_path(user.username)
 
         expect(page).to have_content("Secondary email: #{secondary_email.email}")
@@ -225,7 +225,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
     end
 
     describe 'show user keys', :js do
-      it do
+      it 'lists the SSH keys and deletes one' do
         key1 = create(:key, user: user, title: 'ssh-rsa Key1')
         key2 = create(:key, user: user, title: 'ssh-rsa Key2')
 

@@ -9,8 +9,6 @@ module Import
     attr_reader :params, :current_user
 
     def execute(access_params, provider)
-      return error(Gitlab::ApplicationRateLimiter.throttled_error_message, :too_many_requests) if rate_limited?
-
       context_error = validate_context
       return context_error if context_error
 
@@ -34,10 +32,6 @@ module Import
       log_error(e)
     end
 
-    def rate_limited?
-      Gitlab::ApplicationRateLimiter.throttled?(:github_import, scope: { user: current_user })
-    end
-
     def create_project(access_params, provider)
       Gitlab::LegacyGithubImport::ProjectCreator.new(
         repo,
@@ -46,7 +40,7 @@ module Import
         current_user,
         type: provider,
         **access_params
-      ).execute(extra_project_attrs)
+      ).execute(extra_project_attrs.deep_merge(refresh_credentials_attrs(access_params)))
     end
 
     def repo
@@ -58,7 +52,7 @@ module Import
     end
 
     def target_namespace
-      @target_namespace ||= target_namespaces.find_by_full_path(target_namespace_path)
+      @target_namespace ||= Namespace.find_by_full_path(target_namespace_path)
     end
 
     def extra_project_attrs
@@ -86,10 +80,11 @@ module Import
 
     private
 
-    def target_namespaces
-      return Namespace unless params[:organization_id].present?
+    def refresh_credentials_attrs(access_params)
+      credentials = access_params.slice(:refresh_token, :expires_at, :refresh_token_expires_at)
+      return {} if credentials[:refresh_token].blank?
 
-      Namespace.in_organization(params[:organization_id])
+      { import_data: { credentials: credentials } }
     end
 
     def validate_access_token

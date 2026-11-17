@@ -80,6 +80,8 @@ const initHomePanel = () => {
       userForkUrl,
 
       // Notification component
+      buttonCategory: 'tertiary',
+      buttonSize: 'small',
       dropdownItems: JSON.parse(notificationDropdownItems || null),
       emailsDisabled: parseBoolean(emailsDisabled),
       helpPagePath: notificationHelpPagePath,

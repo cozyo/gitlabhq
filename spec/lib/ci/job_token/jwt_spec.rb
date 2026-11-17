@@ -86,7 +86,7 @@ RSpec.describe Ci::JobToken::Jwt, feature_category: :secrets_management do
 
     context 'when signing key results in error' do
       before do
-        allow(described_class).to receive(:key).and_return(nil)
+        allow(Ci::JobToken::SigningKey).to receive(:current).and_return(nil)
       end
 
       it { is_expected.to be_nil }
@@ -176,7 +176,7 @@ RSpec.describe Ci::JobToken::Jwt, feature_category: :secrets_management do
 
     context 'when signing key results in errors' do
       before do
-        allow(described_class).to receive(:key).and_return(nil)
+        allow(Ci::JobToken::SigningKey).to receive(:current).and_return(nil)
       end
 
       it { is_expected.to be_nil }
@@ -248,6 +248,37 @@ RSpec.describe Ci::JobToken::Jwt, feature_category: :secrets_management do
       it 'raises an error' do
         expect { key }
           .to raise_error('CI job token signing key is not set')
+      end
+    end
+
+    it 'parses the signing key once across encode and decode' do
+      allow(OpenSSL::PKey::RSA).to receive(:new).and_call_original
+
+      3.times { described_class.decode(described_class.encode(job)) }
+
+      expect(OpenSSL::PKey::RSA).to have_received(:new).at_most(:once)
+    end
+  end
+
+  describe '.public_key' do
+    subject(:public_key) { described_class.public_key }
+
+    it 'returns the public key of the signing key' do
+      expect(public_key.to_pem).to eq(rsa_key.public_key.to_pem)
+    end
+
+    context 'with invalid RSA key' do
+      before do
+        allow(Gitlab::CurrentSettings)
+          .to receive(:ci_job_token_signing_key)
+          .and_return('invalid_key')
+      end
+
+      it 'returns nil and tracks error' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception)
+          .with(instance_of(OpenSSL::PKey::RSAError))
+
+        expect(public_key).to be_nil
       end
     end
   end
@@ -396,7 +427,7 @@ RSpec.describe Ci::JobToken::Jwt, feature_category: :secrets_management do
       let(:encoded_token) { described_class.encode(job) }
 
       before do
-        allow(described_class).to receive(:key).and_return(nil)
+        allow(Ci::JobToken::SigningKey).to receive(:current).and_return(nil)
       end
 
       it { is_expected.to be_nil }

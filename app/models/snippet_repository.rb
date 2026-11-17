@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class SnippetRepository < ApplicationRecord
-  include EachBatch
   include Shardable
 
   DEFAULT_EMPTY_FILE_NAME = 'snippetfile'
@@ -10,6 +9,7 @@ class SnippetRepository < ApplicationRecord
   CommitError = Class.new(StandardError)
   InvalidPathError = Class.new(CommitError)
   InvalidSignatureError = Class.new(CommitError)
+  PreReceiveError = Class.new(CommitError)
 
   belongs_to :snippet, inverse_of: :snippet_repository
 
@@ -88,7 +88,7 @@ class SnippetRepository < ApplicationRecord
   def transform_file_entries(files)
     next_index = get_last_empty_file_index + 1
 
-    files.map do |file_entry|
+    files.filter_map do |file_entry|
       file_entry[:file_path] = file_path_for(file_entry, next_index) { next_index += 1 }
       file_entry[:action] = infer_action(file_entry) unless file_entry[:action]
       file_entry[:action] = file_entry[:action].to_sym
@@ -102,7 +102,7 @@ class SnippetRepository < ApplicationRecord
       end
 
       file_entry
-    end.compact
+    end
   end
 
   def file_path_for(file_entry, next_index)
@@ -143,6 +143,8 @@ class SnippetRepository < ApplicationRecord
       InvalidPathError.new('Invalid file name') # To avoid returning the message with the path included
     elsif invalid_signature_error?(err)
       InvalidSignatureError.new(err.message)
+    elsif err.is_a?(Gitlab::Git::PreReceiveError) && err.message.present?
+      PreReceiveError.new(err.message) # Sanitized; #raw_message may contain unsafe hook output.
     else
       CommitError.new(err.message)
     end

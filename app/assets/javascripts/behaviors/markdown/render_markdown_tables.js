@@ -6,6 +6,10 @@ const loadMarkdownTable = memoize(
   () => import(/* webpackChunkName: 'gfm_markdown_table' */ '../components/markdown_table.vue'),
 );
 
+const APPLIED_ATTRIBUTE = 'data-markdown-table-applied';
+const MAX_SORTABLE_ROWS = 1000;
+const SECTION_TAGS = ['THEAD', 'TBODY', 'TFOOT'];
+
 const mountedApps = new Set();
 let removalObserver;
 
@@ -22,8 +26,7 @@ function observeRemoval(table, app) {
       if (entry.app.$el.isConnected) return;
 
       entry.app.$destroy();
-      // eslint-disable-next-line no-param-reassign
-      delete entry.table.dataset.markdownTableApplied;
+      entry.table.removeAttribute(APPLIED_ATTRIBUTE);
       mountedApps.delete(entry);
     });
 
@@ -36,40 +39,90 @@ function observeRemoval(table, app) {
   removalObserver.observe(document.body, { childList: true, subtree: true });
 }
 
+const attributesOf = (el) =>
+  Object.fromEntries(Array.from(el.attributes, ({ name, value }) => [name, value]));
+const toRow = (row, rowIndex) => ({
+  rowIndex,
+  attributes: attributesOf(row),
+  cells: Array.from(row.cells),
+});
+const toSection = (section) => ({
+  tagName: section.tagName.toLowerCase(),
+  attributes: attributesOf(section),
+  rows: Array.from(section.rows, toRow),
+});
+const isHeaderRow = ({ cells }) => cells.length > 0 && cells.every((cell) => cell.tagName === 'TH');
+const hasSpan = ({ cells }) => cells.some((cell) => cell.colSpan !== 1 || cell.rowSpan !== 1);
+const isNested = (table) => table.parentElement.closest('table, .md').tagName === 'TABLE';
+
+function isClaimable(table) {
+  return (
+    !table.hasAttribute(APPLIED_ATTRIBUTE) &&
+    table.parentNode &&
+    !('tableFields' in table.dataset) &&
+    !isNested(table)
+  );
+}
+
 function parseTable(table) {
-  // Take care to grab only *this* table's cells, and not any nested tables'.
-  const thead = table.tHead;
-  const { caption } = table;
+  const { dir = null, ...tableAttributes } = attributesOf(table);
+  const sections = Array.from(table.children)
+    .filter(({ tagName }) => SECTION_TAGS.includes(tagName))
+    .map(toSection);
+  const heads = sections.filter(({ tagName }) => tagName === 'thead');
+  const bodies = sections.filter(({ tagName }) => tagName === 'tbody');
+  const [firstBody] = bodies;
+  const firstBodyRows = firstBody?.rows ?? [];
+  const firstNonHeaderIndex = firstBodyRows.findIndex((row) => !isHeaderRow(row));
+  const leadingHeaderRows = firstBodyRows.slice(
+    0,
+    firstNonHeaderIndex === -1 ? firstBodyRows.length : firstNonHeaderIndex,
+  );
+  const headerRows = [...heads.flatMap(({ rows }) => rows), ...leadingHeaderRows];
+  const bodyRowCount = bodies.flatMap(({ rows }) => rows).length - leadingHeaderRows.length;
 
-  // A table without a declared header (e.g. hand-authored HTML) is left as-is;
-  // promoting the first body row would fabricate a header that was never authored.
-  if (!thead) return null;
+  const sortable =
+    headerRows.length === 1 &&
+    bodies.length === 1 &&
+    bodyRowCount >= 2 &&
+    bodyRowCount <= MAX_SORTABLE_ROWS &&
+    !sections.flatMap(({ rows }) => rows).some(hasSpan);
 
-  const [tbody] = table.tBodies;
-  const [headerRow] = thead.rows;
-  const bodyRows = tbody ? Array.from(tbody.rows) : [];
-  const footerRows = Array.from(table.tFoot?.rows ?? [], (row) => Array.from(row.cells));
+  const common = { caption: table.caption, dir, tableAttributes };
 
-  if (!headerRow) return null;
+  if (!sortable) {
+    return { ...common, fields: [], sections };
+  }
 
-  const headerCells = Array.from(headerRow.cells);
-  if (headerCells.length === 0) return null;
-
-  const fields = headerCells.map((cell, index) => ({
+  const [headerRow] = headerRows;
+  const fields = headerRow.cells.map((cell, index) => ({
     key: `col_${index}`,
     cell,
+    attributes: attributesOf(cell),
   }));
+  const items = firstBodyRows.slice(leadingHeaderRows.length).map((row) => ({
+    ...row,
+    ...Object.fromEntries(
+      fields.map(({ key }, index) => [key, { text: row.cells[index]?.textContent.trim() ?? '' }]),
+    ),
+  }));
+  const head = {
+    tagName: 'thead',
+    attributes: leadingHeaderRows.length ? firstBody.attributes : heads[0].attributes,
+    rows: [],
+  };
 
-  const items = bodyRows.map((row, rowIndex) => {
-    const cells = Array.from(row.cells);
-    const item = { cells, rowIndex };
-    fields.forEach((field, index) => {
-      item[field.key] = { text: cells[index] ? cells[index].textContent.trim() : '' };
-    });
-    return item;
-  });
-
-  return { fields, items, footerRows, caption };
+  return {
+    ...common,
+    fields,
+    headerRowAttributes: headerRow.attributes,
+    sections: [
+      head,
+      ...sections
+        .filter(({ tagName }) => tagName !== 'thead')
+        .map((section) => (section === firstBody ? { ...section, rows: items } : section)),
+    ],
+  };
 }
 
 /**
@@ -80,18 +133,10 @@ function parseTable(table) {
  *   there is nothing to render.
  */
 export default function renderMarkdownTables(els) {
-  const claimed = [];
-
-  els.forEach((table) => {
-    if (table.dataset.markdownTableApplied === 'true') return;
-    if (!table.parentNode) return;
-
-    const parsed = parseTable(table);
-    if (!parsed) return;
-
-    // eslint-disable-next-line no-param-reassign
-    table.dataset.markdownTableApplied = 'true';
-    claimed.push({ table, ...parsed });
+  const claimed = els.filter(isClaimable).map((table) => {
+    const props = parseTable(table);
+    table.setAttribute(APPLIED_ATTRIBUTE, 'true');
+    return { table, props };
   });
 
   if (!claimed.length) {
@@ -99,17 +144,16 @@ export default function renderMarkdownTables(els) {
   }
 
   return loadMarkdownTable().then(({ default: MarkdownTable }) => {
-    claimed.forEach(({ table, fields, items, footerRows, caption }) => {
+    claimed.forEach(({ table, props }) => {
       if (!table.parentNode) {
-        // eslint-disable-next-line no-param-reassign
-        delete table.dataset.markdownTableApplied;
+        table.removeAttribute(APPLIED_ATTRIBUTE);
         return;
       }
 
       const app = new Vue({
         el: table,
         name: 'MarkdownTableRoot',
-        render: (h) => h(MarkdownTable, { props: { fields, items, footerRows, caption } }),
+        render: (h) => h(MarkdownTable, { props }),
       });
 
       observeRemoval(table, app);

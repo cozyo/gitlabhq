@@ -592,6 +592,25 @@ RSpec.describe Gitlab::OtherMarkup, :aggregate_failures, feature_category: :wiki
     end
   end
 
+  context 'when the markup renderer raises an ArgumentError' do
+    let(:file_name) { 'README.org' }
+    let(:context) { {} }
+    # org-ruby: code markup inside a bare internal link leaves more `%s` placeholders than snippets
+    let(:input) { "See [[foo ~bar~ baz]] for <b>details</b>\n" }
+
+    it 'tracks the error and renders the input as escaped plain text' do
+      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+        instance_of(ArgumentError),
+        project_id: nil, file_name: file_name,
+        class_name: described_class.name.demodulize
+      )
+
+      rendered = render(file_name, input, context)
+
+      expect(rendered).to eq_html("<p>See [[foo ~bar~ baz]] for &lt;b&gt;details&lt;/b&gt;\n</p>")
+    end
+  end
+
   context 'RedCloth markup' do
     let(:file_name) { 'file.textile' }
     let(:rendered) { render(file_name, input, context) }

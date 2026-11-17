@@ -1,11 +1,10 @@
 <script>
-import { GlTooltipDirective, GlButton, GlButtonGroup } from '@gitlab/ui';
+import { GlButton, GlButtonGroup } from '@gitlab/ui';
 import { cloneDeep } from 'lodash-es';
 import { InternalEvents } from '~/tracking';
 import { HISTORY_BUTTON_CLICK } from '~/tracking/constants';
 import { logError } from '~/lib/logger';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 import pathLastCommitQuery from 'shared_queries/repository/path_last_commit.query.graphql';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
@@ -34,10 +33,6 @@ export default {
     GlButtonGroup,
     GlButton,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-    SafeHtml,
-  },
   mixins: [getRefMixin, trackingMixin],
   apollo: {
     projectPath: {
@@ -54,8 +49,10 @@ export default {
         };
       },
       update: (data) => {
-        const lastCommit = data.project?.repository?.lastCommit ?? {};
-        const pipelines = lastCommit?.pipelines?.edges;
+        const lastCommit = data.project?.repository?.lastCommit;
+        if (!lastCommit) return null;
+
+        const pipelines = lastCommit.pipelines?.edges;
 
         return {
           ...lastCommit,
@@ -93,6 +90,8 @@ export default {
                 },
               },
             ) {
+              // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+              // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
               if (ciPipelineStatusUpdated) {
                 const updatedData = cloneDeep(previousData);
                 const pipeline =
@@ -183,54 +182,59 @@ export default {
 </script>
 
 <template>
-  <div
-    v-if="isLoading"
-    class="gl-flex gl-items-center gl-gap-3 gl-px-5 gl-py-4"
-    data-testid="last-commit-loading"
-    aria-hidden="true"
-  >
-    <div class="gl-animate-skeleton-loader gl-h-7 gl-w-7 gl-shrink-0 gl-rounded-full"></div>
-    <div class="gl-flex gl-grow gl-flex-col gl-gap-2">
-      <div class="gl-animate-skeleton-loader gl-h-4 gl-w-30 gl-max-w-full gl-rounded-default"></div>
-      <div class="gl-animate-skeleton-loader gl-h-3 gl-w-20 gl-max-w-full gl-rounded-default"></div>
-    </div>
-  </div>
-
-  <div v-else-if="commit">
-    <commit-info :commit="commit" class="gl-hidden @sm/panel:gl-flex">
-      <div class="commit-actions gl-my-2 gl-flex gl-items-start gl-gap-3">
-        <signature-badge v-if="commit.signature" :signature="commit.signature" class="gl-h-7" />
-        <div v-if="commit.pipeline?.id" class="gl-flex gl-h-7 gl-items-center">
-          <ci-icon :status="commit.pipeline.detailedStatus" class="gl-mr-2" />
-        </div>
-        <gl-button-group class="js-commit-sha-group gl-flex gl-items-center">
-          <gl-button
-            label
-            class="gl-font-monospace dark:!gl-bg-strong"
-            data-testid="last-commit-id-label"
-            >{{ showCommitId }}</gl-button
-          >
-          <clipboard-button
-            :text="commit.sha"
-            :title="__('Copy commit SHA')"
-            class="input-group-text dark:!gl-border-l-section"
-          />
-        </gl-button-group>
-        <gl-button
-          category="secondary"
-          data-testid="last-commit-history"
-          :href="historyUrl"
-          class="!gl-ml-0"
-          @click="handleHistoryClick"
-        >
-          {{ __('History') }}
-        </gl-button>
+  <div data-testid="last-commit">
+    <div
+      v-if="isLoading"
+      class="gl-flex gl-items-center gl-gap-3 gl-p-4"
+      data-testid="last-commit-loading"
+      aria-hidden="true"
+    >
+      <div class="gl-animate-skeleton-loader gl-h-7 gl-w-7 gl-shrink-0 gl-rounded-full"></div>
+      <div class="gl-flex gl-grow gl-flex-col gl-gap-2">
+        <div
+          class="gl-animate-skeleton-loader gl-h-4 gl-w-30 gl-max-w-full gl-rounded-default"
+        ></div>
+        <div
+          class="gl-animate-skeleton-loader gl-h-3 gl-w-20 gl-max-w-full gl-rounded-default"
+        ></div>
       </div>
-    </commit-info>
-    <collapsible-commit-info
-      :commit="commit"
-      :history-url="historyUrl"
-      class="gl-block !gl-border-t-0 @sm/panel:gl-hidden"
-    />
+    </div>
+    <template v-else-if="commit">
+      <commit-info :commit="commit" class="gl-hidden @sm/panel:gl-flex">
+        <div class="commit-actions gl-my-2 gl-flex gl-items-start gl-gap-3">
+          <signature-badge v-if="commit.signature" :signature="commit.signature" class="gl-h-7" />
+          <div v-if="commit.pipeline?.id" class="gl-flex gl-h-7 gl-items-center">
+            <ci-icon :status="commit.pipeline.detailedStatus" class="gl-mr-2" />
+          </div>
+          <gl-button-group class="js-commit-sha-group gl-flex gl-items-center">
+            <gl-button
+              label
+              class="gl-font-monospace dark:!gl-bg-strong"
+              data-testid="last-commit-id-label"
+              >{{ showCommitId }}</gl-button
+            >
+            <clipboard-button
+              :text="commit.sha"
+              :title="__('Copy commit SHA')"
+              class="input-group-text dark:!gl-border-l-section"
+            />
+          </gl-button-group>
+          <gl-button
+            category="secondary"
+            data-testid="last-commit-history"
+            :href="historyUrl"
+            class="!gl-ml-0"
+            @click="handleHistoryClick"
+          >
+            {{ __('History') }}
+          </gl-button>
+        </div>
+      </commit-info>
+      <collapsible-commit-info
+        :commit="commit"
+        :history-url="historyUrl"
+        class="gl-block !gl-border-t-0 @sm/panel:gl-hidden"
+      />
+    </template>
   </div>
 </template>

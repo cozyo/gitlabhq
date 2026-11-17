@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::WorkItems::SaveWorkItemService, feature_category: :mc
   let_it_be_with_reload(:work_item) { create(:work_item, :issue, project: project, title: 'Original title') }
 
   let(:service) { described_class.new(name: 'save_work_item') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     project.add_developer(user)
@@ -27,8 +27,11 @@ RSpec.describe Mcp::Tools::WorkItems::SaveWorkItemService, feature_category: :mc
       expect(described_class.available_versions).to include('0.1.0')
     end
 
-    it 'has readOnlyHint: false and destructiveHint: false annotations' do
-      expect(service.annotations).to eq(readOnlyHint: false, destructiveHint: false)
+    it 'declares its annotations' do
+      expect(service.annotations).to eq(
+        title: 'Create or update work item', readOnlyHint: false, destructiveHint: true,
+        idempotentHint: false, openWorldHint: false
+      )
     end
   end
 
@@ -83,6 +86,28 @@ RSpec.describe Mcp::Tools::WorkItems::SaveWorkItemService, feature_category: :mc
                 'beginning with "/" are rejected to avoid triggering quick actions. Use add_labels, ' \
                 'assignee_ids, and the other fields instead.',
               maxLength: 1_048_576
+            },
+            description_edits: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  old_str: {
+                    type: 'string',
+                    description: 'Existing text to replace in the description. Must match exactly once.'
+                  },
+                  new_str: {
+                    type: 'string',
+                    description: 'Replacement text for old_str.'
+                  }
+                },
+                required: %w[old_str new_str],
+                additionalProperties: false
+              },
+              minItems: 1,
+              maxItems: 100,
+              description: 'Update only. Targeted replacements applied to the current description in sequence. ' \
+                'Mutually exclusive with description. Each old_str must match exactly once.'
             },
             assignee_ids: {
               type: 'array',
@@ -186,8 +211,20 @@ RSpec.describe Mcp::Tools::WorkItems::SaveWorkItemService, feature_category: :mc
         expect(Mcp::Tools::WorkItems::CreateWorkItemTool).to receive(:new).with(
           current_user: user,
           params: params[:arguments],
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil,
+          request: request
         ).and_call_original
+
+        service.execute(request: request, params: params)
+      end
+
+      it 'passes the access token to the selected tool' do
+        access_token = create(:personal_access_token, user: user)
+        service.set_cred(current_user: user, access_token: access_token)
+
+        expect(Mcp::Tools::WorkItems::CreateWorkItemTool).to receive(:new)
+          .with(hash_including(access_token: access_token)).and_call_original
 
         service.execute(request: request, params: params)
       end
@@ -329,6 +366,19 @@ RSpec.describe Mcp::Tools::WorkItems::SaveWorkItemService, feature_category: :mc
         expect(target.reload.milestone).to eq(milestone)
       end
 
+      it 'saves an edited description on update', :aggregate_failures do
+        target.update!(description: "First line.\nSecond line.")
+
+        result = service.execute(
+          request: request,
+          params: { arguments: { project_id: labeled_project.id.to_s, work_item_iid: target.iid,
+                                 description_edits: [{ old_str: 'Second line.', new_str: 'Updated line.' }] } }
+        )
+
+        expect(result[:isError]).to be(false)
+        expect(target.reload.description).to eq("First line.\nUpdated line.")
+      end
+
       it 'dedups a label given by id and by name', :aggregate_failures do
         result = service.execute(
           request: request,
@@ -412,11 +462,12 @@ RSpec.describe Mcp::Tools::WorkItems::SaveWorkItemService, feature_category: :mc
       end
 
       it 'routes to the create tool and creates the work item', :aggregate_failures do
-        # Blank strings are stripped by BaseService#reject_omitted_arguments before dispatch.
         expect(Mcp::Tools::WorkItems::CreateWorkItemTool).to receive(:new).with(
           current_user: user,
-          params: params[:arguments].except(:url),
-          version: '0.1.0'
+          params: params[:arguments].except(:url, :work_item_iid),
+          version: '0.1.0',
+          access_token: nil,
+          request: request
         ).and_call_original
 
         result = nil
@@ -473,7 +524,9 @@ RSpec.describe Mcp::Tools::WorkItems::SaveWorkItemService, feature_category: :mc
         expect(Mcp::Tools::WorkItems::UpdateWorkItemTool).to receive(:new).with(
           current_user: user,
           params: params[:arguments],
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil,
+          request: request
         ).and_call_original
 
         service.execute(request: request, params: params)
@@ -502,7 +555,9 @@ RSpec.describe Mcp::Tools::WorkItems::SaveWorkItemService, feature_category: :mc
         expect(Mcp::Tools::WorkItems::UpdateWorkItemTool).to receive(:new).with(
           current_user: user,
           params: params[:arguments],
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil,
+          request: request
         ).and_call_original
 
         service.execute(request: request, params: params)
@@ -518,7 +573,9 @@ RSpec.describe Mcp::Tools::WorkItems::SaveWorkItemService, feature_category: :mc
         expect(Mcp::Tools::WorkItems::UpdateWorkItemTool).to receive(:new).with(
           current_user: user,
           params: params[:arguments],
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil,
+          request: request
         ).and_call_original
 
         result = nil
@@ -563,6 +620,22 @@ RSpec.describe Mcp::Tools::WorkItems::SaveWorkItemService, feature_category: :mc
       resolved = service.governed_containers(arguments)
 
       expect(resolved.containers).to contain_exactly(project)
+      expect(resolved.named).to eq(1)
+    end
+
+    it 'reads an Issue Global ID, which the WorkItemID type accepts' do
+      resolved = service.governed_containers({ parent_id: "gid://gitlab/Issue/#{work_item.id}" }
+        .with_indifferent_access)
+
+      expect(resolved.containers).to contain_exactly(project)
+    end
+
+    it 'does not read the id out of a Global ID naming another model, so the call is refused',
+      :aggregate_failures do
+      resolved = service.governed_containers({ parent_id: "gid://gitlab/Project/#{work_item.id}" }
+        .with_indifferent_access)
+
+      expect(resolved.containers).to be_empty
       expect(resolved.named).to eq(1)
     end
 

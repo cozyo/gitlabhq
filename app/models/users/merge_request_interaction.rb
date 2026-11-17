@@ -21,7 +21,7 @@ module Users
     end
 
     def can_update?
-      user.can?(:update_merge_request, merge_request)
+      Ability.allowed?(user, :update_merge_request, merge_request)
     end
 
     def review_state

@@ -10,6 +10,8 @@ module Gitlab
         end
 
         def execute
+          return if concurrency_limit_service.override_active?(worker_name)
+
           # SidekiqMiddleware::Throttling::Middleware would have / will throttle this, no need to recover this worker
           # in the meantime
           return if needs_throttle?
@@ -27,7 +29,7 @@ module Gitlab
 
           # Don't exceed the max limit
           new_limit = [recovery_strategy.concurrency_operator.call(current), max].min
-          set_current_limit!(limit: new_limit)
+          return if set_current_limit!(limit: new_limit) == 0
 
           Sidekiq.logger.info(
             message: "Recovering concurrency limit for #{worker_name}",
@@ -57,7 +59,7 @@ module Gitlab
         end
 
         def current_limit
-          concurrency_limit_service.current_limit(worker_name)
+          concurrency_limit_service.adaptive_limit(worker_name)
         end
 
         def set_current_limit!(limit:)

@@ -13,7 +13,10 @@ module Mcp
         register_version '0.1.0', {
           toolset: :core,
           annotations: {
-            readOnlyHint: true
+            title: 'Search GitLab',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 
@@ -72,7 +75,7 @@ module Mcp
           order_by_description = <<~DESC.strip
             Specify how to order search results.
             - Allowed values: created_at only
-            - Default behavior:
+            - When omitted:
               * Basic search: sorted by created_at descending
               * Advanced search: sorted by relevance
           DESC
@@ -80,7 +83,6 @@ module Mcp
           sort_description = <<~DESC.strip
             Specify the sort direction for results. Works with order_by parameter
             - Allowed values: asc, desc
-            - Default: desc
           DESC
 
           properties_hash = {
@@ -126,6 +128,7 @@ module Mcp
         def description_parts
           [
             'Search across GitLab with automatic selection of the best available search method.',
+            'Requires `scope` and `search` (for example, `{"scope": "work_items", "search": "rate limit"}`).',
             '',
             "**Capabilities:** #{search_capabilities.join(', ')}",
             '',

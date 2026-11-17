@@ -407,16 +407,37 @@ class IssuableFinder
   def sort(items)
     # Ensure we always have an explicit sort order (instead of inheriting
     # multiple orders when combining ActiveRecord::Relation objects).
-    if params[:sort]
-      items.sort_by_attribute(
-        params[:sort],
-        excluded_labels: label_filter.label_names_excluded_from_priority_sort
-      )
-    else
-      items.reorder(id: :desc)
+    return items.reorder(id: :desc) unless params[:sort]
+
+    if relative_position_sort? && items.respond_to?(:order_by_relative_position)
+      return items.order_by_relative_position(positioning_root, walk_positions_index: !selective_label_filter?)
     end
+
+    items.sort_by_attribute(
+      params[:sort],
+      excluded_labels: label_filter.label_names_excluded_from_priority_sort
+    )
   end
   # rubocop: enable CodeReuse/ActiveRecord
+
+  def relative_position_sort?
+    %w[relative_position relative_position_asc].include?(params[:sort].to_s)
+  end
+
+  # A negated label is a broad anti-join, not selective, so it is intentionally
+  # excluded here and kept on the index-walk path; only AND/OR filters are selective.
+  def selective_label_filter?
+    params[:label_name].present? || params.dig(:or, :label_name).present?
+  end
+
+  # Project-first to match params.parent (project || group) when both ids are set.
+  def positioning_root
+    if params.project?
+      params.project&.project_namespace&.work_item_positioning_root
+    elsif params.group?
+      params.group&.work_item_positioning_root
+    end
+  end
 
   def by_author(items)
     Issuables::AuthorFilter.new(
@@ -519,7 +540,14 @@ class IssuableFinder
   def by_negated_milestone(items)
     return items unless not_params.milestones?
 
-    if not_params.filter_by_upcoming_milestone?
+    # Only the wildcard is matched: a negated milestone title of None or Any stays a title.
+    negated_wildcard = not_params[:milestone_wildcard_id].to_s.downcase
+
+    if negated_wildcard == Params::FILTER_NONE
+      items.any_milestone
+    elsif negated_wildcard == Params::FILTER_ANY
+      items.where(milestone_id: nil)
+    elsif not_params.filter_by_upcoming_milestone?
       items.joins(:milestone)
            .merge(Milestone.not_upcoming(legacy_filtering_logic: use_legacy_milestone_filtering?))
     elsif not_params.filter_by_started_milestone?
@@ -594,7 +622,7 @@ class IssuableFinder
   def by_subscribed(items)
     return items unless current_user
 
-    case params[:subscribed]
+    case params[:subscribed]&.to_sym
     when :explicitly_subscribed
       items.explicitly_subscribed(current_user)
     when :explicitly_unsubscribed

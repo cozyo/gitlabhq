@@ -25,15 +25,36 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
   describe "#confirmation_instructions" do
     let_it_be_with_reload(:user) { create(:user, created_at: 1.minute.ago) }
 
-    subject { described_class.confirmation_instructions(user, 'faketoken', opts) }
+    subject(:mail) { described_class.confirmation_instructions(user, 'faketoken', opts) }
 
     it_behaves_like 'it validates recipients'
 
     context "when confirming a new account" do
       it "shows the expected text" do
-        expect(subject.body.encoded).to have_text "Welcome"
-        expect(subject.body.encoded).not_to have_text user.email
-        expect(subject).to have_link('Confirm your account', href: user_confirmation_url(confirmation_token: 'faketoken'))
+        expect(mail.body.encoded).to have_text "Welcome"
+        expect(mail.body.encoded).not_to have_text user.email
+      end
+
+      context 'when the user belongs to a non-default organization' do
+        it 'links to the organization-scoped confirmation path' do
+          expect(mail).to have_link(
+            'Confirm your account',
+            href: user_confirmation_url(confirmation_token: 'faketoken', organization_path: user.organization.path)
+          )
+        end
+      end
+
+      context 'when the user belongs to the default organization' do
+        # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- asserting the default organization's unscoped link
+        let_it_be_with_reload(:default_organization) { create(:organization, :default) }
+        # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+        let_it_be_with_reload(:user) do
+          create(:user, created_at: 1.minute.ago, organization: default_organization)
+        end
+
+        it 'links to the unscoped confirmation path' do
+          expect(mail).to have_link('Confirm your account', href: user_confirmation_url(confirmation_token: 'faketoken'))
+        end
       end
     end
 
@@ -180,8 +201,24 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
       is_expected.to have_body_text(/Otherwise, click the link below to complete the process./)
     end
 
-    it 'includes a link to reset the password' do
-      is_expected.to have_link("Reset password", href: edit_user_password_url(reset_password_token: 'faketoken'))
+    context 'when the user belongs to a non-default organization' do
+      it 'links to the organization-scoped reset password path' do
+        is_expected.to have_link(
+          "Reset password",
+          href: edit_user_password_url(reset_password_token: 'faketoken', organization_path: user.organization.path)
+        )
+      end
+    end
+
+    context 'when the user belongs to the default organization' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- asserting the default organization's unscoped link
+      let_it_be_with_reload(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be_with_reload(:user) { create(:user, organization: default_organization) }
+
+      it 'links to the unscoped reset password path' do
+        is_expected.to have_link("Reset password", href: edit_user_password_url(reset_password_token: 'faketoken'))
+      end
     end
 
     it 'has the mailgun suppression bypass header' do

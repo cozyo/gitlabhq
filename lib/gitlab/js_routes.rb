@@ -142,7 +142,7 @@ module Gitlab
           source_location = route_source_location(global_route)
           next false if source_location.nil?
 
-          source_location.delete_prefix(Rails.root.to_s).start_with?('/ee/config/routes')
+          source_location.delete_prefix(Rails.root.to_s).match?(%r{\A/(?:domains/[^/]+/)?ee/config/routes})
         end
       end
 
@@ -166,62 +166,53 @@ module Gitlab
       end
 
       def generate_path_helper(global_route, organization_route)
-        return generate_path_helper_without_organization_scoping(global_route) if organization_route.nil?
-
         # To support short hand project helpers defined in
         # https://gitlab.com/gitlab-org/gitlab/-/blob/4202e37329fb343ae674db79593ce04427ebab6b/config/routes.rb#L368
-        if global_route.name.include?('namespace_project')
-          return generate_project_path_helper(global_route, organization_route)
+        #
+        # Only a route whose first two parts are the project path qualifies;
+        # `/-/projects/*namespace_id/:id` is an organization-scoped page and
+        # takes the standard treatment below.
+        if global_route.name.include?('namespace_project') &&
+            global_route.path.spec.to_s.start_with?('/*namespace_id/')
+          return generate_project_path_helper(global_route)
         end
+
+        return generate_path_helper_without_organization_scoping(global_route) if organization_route.nil?
 
         generate_standard_path_helper(global_route, organization_route)
       end
 
-      # To support short hand project helpers defined in
-      # https://gitlab.com/gitlab-org/gitlab/-/blob/4202e37329fb343ae674db79593ce04427ebab6b/config/routes.rb#L368
-      def generate_project_path_helper(global_route, organization_route)
-        # `config/routes.rb` registers a shorthand `direct` URL helper for every
-        # `namespace_project_*` route by substituting the prefix (e.g.
-        # `namespace_project_jobs` -> `project_jobs`). The shorthand is what views
-        # and Ruby code use, so it's what we document in the JSDoc and use for the JS export.
+      # Project routes are not cloned under /o/:organization_path: a project in a
+      # non-default organization already carries `o/<org>/` in its full path.
+      def generate_project_path_helper(global_route)
         shorthand_route_name = global_route.name.sub('namespace_project', 'project')
 
         global_jsdoc, global_path_helper_name, global_path_helper =
           generate_global_path_helper(global_route, rails_route_name: shorthand_route_name)
-        organization_path_helper_name, organization_path_helper = generate_organization_path_helper(
-          organization_route
-        )
 
         private_global_path_helper_name = private_path_helper_name(global_path_helper_name)
-        private_organization_path_helper_name = private_path_helper_name(organization_path_helper_name)
-
-        # Adjust arguments in JSDoc to show projectPath as the argument
-        jsdoc = annotate_jsdoc_with_organization_path_option(
-          global_jsdoc
-            .sub(%r{\*namespace_id/:(?:project_)?id}, ':project_full_path')
-            .sub(
-              / \* @param {any} namespaceId\n \* @param {any} (?:project)?[Ii]d/,
-              ' * @param {string} projectFullPath'
-            )
-        )
-
+        jsdoc = project_full_path_jsdoc(global_jsdoc)
         project_path_helper_name = "#{shorthand_route_name}_path".camelize(:lower)
 
         <<~JS
             #{jsdoc}export const #{project_path_helper_name} = /*#__PURE__*/ (projectFullPath, ...args) => {
-              const #{private_organization_path_helper_name} = #{organization_path_helper};
               const #{private_global_path_helper_name} = #{global_path_helper};
 
               const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-              const { organizationPath, routeArgs } = resolveOrganizationScope(args);
 
-              if (organizationPath) {
-                return #{private_organization_path_helper_name}(organizationPath, namespacePath, projectPath, ...routeArgs);
-              }
-
-              return #{private_global_path_helper_name}(namespacePath, projectPath, ...routeArgs);
+              return #{private_global_path_helper_name}(namespacePath, projectPath, ...args);
             };
         JS
+      end
+
+      # Adjust arguments in JSDoc to show projectFullPath as the argument
+      def project_full_path_jsdoc(jsdoc)
+        jsdoc
+          .sub(%r{\*namespace_id/:(?:project_)?id}, ':project_full_path')
+          .sub(
+            / \* @param {any} namespaceId\n \* @param {any} (?:project)?[Ii]d/,
+            ' * @param {string} projectFullPath'
+          )
       end
 
       def generate_standard_path_helper(global_route, organization_route)

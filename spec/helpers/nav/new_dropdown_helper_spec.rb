@@ -22,10 +22,10 @@ RSpec.describe Nav::NewDropdownHelper, feature_category: :navigation do
       allow(helper).to receive(:current_user) { current_user }
       allow(helper).to receive(:can?).and_return(false)
       allow(user).to receive(:can_create_project?) { with_can_create_project }
-      allow(user).to receive(:can_create_group?) { with_can_create_group }
-      allow(user).to receive(:can?).and_call_original
-      allow(user).to receive(:can?).with(:create_snippet) { with_can_create_snippet }
-      allow(user).to receive(:can?).with(:create_organization) { with_can_create_organization }
+      allow(helper).to receive(:can?).with(user, :create_group) { with_can_create_group }
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :create_snippet) { with_can_create_snippet }
+      allow(Ability).to receive(:allowed?).with(user, :create_organization) { with_can_create_organization }
     end
 
     shared_examples 'invite member item' do |partial|

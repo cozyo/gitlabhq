@@ -1,7 +1,7 @@
 import languageLoader from '~/content_editor/services/highlight_js_language_loader';
 
 // Language map from Rouge::Lexer to highlight.js
-// Rouge::Lexer - We use it on the BE to determine the language of a source file (https://github.com/rouge-ruby/rouge/blob/master/docs/Languages.md).
+// Rouge::Lexer - We use it on the BE to determine the language of a source file (https://codeberg.org/rouge-ruby/rouge/src/branch/main/docs/Languages.md).
 // Highlight.js - We use it on the FE to highlight the syntax of a source file (https://github.com/highlightjs/highlight.js/tree/main/src/languages).
 export const ROUGE_TO_HLJS_LANGUAGE_MAP = {
   ...Object.fromEntries(Object.keys(languageLoader).map((lang) => [lang, lang])),

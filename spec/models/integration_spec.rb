@@ -15,7 +15,7 @@ RSpec.describe Integration, feature_category: :integrations do
     it { is_expected.to belong_to(:group).inverse_of(:integrations) }
     it { is_expected.to belong_to(:inherit_from).optional }
 
-    it do
+    it 'has one autosaved issue_tracker_data' do
       is_expected.to have_one(:issue_tracker_data)
         .autosave(true)
         .inverse_of(:integration)
@@ -23,7 +23,7 @@ RSpec.describe Integration, feature_category: :integrations do
         .class_name('Integrations::IssueTrackerData')
     end
 
-    it do
+    it 'has one autosaved jira_tracker_data' do
       is_expected.to have_one(:jira_tracker_data)
         .autosave(true)
         .inverse_of(:integration)
@@ -2230,6 +2230,234 @@ RSpec.describe Integration, feature_category: :integrations do
         expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
 
         async_execute
+      end
+    end
+
+    describe '#should_enqueue?' do
+      let(:data) { { object_kind: 'build' } }
+
+      it 'defaults to true' do
+        expect(integration.should_enqueue?(data)).to be(true)
+      end
+
+      context 'when the integration says the job would do nothing' do
+        let(:counter) { instance_double(Prometheus::Client::Counter, increment: nil) }
+
+        before do
+          allow(integration).to receive(:should_enqueue?).and_return(false)
+          allow(Gitlab::Metrics).to receive(:counter).and_call_original
+          allow(Gitlab::Metrics).to receive(:counter)
+            .with(:gitlab_integrations_enqueue_skipped_total, anything)
+            .and_return(counter)
+        end
+
+        context 'when skip_noop_integration_jobs is enabled' do
+          before do
+            stub_feature_flags(skip_noop_integration_jobs: true)
+          end
+
+          it 'does not queue a worker and counts the skip' do
+            expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
+            expect(counter).to receive(:increment)
+              .with(integration_class: 'Integrations::Jenkins', event: 'build')
+
+            async_execute
+          end
+        end
+
+        context 'when skip_noop_integration_jobs is disabled' do
+          before do
+            stub_feature_flags(skip_noop_integration_jobs: false)
+          end
+
+          it 'still queues a worker and does not count a skip' do
+            expect(Integrations::ExecuteWorker).to receive(:perform_async)
+              .with(integration.id, data.deep_stringify_keys)
+            expect(counter).not_to receive(:increment)
+
+            async_execute
+          end
+        end
+      end
+    end
+
+    describe 'execution budget' do
+      let(:counter) { instance_double(Prometheus::Client::Counter, increment: nil) }
+      let(:budget) { instance_double(Integrations::ExecutionBudget, throttled?: true, budget_key: :integration_executions, root_namespace: build_stubbed(:group), limit: 1) }
+      let(:data) { { object_kind: 'build' } }
+
+      before do
+        allow(Integrations::ExecutionBudget).to receive(:new).and_return(budget)
+        allow(Gitlab::Metrics).to receive(:counter).and_call_original
+        allow(Gitlab::Metrics).to receive(:counter)
+          .with(:gitlab_integrations_execution_budget_exceeded_total, anything)
+          .and_return(counter)
+        stub_feature_flags(integration_execution_budget: true, enforce_integration_execution_budget: false)
+      end
+
+      it 'enqueues and counts a dry-run when not enforced' do
+        expect(Integrations::ExecuteWorker).to receive(:perform_async)
+        expect(counter).to receive(:increment)
+          .with(integration_class: 'Integrations::Jenkins', event: 'build',
+            bucket: 'integration_executions', mode: 'dry_run')
+
+        async_execute
+      end
+
+      it 'drops the job and counts it when enforced' do
+        stub_feature_flags(integration_execution_budget: true, enforce_integration_execution_budget: true)
+
+        expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
+        expect(counter).to receive(:increment)
+          .with(integration_class: 'Integrations::Jenkins', event: 'build',
+            bucket: 'integration_executions', mode: 'enforced')
+
+        async_execute
+      end
+
+      context 'when the integration uses the Datadog bucket' do
+        before do
+          allow(integration).to receive(:execution_budget_key).and_return(:integration_executions_datadog)
+          allow(budget).to receive(:budget_key).and_return(:integration_executions_datadog)
+        end
+
+        it 'ignores the shared enforce flag and stays in dry-run' do
+          stub_feature_flags(integration_execution_budget: true, enforce_integration_execution_budget: true,
+            enforce_integration_execution_budget_datadog: false)
+
+          expect(Integrations::ExecuteWorker).to receive(:perform_async)
+          expect(counter).to receive(:increment)
+            .with(hash_including(bucket: 'integration_executions_datadog', mode: 'dry_run'))
+
+          async_execute
+        end
+
+        it 'drops the job when the Datadog enforce flag is on' do
+          stub_feature_flags(integration_execution_budget: true, enforce_integration_execution_budget: false,
+            enforce_integration_execution_budget_datadog: true)
+
+          expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
+          expect(counter).to receive(:increment)
+            .with(hash_including(bucket: 'integration_executions_datadog', mode: 'enforced'))
+
+          async_execute
+        end
+      end
+
+      context 'with logging', :use_clean_rails_memory_store_caching do
+        it 'logs once per root namespace and bucket within a minute', :aggregate_failures do
+          expect(integration).to receive(:log_info)
+            .with('Integration execution budget exceeded',
+              root_namespace_id: budget.root_namespace.id, bucket: :integration_executions,
+              limit: 1, event: 'build', enforced: false)
+            .once
+
+          2.times { integration.async_execute(data) }
+        end
+
+        it 'logs again for a different bucket' do
+          expect(integration).to receive(:log_info).twice
+
+          integration.async_execute(data)
+
+          allow(budget).to receive(:budget_key).and_return(:integration_executions_datadog)
+          integration.async_execute(data)
+        end
+      end
+
+      it 'enqueues when under budget' do
+        allow(budget).to receive(:throttled?).and_return(false)
+
+        expect(Integrations::ExecuteWorker).to receive(:perform_async)
+        expect(counter).not_to receive(:increment)
+
+        async_execute
+      end
+
+      it 'uses the root namespace as the feature flag actor' do
+        root = integration.project.root_ancestor
+
+        allow(Feature).to receive(:enabled?).and_call_original
+        expect(Feature).to receive(:enabled?).with(:integration_execution_budget, root).and_call_original
+        expect(Feature).to receive(:enabled?).with(:enforce_integration_execution_budget, root).and_call_original
+
+        async_execute
+      end
+
+      it 'never calls the limiter when the master flag is off' do
+        stub_feature_flags(integration_execution_budget: false)
+
+        expect(Integrations::ExecutionBudget).not_to receive(:new)
+        expect(Integrations::ExecuteWorker).to receive(:perform_async)
+
+        async_execute
+      end
+
+      context 'with an instance-level integration' do
+        let(:integration) { build(:jenkins_integration, :instance, id: 123) }
+
+        it 'skips the budget check and enqueues' do
+          allow(Feature).to receive(:enabled?).and_call_original
+
+          expect(Feature).not_to receive(:enabled?).with(:integration_execution_budget, anything)
+          expect(Integrations::ExecutionBudget).not_to receive(:new)
+          expect(Integrations::ExecuteWorker).to receive(:perform_async)
+
+          async_execute
+        end
+      end
+
+      it 'does not call the limiter for a skipped no-op event' do
+        stub_feature_flags(skip_noop_integration_jobs: true)
+        allow(integration).to receive(:should_enqueue?).and_return(false)
+
+        expect(Integrations::ExecutionBudget).not_to receive(:new)
+
+        async_execute
+      end
+
+      it 'fails open and tracks the exception when the limiter raises' do
+        error = Redis::CannotConnectError.new
+        allow(budget).to receive(:throttled?).and_raise(error)
+
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error, integration_id: integration.id)
+        expect(Integrations::ExecuteWorker).to receive(:perform_async)
+
+        async_execute
+      end
+    end
+
+    context 'with a chat integration and a pipeline event' do
+      let(:integration) do
+        build(:integrations_slack, id: 123, webhook: 'https://example.gitlab.com/')
+      end
+
+      let(:supported_events) { %w[pipeline] }
+      let(:data) { { object_kind: 'pipeline', object_attributes: { status: status } } }
+
+      before do
+        stub_feature_flags(skip_noop_integration_jobs: true)
+      end
+
+      context 'when the pipeline is running' do
+        let(:status) { 'running' }
+
+        it 'does not queue a worker' do
+          expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
+
+          async_execute
+        end
+      end
+
+      context 'when the pipeline failed' do
+        let(:status) { 'failed' }
+
+        it 'queues a worker' do
+          expect(Integrations::ExecuteWorker).to receive(:perform_async)
+            .with(integration.id, data.deep_stringify_keys)
+
+          async_execute
+        end
       end
     end
   end

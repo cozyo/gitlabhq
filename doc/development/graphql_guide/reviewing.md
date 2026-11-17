@@ -82,6 +82,15 @@ or `app/graphql/queries/`. Check the following for N+1 query risk.
 - Watch for list-of-lists patterns. A fragment used on a list type that also fetches a sub-list
   is a strong N+1 signal. For example, sessions to workflows to checkpoints. Each parent record
   issues a separate query for its children, unless the resolver batches the loads.
+- Single-object associations (like `latestCheckpoint`, or even a scalar field backed by a
+  per-record query) resolved once per row of a list are equally an N+1, not only nested
+  lists. Adding a heavy field (such as a large JSON blob) into a fragment used by list queries
+  multiplies payload and cost across the whole page even without a nested list. Weigh the cost
+  of each added leaf, not just its shape.
+- A fragment is shared by every query that imports it. Trace all consumers of the changed
+  fragment (grep for the fragment name), not just the query in the diff. A field that is safe
+  on a single-object detail query can be an N+1 or a payload cliff on the list queries that
+  reuse the same fragment.
 - **Blocker:** Check for backend batch-loading on the new field. Look for `BatchLoader::GraphQL`
   in the resolver or type. Also check whether the parent resolver includes `LooksAhead` with a
   `preloads` or `unconditional_includes` entry for the field. If neither is present, the MR must
@@ -94,6 +103,9 @@ or `app/graphql/queries/`. Check the following for N+1 query risk.
   must add or fix the spec before it merges.
 - Use the performance bar or `development.log` locally to spot unexpected query counts before
   opening the MR.
+
+For guidance on writing performant queries and fragments, see
+[query performance](../fe_guide/graphql.md#query-performance) in the frontend GraphQL guide.
 
 ### Use appropriate types
 

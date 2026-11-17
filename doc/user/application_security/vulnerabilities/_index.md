@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Vulnerability details
 description: Vulnerability details, status, resolution, and linking issues.
 ---
@@ -27,8 +27,8 @@ description: Vulnerability details, status, resolution, and linking issues.
 
 Each vulnerability in a project has a vulnerability page. The page header shows the vulnerability
 title, when and in which pipeline it was detected, how many related merge requests and issues there
-are (if any), and the actions available to you. The right sidebar shows the vulnerability's status
-and severity. The rest of the vulnerability's data is grouped into the following sections:
+are (if any), and the actions available to you. The right sidebar shows the vulnerability's status,
+severity, and [due date](#set-a-due-date-for-a-vulnerability). The rest of the vulnerability's data is grouped into the following sections:
 
 - **Risk**: The scores and flags that help you prioritize the vulnerability.
 - **Remediation**: The solution reported by the scanner, when one is available.
@@ -59,7 +59,7 @@ GitLab cannot recommend a remediation for malware the way it can for a CVE.
 The affected versions of the package are malicious rather than vulnerable, so no fixed version
 exists.
 Malware findings are based on
-[GitLab malware advisories](../gitlab_advisory_database/_index.md#gitlab-malware-advisories).
+[GitLab malware advisories](../gitlab_advisory_database/_index.md#gitlab-advisories-for-malware).
 
 If the scanner determined the vulnerability to be a false positive, an alert is shown above the
 **Risk** section. If GitLab Duo identified the vulnerability as a possible false positive, the
@@ -375,6 +375,10 @@ vulnerability has been resolved and if so,
 use a [vulnerability management policy](../policies/vulnerability_management_policy.md) to
 automatically change the status of vulnerabilities matching specific criteria to **Resolved**.
 
+For secret detection vulnerabilities, GitLab also hides the secret's location and file contents
+when a full scan no longer detects the secret. For more information, see
+[secrets removed from the code](../secret_detection/pipeline/_index.md#secrets-removed-from-the-code).
+
 You can find a link to the commit that resolved the vulnerability in the **Activity** section of the
 vulnerability page.
 
@@ -421,6 +425,46 @@ To change a vulnerability's status from its Vulnerability Page:
 
 Details of the status change, including who made the change and when, are recorded in the
 **Activity** section of the vulnerability page.
+
+## Set a due date for a vulnerability
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266271) in GitLab 19.6.
+
+{{< /history >}}
+
+Set a due date to track when a vulnerability should be remediated.
+
+Prerequisites:
+
+- You must have the Security Manager, Maintainer, or Owner role for the project, or a custom role with the
+  `admin_vulnerability` permission.
+
+To set a vulnerability's due date:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Secure" >}} > {{< ui text="Vulnerability report" >}}.
+1. Select the vulnerability's description.
+1. In the right sidebar, in the {{< ui text="VulnerabilityManagement|Due date" >}} section, select {{< ui text="Edit" >}}.
+1. Select a date.
+1. Select {{< ui text="Apply" >}}.
+
+To remove a vulnerability's due date:
+
+1. In the {{< ui text="VulnerabilityManagement|Due date" >}} section, select {{< ui text="Edit" >}}.
+1. Clear the date.
+1. Select {{< ui text="Apply" >}}.
+
+Users who can view the vulnerability can see the due date, but cannot change the date.
+
+When the vulnerability's status is {{< ui text="VulnerabilityStatusTypes|Needs triage" >}} or
+{{< ui text="VulnerabilityStatusTypes|Confirmed" >}}, the due date shows a label:
+
+- {{< ui text="overdue" >}}: The due date has passed.
+- {{< ui text="due soon" >}}: The due date is in the next seven days.
+
+Resolved and dismissed vulnerabilities show the due date without a label.
 
 ## Create a GitLab issue for a vulnerability
 
@@ -585,7 +629,7 @@ To view the security training for a vulnerability:
 {{< history >}}
 
 - View dependency paths option [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/519965) in GitLab 17.11 [with a feature flag](../../../administration/feature_flags/_index.md) named `dependency_paths`. Disabled by default.
-- View dependency paths option [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/197224) in GitLab 18.2. Feature flag `dependency_paths` enabled by default.
+- View dependency paths option [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/520269) in GitLab 18.2.
 
 {{< /history >}}
 

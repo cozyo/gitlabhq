@@ -4,6 +4,7 @@ import { foldSeries } from '../bar_list/fold_tail';
 import {
   buildStackedByDimension,
   dimensionLabelFormatter,
+  pageOfStacked,
   tooltipContentFromParams,
   tooltipTitleFromParams,
   baseFieldKeyOf,
@@ -42,6 +43,17 @@ export default {
       type: Number,
       default: null,
     },
+    page: {
+      required: false,
+      type: Number,
+      default: 0,
+    },
+    // How many groups each page shows. Null shows them all.
+    pageSize: {
+      required: false,
+      type: Number,
+      default: null,
+    },
   },
   computed: {
     visualizationTitle() {
@@ -57,16 +69,23 @@ export default {
         missingValue: EMPTY_VALUE,
       });
     },
-    // The biggest series by total keep their own segment; the rest fold into Other.
-    bars() {
-      if (!this.maxSeries) return this.chart.bars;
+    // The biggest series by total keep their own segment; the rest fold into Other. Ranked over
+    // every page, so a series keeps its segment and color from one page to the next.
+    folded() {
+      if (!this.maxSeries) return this.chart;
 
-      return foldSeries({
-        bars: this.chart.bars,
+      return {
         groups: this.chart.groups,
-        max: this.maxSeries,
-        missingValue: EMPTY_VALUE,
-      });
+        bars: foldSeries({
+          bars: this.chart.bars,
+          groups: this.chart.groups,
+          max: this.maxSeries,
+          missingValue: EMPTY_VALUE,
+        }),
+      };
+    },
+    shown() {
+      return pageOfStacked(this.folded, this.page, this.pageSize);
     },
     metricFormatter() {
       return formatterFor(baseFieldKeyOf(this.metric));
@@ -116,8 +135,8 @@ export default {
     x-axis-type="category"
     :x-axis-title="xAxisTitle"
     :y-axis-title="yAxisTitle"
-    :group-by="chart.groups"
-    :bars="bars"
+    :group-by="shown.groups"
+    :bars="shown.bars"
     :option="chartOptions"
     :accessible-title="visualizationTitle"
     presentation="stacked"

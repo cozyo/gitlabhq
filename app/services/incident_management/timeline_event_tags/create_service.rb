@@ -33,7 +33,7 @@ module IncidentManagement
       private
 
       def allowed?
-        user&.can?(:create_timeline_event_tag, project)
+        Ability.allowed?(user, :create_timeline_event_tag, project)
       end
 
       def error(message)

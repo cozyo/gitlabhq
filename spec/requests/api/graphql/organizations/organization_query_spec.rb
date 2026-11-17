@@ -150,6 +150,16 @@ RSpec.describe 'getting organization information', feature_category: :organizati
         let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
       end
 
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_organization, :read_organization_user] do
+        let(:user) { private_organization_owner.user }
+        let(:boundary_object) { :instance }
+        let(:query_param) { { 'id' => private_organization.to_gid } }
+        let(:organization_fields) { 'organizationUsers { nodes { userPermissions { deleteOrganizationUser } } }' }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { [:organization, :organization_users, :nodes, 0, :user_permissions] }
+      end
+
       it 'returns correct organization user fields' do
         request_organization
 
@@ -297,6 +307,93 @@ RSpec.describe 'getting organization information', feature_category: :organizati
           request_organization
 
           expect(groups).to contain_exactly(a_graphql_entity_for(other_group))
+        end
+      end
+
+      context 'with `sort: "similarity"`' do
+        # `zeta` is the closer match but has the lower ID, so this distinguishes
+        # similarity from the `id_desc` fallback.
+        let_it_be(:closest_match) do
+          create(:group, :private, name: 'zeta', organization: organization) { |g| g.add_developer(user) }
+        end
+
+        let_it_be(:distant_match) do
+          create(:group, :private, name: 'analytics zeta reporting', organization: organization) do |g|
+            g.add_developer(user)
+          end
+        end
+
+        let(:organization_fields) do
+          <<~FIELDS
+            id
+            groups(search: "zeta", allAvailable: false, sort: "similarity") {
+              nodes {
+                fullPath
+              }
+            }
+          FIELDS
+        end
+
+        it 'ranks the closest match first' do
+          request_organization
+
+          expect(groups.pluck('fullPath')).to eq([closest_match.full_path, distant_match.full_path])
+        end
+
+        context 'when the scope is not bounded by membership' do
+          let(:organization_fields) do
+            <<~FIELDS
+              id
+              groups(search: "zeta", allAvailable: true, sort: "similarity") {
+                nodes {
+                  fullPath
+                }
+              }
+            FIELDS
+          end
+
+          it 'falls back to id_desc' do
+            request_organization
+
+            expect(groups.pluck('fullPath')).to eq([distant_match.full_path, closest_match.full_path])
+          end
+        end
+      end
+
+      context 'with `sort: "storage_size_keyset_desc"`' do
+        # The larger group has the lower ID, so honoring the sort would list it first, while
+        # the `id_desc` fallback lists it last.
+        let_it_be(:large_group) do
+          create(:group, :private, name: 'storage-large', organization: organization) do |g|
+            g.add_developer(user)
+            create(:project, namespace: g,
+              statistics: build(:project_statistics, namespace: g, storage_size: 200.megabytes))
+          end
+        end
+
+        let_it_be(:small_group) do
+          create(:group, :private, name: 'storage-small', organization: organization) do |g|
+            g.add_developer(user)
+            create(:project, namespace: g,
+              statistics: build(:project_statistics, namespace: g, storage_size: 1.megabyte))
+          end
+        end
+
+        let(:organization_fields) do
+          <<~FIELDS
+            id
+            groups(search: "storage", sort: "storage_size_keyset_desc") {
+              nodes {
+                fullPath
+              }
+            }
+          FIELDS
+        end
+
+        it 'drops the sort for a non-admin' do
+          request_organization
+
+          expect(groups.pluck('fullPath')).to eq([small_group.full_path, large_group.full_path])
         end
       end
 
@@ -468,8 +565,16 @@ RSpec.describe 'getting organization information', feature_category: :organizati
       end
 
       describe 'project sorting' do
-        let_it_be(:another_project) { create(:project, organization: organization) { |p| p.add_developer(user) } }
-        let_it_be(:another_project2) { create(:project, organization: organization) { |p| p.add_developer(user) } }
+        # Letter-only names that bracket the factory's "Project N Name", so the name order does not
+        # depend on the database collation or the sequence number.
+        let_it_be(:another_project) do
+          create(:project, name: 'Alpha', organization: organization) { |p| p.add_developer(user) }
+        end
+
+        let_it_be(:another_project2) do
+          create(:project, name: 'Zulu', organization: organization) { |p| p.add_developer(user) }
+        end
+
         let_it_be(:all_projects) { [another_project2, another_project, project] }
         let_it_be(:first_param) { 2 }
         let_it_be(:data_path) { [:organization, :projects] }

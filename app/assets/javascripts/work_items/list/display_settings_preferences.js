@@ -1,6 +1,7 @@
 import produce from 'immer';
 import { __ } from '~/locale';
 import { createAlert } from '~/alert';
+import { getStorageValue, saveStorageValue } from '~/lib/utils/local_storage';
 import updateWorkItemListUserPreference from '~/work_items/graphql/update_work_item_list_user_preferences.mutation.graphql';
 import updateWorkItemsDisplaySettings from '~/work_items/graphql/update_user_preferences.mutation.graphql';
 import getUserWorkItemsPreferences from '~/work_items/graphql/get_user_preferences.query.graphql';
@@ -21,8 +22,27 @@ export const alertPreferenceError = (error) =>
     error,
   });
 
-export const applicableMetadataFields = ({ isServiceDeskList, viewMode }) =>
+// Signed-out users cannot save preferences on the server, so the browser keeps them instead.
+const signedOutDisplaySettingsKey = (namespace) => `${namespace}-work-items-display-settings`;
+
+export const getSignedOutDisplaySettings = (namespace) => {
+  const { exists, value } = getStorageValue(signedOutDisplaySettingsKey(namespace));
+  return exists ? value : {};
+};
+
+export const saveSignedOutDisplaySettings = (namespace, displaySettings) => {
+  try {
+    saveStorageValue(signedOutDisplaySettingsKey(namespace), displaySettings);
+  } catch {
+    // Storage may be full; the settings then last only until the page reloads.
+  }
+};
+
+export const applicableMetadataFields = ({ isServiceDeskList, viewMode, hasAiSessions = false }) =>
   WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS_SORTED.filter((item) => {
+    if (item.key === METADATA_KEYS.AI_SESSION) {
+      return viewMode === VIEW_MODE_BOARD && hasAiSessions;
+    }
     // The board card has no markup for some fields, so they get no toggle there.
     if (viewMode === VIEW_MODE_BOARD && !item.isAvailableInBoard) {
       return false;

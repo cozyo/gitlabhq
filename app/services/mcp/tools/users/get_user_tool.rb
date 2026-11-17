@@ -22,12 +22,6 @@ module Mcp
           params[:me] ? 'currentUser' : 'user'
         end
 
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
-        end
-
         private
 
         # Enforced in Ruby instead of a schema oneOf: a root-level oneOf would stop

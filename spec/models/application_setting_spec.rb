@@ -18,6 +18,11 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
   it { expect(setting).to have_db_column(:auto_devops_enabled) }
 
   describe 'default values' do
+    it 'provides the default when application settings fall back to fake settings' do
+      expect(described_class.defaults[:default_remove_source_branch_after_merge]).to be(true)
+      expect(described_class.defaults).to include(pages_domain_create_limit: 20, pages_domain_verify_limit: 5)
+    end
+
     it 'has correct default values', :do_not_mock_admin_mode_setting do
       is_expected.to have_attributes(
         id: 1,
@@ -56,9 +61,16 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         ci_job_trace_update_interval: described_class::CI_JOB_TRACE_UPDATE_INTERVAL_DEFAULT,
         ci_job_trace_update_interval_when_being_watched:
           described_class::CI_JOB_TRACE_UPDATE_INTERVAL_WHEN_BEING_WATCHED_DEFAULT,
+        ci_lint_api_require_authentication: false,
         ci_max_caches_per_job: 4,
         ci_max_includes: 150,
+        ci_max_runner_managers_per_runner: 100_000,
         ci_max_total_yaml_size_bytes: 314572800,
+        ci_runner_manager_cap_deletions_per_run: 1_000,
+        ci_runner_manager_cap_cleanup_backlog_limit: 10_000,
+        ci_runner_manager_creation_ceiling: 150_000,
+        ci_stale_runner_managers_cleanup_deletions_per_run: 500,
+        ci_stale_runner_managers_cleanup_backlog_limit: 5_000,
         code_suggestions_api_rate_limit: 60,
         commit_email_hostname: "users.noreply.#{Gitlab.config.gitlab.host}",
         concurrent_bitbucket_import_jobs_limit: 100,
@@ -77,6 +89,7 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         container_registry_vendor: '',
         container_registry_version: '',
         create_organization_api_limit: 10,
+        cross_reference_checks_limit: 800,
         custom_http_clone_url_root: nil,
         decompress_archive_file_timeout: 210,
         security_update_scheduler_max_concurrency: 30,
@@ -95,6 +108,7 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         default_project_creation: Settings.gitlab['default_project_creation'],
         default_project_visibility: Settings.gitlab.default_projects_features['visibility_level'],
         default_projects_limit: Settings.gitlab['default_projects_limit'],
+        default_remove_source_branch_after_merge: true,
         default_snippet_visibility: Settings.gitlab.default_projects_features['visibility_level'],
         default_syntax_highlighting_theme: 1,
         deletion_adjourned_period: 30,
@@ -114,8 +128,16 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         block_jwt_for_reclaimed_paths: true,
         disabled_oauth_sign_in_sources: [],
         dns_rebinding_protection_enabled: Settings.gitlab['dns_rebinding_protection_enabled'],
+        discussions_resolve_limit: 120,
+        merge_requests_rebase_limit: 30,
+        draft_notes_create_limit: 0,
+        pages_domain_create_limit: 20,
+        pages_domain_verify_limit: 5,
         domain_allowlist: Settings.gitlab['domain_allowlist'],
         downstream_pipeline_trigger_limit_per_project_user_sha: 0,
+        environment_delete_rows_limit_per_user: 20_000,
+        feature_flag_user_list_write_bytes_limit_per_user: 16.megabytes,
+        job_cancel_limit_per_user_project: 150,
         job_erase_limit_per_user_project: 400,
         job_play_limit_per_user_project: 200,
         job_retry_limit_per_user_project: 320,
@@ -138,20 +160,27 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         external_pipeline_validation_service_url: nil,
         first_day_of_week: 0,
         floc_enabled: false,
+        git_push_per_project_limit: 600,
         git_push_pipeline_limit: 4,
         gitaly_timeout_default: 55,
         gitaly_timeout_fast: 10,
         gitaly_timeout_medium: 30,
+        github_gists_import_limit: 6,
         gitlab_dedicated_instance: false,
         gitlab_environment_toolkit_instance: false,
         gitlab_product_usage_data_enabled: Settings.gitlab['initial_gitlab_product_usage_data'],
         gitlab_shell_operation_limit: 600,
+        gitlab_shell_operation_per_actor_limit: 6000,
         global_search_block_anonymous_searches_enabled: false,
         global_search_groups_enabled: true,
         global_search_work_items_enabled: true,
         global_search_merge_requests_enabled: true,
         global_search_snippet_titles_enabled: true,
         global_search_users_enabled: true,
+        glql_db_seconds_per_ip_limit: 0,
+        glql_db_seconds_per_query_limit: 0,
+        glql_db_seconds_per_user_limit: 0,
+        glql_duo_db_seconds_per_user_limit: 0,
         gravatar_enabled: Settings.gravatar['enabled'],
         group_api_limit: 400,
         group_archive_unarchive_api_limit: 60,
@@ -161,6 +190,8 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         group_import_limit: 6,
         group_invited_groups_api_limit: 60,
         group_projects_api_limit: 600,
+        group_relations_export_download_limit: 100,
+        group_relations_export_limit: 6,
         group_shared_groups_api_limit: 60,
         groups_api_limit: 200,
         help_page_documentation_base_url: 'https://docs.gitlab.com',
@@ -178,10 +209,13 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         instance_token_prefix: '',
         invitation_flow_enforcement: false,
         invisible_captcha_enabled: false,
+        issuable_csv_import_limit: 20,
         issues_create_limit: 300,
+        work_item_move_limit: 30,
         jira_connect_public_key_storage_enabled: false,
         kroki_formats: { 'blockdiag' => false, 'bpmn' => false, 'excalidraw' => false, 'mermaid' => false },
         kroki_diagram_proxy_enabled: false,
+        label_delete_limit: 120,
         local_markdown_version: 0,
         lock_maven_package_requests_forwarding: false,
         lock_npm_package_requests_forwarding: false,
@@ -206,7 +240,10 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         max_terraform_state_size_bytes: 0,
         max_yaml_depth: 100,
         max_yaml_size_bytes: 2.megabytes,
+        markdown_upload_limit_megabytes_per_day: 10_240,
         members_delete_limit: 60,
+        merge_requests_create_limit: 0,
+        milestone_destroy_limit: 10,
         minimum_language_server_version: '0.1.0',
         minimum_password_length: ApplicationSettingImplementation::DEFAULT_MINIMUM_PASSWORD_LENGTH,
         mirror_available: true,
@@ -215,6 +252,7 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         notify_on_unknown_sign_in: true,
         npm_package_requests_forwarding: true,
         nuget_skip_metadata_url_validation: false,
+        o11y_provisioner_url: '',
         organization_cluster_agent_authorization_enabled: false,
         outbound_local_requests_whitelist: [],
         package_registry_allow_anyone_to_pull_option: true,
@@ -225,10 +263,16 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         password_authentication_enabled_for_git: true,
         password_authentication_enabled_for_web: Settings.gitlab['signin_enabled'],
         personal_access_token_prefix: 'glpat-',
+        pages_deployments_api_limit: 2000,
         pg_ash_sample_interval_seconds: 1,
         pg_ash_sampling_enabled: false,
         pipeline_cancel_limit_per_user_project: 120,
         pipeline_retry_limit_per_user_project: 200,
+        runner_job_list_completed_statuses_limit_per_user: 330,
+        runner_job_list_project_filtered_limit_per_user: 330,
+        runner_manager_list_limit_per_user: 300_000,
+        pipeline_schedule_management_limit_per_user: 300,
+        pipeline_trigger_management_limit_per_user: 300,
         plantuml_enabled: false,
         plantuml_diagram_proxy_enabled: false,
         project_api_limit: 400,
@@ -240,9 +284,17 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         project_import_limit: 6,
         project_invited_groups_api_limit: 60,
         project_jobs_api_rate_limit: 600,
+        project_relations_export_download_limit: 100,
+        project_relations_export_limit: 6,
+        project_repositories_archive_limit: 200,
+        project_repositories_archive_unauthenticated_limit: 100,
+        project_repositories_blame_limit: 400,
+        project_repositories_blame_unauthenticated_limit: 400,
         project_repositories_blobs_batch_limit: 5,
+        project_repository_commits_api_limit: 5000,
         projects_api_limit: 2000,
         projects_api_rate_limit_unauthenticated: 400,
+        protected_branch_write_limit: 5000,
         protected_ci_variables: true,
         protected_paths: ApplicationSettingImplementation::DEFAULT_PROTECTED_PATHS,
         protected_paths_for_get_request: ApplicationSettingImplementation::DEFAULT_PROTECTED_PATHS_FOR_GET_REQUEST,
@@ -257,6 +309,10 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         reindexing_minimum_index_size: 1.gigabyte,
         reindexing_minimum_relative_bloat_size: 0.2,
         relation_export_batch_size: 50,
+        release_evidence_collections_limit_per_user: 10,
+        release_evidence_max_size_bytes: 2.megabytes,
+        release_writes_limit_per_project: 300,
+        release_writes_limit_per_user: 600,
         remember_me_enabled: true,
         repository_checks_enabled: true,
         repository_storages_weighted: { 'default' => 100 },
@@ -275,6 +331,7 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         runner_jobs_request_api_limit: 2000,
         runner_jobs_patch_trace_api_limit: 200,
         runner_jobs_endpoints_api_limit: 200,
+        runner_manager_creation_limit: 1000,
         search_rate_limit: 30,
         search_rate_limit_allowlist: [],
         search_rate_limit_unauthenticated: 10,
@@ -323,6 +380,7 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         throttle_unauthenticated_git_http_period_in_seconds: 3600,
         throttle_unauthenticated_git_http_requests_per_period: 3600,
         time_tracking_limit_to_hours: false,
+        todos_list_api_limit: 300,
         top_level_group_creation_enabled: true,
         two_factor_grace_period: 48,
         unique_ips_limit_enabled: false,
@@ -349,6 +407,8 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         users_api_limit_status: 240,
         users_get_by_id_limit: 300,
         users_get_by_id_limit_allowlist: [],
+        work_item_hierarchy_add_children_limit: 300,
+        work_item_update_limit: 1000,
         valid_runner_registrars: ApplicationSettingImplementation::VALID_RUNNER_REGISTRAR_TYPES,
         vscode_extension_marketplace: {
           'enabled' => false,
@@ -359,8 +419,15 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         vscode_extension_marketplace_extension_host_domain:
           ::WebIde::ExtensionMarketplace::DEFAULT_EXTENSION_HOST_DOMAIN,
         vscode_extension_marketplace_single_origin_fallback_enabled: true,
+        group_hooks_create_limit: 10,
+        project_hooks_create_limit: 5,
+        system_hooks_create_limit: 5,
         web_hook_event_resend_limit: 5,
         web_hook_test_limit: 5,
+        wiki_read_request_limit_unauthenticated: 500,
+        merge_request_diffs_page_request_limit: 120,
+        ipv6_rate_limit_prefix_length: Gitlab::RateLimit::IpBucket::DEFAULT_IPV6_PREFIX_LENGTH,
+        merge_request_diff_resources_request_limit: 360,
         whats_new_variant: 'all_tiers', # changed from 0 to "all_tiers" due to enum conversion
         wiki_asciidoc_allow_uri_includes: false,
         wiki_page_max_content_bytes: 5.megabytes,
@@ -542,6 +609,49 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
     it { is_expected.not_to allow_value('ari:cloud:ecosystem::app/too-short').for(:jira_forge_app_id) }
     it { is_expected.not_to allow_value("ari:cloud:ecosystem::app/#{'a' * 300}").for(:jira_forge_app_id) }
 
+    describe 'jira_connect_domain_allowlist' do
+      it { is_expected.to allow_value([]).for(:jira_connect_domain_allowlist) }
+
+      it 'allows valid domain names' do
+        expect(setting).to be_valid
+        setting.jira_connect_domain_allowlist = %w[test.atlassian.net example.com]
+
+        expect(setting).to be_valid
+      end
+
+      it 'normalizes entries on assignment' do
+        setting.jira_connect_domain_allowlist = ['HTTPS://Test.Atlassian.net:443/', 'example.com/']
+        setting.valid?
+
+        expect(setting.jira_connect_domain_allowlist)
+          .to contain_exactly('test.atlassian.net', 'example.com')
+      end
+
+      it 'rejects invalid domain names' do
+        setting.jira_connect_domain_allowlist = ['not a domain']
+
+        expect(setting).not_to be_valid
+        expect(setting.errors[:jira_connect_domain_allowlist]).to include(
+          "'not a domain' is not a valid domain name"
+        )
+      end
+
+      it 'rejects entries that are not host names' do
+        setting.jira_connect_domain_allowlist = ['.', '-', 'a..b']
+
+        expect(setting).not_to be_valid
+        expect(setting.errors[:jira_connect_domain_allowlist].size).to eq(3)
+      end
+
+      it 'exposes and persists the raw newline-separated list' do
+        setting.jira_connect_domain_allowlist_raw = "test.atlassian.net\nexample.com\n"
+        setting.save!
+
+        expect(setting.jira_connect_domain_allowlist).to contain_exactly('test.atlassian.net', 'example.com')
+        expect(setting.reload.jira_connect_domain_allowlist_raw).to eq("example.com\ntest.atlassian.net")
+      end
+    end
+
     # These have no jsonb_accessor default, so GET serialises them as null and a
     # replayed PUT must not be rejected by the integrations schema.
     %i[jira_connect_additional_audience_url jira_forge_app_id].each do |attribute|
@@ -680,6 +790,19 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
 
     context 'for validating the group_settings jsonb_column`s atrributes' do
       it { is_expected.to allow_values([true, false]).for(:top_level_group_creation_enabled) }
+
+      it 'accepts a transitive_sharing_cutoff_at time' do
+        setting.transitive_sharing_cutoff_at = Time.current
+
+        expect(setting).to be_valid
+      end
+    end
+
+    context 'for project defaults' do
+      it 'accepts boolean values and rejects other values', :aggregate_failures do
+        expect(setting).to allow_values(true, false).for(:default_remove_source_branch_after_merge)
+        expect(setting).not_to allow_value(nil).for(:default_remove_source_branch_after_merge)
+      end
     end
 
     context 'for non-null integer attributes starting from 0' do
@@ -694,51 +817,88 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
           decompress_archive_file_timeout
           dependency_proxy_ttl_group_policy_worker_capacity
           downstream_pipeline_trigger_limit_per_project_user_sha
+          environment_delete_rows_limit_per_user
+          feature_flag_user_list_write_bytes_limit_per_user
           pipeline_delete_limit_per_user_project
+          git_push_per_project_limit
+          github_gists_import_limit
           gitlab_shell_operation_limit
+          gitlab_shell_operation_per_actor_limit
+          glql_db_seconds_per_ip_limit
+          glql_db_seconds_per_query_limit
+          glql_db_seconds_per_user_limit
+          glql_duo_db_seconds_per_user_limit
           group_api_limit
           group_projects_api_limit
           group_shared_groups_api_limit
           groups_api_limit
           inactive_projects_min_size_mb
+          issuable_csv_import_limit
           issues_create_limit
+          work_item_move_limit
+          job_cancel_limit_per_user_project
           job_erase_limit_per_user_project
           job_play_limit_per_user_project
           job_retry_limit_per_user_project
           jobs_per_stage_page_size
+          label_delete_limit
           max_decompressed_archive_size
           max_export_size
           max_import_remote_file_size
           max_import_size
           max_pages_custom_domains_per_project
           max_terraform_state_size_bytes
+          markdown_upload_limit_megabytes_per_day
           members_delete_limit
+          milestone_destroy_limit
           notes_create_limit
+          pages_deployments_api_limit
           pages_extra_deployments_default_expiry_seconds
           package_registry_cleanup_policies_worker_capacity
           packages_cleanup_package_file_worker_capacity
           pipeline_cancel_limit_per_user_project
           pipeline_limit_per_project_user_sha
           pipeline_retry_limit_per_user_project
+          pipeline_schedule_management_limit_per_user
+          pipeline_trigger_management_limit_per_user
           create_organization_api_limit
+          cross_reference_checks_limit
           project_api_limit
           project_create_limit
           group_create_limit
           group_deletion_jobs_concurrency_limit
+          group_relations_export_download_limit
+          group_relations_export_limit
           project_deletion_jobs_concurrency_limit
+          project_relations_export_download_limit
+          project_relations_export_limit
+          project_repositories_archive_limit
+          project_repositories_archive_unauthenticated_limit
+          project_repositories_blame_limit
+          project_repositories_blame_unauthenticated_limit
           project_repositories_blobs_batch_limit
+          project_repository_commits_api_limit
           projects_api_limit
           projects_api_rate_limit_unauthenticated
+          protected_branch_write_limit
           raw_blob_request_limit
           raw_blob_request_limit_unauthenticated
+          release_evidence_collections_limit_per_user
+          release_writes_limit_per_project
+          release_writes_limit_per_user
           runner_jobs_request_api_limit
           runner_jobs_patch_trace_api_limit
           runner_jobs_endpoints_api_limit
+          runner_job_list_completed_statuses_limit_per_user
+          runner_job_list_project_filtered_limit_per_user
+          runner_manager_creation_limit
+          runner_manager_list_limit_per_user
           search_rate_limit
           search_rate_limit_unauthenticated
           sidekiq_job_limiter_compression_threshold_bytes
           sidekiq_job_limiter_limit_bytes
           terminal_max_session_time
+          todos_list_api_limit
           user_contributed_projects_api_limit
           user_projects_api_limit
           user_starred_projects_api_limit
@@ -752,8 +912,22 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
           users_api_limit_gpg_key
           git_push_pipeline_limit
           pipeline_limit_per_user
+          group_hooks_create_limit
+          discussions_resolve_limit
+          merge_requests_create_limit
+          merge_requests_rebase_limit
+          draft_notes_create_limit
+          pages_domain_create_limit
+          pages_domain_verify_limit
+          project_hooks_create_limit
+          system_hooks_create_limit
           web_hook_event_resend_limit
           web_hook_test_limit
+          wiki_read_request_limit_unauthenticated
+          merge_request_diffs_page_request_limit
+          merge_request_diff_resources_request_limit
+          work_item_hierarchy_add_children_limit
+          work_item_update_limit
         ]
       end
 
@@ -1222,6 +1396,11 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
       end
     end
 
+    it 'validates ipv6_rate_limit_prefix_length is an integer from 48 to 128' do
+      is_expected.to validate_numericality_of(:ipv6_rate_limit_prefix_length)
+        .only_integer.is_greater_than_or_equal_to(48).is_less_than_or_equal_to(128)
+    end
+
     it 'validates deletion_adjourned_period' do
       is_expected.to validate_numericality_of(:deletion_adjourned_period)
         .is_greater_than(0).is_less_than_or_equal_to(90)
@@ -1229,6 +1408,48 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
 
     it 'validates ci_max_caches_per_job is a positive integer' do
       is_expected.to validate_numericality_of(:ci_max_caches_per_job)
+        .only_integer
+        .is_greater_than(0)
+    end
+
+    it 'validates ci_max_runner_managers_per_runner is a non-negative integer' do
+      is_expected.to validate_numericality_of(:ci_max_runner_managers_per_runner)
+        .only_integer
+        .is_greater_than_or_equal_to(0)
+    end
+
+    it 'validates ci_runner_manager_creation_ceiling is a non-negative integer' do
+      is_expected.to validate_numericality_of(:ci_runner_manager_creation_ceiling)
+        .only_integer
+        .is_greater_than_or_equal_to(0)
+    end
+
+    it 'validates ci_runner_manager_cap_deletions_per_run is a positive integer' do
+      is_expected.to validate_numericality_of(:ci_runner_manager_cap_deletions_per_run)
+        .only_integer
+        .is_greater_than(0)
+    end
+
+    it 'validates release_evidence_max_size_bytes is a non-negative integer' do
+      is_expected.to validate_numericality_of(:release_evidence_max_size_bytes)
+        .only_integer
+        .is_greater_than_or_equal_to(0)
+    end
+
+    it 'validates ci_runner_manager_cap_cleanup_backlog_limit is a positive integer' do
+      is_expected.to validate_numericality_of(:ci_runner_manager_cap_cleanup_backlog_limit)
+        .only_integer
+        .is_greater_than(0)
+    end
+
+    it 'validates ci_stale_runner_managers_cleanup_deletions_per_run is a positive integer' do
+      is_expected.to validate_numericality_of(:ci_stale_runner_managers_cleanup_deletions_per_run)
+        .only_integer
+        .is_greater_than(0)
+    end
+
+    it 'validates ci_stale_runner_managers_cleanup_backlog_limit is a positive integer' do
+      is_expected.to validate_numericality_of(:ci_stale_runner_managers_cleanup_backlog_limit)
         .only_integer
         .is_greater_than(0)
     end
@@ -1442,46 +1663,6 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
           it { is_expected.to validate_presence_of(field) }
           it { is_expected.to allow_value(*KeyRestrictionValidator.supported_key_restrictions(type)).for(field) }
           it { is_expected.not_to allow_value(128).for(field) }
-        end
-      end
-    end
-
-    describe '#ensure_key_restrictions!' do
-      context 'with non-compliant FIPS settings' do
-        before do
-          setting.update_columns(
-            rsa_key_restriction: 1024,
-            dsa_key_restriction: 0,
-            ecdsa_key_restriction: 521,
-            ed25519_key_restriction: -1,
-            ecdsa_sk_key_restriction: 0,
-            ed25519_sk_key_restriction: 0
-          )
-        end
-
-        context 'in non-FIPS mode', fips_mode: false do
-          it 'keeps existing key restrictions' do
-            expect { setting.ensure_key_restrictions! }.not_to change { setting.valid? }
-            expect(setting).to be_valid
-            expect(setting.rsa_key_restriction).to eq(1024)
-            expect(setting.dsa_key_restriction).to eq(0)
-            expect(setting.ecdsa_key_restriction).to eq(521)
-            expect(setting.ed25519_key_restriction).to eq(-1)
-            expect(setting.ecdsa_sk_key_restriction).to eq(0)
-            expect(setting.ed25519_sk_key_restriction).to eq(0)
-          end
-        end
-
-        context 'in FIPS mode', :fips_mode do
-          it 'updates key restrictions to meet FIPS compliance' do
-            expect { setting.ensure_key_restrictions! }.to change { setting.valid? }.from(false).to(true)
-            expect(setting.rsa_key_restriction).to eq(3072)
-            expect(setting.dsa_key_restriction).to eq(-1)
-            expect(setting.ecdsa_key_restriction).to eq(521)
-            expect(setting.ed25519_key_restriction).to eq(-1)
-            expect(setting.ecdsa_sk_key_restriction).to eq(256)
-            expect(setting.ed25519_sk_key_restriction).to eq(256)
-          end
         end
       end
     end
@@ -2450,6 +2631,30 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
     end
   end
 
+  describe '.create_from_defaults' do
+    let(:rollout_flag) { :"markdown_cache_stochastic_rollout_#{Gitlab::MarkdownCache::CACHE_COMMONMARK_VERSION}" }
+
+    before do
+      stub_const('Gitlab::MarkdownCache::CACHE_COMMONMARK_VERSION_PREVIOUS_SHIFTED',
+        (Gitlab::MarkdownCache::CACHE_COMMONMARK_VERSION - 1) << 16)
+      allow(Feature).to receive(:enabled?).and_call_original
+    end
+
+    it 'renders the Markdown cache without checking the cache rollout flag' do
+      expect(Feature).not_to receive(:enabled?).with(rollout_flag, any_args)
+
+      setting = described_class.create_from_defaults
+
+      expect(setting.reload).to have_attributes(
+        cached_markdown_version: setting.cached_markdown_version_for_write,
+        help_page_text_html: '',
+        shared_runners_text_html: '',
+        after_sign_up_text_html: ''
+      )
+      expect(setting.skip_markdown_cache_validation?).to be(false)
+    end
+  end
+
   context 'when restrict creating duplicates' do
     let!(:current_settings) { described_class.create_from_defaults }
 
@@ -2538,6 +2743,16 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         it 'returns true' do
           expect(setting.reload.performance_bar_enabled).to be_truthy
         end
+      end
+    end
+  end
+
+  describe '#project_defaults' do
+    context 'for json schema validation' do
+      it 'allows only known keys', :aggregate_failures do
+        is_expected.to allow_value({}).for(:project_defaults)
+        is_expected.to allow_value({ 'default_remove_source_branch_after_merge' => false }).for(:project_defaults)
+        is_expected.not_to allow_value({ 'foo' => 'bar' }).for(:project_defaults)
       end
     end
   end
@@ -2665,28 +2880,40 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
       end
     end
 
-    describe 'dual-write to legacy columns' do
-      it 'syncs diff limits to legacy columns on save', :aggregate_failures do
-        setting.update_columns(diff_max_patch_bytes: 1, diff_max_files: 1, diff_max_lines: 1)
-        setting.update!(diff_limits: {
-          diff_max_patch_bytes: 300_000,
-          diff_max_files: 2000,
-          diff_max_lines: 60_000,
-          diff_max_versions: 1_000,
-          diff_max_commits: 1_000_000
-        })
+    describe 'legacy diff limit columns' do
+      where(:attrs) do
+        [
+          { diff_limits: { diff_max_patch_bytes: 300_000, diff_max_files: 2000, diff_max_lines: 60_000,
+                           diff_max_versions: 1_000, diff_max_commits: 1_000_000 } },
+          { diff_max_patch_bytes: 300_000, diff_max_files: 2000, diff_max_lines: 60_000 }
+        ]
+      end
 
-        legacy_diff_limits = described_class.connection.select_one(<<~SQL)
-          SELECT diff_max_patch_bytes, diff_max_files, diff_max_lines
-          FROM application_settings
-          WHERE id = #{setting.id}
-        SQL
+      with_them do
+        it 'reads and writes only diff_limits', :aggregate_failures do
+          described_class.where(id: setting.id).update_all(
+            diff_max_patch_bytes: 1, diff_max_files: 1, diff_max_lines: 1
+          )
 
-        expect(legacy_diff_limits).to include(
-          'diff_max_patch_bytes' => 300_000,
-          'diff_max_files' => 2000,
-          'diff_max_lines' => 60_000
-        )
+          setting.update!(attrs)
+
+          legacy_diff_limits = described_class.connection.select_one(<<~SQL)
+            SELECT diff_max_patch_bytes, diff_max_files, diff_max_lines
+            FROM application_settings
+            WHERE id = #{setting.id}
+          SQL
+
+          expect(legacy_diff_limits).to include(
+            'diff_max_patch_bytes' => 1,
+            'diff_max_files' => 1,
+            'diff_max_lines' => 1
+          )
+          expect(setting.reload).to have_attributes(
+            diff_max_patch_bytes: 300_000,
+            diff_max_files: 2000,
+            diff_max_lines: 60_000
+          )
+        end
       end
     end
 
@@ -3428,6 +3655,57 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
     end
   end
 
+  describe '#o11y_settings' do
+    # valid json
+    it { is_expected.to allow_value({}).for(:o11y_settings) }
+    it { is_expected.to allow_value({ o11y_provisioner_url: 'https://provisioner.example.com' }).for(:o11y_settings) }
+
+    # invalid json
+    it { is_expected.not_to allow_value({ o11y_provisioner_url: 1 }).for(:o11y_settings) }
+    it { is_expected.not_to allow_value({ o11y_provisioner_url: "https://#{'a' * 256}" }).for(:o11y_settings) }
+    it { is_expected.not_to allow_value({ invalid_key: 'value' }).for(:o11y_settings) }
+
+    describe '#o11y_provisioner_url' do
+      it { is_expected.to allow_value('').for(:o11y_provisioner_url) }
+      it { is_expected.to allow_value('https://provisioner.example.com/api/v1/provision_requests').for(:o11y_provisioner_url) }
+      it { is_expected.not_to allow_value('not a url').for(:o11y_provisioner_url) }
+      it { is_expected.not_to allow_value('ftp://provisioner.example.com').for(:o11y_provisioner_url) }
+      it { is_expected.not_to allow_value('http://provisioner.example.com').for(:o11y_provisioner_url) }
+
+      it 'is stored in o11y_settings' do
+        setting.o11y_provisioner_url = 'https://provisioner.example.com'
+
+        expect(setting.o11y_settings).to eq('o11y_provisioner_url' => 'https://provisioner.example.com')
+      end
+    end
+  end
+
+  describe '#o11y_provisioner_api_key' do
+    let(:api_key) { SecureRandom.hex(32) }
+
+    it { is_expected.to allow_value(nil).for(:o11y_provisioner_api_key) }
+    it { is_expected.to allow_value(api_key).for(:o11y_provisioner_api_key) }
+    it { is_expected.to allow_value('a' * 510).for(:o11y_provisioner_api_key) }
+    it { is_expected.not_to allow_value('a' * 511).for(:o11y_provisioner_api_key) }
+
+    it 'is a sensitive attribute, so audit events and serialization omit it' do
+      expect(described_class.sensitive_attributes).to include(:o11y_provisioner_api_key)
+    end
+
+    it 'encrypts and decrypts the value' do
+      setting.o11y_provisioner_api_key = api_key
+      setting.save!
+
+      encrypted_value = described_class.connection.select_value(
+        "SELECT o11y_provisioner_api_key FROM application_settings WHERE id = #{setting.id}"
+      )
+      expect(encrypted_value).not_to include(api_key)
+
+      setting.reload
+      expect(setting.o11y_provisioner_api_key).to eq(api_key)
+    end
+  end
+
   describe '#custom_default_search_scope_set?' do
     context 'when it is set to empty string' do
       it 'returns false' do
@@ -3457,64 +3735,50 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
   describe '#granular_tokens_enforced?' do
     subject(:granular_tokens_enforced?) { setting.granular_tokens_enforced? }
 
-    context 'when `granular_personal_access_tokens_enforcement` feature flag is disabled' do
+    context 'when enforce_granular_tokens is false' do
       before do
-        stub_feature_flags(granular_personal_access_tokens_enforcement: false)
+        setting.update!(enforce_granular_tokens: false)
       end
 
       it { is_expected.to be false }
     end
 
-    context 'when `granular_personal_access_tokens_enforcement` feature flag is enabled' do
-      before do
-        stub_feature_flags(granular_personal_access_tokens_enforcement: true)
-      end
-
-      context 'when enforce_granular_tokens is false' do
+    context 'when enforce_granular_tokens is true' do
+      context 'when granular_token_enforced_after is in the future' do
         before do
-          setting.update!(enforce_granular_tokens: false)
+          setting.update!(
+            enforce_granular_tokens: true,
+            granular_tokens_enforced_after: 1.month.from_now.to_date
+          )
         end
 
         it { is_expected.to be false }
       end
 
-      context 'when enforce_granular_tokens is true' do
-        context 'when granular_token_enforced_after is in the future' do
-          before do
-            setting.update!(
+      context 'when granular_token_enforced_after is today' do
+        before do
+          setting.update!(
+            enforce_granular_tokens: true,
+            granular_tokens_enforced_after: Date.current
+          )
+        end
+
+        it { is_expected.to be true }
+      end
+
+      context 'when granular_token_enforced_after is in the past' do
+        before do
+          setting.update_columns(
+            personal_access_token_settings: {
               enforce_granular_tokens: true,
-              granular_tokens_enforced_after: 1.month.from_now.to_date
-            )
-          end
+              granular_tokens_enforced_after: 1.month.ago.to_date
+            }
+          )
 
-          it { is_expected.to be false }
+          setting.reload
         end
 
-        context 'when granular_token_enforced_after is today' do
-          before do
-            setting.update!(
-              enforce_granular_tokens: true,
-              granular_tokens_enforced_after: Date.current
-            )
-          end
-
-          it { is_expected.to be true }
-        end
-
-        context 'when granular_token_enforced_after is in the past' do
-          before do
-            setting.update_columns(
-              personal_access_token_settings: {
-                enforce_granular_tokens: true,
-                granular_tokens_enforced_after: 1.month.ago.to_date
-              }
-            )
-
-            setting.reload
-          end
-
-          it { is_expected.to be true }
-        end
+        it { is_expected.to be true }
       end
     end
   end

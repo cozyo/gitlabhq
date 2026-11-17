@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
-group: Utilization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Usage Visibility
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Understand how GitLab Credits work and view your credit usage.
 title: GitLab Credits and usage billing
 ---
@@ -19,6 +19,7 @@ title: GitLab Credits and usage billing
 - GitLab Duo Agent Platform and GitLab Credits supported on GitLab 18.8 and later.
 - Introduced for community subscriptions in GitLab 18.11.
 - Credit usage order changed in GitLab 19.4.
+- Billing for retried LLM calls for self-hosted models [removed](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7381) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -33,8 +34,6 @@ You are billed for features that are [generally available](../policy/development
 Some pre-release features also incur usage charges. If charges apply, the feature's documentation page notes this.
 
 Billing occurs at the root namespace or top-level group level, not at the project level.
-Credit usage is attributed to the subject who performs the action, regardless of which project they are using the features in.
-A subject is either a human user or a non-human subject (for example, a service account or a bot running an automated flow).
 
 All usage in a root namespace or top-level group is consolidated for billing purposes.
 
@@ -61,6 +60,7 @@ The following features are usage-based and available with GitLab Credits.
 
 These features use a different consumption model:
 
+- [GitLab Orbit](gitlab_orbit_credit_usage.md)
 - [GitLab Secrets Manager](../ci/secrets/secrets_manager/credit_usage.md)
 - [Hosted runners for GitLab Dedicated](../administration/dedicated/hosted_runners.md#usage-and-monitoring)
 
@@ -91,11 +91,10 @@ These credits are individual and cannot be shared between users.
 Included credits reset at the beginning of each month.
 Unused credits do not roll over to the next month.
 
-[Community program subscriptions](community_programs.md) do not receive included credits.
+Included credits are not allocated to:
 
-Non-human subjects do not receive included credits.
-Their consumption is billed at the namespace level from the monthly commitment pool and on-demand credits,
-in the same usage order as for human users.
+- [Community program subscriptions](community_programs.md)
+- Non-human subjects
 
 For more information about included credits, see [GitLab Promotions Terms & Conditions](https://about.gitlab.com/pricing/terms/).
 
@@ -163,6 +162,24 @@ GitLab Credits are consumed in the following order:
 Other credit types, such as One-Time Charge credits, might apply to your subscription.
 For details, contact your account team.
 
+## Billing subjects for credit usage
+
+Credit usage is billed to a subject, regardless of which project they use the feature in.
+
+A subject is either human (a user) or non-human (such as a service account),
+depending on how the feature runs:
+
+- When a user uses a feature directly, such as GitLab Duo Agentic Chat, usage is billed to that user.
+- When a flow runs as a service account, usage is billed to the namespace,
+  even if a user started the flow.
+  These flows include foundational flows, such as Code Review Flow, and custom flows.
+  For the full list, see [where composite identity is used](../user/duo_agent_platform/composite_identity.md#where-composite-identity-is-used).
+  Flows that a [scheduled automation](../user/duo_agent_platform/automations/_index.md#scheduled-automations)
+  runs are also billed to the namespace.
+
+Usage billed to the namespace draws from the monthly commitment pool and on-demand credits,
+in the same usage order as for human users.
+
 ## Usage billing terms
 
 When you buy a monthly commitment pool, you accept the usage billing terms, including on-demand credit usage.
@@ -190,7 +207,7 @@ Prerequisites:
 - You must be a billing account manager.
 
 1. Sign in to [Customers Portal](https://customers.gitlab.com/).
-1. On the relevant subscription card, select **GitLab Credits dashboard**.
+1. By the relevant subscription, select **GitLab Credits dashboard**.
 1. Select **Purchase monthly commitment** or **Increase monthly commitment**.
 1. Enter the number of credits you want to buy.
 1. Select **Review order**. Verify that the number of credits, customer information, and payment method are correct.
@@ -231,7 +248,7 @@ On the Free tier:
 Prerequisites:
 
 - You must be an administrator.
-- Your instance must be able to synchronize your subscription data with GitLab.
+- Your instance must synchronize your subscription data with GitLab.
 
 On the Premium and Ultimate tier:
 
@@ -256,9 +273,9 @@ On the Free tier:
 
 {{< /tabs >}}
 
-Your GitLab Credits are displayed in the Customers Portal in the subscription card and the GitLab Credits dashboard.
+Your GitLab Credits are displayed in Customers Portal by the subscription, and in the GitLab Credits dashboard.
 
-## Credit multipliers
+## Billing methods
 
 Credit usage is calculated based on the features and models they use.
 Some features have multiple model options to choose from, while other features use only one model.
@@ -269,17 +286,31 @@ This represents one interaction from the user's perspective.
 A model call represents the underlying API calls made to LLMs to fulfill a user request.
 A single user request might trigger multiple model calls. For example, one call to understand context and another call to generate a response.
 
-The number of LLM calls you get from one GitLab Credit depends on the [model](../user/duo_agent_platform/model_selection.md) you use.
-Newer, more complex models have a higher multiplier, so they cost more credits per call.
-
 You are charged for model usage based on the following billing methods:
 
 - Variable pricing for GitLab-managed models: A request is equivalent to a single LLM call. One flow makes one or many calls. The credit cost depends on the model used.
 - Variable pricing for self-hosted models: A request is equivalent to a single LLM call. One flow makes one or many calls. You can make eight requests with one credit for any [supported](../administration/gitlab_duo_self_hosted/supported_models_and_hardware_requirements.md#supported-models) or [compatible](../administration/gitlab_duo_self_hosted/supported_models_and_hardware_requirements.md#compatible-models) self-hosted model.
 - Flat pricing for GitLab Duo features: Each end-to-end execution consumes a pre-set amount of credits, regardless of how many LLM calls (GitLab-managed and self-hosted models) are made during execution. Features that run on a self-hosted model receive a 20% discount on the credits consumed for an execution.
-- Credit deduction for a failed execution depends on the offering:
-  - On GitLab.com with GitLab-managed models, a flow that fails before it completes deducts no credits, even if some LLM calls were already made.
-  - On GitLab Self-Managed with self-hosted models, for features that do not use a flat price, billing is based on individual LLM calls, not flow completion. Each call is metered when it starts, so calls made before a flow fails are still billed. This means a flow that fails partway through may still consume credits for the calls that were already initiated. For flat-priced features, the full flat price is charged even if the flow fails, regardless of how many LLM calls were actually made.
+
+### Failed executions
+
+Credit deduction for a failed execution depends on the offering:
+
+- On GitLab.com with GitLab-managed models, a flow that fails before it completes deducts no credits, even if some LLM calls were already made.
+- On GitLab Self-Managed with self-hosted models:
+  - For features that do not use a flat price, billing is based on individual LLM calls, not flow completion.
+  Each call is metered when it starts, so a call is billed even if the model returns an error.
+  Calls made before a flow fails are also billed.
+  This means a flow that fails partway through might still consume credits for the calls that were already initiated.
+  When a flow retries a call after a rate limit or server error from the model provider, the retry is not billed again.
+  - For flat-priced features, the full flat price is charged even if the flow fails, regardless of how many LLM calls were actually made.
+
+To confirm that your self-hosted model works before users consume credits, run a [functional verification check](../administration/gitlab_duo/configure/_index.md#run-a-functional-verification-check-for-agentic-chat), which does not consume credits.
+
+## Credit multipliers
+
+The number of LLM calls you get from one GitLab Credit depends on the [model](../user/duo_agent_platform/model_selection.md) you use.
+Newer, more complex models cost more, so you get fewer calls for each credit.
 
 ### Basic models
 
@@ -310,13 +341,19 @@ for premium models with optimized integration:
 | `gemini-3.8-flash`[^promotional-pricing-through]                 | 6.7                   |
 | `gpt-5-4-mini`                                                   | 6.7                   |
 | `glm-5.3`                                                        | 5.0                   |
+| `gpt-6.1-terra`[^short-context-window]                           | 5.0                   |
+| `gpt-6.1-terra`[^long-context-window]                            | 3.33                  |
+| `gemini-4-hydrogen`                                              | 3.33                  |
 | `gemini-3.5-flash`                                               | 3.3                   |
 | `gpt-5`                                                          | 3.3                   |
 | `gpt-5-codex`                                                    | 3.3                   |
 | `claude-sonnet-5`                                                | 3.2                   |
 | `claude-sonnet-5.5`                                              | 3.2                   |
+| `gemini-4-argon`[^promotional-pricing-argon]                     | 2.86                  |
+| `gemini-4-carbon`[^promotional-pricing-carbon]                   | 2.86                  |
 | `gpt-6-sol`[^short-context-window]                               | 2.86                  |
 | `gpt-6.1-sol`[^short-context-window]                             | 2.86                  |
+| `kimi-k3.1-pro`                                                  | 2.86                  |
 | `gpt-5.2`                                                        | 2.5                   |
 | `gpt-5.2-codex`                                                  | 2.5                   |
 | `gpt-5.3-codex`                                                  | 2.5                   |
@@ -338,19 +375,29 @@ for premium models with optimized integration:
 | `claude-opus-5`                                                  | 1.1                   |
 | `gpt-5.5`[^short-context-window]                                 | 1.0                   |
 | `gpt-5.6-sol`[^long-context-window]                              | 0.76                  |
+| `claude-fable-5.2`                                               | 0.75                  |
+| `claude-mythos-5.2`[^mythos-blsa-only]                           | 0.75                  |
 | `claude-fable-5`                                                 | 0.6                   |
 | `claude-fable-5.1`                                               | 0.6                   |
+| `claude-mythos-5.1`[^mythos-blsa-only]                           | 0.6                   |
 | `gpt-5.5`[^long-context-window]                                  | 0.57                  |
 | `gpt-6-astra`[^short-context-window]                             | 0.54                  |
 | `gpt-6-astra`[^long-context-window]                              | 0.31                  |
 
 [^promotional-pricing-through]: Promotional pricing through December 31, 2026.
     Afterwards, the rate changes to approximately 3.3 calls per credit.
+[^promotional-pricing-argon]: Promotional pricing for Gemini 4 Argon through November 30, 2026.
+    Afterwards, the rate changes to approximately 1.33 calls per credit.
+[^promotional-pricing-carbon]: Promotional pricing for Gemini 4 Carbon through November 30, 2026.
+    Afterwards, the rate changes to approximately 1.33 calls per credit.
 [^promotional-pricing-gpt]: Promotional pricing for GPT-5.6 Sol through November 21, 2026.
     Afterwards, the rates change to approximately 1.0 calls per credit
     for the short context window and 0.57 for the long context window.
 [^short-context-window]: Short context window of up to 272,000 tokens.
 [^long-context-window]: Long context window of more than 272,000 tokens.
+[^mythos-blsa-only]: Available only for the
+    [Business Logic Security Analyzer](../user/application_security/business_logic_scanning/_index.md),
+    in top-level groups that GitLab has enabled for it.
 
 ### Feature-specific
 
@@ -380,4 +427,5 @@ This pricing applies to all models (including self-hosted models) available for 
 | GitLab Duo Code Suggestions | 50 | 62.5 |
 | Code Review Flow | 4 | 5 |
 | SAST False Positive Detection Flow | 1 | 1.25 |
+| Secret False Positive Detection Flow | 1 | 1.25 |
 | SAST Vulnerability Resolution Flow | 0.25 | 0.3125 |

@@ -10,7 +10,10 @@ import WorkItemNote from '~/work_items/components/notes/work_item_note.vue';
 import WorkItemNoteReplying from '~/work_items/components/notes/work_item_note_replying.vue';
 import WorkItemAddNote from '~/work_items/components/notes/work_item_add_note.vue';
 import toggleWorkItemNoteResolveDiscussion from '~/work_items/graphql/notes/toggle_work_item_note_resolve_discussion.mutation.graphql';
-import { resolveDuoQuestionDecision } from 'ee_else_ce/work_items/utils/duo_question_decision';
+import {
+  resolveDuoQuestionDecision,
+  syncDuoQuestionDecision,
+} from 'ee_else_ce/work_items/utils/duo_question_decision';
 import waitForPromises from 'helpers/wait_for_promises';
 import {
   mockWorkItemDiscussion,
@@ -21,6 +24,7 @@ import { WIDGET_TYPE_NOTES } from '~/work_items/constants';
 
 jest.mock('ee_else_ce/work_items/utils/duo_question_decision', () => ({
   resolveDuoQuestionDecision: jest.fn(),
+  syncDuoQuestionDecision: jest.fn(),
 }));
 
 const mockWorkItemNotesWidgetResponseWithComments =
@@ -88,9 +92,62 @@ describe('Work Item Discussion', () => {
     it('passes an empty array of replies to the first note when there are none', () => {
       expect(findThreadAtIndex(0).props('replies')).toEqual([]);
     });
+  });
 
-    it('should not show the comment form by default', () => {
+  it('passes the thread participants, most recent first, to the reply form', () => {
+    const [note] = mockWorkItemDiscussion.notes.nodes;
+    createComponent({
+      discussion: {
+        ...mockWorkItemDiscussion,
+        notes: {
+          nodes: [
+            { ...note, author: { ...note.author, username: 'arlie' } },
+            { ...note, id: 'gid://gitlab/Note/2', author: { ...note.author, username: 'deloras' } },
+          ],
+        },
+      },
+    });
+
+    expect(findWorkItemAddNote().props('threadParticipants')).toEqual(['deloras', 'arlie']);
+  });
+
+  describe('when a single-comment discussion is resolvable', () => {
+    beforeEach(() => {
+      createComponent({ isExpandedOnLoad: false });
+    });
+
+    it('shows the reply form so the thread can be replied to or resolved', () => {
+      expect(findWorkItemAddNote().exists()).toBe(true);
+      expect(findWorkItemAddNote().props('isDiscussionResolvable')).toBe(true);
+    });
+
+    it('does not mark the first note as the only comment of the thread', () => {
+      expect(findThreadAtIndex(0).props('isOnlyCommentOfAThread')).toBe(false);
+    });
+
+    it('keeps the reply form after cancelling a reply', async () => {
+      findWorkItemAddNote().vm.$emit('cancel-editing');
+      await nextTick();
+
+      expect(findWorkItemAddNote().exists()).toBe(true);
+    });
+  });
+
+  describe.each`
+    description                                       | discussion
+    ${'is not resolvable'}                            | ${{ ...mockWorkItemDiscussion, resolvable: false }}
+    ${'is resolvable without the resolve permission'} | ${{ ...mockWorkItemDiscussion, userPermissions: { resolveNote: false } }}
+  `('when a single-comment discussion $description', ({ discussion }) => {
+    beforeEach(() => {
+      createComponent({ discussion, isExpandedOnLoad: false });
+    });
+
+    it('does not show the reply form', () => {
       expect(findWorkItemAddNote().exists()).toBe(false);
+    });
+
+    it('marks the first note as the only comment of the thread', () => {
+      expect(findThreadAtIndex(0).props('isOnlyCommentOfAThread')).toBe(true);
     });
   });
 
@@ -233,6 +290,33 @@ describe('Work Item Discussion', () => {
       },
     };
 
+    describe.each([false, true])('when a single-comment discussion is resolved=%s', (resolved) => {
+      beforeEach(() => {
+        createComponent({
+          discussion: { ...mockWorkItemDiscussion, resolved },
+          isExpandedOnLoad: false,
+        });
+      });
+
+      it.each`
+        source              | findSource
+        ${'note menu'}      | ${() => findThreadAtIndex(0)}
+        ${'Resolve button'} | ${() => findWorkItemAddNote()}
+      `('toggles resolution from the $source without adding a reply', ({ findSource }) => {
+        findSource().vm.$emit('resolve');
+
+        expect(toggleWorkItemResolveDiscussionHandler).toHaveBeenCalledWith({
+          id: mockWorkItemDiscussion.id,
+          resolve: !resolved,
+        });
+        expect(findAllThreads()).toHaveLength(1);
+      });
+
+      it('passes the resolved state to the reply form', () => {
+        expect(findWorkItemAddNote().props('isDiscussionResolved')).toBe(resolved);
+      });
+    });
+
     it('Resolved discussion is not expanded on default', () => {
       createComponent({
         discussion: resolvedDiscussion,
@@ -240,6 +324,27 @@ describe('Work Item Discussion', () => {
       });
 
       expect(findToggleRepliesWidget().props('collapsed')).toBe(true);
+    });
+
+    describe('when it becomes the hash target after load', () => {
+      beforeEach(async () => {
+        createComponent({
+          discussion: resolvedDiscussion,
+          isExpandedOnLoad: false,
+        });
+
+        await wrapper.setProps({ isExpandedOnLoad: true });
+      });
+
+      it('expands', () => {
+        expect(findToggleRepliesWidget().props('collapsed')).toBe(false);
+      });
+
+      it('stays expanded when it stops being the hash target', async () => {
+        await wrapper.setProps({ isExpandedOnLoad: false });
+
+        expect(findToggleRepliesWidget().props('collapsed')).toBe(false);
+      });
     });
 
     it('should pass `isDiscussionResolvable` prop as true when user has resolveNote permission', () => {
@@ -388,6 +493,32 @@ describe('Work Item Discussion', () => {
         await waitForPromises();
 
         expectDecisionResolvedWith(undefined);
+      });
+    });
+  });
+
+  describe('when a reply is edited', () => {
+    const discussion = mockWorkItemNotesWidgetResponseWithComments.discussions.nodes[0];
+    const [questionNote, reply] = discussion.notes.nodes;
+    const editedNote = { id: reply.id, body: 'Ship both, as separate series' };
+
+    beforeEach(() => {
+      createComponent({ discussion, isExpandedOnLoad: true });
+      findThreadAtIndex(1).vm.$emit('note-updated', {
+        note: editedNote,
+        previousBody: reply.body,
+      });
+    });
+
+    it('syncs the Duo question decision with the edited reply', () => {
+      expect(syncDuoQuestionDecision).toHaveBeenCalledWith({
+        apolloClient: expect.any(Object),
+        fullPath: 'gitlab-org',
+        workItemIid: '1',
+        discussionId: discussion.id,
+        questionNote,
+        answerNote: editedNote,
+        previousBody: reply.body,
       });
     });
   });

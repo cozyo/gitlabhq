@@ -23,6 +23,19 @@ RSpec.describe Issuable::Callbacks::Labels, feature_category: :team_planning do
       expect { apply_labels }.to change { issuable.label_ids }.from([]).to([labels.first.id])
     end
 
+    it "does not query the namespace for each added label" do
+      control_issue, issue = create_list(:issue, 2, project: project)
+
+      control = ActiveRecord::QueryRecorder.new do
+        described_class.new(issuable: control_issue, current_user: current_user, params: params).after_initialize
+      end
+
+      expect do
+        described_class.new(issuable: issue, current_user: current_user, params: { add_label_ids: labels.map(&:id) })
+          .after_initialize
+      end.not_to exceed_query_limit(control).for_query(/FROM (find_namespaces_by_id|"namespaces")/)
+    end
+
     describe 'archived labels' do
       context 'with add_label_ids' do
         let(:params) { { add_label_ids: [labels.first.id, archived_label.id] } }

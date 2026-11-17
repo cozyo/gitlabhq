@@ -120,5 +120,31 @@ RSpec.describe Ci::PipelineSchedules::CreateService, feature_category: :continuo
     end
 
     it_behaves_like 'pipeline schedules checking variables permission'
+
+    context 'with rate limiting', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      let(:unauthorized_user) { reporter }
+
+      def grant_access(member)
+        project.add_maintainer(member)
+      end
+
+      def execute_service(actor = user, target_project = project)
+        described_class.new(target_project, actor,
+          { description: 'desc', ref: 'refs/heads/master', cron: '*/1 * * * *', cron_timezone: 'UTC' }).execute
+      end
+
+      it_behaves_like 'a rate limited pipeline schedule management action'
+
+      context 'when the rate limit is reached' do
+        before do
+          stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+          execute_service
+        end
+
+        it 'creates no schedule' do
+          expect { execute_service }.not_to change { Ci::PipelineSchedule.count }
+        end
+      end
+    end
   end
 end

@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab Advanced SAST utilise une analyse de taint inter-fichiers et inter-fonctions pour détecter des vulnérabilités complexes avec une haute précision.
 title: Analyseur Advanced SAST de GitLab
 ---

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to upload, list, download, and delete Markdown file uploads for a project.
 title: Markdown uploads API
 ---
@@ -16,16 +16,35 @@ title: Markdown uploads API
 Use this API to manage [Markdown uploads](../security/user_file_uploads.md) that can be referenced
 in Markdown text in issues, merge requests, snippets, or wiki pages.
 
+## Rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269433) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `markdown_uploads_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+A rate limit applies to the total size of the files each user uploads every day.
+For more information, see [rate limits](../rate_limits/_index.md#api-and-rails-console).
+
 ## Create an upload
 
 {{< history >}}
 
 - `full_path` response attribute pattern [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/150939) in GitLab 17.1.
 - `id` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/161160) in GitLab 17.3.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269454) in GitLab 19.7 to return `403 Forbidden` for archived projects and projects pending deletion.
 
 {{< /history >}}
 
 Uploads a file to the specified project to be used in an issue or merge request description, or a comment.
+
+You cannot upload files to an archived project or a project pending deletion.
+The endpoint returns `403 Forbidden` instead.
 
 ```plaintext
 POST /projects/:id/uploads
@@ -187,6 +206,35 @@ Supported attributes:
 If successful, returns [`200`](rest/troubleshooting.md#status-codes) and the uploaded file in the response body.
 
 Example request:
+
+```shell
+curl --header "PRIVATE-TOKEN: <your_access_token>" \
+    --url "https://gitlab.example.com/api/v4/projects/5/uploads/648d97c6eef5fc5df8d1004565b3ee5a/sample.jpg"
+```
+
+### Download a file linked from a description or comment
+
+To download a file that is linked from a description or comment, get the secret and filename from the link.
+The link to an uploaded file has one of these formats:
+
+- On the rendered page: `https://gitlab.example.com/-/project/<project_id>/uploads/<secret>/<filename>`.
+  To get the API URL, replace `/-/project/` with `/api/v4/projects/`.
+- In the raw Markdown: `/uploads/<secret>/<filename>`.
+  This link does not include the project or group.
+  If the file belongs to a group (for example, in an epic), use the
+  [group Markdown uploads API](group_markdown_uploads.md#download-an-uploaded-file-by-secret-and-filename).
+  The project endpoint returns `404` for files uploaded to a group.
+
+Copy the filename from the link, not from your original file.
+GitLab can change the filename when the file is uploaded. For example, GitLab replaces spaces with underscores.
+
+For example, for this link on a rendered page:
+
+```plaintext
+https://gitlab.example.com/-/project/5/uploads/648d97c6eef5fc5df8d1004565b3ee5a/sample.jpg
+```
+
+Use this request:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \

@@ -201,6 +201,11 @@ module Gitlab
       # as the author (so author_id stays correct) and remember the human so it
       # can be recorded in the event details.
       def resolve_author(author)
+        if author.is_a?(::Gitlab::Audit::CompositeIdentityAuthor)
+          @human_author = author.human_author
+          return author
+        end
+
         return author unless author.is_a?(::User)
 
         actor = ::Gitlab::Auth::Identity.resolve_composite_identity_actor(author)
@@ -209,6 +214,15 @@ module Gitlab
 
         @human_author = author
         ::Gitlab::Audit::CompositeIdentityAuthor.new(actor, human_author: author)
+      end
+
+      def apply_composite_identity(event)
+        return event unless @human_author && event.author_id == @human_author.id
+
+        event.assign_author(@author)
+        event.details = event.details.merge(human_author_details)
+
+        event
       end
 
       def human_author_details

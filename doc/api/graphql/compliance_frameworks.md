@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Compliance frameworks GraphQL API
 ---
 
@@ -84,6 +84,7 @@ Available template IDs:
 | `csa_ccm_v4` | CSA CCM v4 |
 | `cyber_essentials` | Cyber Essentials |
 | `dora` | DORA |
+| `eu_ai_act` | EU AI Act |
 | `fedramp_high_r5` | FedRAMP High |
 | `fedramp_low_r5` | FedRAMP Low |
 | `fedramp_moderate_r5` | FedRAMP Moderate |

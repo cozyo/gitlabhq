@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemService, feature_category: :mcp
   let_it_be(:work_item) { create(:work_item, project: project, title: 'An issue') }
 
   let(:service) { described_class.new(name: 'get_work_item') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     project.add_developer(user)
@@ -61,8 +61,10 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemService, feature_category: :mcp
                 type: 'string',
                 enum: %w[notes discussions related_merge_requests]
               },
-              maxItems: 1,
-              description: 'Associated data to return with the work item, one facet per call. ' \
+              maxItems: 3,
+              description: 'Associated data to return with the work item. You can request several ' \
+                'facets in one call. notes and discussions return the same notes, as a list or as threads, ' \
+                'so request one of them. ' \
                 'notes returns up to 100 notes per call and paginates with the notes_* ' \
                 'parameters; for the newest notes, use notes_last without notes_first or ' \
                 'notes_after. discussions returns threads with their resolvable and resolved ' \
@@ -284,15 +286,23 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemService, feature_category: :mcp
           arguments: {
             project_id: project.id.to_s,
             work_item_iid: work_item.iid,
-            include: %w[notes related_merge_requests]
+            include: %w[notes discussions related_merge_requests],
+            notes_first: 100,
+            discussions_first: 100,
+            related_merge_requests_first: 100
           }
         }
       end
 
-      it 'returns a validation error' do
+      it 'returns every requested facet', :aggregate_failures do
         result = service.execute(request: request, params: params)
 
-        expect(result[:isError]).to be(true)
+        expect(result[:isError]).to be(false)
+
+        widgets = result[:structuredContent]['widgets']
+        expect(widgets.find { |w| w['notes'] }).to be_present
+        expect(widgets.find { |w| w['discussions'] }).to be_present
+        expect(widgets.find { |w| w['relatedMergeRequests'] }).to be_present
       end
     end
 

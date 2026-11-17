@@ -15,7 +15,6 @@ import { RENDER_ALL_SLOTS_TEMPLATE, stubComponent } from 'helpers/stub_component
 import setWindowLocation from 'helpers/set_window_location_helper';
 import CommitChangesModal from '~/repository/components/commit_changes_modal.vue';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
-import { sprintf } from '~/locale';
 
 jest.mock('~/lib/utils/csrf', () => ({ token: 'mock-csrf-token' }));
 
@@ -29,8 +28,6 @@ const initialProps = {
   emptyRepo: false,
   handleFormSubmit: jest.fn(),
 };
-
-const { i18n } = CommitChangesModal;
 
 describe('CommitChangesModal', () => {
   let wrapper;
@@ -82,15 +79,11 @@ describe('CommitChangesModal', () => {
   };
 
   describe('LFS files', () => {
-    const lfsTitleText = i18n.LFS_WARNING_TITLE;
-    const primaryLfsText = sprintf(i18n.LFS_WARNING_PRIMARY_CONTENT, {
-      branch: initialProps.targetBranch,
-    });
-
-    const secondaryLfsText = sprintf(i18n.LFS_WARNING_SECONDARY_CONTENT, {
-      linkStart: '',
-      linkEnd: '',
-    });
+    const lfsTitleText = "The file you're about to delete is tracked by LFS";
+    const primaryLfsText =
+      'If you delete the file, it will be removed from the branch some-target-branch.';
+    const secondaryLfsText =
+      'This file will still take up space in your LFS storage. How do I remove tracked objects from Git LFS?';
 
     describe('LFS warning', () => {
       beforeEach(() => createComponent({ props: { isUsingLfs: true } }));

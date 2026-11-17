@@ -22,6 +22,7 @@ module API
       desc 'List all project milestones' do
         detail 'Lists all milestones for a specified project.'
         success Entities::Milestone
+        is_array true
         tags ['milestones']
       end
       params do
@@ -99,6 +100,7 @@ module API
       desc 'List all issues for a project milestone' do
         detail 'Lists all issues assigned to a specified project milestone.'
         success Entities::IssueBasic
+        is_array true
         tags ['milestones']
       end
       params do
@@ -115,6 +117,7 @@ module API
       desc 'List all merge requests for a project milestone' do
         detail 'Lists all merge requests assigned to a specified project milestone.'
         success Entities::MergeRequestBasic
+        is_array true
         tags ['milestones']
       end
       params do

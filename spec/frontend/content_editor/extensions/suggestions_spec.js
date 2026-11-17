@@ -1,7 +1,12 @@
 import tippy from 'tippy.js';
-import Vue, { nextTick } from 'vue';
+import { nextTick } from 'vue';
 import { Plugin as MockPMPlugin } from '@tiptap/pm/state';
 import Suggestions from '~/content_editor/extensions/suggestions';
+import { MEMBER_COMMANDS } from '~/content_editor/constants';
+import {
+  findDuoCodeReviewDepthQuery,
+  isDuoCodeReviewDepthEnabled,
+} from 'ee_else_ce/content_editor/services/duo_code_review_depths';
 
 import { createTestEditor } from '../test_utils';
 
@@ -17,16 +22,24 @@ jest.mock('@tiptap/suggestion', () => {
 });
 
 jest.mock('tippy.js');
+jest.mock('ee_else_ce/content_editor/services/duo_code_review_depths', () => ({
+  findDuoCodeReviewDepthQuery: jest.fn().mockReturnValue(''),
+  isDuoCodeReviewDepthEnabled: jest.fn().mockReturnValue(true),
+}));
 
 describe('content_editor/extensions/suggestions', () => {
   let editor;
   let searchMock;
 
-  const buildEditorWithExtension = (autocompleteResults, { serialized = '/command' } = {}) => {
+  const buildEditorWithExtension = (
+    autocompleteResults,
+    { serialized = '/command', threadParticipants = [] } = {},
+  ) => {
     searchMock = jest.fn().mockImplementation(() => Promise.resolve(autocompleteResults));
 
     const mockAutocompleteHelper = {
       getDataSource: jest.fn().mockReturnValue({ search: searchMock }),
+      threadParticipants,
     };
 
     const serializer = { serialize: jest.fn().mockReturnValue(serialized) };
@@ -113,6 +126,28 @@ describe('content_editor/extensions/suggestions', () => {
     });
   });
 
+  describe('inserting a member quick action', () => {
+    const insertCommand = (text) => {
+      const SuggestionMock = jest.requireMock('@tiptap/suggestion');
+      const { command } = SuggestionMock.getCaptured().find((c) => c.char === '/');
+      const insertContentAt = jest.fn().mockReturnValue({ run: jest.fn() });
+      const tiptapEditor = {
+        state: { doc: { content: { size: 1 }, textBetween: () => '' } },
+        chain: () => ({ focus: () => ({ insertContentAt }) }),
+      };
+
+      command({ editor: tiptapEditor, range: { from: 0, to: 1 }, props: { text } });
+
+      return insertContentAt.mock.calls[0][1];
+    };
+
+    it.each(MEMBER_COMMANDS)('opens the user list after "%s"', (text) => {
+      buildEditorWithExtension([]);
+
+      expect(insertCommand(text)).toContainEqual({ type: 'text', text: ' @' });
+    });
+  });
+
   describe('prioritizing already-mentioned users', () => {
     it('passes usernames mentioned in the document to the data source for member quick actions', async () => {
       buildEditorWithExtension([], { serialized: '/request_review @' });
@@ -128,36 +163,56 @@ describe('content_editor/extensions/suggestions', () => {
       });
 
       expect(searchMock).toHaveBeenCalledWith('/request_review', '', {
+        mentioned: ['deloras', 'arlie'],
         prioritizeUsernames: ['deloras', 'arlie'],
+        threadParticipants: [],
+        onRefine: expect.any(Function),
       });
     });
 
-    it('does not collect mentions for a plain @ outside a member quick action', async () => {
+    it('sends mentions to the data source without floating them for a plain @', async () => {
       buildEditorWithExtension([], { serialized: '@' });
 
       const items = getAtItems();
       await items({ query: '', editor: mockEditorCtx([userReference('@deloras')]) });
 
-      expect(searchMock).toHaveBeenCalledWith(undefined, '', { prioritizeUsernames: [] });
+      expect(searchMock).toHaveBeenCalledWith(undefined, '', {
+        mentioned: ['deloras'],
+        prioritizeUsernames: [],
+        threadParticipants: [],
+        onRefine: expect.any(Function),
+      });
     });
 
-    it('floats the mentioned user to the top while keeping the rest alphabetical', async () => {
+    it('passes the thread participants to the user data source', async () => {
+      buildEditorWithExtension([], { serialized: '@', threadParticipants: ['arlie'] });
+
+      const items = getAtItems();
+      await items({ query: '', editor: mockEditorCtx() });
+
+      expect(searchMock).toHaveBeenCalledWith(
+        undefined,
+        '',
+        expect.objectContaining({ threadParticipants: ['arlie'] }),
+      );
+    });
+  });
+
+  describe('user suggestions with an empty query', () => {
+    it('keeps the data source order so the author and participants stay first', async () => {
       buildEditorWithExtension(
         [
-          { username: 'zelda', name: 'Zelda' },
-          { username: 'deloras', name: 'Jimmy Stanton' },
-          { username: 'aaron', name: 'Aaron' },
+          { username: 'milissa', name: 'Maddie Witting' },
+          { username: 'root', name: 'Administrator' },
+          { username: 'iluminada.wiegand', name: 'Estefana Harvey' },
         ],
-        { serialized: '/request_review @' },
+        { serialized: '@' },
       );
 
       const items = getAtItems();
-      const result = await items({
-        query: '',
-        editor: mockEditorCtx([userReference('@deloras')]),
-      });
+      const result = await items({ query: '', editor: mockEditorCtx() });
 
-      expect(result.map((r) => r.username)).toEqual(['deloras', 'aaron', 'zelda']);
+      expect(result.map((r) => r.username)).toEqual(['milissa', 'root', 'iluminada.wiegand']);
     });
   });
 
@@ -223,6 +278,7 @@ describe('content_editor/extensions/suggestions', () => {
         '*iteration:',
         '"',
         '%',
+        '-',
         ':',
         '[[',
         '/',
@@ -285,6 +341,56 @@ describe('content_editor/extensions/suggestions', () => {
     });
   });
 
+  describe('Duo Code Review depth trigger', () => {
+    it('inserts the picked depth as plain text followed by a space', () => {
+      buildEditorWithExtension([]);
+      editor.commands.setContent('<p>-de</p>');
+
+      const { command } = jest
+        .requireMock('@tiptap/suggestion')
+        .getCaptured()
+        .find((c) => c.char === '-');
+      command({ editor, range: { from: 1, to: 4 }, props: { text: '-standard' } });
+
+      expect(editor.getJSON().content[0].content).toEqual([{ type: 'text', text: '-standard ' }]);
+    });
+
+    it('is not registered when Duo Code Review depths are disabled', () => {
+      isDuoCodeReviewDepthEnabled.mockReturnValueOnce(false);
+      buildEditorWithExtension([]);
+
+      expect(
+        jest
+          .requireMock('@tiptap/suggestion')
+          .getCaptured()
+          .map((c) => c.char),
+      ).not.toContain('-');
+    });
+
+    it('lists nothing when the line does not request a Duo review depth', async () => {
+      findDuoCodeReviewDepthQuery.mockReturnValueOnce(null);
+      buildEditorWithExtension([{ name: 'lite' }, { name: 'standard' }], {
+        serialized: '/request_review @alice -',
+      });
+
+      const items = await getItemsForChar('-')({ query: '', editor: mockEditorCtx() });
+
+      expect(findDuoCodeReviewDepthQuery).toHaveBeenCalledWith('/request_review @alice -');
+      expect(items).toEqual([]);
+      expect(searchMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the depths in their Lite, Standard order', async () => {
+      buildEditorWithExtension([{ name: 'lite' }, { name: 'standard' }], {
+        serialized: '/request_review @GitLabDuo -',
+      });
+
+      const items = await getItemsForChar('-')({ query: '', editor: mockEditorCtx() });
+
+      expect(items.map(({ name }) => name)).toEqual(['lite', 'standard']);
+    });
+  });
+
   describe('popup keyboard handling', () => {
     let handlers;
     let popup;
@@ -320,13 +426,6 @@ describe('content_editor/extensions/suggestions', () => {
       });
       await nextTick();
     };
-
-    beforeAll(() => {
-      // The dropdown renders emoji through the <gl-emoji> custom element, which is not
-      // installed in jsdom; register a plain stand-in so Vue does not warn about it.
-      Vue.component('GlEmoji', { render: (h) => h('span') });
-    });
-
     beforeEach(() => {
       popup = { setProps: jest.fn(), destroy: jest.fn(), hide: jest.fn() };
       tippy.mockImplementation((_, options) => {

@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planning Views
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Sorting and ordering issue lists
 description: Sort issue lists by due date, priority, popularity, milestone, health status, or other criteria to find and organize work items.
 ---
@@ -26,23 +26,23 @@ To change how a list is sorted, see [sort work items](../../work_items/_index.md
 
 {{< /details >}}
 
-When you sort by **Blocking**, the issue list changes to sort descending by the
+When you sort by {{< ui text="Blocking" >}}, the issue list changes to sort descending by the
 number of issues each issue is [blocking](related_issues.md#blocking-issues).
 
 ## Sorting by created, updated, or closed date
 
-When you sort by **Created**, **Updated**, or **Closed date**, the issue list changes to
+When you sort by {{< ui text="Created date" >}}, {{< ui text="Updated date" >}}, or {{< ui text="Closed date" >}}, the issue list changes to
 sort descending by the respective date and timestamp. Issues created, updated, or closed most recently are first.
 
 ## Sorting by due date
 
-When you sort by **Due date**, the issue list changes to sort ascending by the issue
+When you sort by {{< ui text="Due date" >}}, the issue list changes to sort ascending by the issue
 [due date](due_dates.md). Issues with the earliest due date are first,
 and issues without a due date are last.
 
 ## Sorting by label priority
 
-When you sort by **Label priority**, the issue list changes to sort descending.
+When you sort by {{< ui text="Label priority" >}}, the issue list changes to sort descending.
 Issues with the highest priority label are first, then all other issues.
 
 Ties are broken arbitrarily. Only the highest prioritized label is checked,
@@ -53,7 +53,7 @@ For more information, see [label priority](../labels.md#set-label-priority).
 
 ## Manual sorting
 
-When you sort by **Manual** order, you can change
+When you sort by {{< ui text="Manual" >}} order, you can change
 the order by dragging and dropping the issues. The changed order persists, and
 everyone who visits the same list sees the updated issue order, with some exceptions.
 
@@ -72,13 +72,13 @@ and the other way around.
 
 ## Sorting by milestone due date
 
-When you sort by **Milestone due date**, the issue list changes to sort ascending by the
+When you sort by {{< ui text="Milestone due date" >}}, the issue list changes to sort ascending by the
 assigned milestone due date. Issues with milestones with the earliest due date are first,
 then issues with a milestone without a due date.
 
 ## Sorting by popularity
 
-When you sort by **Popularity**, the issue order changes to sort descending by the
+When you sort by {{< ui text="Popularity" >}}, the issue order changes to sort descending by the
 number of upvotes ([emoji reactions](../../emoji_reactions.md) with the "thumbs up")
 on each issue. You can use this to identify issues that are in high demand.
 
@@ -88,7 +88,7 @@ downvotes.
 
 ## Sorting by priority
 
-When you sort by **Priority**, the issue order changes to sort in this order:
+When you sort by {{< ui text="Priority" >}}, the issue order changes to sort in this order:
 
 1. Issues with milestones that have due dates, where the soonest assigned milestone is listed first.
 1. Issues with milestones with no due dates.
@@ -101,7 +101,7 @@ For more information, see [label priority](../labels.md#set-label-priority).
 
 ## Sorting by title
 
-When you sort by **Title**, the issue order changes to sort alphabetically by the issue
+When you sort by {{< ui text="Title" >}}, the issue order changes to sort alphabetically by the issue
 title in this order:
 
 - Emoji
@@ -118,18 +118,18 @@ title in this order:
 
 {{< /details >}}
 
-When you sort by **Health**, the issue list changes to sort by the
+When you sort by {{< ui text="Health" >}}, the issue list changes to sort by the
 [health status](managing_issues.md#health-status) of the issues.
 When in descending order, the issues are shown in the following order:
 
-1. **At risk** issues
-1. **Needs attention** issues
-1. **On track** issues
+1. {{< ui text="At risk" >}} issues
+1. {{< ui text="Needs attention" >}} issues
+1. {{< ui text="On track" >}} issues
 1. All other issues
 
 ## Sorting by weight
 
-When you sort by **Weight**, the issue list changes to sort ascending by the
+When you sort by {{< ui text="Weight" >}}, the issue list changes to sort ascending by the
 [issue weight](../../work_items/weight.md).
 Issues with lowest weight are first, and issues without a weight are last.
 
@@ -149,6 +149,6 @@ Issues with lowest weight are first, and issues without a weight are last.
 
 {{< /history >}}
 
-When you sort by **Status**, the issue list changes to sort ascending by the
+When you sort by {{< ui text="Status" >}}, the issue list changes to sort ascending by the
 [issue status](../../work_items/status.md).
 Issues are first sorted by their status category. If two issues share the same category, the system falls back to sorting by issue ID.

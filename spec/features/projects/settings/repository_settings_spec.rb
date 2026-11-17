@@ -260,6 +260,7 @@ RSpec.describe 'Projects > Settings > Repository settings', feature_category: :s
 
         it 'hides remote mirror settings' do
           expect(find_by_testid('mirroring-repositories-settings-content')).not_to have_selector('form')
+          expect(page).to have_no_testid('add-new-mirror')
           expect(page).to have_content('Mirror settings are only available to GitLab administrators.')
         end
       end

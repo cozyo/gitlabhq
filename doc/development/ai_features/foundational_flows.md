@@ -140,11 +140,12 @@ When adding a flow to the `FoundationalFlow` model, you must provide the followi
 | `ai_feature` | String | Yes | Associated AI feature name (typically "duo_agent_platform")            |
 | `agent_privileges` | Array | Yes | Required permissions (see [Agent Privileges](#agent-privileges))        |
 | `pre_approved_agent_privileges` | Array | No | Subset of `agent_privileges` the flow can use without requesting approval. When omitted, all privileges in `agent_privileges` are pre-approved. An explicit empty array pre-approves nothing. See [Agent privileges](#agent-privileges). |
+| `required_agent_privileges` | Array | No | Subset of `agent_privileges` that a background flow needs to start. When omitted, all privileges in `agent_privileges` are required. An explicit empty array means the flow is never blocked at start. See [Agent privileges](#agent-privileges). |
 | `allow_agent_to_request_user` | Boolean | No | Whether the flow can pause to ask its user for input or approval (default: `false`). See [Agent privileges](#agent-privileges). |
 | `avatar` | String | No | Icon filename (must exist in GitLab SVGs)                              |
 | `environment` | String | No | Execution environment: "web", "ambient", or "cli" (default: "ambient") |
 | `triggers` | Array | No | Event types that can trigger the flow (default: empty array)           |
-| `coding_environment` | Enum | No | Repository setup required before execution: `full` or `none` (default: `full`). `full` prepares a checkout and tooling. `none` skips the repository clone and setup for API-only flows. See the [custom flow YAML schema](../../user/duo_agent_platform/flows/custom_flows_schema.md#coding_environment). |
+| `coding_environment` | Enum | No | Repository setup required before execution: `full` or `none` (default: `full`). `full` prepares a checkout and tooling. `none` skips the repository clone and setup for API-only flows. Without a checkout, the Duo CLI does not load the repository's `AGENTS.md` or skills from disk, and the local Orbit skill is not installed. The flow can still read these files with GitLab API tools. See the [custom flow YAML schema](../../user/duo_agent_platform/flows/custom_flows_schema.md#coding_environment). |
 
 ### Session lifecycle hooks
 
@@ -195,7 +196,7 @@ The hook runs:
 - After GitLab saves the session record and the runner precondition check passes.
 - For every caller of `Ai::DuoWorkflows::CreateWorkflowService`. These include the
   REST API (`POST /api/v4/ai/duo_workflows/workflows`),
-  `Ai::DuoWorkflows::CreateAndStartWorkflowService`, and flow triggers.
+  `Ai::DuoWorkflows::CreateAndStartWorkflowService`, and automations.
 - When GitLab creates the session, even if the session then fails to start in CI. Give
   the record that the hook creates its own cleanup.
 
@@ -211,8 +212,8 @@ The hook does not run:
 - When there is no resource, or when the resource type is not in the flow's
   `supported_resource_types`.
 
-The `resource` argument is the resource the caller passed. For flow triggers, it is
-the resource the trigger fired on. If the caller passed no resource, it is the issue
+The `resource` argument is the resource the caller passed. For automations, it is
+the resource of the event that started the automation. If the caller passed no resource, it is the issue
 or merge request of the session.
 
 #### Run code when a session ends
@@ -242,10 +243,7 @@ Track this work in
 
 ```ruby
 on_session_failed: ->(workflow:) do
-  merge_request = workflow.merge_request
-  next unless merge_request
-
-  merge_request.risk_assessment&.mark_failed
+  DoSomethingWhenFlowFails.call(workflow)
 end
 ```
 
@@ -268,6 +266,82 @@ messaging sessions. Adding one means migrating that event first.
 A session that finishes has not necessarily done what the flow asked of it. An agent can
 complete its run without writing the record the flow depends on. So `on_session_finished`
 must check for that record instead of assuming it exists.
+
+### Limit a flow to one session per resource
+
+By default, every request starts a new session, even when a session of the same flow already
+runs on the same resource.
+A flow that must do its work only once for each resource declares `concurrency`.
+`Ai::DuoWorkflows::CreateWorkflowService` then refuses a second session of the flow on that
+resource while a session is live.
+
+| Key                 | Type    | Required | Description |
+|---------------------|---------|----------|-------------|
+| `live_statuses`     | Array   | Yes      | Session statuses in which a session holds its resource, for example `%i[created running]`. |
+| `revision_resolver` | Lambda  | No       | A `->(resource:)` lambda, or a class that responds to `call(resource:)`. Returns the revision of the resource that a session covers, for example the head commit of a merge request, or `nil` when the revision is unknown. GitLab records it on each session. It changes the check only together with `supersede`. |
+| `supersede`         | Boolean | No       | When `true`, a session for a new revision stops the live sessions instead of being refused. Requires `revision_resolver`. Default: `false`. |
+| `feature_flag`      | String  | No       | Name of a feature flag that turns the limit on for a project or its top-level group. When the flag is off, sessions of the flow run side by side. |
+
+Use symbols for the keys. The validator rejects any other key.
+
+```ruby
+concurrency: {
+  live_statuses: %i[created running],
+  revision_resolver: ->(resource:) { resource.diff_head_sha },
+  supersede: true
+}
+```
+
+When a request creates a session, GitLab:
+
+1. Takes a lease for the flow and the resource, so two parallel requests cannot both create
+   a session. A request that finds the lease taken waits for it briefly, then is refused.
+1. Looks for live sessions of the flow on the resource, in the statuses from `live_statuses`.
+1. Refuses the new session if a live session exists. With `supersede`, a live session refuses
+   only a session for the same revision, or when either revision is unknown.
+1. With `supersede`, also refuses the new session if the user who requests it cannot stop one
+   of the live sessions.
+1. Saves the new session and records its revision in the session's flow metadata.
+1. With `supersede`, stops the live sessions for other revisions after the new session is
+   created and its creation checks pass. GitLab stops each session as the user who requests the
+   new session. The stop cancels the pipeline of that session and runs the flow's
+   `on_session_stopped` hook.
+
+GitLab stops the older sessions when it creates the new one, not when the new one starts in CI.
+If the new session then fails to start, the resource has no live session until the next request.
+
+For a refused session, `CreateWorkflowService` returns an error response with the `conflict`
+HTTP status. Its payload contains the `session_in_flight` reason and, when one is known, the ID
+of the live session as `workflow_id`. `Ai::DuoWorkflows::CreateAndStartWorkflowService` returns
+only the message and the `session_in_flight` reason, without the `conflict` status or the
+`workflow_id`. The REST API returns the message with the `400` status, and GraphQL returns only
+the message.
+
+Pick `live_statuses` for how the flow runs:
+
+- Use `%i[created running]` for flows that run without a person. Stuck sessions in these
+  statuses are dropped automatically, so a stuck session does not hold the resource forever.
+- Add `input_required` or `plan_approval_required` only when a session that waits for a person
+  should still hold the resource.
+
+The check does not apply:
+
+- To sessions without a resource, or with a resource type that is not in the flow's
+  `supported_resource_types`.
+- To client-executed sessions, for example sessions that an IDE or the CLI runs.
+- To messaging sessions, for example a session that answers a GitLab Duo mention. These
+  sessions do not hold the resource either.
+- When the flow's `feature_flag` is off for the project and its top-level group.
+
+The check runs only when GitLab creates a session. A session that resumes or retries into a
+status in `live_statuses` is not checked, so it can run next to another live session.
+
+GitLab records the revision in the flow metadata that Rails writes when it creates the session.
+If GitLab records no flow metadata for a session, its revision is unknown, so the session counts
+as covering every revision.
+
+A stopped session can still post a result that it already produced.
+If your flow publishes results, check the status of the session before you publish.
 
 ### Agent privileges
 
@@ -323,6 +397,12 @@ For example, this flow grants read, write, and start-flow privileges but pre-app
 
 Read operations run without approval, while write operations and starting another flow stay granted but require approval.
 The `coding_environment: "none"` value means the flow needs no prepared repository checkout.
+
+On the background surface, a flow does not start when an administrator denies every tool in a privilege group that the flow requires.
+`required_agent_privileges` sets which privileges the flow requires, and must not name a privilege that `agent_privileges` does not grant.
+When `required_agent_privileges` is `nil`, it falls back to `agent_privileges`, so every granted privilege is required.
+Set `required_agent_privileges` when a flow grants privileges that its own toolset does not use.
+For example, the Developer flow grants GitLab and Git privileges to its workspace subagents, but requires only `READ_WRITE_FILES` and `RUN_COMMANDS`.
 
 ### Triggers
 

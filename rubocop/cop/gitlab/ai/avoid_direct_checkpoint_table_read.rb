@@ -7,8 +7,8 @@ module RuboCop
         # Flags direct reads of the full-row `Ai::DuoWorkflows::Checkpoint` table
         # (`p_duo_workflows_checkpoints`) from outside the Workflow/Checkpoint models.
         #
-        # `duo_workflow_write_incremental_only` stops writing that table, so these
-        # reads silently return nil/empty once the flag is enabled for a workflow.
+        # Incremental workflows do not write that table, so these reads silently
+        # return nil/empty for them.
         # Use `Workflow#checkpoint_headers`, `#latest_checkpoint_header`, or
         # `#reconstructed_channel_values` instead, which fall back to the
         # incremental blob path.
@@ -27,7 +27,7 @@ module RuboCop
         #   workflow.reconstructed_channel_values(header)
         class AvoidDirectCheckpointTableRead < RuboCop::Cop::Base
           MSG = 'Avoid reading the full-row `Ai::DuoWorkflows::Checkpoint` table directly outside the ' \
-            'Workflow/Checkpoint models -- `duo_workflow_write_incremental_only` stops writing this table, ' \
+            'Workflow/Checkpoint models -- incremental workflows do not write this table, ' \
             'so this will silently return nil/empty. Use `Workflow#checkpoint_headers`, ' \
             '`#latest_checkpoint_header`, or `#reconstructed_channel_values` instead. ' \
             'See https://gitlab.com/gitlab-org/gitlab/-/work_items/612557.'

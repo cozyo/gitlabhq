@@ -76,7 +76,7 @@ module Organizations
     end
 
     def groups
-      Organizations::GroupsFinder.new(current_user, params: { organization: organization })
+      Organizations::GroupsFinder.new(current_user, organization: organization)
         .execute
         .limit(DEFAULT_RESOURCE_LIMIT)
     end

@@ -37,6 +37,7 @@ title: Database development guidelines
 - [Deleting migrations](deleting_migrations.md)
 - [Different types of migrations](../migration_style_guide.md#choose-an-appropriate-migration-type)
 - [Migrations for multiple databases](migrations_for_multiple_databases.md)
+- [Stand up a new decomposed database](new_decomposed_database.md)
 - [Migrations style guide](../migration_style_guide.md) for creating safe SQL migrations
 - [Partitioning tables](partitioning/_index.md)
 - [Post-deployment migrations guidelines](post_deployment_migrations.md) and [how to create one](post_deployment_migrations.md#creating-migrations)
@@ -58,6 +59,7 @@ title: Database development guidelines
 ## Database growth control
 
 - [Overview](database_growth_control/_index.md)
+- [Datastore guidance](datastore_guidance.md)
 - [Data retention policy](database_growth_control/data_retention_policy.md)
 
 ## Debugging
@@ -79,6 +81,7 @@ title: Database development guidelines
 - [Client-side connection-pool](client_side_connection_pool.md)
 - [Constraints naming conventions](constraint_naming_convention.md)
 - [Creating enums](creating_enums.md)
+- [Datastore guidance](datastore_guidance.md)
 - [Data layout and access patterns](layout_and_access_patterns.md)
 - [Efficient `IN` operator queries](efficient_in_operator_queries.md)
 - [Fixed items models](../fixed_items_model.md)

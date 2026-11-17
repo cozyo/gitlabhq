@@ -230,7 +230,7 @@ WithHeaderAndFooter.args = { ...defaultArgs };
 
 export default {
   component: ExtendedDrawer,
-  title: 'vue_shared/extended_drawer',
+  title: 'vue_shared/components/extended_drawer',
   argTypes: {
     open: {
       control: 'boolean',

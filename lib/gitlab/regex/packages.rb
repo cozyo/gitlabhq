@@ -12,8 +12,44 @@ module Gitlab
 
       # see https://github.com/apache/maven/blob/c1dfb947b509e195c75d4275a113598cf3063c3e/maven-artifact/src/main/java/org/apache/maven/artifact/Artifact.java#L46
       MAVEN_SNAPSHOT_DYNAMIC_PARTS = /\A.{0,1000}(-\d{8}\.\d{6}-\d+).{0,1000}\z/
+      # The capture group of MAVEN_SNAPSHOT_DYNAMIC_PARTS, as a PostgreSQL regular expression
+      MAVEN_SNAPSHOT_BUILD_SQL_REGEX = '-\d{8}\.\d{6}-\d+'
 
       API_PATH_REGEX = %r{^/api/v\d+/(projects/[^/]+/|groups?/[^/]+/-/)?packages/[A-Za-z]+}
+      # Also matches the package list, detail, delete, pipelines and package_files routes,
+      # which API_PATH_REGEX misses. Used behind the packages_api_throttle_extended_paths flag.
+      API_PATH_EXTENDED_REGEX = %r{\A/api/v\d+/(projects/[^/]+/|groups?/[^/]+/-/)?packages(?:/|\.json\z|\z)}
+
+      # Scope and name rules come from the Swift registry specification, sections 3.6.1 and 3.6.2.
+      # https://github.com/swiftlang/swift-package-manager/blob/main/Documentation/PackageRegistry/Registry.md
+      def unbounded_swift_package_scope_regex
+        @unbounded_swift_package_scope_regex ||= /[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}/
+      end
+
+      def unbounded_swift_package_name_regex
+        @unbounded_swift_package_name_regex ||= /[a-zA-Z0-9](?:[a-zA-Z0-9]|[-_](?=[a-zA-Z0-9])){0,99}/
+      end
+
+      def swift_package_scope_regex
+        @swift_package_scope_regex ||=
+          Regexp.new("\\A#{unbounded_swift_package_scope_regex.source}\\z")
+      end
+
+      def swift_package_name_regex
+        @swift_package_name_regex ||=
+          Regexp.new("\\A#{unbounded_swift_package_name_regex.source}\\z")
+      end
+
+      # A package is identified as `scope.name`, which is what we store in
+      # `packages_packages.name`.
+      def swift_package_identifier_regex
+        @swift_package_identifier_regex ||= begin
+          scope = unbounded_swift_package_scope_regex.source
+          name = unbounded_swift_package_name_regex.source
+
+          Regexp.new("\\A#{scope}\\.#{name}\\z")
+        end
+      end
 
       def cargo_package_name_regex
         @cargo_package_name_regex ||= /\A[a-zA-Z][a-zA-Z0-9\-_]{0,63}\z/
@@ -292,7 +328,7 @@ module Gitlab
       end
 
       def slack_link_regex
-        @slack_link_regex ||= Gitlab::UntrustedRegexp.new('<([^|<>]*[|][^|<>]*)>')
+        @slack_link_regex ||= Gitlab::UntrustedRegexp.new('<([^<>]*[|][^<>]*)>')
       end
 
       def helm_index_app_version_quote_regex

@@ -16,6 +16,7 @@ project:
   - read_build
   - read_on_demand_dast_scan
   - read_package
+  - read_pipeline
   - read_project
 group:
   permissions: []

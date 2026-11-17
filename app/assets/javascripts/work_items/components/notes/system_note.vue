@@ -28,7 +28,7 @@ import TimelineEntryItem from '~/vue_shared/components/notes/timeline_entry_item
 
 const ICON_COLORS = {
   'issue-close': 'system-note-icon-info',
-  issues: 'system-note-icon-success',
+  'work-item-issue': 'system-note-icon-success',
 };
 
 export default {
@@ -96,7 +96,7 @@ export default {
     },
     systemNoteIconName() {
       let icon = this.note.systemNoteIconName;
-      if (this.note.systemNoteIconName === 'issues') {
+      if (this.note.systemNoteIconName === 'work-item-issue') {
         icon = 'issue-open-m';
       }
       return icon;

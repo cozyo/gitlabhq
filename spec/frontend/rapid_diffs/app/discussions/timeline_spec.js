@@ -9,8 +9,10 @@ import DiffDiscussions from '~/rapid_diffs/app/discussions/diff_discussions.vue'
 import NoteForm from '~/rapid_diffs/app/discussions/note_form.vue';
 import { useCommitDiffDiscussions } from '~/rapid_diffs/stores/commit_discussions_store';
 import { useDiscussions } from '~/notes/store/discussions';
+import { showQuickActionMessages } from '~/rapid_diffs/app/discussions/quick_actions';
 
 jest.mock('~/alert');
+jest.mock('~/rapid_diffs/app/discussions/quick_actions');
 jest.mock('~/lib/utils/common_utils');
 jest.mock('~/lib/utils/secret_detection');
 
@@ -72,6 +74,16 @@ describe('CommitTimeline', () => {
       await wrapper.findComponent(NoteForm).props('saveNote')('test note');
 
       expect(store.createNewDiscussion).toHaveBeenCalledWith({ note: 'test note' });
+    });
+
+    it('shows the quick action messages returned by the store', async () => {
+      const status = { messages: ['Tagged this commit to v1.0.'] };
+      store.createNewDiscussion.mockResolvedValue(status);
+      createComponent([createDiscussion()]);
+
+      await wrapper.findComponent(NoteForm).props('saveNote')('/tag v1.0');
+
+      expect(showQuickActionMessages).toHaveBeenCalledWith(status);
     });
 
     it('propagates save failure to the form', async () => {

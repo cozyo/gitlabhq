@@ -23,7 +23,7 @@ RSpec.describe 'Deleting a container registry protection rule', :aggregate_failu
   shared_examples 'an erroneous response' do
     it { post_graphql_mutation_delete_container_registry_protection_rule.tap { expect(mutation_response).to be_blank } }
 
-    it do
+    it 'does not delete any container registry protection rule' do
       expect { post_graphql_mutation_delete_container_registry_protection_rule }
         .not_to change { ::ContainerRegistry::Protection::Rule.count }
     end

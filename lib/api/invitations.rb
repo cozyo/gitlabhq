@@ -34,14 +34,43 @@ module API
       end
       resource source_type.pluralize, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "Add a member to a #{source_type}" do
-          detail "Adds a member to a #{source_type}. You can specify a user ID or invite a user by email."
+          role_note = if source_type == 'group'
+                        'You must have the Owner role for the group.'
+                      else
+                        'You must have the Maintainer or Owner role for the project, and group membership lock ' \
+                          'must be disabled.'
+                      end
+
+          detail "Adds a member to a #{source_type}. You can specify a user ID or invite a user by email. " \
+            "#{role_note} On GitLab Self-Managed, an administrator must add the user if new user accounts or user " \
+            'invitations are not allowed, and must approve the invitation if administrator approval for role ' \
+            'promotions is enabled. If an invitation fails, the response has a `status` of `error` and a ' \
+            '`message` object that maps each email address or username to its error. To enable Manage ' \
+            'non-billable promotions, enable the `enable_member_promotion_management` application setting. Users ' \
+            'whose requests are queued for administrator approval are listed in `queued_users`.'
           success Entities::Invitation
           tags %w[invitations]
         end
         params do
-          requires :access_level, type: Integer, values: ::API::Helpers::MembersHelpers.member_access_levels, desc: 'Access level to grant to the invited user. For a list of values, see [roles](https://docs.gitlab.com/user/permissions/#default-roles).' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
-          optional :email, type: Array[String], email_or_email_list: true, coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Email address of the member to invite, or multiple email addresses separated by commas. Required if `user_id` is not provided.'
-          optional :user_id, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'ID of the user to invite, or multiple IDs separated by commas. Required if `email` is not provided.'
+          # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
+          requires :access_level,
+            type: Integer,
+            values: ::API::Helpers::MembersHelpers.member_access_levels,
+            desc: "Access level to grant to the invited user. For a list of values, see " \
+              "[roles](https://docs.gitlab.com/user/permissions/#default-roles)." \
+              "#{' On Premium and Ultimate, `5` (Minimal access) is also valid when `id` is a top-level group.' if source_type == 'group'}"
+          # rubocop:enable API/AccessLevelStringType
+          optional :email,
+            type: Array[String],
+            email_or_email_list: true,
+            coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
+            desc: 'Email address of the member to invite, or multiple email addresses separated by commas. ' \
+              'Required if `user_id` is not provided.'
+          optional :user_id,
+            type: Array[String],
+            coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
+            desc: 'ID of the user to invite, or multiple IDs separated by commas. ' \
+              'Required if `email` is not provided.'
           optional :expires_at, type: DateTime, desc: 'Date when the invitation expires.'
           optional :invite_source, type: String, desc: 'Source of the invitation that starts the member creation process.', default: 'invitations-api'
 
@@ -95,7 +124,7 @@ module API
         end
         params do
           requires :email, type: String, desc: 'Email address the invitation was previously sent to.'
-          optional :access_level, type: Integer, values: Gitlab::Access.all_values, desc: 'Access level to grant to the invited user. For a list of values, see [roles](https://docs.gitlab.com/user/permissions/#default-roles).' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
+          optional :access_level, type: Integer, values: Gitlab::Access.all_values, desc: 'Access level to grant to the invited user. For a list of values, see [roles](https://docs.gitlab.com/user/permissions/#default-roles). If omitted, the invitation keeps its current access level.' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
           optional :expires_at, type: DateTime, desc: 'Date when the invitation expires.'
 
           use :invitation_params_ee

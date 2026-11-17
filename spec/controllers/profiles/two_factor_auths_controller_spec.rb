@@ -55,7 +55,7 @@ RSpec.describe Profiles::TwoFactorAuthsController, feature_category: :system_acc
     end
 
     context 'when the user is on the last sign in attempt' do
-      it do
+      it 'locks the user account' do
         user.update!(failed_attempts: User.maximum_attempts.pred)
 
         go

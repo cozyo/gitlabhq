@@ -34,7 +34,7 @@ module Mutations
           description: 'Information about the status of the deletion request.'
 
         def ready?(**args)
-          raise_resource_not_available_error! ADMIN_MESSAGE unless current_user&.admin?
+          raise_resource_not_available_error! ADMIN_MESSAGE unless current_user&.can_admin_all_resources?
 
           super
         end

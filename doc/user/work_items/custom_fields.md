@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Create and use custom fields for work items to track specific information unique to your workflow. Configure field types to enhance planning and reporting capabilities."
 title: Custom fields
 ---
@@ -18,8 +18,15 @@ title: Custom fields
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/479571) in GitLab 17.11 [with a feature flag](../../administration/feature_flags/_index.md) named `custom_fields_feature`.
   Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/479571) in GitLab 18.0. Feature flag `custom_fields_feature` removed.
+- Custom fields for tickets [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/580397) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named
+  `work_item_ticket_migration`. Disabled by default.
+- Custom fields for tickets [enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/630485) in GitLab 19.6.
 
 {{< /history >}}
+
+> [!flag]
+> The availability of custom fields for tickets is controlled by a feature flag.
+> For more information, see the history.
 
 Custom fields add specialized information to work items, such as issues and epics, that match your specific planning needs.
 Configure custom fields for a group to track data points like business value, risk assessment, priority ranking, or team attributes.
@@ -56,24 +63,24 @@ Prerequisites:
 
 To create a custom field:
 
-1. In the top bar, select **Search or go to** and find your group.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
    This group must be at the top level.
-1. In the left sidebar, select **Settings** > **Work items**.
-1. Select **Create field**.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+1. Select {{< ui text="WorkItem|Create field" >}}.
 1. Complete the fields:
-   - In **Type**, select what type the field should be:
+   - In {{< ui text="WorkItemCustomField|Type" >}}, select what type the field should be:
      - Single-select
      - Multi-select
      - Number
      - Text field
 
      The field type cannot be changed after you create the field.
-   - In **Use on**, select the work item types where you want this field to be available.
-   - In **Options** (on single-select and multi-select fields), enter the possible select options.
+   - In {{< ui text="WorkItemCustomField|Use on" >}}, select the work item types where you want this field to be available.
+   - In {{< ui text="WorkItemCustomField|Options" >}} (on single-select and multi-select fields), enter the possible select options.
      A single-select or multi-select field can have at most 50 select options.
      - Reorder options by dragging the grip icon ({{< icon name="grip" >}}) to the left of each option.
      - To add multiple options at once, select the input and paste a list of items, one per line.
-1. Select **Save**.
+1. Select {{< ui text="Save" >}}.
 
 ### Edit a custom field
 
@@ -87,12 +94,12 @@ Prerequisites:
 
 To edit a custom field:
 
-1. In the top bar, select **Search or go to** and find your group.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
    This group must be at the top level.
-1. In the left sidebar, select **Settings** > **Work items**.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
 1. Next to the field you want to edit, select **Edit `<field name>`** ({{< icon name="pencil" >}}).
 1. Make changes to any of the fields.
-1. Select **Update**.
+1. Select {{< ui text="Update" >}}.
 
 ### Archive a custom field
 
@@ -105,9 +112,9 @@ Prerequisites:
 
 To archive a custom field:
 
-1. In the top bar, select **Search or go to** and find your group.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
    This group must be at the top level.
-1. In the left sidebar, select **Settings** > **Work items**.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
 1. Next to the field you want to archive, select **Archive `<field name>`** ({{< icon name="archive" >}}).
 
 ### Unarchive a custom field
@@ -121,10 +128,10 @@ Prerequisites:
 
 To unarchive a custom field:
 
-1. In the top bar, select **Search or go to** and find your group.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
    This group must be at the top level.
-1. In the left sidebar, select **Settings** > **Work items**.
-1. Select **Archived** to list archived fields.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+1. Select {{< ui text="WorkItem|Archived" >}} to list archived fields.
 1. Next to the field you want to unarchive, select **Unarchive `<field name>`** ({{< icon name="redo" >}}).
 
 ## Set custom field values for a work item
@@ -137,7 +144,7 @@ Prerequisites:
 - If you have the Guest role, you can set custom fields only when creating a work item.
 
 1. Go to a work item.
-1. In the right sidebar, find the section for the custom field you want to edit, and then select **Edit**.
+1. In the right sidebar, find the section for the custom field you want to edit, and then select {{< ui text="Edit" >}}.
 1. Enter or select the desired value.
    - A text field value can have at most 1024 characters.
 1. Select any area outside the field.

@@ -17,6 +17,7 @@ import { scrollToTargetOnResize } from '~/lib/utils/resize_observer';
 import TimelineEntryItem from '~/vue_shared/components/notes/timeline_entry_item.vue';
 import DraftNote from '~/batch_comments/components/draft_note.vue';
 import { getLocationHash } from '~/lib/utils/url_utility';
+import { handleLocationHash } from '~/lib/utils/common_utils';
 import PlaceholderNote from '~/vue_shared/components/notes/placeholder_note.vue';
 import PlaceholderSystemNote from '~/vue_shared/components/notes/placeholder_system_note.vue';
 import SkeletonLoadingContainer from '~/vue_shared/components/notes/skeleton_note.vue';
@@ -353,11 +354,13 @@ export default {
         !this.hasDraft(discussion)
       );
     },
-    handleHashChanged() {
+    async handleHashChanged() {
       const noteId = this.checkLocationHash();
 
       if (noteId) {
         this.setTargetNoteHash(getLocationHash());
+        await this.$nextTick();
+        handleLocationHash();
       }
     },
     checkLocationHash() {
@@ -481,6 +484,7 @@ export default {
                 v-else
                 :key="discussion.id"
                 :note="discussion.notes[0]"
+                discussion-root
                 :show-reply-button="canReply"
                 @start-replying="startReplying(discussion.id)"
               />

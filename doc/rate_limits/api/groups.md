@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Groups API rate limits
 description: Set rate limits on Groups API endpoints.
 ---
@@ -32,7 +32,7 @@ Configure the rate limit for each IP address and user for requests to the follow
 |-----------------------------------------------------------------|---------|----------|
 | [`GET /groups`](../../api/groups.md#list-groups)                | 200     | 1 minute |
 | [`GET /groups/:id`](../../api/groups.md#retrieve-a-group)     | 400     | 1 minute |
-| [`GET /groups/:id/groups/shared`](../../api/groups.md#list-shared-groups) | 0     | 1 minute |
+| [`GET /groups/:id/groups/shared`](../../api/groups.md#list-shared-groups) | 60    | 1 minute |
 | [`GET /groups/:id/invited_groups`](../../api/groups.md#list-shared-groups) | 60     | 1 minute |
 | [`GET /groups/:id/projects`](../../api/groups.md#list-projects) | 600     | 1 minute |
 | [`POST /groups/:id/archive`](../../api/groups.md#archive-a-group) | 60    | 1 minute |
@@ -151,8 +151,12 @@ see [Archive a group](../../api/groups.md#archive-a-group).
 
 ## Configure rate limits on deleting group members
 
-Configure the rate limit for each group and user for requests to the
-[delete members endpoint](../../api/group_members.md#remove-a-group-member).
+Configure the rate limit for each group and user for requests to these endpoints:
+
+- [Remove a group member](../../api/group_members.md#remove-a-group-member)
+- [Remove a billable group member](../../api/group_members.md#remove-a-billable-group-member)
+
+Requests to both endpoints count toward the same limit.
 
 Prerequisites:
 
@@ -162,7 +166,7 @@ To change the rate limit:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **Network**.
-1. Expand **Members API rate limit**.
+1. Expand **Members API rate limits**.
 1. In the **Maximum requests per minute per group / project** text box, enter a value.
 1. Select **Save changes**.
 

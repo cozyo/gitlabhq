@@ -45,6 +45,12 @@ RSpec.shared_examples 'quick actions that change work item type' do
 
       it_behaves_like 'quick command error', 'You have insufficient permissions'
     end
+
+    context 'when new type is ticket' do
+      let(:new_type) { 'Ticket' }
+
+      it_behaves_like 'quick command error', 'Work items cannot be converted to this type'
+    end
   end
 
   describe 'promote_to command' do

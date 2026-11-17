@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Concept topic type
 ---
 
@@ -49,7 +49,6 @@ If you need more descriptive words, use the `ion` version of the word, rather th
 - `Object migration` instead of `Migrating objects` or `Migrate objects`
 
 Words that end in `ing` are hard to translate and take up more space, and active verbs are used for task topics.
-For details, see [the Google style guide](https://developers.google.com/style/headings#heading-and-title-text).
 
 ### Titles to avoid
 

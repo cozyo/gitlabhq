@@ -1,7 +1,7 @@
 ---
 stage: Security
 group: Security Operations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Security incident detection
 ---
 
@@ -68,7 +68,6 @@ Each TLDR detection includes a variety of information:
 The detections are grouped into two types:
 
 - Threat detections: Suspicious or malicious activity recorded in audit events, such as disabled two-factor authentication, new administrator accounts, new deploy keys or project access tokens, and changes to merge request approval or protected branch settings.
-
 - Vulnerability detections: Attempts to exploit known vulnerabilities in GitLab Self-Managed, recorded in application logs.
 
 To use these detections:

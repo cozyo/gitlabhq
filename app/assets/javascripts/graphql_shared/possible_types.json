@@ -288,7 +288,6 @@
   "Registrable": [
     "AbuseReportUploadRegistry",
     "AchievementUploadRegistry",
-    "AiVectorizableFileUploadRegistry",
     "AlertManagementMetricImageUploadRegistry",
     "AppearanceUploadRegistry",
     "BulkImportExportUploadUploadRegistry",
@@ -356,6 +355,7 @@
   ],
   "ScanProfileConfiguration": [
     "AutoRemediationConfiguration",
+    "BusinessLogicConfiguration",
     "DependencyScanningConfiguration",
     "SastConfiguration",
     "SastFalsePositiveConfiguration",
@@ -490,6 +490,7 @@
     "WorkItemWidgetNotifications",
     "WorkItemWidgetParticipants",
     "WorkItemWidgetProgress",
+    "WorkItemWidgetRequester",
     "WorkItemWidgetRequirementLegacy",
     "WorkItemWidgetSeverity",
     "WorkItemWidgetStartAndDueDate",

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pages settings
 description: Configuration options for GitLab Pages, including custom error pages, redirects, and unique domains.
 ---
@@ -78,11 +78,11 @@ Permanently delete all Pages deployments for a project.
 
 To delete your Pages:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Select the **Domains & settings** tab.
-1. Select **Delete Pages**.
-1. In the confirmation dialog, select **Delete Pages**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Select the {{< ui text="GitLabPages|Domains & settings" >}} tab.
+1. Select {{< ui text="GitLabPages|Delete Pages" >}}.
+1. In the confirmation dialog, select {{< ui text="GitLabPages|Delete Pages" >}}.
 
 Your Pages site is no longer deployed.
 To deploy this Pages site again, run a new pipeline.
@@ -341,12 +341,12 @@ If anyone tries to access the old URL, they receive a `404` error.
 Prerequisites
 
 - You must have the Maintainer or Owner role for the project.
-- The **Use unique domain** setting [must be turned on](_index.md#unique-domains) in your project's Pages settings.
+- The {{< ui text="GitLabPages|Use unique domain" >}} setting [must be turned on](_index.md#unique-domains) in your project's Pages settings.
 
 To regenerate a unique domain for your GitLab Pages site:
 
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Next to **Access pages**, press **Regenerate unique domain**.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Next to {{< ui text="GitLabPages|Access pages" >}}, press {{< ui text="GitLabPages|Regenerate unique domain" >}}.
 1. GitLab generates a new unique domain for your Pages site.
 
 ## Known issues

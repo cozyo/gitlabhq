@@ -8,6 +8,7 @@ export default {
   apollo: {
     canMerge: {
       query: readyToMergeQuery,
+      context: { batchKey: 'MRWidgetData' },
       skip() {
         return !this.mr;
       },

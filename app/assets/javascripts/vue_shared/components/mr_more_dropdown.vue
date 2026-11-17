@@ -30,7 +30,7 @@ export default {
     reopen: __('Reopen %{issuableType}'),
     reopening: __('Reopening %{issuableType}…'),
     lock: __('Lock %{issuableType}'),
-    mergeRequestActions: __('Merge request actions'),
+    moreActions: __('More actions'),
     tryAiOverview: s__('AiOverview|Try the new overview'),
     switchToClassicOverview: s__('AiOverview|Switch to the classic overview'),
   },
@@ -154,7 +154,7 @@ export default {
       };
     },
     showDropdownTooltip() {
-      return !this.isDropdownVisible ? this.$options.i18n.mergeRequestActions : '';
+      return !this.isDropdownVisible ? this.$options.i18n.moreActions : '';
     },
     aiOverviewLabel() {
       return this.aiOverviewEnabled
@@ -243,8 +243,8 @@ export default {
     <gl-disclosure-dropdown
       id="new-actions-header-dropdown"
       ref="mrMoreActionsDropdown"
-      v-gl-tooltip="showDropdownTooltip"
-      :title="$options.i18n.mergeRequestActions"
+      v-gl-tooltip.bottom="showDropdownTooltip"
+      :title="$options.i18n.moreActions"
       data-testid="dropdown-toggle"
       placement="bottom-end"
       block
@@ -255,7 +255,7 @@ export default {
       category="tertiary"
       text-sr-only
       no-caret
-      :toggle-text="$options.i18n.mergeRequestActions"
+      :toggle-text="$options.i18n.moreActions"
       toggle-class="gl-flex"
       @shown="showDropdown"
       @hidden="hideDropdown"

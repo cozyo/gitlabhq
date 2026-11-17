@@ -7,7 +7,6 @@ import StickyHeader from '~/merge_requests/components/sticky_header.vue';
 import ImportedBadge from '~/vue_shared/components/imported_badge.vue';
 import DiscussionCounter from '~/notes/components/discussion_counter.vue';
 import SubmitReviewButton from '~/batch_comments/components/submit_review_button.vue';
-import RapidDiffsToggle from '~/rapid_diffs/app/rapid_diffs_toggle.vue';
 import { globalAccessorPlugin } from '~/pinia/plugins';
 import { useMrNotes } from '~/mr_notes/store/legacy_mr_notes';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
@@ -128,22 +127,5 @@ describe('Merge requests sticky header component', () => {
       expect(findStickyHeaderTitle().find('code').exists()).toBe(true);
       expect(findStickyHeaderTitle().text()).toBe('code title');
     });
-  });
-
-  describe('rapid diffs toggle', () => {
-    it.each`
-      activeTab  | flag     | visible
-      ${'diffs'} | ${true}  | ${true}
-      ${'diffs'} | ${false} | ${false}
-      ${'show'}  | ${true}  | ${false}
-    `(
-      'visible=$visible when activeTab=$activeTab and flag=$flag',
-      ({ activeTab, flag, visible }) => {
-        useMrNotes().activeTab = activeTab;
-        createComponent({ provide: { glFeatures: { rapidDiffsOnMrShow: flag } } });
-
-        expect(wrapper.findComponent(RapidDiffsToggle).exists()).toBe(visible);
-      },
-    );
   });
 });

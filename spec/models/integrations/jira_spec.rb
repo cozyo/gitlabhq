@@ -40,6 +40,56 @@ RSpec.describe Integrations::Jira, feature_category: :integrations do
     let(:integration) { jira_integration }
   end
 
+  describe '#should_enqueue?' do
+    it 'returns false because #execute is a no-op' do
+      expect(jira_integration.should_enqueue?({ object_kind: 'merge_request' })).to be(false)
+      expect(jira_integration.should_enqueue?({ object_kind: 'push' })).to be(false)
+    end
+  end
+
+  describe '#async_execute' do
+    let(:data) { { object_kind: 'merge_request' } }
+    let(:counter) { instance_double(Prometheus::Client::Counter, increment: nil) }
+
+    before do
+      jira_integration.id = 123
+      jira_integration.active = true
+
+      allow(Gitlab::Metrics).to receive(:counter).and_call_original
+      allow(Gitlab::Metrics).to receive(:counter)
+        .with(:gitlab_integrations_enqueue_skipped_total, anything)
+        .and_return(counter)
+    end
+
+    context 'when skip_noop_integration_jobs is enabled' do
+      before do
+        stub_feature_flags(skip_noop_integration_jobs: true)
+      end
+
+      it 'does not queue a worker and counts the skip' do
+        expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
+        expect(counter).to receive(:increment)
+          .with(integration_class: 'Integrations::Jira', event: 'merge_request')
+
+        jira_integration.async_execute(data)
+      end
+    end
+
+    context 'when skip_noop_integration_jobs is disabled' do
+      before do
+        stub_feature_flags(skip_noop_integration_jobs: false)
+      end
+
+      it 'still queues a worker and does not count a skip' do
+        expect(Integrations::ExecuteWorker).to receive(:perform_async)
+          .with(jira_integration.id, data.deep_stringify_keys)
+        expect(counter).not_to receive(:increment)
+
+        jira_integration.async_execute(data)
+      end
+    end
+  end
+
   describe 'validations' do
     subject { jira_integration }
 
@@ -1006,9 +1056,7 @@ RSpec.describe Integrations::Jira, feature_category: :integrations do
         stub_config_setting(relative_url_root: '/gitlab')
         stub_config_setting(url: Settings.send(:build_gitlab_url))
 
-        allow(described_class).to receive(:default_url_options) do
-          { script_name: '/gitlab' }
-        end
+        allow(described_class).to receive(:default_url_options).and_return({ script_name: '/gitlab' })
 
         close_issue
 
@@ -1217,7 +1265,7 @@ RSpec.describe Integrations::Jira, feature_category: :integrations do
 
       context 'when enabled' do
         before do
-          allow(jira_integration).to receive(:can_cross_reference?) { true }
+          allow(jira_integration).to receive(:can_cross_reference?).and_return(true)
         end
 
         it 'creates a comment and remote link' do
@@ -1239,7 +1287,7 @@ RSpec.describe Integrations::Jira, feature_category: :integrations do
 
         context 'when comment already exists' do
           before do
-            allow(jira_integration).to receive(:comment_exists?) { true }
+            allow(jira_integration).to receive(:comment_exists?).and_return(true)
           end
 
           it 'does not create a comment or remote link' do
@@ -1389,7 +1437,7 @@ RSpec.describe Integrations::Jira, feature_category: :integrations do
 
       context 'when disabled' do
         before do
-          allow(jira_integration).to receive(:can_cross_reference?) { false }
+          allow(jira_integration).to receive(:can_cross_reference?).and_return(false)
         end
 
         it 'does not create a comment or remote link' do
@@ -1440,7 +1488,7 @@ RSpec.describe Integrations::Jira, feature_category: :integrations do
         project.repository.create_branch(branch_a, resource.sha)
         project.repository.create_branch(branch_b, resource.sha)
 
-        allow(jira_integration).to receive(:can_cross_reference?) { true }
+        allow(jira_integration).to receive(:can_cross_reference?).and_return(true)
         allow(resource).to receive(:first_ref_by_oid).and_return(branch_a, branch_b)
         allow(JIRA::Resource::Remotelink).to receive(:all).and_return([])
         stub_request(:post, remote_link_url).with(basic_auth: [username, password])

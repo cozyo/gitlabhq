@@ -50,7 +50,8 @@ module Banzai
 
       def projects_for_nodes(nodes)
         @projects_for_nodes ||=
-          grouped_objects_for_nodes(nodes, Project.includes(:project_feature, :group, :namespace), 'data-project')
+          grouped_objects_for_nodes(nodes, reference_resolver.projects.includes(:project_feature, :group, :namespace),
+            'data-project')
       end
     end
   end

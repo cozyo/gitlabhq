@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.description = "A set of useful helpers methods to perform various conversions and checks."
   spec.homepage = "https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/gitlab-utils"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.0"
+  spec.required_ruby_version = ">= 3.3"
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.files = Dir["lib/**/*.rb"]
@@ -26,6 +26,7 @@ Gem::Specification.new do |spec|
   spec.add_runtime_dependency "nokogiri", "~> 1.0"
   spec.add_runtime_dependency "oj", "~> 3.17", ">= 3.17.3"
   spec.add_runtime_dependency "rake", "~> 13.0"
+  spec.add_runtime_dependency "re2", "~> 2.15"
   spec.add_runtime_dependency "toml-rb", "~> 4.1"
   spec.add_runtime_dependency "yajl-ruby", "~> 1.4"
 

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Ci::BuildEraseService, feature_category: :continuous_integration do
-  let_it_be(:user) { user }
+  let_it_be(:user) { create(:user) }
 
   let(:build) { create(:ci_build, :artifacts, :trace_artifact, artifacts_expire_at: 100.days.from_now) }
 
@@ -151,18 +151,6 @@ RSpec.describe Ci::BuildEraseService, feature_category: :continuous_integration 
           expect(erase(other_build).reason).to eq(:rate_limited)
 
           expect(described_class.new(other_build, other_user).execute).to be_success
-        end
-      end
-
-      context 'when the feature flag is disabled' do
-        before do
-          stub_feature_flags(rate_limit_job_erase: false)
-          stub_application_setting(job_erase_limit_per_user_project: 1)
-        end
-
-        it 'does not throttle', :aggregate_failures do
-          expect(erase).to be_success
-          expect(erase(other_build)).to be_success
         end
       end
 

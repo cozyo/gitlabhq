@@ -45,13 +45,13 @@ module Types
           markdown_field :readme_html, null: true
 
           def readme
-            return unless can_read_code?
+            return unless can_read_catalog_resource?
 
             object.readme
           end
 
           def readme_html_resolver
-            return unless can_read_code?
+            return unless can_read_catalog_resource?
 
             ctx = context.to_h.dup.merge(project: object.project)
             ::MarkupHelper.markdown(object.readme, ctx, { requested_path: object.project.path })
@@ -63,10 +63,10 @@ module Types
 
           private
 
-          def can_read_code?
-            Ability.allowed?(current_user, :read_code, object.project)
+          def can_read_catalog_resource?
+            Ability.allowed?(current_user, :read_catalog_resource, object.project)
           end
-          strong_memoize_attr :can_read_code?
+          strong_memoize_attr :can_read_catalog_resource?
         end
         # rubocop: enable Graphql/AuthorizeTypes
       end

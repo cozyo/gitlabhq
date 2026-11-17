@@ -2,16 +2,24 @@
 
 module API
   class Files < ::API::Base
+    include ::API::Concerns::AiWorkflowsAccess
     include APIGuard
 
     FILE_ENDPOINT_REQUIREMENTS = ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS.merge(file_path: ::API::NO_SLASH_URL_PART_REGEX)
+    # Computing the SHA streams the full blob from Gitaly, which can exceed gitaly_timeout_fast for larger files.
+    CONTENT_SHA_MAX_SIZE = 300.megabytes
+
+    # Workhorse and the Duo Workflow Service cap each agent message at 4 MiB, which the
+    # Base64-encoded content of a larger file does not fit into.
+    MAX_AI_WORKFLOW_BLOB_SIZE = 3_000_000
 
     # Prevents returning plain/text responses for files with .txt extension
     after_validation { content_type "application/json" }
 
     feature_category :source_code_management
 
-    allow_access_with_scope [:read_repository, :ai_workflows], if: ->(request) { request.get? || request.head? }
+    allow_access_with_scope :read_repository, if: ->(request) { request.get? || request.head? }
+    allow_ai_workflows_access
 
     helpers ::API::Helpers::HeadersHelpers
     helpers ::API::Helpers::BlobHelpers
@@ -99,6 +107,17 @@ module API
         forbidden!('Insufficient permissions for Duo Agent Platform')
       end
 
+      def check_ai_workflow_blob_size!
+        return unless ai_workflow_scope?
+        return unless @blob.size > MAX_AI_WORKFLOW_BLOB_SIZE
+        return unless Feature.enabled?(:limit_repository_file_size_for_ai_workflows, user_project)
+
+        file_too_large!(
+          "413 File is too large to read: #{@blob.size} bytes exceeds the limit of " \
+            "#{MAX_AI_WORKFLOW_BLOB_SIZE} bytes. Search the repository for the code you need instead."
+        )
+      end
+
       def user_access
         @user_access ||= Gitlab::UserAccess.new(current_user, container: user_project)
       end
@@ -127,16 +146,28 @@ module API
             backing_resource: :gitaly
           }
         ) do
-          @blob.load_all_data!
-
-          Digest::SHA256.hexdigest(@blob.data)
+          @blob.content_sha256
         end
+      end
+
+      def size_limited_content_sha
+        return content_sha unless Feature.enabled?(:files_api_content_sha_size_cap, user_project)
+
+        content_sha if @blob.size <= CONTENT_SHA_MAX_SIZE
       end
 
       def cache_client
         @cache_client ||= Gitlab::Cache::Client.new(
           Gitlab::Cache::Metrics.new(Gitlab::Cache::Metadata.new(feature_category: :source_code_management))
         )
+      end
+
+      def check_blame_rate_limit!
+        if current_user
+          check_rate_limit!(:project_repositories_blame, scope: { user: current_user, project: user_project })
+        else
+          check_rate_limit!(:project_repositories_blame_unauthenticated, scope: { ip: ip_address })
+        end
       end
 
       def fetch_blame_range(blame_params)
@@ -149,19 +180,22 @@ module API
         range
       end
 
-      def blob_data
-        {
+      def blob_data(sha: content_sha)
+        data = {
           file_name: @blob.name,
           file_path: @blob.path,
           size: @blob.size,
           encoding: "base64",
-          content_sha256: content_sha,
+          content_sha256: sha,
           ref: params[:ref],
           blob_id: @blob.id,
           commit_id: @commit.id,
           last_commit_id: @repo.last_commit_id_for_path(@commit.sha, params[:file_path], literal_pathspec: true),
           execute_filemode: @blob.executable?
         }
+
+        data.delete(:content_sha256) unless sha
+        data
       end
 
       def validate_file_params!(params)
@@ -215,7 +249,10 @@ module API
     end
     resource :projects, requirements: FILE_ENDPOINT_REQUIREMENTS do
       desc 'Retrieve file blame metadata' do
-        detail 'Retrieves blame metadata for lines in a specified file.'
+        detail 'Retrieves blame metadata for lines in a specified file. Uses the `HEAD` method and returns the ' \
+          'metadata in `X-Gitlab-*` response headers, such as `X-Gitlab-Blob-Id`, `X-Gitlab-Commit-Id`, ' \
+          '`X-Gitlab-Content-Sha256`, `X-Gitlab-File-Name`, `X-Gitlab-Last-Commit-Id`, `X-Gitlab-Ref`, and ' \
+          '`X-Gitlab-Size`.'
         success code: 200
         tags %w[files]
       end
@@ -229,20 +266,27 @@ module API
       head ":id/repository/files/:file_path/blame", requirements: FILE_ENDPOINT_REQUIREMENTS do
         assign_file_vars!
 
-        set_http_headers(blob_data)
+        set_http_headers(blob_data(sha: size_limited_content_sha))
       end
 
       desc 'Retrieve file blame history from a repository' do
         detail 'Retrieves blame history for a specified file in a repository. Each blame range contains lines and ' \
-          'their corresponding commit information.'
+          'their corresponding commit information. This endpoint is rate-limited for each authenticated user for ' \
+          'a given project, and for each IP address for unauthenticated requests. On GitLab Self-Managed and ' \
+          'GitLab Dedicated, an administrator can change these limits in the application settings. The default ' \
+          'limits are 400 requests every minute for each user and project, set by ' \
+          '`project_repositories_blame_limit`, and 400 requests every minute for each IP address, set by ' \
+          '`project_repositories_blame_unauthenticated_limit`. A limit of `0` disables it. `HEAD` requests do ' \
+          'not count toward these limits. The GraphQL `blame` field on `RepositoryBlob` shares these limits.'
         success [Entities::BlameRange]
+        failure [{ code: 429, message: 'Too many requests' }]
         tags %w[files]
       end
       params do
         requires :file_path, type: String, file_path: true,
           desc: 'URL-encoded full path to the file, for example `lib%2Fclass%2Erb`.', documentation: { example: 'lib%2Fclass%2Erb' }
         requires :ref, type: String,
-          desc: 'Commit SHA or name of a repository branch or tag.', allow_blank: false, documentation: { example: 'main' }
+          desc: 'Commit SHA or name of a repository branch or tag. Use `HEAD` to use the default branch.', allow_blank: false, documentation: { example: 'main' }
         optional :range, type: Hash, desc: 'Range of lines to return blame information for.' do
           requires :start, type: Integer,
             desc: 'First line number of the range to blame.', values: 1.., allow_blank: false
@@ -252,18 +296,21 @@ module API
       end
       route_setting :authorization, permissions: :read_repository_file_blame, boundary_type: :project
       get ":id/repository/files/:file_path/blame", requirements: FILE_ENDPOINT_REQUIREMENTS do
+        check_blame_rate_limit!
+
         blame_params = declared_params(include_missing: false)
 
         assign_file_vars!
 
-        set_http_headers(blob_data)
+        set_http_headers(blob_data(sha: size_limited_content_sha))
 
         blame_ranges = Gitlab::Blame.new(@blob, @commit, range: fetch_blame_range(blame_params)).groups(highlight: false)
         present blame_ranges, with: Entities::BlameRange
       end
 
       desc 'Retrieve a raw file from a repository' do
-        detail 'Retrieves the raw file contents for a specified file in a repository.'
+        detail 'Retrieves the raw file contents for a specified file in a repository. To get only the file metadata, ' \
+          'use the `HEAD` method on the file endpoint.'
         success File
         tags %w[files]
       end
@@ -271,7 +318,7 @@ module API
         requires :file_path, type: String, file_path: { allow_initial_path_separator: true },
           desc: 'URL-encoded full path to the file, for example `lib%2Fclass%2Erb`.', documentation: { example: 'lib%2Fclass%2Erb' }
         optional :ref, type: String,
-          desc: 'Commit SHA or name of a repository branch or tag.', allow_blank: false, documentation: { example: 'main' }
+          desc: 'Commit SHA or name of a repository branch or tag. Default is the `HEAD` of the project.', allow_blank: false, documentation: { example: 'main' }
         optional :lfs, type: Boolean,
           desc: "If `true`, returns the Git LFS file contents instead of the pointer. Ignored if the file isn't tracked by Git LFS.",
           default: false
@@ -281,6 +328,7 @@ module API
         job_token_policies: :read_repositories, allow_public_access_for_enabled_project_features: :repository
       get ":id/repository/files/:file_path/raw", requirements: FILE_ENDPOINT_REQUIREMENTS, urgency: :low do
         assign_file_vars!
+        check_ai_workflow_blob_size!
 
         if params[:lfs] && @blob.stored_externally?
           lfs_object = LfsObject.find_by_oid(@blob.lfs_oid)
@@ -289,14 +337,17 @@ module API
           present_carrierwave_file!(lfs_object.file)
         else
           no_cache_headers
-          set_http_headers(blob_data)
+          set_http_headers(blob_data(sha: size_limited_content_sha))
 
           send_git_blob @repo, @blob
         end
       end
 
       desc 'Retrieve file metadata' do
-        detail 'Retrieves metadata for a specified file in a repository.'
+        detail 'Retrieves metadata for a specified file in a repository. Uses the `HEAD` method and returns the ' \
+          'metadata in `X-Gitlab-*` response headers, such as `X-Gitlab-Blob-Id`, `X-Gitlab-Commit-Id`, ' \
+          '`X-Gitlab-Content-Sha256`, `X-Gitlab-File-Name`, `X-Gitlab-Last-Commit-Id`, `X-Gitlab-Ref`, and ' \
+          '`X-Gitlab-Size`.'
         success code: 200
         tags %w[files]
       end
@@ -310,12 +361,18 @@ module API
       head ":id/repository/files/:file_path", requirements: FILE_ENDPOINT_REQUIREMENTS, urgency: :low do
         assign_file_vars!
 
-        set_http_headers(blob_data)
+        set_http_headers(blob_data(sha: size_limited_content_sha))
       end
 
       desc 'Retrieve a file from a repository' do
         detail 'Retrieves information about a specified file in a repository. This includes information like the ' \
-          'name, size, and the file contents. File content is Base64 encoded.'
+          'name, size, and the file contents. File content is Base64 encoded. You can access this endpoint ' \
+          'without authentication if the repository is publicly accessible. For blobs larger than 10 MB, this ' \
+          'endpoint has a rate limit of 5 requests every minute for each project. For text files not stored as ' \
+          'valid UTF-8 in Git, `content` is converted to UTF-8 before Base64 encoding. In that case, `size` is ' \
+          'the raw blob size, which might differ from the length of the decoded content, and `content_sha256` ' \
+          'is the hash of the converted content, not the raw blob. To retrieve the exact bytes stored in Git, ' \
+          'use the raw file endpoint.'
         success code: 200
         tags %w[files]
       end
@@ -323,13 +380,14 @@ module API
         requires :file_path, type: String, file_path: true,
           desc: 'URL-encoded full path to the file, for example `lib%2Fclass%2Erb`.', documentation: { example: 'lib%2Fclass%2Erb' }
         requires :ref, type: String,
-          desc: 'Commit SHA or name of a repository branch or tag.', allow_blank: false, documentation: { example: 'main' }
+          desc: 'Commit SHA or name of a repository branch or tag. Use `HEAD` to use the default branch.', allow_blank: false, documentation: { example: 'main' }
       end
       route_setting :authorization, permissions: :read_repository_file, boundary_type: :project
       get ":id/repository/files/:file_path", requirements: FILE_ENDPOINT_REQUIREMENTS do
         # Loads metadata for @blob as a side effect, but not not the actual data
         #
         assign_file_vars!
+        check_ai_workflow_blob_size!
         check_rate_limit_for_blob(@blob, :repository_files)
 
         # If #check_rate_limit_for_blob hasn't stopped the request, allow data
@@ -345,6 +403,7 @@ module API
       end
 
       desc 'Authorize create files upload' do
+        detail 'Authorizes an upload for creating a file with Workhorse before the request is handled by Rails.'
         success code: 200
         tags %w[files]
         failure [
@@ -355,6 +414,7 @@ module API
         ]
         hidden true
       end
+      route_setting :openapi_hidden_reason, :internal
       route_setting :authorization, skip_granular_token_authorization: :workhorse_pre_authorization
       post ':id/repository/files/:file_path/authorize' do
         workhorse_authorize_commits_body_upload!
@@ -362,7 +422,8 @@ module API
 
       desc 'Create a file in a repository' do
         detail 'Creates a file in a specified repository. Use the Commits API to create multiple files with a ' \
-          'single request.'
+          'single request. Requests larger than 300 MB by default are rejected. Requests larger than 20 MB are ' \
+          'rate-limited to 3 requests every 30 seconds for each user.'
         success code: 201
         tags %w[files]
       end
@@ -391,6 +452,7 @@ module API
       end
 
       desc 'Authorize update files upload' do
+        detail 'Authorizes an upload for updating a file with Workhorse before the request is handled by Rails.'
         success code: 200
         failure [
           { code: 400, message: 'Bad Request' },
@@ -401,6 +463,7 @@ module API
         tags %w[files]
         hidden true
       end
+      route_setting :openapi_hidden_reason, :internal
       route_setting :authorization, skip_granular_token_authorization: :workhorse_pre_authorization
       put ':id/repository/files/:file_path/authorize' do
         workhorse_authorize_commits_body_upload!
@@ -408,7 +471,11 @@ module API
 
       desc 'Update a file in a repository' do
         detail 'Updates a specified file in a repository. Use the Commits API to update multiple files with a ' \
-          'single request.'
+          'single request. Requests larger than 300 MB by default are rejected. Requests larger than 20 MB are ' \
+          'rate-limited to 3 requests every 30 seconds for each user. If the commit fails, returns ' \
+          '`400 Bad Request` with an error message. Possible causes are a `file_path` that contains `/../`, ' \
+          'new file contents that are identical to the current contents, or a `git push` to the branch while ' \
+          'the edit was in progress.'
         success code: 200
         tags %w[files]
       end

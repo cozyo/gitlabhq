@@ -14,7 +14,8 @@ module Members
         # This means any operations inside the same request will need to purge that safe request
         # store cache if operations are needed to be done inside the same request that checks max member access again on
         # that user.
-        current_user.can?(:admin_project_member, member.project) || adding_the_creator_as_owner_in_a_personal_project?
+        Ability.allowed?(current_user, :admin_project_member, member.project) ||
+          adding_the_creator_as_owner_in_a_personal_project?
       end
 
       def service_account_eligible_for_membership?
@@ -25,7 +26,7 @@ module Members
       strong_memoize_attr :service_account_eligible_for_membership?
 
       def can_update_existing_member?
-        current_user.can?(:update_project_member, member)
+        Ability.allowed?(current_user, :update_project_member, member)
       end
 
       # Overrides Members::CreatorService#same_org? to allow the personal namespace

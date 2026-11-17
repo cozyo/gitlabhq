@@ -5,6 +5,12 @@ require 'spec_helper'
 RSpec.describe Authn::OauthApplication, feature_category: :system_access do
   let_it_be_with_reload(:application) { create(:oauth_application) }
 
+  it_behaves_like 'cells claimable model',
+    subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::ORGANIZATION,
+    subject_key: :organization_id,
+    source_type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_OAUTH_APPLICATIONS,
+    claiming_attributes: [:uid]
+
   describe 'associations' do
     it { is_expected.to belong_to(:organization).class_name('Organizations::Organization').required }
 
@@ -37,6 +43,58 @@ RSpec.describe Authn::OauthApplication, feature_category: :system_access do
 
     it 'is registered as a supported feature flag model' do
       expect(Feature::SUPPORTED_MODELS).to include('Authn::OauthApplication')
+    end
+  end
+
+  describe '#preload_granular_scopes' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:granular_application) do
+      create(:oauth_application, :granular, owner_id: group.id, owner_type: 'Namespace',
+        boundary: Authz::Boundary.for(project), permissions: ['read_member_role']).tap do |app|
+        create(:oauth_application_granular_scope, application: app,
+          granular_scope: create(:granular_scope, boundary: Authz::Boundary.for(group),
+            permissions: ['read_member_role']))
+        create(:oauth_application_granular_scope, application: app,
+          granular_scope: create(:granular_scope, boundary: Authz::Boundary.for(:user),
+            permissions: ['execute_mcp_tool']))
+      end
+    end
+
+    subject(:preloaded) { described_class.find(granular_application.id).preload_granular_scopes }
+
+    it 'returns the application' do
+      expect(preloaded).to eq(granular_application)
+    end
+
+    it 'loads the declared scopes and their namespace paths without further queries', :aggregate_failures do
+      preloaded
+
+      recorder = ActiveRecord::QueryRecorder.new do
+        expect(preloaded.granular?).to be(true)
+        expect(preloaded.granular_scopes.map { |scope| scope.namespace&.full_path })
+          .to contain_exactly(project.full_path, group.full_path, nil)
+      end
+
+      expect(recorder.count).to eq(0)
+    end
+
+    context 'when the scopes were assigned in memory' do
+      subject(:preloaded) do
+        application = described_class.find(granular_application.id)
+        application.granular_scopes = application.granular_scopes.to_a.map do |scope|
+          Authz::GranularScope.find(scope.id)
+        end
+
+        application.preload_granular_scopes
+      end
+
+      it 'loads the namespace paths without further queries' do
+        preloaded
+
+        expect { preloaded.granular_scopes.map { |scope| scope.namespace&.full_path } }
+          .not_to exceed_query_limit(0)
+      end
     end
   end
 
@@ -118,6 +176,29 @@ RSpec.describe Authn::OauthApplication, feature_category: :system_access do
 
     it 'excludes non-dynamic applications' do
       expect(described_class.dynamic).not_to include(application)
+    end
+  end
+
+  describe 'owner scopes' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group) }
+    let_it_be(:user_app) { create(:oauth_application, owner: user) }
+    let_it_be(:group_app) { create(:oauth_application, owner: group, owner_type: 'Namespace') }
+
+    describe '.owned_by_users' do
+      it 'returns applications owned by the given users' do
+        expect(described_class.owned_by_users([user.id])).to contain_exactly(user_app)
+      end
+    end
+
+    describe '.owned_by_namespaces' do
+      it 'returns applications owned by the given namespaces' do
+        expect(described_class.owned_by_namespaces([group.id])).to contain_exactly(group_app)
+      end
+
+      it 'does not match a user with the same id' do
+        expect(described_class.owned_by_namespaces([user.id])).not_to include(user_app)
+      end
     end
   end
 
@@ -210,6 +291,20 @@ RSpec.describe Authn::OauthApplication, feature_category: :system_access do
         expect(result).to eq(pbkdf2_token)
         expect(described_class).to have_received(:upgrade_fallback_value).with(pbkdf2_token, :secret,
           plain_secret)
+      end
+
+      it 'finds a prefixed application secret stored with PBKDF2 strategy' do
+        prefixed_secret = "gloas-#{plain_secret}"
+        pbkdf2_hash = Gitlab::DoorkeeperSecretStoring::Pbkdf2Sha512.transform_secret(prefixed_secret)
+        pbkdf2_token.update_column(:secret, pbkdf2_hash)
+
+        expect(described_class.find_by_fallback_token(:secret, prefixed_secret)).to eq(pbkdf2_token)
+      end
+
+      it 'returns nil for a secret with the prefix of another token type without hashing' do
+        expect(Gitlab::DoorkeeperSecretStoring::Pbkdf2Sha512).not_to receive(:transform_secret)
+
+        expect(described_class.find_by_fallback_token(:secret, "glpat-#{plain_secret}")).to be_nil
       end
 
       context "with FIPS mode", :fips_mode do
@@ -320,6 +415,106 @@ RSpec.describe Authn::OauthApplication, feature_category: :system_access do
     end
   end
 
+  describe 'cimd_url' do
+    let(:cimd_url) { 'https://client.example.com/oauth/client.json' }
+
+    it { is_expected.to allow_value('a' * 2048).for(:cimd_url) }
+    it { is_expected.not_to allow_value('a' * 2049).for(:cimd_url) }
+    it { is_expected.not_to allow_value('ク' * 683).for(:cimd_url) }
+
+    it 'allows the same URL in different organizations' do
+      create(:oauth_application, cimd_url: cimd_url)
+
+      expect { create(:oauth_application, cimd_url: cimd_url, organization: create(:organization)) }
+        .not_to raise_error
+    end
+
+    it 'rejects a duplicate URL within an organization' do
+      existing = create(:oauth_application, cimd_url: cimd_url)
+
+      expect { create(:oauth_application, cimd_url: cimd_url, organization: existing.organization) }
+        .to raise_error(ActiveRecord::RecordNotUnique)
+    end
+
+    it 'allows many applications without a URL in one organization' do
+      create(:oauth_application, organization: application.organization)
+
+      expect { create(:oauth_application, organization: application.organization) }.not_to raise_error
+    end
+  end
+
+  describe '.revoke_non_granular_tokens_and_grants_for' do
+    let_it_be(:user) { create(:user) }
+
+    let!(:legacy_token) { create(:oauth_access_token, resource_owner: user, application: application, scopes: 'api') }
+    let!(:unscoped_token) { create(:oauth_access_token, resource_owner: user, application: application, scopes: nil) }
+    let!(:granular_token) { create(:oauth_access_token, :granular, resource_owner: user, application: application) }
+    let!(:other_user_token) { create(:oauth_access_token, application: application, scopes: 'api') }
+    let!(:other_application_token) { create(:oauth_access_token, resource_owner: user, scopes: 'api') }
+    let!(:legacy_code) { create_code(scopes: 'api') }
+    let!(:granular_code) { create_code(scopes: 'api granular') }
+
+    def create_code(scopes:)
+      create(:oauth_access_grant, resource_owner_id: user.id, application: application,
+        organization: user.organization, scopes: scopes)
+    end
+
+    before do
+      stub_const("#{described_class}::REVOKE_BATCH_SIZE", 1)
+    end
+
+    it 'revokes the non-granular tokens and codes of the user and application only', :aggregate_failures do
+      described_class.revoke_non_granular_tokens_and_grants_for(application.id, user)
+
+      expect(legacy_token.reload).to be_revoked
+      expect(unscoped_token.reload).to be_revoked
+      expect(legacy_code.reload).to be_revoked
+      expect(granular_token.reload).not_to be_revoked
+      expect(granular_code.reload).not_to be_revoked
+      expect(other_user_token.reload).not_to be_revoked
+      expect(other_application_token.reload).not_to be_revoked
+    end
+
+    it 'keeps the revocation time of already revoked tokens' do
+      revoked_token = create(:oauth_access_token, resource_owner: user, application: application, scopes: 'api',
+        revoked_at: 1.day.ago)
+
+      expect { described_class.revoke_non_granular_tokens_and_grants_for(application.id, user) }
+        .not_to change { revoked_token.reload.revoked_at }
+    end
+
+    context 'when the iam_data_replication feature flag is enabled' do
+      let!(:token_without_refresh_token) do
+        create(:oauth_access_token, resource_owner: user, application: application, scopes: 'api', refresh_token: nil)
+      end
+
+      before do
+        Authn::IamOutbox.delete_all
+      end
+
+      it 'records one upsert row per revoked token with a refresh token, none for codes' do
+        described_class.revoke_non_granular_tokens_and_grants_for(application.id, user)
+
+        expect(Authn::IamOutbox.pluck(:entity_type, :entity_id, :event_type)).to contain_exactly(
+          ['oauth_access_token', legacy_token.id, 'upsert'],
+          ['oauth_access_token', unscoped_token.id, 'upsert']
+        )
+      end
+    end
+
+    context 'when the iam_data_replication feature flag is disabled' do
+      before do
+        stub_feature_flags(iam_data_replication: false)
+      end
+
+      it 'revokes the tokens and records no row' do
+        expect { described_class.revoke_non_granular_tokens_and_grants_for(application.id, user) }
+          .to change { legacy_token.reload.revoked? }.from(false).to(true)
+          .and not_change { Authn::IamOutbox.count }
+      end
+    end
+  end
+
   describe '.encode' do
     let(:raw_token) { 'my_secret_token_123' }
 
@@ -372,8 +567,9 @@ RSpec.describe Authn::OauthApplication, feature_category: :system_access do
         :aggregate_failures do
         app = create(:oauth_application)
 
-        expect(Authn::IamService::GrpcClient).to have_received(:new)
-          .with(timeout: Authn::IamReplication::Outboxable::IMMEDIATE_WRITE_TIMEOUT_SECONDS)
+        expect(Authn::IamService::GrpcClient).to have_received(:new).with(
+          timeout: Authn::IamReplication::Outboxable::IMMEDIATE_WRITE_TIMEOUT_SECONDS, report_transient_errors: false
+        )
         expect(client).to have_received(:upsert_oauth_application).with(hash_including(client_id: app.uid))
 
         outbox_rows = Authn::IamOutbox.where(event_type: :upsert, entity_id: app.id)
@@ -512,6 +708,23 @@ RSpec.describe Authn::OauthApplication, feature_category: :system_access do
 
         expect { app.destroy! }.not_to change { Authn::IamOutbox.count }
       end
+    end
+  end
+
+  describe 'destroying an application' do
+    let_it_be(:user) { create(:user) }
+
+    it 'revokes its authorized consents and leaves other consents alone', :aggregate_failures do
+      doomed = create(:oauth_application)
+      authorized = create(:oauth_consent, user: user, application: doomed)
+      rejected = create(:oauth_consent, :rejected, user: user, application: doomed)
+      other = create(:oauth_consent, user: user)
+
+      doomed.destroy!
+
+      expect(authorized.reload).to be_revoked
+      expect(rejected.reload).to be_rejected
+      expect(other.reload).to be_authorized
     end
   end
 end

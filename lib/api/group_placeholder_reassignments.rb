@@ -19,8 +19,9 @@ module API
     end
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Retrieve pending reassignments' do
-        detail 'Retrieves a CSV file with a list of pending reassignments. ' \
-          'This feature was introduced in GitLab 17.10.'
+        detail 'Retrieves a CSV file with a list of pending reassignments. The CSV file has the columns ' \
+          '`Source host`, `Import type`, `Source user identifier`, `Source user name`, `Source username`, ' \
+          '`GitLab username`, and `GitLab public email`. This feature was introduced in GitLab 17.10.'
         produces %w[text/csv]
         success code: 200
         tags ['groups']

@@ -139,4 +139,45 @@ describe('dimensionMetricValidationError', () => {
       }),
     ).toBeNull();
   });
+
+  describe('with a metric range', () => {
+    const METRIC_Z = { key: 'z', label: 'Z', name: 'z', type: 'metric' };
+    const validate = (metrics, range) =>
+      dimensionMetricValidationError({
+        displayType: 'someChart',
+        dimensions: [DIM_A],
+        metrics,
+        maxDimensions: 1,
+        ...range,
+      });
+
+    it.each([[[]], [[METRIC_X]], [[METRIC_X, METRIC_Y, METRIC_Z]]])(
+      'requires the exact count when the bounds match, given %j',
+      (metrics) => {
+        expect(validate(metrics, { minMetrics: 2, maxMetrics: 2 })).toBe(
+          'someChart requires exactly 2 metrics',
+        );
+      },
+    );
+
+    it('uses the singular for a count of one', () => {
+      expect(validate([METRIC_X, METRIC_Y], { minMetrics: 1, maxMetrics: 1 })).toBe(
+        'someChart requires exactly 1 metric',
+      );
+    });
+
+    it('accepts the exact count', () => {
+      expect(validate([METRIC_X, METRIC_Y], { minMetrics: 2, maxMetrics: 2 })).toBeNull();
+    });
+
+    it('requires the minimum', () => {
+      expect(validate([METRIC_X], { minMetrics: 2 })).toBe('someChart requires at least 2 metrics');
+    });
+
+    it('caps at the maximum', () => {
+      expect(validate([METRIC_X, METRIC_Y, METRIC_Z], { maxMetrics: 2 })).toBe(
+        'someChart supports a maximum of 2 metrics',
+      );
+    });
+  });
 });

@@ -46,17 +46,13 @@ export default {
     },
   },
   emits: ['input', 'token-complete', 'token-destroy'],
-  data() {
+  computed: {
     // filtered_search_bar_root.vue may mutate the initial
     // filters. Use `cloneDeep` to prevent those mutations
     // from affecting this component
-    const { filters, sort } = cloneDeep(this.value);
-    return {
-      initialFilterValue: filters,
-      initialSortBy: sort,
-    };
-  },
-  computed: {
+    initialFilterValue() {
+      return cloneDeep(this.value.filters);
+    },
     validTokens() {
       // Some filters are only available in EE
       // EE-only tokens are represented by `null` or `undefined`
@@ -99,8 +95,9 @@ export default {
     :sort-options="$options.sortOptions"
     :initial-filter-value="initialFilterValue"
     :tokens="validTokens"
-    :initial-sort-by="initialSortBy"
+    :initial-sort-by="value.sort"
     :search-text-option-label="s__('Runners|Search description…')"
+    sync-filter-and-sort
     terms-as-tokens
     data-testid="runners-filtered-search"
     @on-filter="onFilter"

@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: AI 카탈로그의 사용자 지정 에이전트를 MCP 서버를 사용하여 외부 데이터 소스 및 타사 서비스에 연결합니다.
 title: AI 카탈로그의 MCP 서버
 ---

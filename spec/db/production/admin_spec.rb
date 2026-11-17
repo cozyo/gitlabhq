@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'seed production admin', feature_category: :organization do
+RSpec.describe 'seed production admin', :enable_admin_mode, feature_category: :organization do
   let(:admin_fixture) { Rails.root.join('db/fixtures/production/003_admin.rb') }
 
   subject(:load_fixture) { load(admin_fixture) }

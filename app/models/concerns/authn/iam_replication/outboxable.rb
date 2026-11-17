@@ -4,6 +4,7 @@
 # transaction as the mutation (a rolled-back mutation leaves no outbox row). The drain
 # kick is deferred to after_commit.
 # Including models declare their type with `iam_replicable` and implement `#iam_outbox_delete_payload`.
+# They may override `#iam_replication_needed?` and `.iam_replicable_scope` to skip records.
 
 module Authn
   module IamReplication
@@ -42,21 +43,38 @@ module Authn
 
           relation.each_batch do |batch|
             now = Time.current
-            rows = batch.pluck(:id, :organization_id).map do |record_id, organization_id| # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by each_batch
-              {
-                entity_type: iam_outbox_entity_type,
-                entity_id: record_id,
-                organization_id: organization_id,
-                event_type: ::Authn::IamOutbox.event_types[:upsert],
-                payload: {},
-                created_at: now,
-                updated_at: now
-              }
+            rows = iam_replicable_scope(batch).pluck(:id, :organization_id).map do |record_id, organization_id| # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by each_batch
+              iam_outbox_row(record_id, organization_id, :upsert, {}, now)
             end
+            next if rows.empty?
+
             result = ::Authn::IamOutbox.insert_all!(rows, returning: [:entity_id])
 
             enqueue_drains_after_commit(result.rows.flatten, :upsert)
           end
+        end
+
+        # The record is gone by drain time, so the payload is built per record, unlike the upsert one.
+        def record_iam_outbox_deletes(relation)
+          return unless IamReplication.enabled?
+
+          relation.each_batch do |batch|
+            now = Time.current
+            rows = iam_replicable_scope(batch).map do |record|
+              iam_outbox_row(record.id, record.organization_id, :delete, record.iam_outbox_delete_payload, now)
+            end
+            next if rows.empty?
+
+            result = ::Authn::IamOutbox.insert_all!(rows, returning: [:entity_id])
+
+            enqueue_drains_after_commit(result.rows.flatten, :delete)
+          end
+        end
+
+        # Bulk writes filter with this scope, single writes with #iam_replication_needed?: keep them in sync.
+        # Applied to each batch, never before each_batch, so batch bounds use only the caller's indexed filters.
+        def iam_replicable_scope(relation)
+          relation
         end
 
         # update_all bypasses callbacks, so we defer scheduling until the outermost
@@ -73,6 +91,24 @@ module Authn
             # rubocop:enable Scalability/BulkPerformWithContext
           end
         end
+
+        private
+
+        def iam_outbox_row(record_id, organization_id, event_type, payload, now)
+          {
+            entity_type: iam_outbox_entity_type,
+            entity_id: record_id,
+            organization_id: organization_id,
+            event_type: ::Authn::IamOutbox.event_types[event_type],
+            payload: payload,
+            created_at: now,
+            updated_at: now
+          }
+        end
+      end
+
+      def iam_replication_needed?
+        true
       end
 
       # Empty because the drain re-reads Rails for the current state on upsert.
@@ -97,7 +133,7 @@ module Authn
       end
 
       def write_iam_outbox_event(event_type, payload)
-        return unless IamReplication.enabled?
+        return unless IamReplication.enabled? && iam_replication_needed?
 
         outbox_event = ::Authn::IamOutbox.create!(
           entity_type: iam_outbox_entity_type,
@@ -122,11 +158,12 @@ module Authn
 
       # Best-effort (Layer 2), fire-and-forget: delivery state is owned by the drain.
       # In case of failure, the outbox row lets DrainWorker retry.
+      # Transient errors skip Sentry: they need no action, and the drain reports them if its retry also fails.
       def attempt_direct_iam_delivery(outbox_event)
         return unless ::Authn::IamAuthService.enabled?
 
-        ::Authn::IamReplication::OauthApplicationReplicator
-          .new(timeout: IMMEDIATE_WRITE_TIMEOUT_SECONDS)
+        ::Authn::IamReplication.replicator_for(iam_outbox_entity_type)
+          .new(timeout: IMMEDIATE_WRITE_TIMEOUT_SECONDS, report_transient_errors: false)
           .deliver(outbox_event)
       rescue StandardError => error
         ::Gitlab::AuthLogger.warn(

@@ -17,7 +17,13 @@ describe('OrganizationShowApp', () => {
   };
 
   const createComponent = ({ propsData } = {}) => {
-    wrapper = mountExtended(App, { propsData: { ...defaultPropsData, ...propsData } });
+    // LeaveOrganizationModal passes it to SoloOwnedGroupsList as the required userId
+    window.gon.current_user_id = 1;
+
+    wrapper = mountExtended(App, {
+      propsData: { ...defaultPropsData, ...propsData },
+      stubs: { SoloOwnedGroupsList: true },
+    });
   };
 
   const findEmptyState = () => wrapper.findComponent(GlEmptyState);

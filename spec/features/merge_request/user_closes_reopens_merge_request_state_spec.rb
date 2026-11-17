@@ -23,7 +23,7 @@ RSpec.describe 'User closes/reopens a merge request', :js, feature_category: :co
         expect(page).to have_css('.gl-badge', text: 'Open')
 
         within '.panel-header-inner-actions' do
-          click_button 'Merge request actions'
+          click_button 'More actions'
           click_button 'Close merge request'
         end
 
@@ -56,7 +56,7 @@ RSpec.describe 'User closes/reopens a merge request', :js, feature_category: :co
         expect(page).to have_css('.gl-badge', text: 'Closed')
 
         within '.panel-header-inner-actions' do
-          click_button 'Merge request actions'
+          click_button 'More actions'
           click_button 'Reopen merge request'
         end
 

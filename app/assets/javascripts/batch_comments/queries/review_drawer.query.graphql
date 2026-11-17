@@ -17,6 +17,11 @@ query reviewDrawer($projectPath: ID!, $iid: String!) {
           id
         }
       }
+      approvedBy {
+        nodes {
+          id
+        }
+      }
     }
   }
 }

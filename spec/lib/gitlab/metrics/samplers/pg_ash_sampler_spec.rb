@@ -57,5 +57,22 @@ RSpec.describe Gitlab::Metrics::Samplers::PgAshSampler, feature_category: :datab
         sample
       end
     end
+
+    context 'when a check raises' do
+      let(:error) { ActiveRecord::ConnectionNotEstablished.new('connection refused') }
+
+      before do
+        allow(installer).to receive(:installed?).and_raise(error)
+      end
+
+      it 'tracks the error and keeps the sampler thread running', :aggregate_failures do
+        sampler = described_class.new
+
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error)
+        expect(sampler).not_to receive(:stop)
+
+        sampler.safe_sample
+      end
+    end
   end
 end

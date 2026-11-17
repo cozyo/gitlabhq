@@ -43,7 +43,7 @@ module Organizations
       end
 
       def allowed?
-        current_user&.can?(:update_organization, organization_user.organization)
+        Ability.allowed?(current_user, :update_organization, organization_user.organization)
       end
 
       def error_response

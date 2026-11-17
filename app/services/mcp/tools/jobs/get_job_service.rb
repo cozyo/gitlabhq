@@ -20,10 +20,14 @@ module Mcp
           toolset: :ci,
           description: 'Get a CI/CD job in a GitLab project. Add include: log to also get the ' \
             "job's trace/log, which you can page through with byte_offset and byte_limit. " \
+            'Use from: end with a small byte_limit to read only the tail of the log. ' \
             'Add include: artifacts to also list the artifacts the job produced (name, size, ' \
             'file type); read one with the get_artifact_file tool.',
           annotations: {
-            readOnlyHint: true
+            title: 'Get job',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           },
           input_schema: {
             type: 'object',
@@ -38,25 +42,30 @@ module Mcp
               },
               include: {
                 type: 'array',
-                description: 'Facet to include alongside the job, one per call: log or artifacts.',
+                description: 'Facets to include alongside the job: log, artifacts, or both.',
                 items: {
                   type: 'string',
                   enum: INCLUDES
                 },
-                maxItems: 1
+                maxItems: INCLUDES.size
+              },
+              from: {
+                type: 'string',
+                enum: %w[start end],
+                description: 'Reads from the start of the log unless set to end. ' \
+                  'Cannot combine end with byte_offset. Only applies when include contains log.'
               },
               byte_offset: {
                 type: 'integer',
                 minimum: MIN_BYTE_OFFSET,
-                description: "Byte offset to start reading the job's log from. Only applies when include is log. " \
-                  "Default is #{MIN_BYTE_OFFSET}."
+                description: "Byte offset to start reading the job's log from. Only applies when include contains log."
               },
               byte_limit: {
                 type: 'integer',
                 minimum: 1,
                 maximum: MAX_BYTE_LIMIT,
-                description: "Maximum number of bytes of the job's log to return. Only applies when include is " \
-                  "log. Default and max is #{MAX_BYTE_LIMIT}."
+                description: "Maximum number of bytes of the job's log to return; maximum is #{MAX_BYTE_LIMIT}. " \
+                  "Only applies when include contains log."
               }
             },
             required: %w[id job_id]
@@ -79,6 +88,10 @@ module Mcp
 
         def auth_ability
           include_log? ? :read_build_trace : :read_build
+        end
+
+        def granular_permissions
+          [:read_job]
         end
 
         def auth_target(params)
@@ -154,18 +167,31 @@ module Mcp
         end
 
         def log_facet
-          byte_offset = arguments[:byte_offset] || MIN_BYTE_OFFSET
+          from_end = arguments[:from] == 'end'
+          if from_end && arguments.key?(:byte_offset)
+            raise ArgumentError, 'byte_offset cannot be combined with from: end'
+          end
+
           byte_limit = arguments[:byte_limit] || MAX_BYTE_LIMIT
 
-          total_bytes, content = job.trace.read do |stream|
-            [stream.size || 0, stream.raw_range(byte_offset: byte_offset, byte_limit: byte_limit).to_s]
+          total_bytes, byte_offset, content = job.trace.read do |stream|
+            total = stream.size || 0
+            offset = from_end ? [total - byte_limit, 0].max : arguments[:byte_offset] || MIN_BYTE_OFFSET
+
+            [total, offset, stream.raw_range(byte_offset: offset, byte_limit: byte_limit).to_s]
           end
 
           returned_start = [byte_offset, total_bytes].min
           returned_end = returned_start + content.bytesize
           truncated = returned_end < total_bytes
 
-          system_instruction = if truncated
+          system_instruction = if from_end && returned_start > 0
+                                 previous_start = [returned_start - byte_limit, 0].max
+                                 "Read earlier log bytes with {\"from\": \"start\", " \
+                                   "\"byte_offset\": #{previous_start}, " \
+                                   "\"byte_limit\": #{returned_start - previous_start}}. " \
+                                   'To keep reading backwards, lower byte_offset by byte_limit each call, down to 0.'
+                               elsif truncated
                                  "Log truncated. Remaining: #{total_bytes - returned_end} bytes. " \
                                    "Call again with {\"byte_offset\": #{returned_end}}."
                                end

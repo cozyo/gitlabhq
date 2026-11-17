@@ -59,7 +59,7 @@ export const getActionsFromDeploymentNode = (deploymentNode, lastDeploymentName)
   return (
     deploymentNode.job?.deploymentPipeline?.jobs?.nodes
       ?.filter((deployment) => deployment.name !== lastDeploymentName)
-      .map(convertJobToDeploymentAction) || []
+      .map((job) => convertJobToDeploymentAction(job)) || []
   );
 };
 

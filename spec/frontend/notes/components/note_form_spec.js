@@ -101,6 +101,12 @@ describe('issue_note_form component', () => {
       expect(wrapper.findComponent(MarkdownEditor).exists()).toBe(true);
     });
 
+    it('passes the thread participants to the editor', () => {
+      createComponentWrapper({ threadParticipants: ['arlie'] });
+
+      expect(wrapper.findComponent(MarkdownEditor).props('threadParticipants')).toEqual(['arlie']);
+    });
+
     it('passes down restoreFromAutosave prop to the editor', () => {
       createComponentWrapper({ restoreFromAutosave: true });
 
@@ -147,6 +153,32 @@ describe('issue_note_form component', () => {
 
     it('should set data-supports-quick-actions to enable autocomplete', () => {
       expect(textarea.attributes('data-supports-quick-actions')).toBe('true');
+    });
+
+    it('does not opt out of any quick action by default', () => {
+      expect(
+        wrapper.findComponent(MarkdownEditor).attributes('data-exclude-commands'),
+      ).toBeUndefined();
+    });
+
+    it.each`
+      context                             | formProps
+      ${'a diff comment'}                 | ${{ diffFile: { file_path: 'file.rb', diff_refs: {} } }}
+      ${'a reply draft on a diff thread'} | ${{ isDraft: true, note: { id: 1 }, discussion: { diff_file: { file_path: 'file.rb', diff_refs: {} } } }}
+    `('opts $context out of the /internal_note quick action', ({ formProps }) => {
+      createComponentWrapper(formProps);
+
+      expect(wrapper.findComponent(MarkdownEditor).attributes('data-exclude-commands')).toBe(
+        'internal_note',
+      );
+    });
+
+    it('keeps the /internal_note quick action on a top-level draft', () => {
+      createComponentWrapper({ isDraft: true, note: { id: 1 } });
+
+      expect(
+        wrapper.findComponent(MarkdownEditor).attributes('data-exclude-commands'),
+      ).toBeUndefined();
     });
 
     it.each`

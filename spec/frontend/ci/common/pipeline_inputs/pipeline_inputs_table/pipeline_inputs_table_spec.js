@@ -39,6 +39,8 @@ describe('PipelineInputsTable', () => {
   const findRows = () => wrapper.findAllByTestId('input-row');
   const findRequiredAsterisk = () => wrapper.findByTestId('required-asterisk');
   const findMarkdown = () => wrapper.findComponent(Markdown);
+  const findOrphanedBadge = () => wrapper.findByTestId('orphaned-input-badge');
+  const findOrphanedDescription = () => wrapper.findByTestId('orphaned-input-description');
 
   describe('on render', () => {
     beforeEach(() => {
@@ -77,6 +79,26 @@ describe('PipelineInputsTable', () => {
       expect(findRequiredAsterisk().exists()).toBe(true);
       expect(findRequiredAsterisk().text()).toBe('*');
       expect(findRequiredAsterisk().classes()).toContain('gl-text-danger');
+    });
+
+    describe('when an input is no longer defined in the configuration', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            inputs: [{ ...defaultProps.inputs[0], isOrphaned: true }],
+          },
+        });
+      });
+
+      it('renders a badge on the input', () => {
+        expect(findOrphanedBadge().text()).toContain('Not defined');
+      });
+
+      it('renders a description for screen readers', () => {
+        expect(findOrphanedDescription().text()).toBe(
+          'This input is no longer defined in the configuration. Clear it from the selected inputs to remove it from the schedule.',
+        );
+      });
     });
   });
 
@@ -117,7 +139,7 @@ describe('PipelineInputsTable', () => {
               description: '',
               type: 'ARRAY',
               value: [],
-              options: [{ value: 'option1' }],
+              options: ['option1'],
               isSelected: true,
             },
           ],

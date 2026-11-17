@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ContainerRegistry::Registry do
+RSpec.describe ContainerRegistry::Registry, feature_category: :container_registry do
   let(:path) { nil }
   let(:registry_api_url) { 'http://example.com' }
   let(:registry) { described_class.new(registry_api_url, path: path) }

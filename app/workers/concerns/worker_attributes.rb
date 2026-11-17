@@ -213,13 +213,25 @@ module WorkerAttributes
     # - positive value is returned to enforce a valid concurrency limit
     # - 0 value is returned for workers without concurrency limits
     # - negative value is returned for paused workers
-    def get_concurrency_limit
+    # @param calculated_default [Proc, nil] lazily supplies a default from the destination shard
+    # @return [Integer]
+    def get_concurrency_limit(calculated_default: nil)
       return 0 if Feature.disabled?(:sidekiq_concurrency_limit_middleware, Feature.current_request, type: :ops)
 
-      limit = get_class_attribute(:concurrency_limit)&.call
+      limit = configured_concurrency_limit
       return limit.to_i unless limit.nil?
 
+      if calculated_default &&
+          Feature.enabled?(:sidekiq_concurrency_limit_default_calculation, Feature.current_request, type: :ops)
+        value = calculated_default.call
+        return value unless value.nil?
+      end
+
       calculate_default_limit_from_max_percentage
+    end
+
+    def configured_concurrency_limit
+      get_class_attribute(:concurrency_limit)&.call
     end
 
     def calculate_default_limit_from_max_percentage
@@ -250,6 +262,22 @@ module WorkerAttributes
 
     def get_max_concurrency_limit_percentage
       get_class_attribute(:max_concurrency_limit_percentage) || DEFAULT_CONCURRENCY_LIMIT_PERCENTAGE_BY_URGENCY.fetch(get_urgency)
+    end
+
+    # Caps each root namespace or user at `max_percentage` of the worker's concurrency limit and/or at
+    # the absolute `limit`, whichever is lower. An optional `enabled` lambda gates it further.
+    # See doc/development/sidekiq/worker_attributes.md for how jobs are attributed.
+    def concurrency_limit_scope(scope, enabled: nil, max_percentage: nil, limit: nil)
+      raise ArgumentError, 'enabled must be a Proc instance' if enabled && !enabled.is_a?(Proc)
+
+      ::Gitlab::SidekiqMiddleware::ConcurrencyLimit::Scope.validate!(scope, max_percentage, limit)
+
+      set_class_attribute(:concurrency_limit_scope,
+        { type: scope, enabled: enabled, max_percentage: max_percentage, limit: limit })
+    end
+
+    def get_concurrency_limit_scope
+      get_class_attribute(:concurrency_limit_scope)
     end
 
     def get_weight

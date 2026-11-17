@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project webhooks API
 description: "Set up and manage webhooks for a project with the REST API."
 ---
@@ -416,6 +416,7 @@ Example response:
 - `signing_token` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231325) in GitLab 19.0 [with a feature flag](../administration/feature_flags/_index.md) named `webhook_signing_token`. Enabled by default.
 - Feature flag `webhook_signing_token` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/596374) in GitLab 19.1.
 - `duo_flow_callback_enabled` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249149) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `duo_flow_callback_hooks`. Disabled by default.
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/605597) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -426,6 +427,10 @@ Example response:
 > Disabling it is always accepted.
 
 Add a webhook to a specified project.
+
+This endpoint has a rate limit of five requests per minute for each authenticated user for a given project.
+On GitLab Self-Managed and GitLab Dedicated, administrators can
+[change this limit](../administration/settings/rate-limit-on-webhook-operations.md).
 
 ```plaintext
 POST /projects/:id/hooks
@@ -639,6 +644,16 @@ Supported attributes:
 | `value`   | string            | Yes      | Value of the URL variable. |
 
 On success, this endpoint returns the response code `204 No Content`.
+
+Setting the variable value does not automatically replace a literal value in the existing URL
+with the placeholder.
+
+To use a URL variable in a webhook URL, make two API calls:
+
+1. Call `PUT /projects/:id/hooks/:hook_id/url_variables/:key` with the `value` attribute to set the
+   variable value.
+1. Call `PUT /projects/:id/hooks/:hook_id` with the `url` attribute to update the webhook URL to
+   include the `{key}` placeholder.
 
 ## Delete a URL variable
 

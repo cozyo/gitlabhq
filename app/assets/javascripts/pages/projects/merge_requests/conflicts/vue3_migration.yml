@@ -1,2 +1,1 @@
-status: rollout
-feature_flag: vue3_migrate_mr_conflicts
+status: migrated

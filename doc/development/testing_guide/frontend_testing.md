@@ -928,6 +928,14 @@ Unexpected console warnings and errors are indicative of problems in our product
 We want our test environment to be strict, so your tests should fail when unexpected
 `console.error` or `console.warn` calls are made.
 
+In the frontend integration lane (`yarn jest:integration`), the console watcher records each call
+instead of throwing where the call is made.
+The `afterEach` hook in `ee/spec/frontend/integration/test_setup.js` then fails the test and lists the calls.
+A test fails even when application or Apollo code catches the error.
+To allow an expected message in the integration lane, add the spec file to a category in
+`ee/spec/frontend/integration/console_ignores.js`.
+If no category fits, add a new one with a pattern and a reason.
+
 ### Ignoring console messages from watcher
 
 Since there's a lot of code outside of our control, there are some console messages that
@@ -1394,10 +1402,9 @@ polyfills MSW needs come from the `@gitlab/frontend-tests` package.
 so they load before `msw/node` evaluates. The `core/` files re-export the
 package so existing import paths keep working.
 
-All helper utilities exported from `helpers/test_helpers.js` are auto-imported globally
-through `Object.assign(global, testHelpers)` in `test_setup.js`. To add a new
-helper, export it from `helpers/test_helpers.js` and it becomes available globally in
-all frontend integration tests.
+Shared helper utilities live in `helpers/test_helpers.js`. Specs import the
+helpers they use, for example
+`import { waitForElement } from 'ee_jest/integration/helpers/test_helpers';`.
 
 ### Why frontend integration tests are EE-only
 
@@ -1473,8 +1480,7 @@ export function buildHandlers(allFeatureHandlers, allRestEndpoints) {
     ...restEndpointsHandlers,
 
     http.get('*', ({ request }) => {
-      // eslint-disable-next-line no-console
-      console.log(`Unhandled url for REST endpoint: ${request.url}`);
+      captureMissingOperation(`GET ${new URL(request.url).pathname}`);
       return new HttpResponse(null, { status: 400 });
     }),
   ];
@@ -1498,10 +1504,14 @@ handlers. `path` can be a string or a regular expression. Set
 defaults to `REST:<method>:<path>`), and `headers` to add extra
 response headers. An endpoint can set `variants` instead of
 `response` to serve a different body per test. See
-[Fixture variants](#fixture-variants). A trailing `http.get('*')`
-handler catches any unmocked GET request, logs the unhandled
-URL, and returns a 400, so an unmocked request is visible in
-the test output.
+[Fixture variants](#fixture-variants).
+
+A trailing `http.get('*')` handler catches any unmocked `GET` request.
+The handler records the request as `GET <path>` with `captureMissingOperation` and returns a 400 status.
+The request then appears in the same end-of-suite list as a missing GraphQL operation,
+even when the application ignores the 400 response.
+A request with another HTTP method that matches no endpoint goes to
+the `onUnhandledRequest` option that `test_setup.js` passes to `server.listen`.
 
 `server.js` builds the MSW node server from these handlers:
 
@@ -1819,6 +1829,12 @@ Declare the total in a variant the same way as any other item count:
 MANY_PAGES: setFixtureItemsCount({ fixture: base, lookupKey: 'workItems', itemCount: 51 }),
 ```
 
+See `ee/spec/frontend/integration/ci/pipelines/security_tab_spec.js` for an example spec.
+
+The paginator only works on GraphQL connections.
+A REST endpoint fixture serves one fixed response with fixed headers, so the fixture cannot serve more than one page.
+To page a REST list, register a `server.use` handler in the spec.
+The handler slices the rows and sets the cursor headers that the client reads.
 See `ee/spec/frontend/integration/work_items/list/pagination_spec.js` for an example spec.
 
 #### How the variant registry works
@@ -2042,7 +2058,12 @@ mirrors the feature area. Each file should:
    real `apolloProvider`. `fullMount` wraps `mount` from `@vue/test-utils`
    and automatically attaches to `document.body`.
 1. Use `waitFor` from `@testing-library/dom` after actions that trigger
-   API calls.
+   API calls. Boot the app in `beforeEach` with `waitForSetup`, which has a
+   longer timeout than test bodies. A wait in a test body that takes more
+   than two seconds is logged as `[integration] slow wait`, because it is
+   one CI load spike away from the three second ceiling. Slow waits and tests
+   that time out are listed at the end of a local `yarn jest:integration` run,
+   and in the test result summary comment on the merge request.
 1. Locate elements with Testing Library `screen` queries
    (`screen.queryByTestId()`, `screen.queryByRole()`) and interact with
    them through native DOM APIs (`.click()`, `.dispatchEvent()`).
@@ -2216,6 +2237,69 @@ const findTodoToggle = () => screen.queryByTestId('todos-toggle');
 const todoIsPending = () => findTodoToggle()?.getAttribute('aria-pressed') === 'true';
 ```
 
+#### Separate setup waits from assertion waits
+
+A wait covers either an operation or a UI change.
+When the app boots, opens a view, or loads a page of data, it compiles and
+fetches everything the page needs.
+That work is an operation.
+It belongs in `beforeEach` or a mount helper: mount first, then call `waitForSetup`
+with a callback that only checks the page is ready.
+The callback is polled, so a mount inside it would mount again on every tick.
+The UI change you assert on belongs in the test body, in `waitFor` or one of
+the helpers below.
+
+A test body wait that also covers the boot hides the cost of the boot inside
+the assertion.
+Such a wait passes locally and fails on a starved CI runner, and the failure
+reads as a broken assertion rather than a slow boot.
+When a test body wait is logged as `[integration] slow wait`, move the
+operation it covers into `waitForSetup`.
+Do not wrap the test body in `waitForSetup` to silence the log: a slow
+assertion wait is the signal that an operation is still running.
+
+```javascript
+// Bad - the first wait covers the boot, on the assertion budget
+it('opens an image', async () => {
+  mountProjectRegistry();
+
+  (await waitForElement(() => findImageLinks()[0])).click();
+
+  await waitFor(() => {
+    expect(findImageTitle()).not.toBe(null);
+  });
+});
+
+// Good - the boot and the details view on the setup budget, the assertion on its own
+beforeEach(async () => {
+  mountProjectRegistry();
+
+  await waitForSetup(() => {
+    expect(findImageLinkTexts()).toEqual(['alpine', 'nginx']);
+  });
+});
+
+describe('when an image is opened', () => {
+  beforeEach(async () => {
+    findImageLinks()[0].click();
+
+    await waitForSetup(() => {
+      expect(findImageTitle()).not.toBe(null);
+    });
+  });
+
+  it('shows the image title', () => {
+    expect(getText(findImageTitle())).toBe('alpine');
+  });
+});
+```
+
+An action in the test body can also be an operation.
+When a view fetches its own data, the action that opens it is the boot for
+that view.
+Put the action in a nested `describe` with its own `beforeEach`, wait for the
+view with `waitForSetup` there, and keep the test body for the assertion.
+
 The following helpers from `ee_jest/integration/helpers/test_helpers` cover common async interaction patterns:
 
 | Helper | Description |
@@ -2224,9 +2308,12 @@ The following helpers from `ee_jest/integration/helpers/test_helpers` cover comm
 | `waitForElementToBeNull(finder)` | Polls until `finder()` returns `null`. Use to assert an element disappears. |
 | `waitAndClick(finder)` | Waits for an element to appear, then clicks it. |
 | `waitAndSetValue(finder, value[, eventType])` | Waits for an input to appear, then sets its value and dispatches an event. |
-| `findButtonByText(text[, container])` | Returns the first button matching `text` by visible label or aria-label. |
+| `findButtonByLabel(label, container)` | Returns the button with the matching `aria-label`, or `null`. Computes no styles, so it is fast. |
+| `findButtonContainingText(text, container)` | Returns the button that contains the matching visible text, or `null`. Computes no styles, so it is fast. |
+| `findButtonByText(text[, container])` | Returns the first button matching `text` by visible label or aria-label. Slow, because it computes styles for every candidate button and its child nodes. Prefer `findButtonByLabel` or `findButtonContainingText`. |
 | `setInputValue(input, value[, eventType])` | Sets a value on an input and dispatches the event synchronously. |
 | `waitForAssertion(fn)` | Wraps a plain assertion function in `waitFor`. Use when you only need to wait, not find an element. |
+| `waitForSetup(fn)` | `waitFor` with a longer timeout, for booting the app in `beforeEach` or a mount helper. Keep assertions in the test body with the regular helpers. |
 | `getText(el)` | Returns normalized whitespace text content of `el`. Equivalent to VTU `.text()`. |
 | `findByGraphQLId(graphqlId, getIdFromGraphQLId[, prefix])` | Finds a DOM element whose `id` is derived from a GraphQL ID. |
 
@@ -2362,7 +2449,9 @@ Run a single file:
 yarn jest:integration ee/spec/frontend/integration/work_items/agent_plan_spec.js
 ```
 
-In CI, these tests run in the `jest-integration` job (tier-2+ pipelines).
+In CI, tier-1 and tier-2 merge request pipelines run only the specs related to the changed files.
+Tier-3 pipelines and `master` run the full suite. See
+[Frontend integration tests](../pipelines/_index.md#frontend-integration-tests) in the pipelines guide.
 
 ## Test helpers
 
@@ -2740,6 +2829,51 @@ Use a **Capybara feature test** (`spec/features/`) when:
 - The test requires navigation across multiple server-rendered pages.
 - You need to verify behavior that depends on backend state not representable with fixtures.
 - You need to test a behavior that depends on multiple Vue applications on the same page
+
+#### When a test checks the database
+
+Capybara feature tests often check the database after a UI action, for example
+with `.reload` or `Model.count`. Before you move such a test to a frontend
+integration test, decide what the test is for:
+
+- If the database change is the point of the test, keep the test in Capybara.
+  For example, `allows deleting the link to the forked project` in
+  `spec/features/projects/settings/forked_project_settings_spec.rb` must prove
+  that the fork relationship is removed.
+- If the database check only stands in for what the user sees, assert the UI
+  result instead. Then you can move the test to a frontend integration test.
+
+The Capybara criteria in the previous section always come first. If the test
+checks authorization, backend state that fixtures cannot represent, or navigation
+across server-rendered pages, keep it in Capybara, even if it could assert the
+UI instead.
+
+#### Find tests to move
+
+To find Capybara feature tests that might move to frontend integration tests,
+run `fe_test_janitor` on a spec file or a directory:
+
+```shell
+tooling/bin/fe_test_janitor spec/features/work_items/
+```
+
+The tool reads the spec files as text and labels each example:
+
+- `migrate`: the example only checks Vue or GraphQL UI. It is a candidate for a
+  frontend integration test.
+- `reframe`: the example checks the database after a UI action. The tool cannot
+  tell if the database change is the point of the test. Check the example by
+  hand with the rules in [When a test checks the database](#when-a-test-checks-the-database).
+- `keep`: the example needs background jobs, third-party HTTP stubs, session or
+  cookie checks, drag and drop, file upload, or accessibility checks.
+- `partial`: the example has both `keep` and `migrate` signals.
+
+`sign_in` and factory records (`create`, `create_list`) do not make an example
+`keep`, because fixtures supply the authenticated user and the records. When no
+signal matches, the tool labels the example `keep`.
+
+The labels are suggestions, not decisions. Check each one by hand before you
+move a test.
 
 ### Capybara feature tests
 

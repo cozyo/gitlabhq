@@ -132,7 +132,7 @@ RSpec.describe 'Environment', feature_category: :environment_management do
         # This ordering is unexpected and to be fixed.
         # See https://gitlab.com/gitlab-org/gitlab/-/issues/350618 for more information.
         it 'shows upcoming deployments in unordered way' do
-          displayed_ids = find_all('[data-testid="deployment-id"]').map { |e| e.text }
+          displayed_ids = find_all('[data-testid="deployment-id"]').map(&:text)
           internal_ids = [runnind_deployment_1, runnind_deployment_2, success_without_finished_at].map { |d| d.iid.to_s }
           expect(displayed_ids).to match_array(internal_ids)
         end

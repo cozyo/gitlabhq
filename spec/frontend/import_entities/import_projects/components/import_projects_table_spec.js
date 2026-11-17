@@ -8,6 +8,8 @@ import ImportProjectsTable from '~/import_entities/import_projects/components/im
 import ProviderRepoTableRow from '~/import_entities/import_projects/components/provider_repo_table_row.vue';
 import AdvancedSettingsPanel from '~/import_entities/import_projects/components/advanced_settings.vue';
 import * as getters from '~/import_entities/import_projects/store/getters';
+import mutations from '~/import_entities/import_projects/store/mutations';
+import * as types from '~/import_entities/import_projects/store/mutation_types';
 import state from '~/import_entities/import_projects/store/state';
 
 describe('ImportProjectsTable', () => {
@@ -51,6 +53,7 @@ describe('ImportProjectsTable', () => {
 
     const store = new Vuex.Store({
       state: { ...state(), defaultTargetNamespace: USER_NAMESPACE, ...initialState },
+      mutations,
       getters: {
         ...getters,
         ...customGetters,
@@ -290,5 +293,28 @@ describe('ImportProjectsTable', () => {
     expect(wrapper.findComponent(AdvancedSettingsPanel).props('value')).toStrictEqual({
       step1: true,
     });
+  });
+
+  it('keeps the advanced settings panel collapsed when the user collapsed it before an import starts', async () => {
+    const OPTIONAL_STAGES = [{ name: 'step1', label: 'Step 1', selected: true }];
+    const repo = { importSource: { id: 10, fullName: 'fullName' }, importedProject: null };
+    createComponent({
+      state: { repositories: [repo] },
+      optionalStages: OPTIONAL_STAGES,
+    });
+    expect(wrapper.findComponent(AdvancedSettingsPanel).props('expanded')).toBe(true);
+
+    wrapper.findComponent(AdvancedSettingsPanel).vm.$emit('update:expanded', false);
+    await nextTick();
+    expect(wrapper.findComponent(AdvancedSettingsPanel).props('expanded')).toBe(false);
+
+    wrapper.vm.$store.commit(types.REQUEST_IMPORT, {
+      repoId: repo.importSource.id,
+      importTarget: { targetNamespace: USER_NAMESPACE, newName: 'newName' },
+    });
+    await nextTick();
+
+    expect(findImportAllButton().props('loading')).toBe(true);
+    expect(wrapper.findComponent(AdvancedSettingsPanel).props('expanded')).toBe(false);
   });
 });

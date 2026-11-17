@@ -4,6 +4,7 @@ import { DISPLAY_TYPES } from '../../../constants';
 import {
   buildStackedByDimension,
   dimensionLabelFormatter,
+  pageOfStacked,
   tooltipContentFromParams,
   tooltipTitleFromParams,
   baseFieldKeyOf,
@@ -41,19 +42,32 @@ export default {
       type: Boolean,
       default: true,
     },
+    page: {
+      required: false,
+      type: Number,
+      default: 0,
+    },
+    // How many groups each page shows. Null shows them all.
+    pageSize: {
+      required: false,
+      type: Number,
+      default: null,
+    },
   },
   computed: {
     visualizationTitle() {
       return this.getVisualizationTitle();
     },
     chart() {
-      return buildStackedByDimension({
+      const stacked = buildStackedByDimension({
         nodes: this.data.nodes,
         primaryDim: this.primaryDimension,
         secondaryDim: this.secondaryDimension,
         metric: this.metric,
         missingValue: null,
       });
+
+      return pageOfStacked(stacked, this.page, this.pageSize);
     },
     // GlBarChart has no `group-by` prop (unlike GlStackedColumnChart) and no
     // custom tooltip title logic of its own — it relies on the shared

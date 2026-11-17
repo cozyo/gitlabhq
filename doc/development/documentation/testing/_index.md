@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Learn how to contribute to GitLab Documentation.
 title: Documentation testing
 ---
@@ -12,23 +12,19 @@ those used for code.
 
 Merge requests containing changes to Markdown (`.md`) files run these CI/CD jobs:
 
-- `docs-lint markdown`: Runs several types of tests, including:
-  - [Vale](vale.md): Checks documentation content.
-  - [markdownlint](markdownlint.md): Checks Markdown structure.
-  - [`lint-docs.sh`](#tests-in-lint-docsh) script: Miscellaneous tests
+- `docs-lint markdown`: Runs [`lint-docs.sh`](#tests-in-lint-docsh) script.
 - `docs-lint links`: Checks the validity of [relative links](links.md#run-the-relative-link-test-locally) in the documentation suite.
 - `docs-lint mermaid`: Runs [`mermaidlint`](#mermaid-chart-linting) to check for invalid Mermaid charts.
 - `rubocop-docs`: Checks links to documentation [from `.rb` files](links.md#run-rubocop-tests).
 - `eslint-docs`: Checks links to documentation [from `.js` and `.vue` files](links.md#run-eslint-tests).
 - `docs-lint redirects`: Checks for deleted or renamed documentation files without [redirects](../redirects.md).
-- `docs code_quality` and `code_quality cache`: Runs [code quality](../../../ci/testing/code_quality.md)
-  to add Vale [warnings and errors into the MR changes tab (diff view)](../../../ci/testing/code_quality.md#merge-request-changes-view).
-- `docs hugo_build`: Runs a partial build of the Hugo website using [test-specific configuration](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/config/test/hugo.yaml?ref_type=heads) to validate [shortcodes](../styleguide/_index.md#shortcodes) and filenames.
+- `docs code_quality`: Runs Code Quality to [add Vale warnings and errors into the MR changes tab (diff view)](#vale-code-quality-report).
+- `docs hugo_build`: Runs a partial build of the Hugo website using [test-specific configuration](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/config/test/hugo.yaml?ref_type=heads) to validate [shortcodes](../styleguide/shortcodes.md#shortcodes) and filenames.
 
 A few files are generated from scripts. A CI/CD job fails when either the source code files
 or the documentation files are updated without following the correct process:
 
-- `graphql-verify`: Fails when `doc/api/graphql/reference/_index.md` is not updated
+- `graphql-verify`: Fails when the docs files in `doc/api/graphql/reference` are not updated
   with the [update process](../../rake_tasks.md#update-graphql-documentation-and-schema-definitions).
 - `docs-lint deprecations-and-removals`: Fails when `doc/update/deprecations.md` is
   not updated with the [update process](../../deprecation_guidelines/_index.md#update-the-deprecations-and-removals-documentation).
@@ -37,10 +33,15 @@ For a full list of automated files, see [Automated pages](../site_architecture/a
 
 ## Tests in `lint-doc.sh`
 
-The tests in
-[`/scripts/lint-doc.sh`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/scripts/lint-doc.sh)
-look for page content problems that Vale and markdownlint cannot test for.
-The `docs-lint markdown` job fails if any of these `lint-doc.sh` tests fail:
+The [`/scripts/lint-doc.sh`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/scripts/lint-doc.sh)
+script runs these linters:
+
+- [Vale](vale.md): Checks documentation content.
+- [markdownlint](markdownlint.md) and `rumdl`: Check Markdown structure.
+
+The script also tests for page content problems that these linters cannot test for.
+The `docs-lint markdown` job fails if a linter reports errors or if any of these
+`lint-doc.sh` tests fail:
 
 - Curl (`curl`) commands [must use long-form options (`--header`)](../restful_api_styleguide.md#curl-commands)
   instead of short options, like `-h`.
@@ -51,8 +52,7 @@ The `docs-lint markdown` job fails if any of these `lint-doc.sh` tests fail:
 - [Filenames and directories must](../site_architecture/folder_structure.md#work-with-directories-and-files):
   - Use `_index.md` instead of `README.md`
   - Be lowercase.
-- Image filenames must [specify the version they were added in](../styleguide/_index.md#image-requirements).
-- Mermaid charts must render without errors.
+- Image filenames must [specify the version they were added in](../styleguide/images_and_diagrams.md#image-requirements).
 
 ### Mermaid chart linting
 
@@ -79,6 +79,21 @@ pipelines:
   <https://gitlab.com/gitlab-org/charts/gitlab/-/jobs/7066011619>.
 
 These jobs check links, including anchor links, and report any problems. Any link that requires a network connection is skipped.
+
+## Vale Code Quality report
+
+The `docs code_quality` job runs Vale with the
+[`doc/.vale/vale-json.tmpl`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/.vale/vale-json.tmpl)
+template and uploads the output as a [Code Quality](../../../ci/testing/code_quality.md) report.
+Vale warnings and errors then display in the
+[merge request changes view](../../../ci/testing/code_quality.md#merge-request-changes-view).
+
+Code Quality compares the report from the merge request with the latest report from the target branch.
+If GitLab cannot compare the reports, it might show all Vale issues as resolved. To prevent this,
+the job runs and generates a report in most pipelines, even when a merge request has no documentation changes.
+
+Vale findings do not fail this job, so it does not block merge requests.
+Vale errors still fail the `docs-lint markdown` job.
 
 ## Tests for translated documentation
 

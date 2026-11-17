@@ -65,6 +65,34 @@ RSpec.describe Gitlab::Diff::Rendered::Notebook::DiffFile, feature_category: :ml
       end
     end
 
+    context 'when the transformed notebook is over the rendered limits' do
+      before do
+        stub_const("#{described_class}::RENDERED_LIMITS", { max_lines: 1 })
+      end
+
+      it 'returns nil, and logs the fallback' do
+        expect(Gitlab::ErrorTracking).to receive(:log_exception)
+          .with(an_instance_of(IpynbDiff::TransformedNotebookTooLargeError))
+        expect(Gitlab::AppLogger).to receive(:info)
+          .with({ message: described_class::LOG_IPYNBDIFF_OVER_LIMITS, lines: a_value > 1, bytes: a_value > 0 })
+
+        expect(nb_file.diff).to be_nil
+      end
+    end
+
+    context 'when IpynbDiff returns no diff' do
+      before do
+        allow(IpynbDiff).to receive(:diff).and_return(nil)
+        allow(Gitlab::AppLogger).to receive(:info).and_call_original
+      end
+
+      it 'returns nil, without logging a generated diff' do
+        expect(nb_file.diff).to be_nil
+        expect(Gitlab::AppLogger).not_to have_received(:info)
+          .with({ message: described_class::LOG_IPYNBDIFF_GENERATED })
+      end
+    end
+
     context 'timeout' do
       it 'utilizes timeout for web' do
         expect(Timeout).to receive(:timeout).with(Gitlab::RenderTimeout::FOREGROUND).and_call_original
@@ -84,6 +112,174 @@ RSpec.describe Gitlab::Diff::Rendered::Notebook::DiffFile, feature_category: :ml
         expect(Timeout).to receive(:timeout).with(described_class::RENDERED_TIMEOUT_BACKGROUND).and_call_original
 
         nb_file.diff
+      end
+
+      it 'counts a timeout in sidekiq as background' do
+        counter = instance_double(Prometheus::Client::Counter, increment: nil)
+        allow(Gitlab::Metrics).to receive(:counter).and_call_original
+        allow(Gitlab::Metrics).to receive(:counter)
+          .with(:ipynb_semantic_diff_timeouts_total, anything).and_return(counter)
+        allow(Gitlab::Runtime).to receive(:sidekiq?).and_return(true)
+        allow(Timeout).to receive(:timeout).and_raise(Timeout::Error)
+
+        expect(nb_file.diff).to be_nil
+        expect(counter).to have_received(:increment).with(source: described_class::BACKGROUND_EXECUTION)
+      end
+
+      context 'when the text diff takes longer than the timeout' do
+        let(:slow_diff) do
+          Tempfile.new('slow_diff').tap do |file|
+            file.write("#!/bin/sh\nexec sleep 30\n")
+            file.close
+            File.chmod(0o755, file.path)
+          end
+        end
+
+        let(:pids) { [] }
+
+        before do
+          # Leaves time for the transform on slow runners, far below the 30 s of the diff process.
+          stub_const('Gitlab::RenderTimeout::FOREGROUND', 3)
+
+          allow_next_instance_of(IpynbDiff::InterruptibleTextDiff) do |text_diff|
+            allow(text_diff).to receive(:diff_bin).and_return(slow_diff.path)
+          end
+
+          allow(Process).to receive(:spawn).and_wrap_original do |method, *args, **kwargs|
+            method.call(*args, **kwargs).tap { |pid| pids << pid }
+          end
+        end
+
+        after do
+          slow_diff.unlink
+        end
+
+        it 'stops the diff process at the timeout' do
+          expect(Gitlab::ErrorTracking).to receive(:log_exception).with(an_instance_of(Timeout::Error))
+
+          started_at = Gitlab::Metrics::System.monotonic_time
+
+          expect(nb_file.diff).to be_nil
+          expect(Gitlab::Metrics::System.monotonic_time - started_at).to be < 10
+          expect(pids.size).to eq(1)
+          expect { Process.kill(0, pids.first) }.to raise_error(Errno::ESRCH)
+        end
+      end
+    end
+  end
+
+  describe 'rendered diff cache', :use_clean_rails_redis_caching do
+    let(:other_nb_file) do
+      described_class.new(
+        Gitlab::Diff::File.new(diff, diff_refs: commit.diff_refs, repository: project.repository)
+      )
+    end
+
+    def rendered_output(file)
+      lines = file.highlighted_diff_lines.map(&:to_hash)
+
+      [file.diff.diff, file.diff.diff.encoding, file.old_blob.data, file.new_blob.data, lines]
+    end
+
+    before do
+      allow(IpynbDiff).to receive(:diff).and_call_original
+    end
+
+    it 'renders the same blobs once' do
+      rendered_output(nb_file)
+      rendered_output(other_nb_file)
+
+      expect(IpynbDiff).to have_received(:diff).once
+    end
+
+    it 'returns the same output as without the cache' do
+      rendered = rendered_output(nb_file)
+      cached = rendered_output(other_nb_file)
+
+      allow_next_instance_of(Gitlab::Diff::Rendered::Notebook::DiffCache) do |cache|
+        allow(cache).to receive(:fetch).and_yield
+      end
+      uncached = rendered_output(described_class.new(source))
+
+      expect(rendered).to eq(uncached)
+      expect(cached).to eq(uncached)
+    end
+
+    context 'when the render times out' do
+      before do
+        allow(Gitlab::RenderTimeout).to receive(:timeout).and_raise(Timeout::Error)
+      end
+
+      it 'shows the raw diff, without rendering again while the marker lives' do
+        expect(nb_file.rendered).to be_nil
+        expect(other_nb_file.rendered).to be_nil
+
+        expect(Gitlab::RenderTimeout).to have_received(:timeout).once
+      end
+    end
+
+    context 'when the diff process fails' do
+      let(:failing_diff) do
+        Tempfile.new('failing_diff').tap do |file|
+          file.write("#!/bin/sh\necho partial\nexit 2\n")
+          file.close
+          File.chmod(0o755, file.path)
+        end
+      end
+
+      before do
+        allow_next_instances_of(IpynbDiff::InterruptibleTextDiff, 2) do |text_diff|
+          allow(text_diff).to receive(:diff_bin).and_return(failing_diff.path)
+        end
+      end
+
+      after do
+        failing_diff.unlink
+      end
+
+      it 'shows the raw diff, and does not cache the failure' do
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(an_instance_of(IpynbDiff::DiffError)).twice
+
+        expect(nb_file.rendered).to be_nil
+        expect(other_nb_file.rendered).to be_nil
+        expect(IpynbDiff).to have_received(:diff).twice
+      end
+    end
+
+    context 'when the transformed notebook is over the rendered limits' do
+      before do
+        stub_const("#{described_class}::RENDERED_LIMITS", { max_lines: 1 })
+      end
+
+      it 'shows the raw diff, without transforming again while the marker lives' do
+        expect(nb_file.rendered).to be_nil
+        expect(other_nb_file.rendered).to be_nil
+
+        expect(IpynbDiff).to have_received(:diff).once
+      end
+    end
+
+    context 'when the diff file has no repository' do
+      before do
+        allow(nb_file).to receive(:repository).and_return(nil)
+      end
+
+      it 'does not use the cache' do
+        expect(Gitlab::Diff::Rendered::Notebook::DiffCache).not_to receive(:new)
+
+        expect(nb_file.diff.diff).to include('%%')
+      end
+    end
+
+    context 'when the repository has no project' do
+      before do
+        allow(source.repository).to receive(:project).and_return(nil)
+      end
+
+      it 'does not use the cache' do
+        expect(Gitlab::Diff::Rendered::Notebook::DiffCache).not_to receive(:new)
+
+        expect(nb_file.diff.diff).to include('%%')
       end
     end
   end

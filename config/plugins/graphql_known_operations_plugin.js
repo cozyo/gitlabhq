@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle */
-const yaml = require('js-yaml');
+const yaml = require('yaml');
 
 const { evaluateModuleFromSource } = require('../helpers/evaluate_module_from_source');
 
@@ -71,7 +71,8 @@ const createFileContents = (knownOperations) => {
     [...knownOperations.entries()].sort(([a], [b]) => a.localeCompare(b)),
   );
 
-  return yaml.dump(sourceData);
+  // The backend reads this file as YAML 1.1, where unquoted `on`, `yes` or `10:30` are not strings.
+  return yaml.stringify(sourceData, { version: '1.1', singleQuote: true });
 };
 
 /**

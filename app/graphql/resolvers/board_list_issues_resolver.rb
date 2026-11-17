@@ -13,6 +13,14 @@ module Resolvers
 
     alias_method :list, :object
 
+    # Group boards list issues from many projects, and each issue is authorized on its own, so preload what
+    # the checks read for the whole list. Namespaces too: the lookahead's project group is a separate association.
+    before_connection_authorization do |nodes, current_user|
+      ActiveRecord::Associations::Preloader.new(records: nodes.filter_map(&:project),
+        associations: [:namespace, :organization]).call
+      ::Ability.preload_for_batch_checks(current_user, nodes)
+    end
+
     # https://gitlab.com/gitlab-org/gitlab/-/issues/235681
     def self.complexity_multiplier(args)
       0.005

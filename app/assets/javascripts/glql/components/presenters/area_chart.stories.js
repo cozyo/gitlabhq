@@ -15,6 +15,11 @@ export default {
     fields: { control: false, description: 'Dimension and metric fields the query selected.' },
     loading: { control: 'boolean' },
     displayConfig: { control: 'object', description: 'Block `displayConfig`.' },
+    pageSize: {
+      control: 'number',
+      description:
+        "How many first-dimension values each page shows, from the block's `limit`. Null shows all.",
+    },
 
     // events
     error: { action: 'error' },
@@ -28,6 +33,7 @@ const Template = (args, { argTypes }) => ({
     :data="data"
     :fields="fields"
     :loading="loading"
+    :page-size="pageSize"
     :display-config="displayConfig"
     v-on="{ error }"
   />`,
@@ -39,6 +45,7 @@ Default.args = {
   fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_ONE_METRIC,
   loading: false,
   displayConfig: {},
+  pageSize: null,
 };
 
 // One dimension plots a series per metric.
@@ -63,6 +70,20 @@ TwoDimensions.args = {
   fields: MOCK_AGGREGATED_FIELDS_TWO_DIMS_ONE_METRIC,
 };
 
+// Three languages, two to a page: Previous and Next page through them.
+export const Paged = Template.bind({});
+Paged.args = {
+  ...Default.args,
+  pageSize: 2,
+};
+
+// Pages by user, the first dimension, so every bar keeps all of its languages.
+export const TwoDimensionsPaged = Template.bind({});
+TwoDimensionsPaged.args = {
+  ...TwoDimensions.args,
+  pageSize: 1,
+};
+
 export const Loading = Template.bind({});
 Loading.args = {
   ...Default.args,
@@ -73,9 +94,4 @@ export const NoData = Template.bind({});
 NoData.args = {
   ...Default.args,
   data: { nodes: [] },
-};
-// An empty chart still renders an ECharts `role="img"` container, but with no
-// data there is nothing for ECharts to describe it with.
-NoData.parameters = {
-  a11y: { config: { rules: [{ id: 'role-img-alt', enabled: false }] } },
 };

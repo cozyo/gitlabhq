@@ -1,14 +1,14 @@
 ---
 stage: Plan
 group: Portfolio Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Squash TM
 ---
 
 {{< details >}}
 
 - Tier: Free, Premium, Ultimate
-- Offering: GitLab Self-Managed, GitLab Dedicated
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -28,19 +28,25 @@ see [Leverage Requirements and Test management in your SDLC](https://www.youtube
    1. Create a GitLab server.
    1. Enable the `Xsquash4GitLab` plugin.
    1. Configure a synchronization.
-   1. From the **Real-time synchronization** panel, copy the following fields to use later in GitLab:
+   1. From the {{< external-ui text="Real-time synchronization" >}} panel, copy the following fields to use later in GitLab:
 
-      - **Webhook URL**.
-      - **Secret token** if your Squash TM system administrator configured one at step 1.
+      - {{< external-ui text="Webhook URL" >}}.
+      - {{< external-ui text="Secret token" >}} if your Squash TM system administrator configured one at step 1.
 
 ## Configure GitLab
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **Integrations**.
+Prerequisites:
+
+- The Squash TM webhook URL must be publicly accessible.
+  On GitLab Self-Managed, an administrator can instead
+  [allow requests to the local network](../../../security/webhooks.md#allow-requests-to-the-local-network-from-webhooks-and-integrations).
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Integrations" >}}.
 1. Select **Squash TM**.
-1. Ensure that the **Active** toggle is enabled.
-1. In the **Trigger** section, indicate which type of issue is concerned by the real-time synchronization.
+1. Ensure that the {{< ui text="Active" >}} toggle is enabled.
+1. In the {{< ui text="Trigger" >}} section, indicate which type of issue is concerned by the real-time synchronization.
 1. Complete the fields:
 
-   - Enter the **Squash TM webhook URL**.
-   - Enter the **secret token** if your Squash TM system administrator configured it earlier.
+   - Enter the {{< ui text="SquashTmIntegration|Squash TM webhook URL" >}}.
+   - Enter the {{< ui text="SquashTmIntegration|Secret token (optional)" >}} if your Squash TM system administrator configured it earlier.

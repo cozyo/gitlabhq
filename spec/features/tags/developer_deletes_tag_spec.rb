@@ -72,7 +72,7 @@ RSpec.describe 'Developer deletes tag', :js, feature_category: :source_code_mana
     end
 
     within_modal do
-      click_button('Yes, delete tag')
+      click_button('Delete tag')
     end
 
     wait_for_requests

@@ -24,13 +24,4 @@ RSpec.describe 'Claim for JiraConnectInstallation', feature_category: :cell do
     it_behaves_like 'creating new claims'
     it_behaves_like 'deleting existing claims'
   end
-
-  context 'when claims feature is disabled' do
-    before do
-      stub_feature_flags(cells_claims_jira_connect_installations: false)
-    end
-
-    it_behaves_like 'not creating claims'
-    it_behaves_like 'not deleting claims'
-  end
 end

@@ -219,6 +219,13 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteHandler, feature_category: :sha
     end
   end
 
+  context 'when the reply is from a user' do
+    it_behaves_like 'an incoming email handler that rate limits note creation' do
+      let(:rate_limited_author) { user }
+      let(:rate_limited_external_author) { nil }
+    end
+  end
+
   context 'when note is not a discussion' do
     let(:note) { create(:note_on_merge_request, project: project) }
 
@@ -245,6 +252,11 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteHandler, feature_category: :sha
         expect(new_note.note_metadata.external_author).to eq('jake@adventuretime.ooo')
         expect(new_note.note_metadata.namespace_id).to eq(new_note.project.project_namespace_id)
       end
+    end
+
+    it_behaves_like 'an incoming email handler that rate limits note creation' do
+      let(:rate_limited_author) { support_bot }
+      let(:rate_limited_external_author) { 'jake@adventuretime.ooo' }
     end
   end
 
@@ -343,6 +355,22 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteHandler, feature_category: :sha
         end
 
         it_behaves_like 'an automatically reopened issue'
+
+        context 'when over the note creation rate limit' do
+          before do
+            allow_next_instance_of(Notes::CreateRateLimiter) do |rate_limiter|
+              allow(rate_limiter).to receive(:throttled?).and_return(true)
+            end
+          end
+
+          it 'does not add the comment or reopen the issue' do
+            expect { receiver.execute }
+              .to raise_error(Gitlab::Email::RateLimitedError)
+              .and not_change { noteable.notes.count }
+
+            expect(noteable.reset).to be_closed
+          end
+        end
 
         it 'does not contain an assignee mention' do
           receiver.execute

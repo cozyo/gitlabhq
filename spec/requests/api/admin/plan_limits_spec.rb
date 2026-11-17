@@ -39,6 +39,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
           expect(json_response['maven_max_file_size']).to eq(Plan.default.actual_limits.maven_max_file_size)
           expect(json_response['npm_max_file_size']).to eq(Plan.default.actual_limits.npm_max_file_size)
           expect(json_response['nuget_max_file_size']).to eq(Plan.default.actual_limits.nuget_max_file_size)
+          expect(json_response['organization_hooks']).to eq(Plan.default.actual_limits.organization_hooks)
+          expect(json_response['draft_notes_per_merge_request']).to eq(Plan.default.actual_limits.draft_notes_per_merge_request)
           expect(json_response['pypi_max_file_size']).to eq(Plan.default.actual_limits.pypi_max_file_size)
           expect(json_response['terraform_module_max_file_size']).to eq(Plan.default.actual_limits.terraform_module_max_file_size)
           expect(json_response['storage_size_limit']).to eq(Plan.default.actual_limits.storage_size_limit)
@@ -46,6 +48,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
           expect(json_response['web_hook_calls']).to eq(Plan.default.actual_limits.web_hook_calls)
           expect(json_response['web_hook_calls_mid']).to eq(Plan.default.actual_limits.web_hook_calls_mid)
           expect(json_response['web_hook_calls_low']).to eq(Plan.default.actual_limits.web_hook_calls_low)
+          expect(json_response['integration_executions']).to eq(Plan.default.actual_limits.integration_executions)
+          expect(json_response['integration_executions_datadog']).to eq(Plan.default.actual_limits.integration_executions_datadog)
           expect(json_response['max_pipelines_per_merge_train']).to eq(Plan.default.actual_limits.max_pipelines_per_merge_train)
         end
       end
@@ -74,6 +78,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
           expect(json_response['maven_max_file_size']).to eq(Plan.default.actual_limits.maven_max_file_size)
           expect(json_response['npm_max_file_size']).to eq(Plan.default.actual_limits.npm_max_file_size)
           expect(json_response['nuget_max_file_size']).to eq(Plan.default.actual_limits.nuget_max_file_size)
+          expect(json_response['organization_hooks']).to eq(Plan.default.actual_limits.organization_hooks)
+          expect(json_response['draft_notes_per_merge_request']).to eq(Plan.default.actual_limits.draft_notes_per_merge_request)
           expect(json_response['pypi_max_file_size']).to eq(Plan.default.actual_limits.pypi_max_file_size)
           expect(json_response['terraform_module_max_file_size']).to eq(Plan.default.actual_limits.terraform_module_max_file_size)
           expect(json_response['storage_size_limit']).to eq(Plan.default.actual_limits.storage_size_limit)
@@ -81,6 +87,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
           expect(json_response['web_hook_calls']).to eq(Plan.default.actual_limits.web_hook_calls)
           expect(json_response['web_hook_calls_mid']).to eq(Plan.default.actual_limits.web_hook_calls_mid)
           expect(json_response['web_hook_calls_low']).to eq(Plan.default.actual_limits.web_hook_calls_low)
+          expect(json_response['integration_executions']).to eq(Plan.default.actual_limits.integration_executions)
+          expect(json_response['integration_executions_datadog']).to eq(Plan.default.actual_limits.integration_executions_datadog)
           expect(json_response['max_pipelines_per_merge_train']).to eq(Plan.default.actual_limits.max_pipelines_per_merge_train)
         end
       end
@@ -90,11 +98,33 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
           Plan.by_name(Plan::DEFAULT).delete_all
         end
 
+        it 'returns the default limits without creating the plans row', :aggregate_failures do
+          expect do
+            get api(path, admin, admin_mode: true), params: { plan_name: 'default' }
+          end.not_to change { Plan.count }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['maven_max_file_size']).to eq(PlanLimits.new.maven_max_file_size)
+        end
+      end
+
+      context 'when the plan is not one of the instance plans', if: Gitlab.ee? do
         it 'returns not found', :aggregate_failures do
-          get api(path, admin, admin_mode: true), params: { plan_name: 'default' }
+          get api(path, admin, admin_mode: true), params: { plan_name: 'premium' }
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(json_response['message']).to eq('404 Plan Not Found')
+        end
+      end
+
+      context 'when a paid plan is one of the instance plans', :saas_gitlab_com_subscriptions, if: Gitlab.ee? do
+        it 'returns the default limits without creating the plans row', :aggregate_failures do
+          expect do
+            get api(path, admin, admin_mode: true), params: { plan_name: 'premium' }
+          end.not_to change { Plan.count }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['maven_max_file_size']).to eq(PlanLimits.new.maven_max_file_size)
         end
       end
 
@@ -133,10 +163,14 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
             plan_name: 'default',
             ci_instance_level_variables: 103,
             ci_pipeline_size: 101,
+            ci_pipeline_variables_count: 111,
+            ci_variable_value_size: 112,
+            ci_variable_file_value_size: 113,
             ci_active_jobs: 102,
             ci_project_subscriptions: 104,
             ci_pipeline_schedules: 105,
             ci_needs_size_limit: 106,
+            ci_job_variables_count: 114,
             ci_registered_group_runners: 107,
             ci_registered_project_runners: 108,
             dotenv_size: 109,
@@ -149,6 +183,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
             notification_limit: 90,
             npm_max_file_size: 40,
             nuget_max_file_size: 50,
+            organization_hooks: 75,
+            draft_notes_per_merge_request: 150,
             pypi_max_file_size: 60,
             terraform_module_max_file_size: 70,
             storage_size_limit: 80,
@@ -156,16 +192,22 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
             web_hook_calls: 300,
             web_hook_calls_mid: 200,
             web_hook_calls_low: 100,
+            integration_executions: 400,
+            integration_executions_datadog: 500,
             max_pipelines_per_merge_train: 10
           }
 
           expect(json_response).to be_an Hash
           expect(json_response['ci_instance_level_variables']).to eq(103)
           expect(json_response['ci_pipeline_size']).to eq(101)
+          expect(json_response['ci_pipeline_variables_count']).to eq(111)
+          expect(json_response['ci_variable_value_size']).to eq(112)
+          expect(json_response['ci_variable_file_value_size']).to eq(113)
           expect(json_response['ci_active_jobs']).to eq(102)
           expect(json_response['ci_project_subscriptions']).to eq(104)
           expect(json_response['ci_pipeline_schedules']).to eq(105)
           expect(json_response['ci_needs_size_limit']).to eq(106)
+          expect(json_response['ci_job_variables_count']).to eq(114)
           expect(json_response['ci_registered_group_runners']).to eq(107)
           expect(json_response['ci_registered_project_runners']).to eq(108)
           expect(json_response['dotenv_size']).to eq(109)
@@ -183,6 +225,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
           expect(json_response['notification_limit']).to eq(90)
           expect(json_response['npm_max_file_size']).to eq(40)
           expect(json_response['nuget_max_file_size']).to eq(50)
+          expect(json_response['organization_hooks']).to eq(75)
+          expect(json_response['draft_notes_per_merge_request']).to eq(150)
           expect(json_response['pypi_max_file_size']).to eq(60)
           expect(json_response['terraform_module_max_file_size']).to eq(70)
           expect(json_response['storage_size_limit']).to eq(80)
@@ -190,6 +234,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
           expect(json_response['web_hook_calls']).to eq(300)
           expect(json_response['web_hook_calls_mid']).to eq(200)
           expect(json_response['web_hook_calls_low']).to eq(100)
+          expect(json_response['integration_executions']).to eq(400)
+          expect(json_response['integration_executions_datadog']).to eq(500)
           expect(json_response['max_pipelines_per_merge_train']).to eq(10)
         end
 
@@ -233,13 +279,13 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
           Plan.by_name(Plan::DEFAULT).delete_all
         end
 
-        it 'returns not found without creating a plan limits row', :aggregate_failures do
+        it 'creates the plans row and saves the plan limits', :aggregate_failures do
           expect do
             put api(path, admin, admin_mode: true), params: { plan_name: 'default', maven_max_file_size: 100 }
-          end.not_to change { PlanLimits.count }
+          end.to change { Plan.by_name(Plan::DEFAULT).count }.from(0).to(1)
 
-          expect(response).to have_gitlab_http_status(:not_found)
-          expect(json_response['message']).to eq('404 Plan Not Found')
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['maven_max_file_size']).to eq(100)
         end
       end
 
@@ -258,10 +304,14 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
             plan_name: 'default',
             ci_instance_level_variables: 'a',
             ci_pipeline_size: 'z',
+            ci_pipeline_variables_count: 'k',
+            ci_variable_value_size: 'l',
+            ci_variable_file_value_size: 'm',
             ci_active_jobs: 'y',
             ci_project_subscriptions: 'w',
             ci_pipeline_schedules: 'v',
             ci_needs_size_limit: 'u',
+            ci_job_variables_count: 'n',
             ci_registered_group_runners: 't',
             ci_registered_project_runners: 's',
             dotenv_size: 'r',
@@ -274,6 +324,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
             notification_limit: 'n',
             npm_max_file_size: 'd',
             nuget_max_file_size: 'e',
+            organization_hooks: 'o',
+            draft_notes_per_merge_request: 'p',
             pypi_max_file_size: 'f',
             terraform_module_max_file_size: 'g',
             storage_size_limit: 'j',
@@ -281,6 +333,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
             web_hook_calls: 's',
             web_hook_calls_mid: 't',
             web_hook_calls_low: 'u',
+            integration_executions: 'v',
+            integration_executions_datadog: 'w',
             max_pipelines_per_merge_train: 'x'
           }
 
@@ -288,10 +342,14 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
           expect(json_response['error']).to include(
             'ci_instance_level_variables is invalid',
             'ci_pipeline_size is invalid',
+            'ci_pipeline_variables_count is invalid',
+            'ci_variable_value_size is invalid',
+            'ci_variable_file_value_size is invalid',
             'ci_active_jobs is invalid',
             'ci_project_subscriptions is invalid',
             'ci_pipeline_schedules is invalid',
             'ci_needs_size_limit is invalid',
+            'ci_job_variables_count is invalid',
             'ci_registered_group_runners is invalid',
             'ci_registered_project_runners is invalid',
             'dotenv_size is invalid',
@@ -304,6 +362,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
             'notification_limit is invalid',
             'npm_max_file_size is invalid',
             'nuget_max_file_size is invalid',
+            'organization_hooks is invalid',
+            'draft_notes_per_merge_request is invalid',
             'pypi_max_file_size is invalid',
             'terraform_module_max_file_size is invalid',
             'storage_size_limit is invalid',
@@ -311,6 +371,8 @@ RSpec.describe API::Admin::PlanLimits, 'PlanLimits', feature_category: :shared d
             'web_hook_calls is invalid',
             'web_hook_calls_mid is invalid',
             'web_hook_calls_low is invalid',
+            'integration_executions is invalid',
+            'integration_executions_datadog is invalid',
             'max_pipelines_per_merge_train is invalid'
           )
         end

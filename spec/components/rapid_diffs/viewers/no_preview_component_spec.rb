@@ -189,6 +189,50 @@ RSpec.describe RapidDiffs::Viewers::NoPreviewComponent, feature_category: :code_
       end
     end
 
+    context 'when a deleted file is collapsed for being deleted' do
+      before do
+        allow(diff_file).to receive_messages(collapsed?: true, deleted_file?: true, collapsed_for_deletion?: true)
+      end
+
+      it 'gives the deletion as the only reason', :aggregate_failures do
+        render_component
+        expect(page).to have_text('File deleted.')
+        expect(page).not_to have_text('Preview size limit exceeded, changes collapsed.')
+        expect(page).to have_button('Show changes')
+        verify_virtual_rendering_params
+      end
+
+      it 'does not use the warning style' do
+        render_component
+        expect(page).to have_css('.rd-no-preview')
+        expect(page).not_to have_css('.rd-no-preview-important')
+      end
+
+      context 'when the file is also generated' do
+        before do
+          allow(diff_file).to receive(:generated?).and_return(true)
+        end
+
+        it 'shows the generated file message with the warning style', :aggregate_failures do
+          render_component
+          expect(page).to have_text('Generated files are collapsed by default.')
+          expect(page).to have_css('.rd-no-preview-important')
+        end
+      end
+    end
+
+    context 'when a deleted file is collapsed for another reason' do
+      before do
+        allow(diff_file).to receive_messages(collapsed?: true, deleted_file?: true, collapsed_for_deletion?: false)
+      end
+
+      it 'shows the size limit message with the warning style', :aggregate_failures do
+        render_component
+        expect(page).to have_text('Preview size limit exceeded, changes collapsed.')
+        expect(page).to have_css('.rd-no-preview-important')
+      end
+    end
+
     context 'with a non-diffable file' do
       before do
         allow(diff_file).to receive(:diffable?).and_return(false)

@@ -16,7 +16,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::ChangedAssignee, :clean_g
 
   let_it_be(:author) { create(:user) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issuable) { create(:issue, project: project) }
 
   let(:assignee) { { 'id' => 2000, 'login' => 'github_assignee' } }

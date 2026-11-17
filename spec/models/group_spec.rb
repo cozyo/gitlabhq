@@ -59,7 +59,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
     it { is_expected.to have_many(:bulk_import_exports).class_name('BulkImports::Export') }
 
-    it do
+    it 'has many bulk import entities keyed by namespace_id with group as the inverse' do
       is_expected.to have_many(:bulk_import_entities).class_name('BulkImports::Entity')
         .with_foreign_key(:namespace_id).inverse_of(:group)
     end
@@ -118,7 +118,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
         expect(group.namespace_members).not_to include Member.find_by(user: requester)
       end
 
-      it 'is equivelent to #group_members' do
+      it 'is equivalent to #group_members' do
         expect(group.namespace_members).to eq group.group_members
       end
 
@@ -179,7 +179,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
 
     shared_examples 'polymorphic membership relationship' do
-      it do
+      it 'sets the membership source to the group namespace' do
         expect(membership.attributes).to include(
           'source_type' => 'Namespace',
           'source_id' => group.id
@@ -188,7 +188,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
 
     shared_examples 'member_namespace membership relationship' do
-      it do
+      it 'sets the membership member_namespace_id to the group' do
         expect(membership.attributes).to include(
           'member_namespace_id' => group.id
         )
@@ -897,9 +897,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
           let(:filter) { described_class.id_in(top_level_groups) }
 
           it "returns all traversal_ids" do
-            is_expected.to contain_exactly(
-              *top_level_groups.map { |group| [group.id] }
-            )
+            is_expected.to match_array(top_level_groups.map { |group| [group.id] })
           end
         end
 
@@ -1262,21 +1260,10 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     describe 'for_authorized_group_members' do
       let_it_be(:group_member1) { create(:group_member, source: private_group, user_id: user1.id, access_level: Gitlab::Access::OWNER) }
 
-      it do
+      it 'returns the groups the given users are members of' do
         result = described_class.for_authorized_group_members([user1.id, user2.id])
 
         expect(result).to match_array([private_group])
-      end
-    end
-
-    describe 'for_authorized_project_members' do
-      let_it_be(:project) { create(:project, group: internal_group) }
-      let_it_be(:project_member1) { create(:project_member, source: project, user_id: user1.id, access_level: Gitlab::Access::DEVELOPER) }
-
-      it do
-        result = described_class.for_authorized_project_members([user1.id, user2.id])
-
-        expect(result).to match_array([internal_group])
       end
     end
 
@@ -1769,6 +1756,32 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
       it { is_expected.to include(group_with_integration) }
       it { is_expected.not_to include(group_without_integration) }
+    end
+
+    describe '.with_user_membership_in_lineage' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:root_group) { create(:group, guests: user) }
+      let_it_be(:subgroup) { create(:group, parent: root_group) }
+      let_it_be(:other_group) { create(:group) }
+
+      it 'returns the groups the user is a member of and their descendants' do
+        expect(described_class.with_user_membership_in_lineage(user)).to contain_exactly(root_group, subgroup)
+      end
+    end
+
+    describe '.with_user_share_in_lineage' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:shared_group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: shared_group) }
+      let_it_be(:other_group) { create(:group) }
+
+      before_all do
+        create(:group_group_link, shared_group: shared_group, shared_with_group: create(:group, guests: user))
+      end
+
+      it 'returns the groups shared with a group the user is a member of and their descendants' do
+        expect(described_class.with_user_share_in_lineage(user)).to contain_exactly(shared_group, subgroup)
+      end
     end
 
     describe '.excluding_self_and_ancestors_archived' do
@@ -2539,6 +2552,26 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     context 'when user is nil' do
       it 'returns NO_ACCESS' do
         expect(group.max_member_access_for_user(nil)).to eq(Gitlab::Access::NO_ACCESS)
+      end
+    end
+
+    context 'with memberships in both the group and its parent' do
+      let_it_be(:parent) { create(:group, :private) }
+      let_it_be(:subgroup) { create(:group, :private, parent: parent) }
+      let_it_be(:user) { create(:user) }
+
+      it 'returns the higher access level when it is held in the parent' do
+        parent.add_maintainer(user)
+        subgroup.add_guest(user)
+
+        expect(subgroup.max_member_access_for_user(user)).to eq(Gitlab::Access::MAINTAINER)
+      end
+
+      it 'returns the higher access level when it is held in the subgroup' do
+        parent.add_guest(user)
+        subgroup.add_owner(user)
+
+        expect(subgroup.max_member_access_for_user(user)).to eq(Gitlab::Access::OWNER)
       end
     end
 
@@ -3591,6 +3624,54 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
+  describe '#require_two_factor_authentication_from_ancestor?' do
+    it 'returns false for a top-level group that requires two-factor authentication' do
+      group.update!(require_two_factor_authentication: true)
+
+      expect(group.require_two_factor_authentication_from_ancestor?).to be(false)
+    end
+
+    context 'for a subgroup' do
+      let(:subgroup) { create(:group, parent: group) }
+
+      it 'returns false when no group in the hierarchy requires two-factor authentication' do
+        expect(subgroup.require_two_factor_authentication_from_ancestor?).to be(false)
+      end
+
+      it 'returns false when only the subgroup requires two-factor authentication' do
+        subgroup.update!(require_two_factor_authentication: true)
+
+        expect(subgroup.require_two_factor_authentication_from_ancestor?).to be(false)
+      end
+
+      it 'returns false when only a descendant of the subgroup requires two-factor authentication' do
+        create(:group, parent: subgroup, require_two_factor_authentication: true)
+
+        expect(subgroup.require_two_factor_authentication_from_ancestor?).to be(false)
+      end
+
+      it 'returns true when the parent group requires two-factor authentication' do
+        group.update!(require_two_factor_authentication: true)
+
+        expect(subgroup.require_two_factor_authentication_from_ancestor?).to be(true)
+      end
+
+      it 'returns true when the parent group requires it and does not allow subgroups to set up their own rules' do
+        group.update!(require_two_factor_authentication: true)
+        group.namespace_settings.update!(allow_mfa_for_subgroups: false)
+
+        expect(subgroup.require_two_factor_authentication_from_ancestor?).to be(true)
+      end
+
+      it 'returns true when a group above the parent group requires two-factor authentication' do
+        group.update!(require_two_factor_authentication: true)
+        nested_subgroup = create(:group, parent: subgroup)
+
+        expect(nested_subgroup.require_two_factor_authentication_from_ancestor?).to be(true)
+      end
+    end
+  end
+
   describe 'has_project_with_service_desk_enabled?' do
     let_it_be_with_refind(:group) { create(:group, :private) }
 
@@ -4229,23 +4310,9 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     subject { group.has_active_hooks? }
 
     # Would work in plain CE-version since it's implementation always returns false.
-    # Would work in EE-version since licensed features are disabled for specs in specs/ by deafult.
+    # Would work in EE-version since licensed features are disabled for specs in specs/ by default.
     it 'returns false' do
       expect(subject).to be false
-    end
-  end
-
-  describe '#glql_load_on_click_feature_flag_enabled?' do
-    it_behaves_like 'checks self and root ancestor feature flag' do
-      let(:feature_flag) { :glql_load_on_click }
-      let(:feature_flag_method) { :glql_load_on_click_feature_flag_enabled? }
-    end
-  end
-
-  describe '#use_mermaid_v12_feature_flag_enabled?' do
-    it_behaves_like 'checks self and root ancestor feature flag' do
-      let(:feature_flag) { :use_mermaid_v12 }
-      let(:feature_flag_method) { :use_mermaid_v12_feature_flag_enabled? }
     end
   end
 
@@ -4652,82 +4719,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
       it { is_expected.to handle_events :unarchive, when: :ancestor_inherited }
       it { is_expected.to handle_events :cancel_deletion, when: :ancestor_inherited }
-    end
-  end
-
-  describe '#mcp_server_setting_available?', feature_category: :mcp_server do
-    it 'returns false in FOSS' do
-      expect(build_stubbed(:group).mcp_server_setting_available?).to be(false)
-    end
-  end
-
-  describe '#mcp_server_enabled?', feature_category: :mcp_server do
-    context 'when group is root' do
-      let_it_be_with_reload(:group) { create(:group) }
-
-      it 'returns true when namespace_settings has mcp_server_enabled set to true' do
-        group.namespace_settings.update!(mcp_server_enabled: true)
-
-        expect(group.mcp_server_enabled?).to be true
-      end
-
-      it 'returns false when namespace_settings has mcp_server_enabled set to false' do
-        group.namespace_settings.update!(mcp_server_enabled: false)
-
-        expect(group.mcp_server_enabled?).to be false
-      end
-    end
-
-    context 'when a root group has just been created' do
-      let_it_be(:new_group) { create(:group) }
-
-      it 'is enabled without the owner opting in' do
-        expect(new_group.mcp_server_enabled?).to be true
-      end
-    end
-
-    context 'when group is a subgroup' do
-      let(:group) { build(:group, parent: build(:group)) }
-
-      it { expect(group.mcp_server_enabled?).to be false }
-    end
-
-    context 'when namespace_settings is nil' do
-      let(:group) { build(:group) }
-
-      before do
-        allow(group).to receive(:namespace_settings).and_return(nil)
-      end
-
-      it { expect(group.mcp_server_enabled?).to be false }
-    end
-  end
-
-  describe '#mcp_server_enabled', feature_category: :mcp_server do
-    let_it_be_with_refind(:group) { create(:group) }
-
-    it 'delegates to namespace_settings' do
-      group.namespace_settings.update!(mcp_server_enabled: true)
-      expect(group.mcp_server_enabled).to be true
-    end
-  end
-
-  describe '.with_mcp_server_enabled', feature_category: :mcp_server do
-    let_it_be_with_refind(:group_on) { create(:group) }
-    let_it_be_with_refind(:group_off) { create(:group) }
-    let_it_be_with_refind(:group_nil) { create(:group) }
-
-    before do
-      group_on.namespace_settings.update!(mcp_server_enabled: true)
-      group_off.namespace_settings.update!(mcp_server_enabled: false)
-      group_nil.namespace_settings.update!(mcp_server_enabled: nil)
-    end
-
-    it 'returns only groups with mcp_server_enabled = true' do
-      result = described_class.with_mcp_server_enabled
-      expect(result).to include(group_on)
-      expect(result).not_to include(group_off)
-      expect(result).not_to include(group_nil)
     end
   end
 end

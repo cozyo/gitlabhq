@@ -190,6 +190,7 @@
 
 .job-log-line-content {
   flex-grow: 1;
+  min-width: 0;
   white-space: pre-wrap;
 
   span {

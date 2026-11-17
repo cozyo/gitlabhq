@@ -161,6 +161,45 @@ RSpec.describe Gitlab::Metrics::Subscribers::ActiveRecord do
     end
   end
 
+  describe '.load_balancing_metric_query_duration_keys' do
+    context 'multiple databases' do
+      before do
+        skip_if_multiple_databases_not_setup(:ci)
+      end
+
+      it 'has the per-database query duration keys' do
+        expect(described_class.load_balancing_metric_query_duration_keys).to include(
+          :db_main_duration_s,
+          :db_main_replica_duration_s,
+          :db_ci_duration_s,
+          :db_ci_replica_duration_s
+        )
+      end
+    end
+
+    context 'single database' do
+      before do
+        skip_if_multiple_databases_are_setup
+      end
+
+      it 'has the per-database query duration keys' do
+        expect(described_class.load_balancing_metric_query_duration_keys).to include(
+          :db_main_duration_s,
+          :db_main_replica_duration_s
+        )
+      end
+    end
+
+    it 'does not have transaction or role keys' do
+      expect(described_class.load_balancing_metric_query_duration_keys).not_to include(
+        :db_main_txn_duration_s,
+        :db_main_txn_max_duration_s,
+        :db_primary_duration_s,
+        :db_replica_duration_s
+      )
+    end
+  end
+
   describe '.load_balancing_roles_metric_duration_keys' do
     context 'multiple databases' do
       before do
@@ -208,7 +247,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::ActiveRecord do
     end
 
     shared_examples 'logs transaction info' do
-      it do
+      it 'increments the main transaction count and records its durations' do
         expect { subscriber.transaction(event) }
           .to change { ::Gitlab::Metrics::Subscribers::ActiveRecord.db_counter_payload[:db_main_txn_count] }.by(1)
         expect(::Gitlab::Metrics::Subscribers::ActiveRecord.db_counter_payload[:db_main_txn_duration_s]).to be >= 0
@@ -217,7 +256,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::ActiveRecord do
     end
 
     shared_examples 'captures max transaction duration in request store' do
-      it do
+      it 'stores the main transaction duration in the request store' do
         subscriber.transaction(event)
 
         expect(::Gitlab::SafeRequestStore[:txn_duration]['main']).to be >= 0

@@ -16,7 +16,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::ChangedMilestone, :clean_
 
   let_it_be(:user) { create(:user) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issuable) { create(:issue, project: project) }
   let!(:milestone) { create(:milestone, project: project) }
 

@@ -6,6 +6,8 @@ module Mutations
       class Update < Base
         graphql_name 'CustomerRelationsContactUpdate'
 
+        authorize :update_crm_contact
+
         authorize_granular_token permissions: :update_crm_contact,
           boundary_argument: :id,
           boundary: :group,

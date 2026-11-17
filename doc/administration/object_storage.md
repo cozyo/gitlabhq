@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: Object storage
 description: Configure an object storage service for data.
@@ -150,6 +150,7 @@ The following table lists the valid `objects` that can be used:
 | `pages`            | [Pages](pages/_index.md) |
 | `ci_secure_files`  | [Secure files](cicd/secure_files.md) |
 | `ci_catalog_bundles` | [CI/CD component bundles](../ci/components/_index.md) |
+| `duo_session_capsules` | [GitLab Duo Agent Platform session capsules](../user/duo_agent_platform/sessions/_index.md) |
 
 Within each object type, four parameters can be defined:
 
@@ -1341,7 +1342,7 @@ these are separate buckets. Use of bucket prefixes
 [may not work correctly with Helm backups](https://gitlab.com/gitlab-org/charts/gitlab/-/issues/3376).
 
 Helm-based installs require separate buckets to
-[handle backup restorations](https://docs.gitlab.com/charts/advanced/external-object-storage/#lfs-artifacts-uploads-packages-external-diffs-terraform-state-dependency-proxy-secure-files).
+[handle backup restorations](https://docs.gitlab.com/charts/advanced/external-object-storage/#configure-object-storage-for-gitlab-features).
 
 ### S3 API compatibility issues
 

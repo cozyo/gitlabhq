@@ -32,13 +32,57 @@ RSpec.describe 'getting a WorkItem description template and content', feature_ca
     it 'returns the expected values for the template being queried' do
       post_graphql(query, current_user: current_user)
 
-      expect(expected_graphql_data["projectId"]).to eq(project.id)
+      expect(expected_graphql_data["projectId"]).to eq(project.id.to_s)
       expect(expected_graphql_data["name"]).to eq("project_issues_template_a")
       expect(expected_graphql_data["category"]).to be_nil
       expect(expected_graphql_data["content"]).to eq("project_issues_template_a content")
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(graphql_errors).to be_nil
+    end
+  end
+
+  context 'with a project ID that does not fit in a 32-bit integer' do
+    let_it_be(:large_id_project) do
+      create(:project, :custom_repo, id: 9_000_000_004_833, files: template_files, group: group)
+    end
+
+    let(:query) do
+      graphql_query_for(:workItemDescriptionTemplateContent,
+        { templateContentInput: { projectId: large_id_project.id, name: "project_issues_template_a" } })
+    end
+
+    # The fixed ID means a fixed repository path that outlives the database
+    # rollback, so remove it or later runs fail the repository absence check.
+    after(:context) do
+      large_id_project.repository.raw.remove
+    end
+
+    it 'returns the template' do
+      post_graphql(query, current_user: current_user)
+
+      expect(graphql_errors).to be_nil
+      expect(expected_graphql_data["projectId"]).to eq('9000000004833')
+      expect(expected_graphql_data["content"]).to eq("project_issues_template_a content")
+    end
+
+    it 'accepts the project ID as a string variable, as the frontend sends it' do
+      query = <<~GQL
+        query($projectId: BigInt!) {
+          workItemDescriptionTemplateContent(
+            templateContentInput: { projectId: $projectId, name: "project_issues_template_a" }
+          ) {
+            projectId
+            content
+          }
+        }
+      GQL
+
+      post_graphql(query, current_user: current_user, variables: { projectId: large_id_project.id.to_s })
+
+      expect(graphql_errors).to be_nil
+      expect(expected_graphql_data["projectId"]).to eq('9000000004833')
+      expect(expected_graphql_data["content"]).to eq("project_issues_template_a content")
     end
   end
 
@@ -105,7 +149,7 @@ RSpec.describe 'getting a WorkItem description template and content', feature_ca
     it 'returns the template from the specified project' do
       post_graphql(query, current_user: current_user)
 
-      expect(expected_graphql_data["projectId"]).to eq(project.id)
+      expect(expected_graphql_data["projectId"]).to eq(project.id.to_s)
       expect(expected_graphql_data["name"]).to eq("project_issues_template_a")
       expect(expected_graphql_data["category"]).to be_nil
       expect(expected_graphql_data["content"]).to eq("project_issues_template_a content")

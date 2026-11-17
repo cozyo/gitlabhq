@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
   let_it_be(:merge_request) { create(:merge_request, source_project: project) }
 
   let(:service) { described_class.new(name: 'save_merge_request_review') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     project.add_developer(user)
@@ -28,7 +28,8 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
         'Write merge request review artifacts as the authenticated user. ' \
           'Exactly one method per call: create_note adds a top-level comment; reply_discussion ' \
           'replies within an existing discussion; create_diff_note comments on a specific diff line; ' \
-          'resolve_discussion resolves or unresolves a discussion; submit_review posts multiple diff ' \
+          'resolve_discussion resolves or unresolves a discussion; update_note replaces the text of ' \
+          'an existing note; submit_review posts multiple diff ' \
           'comments plus an optional summary in one call; post_duo_review asks GitLab Duo to review ' \
           'the merge request; approve records your approval (pass sha to avoid approving stale ' \
           'content); unapprove removes your approval. Identify the merge request by url, or by ' \
@@ -36,8 +37,14 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
       )
     end
 
-    it 'has write, non-destructive annotations' do
-      expect(service.annotations).to eq(readOnlyHint: false, destructiveHint: false)
+    it 'has write, destructive annotations' do
+      expect(service.annotations).to eq(
+        title: 'Comment on or review merge request',
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true
+      )
     end
   end
 
@@ -61,13 +68,13 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
           method: {
             type: 'string',
             enum: %w[create_note reply_discussion create_diff_note resolve_discussion
-              submit_review post_duo_review approve unapprove],
+              update_note submit_review post_duo_review approve unapprove],
             description: 'The write operation to perform. Fill only the parameters listed for the ' \
               'chosen method; other parameters are rejected.'
           },
           body: {
             type: 'string',
-            description: 'Note text (create_note, reply_discussion, create_diff_note; max 1048576 ' \
+            description: 'Note text (create_note, reply_discussion, create_diff_note, update_note; max 1048576 ' \
               'characters). Lines that begin with "/" are rejected to avoid triggering quick actions ' \
               'such as /merge.',
             maxLength: 1_048_576
@@ -78,10 +85,17 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
               'global ID (gid://gitlab/Discussion/<id>) or the bare <id> returned by ' \
               'get_merge_request with include: ["discussions"].'
           },
+          note_id: {
+            type: 'integer',
+            description: 'Note to act on (update_note). Accepts the integer note ID returned by ' \
+              'create_note. You can omit this when url includes the comment anchor (#note_<id>). To ' \
+              'edit a note found with get_merge_request include: ["notes"], pass its webUrl as url. The ' \
+              'note must belong to the identified merge request; comments on its commits are not supported.'
+          },
           internal: {
             type: 'boolean',
             description: 'Mark the note as internal, visible only to users who can see internal ' \
-              'notes (create_note). Default is false.'
+              'notes (create_note).'
           },
           resolved: {
             type: 'boolean',
@@ -144,16 +158,18 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
           },
           verdict: {
             type: 'string',
-            description: 'Overall review verdict, prefixed to the summary note (submit_review).'
+            description: 'Overall review verdict, prefixed to the summary note (submit_review). ' \
+              'Lines that begin with "/" are rejected.'
           },
           summary: {
             type: 'string',
-            description: 'Summary note posted after the diff comments (submit_review). When both ' \
-              'summary and verdict are omitted, only the diff comments are posted.'
+            description: 'Summary note posted after the diff comments (submit_review). ' \
+              'Lines that begin with "/" are rejected. When both summary and verdict are omitted, ' \
+              'only the diff comments are posted.'
           },
           summary_internal: {
             type: 'boolean',
-            description: 'Mark the summary note as internal (submit_review). Default is false.'
+            description: 'Mark the summary note as internal (submit_review).'
           },
           sha: {
             type: 'string',
@@ -169,6 +185,32 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
 
   describe '#execute' do
     let(:identification) { { project_id: project.id.to_s, merge_request_iid: merge_request.iid } }
+
+    context 'when the merge request cannot be found' do
+      let_it_be(:hidden_merge_request) do
+        create(:merge_request, source_project: create(:project, :repository, :private))
+      end
+
+      where(method: %w[approve unapprove])
+
+      with_them do
+        it 'reports not_found for a merge request that does not exist', :aggregate_failures do
+          result = service.execute(request: request,
+            params: { arguments: identification.merge(merge_request_iid: non_existing_record_iid, method: method) })
+
+          expect(result[:content].first[:text]).to eq('Tool execution failed: Merge request not found or inaccessible')
+          expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:not_found)
+        end
+
+        it 'reports a merge request the user cannot see with the same message, as unauthorized', :aggregate_failures do
+          result = service.execute(request: request,
+            params: { arguments: { url: ::Gitlab::UrlBuilder.build(hidden_merge_request), method: method } })
+
+          expect(result[:content].first[:text]).to eq('Tool execution failed: Merge request not found or inaccessible')
+          expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:unauthorized)
+        end
+      end
+    end
 
     context 'with method create_note' do
       let(:params) { { arguments: identification.merge(method: 'create_note', body: 'A top-level note') } }
@@ -252,6 +294,110 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
       end
     end
 
+    context 'with method update_note' do
+      let_it_be(:own_note) { create(:note, noteable: merge_request, project: project, author: user) }
+      let_it_be(:own_diff_note) do
+        create(:diff_note_on_merge_request, noteable: merge_request, project: project, author: user)
+      end
+
+      where(:target) do
+        [
+          [ref(:own_note)],
+          [ref(:own_diff_note)]
+        ]
+      end
+
+      with_them do
+        it 'updates the note body', :aggregate_failures do
+          result = service.execute(
+            request: request,
+            params: { arguments: identification.merge(method: 'update_note', note_id: target.id, body: 'Edited') }
+          )
+
+          expect(result[:isError]).to be(false)
+          expect(result[:structuredContent]).to match(
+            'method' => 'update_note',
+            'note_id' => target.id,
+            'discussion_id' => "gid://gitlab/Discussion/#{target.discussion_id}",
+            'web_url' => a_string_including("note_#{target.id}")
+          )
+          expect(::Note.find(target.id).note).to eq('Edited')
+        end
+      end
+
+      it 'updates the note identified by the url anchor' do
+        result = service.execute(
+          request: request,
+          params: {
+            arguments: identification.merge(
+              url: "#{::Gitlab::UrlBuilder.build(merge_request)}#note_#{own_note.id}",
+              method: 'update_note',
+              body: 'Edited'
+            )
+          }
+        )
+
+        expect(result[:isError]).to be(false)
+        expect(::Note.find(own_note.id).note).to eq('Edited')
+      end
+
+      it 'requires body', :aggregate_failures do
+        result = service.execute(
+          request: request,
+          params: { arguments: identification.merge(method: 'update_note', note_id: own_note.id) }
+        )
+
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text]).to include('Missing required parameters for update_note: body')
+      end
+
+      it 'requires note_id or a url comment anchor' do
+        result = service.execute(
+          request: request,
+          params: { arguments: identification.merge(method: 'update_note', body: 'Edited') }
+        )
+
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text]).to include('note_id is required for this method')
+      end
+
+      context 'when the user cannot update the note' do
+        let_it_be(:other_note) { create(:note, noteable: merge_request, project: project) }
+
+        it 'returns a permission error and leaves the note unchanged', :aggregate_failures do
+          result = service.execute(
+            request: request,
+            params: {
+              arguments: identification.merge(method: 'update_note', note_id: other_note.id, body: 'Hijacked')
+            }
+          )
+
+          expect(result[:isError]).to be(true)
+          expect(result[:content].first[:text]).to include("don't have permission")
+          expect(::Note.find(other_note.id).note).to eq(other_note.note)
+        end
+      end
+
+      context "when a maintainer edits another user's note" do
+        let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+        let_it_be(:other_note) { create(:note, noteable: merge_request, project: project) }
+
+        before do
+          service.set_cred(current_user: maintainer)
+        end
+
+        it 'updates the note body', :aggregate_failures do
+          result = service.execute(
+            request: request,
+            params: { arguments: identification.merge(method: 'update_note', note_id: other_note.id, body: 'Edited') }
+          )
+
+          expect(result[:isError]).to be(false)
+          expect(::Note.find(other_note.id).note).to eq('Edited')
+        end
+      end
+    end
+
     context 'with method create_diff_note' do
       let(:params) do
         {
@@ -296,22 +442,6 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
         }
       end
 
-      context 'when the summary contains a quick action' do
-        let(:params) do
-          {
-            arguments: identification.merge(
-              method: 'submit_review', comments: comments, summary: "Looks good.\n/merge"
-            )
-          }
-        end
-
-        it 'reports the caller input as a bad request' do
-          result = service.execute(request: request, params: params)
-
-          expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
-        end
-      end
-
       it 'posts every diff comment plus the summary note', :aggregate_failures do
         expect { service.execute(request: request, params: params) }.to change { merge_request.notes.count }.by(3)
 
@@ -329,6 +459,52 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
 
         suggestion_note = ::Note.find(result[:structuredContent]['notes'].last['note_id'])
         expect(suggestion_note.note).to include("```suggestion:-0+0\nimproved_code\n```")
+      end
+
+      context 'when the summary contains a quick action' do
+        let(:params) do
+          {
+            arguments: identification.merge(
+              method: 'submit_review',
+              comments: comments,
+              summary: "Looks good.\n/merge"
+            )
+          }
+        end
+
+        it 'rejects the review before posting any comment', :aggregate_failures do
+          expect { service.execute(request: request, params: params) }.not_to change { merge_request.notes.count }
+
+          result = service.execute(request: request, params: params)
+          expect(result[:isError]).to be(true)
+          expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
+          expect(result[:content].first[:text]).to include(
+            'Validation error: Quick actions (commands starting with /) are not allowed in summary'
+          )
+        end
+      end
+
+      context 'when the verdict contains a quick action' do
+        let(:params) do
+          {
+            arguments: identification.merge(
+              method: 'submit_review',
+              comments: comments,
+              verdict: "Looks good.\n/merge"
+            )
+          }
+        end
+
+        it 'rejects the review before posting any comment', :aggregate_failures do
+          expect { service.execute(request: request, params: params) }.not_to change { merge_request.notes.count }
+
+          result = service.execute(request: request, params: params)
+          expect(result[:isError]).to be(true)
+          expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
+          expect(result[:content].first[:text]).to include(
+            'Validation error: Quick actions (commands starting with /) are not allowed in verdict'
+          )
+        end
       end
 
       it 'fails fast and names the already-created notes when a comment cannot be posted' do
@@ -453,6 +629,75 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
 
     context 'with method approve' do
       let(:params) { { arguments: identification.merge(method: 'approve') } }
+      let(:token) { create(:personal_access_token, user: user, scopes: [:mcp]) }
+
+      before do
+        service.set_cred(current_user: user, access_token: token)
+      end
+
+      context 'without a token' do
+        let(:token) { nil }
+
+        it 'does not approve the merge request', :aggregate_failures do
+          result = service.execute(request: request, params: params)
+
+          expect(result[:reason]).to eq(:unauthorized)
+          expect(merge_request.reset.approved_by?(user)).to be(false)
+        end
+      end
+
+      context 'when the top-level group enforces fine-grained tokens' do
+        let_it_be(:group) { create(:group, developers: user) }
+        let_it_be(:group_project) { create(:project, :repository, group: group) }
+        let_it_be(:group_merge_request) { create(:merge_request, source_project: group_project) }
+
+        let(:params) do
+          { arguments: { project_id: group_project.id.to_s, merge_request_iid: group_merge_request.iid,
+                         method: 'approve' } }
+        end
+
+        before do
+          ::NamespaceSetting.find_by!(namespace_id: group.id)
+            .update!(enforce_granular_tokens: true, granular_tokens_enforced_after: Date.current)
+        end
+
+        it 'denies the legacy token', :aggregate_failures do
+          result = service.execute(request: request, params: params)
+
+          expect(result[:reason]).to eq(:unauthorized)
+          expect(result[:content].first[:text]).to include('Access denied')
+          expect(group_merge_request.reset.approved_by?(user)).to be(false)
+        end
+      end
+
+      context 'with a granular token' do
+        let(:token) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: token_permissions)
+        end
+
+        context 'without the required permission' do
+          let(:token_permissions) { :read_merge_request }
+
+          it 'does not approve the merge request', :aggregate_failures do
+            result = service.execute(request: request, params: params)
+
+            expect(result[:reason]).to eq(:unauthorized)
+            expect(result[:content].first[:text]).to include('Access denied')
+            expect(merge_request.reset.approved_by?(user)).to be(false)
+          end
+        end
+
+        context 'with the required permission' do
+          let(:token_permissions) { :approve_merge_request }
+
+          it 'approves the merge request', :aggregate_failures do
+            result = service.execute(request: request, params: params)
+
+            expect(result[:isError]).to be(false)
+            expect(merge_request.reset.approved_by?(user)).to be(true)
+          end
+        end
+      end
 
       it 'approves the merge request', :aggregate_failures do
         result = service.execute(request: request, params: params)
@@ -509,6 +754,19 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
         expect(merge_request.reset.approved_by?(user)).to be(false)
       end
 
+      it 'rejects a url that names a different merge request than merge_request_iid', :aggregate_failures do
+        other = create(:merge_request, source_project: project, source_branch: 'markdown')
+        result = service.execute(
+          request: request,
+          params: { arguments: identification.merge(url: ::Gitlab::UrlBuilder.build(other), method: 'approve') }
+        )
+
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text])
+          .to include('merge_request_iid does not match the merge request in url')
+        expect(other.reset.approved_by?(user)).to be(false)
+      end
+
       it 'succeeds without creating a second approval when already approved', :aggregate_failures do
         create(:approval, merge_request: merge_request, user: user)
 
@@ -533,7 +791,8 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
       end
 
       it 'rejects a user who cannot approve', :aggregate_failures do
-        service.set_cred(current_user: create(:user))
+        non_member_token = create(:personal_access_token, scopes: [:mcp])
+        service.set_cred(current_user: non_member_token.user, access_token: non_member_token)
 
         result = service.execute(request: request, params: params)
 
@@ -558,6 +817,44 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
 
     context 'with method unapprove' do
       let(:params) { { arguments: identification.merge(method: 'unapprove') } }
+      let(:token) { create(:personal_access_token, user: user, scopes: [:mcp]) }
+
+      before do
+        service.set_cred(current_user: user, access_token: token)
+      end
+
+      context 'with a granular token' do
+        let(:token) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: token_permissions)
+        end
+
+        before do
+          create(:approval, merge_request: merge_request, user: user)
+        end
+
+        context 'without the required permission' do
+          let(:token_permissions) { :read_merge_request }
+
+          it 'keeps the approval', :aggregate_failures do
+            result = service.execute(request: request, params: params)
+
+            expect(result[:reason]).to eq(:unauthorized)
+            expect(result[:content].first[:text]).to include('Access denied')
+            expect(merge_request.reset.approved_by?(user)).to be(true)
+          end
+        end
+
+        context 'with the required permission' do
+          let(:token_permissions) { :approve_merge_request }
+
+          it 'removes the approval', :aggregate_failures do
+            result = service.execute(request: request, params: params)
+
+            expect(result[:isError]).to be(false)
+            expect(merge_request.reset.approved_by?(user)).to be(false)
+          end
+        end
+      end
 
       it 'removes the approval and leaves a system note', :aggregate_failures do
         create(:approval, merge_request: merge_request, user: user)
@@ -610,7 +907,8 @@ RSpec.describe Mcp::Tools::MergeRequests::SaveMergeRequestReviewService, feature
 
       it 'rejects a user who cannot approve', :aggregate_failures do
         create(:approval, merge_request: merge_request, user: user)
-        service.set_cred(current_user: create(:user))
+        non_member_token = create(:personal_access_token, scopes: [:mcp])
+        service.set_cred(current_user: non_member_token.user, access_token: non_member_token)
 
         result = service.execute(request: request, params: params)
 

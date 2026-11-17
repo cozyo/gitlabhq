@@ -13,7 +13,7 @@ RSpec.describe Preloaders::UserMaxAccessLevelInGroupsPreloader, feature_category
 
   shared_examples 'executes N max member permission queries to the DB' do
     it 'executes the specified max membership queries' do
-      expect { groups.each { |group| user.can?(:read_group, group) } }
+      expect { groups.each { |group| Ability.allowed?(user, :read_group, group) } }
         .to make_queries_matching(max_query_regex, expected_query_count)
     end
 

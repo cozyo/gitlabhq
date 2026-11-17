@@ -232,6 +232,33 @@ describe('Board list component', () => {
       });
     });
   });
+
+  describe('when a WIP cut line splits the list', () => {
+    beforeEach(async () => {
+      ({ wrapper, resolveQuery } = createComponent({
+        listProps: { issuesCount: mockIssuesMore.length, maxIssueCount: 4 },
+        apolloQueryHandlers: [
+          [
+            listIssuesQuery,
+            jest
+              .fn()
+              .mockResolvedValue(mockGroupIssuesResponse('gid://gitlab/List/1', mockIssuesMore)),
+          ],
+        ],
+      }));
+      await resolveQuery(listQuery);
+      await resolveQuery(listIssuesQuery);
+    });
+
+    it('shows cut line', () => {
+      expect(wrapper.findComponent(BoardCutLine).exists()).toBe(true);
+    });
+
+    it('renders a single intersection observer', () => {
+      expect(wrapper.findAllComponents(GlIntersectionObserver)).toHaveLength(1);
+    });
+  });
+
   describe('drag & drop issue', () => {
     describe('when dragging is allowed', () => {
       beforeEach(async () => {
@@ -462,6 +489,96 @@ describe('Board list component', () => {
       expect(cacheUpdates.evictWorkItemForIssue).toHaveBeenCalledWith({
         cache: apolloProvider.defaultClient.cache,
         issueId: movedItem.id,
+      });
+    });
+  });
+
+  describe('when a card is dropped on a list of another type', () => {
+    const fromListId = 'gid://gitlab/List/1';
+    const toListId = 'gid://gitlab/List/2';
+    const draggedIssue = mockIssues[0];
+    const sameIidIssueInOtherProject = {
+      ...mockIssues[1],
+      iid: draggedIssue.iid,
+      referencePath: 'gitlab-org/gitlab-test#27',
+    };
+    let moveMutationHandler;
+
+    const dropOnListWith = async (targetListIssues) => {
+      let apolloProvider;
+      moveMutationHandler = jest.fn().mockResolvedValue({
+        data: { issuableMoveList: { issuable: draggedIssue, errors: [] } },
+      });
+
+      ({ wrapper, apolloProvider, resolveQuery } = createComponent({
+        listProps: { listType: ListType.label },
+        apolloQueryHandlers: [
+          [
+            listIssuesQuery,
+            jest.fn().mockResolvedValue(mockGroupIssuesResponse(fromListId, [draggedIssue])),
+          ],
+          [issueMoveListMutation, moveMutationHandler],
+        ],
+      }));
+
+      const { data } = mockGroupIssuesResponse(toListId, targetListIssues);
+      data.group.board.lists.nodes[0].listType = ListType.assignee;
+      apolloProvider.defaultClient.writeQuery({
+        query: listIssuesQuery,
+        variables: {
+          id: toListId,
+          fullPath: 'gitlab-org',
+          boardId: 'gid://gitlab/Board/1',
+          filters: {},
+          isGroup: true,
+          isProject: false,
+          first: 10,
+        },
+        data,
+      });
+
+      await resolveQuery(listQuery);
+      await resolveQuery(listIssuesQuery);
+
+      const dataset = {
+        draggableItemType: DraggableItemTypes.card,
+        itemId: draggedIssue.id,
+        itemIid: draggedIssue.iid,
+        itemPath: draggedIssue.referencePath,
+      };
+      startDrag({ item: { dataset } });
+      endDrag({
+        oldIndex: 0,
+        newIndex: 0,
+        item: { dataset },
+        from: { dataset: { listId: fromListId } },
+        to: { dataset: { listId: toListId }, children: [] },
+      });
+      await waitForPromises();
+    };
+
+    describe('and the list holds an issue with the same iid from another project', () => {
+      beforeEach(async () => {
+        await dropOnListWith([sameIidIssueInOtherProject]);
+      });
+
+      it('moves the dragged issue', () => {
+        expect(moveMutationHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            iid: '27',
+            projectPath: 'gitlab-org/test-subgroup/gitlab-test',
+          }),
+        );
+      });
+    });
+
+    describe('and the list already holds the dragged issue', () => {
+      beforeEach(async () => {
+        await dropOnListWith([draggedIssue]);
+      });
+
+      it('does not move it again', () => {
+        expect(moveMutationHandler).not.toHaveBeenCalled();
       });
     });
   });

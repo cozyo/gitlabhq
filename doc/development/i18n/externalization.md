@@ -958,11 +958,17 @@ When using variables to add text into translatable strings, several localization
 You can combine translation helper functions to handle complex scenarios that require
 multiple features like namespacing, pluralization, and parameter substitution.
 
+`ns_()` combines namespacing and pluralization.
+Like `n_()`, it does not substitute any values.
+Pass the result to `format()` to substitute the values.
+
 For example:
 
 ```ruby
-   ns_('BulkImport|%{count} placeholder user has been created.', 'BulkImport|%{count} placeholder users have been created.', @success_count)
+format(ns_('BulkImport|%{count} placeholder user has been created.', 'BulkImport|%{count} placeholder users have been created.', @success_count), count: @success_count)
 ```
+
+For more information, see [pluralization in Ruby and HAML](pluralization.md#in-ruby-and-haml).
 
 ## Case transformation in translatable strings
 
@@ -1048,16 +1054,21 @@ variables in the translation that aren't in the message with ID `1 pipeline`.
 
 ## Adding a new language
 
-A new language should only be added as an option in User Preferences once at least 10% of the
-strings have been translated and approved. Even though a larger number of strings may have been
-translated, only the approved translations display in the GitLab UI.
+A language is available in user preferences when:
 
-> [!note]
-> Languages with less than 2% of translations are not available in the UI.
+- The language is listed in `AVAILABLE_LANGUAGES` in `lib/gitlab/i18n.rb`.
+- The language has a value in `data/translation_levels.yml` that is at least
+  `MINIMUM_TRANSLATION_LEVEL`, defined in `lib/gitlab/i18n.rb`. The minimum is 2%.
+
+Even though a larger number of strings might have been translated, only the approved translations
+display in the GitLab UI.
+The daily Crowdin sync job updates the values in `data/translation_levels.yml`.
+For details, see [translation levels](merging_translations.md#translation-levels).
 
 Suppose you want to add translations for a new language, for example, French:
 
-1. Register the new language in `lib/gitlab/i18n.rb`:
+1. Add the new language to `AVAILABLE_LANGUAGES` in `lib/gitlab/i18n.rb` and to
+   `data/translation_levels.yml`:
 
    ```ruby
    ...
@@ -1067,6 +1078,17 @@ Suppose you want to add translations for a new language, for example, French:
    }.freeze
    ...
    ```
+
+   ```yaml
+   # data/translation_levels.yml
+   ...
+   fr: 2
+   ...
+   ```
+
+   Every language in `AVAILABLE_LANGUAGES` must have an entry in `data/translation_levels.yml`
+   (use `0` if it's not translated yet). Languages below `MINIMUM_TRANSLATION_LEVEL` are not
+   available in user preferences.
 
 1. Add the language:
 
@@ -1090,14 +1112,21 @@ Suppose you want to add translations for a new language, for example, French:
    bin/rake gettext:compile
    ```
 
-1. To see the translated content, you must change your preferred language. You can find this under
-   the user's **Settings** (`/profile`).
+1. To see the translated content, change your preferred language:
+   1. In the upper-right corner, select your avatar.
+   1. Select **Preferences**.
+   1. Go to the **Localization** section.
+   1. Under **Language**, select the language.
+   1. Select **Save changes**.
 1. After checking that the changes are ok, commit the new files. For example:
 
    ```shell
-   git add locale/fr/ app/assets/javascripts/locale/fr/
+   git add locale/fr/
    git commit -m "Add French translations for Value Stream Analytics page"
    ```
+
+   The `gettext:compile` task also writes `app/assets/javascripts/locale/fr/app.js`.
+   Git ignores this file, so you do not commit it.
 
 ## Manually test translations from the UI
 

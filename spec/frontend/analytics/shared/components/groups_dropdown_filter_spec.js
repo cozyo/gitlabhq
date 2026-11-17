@@ -35,11 +35,7 @@ describe('GroupsDropdownFilter component', () => {
   let wrapper;
   let mockHandler;
 
-  const createComponent = async ({
-    mountFn = shallowMountExtended,
-    props = {},
-    stubs = {},
-  } = {}) => {
+  const createComponent = async ({ mountFn = shallowMountExtended, props = {} } = {}) => {
     mockHandler = jest.fn().mockResolvedValue({
       data: { groups: { nodes: mockGroups } },
     });
@@ -54,7 +50,6 @@ describe('GroupsDropdownFilter component', () => {
       stubs: {
         GlButton,
         GlCollapsibleListbox,
-        ...stubs,
       },
     });
 

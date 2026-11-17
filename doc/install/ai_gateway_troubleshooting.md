@@ -1,12 +1,12 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: Troubleshoot issues with the AI Gateway.
-title: Troubleshooting the AI Gateway
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Troubleshoot issues with the self-hosted AI Gateway.
+title: Troubleshooting the self-hosted AI Gateway
 ---
 
-When working with the [AI Gateway](install_ai_gateway.md), you might encounter the following issues.
+When working with a [self-hosted AI Gateway](install_ai_gateway.md), you might encounter the following issues.
 
 ## OpenShift permission issues
 
@@ -160,3 +160,39 @@ If a request fails, check the response status in the AI Gateway logs:
 
 For more information, see
 [send billing events to your GitLab instance](install_ai_gateway.md#send-billing-events-to-an-offline-gitlab-instance).
+
+## Error: `Forbidden by auth provider` when a flow starts
+
+You might get one of the following errors when a flow starts:
+
+- When you start a flow from the UI or the REST API, GitLab returns `400 Bad request`
+  with the following message:
+
+  ```plaintext
+  16:Forbidden by auth provider. debug_error_string:{UNAUTHENTICATED:Forbidden by auth provider}
+  ```
+
+- When GitLab starts the flow itself, the flow fails.
+  For a code review on a merge request, GitLab adds a merge request note with `Error code: DCR4005`.
+
+This issue occurs when you run AI Gateway 19.6 or later with GitLab 19.5 or earlier.
+AI Gateway 19.6 and later fetch the Customers Portal keys only when you set the Customers Portal URL.
+GitLab 19.5 and earlier can sign a flow request with the synced Customers Portal token
+when the flow uses a self-hosted model and **Agents & flows** does not.
+If the request reaches the AI Gateway without a set Customers Portal URL,
+the gateway logs `Signature verification failed` and rejects it.
+
+To resolve this issue, upgrade GitLab to 19.6 or later.
+
+If you cannot upgrade GitLab and your instance has an online license,
+set the Customers Portal URL as a workaround:
+
+1. Add the following environment variables to the `docker run` command that starts the AI Gateway:
+
+   - `AIGW_CUSTOMER_PORTAL_URL`: `https://customers.gitlab.com`.
+   - `DUO_WORKFLOW_AUTH__OIDC_CUSTOMER_PORTAL_URL`: `https://customers.gitlab.com`.
+
+1. Stop and remove the running container, then run the command again.
+
+By adding these environment variables, you restore the Customers Portal key source
+that AI Gateway 19.5 and earlier use by default.

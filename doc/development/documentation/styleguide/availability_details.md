@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Writing styles, markup, formatting, and other standards for GitLab Documentation.
 title: Product availability details
 ---
@@ -161,7 +161,7 @@ In addition:
 - Ensure that the output generates properly.
 - Ensure the version history begins with `-`.
 - If possible, include a link to the related issue. If there is no related issue, link to a merge request, or epic.
-- Do not link to [confidential issues](_index.md#confidential-or-restricted-access-links).
+- Do not link to [confidential issues](links.md#confidential-or-restricted-access-links).
 - Do not link to the pricing page.
 - Do not include the subscription tier, unless it's changing from one tier to another.
 - Do not duplicate entries on multiple pages. Add the entry to the page that documents the feature that changed.
@@ -190,8 +190,8 @@ Or:
 For features that move to another subscription tier, use `moved`:
 
 ```markdown
-- [Moved](https://work-item-link) from GitLab Ultimate to GitLab Premium in 11.8.
-- [Moved](https://work-item-link) from GitLab Premium to GitLab Free in 12.0.
+- [Moved](https://work-item-link) from GitLab Ultimate to GitLab Premium in GitLab 18.8.
+- [Moved](https://work-item-link) from GitLab Premium to GitLab Free in GitLab 19.0.
 ```
 
 #### Changed billing method
@@ -352,7 +352,7 @@ In this case, do any or all of the following:
 
 - Use [metadata](../metadata.md#indicate-lack-of-product-availability-details)
   to indicate that the page has been reviewed and does not need availability details.
-- Use a [`type="note"`](_index.md#note) alert box to describe the availability details.
+- Use a [`type="note"`](shortcodes.md#note) alert box to describe the availability details.
 - Add availability details under other topic titles where this information makes more sense.
 - Do not add availability details under the H1.
 

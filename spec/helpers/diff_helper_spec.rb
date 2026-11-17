@@ -95,6 +95,24 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
         end
       end
     end
+
+    it 'uses the extra viewer as main' do
+      expect(helper.diff_options).to include(use_extra_viewer_as_main: true)
+    end
+
+    context 'when action name is a metadata action' do
+      where(:action) { DiffHelper::DIFF_METADATA_ACTIONS }
+
+      with_them do
+        before do
+          allow(controller).to receive(:action_name).and_return(action)
+        end
+
+        it 'does not use the extra viewer as main' do
+          expect(helper.diff_options).to include(use_extra_viewer_as_main: false)
+        end
+      end
+    end
   end
 
   describe '#diff_line_content' do
@@ -528,11 +546,10 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
   describe "#collapsed_diff_url" do
     let(:params) do
       {
-        controller: "projects/commit",
+        controller: "projects/compare",
         action: "show",
         namespace_id: "foo",
-        project_id: "bar",
-        id: commit.sha
+        project_id: "bar"
       }
     end
 
@@ -541,7 +558,7 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
     it "returns a valid URL" do
       allow(helper).to receive(:safe_params).and_return(params)
 
-      expect(subject).to match(%r{foo/bar/-/commit/#{commit.sha}/diff_for_path})
+      expect(subject).to match(%r{foo/bar/-/compare/diff_for_path})
     end
   end
 

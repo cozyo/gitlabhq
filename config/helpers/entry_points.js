@@ -1,12 +1,11 @@
 const IS_EE = require('./is_ee_env');
 
 const baseEntryPoints = {
-  default: ['./main'],
+  main: './entrypoints/main.js',
   sentry: './sentry/index.js',
   coverage_persistence: './entrypoints/coverage_persistence.js',
   performance_bar: './entrypoints/performance_bar.js',
-  jira_connect_app: './jira_connect/subscriptions/index.js',
-  sandboxed_mermaid_v11: './lib/mermaid_v11.js',
+  jira_connect_app: './entrypoints/jira_connect_app.js',
   sandboxed_mermaid_v12: './lib/mermaid_v12.js',
   redirect_listbox: './entrypoints/behaviors/redirect_listbox.js',
   sandboxed_swagger: './lib/swagger.js',
@@ -16,7 +15,13 @@ const baseEntryPoints = {
   duo_panel: './entrypoints/duo_panel.js',
 };
 
-const ALWAYS_LOADED_ENTRY_POINTS = ['super_sidebar', 'tracker', 'sentry', 'performance_bar'];
+const ALWAYS_LOADED_ENTRY_POINTS = [
+  'main',
+  'super_sidebar',
+  'tracker',
+  'sentry',
+  'performance_bar',
+];
 
 // The entry exists in FOSS too, as a no-op, so its vue3_migration.yml
 // resolves. Only the EE layout loads it.

@@ -6,8 +6,7 @@ require 'fast_spec_helper'
 require_relative '../../../../tooling/lib/tooling/gettext_extractor'
 require_relative '../../../support/tmpdir'
 
-RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/486873' do
-  include StubENV
+RSpec.describe Tooling::GettextExtractor, feature_category: :tooling do
   include TmpdirHelper
 
   let(:base_dir) { mktmpdir }
@@ -23,10 +22,10 @@ RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine
   end
 
   before do
-    # Disable parallelism in specs in order to suppress some confusing stack traces
-    stub_env(
-      'PARALLEL_PROCESSOR_COUNT' => 0
-    )
+    # Parse the files in this process. `Parallel.processor_count` is memoized, so stubbing
+    # `PARALLEL_PROCESSOR_COUNT` does not work when another spec in the same process called it first,
+    # and the forked workers could hang: https://gitlab.com/gitlab-org/gitlab/-/issues/486873
+    allow(Parallel).to receive(:processor_count).and_return(0)
     # Mock Backend files
     File.write(files[:rb_file], '[_("RB"), _("All"), n_("Apple", "Apples", size), s_("Context|A"), N_("All2") ]')
     File.write(

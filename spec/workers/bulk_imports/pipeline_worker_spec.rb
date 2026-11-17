@@ -173,7 +173,7 @@ RSpec.describe BulkImports::PipelineWorker, feature_category: :importers do
   end
 
   context 'with stop signal from database health check' do
-    let(:setter) { instance_double('Sidekiq::Job::Setter') }
+    let(:setter) { instance_double(Sidekiq::Job::Setter) }
 
     around do |example|
       with_sidekiq_server_middleware do |chain|
@@ -185,7 +185,7 @@ RSpec.describe BulkImports::PipelineWorker, feature_category: :importers do
     before do
       stub_feature_flags("drop_sidekiq_jobs_#{described_class.name}": false)
 
-      stop_signal = instance_double("Gitlab::Database::HealthStatus::Signals::Stop", stop?: true)
+      stop_signal = instance_double(Gitlab::Database::HealthStatus::Signals::Stop, stop?: true)
       allow(Gitlab::Database::HealthStatus).to receive(:evaluate).and_return([stop_signal])
     end
 
@@ -366,6 +366,15 @@ RSpec.describe BulkImports::PipelineWorker, feature_category: :importers do
   end
 
   describe '#perform' do
+    context 'when entity or pipeline tracker does not exist' do
+      it 'does not raise and returns early' do
+        expect(worker).not_to receive(:run)
+
+        expect { worker.perform(non_existing_record_id, 0, entity.id) }.not_to raise_error
+        expect { worker.perform(pipeline_tracker.id, 0, non_existing_record_id) }.not_to raise_error
+      end
+    end
+
     context 'when entity is failed' do
       before do
         entity.update!(status: -1)
@@ -1069,6 +1078,22 @@ RSpec.describe BulkImports::PipelineWorker, feature_category: :importers do
             )
           )
         end
+      end
+    end
+  end
+
+  describe '#perform_failure' do
+    context 'when entity or pipeline tracker does not exist' do
+      it 'does not raise and returns early' do
+        expect(worker).not_to receive(:fail_pipeline)
+
+        expect do
+          worker.perform_failure(non_existing_record_id, entity.id, StandardError.new)
+        end.not_to raise_error
+
+        expect do
+          worker.perform_failure(pipeline_tracker.id, non_existing_record_id, StandardError.new)
+        end.not_to raise_error
       end
     end
   end

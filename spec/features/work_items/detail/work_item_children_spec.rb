@@ -29,21 +29,8 @@ RSpec.describe 'Work item children', :js, feature_category: :team_planning do
       it_behaves_like 'work items hierarchy', 'work-item-tree', :task
     end
 
-    it 'toggles form', :aggregate_failures do
-      within_testid('work-item-tree') do
-        expect(page).not_to have_selector('[data-testid="add-tree-form"]')
-
-        find_by_testid('add-tree-child-button').click
-        click_button 'New task'
-
-        expect(page).to have_selector('[data-testid="add-tree-form"]')
-
-        click_button 'Cancel'
-
-        expect(page).not_to have_selector('[data-testid="add-tree-form"]')
-      end
-    end
-
+    # Toggling the add-child form, child metadata rendering and creating a child are
+    # covered by ee/spec/frontend/integration/work_items/details/children_spec.js
     context 'with existing task' do
       context 'with confidential issue' do
         let_it_be_with_reload(:issue) { create(:issue, :confidential, project: project) }

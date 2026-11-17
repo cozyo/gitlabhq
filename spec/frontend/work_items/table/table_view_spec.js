@@ -1,4 +1,4 @@
-import { GlButton, GlLoadingIcon, GlSkeletonLoader } from '@gitlab/ui';
+import { GlButton, GlKeysetPagination, GlLoadingIcon, GlSkeletonLoader } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -12,11 +12,14 @@ import { CREATED_DESC } from '~/work_items/list/constants';
 import { STATUS_OPEN } from '~/issues/constants';
 import { DETAIL_VIEW_QUERY_PARAM_NAME, METADATA_KEYS } from '~/work_items/constants';
 import { removeParams, updateHistory } from '~/lib/utils/url_utility';
+import * as scrollUtils from '~/lib/utils/scroll_utils';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import { DEFAULT_PAGE_SIZE, DEFAULT_SKELETON_COUNT } from '~/vue_shared/issuable/list/constants';
 import IssuableBulkEditSidebar from '~/vue_shared/issuable/list/components/issuable_bulk_edit_sidebar.vue';
 import WorkItemBulkEditSidebar from '~/work_items/list/components/work_item_bulk_edit_sidebar.vue';
+import { COLUMN_DIRECTION } from '~/work_items/table/constants';
 import TableView from '~/work_items/table/table_view.vue';
+import WorkItemTableColumnActions from '~/work_items/table/components/work_item_table_column_actions.vue';
 import WorkItemTableRow from '~/work_items/table/components/work_item_table_row.vue';
 import {
   buildBoardWorkItemsResponse,
@@ -30,6 +33,7 @@ jest.mock('~/lib/utils/url_utility', () => ({
   updateHistory: jest.fn(),
   removeParams: jest.fn(),
 }));
+jest.mock('~/lib/utils/scroll_utils');
 
 Vue.use(VueApollo);
 
@@ -49,6 +53,10 @@ describe('TableView', () => {
   const findTable = () => wrapper.findByTestId('work-item-table');
   const findColumnHeaders = () => wrapper.findAll('thead th');
   const findColumnHeaderLabels = () => findColumnHeaders().wrappers.map((header) => header.text());
+  const findColumnActions = () => wrapper.findAllComponents(WorkItemTableColumnActions);
+  const findColumnActionsFor = (label) =>
+    findColumnActions().wrappers.find((actions) => actions.props('columnLabel') === label);
+  const findAnnouncement = () => wrapper.findByTestId('table-announcement');
   const findRows = () => wrapper.findAllComponents(WorkItemTableRow);
   const findSkeletonLoaders = () => wrapper.findAllComponents(GlSkeletonLoader);
   const findSkeletonRows = () => wrapper.findAll('tbody tr');
@@ -68,6 +76,8 @@ describe('TableView', () => {
     slots = {},
     failQueries = false,
     pageInfo = {},
+    stubs = {},
+    attachTo,
   } = {}) => {
     const handler = (response) =>
       failQueries
@@ -98,13 +108,14 @@ describe('TableView', () => {
         rootPageFullPath: 'group',
         queryVariables: defaultQueryVariables,
         isSortKeyInitialized: true,
-        state: STATUS_OPEN,
         ...props,
       },
       slots,
       stubs: {
         WorkItemBulkEditSidebar: stubComponent(WorkItemBulkEditSidebar),
+        ...stubs,
       },
+      attachTo,
       mocks: {
         $toast: { show: showToast },
       },
@@ -198,6 +209,173 @@ describe('TableView', () => {
         expect(findColumnHeaderLabels()).not.toContain('Due date');
       });
     });
+
+    describe('when a column order is saved', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            displaySettings: {
+              namespacePreferences: { tableColumnOrder: ['labels', 'title', 'reference'] },
+            },
+          },
+        });
+        await waitForPromises();
+      });
+
+      it('renders the saved order after Title, with unsaved columns in their default order', () => {
+        expect(findColumnHeaderLabels()).toEqual([
+          'Title',
+          'Labels',
+          'Reference',
+          'Assignees',
+          'Milestone',
+          'Start date',
+          'Due date',
+          'Created date',
+        ]);
+      });
+    });
+  });
+
+  describe('column actions', () => {
+    const createWithSettings = async (
+      namespacePreferences = {},
+      { canManageColumns = true } = {},
+    ) => {
+      createComponent({ props: { displaySettings: { namespacePreferences }, canManageColumns } });
+      await waitForPromises();
+    };
+
+    it('shows no column menus when the user cannot manage columns', async () => {
+      await createWithSettings({}, { canManageColumns: false });
+
+      expect(findColumnActions().exists()).toBe(false);
+    });
+
+    it('gives every column but Title a menu', async () => {
+      await createWithSettings();
+
+      expect(findColumnActions().wrappers.map((actions) => actions.props('columnLabel'))).toEqual([
+        'Reference',
+        'Assignees',
+        'Labels',
+        'Milestone',
+        'Start date',
+        'Due date',
+        'Created date',
+      ]);
+    });
+
+    it('does not let the first column move left past Title, or the last move right', async () => {
+      await createWithSettings();
+
+      expect(findColumnActionsFor('Reference').props()).toMatchObject({
+        canMoveLeft: false,
+        canMoveRight: true,
+      });
+      expect(findColumnActionsFor('Created date').props()).toMatchObject({
+        canMoveLeft: true,
+        canMoveRight: false,
+      });
+    });
+
+    it('only lets columns tied to a display setting be hidden', async () => {
+      await createWithSettings();
+
+      expect(findColumnActionsFor('Labels').props('canHide')).toBe(true);
+      expect(findColumnActionsFor('Reference').props('canHide')).toBe(false);
+    });
+
+    it('emits the new column order when a column moves', async () => {
+      await createWithSettings();
+
+      findColumnActionsFor('Assignees').vm.$emit('move-column', COLUMN_DIRECTION.LEFT);
+
+      expect(wrapper.emitted('update-table-settings')).toEqual([
+        [
+          {
+            tableColumnOrder: [
+              'assignees',
+              'reference',
+              'labels',
+              'milestone',
+              'startDate',
+              'dueDate',
+              'createdAt',
+            ],
+          },
+        ],
+      ]);
+    });
+
+    it('keeps a hidden column in its saved spot when another column moves', async () => {
+      await createWithSettings({ hiddenMetadataKeys: [METADATA_KEYS.LABELS] });
+
+      findColumnActionsFor('Milestone').vm.$emit('move-column', COLUMN_DIRECTION.LEFT);
+
+      expect(wrapper.emitted('update-table-settings')[0][0].tableColumnOrder).toEqual([
+        'reference',
+        'milestone',
+        'labels',
+        'assignees',
+        'startDate',
+        'dueDate',
+        'createdAt',
+      ]);
+    });
+
+    it('tells the user the column moved', async () => {
+      await createWithSettings();
+
+      findColumnActionsFor('Assignees').vm.$emit('move-column', COLUMN_DIRECTION.RIGHT);
+      await waitForPromises();
+
+      expect(showToast).toHaveBeenCalledWith('Moved Assignees right');
+      expect(findAnnouncement().text()).toBe('Moved Assignees right');
+    });
+
+    it('emits the hidden fields with the column added when a column is hidden', async () => {
+      await createWithSettings({ hiddenMetadataKeys: [METADATA_KEYS.MILESTONE] });
+
+      findColumnActionsFor('Labels').vm.$emit('hide-column');
+
+      expect(wrapper.emitted('update-table-settings')).toEqual([
+        [{ hiddenMetadataKeys: ['milestone', 'labels'] }],
+      ]);
+      expect(showToast).toHaveBeenCalledWith('Labels hidden');
+    });
+
+    describe('focus after hiding a column', () => {
+      const findMenuButtonFor = (key) =>
+        wrapper.find(`[data-column-key="${key}"] [data-testid="table-column-actions"] button`);
+
+      beforeEach(async () => {
+        createComponent({
+          props: { displaySettings: { namespacePreferences: {} }, canManageColumns: true },
+          stubs: {
+            WorkItemTableColumnActions: stubComponent(WorkItemTableColumnActions, {
+              template: '<div data-testid="table-column-actions"><button></button></div>',
+            }),
+          },
+          attachTo: document.body,
+        });
+        await waitForPromises();
+      });
+
+      it('moves focus to the next column', async () => {
+        findColumnActionsFor('Labels').vm.$emit('hide-column');
+        await nextTick();
+
+        expect(document.activeElement).toBe(findMenuButtonFor('milestone').element);
+      });
+
+      it('skips columns that hide along with it', async () => {
+        findColumnActionsFor('Start date').vm.$emit('hide-column');
+        await nextTick();
+
+        expect(document.activeElement).toBe(findMenuButtonFor('createdAt').element);
+      });
+    });
   });
 
   describe('when the work items have loaded', () => {
@@ -213,10 +391,7 @@ describe('TableView', () => {
 
     it('renders a row per work item', () => {
       expect(findRows()).toHaveLength(workItems.length);
-      expect(findRows().at(0).props()).toMatchObject({
-        item: expect.objectContaining({ id: workItems[0].id }),
-        rootPageFullPath: 'group',
-      });
+      expect(findRows().at(0).props('item')).toMatchObject({ id: workItems[0].id });
     });
 
     it('passes the columns to each row so the cells line up with the headers', () => {
@@ -415,190 +590,135 @@ describe('TableView', () => {
   });
 
   describe('pagination', () => {
-    const nextPageWorkItems = [buildWorkItemNode(3), buildWorkItemNode(4)];
-    const firstPageInfo = { hasNextPage: true, endCursor: 'cursor-1' };
-
-    const findLoadMoreButton = () => wrapper.findComponentByTestId('load-more-button');
-    const findPageSummary = () => wrapper.findByTestId('page-summary');
-
-    const loadNextPage = async () => {
-      const nextPage = buildBoardWorkItemsResponse(nextPageWorkItems);
-      slimQueryHandler.mockResolvedValue(nextPage);
-      fullQueryHandler.mockResolvedValue(nextPage);
-      findLoadMoreButton().vm.$emit('click');
-      await waitForPromises();
+    const pageInfoWithNext = {
+      hasNextPage: true,
+      hasPreviousPage: false,
+      startCursor: 'start-cursor-1',
+      endCursor: 'end-cursor-1',
+    };
+    const pageInfoWithPrevious = {
+      hasNextPage: false,
+      hasPreviousPage: true,
+      startCursor: 'start-cursor-2',
+      endCursor: 'end-cursor-2',
+    };
+    const pageInfoWithBoth = {
+      hasNextPage: true,
+      hasPreviousPage: true,
+      startCursor: 'start-cursor-3',
+      endCursor: 'end-cursor-3',
     };
 
-    describe('when more work items are available', () => {
+    const findPagination = () => wrapper.findComponent(GlKeysetPagination);
+
+    describe('pagination controls visibility', () => {
+      it('shows pagination when there is a next page', async () => {
+        createComponent({ pageInfo: pageInfoWithNext });
+        await waitForPromises();
+
+        expect(findPagination().exists()).toBe(true);
+      });
+
+      it('shows pagination when there is a previous page', async () => {
+        createComponent({ pageInfo: pageInfoWithPrevious });
+        await waitForPromises();
+
+        expect(findPagination().exists()).toBe(true);
+      });
+
+      it('hides pagination when there are no more pages', async () => {
+        createComponent({ pageInfo: { hasNextPage: false, hasPreviousPage: false } });
+        await waitForPromises();
+
+        expect(findPagination().exists()).toBe(false);
+      });
+
+      it('hides pagination when loading', () => {
+        createComponent();
+
+        expect(findPagination().exists()).toBe(false);
+      });
+    });
+
+    describe('next page navigation', () => {
       beforeEach(async () => {
-        createComponent({ props: { workItemsCount: 4 }, pageInfo: firstPageInfo });
+        createComponent({ pageInfo: pageInfoWithNext });
         await waitForPromises();
       });
 
-      it('offers to load more, and says how many work items are shown', () => {
-        expect(findLoadMoreButton().exists()).toBe(true);
-        expect(findPageSummary().text()).toBe('Showing 1-2 of 4');
-      });
-
-      it('appends the next page to the table', async () => {
-        await loadNextPage();
-
-        expect(slimQueryHandler).toHaveBeenLastCalledWith(
-          expect.objectContaining({ afterCursor: 'cursor-1', firstPageSize: DEFAULT_PAGE_SIZE }),
-        );
-        expect(findRows()).toHaveLength(4);
-        expect(findPageSummary().text()).toBe('Showing 1-4 of 4');
-      });
-
-      it('stops offering to load more once the last page is in', async () => {
-        await loadNextPage();
-
-        expect(findLoadMoreButton().exists()).toBe(false);
-      });
-
-      it('cannot load more until the full query has filled in the page on screen', async () => {
-        // Archiving the page before its full half lands would drop those fields for good.
-        fullQueryHandler.mockReturnValue(new Promise(() => {}));
-        refetchWith({ search: 'slow-detail' });
-        await waitForPromises();
-
-        expect(findLoadMoreButton().props('disabled')).toBe(true);
-
-        findLoadMoreButton().vm.$emit('click');
-        await waitForPromises();
-
-        expect(slimQueryHandler).not.toHaveBeenCalledWith(
-          expect.objectContaining({ afterCursor: 'cursor-1' }),
-        );
-      });
-
-      it('keeps the loaded rows on screen while the next page is fetched', async () => {
-        slimQueryHandler.mockReturnValue(new Promise(() => {}));
-        fullQueryHandler.mockReturnValue(new Promise(() => {}));
-        findLoadMoreButton().vm.$emit('click');
+      it('emits the next page parameters when clicking next', async () => {
+        findPagination().vm.$emit('next');
         await nextTick();
 
-        expect(findRows()).toHaveLength(workItems.length);
-        expect(findSkeletonRows()).toHaveLength(2);
+        expect(wrapper.emitted('set-page-params')).toEqual([
+          [{ afterCursor: 'end-cursor-1', firstPageSize: DEFAULT_PAGE_SIZE }],
+        ]);
+      });
+
+      it('scrolls to top when navigating to next page', async () => {
+        findPagination().vm.$emit('next');
+        await nextTick();
+
+        expect(scrollUtils.scrollUp).toHaveBeenCalled();
       });
     });
 
-    describe('when every work item is loaded', () => {
+    describe('previous page navigation', () => {
       beforeEach(async () => {
-        createComponent({ props: { workItemsCount: workItems.length } });
+        createComponent({ pageInfo: pageInfoWithPrevious });
         await waitForPromises();
       });
 
-      it('says how many work items are shown, without offering to load more', () => {
-        expect(findLoadMoreButton().exists()).toBe(false);
-        expect(findPageSummary().text()).toBe('Showing 1-2 of 2');
+      it('emits the previous page parameters when clicking previous', async () => {
+        findPagination().vm.$emit('prev');
+        await nextTick();
+
+        expect(wrapper.emitted('set-page-params')).toEqual([
+          [{ beforeCursor: 'start-cursor-2', lastPageSize: DEFAULT_PAGE_SIZE }],
+        ]);
+      });
+
+      it('scrolls to top when navigating to previous page', async () => {
+        findPagination().vm.$emit('prev');
+        await nextTick();
+
+        expect(scrollUtils.scrollUp).toHaveBeenCalled();
       });
     });
 
-    describe('when the URL carries the list view page cursors', () => {
+    describe('pagination with both directions', () => {
       beforeEach(async () => {
-        createComponent({
-          props: {
-            queryVariables: {
-              ...defaultQueryVariables,
-              afterCursor: 'page-3',
-              beforeCursor: 'page-1',
-              lastPageSize: DEFAULT_PAGE_SIZE,
-            },
-          },
+        createComponent({ pageInfo: pageInfoWithBoth });
+        await waitForPromises();
+      });
+
+      it('passes correct props to pagination component', () => {
+        expect(findPagination().props()).toMatchObject({
+          hasNextPage: true,
+          hasPreviousPage: true,
         });
-        await waitForPromises();
-      });
-
-      it('fetches the first page instead', () => {
-        const [variables] = slimQueryHandler.mock.calls[0];
-
-        expect(variables).toMatchObject({ firstPageSize: DEFAULT_PAGE_SIZE });
-        expect(variables).not.toHaveProperty('afterCursor');
-        expect(variables).not.toHaveProperty('beforeCursor');
-        expect(variables).not.toHaveProperty('lastPageSize');
       });
     });
 
     describe('when the REST API feature flag is enabled', () => {
       beforeEach(async () => {
         createComponent({
-          props: { workItemsCount: 4 },
           glFeatures: { workItemRestApiFrontendUsers: true },
-          pageInfo: firstPageInfo,
+          pageInfo: pageInfoWithNext,
         });
         await waitForPromises();
-        restQueryHandler.mockResolvedValue(buildBoardRestWorkItemsResponse(nextPageWorkItems));
-        findLoadMoreButton().vm.$emit('click');
-        await waitForPromises();
       });
 
-      it('appends the next page from the REST API', () => {
-        expect(restQueryHandler).toHaveBeenLastCalledWith(
-          expect.objectContaining({ afterCursor: 'cursor-1' }),
-        );
-        expect(findRows()).toHaveLength(4);
-      });
-    });
+      it('emits pagination events with REST API', async () => {
+        findPagination().vm.$emit('next');
+        await nextTick();
 
-    describe('when fetching the next page fails', () => {
-      beforeEach(async () => {
-        createComponent({ props: { workItemsCount: 4 }, pageInfo: firstPageInfo });
-        await waitForPromises();
-        slimQueryHandler.mockRejectedValue(new Error('oh no'));
-        fullQueryHandler.mockRejectedValue(new Error('oh no'));
-        findLoadMoreButton().vm.$emit('click');
-        await waitForPromises();
-      });
-
-      it('raises the page error about the missing page, and keeps the loaded rows', () => {
-        // Both queries fail, and each reports it, so only the distinct messages matter here.
-        expect([...new Set(wrapper.emitted('set-error').flat())]).toEqual([
-          'An error occurred while fetching more work items.',
+        expect(wrapper.emitted('set-page-params')).toEqual([
+          [{ afterCursor: 'end-cursor-1', firstPageSize: DEFAULT_PAGE_SIZE }],
         ]);
-        expect(findRows()).toHaveLength(workItems.length);
-      });
-
-      it('keeps the load more button, which doubles as the retry', () => {
-        expect(findLoadMoreButton().exists()).toBe(true);
-      });
-
-      it('fetches the page again when load more is clicked again', async () => {
-        await loadNextPage();
-
-        expect(findRows()).toHaveLength(4);
-        expect(wrapper.emitted('set-error').at(-1)).toEqual([undefined]);
-      });
-    });
-
-    describe('when only the full query of the next page fails', () => {
-      beforeEach(async () => {
-        createComponent({ props: { workItemsCount: 4 }, pageInfo: firstPageInfo });
-        await waitForPromises();
-        slimQueryHandler.mockResolvedValue(buildBoardWorkItemsResponse(nextPageWorkItems));
-        fullQueryHandler.mockRejectedValue(new Error('oh no'));
-        findLoadMoreButton().vm.$emit('click');
-        await waitForPromises();
-      });
-
-      it('reports it, and retries the same page rather than skipping past it', async () => {
-        expect(wrapper.emitted('set-error').at(-1)).toEqual([
-          'An error occurred while fetching more work items.',
-        ]);
-        // The page the slim query did fetch reported nothing more to fetch, so the button is
-        // on screen only because the attempt failed and can be retried.
-        expect(findLoadMoreButton().exists()).toBe(true);
-
-        await loadNextPage();
-
-        expect(fullQueryHandler).toHaveBeenLastCalledWith(
-          expect.objectContaining({ afterCursor: 'cursor-1' }),
-        );
-        expect(findRows()).toHaveLength(4);
       });
     });
   });
-
   describe('bulk editing', () => {
     const firstWorkItem = workItems[0];
 

@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Developer
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Developer Flow
 ---
 
@@ -20,7 +20,7 @@ title: Developer Flow
 - Feature flags `duo_workflow_in_ci`, `duo_developer_button`, and `duo_workflow` removed in GitLab 18.9.
 - Available on the Free tier on GitLab.com with GitLab Credits in GitLab 18.10.
 - Mention triggers [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/228817) in GitLab 18.11.
-- [Images as context](#provide-images-as-context) introduced in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named `dap_tool_image_input`. Disabled by default.
+- Work item status change triggers, and workplan support when you assign the flow, [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/633027) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -32,6 +32,10 @@ You can use the Developer Flow to:
 - Research implementation approaches and post findings to a discussion.
 - Split a large merge request into smaller, focused merge requests.
 - Resolve merge conflicts.
+
+The Developer Flow is different from the [Software Development Flow](../../../editor_extensions/software_development.md),
+which runs in your IDE.
+For more information, see [choose a flow for coding tasks](../../duo_agent_platform/flows/foundational_flows/_index.md#choose-a-flow-for-coding-tasks).
 
 ## Prerequisites
 
@@ -55,7 +59,6 @@ To help the Developer Flow produce better results, you should configure your pro
   For more information, see [AGENTS.md customization files](../../duo_agent_platform/customize/agents_md.md).
 - Add workspace subagents: Define specialized subagents in the `.agents/agents/` directory
   that the Developer Flow can delegate focused tasks to, like reviews or research.
-  This feature is an experiment.
   For more information, see [workspace subagents](../../duo_agent_platform/customize/workspace_subagents.md).
 - Configure the execution environment: If your project requires specific tooling
   (for example, Go, Python, or Node.js), configure the agent environment with an `agent-config.yml` file.
@@ -72,7 +75,7 @@ To help the Developer Flow produce better results, you should configure your pro
 
 Prerequisites:
 
-- The event types **Mention** and **Assign** are [configured](../../duo_agent_platform/triggers/_index.md) in the trigger for the Developer Flow.
+- The event types **Mention** and **Assign** are [configured](../../duo_agent_platform/automations/_index.md) in the automation for the Developer Flow.
 
 ### Mention Duo Developer in a discussion
 
@@ -112,6 +115,34 @@ To create a merge request from an issue:
 1. When the session completes, review the merge request from the link in
    the **Activity** section of the issue.
 
+When you assign the flow to an issue that has a [workplan](../../work_items/workplan.md),
+the flow follows the workplan. If the description and the workplan disagree,
+the flow follows the workplan.
+
+### Start the flow when a work item status changes
+
+When a work item changes to a status that you select, the Developer Flow implements
+the work item and creates a merge request. The flow uses the
+[workplan](../../work_items/workplan.md) of the work item as its specification.
+If the work item has no workplan, the flow uses the description.
+
+Prerequisites:
+
+- [Create an event-based automation](../../duo_agent_platform/automations/_index.md#create-an-event-based-automation)
+  for the Developer Flow with the **Work item** event type and only the
+  **Status changed** action. If you also select **Created**, you cannot select statuses,
+  and the flow does not start when a work item is created.
+- In the automation, select the statuses that start the work. If you select no status,
+  every status change starts a session, including a change to a done status.
+
+To start the flow:
+
+1. Change the status of the work item to one of the statuses selected in the automation.
+1. To monitor progress, in the left sidebar, select **AI** > **Sessions**.
+1. When the session completes, review the merge request from the link in
+   the **Activity** section of the work item. The flow assigns the merge request
+   to the user who changed the status.
+
 ### Use the flow in Agentic Chat
 
 {{< history >}}
@@ -139,7 +170,14 @@ To use the flow in an Agentic Chat conversation:
    - Select **View Agent Session** in the conversation.
    - In the left sidebar, select **AI** > **Sessions**.
 
-### Provide images as context
+### Use the flow in the GitLab Duo CLI
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/603623) as the default flow in the GitLab Duo CLI in GitLab 19.2 [with a feature flag](../../../administration/feature_flags/_index.md) named `duo_cli_default_flow`. Disabled by default.
+- [Enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/251583) in GitLab 19.4.
+
+{{< /history >}}
 
 > [!flag]
 > The availability of this feature is controlled by a feature flag.
@@ -147,9 +185,38 @@ To use the flow in an Agentic Chat conversation:
 
 Prerequisites:
 
-- Use a GitLab-managed model. Models that you host yourself are not supported.
-- For a flow that runs in a pipeline, the execution environment must include
-  GitLab Duo CLI 9.27.0 or later.
+- GitLab Duo CLI 9.4.0 or later.
+
+The [GitLab Duo CLI](../../gitlab_duo_cli/_index.md) uses the Developer Flow in both interactive and headless mode.
+The flow runs where you run the CLI, such as your computer or a CI/CD job, instead of on a runner that GitLab starts for the session.
+
+To use the flow, run the GitLab Duo CLI in one of these modes:
+
+- [Interactive mode](../../gitlab_duo_cli/use.md#interactive-mode).
+- [Headless mode](../../gitlab_duo_cli/use.md#headless-mode).
+
+### Provide images as context
+
+{{< history >}}
+
+- Introduced in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named `dap_tool_image_input`. Disabled by default.
+- [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/work_items/2806) in GitLab 19.6.
+- Support for self-hosted models [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/work_items/3335) in GitLab 19.6.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Prerequisites:
+
+- A model that accepts image input. For a self-hosted model, an administrator can
+  [declare whether the model reads images](../../../administration/gitlab_duo_self_hosted/configure_duo_features.md#declare-image-support-for-a-self-hosted-model).
+- For a flow that GitLab runs on a runner, such as one started from Agentic Chat,
+  a discussion, or an issue, the execution environment must include
+  GitLab Duo CLI 9.29.0 or later. In GitLab 19.5.0, the default execution image
+  does not meet this requirement. GitLab 19.5.1 and later do.
 
 The Developer Flow can read images and use them as context for a task.
 You can provide images when you use the flow in Agentic Chat, in the

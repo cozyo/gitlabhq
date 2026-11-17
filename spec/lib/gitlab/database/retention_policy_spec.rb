@@ -116,6 +116,14 @@ RSpec.describe Gitlab::Database::RetentionPolicy, feature_category: :database do
       it 'accepts an excluded policy with reason needs_archival' do
         expect(policy_for('valid_excluded_needs_archival').validation_errors).to be_empty
       end
+
+      it 'accepts an excluded policy with reason transient_data' do
+        expect(policy_for('valid_excluded_transient_data').validation_errors).to be_empty
+      end
+
+      it 'accepts an excluded policy with reason transient_data and a retention_window' do
+        expect(policy_for('valid_excluded_transient_data_with_window').validation_errors).to be_empty
+      end
     end
 
     context 'with invalid declarations' do
@@ -146,6 +154,16 @@ RSpec.describe Gitlab::Database::RetentionPolicy, feature_category: :database do
 
       it 'rejects an excluded declaration that does not use the placeholders' do
         expect(policy_for('invalid_excluded_without_placeholders').validation_errors)
+          .to include(a_string_matching(/both required when exclude.reason is set/))
+      end
+
+      it 'rejects a retention_window on an exclusion with a reason other than transient_data' do
+        expect(policy_for('invalid_excluded_technical_complexity_with_window').validation_errors)
+          .to include(a_string_matching(/both required when exclude.reason is set/))
+      end
+
+      it 'rejects a transient_data exclusion with an enforcement_strategy other than none' do
+        expect(policy_for('invalid_excluded_transient_data_strategy').validation_errors)
           .to include(a_string_matching(/both required when exclude.reason is set/))
       end
 

@@ -42,6 +42,51 @@ RSpec.describe API::Ci::ResourceGroups, feature_category: :continuous_delivery d
       let(:boundary_object) { project }
       let(:request) { get api("/projects/#{project.id}/resource_groups", personal_access_token: pat) }
     end
+
+    shared_examples 'paginating resource groups by offset' do
+      it 'returns the requested page in ID order', :aggregate_failures do
+        get api("/projects/#{project.id}/resource_groups", user), params: { page: 2, per_page: 2 }
+
+        expect(json_response.pluck('id')).to eq([resource_groups.last.id])
+        expect(response.headers).to include('X-Page' => '2', 'X-Prev-Page' => '1', 'X-Total' => '3')
+      end
+
+      context 'when the count exceeds the count limit' do
+        before do
+          stub_const('Kaminari::ActiveRecordRelationMethods::MAX_COUNT_LIMIT', 2)
+        end
+
+        it 'still links the next page', :aggregate_failures do
+          get api("/projects/#{project.id}/resource_groups", user), params: { page: 1, per_page: 2 }
+
+          expect(json_response.pluck('id')).to eq(resource_groups.first(2).map(&:id))
+          expect(response.headers).to include('X-Next-Page' => '2')
+          expect(response.headers).not_to include('X-Total')
+        end
+      end
+    end
+
+    it_behaves_like 'paginating resource groups by offset'
+
+    it 'skips the offset with an index-only scan' do
+      recorder = ActiveRecord::QueryRecorder.new { subject }
+
+      expect(recorder.log).to include(a_string_including('index_only_scan_pagination_cte'))
+    end
+
+    context 'when resource_groups_list_index_only_scan is disabled' do
+      before do
+        stub_feature_flags(resource_groups_list_index_only_scan: false)
+      end
+
+      it_behaves_like 'paginating resource groups by offset'
+
+      it 'reads the page with a plain offset' do
+        recorder = ActiveRecord::QueryRecorder.new { subject }
+
+        expect(recorder.log).not_to include(a_string_including('index_only_scan_pagination_cte'))
+      end
+    end
   end
 
   describe 'GET /projects/:id/resource_groups/:key' do

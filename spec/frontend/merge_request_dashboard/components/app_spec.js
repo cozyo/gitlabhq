@@ -1,7 +1,7 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { createMockSubscription } from 'mock-apollo-client';
-import { GlLink, GlTab } from '@gitlab/ui';
+import { GlTab } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { RENDER_ALL_SLOTS_TEMPLATE, stubComponent } from 'helpers/stub_component';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -32,10 +32,7 @@ describe('Merge requests app component', () => {
     resolve: jest.fn().mockReturnValue({ href: '/' }),
   };
 
-  function createComponent(
-    lists = null,
-    { vueSearchEnabled = false, filter = '', stubs = {} } = {},
-  ) {
+  function createComponent(lists = null, { filter = '', stubs = {} } = {}) {
     subscriptionHandler = createMockSubscription();
     assigneeQueryMock = jest.fn().mockResolvedValue({
       data: {
@@ -108,14 +105,9 @@ describe('Merge requests app component', () => {
           },
         ],
       },
-      provide: {
-        mergeRequestsSearchDashboardPath: '/search',
-        vueSearchEnabled,
-      },
       stubs: {
         MergeRequestsQuery,
         CollapsibleSection,
-        GlLink,
         SearchList: true,
         ...stubs,
       },
@@ -211,16 +203,8 @@ describe('Merge requests app component', () => {
   describe('search tab', () => {
     const findSearchTab = () => wrapper.findComponentByTestId('merge-request-dashboard-search-tab');
 
-    it('does not render a search tab when the Vue search is disabled', async () => {
+    it('renders a search tab', async () => {
       createComponent();
-
-      await waitForPromises();
-
-      expect(findSearchTab().exists()).toBe(false);
-    });
-
-    it('renders a search tab when the Vue search is enabled', async () => {
-      createComponent(null, { vueSearchEnabled: true });
 
       await waitForPromises();
 
@@ -229,7 +213,7 @@ describe('Merge requests app component', () => {
 
     it('pushes the search route with the current user as the default filter', async () => {
       window.gon.current_username = 'root';
-      createComponent(null, { vueSearchEnabled: true });
+      createComponent();
 
       await waitForPromises();
 
@@ -242,7 +226,7 @@ describe('Merge requests app component', () => {
     });
 
     it('stays lazy after being visited so it reloads, unlike the other tabs', async () => {
-      createComponent(null, { vueSearchEnabled: true, filter: 'search' });
+      createComponent(null, { filter: 'search' });
 
       await waitForPromises();
 
@@ -268,7 +252,6 @@ describe('Merge requests app component', () => {
 
       beforeEach(async () => {
         createComponent(null, {
-          vueSearchEnabled: true,
           filter: 'search',
           stubs: { GlTab: stubComponent(GlTab, { template: RENDER_ALL_SLOTS_TEMPLATE }) },
         });

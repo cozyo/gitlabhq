@@ -353,7 +353,8 @@ module Gitlab
     private_class_method :validate_address!
 
     # The flag is only evaluated when the storage has a gitway_address, so installs without one pay nothing and see no
-    # change. The actor is the storage, so the flag can be enabled one storage at a time.
+    # change. The actor is the storage, so the flag can be enabled one storage at a time. The current request's user
+    # can be enabled too: see `current_user_enabled_for_gitway?`.
     #
     # The table guard is needed because `Feature.enabled?` only tolerates a missing database, not a missing `features`
     # table: without it, `db:schema:load` and `gitlab:db:configure` raise PG::UndefinedTable on any install that
@@ -362,6 +363,7 @@ module Gitlab
     def self.route_through_gitway?(storage, params)
       return false unless params['gitway_address'].present?
       return false unless Feature::FlipperFeature.table_exists?
+      return true if current_user_enabled_for_gitway?
 
       Feature.enabled?(
         :route_gitaly_through_gitway,
@@ -372,6 +374,19 @@ module Gitlab
       false
     end
     private_class_method :route_through_gitway?
+
+    # A user can be canaried through gitway with ChatOps' --user, which can't name a storage. It has its own flag, so
+    # percentages stay on the storage flag and are rolled once per call.
+    #
+    # The user comes from the application context, which also holds while Rails hands an address to Workhorse or
+    # gitlab-shell, and in Sidekiq jobs enqueued on their behalf, so all of their traffic follows Rails'.
+    def self.current_user_enabled_for_gitway?
+      user = Feature::Gitaly.user_actor
+      return false unless user
+
+      Feature.enabled?(:route_gitaly_through_gitway_for_user, user, type: :ops)
+    end
+    private_class_method :current_user_enabled_for_gitway?
 
     # Used for the `gitaly-servers` header, which tells one Gitaly node how to reach another. That traffic is
     # server-to-server between Gitaly nodes and gains nothing from the gitway hop, so it always gets the storage's
@@ -488,6 +503,8 @@ module Gitlab
       metadata['gitaly-servers'] = address_metadata(remote_storage) if remote_storage
       metadata['x-gitlab-correlation-id'] = Labkit::Correlation::CorrelationId.current_id if Labkit::Correlation::CorrelationId.current_id
       metadata['gitaly-session-id'] = session_id
+      # Lets gitway route RPCs that name no repository, like ServerService.
+      metadata['gitaly-storage'] = storage.to_s
       metadata['relative-path-bin'] = relative_path if relative_path
       metadata['gitaly-client-context-bin'] = gitaly_context.to_json if gitaly_context.present?
 
@@ -654,6 +671,28 @@ module Gitlab
 
     def self.ref_name_caching_allowed?
       Gitlab::SafeRequestStore[:allow_ref_name_caching]
+    end
+
+    # FindMergeBase uses fast_timeout to protect web requests. Background
+    # callers like importers can opt into default_timeout for large repositories.
+    def self.allow_slow_merge_base
+      return yield unless Gitlab::SafeRequestStore.active?
+      return yield if slow_merge_base_allowed?
+
+      begin
+        Gitlab::SafeRequestStore[:allow_slow_merge_base] = true
+        yield
+      ensure
+        Gitlab::SafeRequestStore[:allow_slow_merge_base] = false
+      end
+    end
+
+    def self.slow_merge_base_allowed?
+      Gitlab::SafeRequestStore[:allow_slow_merge_base]
+    end
+
+    def self.merge_base_timeout
+      slow_merge_base_allowed? ? default_timeout : fast_timeout
     end
 
     def self.get_call_count(key)

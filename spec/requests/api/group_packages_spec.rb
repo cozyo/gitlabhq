@@ -460,7 +460,9 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
       end
 
       context 'when scaling with subprojects under the group' do
-        observed_delta = 5
+        # 5 -> 8: resolve_project_access_from_memberships checks each project's memberships and shares (!263759).
+        # 8 -> 13: the control no longer counts the user activity write (!267122).
+        observed_delta = 13
 
         def create_subproject_with_package(group, user)
           subproject = create(:project, :private, group: group, creator: user)

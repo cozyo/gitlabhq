@@ -66,16 +66,12 @@ export default {
   },
   i18n: {
     toggleCommitDescription: __('Toggle commit description'),
-    authoredOnly: __('%{author} authored %{authoredDate}'),
-    authoredAndCommitted: __(
-      '%{author} authored %{authoredDate} and %{committer} committed %{committedDate}',
-    ),
   },
 };
 </script>
 
 <template>
-  <div class="well-segment commit gl-flex gl-w-full !gl-px-5 !gl-py-4">
+  <div class="commit gl-flex gl-w-full gl-px-4 gl-py-3">
     <user-avatar-link
       v-if="commit.author"
       :link-href="commit.author.webPath"
@@ -125,7 +121,9 @@ export default {
         >
           <gl-sprintf
             v-if="commit.committerName && isCommitterDifferentFromAuthor"
-            :message="$options.i18n.authoredAndCommitted"
+            :message="
+              __('%{author} authored %{authoredDate} and %{committer} committed %{committedDate}')
+            "
           >
             <template #author>
               <gl-link
@@ -160,7 +158,7 @@ export default {
             </template>
           </gl-sprintf>
 
-          <gl-sprintf v-else :message="$options.i18n.authoredOnly">
+          <gl-sprintf v-else :message="__('%{author} authored %{authoredDate}')">
             <template #author>
               <gl-link
                 v-if="commit.author"

@@ -72,6 +72,15 @@ RSpec.describe API::Suggestions, feature_category: :code_review_workflow do
         expect(json_response)
           .to include('id', 'from_line', 'to_line', 'appliable', 'applied', 'from_content', 'to_content')
       end
+
+      it 'returns the suggestion as applied', :aggregate_failures do
+        project.add_maintainer(user)
+
+        put api(url, user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include('id' => suggestion.id, 'applied' => true, 'appliable' => false)
+      end
     end
 
     context 'when a custom commit message is included' do
@@ -173,6 +182,16 @@ RSpec.describe API::Suggestions, feature_category: :code_review_workflow do
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to all(
           include('id', 'from_line', 'to_line', 'appliable', 'applied', 'from_content', 'to_content')
+        )
+      end
+
+      it 'returns the suggestions as applied', :aggregate_failures do
+        put api(url, user), params: { ids: [suggestion.id, suggestion2.id] }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to contain_exactly(
+          include('id' => suggestion.id, 'applied' => true, 'appliable' => false),
+          include('id' => suggestion2.id, 'applied' => true, 'appliable' => false)
         )
       end
 

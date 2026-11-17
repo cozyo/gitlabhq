@@ -124,7 +124,7 @@ module Gitlab
           revisions: revisions.map { |r| encode_binary(r) }
         )
 
-        response = gitaly_client_call(@storage, :repository_service, :find_merge_base, request, timeout: GitalyClient.fast_timeout)
+        response = gitaly_client_call(@storage, :repository_service, :find_merge_base, request, timeout: GitalyClient.merge_base_timeout)
         response.base.presence
       end
 
@@ -256,9 +256,9 @@ module Gitlab
         search_results_from_response(response, options)
       end
 
-      def search_files_by_regexp(ref, filter, limit: 0, offset: 0)
+      def search_files_by_regexp(ref, filter, limit: 0, offset: 0, timeout: nil)
         request = Gitaly::SearchFilesByNameRequest.new(repository: @gitaly_repo, ref: encode_binary(ref), query: '.', filter: filter, limit: limit, offset: offset)
-        gitaly_client_call(@storage, :repository_service, :search_files_by_name, request, timeout: GitalyClient.fast_timeout).flat_map(&:files)
+        gitaly_client_call(@storage, :repository_service, :search_files_by_name, request, timeout: timeout || GitalyClient.fast_timeout).flat_map(&:files)
       end
 
       def disconnect_alternates
@@ -386,23 +386,6 @@ module Gitlab
           enum,
           timeout: timeout
         )
-      end
-
-      def build_set_config_entry(key, value)
-        entry = Gitaly::SetConfigRequest::Entry.new(key: key)
-
-        case value
-        when String
-          entry.value_str = value
-        when Integer
-          entry.value_int32 = value
-        when TrueClass, FalseClass
-          entry.value_bool = value
-        else
-          raise InvalidArgument, "invalid git config value: #{value.inspect}"
-        end
-
-        entry
       end
 
       def gitaly_object_format(format)

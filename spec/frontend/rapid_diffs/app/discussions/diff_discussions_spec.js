@@ -5,6 +5,7 @@ import DiffDiscussions from '~/rapid_diffs/app/discussions/diff_discussions.vue'
 import NoteableDiscussion from '~/rapid_diffs/app/discussions/noteable_discussion.vue';
 import DesignNotePin from '~/vue_shared/components/design_management/design_note_pin.vue';
 import { useDiffDiscussions } from '~/rapid_diffs/stores/diff_discussions';
+import { useDiffsView } from '~/rapid_diffs/stores/diffs_view';
 import { markAsScrolled } from '~/rapid_diffs/utils/scroll_to_linked_fragment';
 
 jest.mock('~/rapid_diffs/utils/scroll_to_linked_fragment', () => ({
@@ -146,20 +147,24 @@ describe('DiffDiscussions', () => {
 
   describe('scrollToNoteFragment', () => {
     let noteElement;
+    let diffFile;
 
     beforeEach(() => {
+      diffFile = document.createElement('diff-file');
+      diffFile.id = 'file-hash';
       noteElement = document.createElement('div');
       noteElement.id = 'note_123';
       noteElement.innerHTML = '<a href="/mr/1#note_123"></a>';
       noteElement.scrollIntoView = jest.fn();
-      document.body.appendChild(noteElement);
+      diffFile.appendChild(noteElement);
+      document.body.appendChild(diffFile);
 
       setWindowLocation('https://example.com/diffs#note_123');
       jest.spyOn(window.history, 'replaceState').mockImplementation(() => {});
     });
 
     afterEach(() => {
-      noteElement.remove();
+      diffFile.remove();
     });
 
     it('scrolls to note and applies highlight when linked file matches', () => {
@@ -170,6 +175,13 @@ describe('DiffDiscussions', () => {
       expect(noteElement.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
       expect(window.history.replaceState).toHaveBeenCalled();
       expect(markAsScrolled).toHaveBeenCalled();
+      expect(useDiffsView().setCurrentFile).toHaveBeenCalledWith('file-hash');
+    });
+
+    it('does not change the current file when it does not scroll', () => {
+      const discussions = [{ id: '1', notes: [{ id: 123 }] }];
+      createComponent({ discussions }, { filePaths });
+      expect(useDiffsView().setCurrentFile).not.toHaveBeenCalled();
     });
 
     it('does not scroll when linkedFileData is not provided', () => {

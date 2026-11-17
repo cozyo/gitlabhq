@@ -3,7 +3,9 @@
 module API
   module WorkItems
     class List < ::API::Base
-      include PaginationParams
+      include APIGuard
+
+      allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
       feature_category :portfolio_management
       urgency :low
@@ -11,6 +13,7 @@ module API
       # Intentionally no check_work_item_rest_api_feature_flag! here: these endpoints back the work items list page,
       # which must keep working when the work_item_rest_api flag is off.
       # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243015
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::WorkItems::ListParams
       helpers ::API::Helpers::WorkItems::Authorization
       helpers ::API::Helpers::WorkItems::Preloads
@@ -23,7 +26,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List work items.' do
-            detail 'Get a list of work items in a namespace. Project and group namespaces are supported.'
+            detail 'This feature was introduced in GitLab 18.10. ' \
+              'Get a list of work items in a namespace. Project and group namespaces are supported.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES
@@ -53,7 +57,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List work items in a project.' do
-            detail 'Get a list of work items in a project.'
+            detail 'This feature was introduced in GitLab 18.10. ' \
+              'Get a list of work items in a project.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES
@@ -71,7 +76,7 @@ module API
             job_token_policies: :read_work_items,
             allow_public_access_for_enabled_project_features: :issues
           get do
-            project = find_project!(params[:id])
+            project = user_project
 
             render_work_items_collection_for(project)
           end
@@ -85,7 +90,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List work items in a group.' do
-            detail 'Get a list of work items in a group.'
+            detail 'This feature was introduced in GitLab 18.10. ' \
+              'Get a list of work items in a group.'
             hidden true
             success Entities::WorkItemBasic
             failure FAILURE_RESPONSES

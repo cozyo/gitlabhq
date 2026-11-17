@@ -220,22 +220,18 @@ RSpec.describe API::MobilePushSubscriptions, feature_category: :notifications do
       expect(response).to have_gitlab_http_status(:no_content)
     end
 
-    it "does not destroy another user's subscription" do
-      other_subscription = create(
-        :mobile_device_push_subscription,
-        :sandbox,
-        user: other_user,
-        device_token: device_token
-      )
-      create(:mobile_device_push_subscription, user: user, device_token: device_token)
+    it 'destroys subscriptions another user registered for the token and returns 204' do
+      create(:mobile_device_push_subscription, user: other_user, device_token: device_token)
+      create(:mobile_device_push_subscription, :sandbox, user: other_user, device_token: device_token)
 
-      delete api(path, user), params: params
+      expect do
+        delete api(path, user), params: params
+      end.to change { other_user.mobile_device_push_subscriptions.count }.by(-2)
 
       expect(response).to have_gitlab_http_status(:no_content)
-      expect(Notifications::MobileDevicePushSubscription.exists?(other_subscription.id)).to be(true)
     end
 
-    it 'returns 404 when the user has no subscription with that token' do
+    it 'returns 404 when no subscription exists for that token' do
       delete api(path, user), params: params
 
       expect(response).to have_gitlab_http_status(:not_found)

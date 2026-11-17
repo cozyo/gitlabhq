@@ -16,7 +16,8 @@ module API
           success code: 200
           failure [
             { code: 401, message: 'Unauthorized' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too many requests' }
           ]
           tags %w[usage_data]
         end
@@ -27,6 +28,8 @@ module API
 
         route_setting :authorization, permissions: :track_internal_event, boundary_type: :instance
         post urgency: :low do
+          check_track_internal_events_rate_limit!
+
           process_event(params)
 
           status :ok

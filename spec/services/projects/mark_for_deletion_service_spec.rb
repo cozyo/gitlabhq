@@ -150,6 +150,29 @@ RSpec.describe Projects::MarkForDeletionService, feature_category: :groups_and_p
     end
   end
 
+  context 'when project deletion is in progress' do
+    before do
+      project.update!(pending_delete: true)
+    end
+
+    it 'returns error without marking the project for deletion' do
+      expect(result).to be_error
+      expect(result.message).to eq('Project deletion is already in progress')
+      expect(project.reload).not_to be_self_deletion_scheduled
+    end
+
+    context 'when the project is also scheduled for deletion' do
+      before do
+        project.update!(marked_for_deletion_at: Date.current)
+      end
+
+      it 'returns the deletion in progress error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Project deletion is already in progress')
+      end
+    end
+  end
+
   context 'when project ancestor is already marked for deletion' do
     let(:deletion_date) { 3.days.ago }
     let(:group_ancestor) do

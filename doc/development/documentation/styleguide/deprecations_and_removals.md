@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Guidelines for deprecations and page removals
 title: Deprecations and removals
 ---
@@ -105,7 +105,7 @@ To remove a page:
    ---
    stage: AI-powered
    group: Global Search
-   info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+   info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
    remove_date: '2022-08-02'
    redirect_to: '../newpath/to/file/_index.md'
    title: Title (removed)
@@ -140,7 +140,7 @@ To remove a page:
 1. Search for and [update links in other repositories](../redirects.md#update-links-in-other-repositories).
 
 This content is removed from the documentation as part of the Technical Writing team's
-[regularly scheduled tasks](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#regularly-scheduled-tasks).
+[regularly scheduled tasks](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#regularly-scheduled-tasks).
 
 ## Remove a topic
 
@@ -187,7 +187,7 @@ To remove a topic:
 1. Search for and [update links in other repositories](../redirects.md#update-links-in-other-repositories).
 
 This content is removed from the documentation as part of the Technical Writing team's
-[regularly scheduled tasks](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#regularly-scheduled-tasks).
+[regularly scheduled tasks](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#regularly-scheduled-tasks).
 
 ## Removing version-specific upgrade pages
 
@@ -203,7 +203,7 @@ removed in GitLab 17.3.
 Instead of removing the unsupported page:
 
 - [Add a note](#remove-a-topic) with a date three months in the future to ensure the page is removed during the
-  [monthly maintenance task](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#regularly-scheduled-tasks).
+  [monthly maintenance task](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#regularly-scheduled-tasks).
 - Do not add `Removed` to the title.
 
 If the `X_changes.md` page contains relative links to other sections

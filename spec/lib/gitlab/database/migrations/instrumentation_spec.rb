@@ -32,7 +32,14 @@ RSpec.describe Gitlab::Database::Migrations::Instrumentation, feature_category: 
     context 'behavior with observers' do
       subject { described_class.new(observer_classes: [Gitlab::Database::Migrations::Observers::MigrationObserver], result_dir: result_dir).observe(version: migration_version, name: migration_name, connection: connection) {} }
 
-      let(:observer) { instance_double('Gitlab::Database::Migrations::Observers::MigrationObserver', before: nil, after: nil, record: nil) }
+      let(:observer) do
+        instance_double(
+          Gitlab::Database::Migrations::Observers::MigrationObserver,
+          before: nil,
+          after: nil,
+          record: nil
+        )
+      end
 
       before do
         allow(Gitlab::Database::Migrations::Observers::MigrationObserver).to receive(:new).and_return(observer)

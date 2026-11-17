@@ -15,15 +15,12 @@ describe('CatalogHeader', () => {
   const findDescription = () => wrapper.findByTestId('page-description');
   const findLegalDisclaimer = () => wrapper.findByTestId('legal-disclaimer');
 
-  const createComponent = ({ provide = {}, stubs = {} } = {}) => {
+  const createComponent = ({ provide = {} } = {}) => {
     wrapper = shallowMountExtended(CatalogHeader, {
       propsData: {
         ...defaultProps,
       },
       provide,
-      stubs: {
-        ...stubs,
-      },
     });
   };
 

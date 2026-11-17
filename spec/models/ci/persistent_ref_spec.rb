@@ -120,5 +120,25 @@ RSpec.describe Ci::PersistentRef, feature_category: :continuous_integration do
         expect { subject }.not_to raise_error
       end
     end
+
+    context 'when the ref is locked' do
+      before do
+        allow(project.repository).to receive(:delete_refs).and_raise(Gitlab::Git::ReferencesLockedError)
+      end
+
+      it 'tracks a CI error caused by the Gitaly one' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+          an_instance_of(described_class::RefLockedError).and(
+            having_attributes(
+              message: 'Persistent ref is locked',
+              cause: an_instance_of(Gitlab::Git::ReferencesLockedError)
+            )
+          ),
+          pipeline_id: pipeline.id
+        )
+
+        expect { subject }.not_to raise_error
+      end
+    end
   end
 end

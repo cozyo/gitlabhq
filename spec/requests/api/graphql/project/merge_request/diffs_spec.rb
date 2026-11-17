@@ -33,6 +33,8 @@ RSpec.describe 'Query.project.mergeRequest.diffs', feature_category: :code_revie
               pageInfo {
                 hasNextPage
                 endCursor
+                hasPreviousPage
+                startCursor
               }
               overflow
             }
@@ -91,6 +93,248 @@ RSpec.describe 'Query.project.mergeRequest.diffs', feature_category: :code_revie
     end
   end
 
+  context 'with a path' do
+    let(:diff_args) { '(path: "files/ruby/popen.rb")' }
+
+    it 'finds a file beyond the first page without pagination', :aggregate_failures do
+      post_graphql(query.sub(diff_args, '(first: 1)'), current_user: developer,
+        variables: { path: project.full_path, iid: merge_request.iid.to_s })
+
+      expect(graphql_data_at(*diffs_path, :nodes)).to contain_exactly(
+        include('newPath' => 'bar/branch-test.txt')
+      )
+
+      run_query(developer)
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data_at(*diffs_path, :nodes)).to contain_exactly(
+        include('newPath' => 'files/ruby/popen.rb', 'diff' => include('@@'))
+      )
+      expect(graphql_data_at(*diffs_path, :pageInfo)).to eq(
+        'hasNextPage' => false, 'endCursor' => nil, 'hasPreviousPage' => false, 'startCursor' => nil
+      )
+      expect(graphql_data_at(*diffs_path, :overflow)).to be(false)
+    end
+
+    context 'when the diff files were cleaned' do
+      before do
+        merge_request_diff = MergeRequestDiff.find(merge_request.merge_request_diff.id)
+        merge_request_diff.clean!
+        # Association delete_all nullifies the partition key on merge_request_diff_files.
+        MergeRequestDiffFile.where(merge_request_diff_id: merge_request_diff.id).delete_all
+      end
+
+      it 'loads the matching patch from the repository' do
+        run_query(developer)
+
+        expect(graphql_data_at(*diffs_path, :nodes)).to contain_exactly(
+          include('newPath' => 'files/ruby/popen.rb', 'diff' => include('@@'))
+        )
+      end
+
+      context 'with a directory path' do
+        let(:diff_args) { '(path: "files/ruby")' }
+
+        it 'returns no nodes and does not load that pathspec' do
+          expect_next_instance_of(Compare) do |comparison|
+            expect(comparison).not_to receive(:diffs)
+          end
+
+          run_query(developer)
+
+          expect(graphql_data_at(*diffs_path, :nodes)).to be_empty
+        end
+      end
+
+      context 'with a glob path' do
+        let(:diff_args) { '(path: "*.rb")' }
+
+        it 'returns no nodes and does not load that pathspec' do
+          expect_next_instance_of(Compare) do |comparison|
+            expect(comparison).not_to receive(:diffs)
+          end
+
+          run_query(developer)
+
+          expect(graphql_data_at(*diffs_path, :nodes)).to be_empty
+        end
+      end
+
+      context 'when the cleaned diff starts at the blank ref' do
+        let(:diff_args) { '(path: "bar/branch-test.txt")' }
+
+        before do
+          MergeRequestDiff.find(merge_request.merge_request_diff.id)
+            .update!(start_commit_sha: Gitlab::Git::SHA1_BLANK_SHA)
+        end
+
+        it 'returns the file and no GraphQL error' do
+          run_query(developer)
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(*diffs_path, :nodes)).to contain_exactly(
+            include('newPath' => 'bar/branch-test.txt')
+          )
+        end
+      end
+
+      context 'with a renamed file' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:path) { ['files/js/commit.js.coffee', 'files/js/commit.coffee'] }
+
+        with_them do
+          let(:diff_args) { %[(path: "#{path}")] }
+
+          it 'returns the rename from the repository for either path' do
+            run_query(developer)
+
+            expect(graphql_data_at(*diffs_path, :nodes)).to contain_exactly(
+              include(
+                'oldPath' => 'files/js/commit.js.coffee',
+                'newPath' => 'files/js/commit.coffee',
+                'renamedFile' => 'true',
+                'deletedFile' => 'false',
+                'newFile' => 'false',
+                'diff' => include('@@ -1,6 +1,6 @@')
+              )
+            )
+          end
+        end
+      end
+    end
+
+    context 'with a renamed file' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:path) { ['files/js/commit.js.coffee', 'files/js/commit.coffee'] }
+
+      with_them do
+        let(:diff_args) { %[(path: "#{path}")] }
+
+        it 'matches either the old or new path' do
+          run_query(developer)
+
+          expect(graphql_data_at(*diffs_path, :nodes)).to contain_exactly(
+            include('oldPath' => 'files/js/commit.js.coffee', 'newPath' => 'files/js/commit.coffee',
+              'renamedFile' => 'true')
+          )
+        end
+      end
+    end
+
+    context 'when first is combined with path' do
+      let(:diff_args) { '(path: "files/ruby/popen.rb", first: 0)' }
+
+      it 'returns an argument error' do
+        run_query(developer)
+
+        expect_graphql_errors_to_include('The path argument cannot be combined with first')
+      end
+    end
+
+    context 'when expanded is set on a generated path' do
+      let(:diff_args) { '(path: "generated.txt", expanded: false)' }
+      let(:generated_project) do
+        create(:project, :private, :custom_repo, files: {
+          '.gitattributes' => "generated.txt gitlab-generated\n"
+        })
+      end
+
+      let(:generated_merge_request) do
+        create(:merge_request,
+          source_project: generated_project,
+          target_project: generated_project,
+          source_branch: 'generated-branch',
+          target_branch: generated_project.default_branch)
+      end
+
+      before do
+        generated_project.repository.create_branch('generated-branch', generated_project.default_branch)
+        generated_project.repository.create_file(
+          generated_project.creator,
+          'generated.txt',
+          "alpha\n",
+          message: 'Add generated file',
+          branch_name: 'generated-branch'
+        )
+      end
+
+      def run_generated_query(expanded:)
+        post_graphql(
+          query.sub('expanded: false', "expanded: #{expanded}"),
+          current_user: generated_project.creator,
+          variables: { path: generated_project.full_path, iid: generated_merge_request.iid.to_s }
+        )
+      end
+
+      it 'returns patch text only when expansion is requested', :aggregate_failures do
+        run_generated_query(expanded: false)
+
+        expect(graphql_data_at(*diffs_path, :nodes)).to contain_exactly(
+          include('newPath' => 'generated.txt', 'collapsed' => 'true', 'diff' => '')
+        )
+
+        run_generated_query(expanded: true)
+
+        expect(graphql_data_at(*diffs_path, :nodes)).to contain_exactly(
+          include('newPath' => 'generated.txt', 'collapsed' => 'false', 'diff' => include('@@'))
+        )
+      end
+    end
+
+    context 'when the stored diff hit the file limit' do
+      before do
+        stub_application_setting(diff_max_files: 5)
+        merge_request.create_merge_request_diff
+      end
+
+      context 'with a path that was not stored' do
+        let(:diff_args) { '(path: "README")' }
+
+        it 'reports overflow', :aggregate_failures do
+          run_query(developer)
+
+          expect(graphql_data_at(*diffs_path, :nodes)).to be_empty
+          expect(graphql_data_at(*diffs_path, :overflow)).to be(true)
+        end
+      end
+
+      context 'with a path that was stored' do
+        let(:diff_args) { '(path: "CHANGELOG")' }
+
+        it 'returns the file without overflow', :aggregate_failures do
+          run_query(developer)
+
+          expect(graphql_data_at(*diffs_path, :nodes)).to contain_exactly(include('newPath' => 'CHANGELOG'))
+          expect(graphql_data_at(*diffs_path, :overflow)).to be(false)
+        end
+      end
+    end
+
+    context 'with an unknown path' do
+      let(:diff_args) { '(path: "not-in-the-diff.txt")' }
+
+      it 'returns an empty connection without overflow', :aggregate_failures do
+        run_query(developer)
+
+        expect(graphql_data_at(*diffs_path, :nodes)).to be_empty
+        expect(graphql_data_at(*diffs_path, :overflow)).to be(false)
+      end
+    end
+
+    context 'when the current user cannot read the merge request' do
+      let_it_be(:outsider) { create(:user) }
+
+      it 'hides the private project and returns no GraphQL error' do
+        run_query(outsider)
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data).to eq('project' => nil)
+      end
+    end
+  end
+
   context 'with the expanded argument' do
     let(:diff_args) { '(expanded: true)' }
 
@@ -126,6 +370,50 @@ RSpec.describe 'Query.project.mergeRequest.diffs', feature_category: :code_revie
       run_query(outsider)
 
       expect(graphql_data_at(:project, :mergeRequest)).to be_nil
+    end
+  end
+
+  describe 'granular PAT authorization' do
+    let(:user) { developer }
+    let(:boundary_object) { project }
+    let(:request) do
+      post_graphql(query, token: { personal_access_token: pat },
+        variables: { path: project.full_path, iid: merge_request.iid.to_s })
+    end
+
+    def merge_request_query(fields)
+      <<~GQL
+        query($path: ID!, $iid: String!) {
+          project(fullPath: $path) {
+            mergeRequest(iid: $iid) {
+              #{fields}
+            }
+          }
+        }
+      GQL
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_merge_request] do
+      let(:skipped_data_path) { [*diffs_path, :nodes, :new_path] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_merge_request] do
+      let(:diff_args) { '(path: "files/ruby/popen.rb")' }
+      let(:skipped_data_path) { [*diffs_path, :nodes, :new_path] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_merge_request] do
+      let(:query) { merge_request_query('diffStats { path additions deletions }') }
+      let(:skipped_data_path) { %i[project mergeRequest diffStats] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_merge_request] do
+      let(:query) { merge_request_query('diffStatsSummary { fileCount additions deletions changes }') }
+      let(:skipped_data_path) { %i[project mergeRequest diffStatsSummary] }
     end
   end
 end

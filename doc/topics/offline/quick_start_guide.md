@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Install, configure, and use a GitLab Self-Managed instance in an environment with no internet access.
 title: Install an offline GitLab Self-Managed instance
 ---
@@ -206,13 +206,20 @@ Running hooks in /etc/ca-certificates/update.d...
 done.
 ```
 
-### Disable Version Check and Service Ping
+### Disable version check and Service Ping
 
-Version Check and Service Ping improve the GitLab user experience and ensure that
-users are on the most up-to-date instances of GitLab. These two services can be turned off for offline
-environments so that they do not attempt and fail to reach out to GitLab services.
+Stop offline instances from contacting `version.gitlab.com`.
 
-For more information, see [Enable or disable service ping](../../administration/settings/usage_statistics.md#enable-or-disable-service-ping).
+In GitLab 17.10 to 19.5, clearing **Enable version check** does not stop the version check.
+[Merge request 261398](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261398) fixes this in GitLab 19.6.
+
+To stop an offline instance from contacting `version.gitlab.com`:
+
+1. [Disable version check](../../administration/settings/usage_statistics.md#enable-or-disable-version-check).
+1. [Disable Service Ping](../../administration/settings/usage_statistics.md#enable-or-disable-service-ping).
+
+With an offline license, disabling Service Ping stops the instance from sending Service Ping.
+With another license, the instance might still send it.
 
 ### Disable runner version management
 
@@ -229,6 +236,47 @@ and Praefect servers so they can use an accessible NTP server.
 On offline instances, the [GitLab Geo check Rake task](../../administration/geo/replication/troubleshooting/common.md#can-geo-detect-the-current-site-correctly)
 always fails because it uses `pool.ntp.org`. This error can be ignored but you can
 [read more about how to work around it](../../administration/geo/replication/troubleshooting/common.md#message-machine-clock-is-synchronized--exception).
+
+## Hosts that an instance contacts by default
+
+{{< history >}}
+
+- Billable usage events no longer sent to `billing.prdsub.gitlab.net` when an offline license is active [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258078) in GitLab 19.5.
+
+{{< /history >}}
+
+By default, a GitLab instance with no internet access, or with controlled egress, tries to reach the hosts listed in the table below.
+
+Use the table to:
+
+- Decide which hosts to allow, if you're building a network allowlist.
+- Find the setting that stops an instance from contacting a host.
+
+GitLab Duo and the [Package Metadata Database](#enabling-the-package-metadata-database) contact additional hosts.
+
+| Host | Sent by | Setting that stops it | Stopped by an offline license |
+|------|---------|-----------------------|-------------------------------|
+| `events.gitlab.net` | [Event tracking](../../administration/settings/event_data.md). | Clear **Enable event tracking**.[^events] | {{< no >}} |
+| `observe.gitlab.com` | On GitLab Ultimate, a background job that runs every minute to fetch Observability alerts. | Clear **Fetch cloud observability alerts**.[^observe] | {{< no >}} |
+| `billing.prdsub.gitlab.net` | GitLab, when it emits billable usage events. | None. **Enable event tracking** does not apply. | {{< yes >}} |
+| `version.gitlab.com` | Version check and Service Ping. | Clear **Enable version check** and **Enable Service Ping**. For exceptions, see [disable version check and Service Ping](#disable-version-check-and-service-ping). | {{< no >}} |
+| `snowplowstg.trx.gitlab.net` | Service Ping, which sends a connectivity test request to this host while it generates its payload. | Clear **Enable Service Ping**. For exceptions, see [disable version check and Service Ping](#disable-version-check-and-service-ping). | {{< no >}} |
+| `gitlab.com` | Runner version management, when a registered runner has connected to the instance. | See [disable runner version management](#disable-runner-version-management). | {{< no >}} |
+| `storage.googleapis.com` | On a license with dependency scanning, a background job that runs every hour to download CVE enrichment data, which vulnerability findings use for [risk assessment](../../user/application_security/vulnerabilities/risk_assessment_data.md). The advisory sync of the [Package Metadata Database](#enabling-the-package-metadata-database) also uses this host. | None. **Package registry metadata to sync** stops the advisory sync but not this download. To read the data from a local copy instead, see [Package Metadata Database for offline instances](package-metadata-database.md). | {{< no >}} |
+
+[^events]: GitLab Duo events are still sent unless the instance has a self-hosted model configured.
+    For the steps, see [enable or disable event-level data collection](../../administration/settings/event_data.md#enable-or-disable-event-level-data-collection).
+[^observe]: If **Fetch cloud observability alerts** is not shown under **Admin** > **Settings** > **Network**,
+    set `fetch_observability_alerts_from_cloud` to `false` with the
+    [application settings API](../../api/settings.md#update-application-settings).
+
+A GitLab instance with a host name that starts with `gitlab` and ends with `.test` instead sends:
+
+- Events to `events-stg.gitlab.net`.
+- Billable usage events to `billing.stgsub.gitlab.net`.
+
+In GitLab 19.5 and later, so does an instance where the `CUSTOMER_PORTAL_URL` environment variable points to the staging Customers Portal. For more
+information, see [merge request 256115](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256115).
 
 ## Enabling the Package Metadata Database
 

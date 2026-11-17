@@ -70,7 +70,6 @@ $diff-file-header: 41px;
         top: calc(#{$calc-application-header-height} + #{$mr-sticky-header-height} + #{$diff-file-header} - #{$gl-border-size-1});
       }
 
-      &.is-commit,
       &.is-compare,
       &.is-wiki {
         top: calc(#{$calc-application-header-height});
@@ -95,7 +94,7 @@ $diff-file-header: 41px;
     }
   }
 
-  @include gl-container-width-up(md, panel, false) {
+  @include gl-container-width-up(md, panel) {
     &.conflict .file-title,
     &.conflict .file-title-flex-parent {
       top: 0;
@@ -423,6 +422,58 @@ $diff-file-header: 41px;
 .code .diff-grid-row.line_holder.diff-tr .diff-td.commented:not(.hll) {
   --highlight-border-color: #{$gl-color-blue-300};
   background-color: $gl-color-blue-50;
+}
+
+// Commented lines in a discussion's diff snippet, styled like Rapid Diffs line highlighting
+// (components/rapid_diffs/text_file_viewers.scss): one box around the range, drawn over the
+// snippet's own borders. The fill is softer than Rapid Diffs' so changed lines stay readable.
+// Outranks the themes' `td.hll` rules regardless of load order.
+table.code.code-syntax-highlight-theme tr.line_holder[data-highlight] {
+  --diff-highlight-shadow-top: 0 0 transparent;
+  --diff-highlight-shadow-bottom: 0 0 transparent;
+
+  // Outset and raised, so the edges cover the file header's and the notes' borders next to them
+  &[data-highlight~='start'] {
+    --diff-highlight-shadow-top: 0 -1px var(--code-highlighted-line-border-color);
+  }
+
+  &[data-highlight~='end'] {
+    --diff-highlight-shadow-bottom: 0 1px var(--code-highlighted-line-border-color);
+  }
+
+  > td.hll {
+    position: relative;
+    z-index: 1;
+    background-color: var(--code-highlighted-line-background-color);
+    box-shadow: var(--diff-highlight-shadow-top), var(--diff-highlight-shadow-bottom);
+  }
+
+  > td.hll:first-child {
+    border-left-color: var(--code-highlighted-line-border-color);
+  }
+
+  > td.hll:last-child {
+    border-right-color: var(--code-highlighted-line-border-color);
+  }
+
+  @supports (color: color-mix(in srgb, red 50%, blue)) {
+    --diff-highlight-background: color-mix(in oklab,
+      var(--code-highlighted-line-background-color) 30%, var(--code-background));
+
+    > td.hll {
+      background-color: var(--diff-highlight-background);
+    }
+
+    > td.hll.new {
+      background-color: color-mix(in oklab, var(--diff-highlight-background) 10%,
+        var(--custom-diff-addition-color, var(--code-new-diff-background-color, #{$line-added})));
+    }
+
+    > td.hll.old {
+      background-color: color-mix(in oklab, var(--diff-highlight-background) 10%,
+        var(--custom-diff-deletion-color, var(--code-old-diff-background-color, #{$line-removed})));
+    }
+  }
 }
 
 .diff-table.code,

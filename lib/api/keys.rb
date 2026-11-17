@@ -26,12 +26,14 @@ module API
       end
 
       desc 'Retrieve user by SSH key fingerprint' do
-        detail 'Retrieves user by SSH key fingerprint. Administrators only.'
-        success Entities::UserWithAdmin
+        detail 'Retrieves user by SSH key or deploy key fingerprint. For a deploy key, the response also includes ' \
+          'the projects that use the key. Deploy keys are bound to the creating user. Administrators only.'
+        success Entities::SSHKeyWithUser
         tags ['keys']
       end
       params do
-        requires :fingerprint, type: String, desc: 'Fingerprint of an SSH key.',
+        requires :fingerprint, type: String, desc: 'Fingerprint of an SSH key or deploy key. URL-encode SHA256 ' \
+                                               'fingerprints: `/` is `%2F` and `:` is `%3A`.',
           documentation: { example: 'ba:81:59:68:d7:6c:cd:02:02:bf:6a:9b:55:4e:af:d1' }
       end
       route_setting :authorization, permissions: :read_ssh_key, boundary_type: :instance

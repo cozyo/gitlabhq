@@ -81,8 +81,6 @@ export const timeRanges = [
 ];
 /* eslint-enable @gitlab/require-i18n-strings */
 
-export const defaultTimeRange = timeRanges.find((tr) => tr.default);
-
 export const AVATAR_SHAPE_OPTION_CIRCLE = 'circle';
 export const AVATAR_SHAPE_OPTION_RECT = 'rect';
 
@@ -138,4 +136,10 @@ export const FLOW_TRIGGER_EVENTS = {
   ASSIGN: 'ASSIGN',
   ASSIGN_REVIEWER: 'ASSIGN_REVIEWER',
   PIPELINE_HOOKS: 'PIPELINE_HOOKS',
+};
+
+export const NOTEABLE_ROLE_LABELS = {
+  author: __('Author'),
+  assignee: __('Assignee'),
+  reviewer: __('Reviewer'),
 };

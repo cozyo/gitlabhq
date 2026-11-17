@@ -80,4 +80,44 @@ module CycleAnalyticsParams
       )
     end
   end
+
+  def check_project_value_stream_analytics_rate_limit!
+    scope = current_user ? { user: current_user } : { ip: request.ip }
+
+    check_rate_limit!(:project_value_stream_analytics, scope: scope.merge(project: project))
+  end
+
+  # The legacy project endpoints read their dates from the nested `cycle_analytics` params,
+  # so `validate_params` (which reads the top-level params) does not apply to them.
+  def validate_project_date_range
+    date_range = options(cycle_analytics_project_params)
+    from = date_range[:from].beginning_of_day
+    to = (date_range[:to] || Time.current.utc).beginning_of_day
+
+    return render_project_date_range_error(:created_before, I18n.t('errors.messages.invalid')) if to < from
+    return if to - from <= ::Gitlab::Analytics::CycleAnalytics::RequestParams::MAX_RANGE_DAYS
+
+    render_project_date_range_error(:created_after, s_('CycleAnalytics|The given date range is larger than 180 days'))
+  rescue ArgumentError
+    render_project_date_range_error(invalid_project_date_param, I18n.t('errors.messages.invalid'))
+  end
+
+  def invalid_project_date_param
+    %i[created_after created_before].find do |name|
+      value = cycle_analytics_project_params[name]
+      next false if value.nil?
+
+      Date.parse(value)
+      false
+    rescue ArgumentError
+      true
+    end
+  end
+
+  def render_project_date_range_error(field, message)
+    render(
+      json: { message: 'Invalid parameters', errors: { field => [message] } },
+      status: :unprocessable_entity
+    )
+  end
 end

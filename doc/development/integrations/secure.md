@@ -562,7 +562,7 @@ version `2.50.3-2+deb9u1` of Debian package `glib2.0`:
     "dependency": {
         "package": {
             "name": "glib2.0"
-        },
+        }
     },
     "version": "2.50.3-2+deb9u1",
     "operating_system": "debian:9",

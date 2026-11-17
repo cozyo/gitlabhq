@@ -1,6 +1,6 @@
 ---
-source_checksum: dbbc53aa2afafbf2
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: 807df724e29dd150
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -16,6 +16,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - DO NOT allow the `clickhouse:check-schema` job to fail without investigation — it is not allowed to fail and will block the MR pipeline.
 - Add the `pipeline:skip-check-clickhouse-schema` label only for confirmed false positives (e.g., ClickHouse version mismatches).
 - Ensure `db/click_house/main.sql` is updated and committed in the MR; if missing, ask the author to run `bundle exec rake gitlab:clickhouse:migrate; bundle exec rake gitlab:clickhouse:schema:dump`.
+- Check the logs of the `clickhouse:migrate:multi-version-upgrade` CI job when reviewing a migration that swaps a table, rebuilds a projection, or drops a column — it replays migrations from the latest required stop against populated tables and is allowed to fail, so check the logs even when the pipeline passes.
 
 ### Schema Migration Files
 
@@ -28,6 +29,10 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Name migration files with a `YYYYMMDDHHMMSS_description_of_migration.rb` timestamp prefix and place them in `db/click_house/migrate/`.
 - Implement both `up` and `down` methods in every migration.
 - Commit the schema version marker file generated under `db/click_house/schema_migrations/main/<version>` together with the migration — the `clickhouse:check-schema` CI job fails when a migration is merged without its marker file; if you lack a local ClickHouse instance, run the migration to generate the marker file before committing.
+- Make the statement that starts a background mutation (`MATERIALIZE PROJECTION`, `DROP PROJECTION` with `SETTINGS mutations_sync = 0`) the last statement on that table in the migration where possible; add all columns and projections first.
+- Run every `ALTER` that follows a background mutation on the same table with `execute_when_idle` instead of `execute` — this includes the first `ALTER` on that table in a migration that itself starts a mutation, and `ALTER`s in later migrations (same MR or same deployment) on a table with a mutation still running. Keep the default `timeout:`. A passing pipeline does not prove the order is safe (CI/CD runs a single ClickHouse server, not ClickHouse Cloud), so verify the statement order by reading the migration.
+- DO NOT set `mutations_sync` to `1` or `2` to wait for a mutation on a large table (the HTTP client has a 20-second read timeout) and DO NOT query `system.mutations` in a migration (the `gitlab` user lacks `system` table grants).
+- Use `IF EXISTS` and `IF NOT EXISTS` on every `ADD` and `DROP` statement, because each migration retry reruns the whole `up` method.
 
 ### Dictionaries
 
@@ -41,7 +46,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Use ClickHouse placeholder syntax for variable interpolation to prevent sensitive data from being logged: `sql = 'SELECT * FROM events WHERE id > {min_id:UInt64}'`.
 - Use proper quoting via `ClickHouse::Client::Quoting.quote(...)` for fixed string interpolation assigned to Ruby constants to prevent SQL injection.
 - DO NOT use raw string interpolation for user-controlled or dynamic values in ClickHouse queries.
-- Use `ClickHouse::Client::Query` with named placeholders and a `placeholders` hash for parameterised queries; use the `Subquery` type to compose nested queries safely.
+- Use `ClickHouse::Client::Query` with named placeholders and a `placeholders` hash for parameterized queries; use the `Subquery` type to compose nested queries safely.
 - Use `ClickHouse::Client::QueryBuilder` for queries with multiple filter conditions instead of concatenating query fragments as strings.
 
 ### Data Insertion
@@ -49,12 +54,14 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Insert data in batches rather than single-row `INSERT` statements; DO NOT build large `INSERT` queries in memory.
 - Use `CsvBuilder::Gzip` with `ClickHouse::Client.insert_csv` to compress data and reduce memory usage during batch inserts.
 - Use single-row `INSERT` via `ClickHouse::Client.execute` only for settings/configuration rows or test data setup.
+- Replicate raw data from PostgreSQL into ClickHouse first (e.g., via Sidekiq workers) and build separate aggregations on top of it; DO NOT aggregate directly from PostgreSQL.
 
 ### Iterating Over Tables
 
 - Use `ClickHouse::Iterator` for batching over large volumes of ClickHouse data; ensure the iteration column is a single integer with no huge gaps.
 - Use the `:order_limit` min-max strategy (`min_max_strategy: :order_limit`) for partitioned tables where `MIN`/`MAX` aggregations cause full table scans.
 - Ensure iteration queries do not scan the whole table — add appropriate filters and verify the schema supports efficient filtered iteration.
+- Use `ClickHouse::TableIterator` (instead of `ClickHouse::Iterator`) for `MergeTree`-family tables whose primary key is composite, non-integer, or non-incrementing; pass the table's `PRIMARY KEY` columns in order, ensure they are `NOT NULL`, and use UTC time zones for timestamp key columns. `TableIterator` always covers the whole table and does not support filters; to process a subset, add conditions to `scope` inside the `each_range` block.
 
 ### Query Performance Review
 
@@ -100,9 +107,9 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 
 - Wrap user-facing ClickHouse queries with `Gitlab::ApplicationContext.with_context(namespace: ...)` (not `push`) so the `root_namespace_id` is attributed in the `log_comment` sent to ClickHouse; background sync/ingest workers that have no namespace to attribute are exempt.
 
-### Siphon Schema Synchronisation
+### Siphon Schema Synchronization
 
-- When adding a new column to a PostgreSQL table that is synchronised to ClickHouse via Siphon, generate a corresponding ClickHouse migration to add the matching column to the `siphon_`-prefixed table.
+- When adding a new column to a PostgreSQL table that is synchronized to ClickHouse via Siphon, generate a corresponding ClickHouse migration to add the matching column to the `siphon_`-prefixed table.
 - Check `Gitlab::ClickHouse::SiphonGenerator::PG_TYPE_MAP` for the correct ClickHouse type mapping when adding Siphon columns; using the wrong type triggers a CI error.
 - Prefer `LowCardinality` where appropriate and use `Nullable` sparingly — prefer default values over `Nullable` columns in Siphon tables.
 - Always list sensitive columns (tokens, encrypted attributes) in `ignored_columns` in `db/siphon/tables/<table>.yml` — tests fail when such a column is missing from the configuration file.

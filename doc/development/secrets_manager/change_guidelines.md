@@ -50,6 +50,7 @@ Answer these questions for each change:
 1. Does a namespace teardown change still tolerate the two harmless errors listed in [Side effects on state transitions](states_and_side_effects.md#side-effects-on-state-transitions)?
 1. Does the change add an auditable action without a matching audit event?
 1. Does the change update a Rails policy without the matching OpenBao ACL or CEL logic, or the other way around? For more information, see [Two authorization layers](_index.md#two-authorization-layers).
+1. Does the privileged client call a new OpenBao path? Add the path to `ee/lib/secrets_management/secrets_manager_policy.hcl` and to `values.yaml` in the [`openbao` chart](https://gitlab.com/gitlab-org/cloud-native/charts/openbao). If the new rule starts with `+/+/+/`, check that it does not also match a root namespace path that the `deny` rules miss. To update existing installations, administrators run `gitlab:secrets_management:openbao:secrets_manager_policy:update` with a root token.
 1. Does the change rely on `metadata_cas` correctly, or could it overwrite a concurrent update?
 1. Does a new write path check entitlement in the same places its peers do?
 1. Does new code include the same guards as its closest existing peer, such as concerns, policy rules, active namespace checks, and feature checks? A guard the peer has and the new code lacks is a likely bug, unless the change explains why.

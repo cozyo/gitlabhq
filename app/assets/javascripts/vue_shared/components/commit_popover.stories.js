@@ -2,7 +2,7 @@ import CommitPopover from './commit_popover.vue';
 
 export default {
   component: CommitPopover,
-  title: 'vue_shared/commit_popover',
+  title: 'vue_shared/components/commit_popover',
 };
 
 const defaultCommit = {

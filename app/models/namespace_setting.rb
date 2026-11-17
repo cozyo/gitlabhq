@@ -4,11 +4,10 @@ class NamespaceSetting < ApplicationRecord
   include CascadingNamespaceSettingAttribute
   include Sanitizable
   include ChronicDurationAttribute
-  include EachBatch
   include SafelyChangeColumnDefault
   include NullifyIfBlank
 
-  columns_changing_default :require_dpop_for_manage_api_endpoints, :mcp_server_enabled
+  columns_changing_default :require_dpop_for_manage_api_endpoints
 
   attribute :mcp_server_enabled, default: true
 
@@ -52,7 +51,11 @@ class NamespaceSetting < ApplicationRecord
       )
     ) THEN true
     ELSE #{table_name}.archived
-    END AS archived
+    END AS archived,
+    EXISTS (
+      SELECT 1 FROM group_deletion_schedules gds
+      WHERE gds.group_id = ANY(namespaces.traversal_ids)
+    ) AS self_or_ancestors_deletion_scheduled
     SQL
       .joins(:namespace)
   }
@@ -163,6 +166,14 @@ class NamespaceSetting < ApplicationRecord
       .pluck(:namespace_id)
   end
 
+  # Only selected by .with_ancestors_inherited_settings. Returns nil otherwise so callers
+  # can fall back to querying instead of mistaking a missing column for "not scheduled".
+  def self_or_ancestors_deletion_scheduled
+    return unless has_attribute?(:self_or_ancestors_deletion_scheduled)
+
+    self[:self_or_ancestors_deletion_scheduled]
+  end
+
   def prevent_sharing_groups_outside_hierarchy
     return super if namespace.root?
 
@@ -246,8 +257,6 @@ class NamespaceSetting < ApplicationRecord
   end
 
   def granular_tokens_enforced?
-    return false unless Feature.enabled?(:granular_personal_access_tokens_enforcement_saas, namespace.root_ancestor)
-
     enforce_granular_tokens? && granular_tokens_enforced_after <= Date.current
   end
 

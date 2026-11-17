@@ -8,19 +8,11 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
   # Specific tables can be temporarily exempt from this requirement. You must add an issue link in a comment next to
   # the table name to remove this once a decision has been made.
   let(:allowed_to_be_missing_not_null) do
-    # web_hook_logs_daily's check_19dc80d658 is left NOT VALID by
-    # https://gitlab.com/gitlab-org/gitlab/-/work_items/603303 and re-validated (these entries removed)
-    # in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244171
-    #
-    # push_rules' check_1d23f0a102 is validated on GitLab.com only
-    # (https://gitlab.com/gitlab-org/gitlab/-/work_items/607950) and remains NOT VALID for self-managed
-    # until https://gitlab.com/gitlab-org/gitlab/-/work_items/607955 (19.6, after required stop 19.5)
+    # merge_request_diff_commits is swapped to a non-nullable on GitLab.com only
+    # in db/post_migrate/20260824105520_swap_merge_request_diff_commits_table.rb
+    # https://gitlab.com/groups/gitlab-org/-/work_items/22634 will schedule this swap for self-managed.
     %w[
-      web_hook_logs_daily.organization_id
-      web_hook_logs_daily.group_id
-      web_hook_logs_daily.project_id
       merge_request_diff_commits.project_id
-      push_rules.project_id
     ]
   end
 
@@ -35,11 +27,7 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
     [
       'events', # has `(group_id IS NOT NULL) OR (project_id IS NOT NULL) OR (personal_namespace_id IS NOT NULL)`
       'notes', # has `num_nonnulls(namespace_id, organization_id, project_id) >= 1`
-      'scan_result_policies', # has `num_nonnulls(namespace_id, project_id) >= 1`
-      # has `num_nonnulls(...) = 1` but left NOT VALID by
-      # https://gitlab.com/gitlab-org/gitlab/-/work_items/603303, re-validated (this entry removed)
-      # in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244171
-      'web_hook_logs_daily'
+      'scan_result_policies' # has `num_nonnulls(namespace_id, project_id) >= 1`
     ]
   end
 
@@ -57,7 +45,7 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       'web_hook_logs_daily.group_id', # No LFK needed: daily partitions are dropped after 7 days
       'web_hook_logs_daily.project_id', # No LFK needed: daily partitions are dropped after 7 days
       'ci_deleted_objects.project_id', # No parent FK chain; rows cleaned up by a dedicated worker
-      'ci_test_balancing_assignments.project_id', # No LFK needed: daily partitions are dropped after 30 days
+      'ci_test_balancing_assignments.project_id', # No LFK needed: daily partitions are dropped after 7 days
       'ci_namespace_monthly_usages.namespace_id', # https://gitlab.com/gitlab-org/gitlab/-/issues/321400
       # No direct FK/LFK on project_id: LFK already present on merge_request_diff_id, which cascades deletes
       'merge_request_diff_commits.project_id',
@@ -98,6 +86,10 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       'merge_request_commits_metadata.project_id',
       'sbom_vulnerability_scans.project_id',
       'sbom_vulnerability_scan_results.project_id',
+      # The table contains references in the object storage and thus can't have cascading delete
+      # nor being NULL by the definition of a sharding key.
+      'duo_workflows_session_files.namespace_id',
+      'duo_workflows_session_files.project_id',
       'p_duo_workflows_checkpoints.project_id',
       'p_duo_workflows_checkpoints.namespace_id',
       # No LFK needed: daily partitions are dropped after 30 days via retain_for
@@ -136,7 +128,6 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       "abuse_report_assignees" => "https://gitlab.com/gitlab-org/gitlab/-/issues/553428",
       "abuse_report_labels" => "https://gitlab.com/gitlab-org/gitlab/-/issues/553427",
       "achievement_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
-      "ai_catalog_item_consumers" => "https://gitlab.com/gitlab-org/gitlab/-/work_items/596012",
       "ai_vectorizable_file_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
       "alert_management_alert_metric_image_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
       "appearance_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",

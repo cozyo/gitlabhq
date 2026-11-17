@@ -21,6 +21,11 @@ describe('SchemaCheckerApp component', () => {
 
   const runSchemaCheckUrl = '/admin/database_diagnostics/run_schema_check.json';
   const schemaCheckResultsUrl = '/admin/database_diagnostics/schema_check_results.json';
+  const schemaCheckErrorResult = {
+    error: true,
+    message: 'PG::QueryCanceled: canceling statement due to statement timeout',
+    metadata: { last_run_at: '2025-07-23T10:00:00Z' },
+  };
 
   const createComponent = () => {
     wrapper = shallowMountExtended(SchemaCheckerApp, {
@@ -169,6 +174,54 @@ describe('SchemaCheckerApp component', () => {
       await waitForPromises();
 
       expect(findErrorAlert().text()).toBe('Request failed with status code 500');
+    });
+
+    it('surfaces the message when the worker cached an error result', async () => {
+      mockAxios.onGet(schemaCheckResultsUrl).reply(200, schemaCheckErrorResult);
+
+      createComponent();
+      await waitForPromises();
+
+      expect(findErrorAlert().text()).toBe(
+        'PG::QueryCanceled: canceling statement due to statement timeout',
+      );
+      expect(findSchemaResultsContainer().exists()).toBe(false);
+      expect(findLastRun().exists()).toBe(false);
+    });
+
+    it('surfaces the message when a run ends with a cached error result', async () => {
+      mockAxios.onGet(schemaCheckResultsUrl).reply(404);
+      mockAxios.onPost(runSchemaCheckUrl).reply(200);
+
+      createComponent();
+      await clickRunDiagnosticsButton();
+      await waitForPromises();
+
+      mockAxios.onGet(schemaCheckResultsUrl).reply(200, schemaCheckErrorResult);
+      jest.runOnlyPendingTimers();
+      await waitForPromises();
+
+      expect(findSkeletonLoader().exists()).toBe(false);
+      expect(findErrorAlert().text()).toBe(
+        'PG::QueryCanceled: canceling statement due to statement timeout',
+      );
+    });
+
+    it('replaces earlier results when a run ends with a cached error result', async () => {
+      mockAxios.onGet(schemaCheckResultsUrl).replyOnce(200, schemaIssuesResults);
+      mockAxios.onPost(runSchemaCheckUrl).reply(200);
+
+      createComponent();
+      await waitForPromises();
+      expect(findSchemaResultsContainer().exists()).toBe(true);
+
+      mockAxios.onGet(schemaCheckResultsUrl).reply(200, schemaCheckErrorResult);
+      await clickRunDiagnosticsButton();
+      await waitForPromises();
+
+      expect(findErrorAlert().exists()).toBe(true);
+      expect(findSchemaResultsContainer().exists()).toBe(false);
+      expect(findLastRun().exists()).toBe(false);
     });
   });
 

@@ -19,7 +19,7 @@ describe('PlaceholderReassignedActions', () => {
     .fn()
     .mockResolvedValue(mockUndoKeepAsPlaceholderMutationResponse);
 
-  const createComponent = ({ props = {}, provide = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     mockApollo = createMockApollo([
       [importSourceUserUndoKeepAsPlaceholderMutation, undoKeepAsPlaceholderMutationHandler],
     ]);
@@ -27,9 +27,6 @@ describe('PlaceholderReassignedActions', () => {
       apolloProvider: mockApollo,
       propsData: {
         ...props,
-      },
-      provide: {
-        ...provide,
       },
     });
   };

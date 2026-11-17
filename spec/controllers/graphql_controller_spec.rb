@@ -14,16 +14,39 @@ RSpec.describe GraphqlController, feature_category: :api do
   describe 'rescue_from' do
     let_it_be(:message) { 'green ideas sleep furiously' }
 
-    it 'handles ArgumentError' do
-      allow(subject).to receive(:execute) do
-        raise Gitlab::Graphql::Errors::ArgumentError, message
+    context 'with client errors that are not tracked' do
+      using RSpec::Parameterized::TableSyntax
+
+      # rubocop:disable Layout/LineLength -- one row per error keeps the table readable
+      where(:error, :status) do
+        Gitlab::Graphql::Errors::ArgumentError.new('invalid')                                              | :unprocessable_entity
+        Gitlab::Graphql::Variables::Invalid.new('invalid')                                                 | :unprocessable_entity
+        ActionController::InvalidAuthenticityToken.new('invalid')                                          | :unprocessable_entity
+        RateLimitedService::RateLimitedError.new(key: :foo, rate_limiter: Gitlab::ApplicationRateLimiter)  | :too_many_requests
+      end
+      # rubocop:enable Layout/LineLength
+
+      with_them do
+        it 'renders the error without tracking it', :aggregate_failures do
+          allow(controller).to receive(:execute).and_raise(error)
+
+          expect(controller).not_to receive(:log_exception)
+
+          post :execute
+
+          expect(response).to have_gitlab_http_status(status)
+          expect(json_response).to include('errors' => include(a_hash_including('message' => error.message)))
+        end
       end
 
-      post :execute
+      it 'logs the request for RateLimitedError' do
+        allow(controller).to receive(:execute)
+          .and_raise(RateLimitedService::RateLimitedError.new(key: :foo, rate_limiter: Gitlab::ApplicationRateLimiter))
 
-      expect(json_response).to include(
-        'errors' => include(a_hash_including('message' => message))
-      )
+        expect(Gitlab::ApplicationRateLimiter).to receive(:log_request).with(anything, :foo_request_limit, anything)
+
+        post :execute
+      end
     end
 
     it 'handles a timeout nicely' do
@@ -112,6 +135,54 @@ RSpec.describe GraphqlController, feature_category: :api do
 
       before do
         sign_in(user)
+      end
+
+      describe 'session extension' do
+        before do
+          request.headers[ApplicationController::BACKGROUND_REQUEST_HEADER] = '1'
+        end
+
+        it 'skips the session commit for a read query' do
+          post :execute, params: { query: '{ __typename }' }
+
+          expect(request.session_options[:skip]).to be(true)
+        end
+
+        it 'extends the session for a mutation' do
+          post :execute, params: { query: 'mutation { __typename }' }
+
+          expect(request.session_options[:skip]).to be_nil
+        end
+
+        it 'extends the session when any operation in a batch mutates' do
+          post :execute, params: { _json: [{ query: '{ __typename }' }, { query: 'mutation { __typename }' }] }
+
+          expect(request.session_options[:skip]).to be_nil
+        end
+
+        context 'when skip_session_extension_for_background_requests is disabled' do
+          before do
+            stub_feature_flags(skip_session_extension_for_background_requests: false)
+          end
+
+          it 'does not touch the session for a read query' do
+            post :execute, params: { query: '{ __typename }' }
+
+            expect(request.session_options[:skip]).to be_nil
+          end
+        end
+
+        context 'when the request is not tagged as background' do
+          before do
+            request.headers[ApplicationController::BACKGROUND_REQUEST_HEADER] = nil
+          end
+
+          it 'extends the session for a read query' do
+            post :execute, params: { query: '{ __typename }' }
+
+            expect(request.session_options[:skip]).to be_nil
+          end
+        end
       end
 
       it 'sets feature category in ApplicationContext from request' do
@@ -278,7 +349,7 @@ RSpec.describe GraphqlController, feature_category: :api do
         # User cannot access API in a couple of cases
         # * When user is internal(like ghost users)
         # * When user is blocked
-        expect(Ability).to receive(:allowed?).with(user, :log_in, :global).and_call_original
+        expect(Ability).to receive(:allowed?).with(user, :log_in).and_call_original
         expect(Ability).to receive(:allowed?).with(user, :access_api, :global).and_return(false)
 
         post :execute
@@ -897,6 +968,39 @@ RSpec.describe GraphqlController, feature_category: :api do
             )
             # rubocop:enable Gitlab/JsonSafeParse
           end
+        end
+      end
+    end
+
+    context 'when checking whether a query without operationName is an introspection query' do
+      def parsed_documents
+        count = 0
+        allow(Gitlab::Graphql::VersionFilter::FutureFieldFilter).to receive(:new).and_wrap_original do |m, *args|
+          count += 1
+          m.call(*args)
+        end
+        yield
+        count
+      end
+
+      context 'when the document does not name an IntrospectionQuery operation' do
+        it 'parses the document once' do
+          parses = parsed_documents { post :execute, params: { query: '{ echo(text: "test") }' } }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(parses).to eq(1)
+        end
+      end
+
+      context 'when the document names an IntrospectionQuery operation' do
+        let(:query) { File.read(Rails.root.join('spec/fixtures/api/graphql/fake_introspection.graphql')) }
+
+        it 'still detects it as an introspection query' do
+          expect(controller).to receive(:execute_introspection_query).and_call_original
+
+          post :execute, params: { query: query }
+
+          expect(response).to have_gitlab_http_status(:ok)
         end
       end
     end

@@ -1,12 +1,13 @@
 <script>
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import BaseLayout from './base_layout.vue';
+import DetailLayoutSkeleton from './detail_layout_skeleton.vue';
 
 const SCROLL_CONTAINER_SELECTOR = '.panel-content-inner';
 
 export default {
   name: 'DetailLayout',
-  components: { BaseLayout },
+  components: { BaseLayout, DetailLayoutSkeleton },
   mixins: [glSlotsMixin],
   props: {
     ...BaseLayout.props,
@@ -98,12 +99,20 @@ export default {
     :heading-tag="headingTag"
     :description="description"
     :page-heading-sr-only="pageHeadingSrOnly"
+    :hide-page-heading="hidePageHeading"
     :loading="loading"
     :animate-sticky-header="animateStickyHeader"
     @sticky-change="onStickyChange"
   >
     <template v-for="(_, name) in glSlots()" #[name]="slotProps">
       <slot :name="name" v-bind="slotProps || {}"></slot>
+    </template>
+    <template v-if="!glSlots()['loading-skeleton']" #loading-skeleton>
+      <detail-layout-skeleton
+        :sidebar="Boolean(glSlots().sidebar) && showSidebar"
+        :widgets="Boolean(glSlots().widgets)"
+        :activity="Boolean(glSlots().activity)"
+      />
     </template>
     <template #content>
       <div
@@ -118,11 +127,15 @@ export default {
           v-if="glSlots().sidebar"
           ref="sidebar"
           class="gl-detail-layout-sidebar"
-          :class="{ 'gl-contents': !showSidebar }"
+          :class="{
+            'gl-contents': !showSidebar,
+            'gl-detail-layout-sidebar-no-animation': !animateStickyHeader,
+          }"
           data-testid="detail-layout-sidebar"
           tabindex="0"
           role="region"
           :aria-label="__('Sidebar')"
+          @transitionend.self="scheduleSyncSidebarSpace"
         >
           <slot name="sidebar"></slot>
         </div>

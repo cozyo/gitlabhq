@@ -22,6 +22,7 @@ module Projects
       def relation
         @experiments = ::Ml::Experiment
             .by_project(project)
+            .not_deleted
             .including_project
             .including_user
 

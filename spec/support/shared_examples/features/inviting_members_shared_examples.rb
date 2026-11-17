@@ -152,10 +152,7 @@ RSpec.shared_examples 'inviting members' do |snowplow_invite_label|
 
         page.refresh
 
-        page.within find_invited_member_row(user2.name) do
-          expect(page).to have_content('Developer')
-          expect(page).not_to have_button('Developer')
-        end
+        expect_read_only_role_in_drawer(find_invited_member_row(user2.name), 'Developer')
       end
 
       context 'when a user already exists, and private email is used' do
@@ -170,10 +167,7 @@ RSpec.shared_examples 'inviting members' do |snowplow_invite_label|
 
           page.refresh
 
-          page.within find_invited_member_row(user2.name) do
-            expect(page).to have_content('Developer')
-            expect(page).not_to have_button('Developer')
-          end
+          expect_read_only_role_in_drawer(find_invited_member_row(user2.name), 'Developer')
         end
 
         it 'does not allow inviting of an email that has spaces', :js do
@@ -289,15 +283,10 @@ RSpec.shared_examples 'inviting members' do |snowplow_invite_label|
 
           page.refresh
 
-          page.within find_invited_member_row(user2.name) do
-            expect(page).to have_content('Developer')
-            expect(page).not_to have_button('Developer')
-          end
+          expect_read_only_role_in_drawer(find_invited_member_row(user2.name), 'Developer')
+          close_role_details_drawer
 
-          page.within find_invited_member_row(user3.name) do
-            expect(page).to have_content('Maintainer')
-            expect(page).not_to have_button('Maintainer')
-          end
+          expect_read_only_role_in_drawer(find_invited_member_row(user3.name), 'Maintainer')
 
           page.within find_invited_member_row(user4.name) do
             expect(page).to have_button(role)

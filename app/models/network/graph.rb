@@ -62,9 +62,6 @@ module Network
       days
     end
 
-    # TODO: `skip` is not a valid parameter for `ListCommitsRequest` RPC
-    # Issue: https://gitlab.com/gitlab-org/gitlab/-/issues/481720
-
     # Skip count that the target commit is displayed in center.
     def count_to_display_commit_in_center
       offset = calculate_offset

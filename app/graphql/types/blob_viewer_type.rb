@@ -5,6 +5,8 @@ module Types
     graphql_name 'BlobViewer'
     description 'Represents how the blob content should be displayed'
 
+    authorize_granular_token parent_authorizes: :read_repository_blob
+
     field :type, Types::BlobViewers::TypeEnum,
       description: 'Type of blob viewer.',
       null: false

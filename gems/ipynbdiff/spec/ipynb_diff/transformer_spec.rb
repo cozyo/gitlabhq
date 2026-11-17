@@ -56,12 +56,57 @@ describe IpynbDiff::Transformer do
 
     describe 'Source line map' do
       let(:config) { { include_frontmatter: false } }
-      let(:test_case_name) { 'text_png_output' }
 
-      it 'generates the correct transformed to source line map' do
-        line_numbers = subject.blocks.map { |b| b[:source_line] }.join("\n")
+      where(:ctx, :test_case_name) do
+        'output after source' | 'text_png_output'
+        'number is the last value of a cell' | 'number_last_in_cell'
+      end
 
-        expect(line_numbers).to eq test_case[:expected_line_numbers]
+      with_them do
+        it 'generates the correct transformed to source line map' do
+          line_numbers = subject.blocks.map { |b| b[:source_line] }.join("\n")
+
+          expect(line_numbers).to eq test_case[:expected_line_numbers]
+        end
+      end
+    end
+
+    context 'with size limits' do
+      let(:test_case_name) { 'only_code' }
+      let(:transformed) { described_class.new(**default_config).transform(notebook) }
+
+      def bytes
+        transformed.blocks.sum { |block| block[:content].bytesize }
+      end
+
+      it 'transforms a notebook within the limits' do
+        config = { max_lines: transformed.blocks.size, max_bytes: bytes }
+
+        expect(described_class.new(**default_config, **config).transform(notebook).as_text).to eq(transformed.as_text)
+      end
+
+      it 'raises when the transformed notebook has more lines than max_lines' do
+        config = { max_lines: transformed.blocks.size - 1 }
+
+        expect { described_class.new(**default_config, **config).transform(notebook) }
+          .to raise_error(IpynbDiff::TransformedNotebookTooLargeError,
+            "Transformed notebook has #{transformed.blocks.size} lines and #{bytes} bytes") do |error|
+          expect([error.lines, error.bytes]).to eq([transformed.blocks.size, bytes])
+        end
+      end
+
+      it 'raises when the transformed notebook has more bytes than max_bytes' do
+        config = { max_bytes: bytes - 1 }
+
+        expect { described_class.new(**default_config, **config).transform(notebook) }
+          .to raise_error(IpynbDiff::TransformedNotebookTooLargeError)
+      end
+
+      it 'does not parse the symbol map of a notebook over the limits' do
+        expect(IpynbDiff::SymbolMap).not_to receive(:parse)
+
+        expect { described_class.new(**default_config, max_lines: 1).transform(notebook) }
+          .to raise_error(IpynbDiff::TransformedNotebookTooLargeError)
       end
     end
 

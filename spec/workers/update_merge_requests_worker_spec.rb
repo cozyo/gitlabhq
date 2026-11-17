@@ -27,6 +27,19 @@ RSpec.describe UpdateMergeRequestsWorker, feature_category: :code_review_workflo
       subject
     end
 
+    it 'logs the refresh stats' do
+      stats = { merge_requests_considered: 2, source_branch_reloads: 1 }
+
+      allow_next_instance_of(MergeRequests::RefreshService) do |service|
+        allow(service).to receive(:execute)
+        allow(service).to receive(:refresh_stats).and_return(stats)
+      end
+
+      subject
+
+      expect(worker).to log_extra_metadata_on_done(stats)
+    end
+
     context 'when push options are passed as Hash' do
       let(:extra_params) { { 'push_options' => { 'ci' => { 'skip' => true } }, 'gitaly_context' => nil } }
 

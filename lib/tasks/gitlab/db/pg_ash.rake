@@ -16,6 +16,9 @@ namespace :gitlab do
         end
 
         puts(previous_version.nil? ? "pg_ash #{version} installed." : "pg_ash #{version} re-applied.")
+
+        sampling_warning = installer.sampling_warning
+        warn(sampling_warning) if sampling_warning
       end
 
       desc "GitLab | DB | Remove pg_ash and all of its data from the main database"
@@ -29,10 +32,14 @@ namespace :gitlab do
 
       desc "GitLab | DB | Show pg_ash status on the main database"
       task status: :environment do
-        status = Gitlab::Database::PgAsh::Installer.new.status
+        installer = Gitlab::Database::PgAsh::Installer.new
+        status = installer.status
 
         if status
           status.each { |metric, value| puts format('%-28<metric>s %<value>s', metric: metric, value: value) }
+
+          sampling_error = installer.sampling_error
+          abort(sampling_error) if sampling_error
         else
           puts "pg_ash is not installed."
         end

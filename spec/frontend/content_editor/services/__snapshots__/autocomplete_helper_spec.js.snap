@@ -237,15 +237,15 @@ exports[`AutocompleteHelper for reference type "snippet", searches for "s" corre
 exports[`AutocompleteHelper for reference type "user", searches for "r" correctly 1`] = `
 [
   "root",
-  "errol",
-  "lakeesha.batz",
-  "myrtis",
   "florida.schoen",
-  "laurene_blick",
   "all",
-  "twitter",
-  "gitlab-org",
+  "errol",
   "evelynn_olson",
+  "lakeesha.batz",
+  "laurene_blick",
+  "myrtis",
+  "gitlab-org",
+  "twitter",
 ]
 `;
 

@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+# Same as `GroupsFinder` with the `organization` param, except for the default
+# organization it never adds public groups, only the user's authorized groups
+# and their ancestors.
+
 module Organizations
   class GroupsFinder < GroupsFinder
     def execute
@@ -24,13 +28,7 @@ module Organizations
       return super unless default_organization?
       return [owned_groups] if params[:owned]
 
-      [membership_groups, Group.none].compact
-    end
-
-    def membership_groups
-      return unless current_user
-
-      current_user.groups.self_and_descendants
+      [authorized_groups, Group.none].compact
     end
   end
 end

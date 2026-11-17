@@ -52,6 +52,14 @@ RSpec.describe Import::Offline::Imports::Projects::Stage, feature_category: :imp
           stage: 3
         }),
         hash_including({
+          pipeline: BulkImports::Projects::Pipelines::SnippetsPipeline,
+          stage: 3
+        }),
+        hash_including({
+          pipeline: Import::Offline::Projects::Pipelines::SnippetsRepositoryPipeline,
+          stage: 4
+        }),
+        hash_including({
           pipeline: BulkImports::Common::Pipelines::BoardsPipeline,
           stage: 4
         }),
@@ -77,6 +85,10 @@ RSpec.describe Import::Offline::Imports::Projects::Stage, feature_category: :imp
         }),
         hash_including({
           pipeline: BulkImports::Projects::Pipelines::ServiceDeskSettingPipeline,
+          stage: 4
+        }),
+        hash_including({
+          pipeline: BulkImports::Projects::Pipelines::CiCdSettingsPipeline,
           stage: 4
         }),
         hash_including({

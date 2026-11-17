@@ -184,7 +184,8 @@ RSpec.shared_examples 'protected ref deploy_key access' do
 
         context 'when user cannot access the project' do
           before do
-            allow(user).to receive(:can?).with(:read_project, project).and_return(false)
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?).with(user, :read_project, project).and_return(false)
           end
 
           it { is_expected.to be(false) }

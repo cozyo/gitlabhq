@@ -3,7 +3,7 @@ import { GlFilteredSearch, GlKeysetPagination, GlSorting } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import { createAlert, VARIANT_DANGER } from '~/alert';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import PageHeading from '~/vue_shared/components/page_heading.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { fetchPolicies } from '~/lib/graphql';
@@ -28,7 +28,7 @@ import RotatedPersonalAccessToken from './rotated_personal_access_token.vue';
 export default {
   name: 'PersonalAccessTokensApp',
   components: {
-    PageHeading,
+    IndexLayout,
     GlFilteredSearch,
     GlSorting,
     GlKeysetPagination,
@@ -219,13 +219,11 @@ export default {
 </script>
 
 <template>
-  <div class="gl-mb-5">
-    <page-heading :heading="$options.i18n.pageTitle">
-      <template #description>
-        {{ $options.i18n.pageDescription }}
-      </template>
-    </page-heading>
-
+  <index-layout
+    :heading="$options.i18n.pageTitle"
+    :description="$options.i18n.pageDescription"
+    class="gl-mb-5"
+  >
     <personal-access-token-statistics @filter="handleStatisticsFilter" />
 
     <rotated-personal-access-token v-if="rotatedToken" v-model="rotatedToken" />
@@ -296,5 +294,5 @@ export default {
       :token="selectedDuplicateToken"
       @cancel="clearDuplicateToken"
     />
-  </div>
+  </index-layout>
 </template>

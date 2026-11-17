@@ -65,7 +65,101 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Seed, feature_category: :pipeline_co
       expect(command.pipeline_seed.size).to eq 1
     end
 
-    describe 'logging rule errors dropped with a fully excluded stage' do
+    describe 'seed timeout' do
+      before do
+        stub_feature_flags(ci_pipeline_seed_timeout_override: false)
+      end
+
+      it 'sets the deadline on the seed context' do
+        expect_next_instance_of(Gitlab::Ci::Pipeline::Seed::Context) do |seed_context|
+          expect(seed_context).to receive(:set_deadline).with(described_class::TIMEOUT_SECONDS)
+        end
+
+        run_chain
+      end
+
+      context 'when the override feature flag is enabled for the root namespace' do
+        before do
+          stub_feature_flags(ci_pipeline_seed_timeout_override: project.root_namespace)
+        end
+
+        it 'sets the override deadline' do
+          expect_next_instance_of(Gitlab::Ci::Pipeline::Seed::Context) do |seed_context|
+            expect(seed_context).to receive(:set_deadline).with(described_class::OVERRIDE_TIMEOUT_SECONDS)
+          end
+
+          run_chain
+        end
+      end
+
+      context 'when ci_pipeline_seed_timeout is disabled' do
+        before do
+          stub_feature_flags(ci_pipeline_seed_timeout: false)
+        end
+
+        it 'does not set a deadline' do
+          expect_next_instance_of(Gitlab::Ci::Pipeline::Seed::Context) do |seed_context|
+            expect(seed_context).not_to receive(:set_deadline)
+          end
+
+          run_chain
+        end
+      end
+
+      context 'when the deadline expires after the first job candidate' do
+        let(:config) do
+          { rspec: { script: 'rake', parallel: 2 }, rubocop: { script: 'rubocop' } }
+        end
+
+        before do
+          allow_next_instance_of(Gitlab::Ci::Pipeline::Seed::Context) do |seed_context|
+            calls = 0
+
+            allow(seed_context).to receive(:check_execution_time!).and_wrap_original do |original|
+              calls += 1
+              raise Gitlab::Ci::Pipeline::Seed::Context::TimeoutError if calls > 1
+
+              original.call
+            end
+          end
+        end
+
+        it 'fails the pipeline with a timeout error' do
+          run_chain
+
+          expect(pipeline).to be_seed_timeout
+          expect(pipeline.errors.full_messages).to contain_exactly(
+            'Pipeline creation timed out while evaluating rules. ' \
+              'Pipelines with many jobs defined in the configuration can take longer to evaluate.'
+          )
+          expect(command.pipeline_seed).to be_nil
+        end
+
+        it 'logs the error with the number of evaluated job candidates' do
+          expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+            instance_of(Gitlab::Ci::Pipeline::Seed::Context::TimeoutError),
+            {
+              Labkit::Fields::GL_PROJECT_ID => project.id,
+              pipeline_source: pipeline.source,
+              job_candidates_count: 3,
+              evaluated_job_candidates_count: 1
+            }
+          )
+
+          run_chain
+        end
+
+        it 'breaks the chain' do
+          step = described_class.new(pipeline, command)
+          run_previous_chain(pipeline, command)
+          step.perform!
+
+          expect(step.break?).to be(true)
+        end
+      end
+    end
+
+    describe 'logging jobs marked as failed because rules could not be evaluated' do
       let(:command) { initialize_command(source: :push) }
 
       let(:invalid_rule) do
@@ -76,91 +170,50 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Seed, feature_category: :pipeline_co
         {
           stages: %w[build test],
           build_job: { stage: 'build', script: 'echo' },
-          swallowed_job: { stage: 'test', script: 'echo', rules: invalid_rule }
+          broken_job: { stage: 'test', script: 'echo', rules: invalid_rule }
         }
       end
 
-      it 'logs the errors that are currently discarded' do
+      it 'logs the jobs and their rules errors' do
         expect(Gitlab::AppJsonLogger).to receive(:info).with(
-          a_hash_including(
-            class_name: described_class.name,
-            message: 'rule errors dropped with fully excluded stage',
-            project_id: project.id,
-            extra: a_hash_including(
-              pipeline_source: 'push',
-              would_newly_fail: true,
-              dropped_errors: [
-                a_string_including('rules:changes:compare_to is not a valid ref')
-              ]
-            )
-          )
+          class_name: described_class.name,
+          message: 'jobs marked as failed because rules could not be evaluated',
+          project_id: project.id,
+          extra: {
+            pipeline_source: 'push',
+            job_errors: ['broken_job: rules:changes:compare_to is not a valid ref']
+          }
         )
 
         run_chain
       end
 
-      it 'still creates the pipeline' do
-        run_chain
-
-        expect(pipeline.errors).to be_empty
-        expect(command.pipeline_seed.stages.map(&:name)).to contain_exactly('build')
-      end
-
-      context 'when an included stage already reports an error' do
+      context 'when another job keeps the stage' do
         let(:config) do
           {
             stages: %w[build test],
             build_job: { stage: 'build', script: 'echo' },
-            reported_job: { stage: 'build', script: 'echo', rules: invalid_rule },
-            swallowed_job: { stage: 'test', script: 'echo', rules: invalid_rule }
-          }
-        end
-
-        it 'records that the pipeline already fails' do
-          expect(Gitlab::AppJsonLogger).to receive(:info).with(
-            a_hash_including(extra: a_hash_including(would_newly_fail: false))
-          )
-
-          run_chain
-        end
-      end
-
-      context 'when no stage was dropped' do
-        let(:config) do
-          {
-            stages: %w[build test],
-            build_job: { stage: 'build', script: 'echo' },
-            reported_job: { stage: 'test', script: 'echo', rules: invalid_rule },
+            broken_job: { stage: 'test', script: 'echo', rules: invalid_rule },
             sibling_job: { stage: 'test', script: 'echo' }
           }
         end
+
+        it 'does not log, because pipeline creation fails' do
+          expect(Gitlab::AppJsonLogger).not_to receive(:info)
+
+          run_chain
+
+          expect(pipeline.errors).not_to be_empty
+        end
+      end
+
+      context 'when the command is readonly' do
+        let(:command) { initialize_command(dry_run: true) }
 
         it 'does not log' do
           expect(Gitlab::AppJsonLogger).not_to receive(:info)
 
           run_chain
-        end
-      end
-
-      context 'when the command is readonly' do
-        shared_examples 'skips logging' do
-          it 'does not log' do
-            expect(Gitlab::AppJsonLogger).not_to receive(:info)
-
-            run_chain
-          end
-        end
-
-        context 'when it is a dry run' do
-          let(:command) { initialize_command(dry_run: true) }
-
-          it_behaves_like 'skips logging'
-        end
-
-        context 'when it is linting' do
-          let(:command) { initialize_command(linting: true) }
-
-          it_behaves_like 'skips logging'
         end
       end
     end

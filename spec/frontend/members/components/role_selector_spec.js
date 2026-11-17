@@ -12,9 +12,10 @@ describe('Role selector', () => {
     roles = dropdownItems,
     value = dropdownItems.flatten[0],
     loading,
+    ...props
   } = {}) => {
     wrapper = mountExtended(RoleSelector, {
-      propsData: { roles, value, loading },
+      propsData: { roles, value, loading, ...props },
     });
   };
 
@@ -34,6 +35,12 @@ describe('Role selector', () => {
         loading: false,
         block: true,
       });
+    });
+
+    it('passes the toggle ID to the dropdown', () => {
+      createWrapper({ toggleId: 'role-toggle' });
+
+      expect(findDropdown().props('toggleId')).toBe('role-toggle');
     });
 
     it.each([true, false])('passes the loading state %s to the dropdown', (loading) => {

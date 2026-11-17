@@ -10,7 +10,7 @@ module Pages
 
         if existing_domain
           domain = PagesDomain.new(domain: params[:domain])
-          error_message = if current_user.can?(:admin_pages, existing_domain.project)
+          error_message = if Ability.allowed?(current_user, :update_pages, existing_domain.project)
                             "is already in use by project #{existing_domain.project.full_path}"
                           else
                             "is already in use by another project"
@@ -20,7 +20,11 @@ module Pages
           return domain
         end
 
-        domain = project.pages_domains.create(params)
+        domain = project.pages_domains.new(params)
+        # rate_limited? validates before counting, so failed attempts don't count toward the limit.
+        return rate_limited_domain if rate_limited?(domain)
+
+        domain.save
 
         if domain.persisted?
           publish_event(domain)
@@ -33,11 +37,34 @@ module Pages
       private
 
       def authorized?
-        current_user.can?(:update_pages, project)
+        Ability.allowed?(current_user, :update_pages, project)
       end
 
       def find_existing_domain
         PagesDomain.find_by_domain_case_insensitive(params[:domain])
+      end
+
+      def rate_limited?(domain)
+        return false unless domain.valid?
+
+        throttled = Gitlab::ApplicationRateLimiter.throttled?(:pages_domain_create, scope: { user: current_user })
+        log_rate_limited if throttled
+        throttled
+      end
+
+      def log_rate_limited
+        Gitlab::AuthLogger.error(
+          message: 'Application_Rate_Limiter_Request',
+          env: :pages_domain_create_request_limit,
+          Labkit::Fields::GL_USER_ID => current_user.id,
+          Labkit::Fields::GL_USER_NAME => current_user.username
+        )
+      end
+
+      def rate_limited_domain
+        PagesDomain.new(domain: params[:domain]).tap do |domain|
+          domain.errors.add(:base, :rate_limited, message: Gitlab::ApplicationRateLimiter.throttled_error_message)
+        end
       end
 
       def publish_event(domain)

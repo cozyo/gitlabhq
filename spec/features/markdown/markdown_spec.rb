@@ -325,6 +325,9 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
 
       expect(vid.attr('width')).to eq('75%')
       expect(vid.attr('height')).to eq('100')
+
+      expect(doc.at_css('video[data-title="Video Without Download"]').attr('controlslist')).to eq('nodownload')
+      expect(doc.at_css('audio[data-title="Audio Without Download"]').attr('controlslist')).to eq('nodownload')
     end
 
     it 'includes PlantumlFilter' do
@@ -352,7 +355,7 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
 
         name = 'example.jpg'
         path = "images/#{name}"
-        blob = instance_double('Gitlab::Git::Blob', name: name, path: path, mime_type: 'image/jpeg', data: nil)
+        blob = instance_double(Gitlab::Git::Blob, name: name, path: path, mime_type: 'image/jpeg', data: nil)
         allow(wiki).to receive(:find_file).with(path, load_content: false).and_return(Gitlab::Git::WikiFile.new(blob))
         allow(wiki).to receive(:wiki_base_path).and_return('/namespace1/gitlabhq/wikis')
 

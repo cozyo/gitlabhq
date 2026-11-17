@@ -1,5 +1,5 @@
 <script>
-import { GlLoadingIcon, GlTooltipDirective } from '@gitlab/ui';
+import { GlLoadingIcon } from '@gitlab/ui';
 import Visibility from 'visibilityjs';
 import { isEmpty } from 'lodash-es';
 import { createAlert } from '~/alert';
@@ -10,9 +10,6 @@ import CommitPipelineService from '../services/commit_pipeline_service';
 
 export default {
   name: 'CommitPipelineStatus',
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   components: {
     CiIcon,
     GlLoadingIcon,

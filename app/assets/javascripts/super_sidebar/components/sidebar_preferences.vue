@@ -3,32 +3,11 @@ import { GlButton, GlCollapsibleListbox, GlTooltipDirective } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import { InternalEvents } from '~/tracking';
 import {
-  SIDEBAR_NAV_MODE_PINNED_ONLY,
-  SIDEBAR_NAV_MODE_ALL_CATEGORIES,
-  SIDEBAR_NAV_MODE_GROUPED_PINS,
+  SIDEBAR_NAV_MODE_COMPACT,
+  SIDEBAR_NAV_MODE_ITEMS,
+  SIDEBAR_PREFERENCES_TOGGLE_ID,
 } from '../constants';
 import { EVENT_SELECT_SIDEBAR_NAVIGATION_MODE_IN_SIDEBAR_PREFERENCES } from '../tracking_constants';
-
-// Ordered least to most expansive; "category" is the sole noun (the concept the
-// rest of this feature uses), so "group" stays out of the visible copy even
-// though the mode is internally SIDEBAR_NAV_MODE_GROUPED_PINS.
-const ITEMS = [
-  {
-    value: SIDEBAR_NAV_MODE_PINNED_ONLY,
-    text: s__('Navigation|Flat'),
-    description: s__('Navigation|Pinned only'),
-  },
-  {
-    value: SIDEBAR_NAV_MODE_GROUPED_PINS,
-    text: s__('Navigation|Organized'),
-    description: s__('Navigation|Pinned in categories'),
-  },
-  {
-    value: SIDEBAR_NAV_MODE_ALL_CATEGORIES,
-    text: s__('Navigation|Everything'),
-    description: s__('Navigation|All categories'),
-  },
-];
 
 export default {
   name: 'SidebarPreferences',
@@ -47,14 +26,15 @@ export default {
     mode: {
       type: String,
       required: false,
-      default: SIDEBAR_NAV_MODE_PINNED_ONLY,
+      default: SIDEBAR_NAV_MODE_COMPACT,
     },
   },
   emits: ['select'],
   i18n: {
     customizeSidebar: s__('Navigation|Customize sidebar'),
   },
-  items: ITEMS,
+  items: SIDEBAR_NAV_MODE_ITEMS,
+  toggleId: SIDEBAR_PREFERENCES_TOGGLE_ID,
   methods: {
     onSelect(mode) {
       if (mode === this.mode) return;
@@ -74,7 +54,7 @@ export default {
 <template>
   <gl-collapsible-listbox
     placement="right"
-    class="gl-shrink-0"
+    class="gl-h-6 gl-w-6 gl-shrink-0"
     data-testid="sidebar-preferences"
     :items="$options.items"
     :selected="mode"
@@ -83,13 +63,13 @@ export default {
   >
     <template #toggle="{ accessibilityAttributes }">
       <gl-button
+        :id="$options.toggleId"
         v-gl-tooltip.hover
         :title="$options.i18n.customizeSidebar"
         :aria-label="$options.i18n.customizeSidebar"
         icon="ellipsis_h"
         category="tertiary"
         size="small"
-        class="-gl-mr-2"
         v-bind="accessibilityAttributes"
       />
     </template>

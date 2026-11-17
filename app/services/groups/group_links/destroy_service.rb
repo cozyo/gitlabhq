@@ -15,6 +15,7 @@ module Groups
             "GroupGroupLinks with ids: #{links.map(&:id)} have been deleted.")
 
           groups_to_refresh = links.map(&:shared_with_group)
+          groups_to_refresh = [] if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:memberships)
           groups_to_refresh.uniq.each do |group|
             AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker.perform_async(group.id,
               { 'priority' => priority_for_refresh.to_s, 'direct_members_only' => true })

@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: "GitLab Advanced SAST rules: Ruby"
 ignore_in_report: true
 ---
@@ -20,6 +20,14 @@ https://gitlab.com/gitlab-org/security-products/analyzers/gitlab-advanced-sast/-
 {{< /details >}}
 
 Rules used by GitLab Advanced SAST to detect vulnerabilities in Ruby code.
+
+If a rule reports a finding in code you know is safe, you can:
+
+- [Suppress findings on that line](../gitlab_advanced_sast.md#exclude-lines).
+- [Disable the rule](../customize_rulesets.md#disable-specific-default-gitlab-advanced-sast-rules).
+- [Dismiss the vulnerability](../../vulnerabilities/_index.md#vulnerability-dismissal-reasons).
+
+If the finding is a real vulnerability, [remediate it](../../remediate/_index.md).
 
 | Rule ID | Rule description | CWE | OWASP Top 10 |
 |---------|------------------|-----|--------------|

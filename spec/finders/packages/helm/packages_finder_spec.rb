@@ -84,16 +84,6 @@ RSpec.describe ::Packages::Helm::PackagesFinder, feature_category: :package_regi
             expect(packages).to all(have_attributes(project_id: project.id))
           end
         end
-
-        context 'with with_recent_limit as false' do
-          let(:finder) { described_class.new(project, channel, with_recent_limit: false) }
-
-          it 'returns all the packages' do
-            packages = limited_packages_finder
-
-            expect(packages.size).to eq(4)
-          end
-        end
       end
     end
   end

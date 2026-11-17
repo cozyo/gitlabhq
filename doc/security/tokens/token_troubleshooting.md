@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting GitLab tokens
 ---
 
@@ -27,7 +27,7 @@ An active token can fail for any of the following reasons:
 | The token is missing a scope that the request requires. | Create a token with the necessary [access token scopes](access_token_scopes.md). Rotation keeps the original scopes and cannot add missing scopes.  |
 | A group or project access token doesn't have the required role. | Create a token with a higher role. A token's permissions are limited by both its role and its scopes. |
 | The token expired. | Access tokens [expire at midnight UTC](#requests-fail-after-a-token-expires) on their expiration date. Create a token, then update every place that used the old token. |
-| The token was revoked, or was rotated and the original value is still in use. | Rotation makes the original token inactive immediately. Use the token that the rotation created, or create a token. On GitLab Self-Managed and GitLab Dedicated, an administrator can [restore a personal access token](#restore-a-personal-access-token) that was revoked by accident. |
+| The token was revoked, or was rotated and the original value is still in use. | Rotation makes the original token inactive immediately. Use the token that the rotation created, or create a token. On GitLab Self-Managed and GitLab Dedicated, an administrator can [restore a personal, project, or group access token](#restore-a-personal-project-or-group-access-token) that was revoked by accident. |
 | The token type cannot access the resource. | Use a token type that can access the resource. A personal access token accesses the groups and projects available to its user. A group access token accesses the subgroups and projects in its group. A project access token accesses only its own project. |
 | [IP address restrictions](../../user/group/access_and_permissions.md#restrict-group-access-by-ip-address) block the request. | These restrictions apply to group and project access tokens, and blocked requests return `404 Not Found`. Send the request from an allowed address, or ask a user with the Owner role for the top-level group to add the address to the allowed ranges. |
 | [External authorization](../../administration/settings/external_authorization.md) is turned on. | Personal and project access tokens cannot access the container registry or the package registry. To restore access to the registries, turn off external authorization. |
@@ -56,7 +56,7 @@ Valid tokens can fail in a tool for the following reasons:
 | Cause | Resolution |
 |-------|------------|
 | The token requires different scopes. | Compare the [tool's required scopes](../../user/profile/personal_access_tokens.md#use-third-party-tools-and-ide-extensions) with the [scopes](access_token_scopes.md) added to the token. Create a token with the required scopes. Rotation keeps the original scopes and cannot add missing scopes. |
-| The tool is not using the correct token. | Check which token the tool authenticates with, then update or remove the incorrect token. The GitLab for VS Code extension uses a token in the `GITLAB_WORKFLOW_TOKEN` [environment variable](../../editor_extensions/visual_studio_code/setup.md#store-tokens-in-environment-variables) only when no token is configured for that instance. This variable persists after you delete your VS Code storage. To override it, configure a token for the instance in the extension. |
+| The tool is not using the correct token. | Check which token the tool authenticates with, then update or remove the incorrect token. The GitLab for VS Code extension can add an account from the `GITLAB_WORKFLOW_TOKEN`, `GITLAB_WORKFLOW_TOKEN_FILE`, or `GITLAB_TOKEN` [environment variables](../../editor_extensions/visual_studio_code/setup.md#configure-with-environment-variables). These variables persist after you delete your VS Code storage. To stop using the account, unset the variables and restart VS Code. If you unset `GITLAB_WORKFLOW_TOKEN`, also unset `GITLAB_WORKFLOW_TOKEN_FILE`, because the extension reads the file when `GITLAB_WORKFLOW_TOKEN` is not set. The extension ignores `GITLAB_TOKEN` after you add any account in the extension. |
 | The tool cannot connect to GitLab. | If the token has the required scopes and the tool is using it, verify the tool can reach GitLab over your network. For the GitLab for VS Code extension, see [authentication troubleshooting](../../editor_extensions/visual_studio_code/troubleshooting.md#authentication). |
 
 ## Requests fail after a token expires
@@ -157,7 +157,7 @@ To replace the token:
    depending on how you use the token, for example if configured as a secret or
    embedded in an application. Requests that use the new token no longer return `401` responses.
 
-## Restore a personal access token
+## Restore a personal, project, or group access token
 
 {{< details >}}
 
@@ -169,24 +169,48 @@ To replace the token:
 On GitLab Self-Managed or GitLab Dedicated instances, administrators can restore personal access tokens
 that were revoked accidentally. Restoration is not available on GitLab.com.
 
+You can also restore project or group access tokens, which GitLab stores as personal access token
+records. Restore these tokens before the [inactive token retention period](../../administration/settings/account_and_limit_settings.md#inactive-project-and-group-access-token-retention-period)
+ends and the tokens are deleted.
+
 > [!warning]
 > Running the following commands changes data directly, which can cause damage if the commands are run
 > incorrectly or in the wrong conditions. Run these commands first in a test environment, with a backup
 > of the instance ready to restore.
 
 1. Open a [Rails console](../../administration/operations/rails_console.md#starting-a-rails-console-session).
+1. Find the token:
+
+   - If you have the token string:
+
+     ```ruby
+     token = PersonalAccessToken.find_by_token('<token_string>')
+     ```
+
+   - If you don't have the token string, use `revoked=true` with one of these APIs to find the token's `user_id` and `id`:
+
+     - [Project access tokens API](../../api/project_access_tokens.md#list-all-project-access-tokens)
+     - [Group access tokens API](../../api/group_access_tokens.md#list-all-group-access-tokens)
+
+     In the Rails console, run:
+
+     ```ruby
+     token = User.find(<user_id>).personal_access_tokens.find(<token_id>)
+     ```
+
+1. Verify that the token details match the token you want to restore. For project or group access
+   tokens, `bot_namespace` is the project or group the token belongs to. For personal access tokens,
+   it returns `nil`:
+
+   ```ruby
+   token.attributes.slice('id', 'name', 'user_id', 'revoked')
+   token.user.bot_namespace&.full_path
+   ```
+
 1. Restore the token:
 
    ```ruby
-   token = PersonalAccessToken.find_by_token('<token_string>')
-   token.update!(revoked:false)
-   ```
-
-   For example, to restore a token of `token-string-here123`:
-
-   ```ruby
-   token = PersonalAccessToken.find_by_token('token-string-here123')
-   token.update!(revoked:false)
+   token.update!(revoked: false)
    ```
 
 ## Tokens expire unexpectedly after an upgrade

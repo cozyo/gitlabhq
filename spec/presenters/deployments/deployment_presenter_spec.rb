@@ -8,7 +8,7 @@ RSpec.describe Deployments::DeploymentPresenter do
   let(:presenter) { described_class.new(deployment) }
 
   describe '#tags' do
-    it do
+    it 'returns each tag with its name, path and web path' do
       expect(deployment).to receive(:tags).and_return(['refs/tags/test'])
       expect(presenter.tags).to match_array([{ name: 'test', path: 'tags/test',
                                                web_path: "/#{deployment.project.full_path}/-/tags/test" }])
@@ -16,7 +16,7 @@ RSpec.describe Deployments::DeploymentPresenter do
   end
 
   describe '#ref_path' do
-    it do
+    it 'returns the repository tree path for the deployment ref' do
       expect(presenter.ref_path).to eq("/#{deployment.project.full_path}/-/tree/#{deployment.ref}")
     end
   end

@@ -29,12 +29,6 @@ module Mcp
           }.compact
         end
 
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
-        end
-
         private
 
         override :default_page_size
@@ -47,7 +41,7 @@ module Mcp
             match = ::MergeRequest.link_reference_pattern.match(params[:url])
             raise ArgumentError, "Invalid merge request URL: #{params[:url]}" unless match
 
-            ["#{match[:namespace]}/#{match[:project]}", match[:merge_request]]
+            [find_project!("#{match[:namespace]}/#{match[:project]}").full_path, match[:merge_request]]
           else
             iid = params[:merge_request_iid]
             project_id = params[:project_id]

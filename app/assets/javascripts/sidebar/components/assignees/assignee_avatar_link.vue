@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlLink } from '@gitlab/ui';
+import { GlLink } from '@gitlab/ui';
 import { TYPE_ISSUE, TYPE_MERGE_REQUEST } from '~/issues/constants';
 import { isGid, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import AssigneeAvatar from './assignee_avatar.vue';
@@ -9,9 +9,6 @@ export default {
   components: {
     AssigneeAvatar,
     GlLink,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     user: {

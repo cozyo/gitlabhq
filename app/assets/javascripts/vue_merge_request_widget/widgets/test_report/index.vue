@@ -1,5 +1,6 @@
 <script>
 import { uniqueId } from 'lodash-es';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import { __, s__ } from '~/locale';
 import axios from '~/lib/utils/axios_utils';
 import { HTTP_STATUS_NO_CONTENT } from '~/lib/utils/http_status';
@@ -159,7 +160,9 @@ export default {
             },
           };
           this.suites = this.prepareSuites(this.collapsedData);
-          this.$emit('loaded', data.summary?.failed || 0, this.statusIcon);
+          if (!normalizeHeaders(response.headers)['POLL-INTERVAL']) {
+            this.$emit('loaded', data.summary?.failed || 0, this.statusIcon);
+          }
 
           return response;
         })

@@ -65,6 +65,14 @@ FactoryBot.define do
       action { Todo::REVIEW_SUBMITTED }
     end
 
+    trait :review_approved do
+      action { Todo::REVIEW_APPROVED }
+    end
+
+    trait :review_changes_requested do
+      action { Todo::REVIEW_CHANGES_REQUESTED }
+    end
+
     trait :pending do
       state { :pending }
     end

@@ -160,4 +160,76 @@ RSpec.describe 'Query.group.mergeRequests', feature_category: :code_review_workf
       expect(mrs_data).to match_array(expected_mrs(mrs_a + mrs_b + [archived_mr]))
     end
   end
+
+  describe 'timeLimitedCount' do
+    let(:query) do
+      <<~GQL
+      query($path: ID!) {
+        group(fullPath: $path) {
+          mergeRequests(includeSubgroups: true) { timeLimitedCount }
+        }
+      }
+      GQL
+    end
+
+    it 'returns the exact count without a time limit' do
+      expect(ApplicationRecord).not_to receive(:with_fast_read_statement_timeout)
+
+      post_graphql(query, current_user: user, variables: { path: group.full_path })
+
+      expect(graphql_data_at(:group, :merge_requests, :time_limited_count)).to eq(6)
+    end
+  end
+
+  describe 'N+1 queries', :use_sql_query_cache do
+    let(:query) do
+      <<~GQL
+      query($path: ID!) {
+        group(fullPath: $path) {
+          mergeRequests(includeSubgroups: true) { nodes { id project { id fullPath } } }
+        }
+      }
+      GQL
+    end
+
+    def post_query
+      post_graphql(query, current_user: current_user, variables: { path: root_group.full_path })
+    end
+
+    shared_examples 'avoids N+1 queries when authorizing projects' do
+      it 'does not add queries for each new project' do
+        post_query # warm-up
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_query }
+        expected_count = graphql_data_at(:group, :merge_requests, :nodes).size
+
+        2.times do
+          subgroup = create(:group, visibility, parent: root_group)
+          create(:merge_request, source_project: create(:project, visibility, group: subgroup))
+        end
+
+        expect { post_query }.not_to exceed_all_query_limit(control)
+        expect(graphql_data_at(:group, :merge_requests, :nodes).size).to eq(expected_count + 2)
+      end
+    end
+
+    context 'with public projects and a non-member user' do
+      let_it_be(:root_group) { create(:group, :public) }
+      let_it_be(:current_user) { create(:user) }
+      let(:visibility) { :public }
+
+      before_all do
+        create(:merge_request, source_project: create(:project, :public, group: root_group))
+      end
+
+      it_behaves_like 'avoids N+1 queries when authorizing projects'
+    end
+
+    context 'with private projects and a member user' do
+      let(:root_group) { group }
+      let(:current_user) { user }
+      let(:visibility) { :private }
+
+      it_behaves_like 'avoids N+1 queries when authorizing projects'
+    end
+  end
 end

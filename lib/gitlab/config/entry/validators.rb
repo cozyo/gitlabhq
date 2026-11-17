@@ -83,10 +83,12 @@ module Gitlab
         end
 
         class ArrayOfStringsValidator < ActiveModel::EachValidator
-          include LegacyValidationHelpers
+          def self.validate(values)
+            values.is_a?(Array) && values.all? { |value| StringValidator.validate(value) }
+          end
 
           def validate_each(record, attribute, value)
-            valid = validate_array_of_strings(value)
+            valid = self.class.validate(value)
 
             record.errors.add(attribute, 'should be an array of strings') unless valid
 
@@ -140,10 +142,12 @@ module Gitlab
         end
 
         class BooleanValidator < ActiveModel::EachValidator
-          include LegacyValidationHelpers
+          def self.validate(value)
+            value.in?([true, false])
+          end
 
           def validate_each(record, attribute, value)
-            unless validate_boolean(value)
+            unless self.class.validate(value)
               record.errors.add(attribute, 'should be a boolean value')
             end
           end
@@ -213,20 +217,28 @@ module Gitlab
         end
 
         class HashOrBooleanValidator < ActiveModel::EachValidator
-          include LegacyValidationHelpers
-
           def validate_each(record, attribute, value)
-            unless value.is_a?(Hash) || validate_boolean(value)
+            unless value.is_a?(Hash) || BooleanValidator.validate(value)
               record.errors.add(attribute, 'should be a hash or a boolean value')
             end
           end
         end
 
-        class KeyValidator < ActiveModel::EachValidator
-          include LegacyValidationHelpers
+        class StringValidator < ActiveModel::EachValidator
+          def self.validate(value)
+            value.is_a?(String) || value.is_a?(Symbol)
+          end
 
           def validate_each(record, attribute, value)
-            if validate_string(value)
+            unless self.class.validate(value)
+              record.errors.add(attribute, 'should be a string or symbol')
+            end
+          end
+        end
+
+        class KeyValidator < ActiveModel::EachValidator
+          def validate_each(record, attribute, value)
+            if StringValidator.validate(value)
               validate_path(record, attribute, value)
             else
               record.errors.add(attribute, 'should be a string or symbol')
@@ -247,8 +259,6 @@ module Gitlab
         end
 
         class ArrayOfIntegersOrIntegerValidator < ActiveModel::EachValidator
-          include LegacyValidationHelpers
-
           def validate_each(record, attribute, value)
             unless validate_integer(value) || validate_array_of_integers(value)
               record.errors.add(attribute, 'should be an array of integers or an integer')
@@ -257,14 +267,16 @@ module Gitlab
 
           private
 
+          def validate_integer(value)
+            value.is_a?(Integer)
+          end
+
           def validate_array_of_integers(values)
             values.is_a?(Array) && values.all? { |value| validate_integer(value) }
           end
         end
 
         class RegexpValidator < ActiveModel::EachValidator
-          include LegacyValidationHelpers
-
           def validate_each(record, attribute, value)
             unless validate_regexp(value)
               record.errors.add(attribute, 'must be a regular expression with re2 syntax')
@@ -318,31 +330,30 @@ module Gitlab
           private
 
           def validate_array_of_strings_or_string(values)
-            validate_array_of_strings(values) || validate_string(values)
+            ArrayOfStringsValidator.validate(values) || StringValidator.validate(values)
           end
         end
 
         class StringOrNestedArrayOfStringsValidator < ActiveModel::EachValidator
-          include LegacyValidationHelpers
           include NestedArrayHelpers
 
           def validate_each(record, attribute, value)
             max_level = options.fetch(:max_level, 1)
 
-            unless validate_string(value) || validate_nested_array(value, max_level) { |item| validate_string(item) }
+            unless StringValidator.validate(value) ||
+                validate_nested_array(value, max_level) { |item| StringValidator.validate(item) }
               record.errors.add(attribute, "should be a string or a nested array of strings up to #{max_level} levels deep")
             end
           end
         end
 
         class NestedArrayOfStringsValidator < ActiveModel::EachValidator
-          include LegacyValidationHelpers
           include NestedArrayHelpers
 
           def validate_each(record, attribute, value)
             max_level = options.fetch(:max_level, 1)
 
-            unless validate_nested_array(value, max_level) { |item| validate_string(item) }
+            unless validate_nested_array(value, max_level) { |item| StringValidator.validate(item) }
               record.errors.add(attribute, "should be an array of strings or a nested array of strings up to #{max_level} levels deep")
             end
           end
@@ -362,8 +373,6 @@ module Gitlab
         end
 
         class VariablesValidator < ActiveModel::EachValidator
-          include LegacyValidationHelpers
-
           def validate_each(record, attribute, value)
             if options[:array_values]
               validate_key_array_values(record, attribute, value)
@@ -382,6 +391,19 @@ module Gitlab
             unless validate_array_value_variables(value)
               record.errors.add(attribute, 'should be a hash of key value pairs, value can be an array')
             end
+          end
+
+          private
+
+          def validate_variables(variables)
+            variables.is_a?(Hash) && variables.flatten.all? { |value| AlphanumericValidator.validate(value) }
+          end
+
+          def validate_array_value_variables(variables)
+            variables.is_a?(Hash) &&
+              variables.keys.all? { |value| AlphanumericValidator.validate(value) } &&
+              variables.values.all? { |v| !v.nil? } &&
+              variables.values.flatten(1).all? { |value| AlphanumericValidator.validate(value) }
           end
         end
 
@@ -506,6 +528,53 @@ module Gitlab
 
           def aliases_unique?(aliases)
             aliases.size == aliases.uniq.size
+          end
+        end
+
+        # Validates the `cache` keyword of CI includes: it is allowed only on
+        # remote includes, and must be `true` or a duration of at least
+        # MIN_DURATION.
+        class IncludeCacheValidator < ActiveModel::EachValidator
+          MIN_DURATION = 60 # seconds (1 minute)
+
+          def validate_each(record, attribute, value)
+            return if value.blank?
+
+            validate_remote_include(record, attribute)
+            validate_cache_value(record, attribute, value)
+          end
+
+          private
+
+          def validate_remote_include(record, attribute)
+            return if record.config.is_a?(Hash) && record.config[:remote].present?
+
+            record.errors.add(:config, "#{attribute} can only be specified for remote includes")
+          end
+
+          def validate_cache_value(record, attribute, value)
+            return if value == true
+
+            unless value.is_a?(String)
+              record.errors.add(:config, "#{attribute} must be a boolean or a duration string")
+              return
+            end
+
+            validate_duration(record, attribute, value)
+          end
+
+          def validate_duration(record, attribute, value)
+            unless Gitlab::Ci::Build::DurationParser.validate_duration(value)
+              record.errors.add(:config, "#{attribute} contains an invalid duration")
+              return
+            end
+
+            seconds = ChronicDuration.parse(value)
+
+            return unless seconds < MIN_DURATION
+
+            min_humanized = ChronicDuration.output(MIN_DURATION, format: :long)
+            record.errors.add(:config, "#{attribute} duration must be at least #{min_humanized}")
           end
         end
       end

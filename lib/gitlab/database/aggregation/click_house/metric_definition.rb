@@ -37,11 +37,7 @@ module Gitlab
           def expression_params(context)
             return {} unless parameterized?
 
-            configuration = context[name]
-            parameters.keys.each_with_object({}) do |key, h|
-              val = instance_parameter(key, configuration)
-              h[key] = val if val
-            end
+            context[name].expression_params
           end
         end
       end

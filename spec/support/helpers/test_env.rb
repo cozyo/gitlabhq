@@ -570,12 +570,14 @@ module TestEnv
     system('mise', 'trust', '--yes', tool_versions)
     Dir.chdir(dir) { system('mise', 'install') }
 
-    # We can't assume mise was activated with `--shims`, so the shims dir
-    # may not be on PATH. Prepend it explicitly so subsequent `make` calls
-    # resolve per-cwd from each sub-repo's .tool-versions.
+    # `mise x` and `mise run` put the tool install dirs ahead of the shims, so
+    # the shims can be on PATH but not first. Move them to the front so
+    # subsequent `make` calls resolve per-cwd from each sub-repo's .tool-versions.
     mise_data = ENV['MISE_DATA_DIR'] || File.join(Dir.home, '.local', 'share', 'mise')
     shims = File.join(mise_data, 'shims')
-    ENV['PATH'] = "#{shims}:#{ENV['PATH']}" if File.directory?(shims) && ENV['PATH'].split(':').exclude?(shims) # rubocop:disable RSpec/EnvAssignment -- mutation is for the duration of the test-env setup script, not a test.
+    if File.directory?(shims)
+      ENV['PATH'] = [shims, *(ENV['PATH'].split(':') - [shims])].join(':') # rubocop:disable RSpec/EnvAssignment -- mutation is for the duration of the test-env setup script, not a test.
+    end
   end
 
   def ensure_component_dir_name_is_correct!(component, path)

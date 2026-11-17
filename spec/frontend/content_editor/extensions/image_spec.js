@@ -37,7 +37,78 @@ describe('content_editor/extensions/image', () => {
     );
   });
 
+  describe('when rendering an image with a float to HTML', () => {
+    let renderedImage;
+
+    beforeEach(() => {
+      tiptapEditor.commands.setContent(
+        doc(p(image({ src: '/uploads/image.jpg', alt: 'image', float: 'right' }))).toJSON(),
+      );
+
+      renderedImage = new DOMParser()
+        .parseFromString(tiptapEditor.getHTML(), 'text/html')
+        .querySelector('img');
+    });
+
+    it('adds the matching glfm-float class', () => {
+      expect([...renderedImage.classList]).toEqual(['glfm-float-right']);
+    });
+  });
+
   describe('when parsing HTML', () => {
+    const findImageNode = () => tiptapEditor.state.doc.firstChild.firstChild;
+
+    const createImageElement = (float) => {
+      const img = document.createElement('img');
+      img.setAttribute('src', 'http://localhost/foo.png');
+      img.setAttribute('alt', 'image');
+      if (float) img.classList.add(`glfm-float-${float}`);
+      return img;
+    };
+
+    const createImageLinkElement = (float) => {
+      const link = document.createElement('a');
+      link.classList.add('no-attachment-icon');
+      link.setAttribute('href', 'http://localhost/foo.png');
+      link.appendChild(createImageElement(float));
+      return link;
+    };
+
+    describe.each(['left', 'right', 'none'])(
+      'when the image has a glfm-float-%s class',
+      (float) => {
+        describe('when the image is bare', () => {
+          beforeEach(() => {
+            tiptapEditor.commands.setContent(createImageElement(float).outerHTML);
+          });
+
+          it('sets the float attribute', () => {
+            expect(findImageNode().attrs.float).toBe(float);
+          });
+        });
+
+        describe('when the image is wrapped in a link', () => {
+          beforeEach(() => {
+            tiptapEditor.commands.setContent(createImageLinkElement(float).outerHTML);
+          });
+
+          it('sets the float attribute', () => {
+            expect(findImageNode().attrs.float).toBe(float);
+          });
+        });
+      },
+    );
+
+    describe('when the image has no glfm-float class', () => {
+      beforeEach(() => {
+        tiptapEditor.commands.setContent(createImageElement(null).outerHTML);
+      });
+
+      it('leaves the float attribute empty', () => {
+        expect(findImageNode().attrs.float).toBeNull();
+      });
+    });
+
     describe('when the image has a data-placeholder attribute', () => {
       it('decodes percent-encoded placeholders in the canonical src', () => {
         tiptapEditor.commands.setContent(

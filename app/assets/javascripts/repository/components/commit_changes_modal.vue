@@ -13,7 +13,7 @@ import {
   GlLink,
 } from '@gitlab/ui';
 import csrf from '~/lib/utils/csrf';
-import { __, s__ } from '~/locale';
+import { __ } from '~/locale';
 import validation, { initFormField } from '~/vue_shared/directives/validation';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { InternalEvents } from '~/tracking';
@@ -37,37 +37,8 @@ export default {
   },
   i18n: {
     BRANCH: __('Branch'),
-    BRANCH_IN_FORK_MESSAGE: __(
-      'GitLab will create a branch in your fork and start a merge request.',
-    ),
-    CURRENT_BRANCH_LABEL: __('Commit to the current %{branchName} branch'),
     COMMIT_CHANGES: __('Commit changes'),
-    COMMIT_IN_BRANCH_MESSAGE: __(
-      'Your changes can be committed to %{branchName} because a merge request is open.',
-    ),
-    COMMIT_IN_DEFAULT_BRANCH: __(
-      'GitLab will create a default branch, %{branchName}, and commit your changes.',
-    ),
-    COMMIT_LABEL: __('Commit message'),
-    COMMIT_MESSAGE_HINT: __(
-      'Try to keep the first line under 52 characters and the others under 72.',
-    ),
-    NEW_BRANCH: __('New branch'),
-    NEW_BRANCH_LABEl: __('Commit to a new branch'),
     CREATE_MR_LABEL: __('Create a merge request for this change'),
-    LFS_WARNING_TITLE: __("The file you're about to delete is tracked by LFS"),
-    LFS_WARNING_PRIMARY_CONTENT: s__(
-      'BlobViewer|If you delete the file, it will be removed from the branch %{branch}.',
-    ),
-    LFS_WARNING_SECONDARY_CONTENT: s__(
-      'BlobViewer|This file will still take up space in your LFS storage. %{linkStart}How do I remove tracked objects from Git LFS?%{linkEnd}',
-    ),
-    LFS_CONTINUE_TEXT: __('Continue…'),
-    LFS_CANCEL_TEXT: __('Cancel'),
-    NO_PERMISSION_TO_COMMIT_MESSAGE: __(
-      "You don't have permission to commit to %{branchName}. %{linkStart}Learn more.%{linkEnd}",
-    ),
-    SECONDARY_OPTIONS_TEXT: __('Cancel'),
   },
   directives: {
     validation: validation(),
@@ -167,7 +138,7 @@ export default {
       };
 
       const lfsWarningOptions = {
-        text: this.$options.i18n.LFS_CONTINUE_TEXT,
+        text: __('Continue…'),
         attributes: { variant: 'confirm' },
       };
 
@@ -175,7 +146,7 @@ export default {
     },
     cancelOptions() {
       return {
-        text: this.$options.i18n.SECONDARY_OPTIONS_TEXT,
+        text: __('Cancel'),
         attributes: {
           disabled: this.loading,
         },
@@ -203,7 +174,7 @@ export default {
     },
     title() {
       return this.showLfsWarning
-        ? this.$options.i18n.LFS_WARNING_TITLE
+        ? __("The file you're about to delete is tracked by LFS")
         : this.$options.i18n.COMMIT_CHANGES;
     },
     showForm() {
@@ -272,14 +243,24 @@ export default {
     <slot name="body"></slot>
     <div v-if="showLfsWarning">
       <p>
-        <gl-sprintf :message="$options.i18n.LFS_WARNING_PRIMARY_CONTENT">
+        <gl-sprintf
+          :message="
+            s__('BlobViewer|If you delete the file, it will be removed from the branch %{branch}.')
+          "
+        >
           <template #branch>
             <code>{{ targetBranch }}</code>
           </template>
         </gl-sprintf>
       </p>
       <p>
-        <gl-sprintf :message="$options.i18n.LFS_WARNING_SECONDARY_CONTENT">
+        <gl-sprintf
+          :message="
+            s__(
+              'BlobViewer|This file will still take up space in your LFS storage. %{linkStart}How do I remove tracked objects from Git LFS?%{linkEnd}',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="$options.deleteLfsHelpPath">{{ content }}</gl-link>
           </template>
@@ -291,7 +272,7 @@ export default {
         <input :value="$options.csrf.token" type="hidden" name="authenticity_token" />
         <slot name="form-fields"></slot>
         <gl-form-group
-          :label="$options.i18n.COMMIT_LABEL"
+          :label="__('Commit message')"
           label-for="commit_message"
           :invalid-feedback="form.fields['commit_message'].feedback"
         >
@@ -314,13 +295,17 @@ export default {
             v-text="error"
           ></p>
           <p v-if="showHint" class="form-text gl-text-subtle" data-testid="hint">
-            {{ $options.i18n.COMMIT_MESSAGE_HINT }}
+            {{ __('Try to keep the first line under 52 characters and the others under 72.') }}
           </p>
         </gl-form-group>
         <template v-if="emptyRepo">
           <input type="hidden" name="branch_name" :value="originalBranch" class="js-branch-name" />
           <gl-alert v-if="emptyRepo" :dismissible="false" class="gl-my-3">
-            <gl-sprintf :message="$options.i18n.COMMIT_IN_DEFAULT_BRANCH">
+            <gl-sprintf
+              :message="
+                __('GitLab will create a default branch, %{branchName}, and commit your changes.')
+              "
+            >
               <template #branchName
                 ><strong>{{ originalBranch }}</strong>
               </template>
@@ -342,14 +327,14 @@ export default {
                 :label="$options.i18n.BRANCH"
               >
                 <gl-form-radio :value="false" :disabled="loading">
-                  <gl-sprintf :message="$options.i18n.CURRENT_BRANCH_LABEL">
+                  <gl-sprintf :message="__('Commit to the current %{branchName} branch')">
                     <template #branchName
                       ><code>{{ originalBranch }}</code>
                     </template>
                   </gl-sprintf>
                 </gl-form-radio>
                 <gl-form-radio :value="true" :disabled="loading">
-                  {{ $options.i18n.NEW_BRANCH_LABEl }}
+                  {{ __('Commit to a new branch') }}
                 </gl-form-radio>
               </gl-form-radio-group>
               <div v-if="createNewBranch" class="gl-ml-6">
@@ -374,12 +359,18 @@ export default {
             </gl-form-group>
             <template v-else>
               <gl-form-group
-                :label="$options.i18n.NEW_BRANCH"
+                :label="__('New branch')"
                 label-for="branch_selection"
                 :invalid-feedback="form.fields['branch_name'].feedback"
               >
                 <label for="branchNameInput" class="gl-font-normal gl-text-subtle">
-                  <gl-sprintf :message="$options.i18n.NO_PERMISSION_TO_COMMIT_MESSAGE">
+                  <gl-sprintf
+                    :message="
+                      __(
+                        'You don\'t have permission to commit to %{branchName}. %{linkStart}Learn more.%{linkEnd}',
+                      )
+                    "
+                  >
                     <template #branchName
                       ><code class="gl-text-subtle">{{ originalBranch }}</code>
                     </template>
@@ -409,14 +400,20 @@ export default {
           </template>
           <template v-else>
             <gl-alert v-if="branchAllowsCollaboration" :dismissible="false" class="gl-my-3">
-              <gl-sprintf :message="$options.i18n.COMMIT_IN_BRANCH_MESSAGE">
+              <gl-sprintf
+                :message="
+                  __(
+                    'Your changes can be committed to %{branchName} because a merge request is open.',
+                  )
+                "
+              >
                 <template #branchName
                   ><strong>{{ originalBranch }}</strong>
                 </template>
               </gl-sprintf></gl-alert
             >
             <gl-alert v-else :dismissible="false" class="gl-my-3">{{
-              $options.i18n.BRANCH_IN_FORK_MESSAGE
+              __('GitLab will create a branch in your fork and start a merge request.')
             }}</gl-alert>
           </template>
         </template>

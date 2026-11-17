@@ -5,7 +5,8 @@ require 'spec_helper'
 RSpec.describe AuthorizedProjectUpdate::UserRefreshOverUserRangeWorker, feature_category: :permissions do
   subject(:execute_worker) { described_class.new.perform(start_user_id, end_user_id) }
 
-  let_it_be(:project) { create(:project) }
+  # Older than the window in which safety-net refreshes skip new projects
+  let_it_be(:project) { create(:project, created_at: 1.day.ago) }
 
   let(:user) { project.namespace.owner }
   let(:start_user_id) { user.id }
@@ -27,8 +28,8 @@ RSpec.describe AuthorizedProjectUpdate::UserRefreshOverUserRangeWorker, feature_
     context 'when the feature flag `do_not_run_safety_net_auth_refresh_jobs` is disabled' do
       it 'runs the safety net refresh' do
         User.where(id: start_user_id..end_user_id).find_each do |user|
-          expect(AuthorizedProjectUpdate::FindRecordsDueForRefreshService).to(
-            receive(:new).with(user).and_call_original)
+          expect(AuthorizedProjectUpdate::FindRecordsDueForRefreshService).to receive(:new)
+            .with(user, skip_projects_pending_refresh: true, skip_deleted_projects: true).and_call_original
         end
 
         execute_worker
@@ -83,6 +84,39 @@ RSpec.describe AuthorizedProjectUpdate::UserRefreshOverUserRangeWorker, feature_
         expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).not_to receive(:perform_async)
 
         execute_worker
+      end
+    end
+
+    context 'when the user is blocked and their project authorizations are stale' do
+      let(:user) { create(:user, :blocked) }
+
+      before do
+        create(:project_authorization, user: user, project: project)
+      end
+
+      it 'neither checks nor refreshes the user' do
+        expect(AuthorizedProjectUpdate::FindRecordsDueForRefreshService).not_to receive(:new)
+        expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).not_to receive(:perform_async)
+
+        execute_worker
+      end
+
+      context 'with another blocked user in the range' do
+        let(:other_user) { create(:user, :blocked) }
+        let(:end_user_id) { other_user.id }
+
+        it 'logs both skipped users in one line' do
+          allow(Gitlab::AppJsonLogger).to receive(:info).and_call_original
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(
+            hash_including(
+              event: 'authorized_projects_refresh_skipped',
+              'authorized_projects_refresh.skipped_in': 'safety_net_check',
+              'authorized_projects_refresh.skipped_users_count': 2
+            )
+          ).once
+
+          execute_worker
+        end
       end
     end
   end

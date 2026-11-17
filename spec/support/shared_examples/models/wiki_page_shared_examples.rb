@@ -4,6 +4,8 @@ require "spec_helper"
 
 # rubocop:disable Rails/SaveBang -- None of the offenses are ActiveRecord calls
 RSpec.shared_examples 'wiki_page' do |container_type|
+  include WikiHelpers
+
   let_it_be(:user) { create(:user) }
   let_it_be(:owner) { create(:user) }
   let(:container) { create(container_type) }
@@ -33,15 +35,6 @@ RSpec.shared_examples 'wiki_page' do |container_type|
     wiki_page_attrs = { container: container, content: 'test content' }.merge(attrs)
 
     build(:wiki_page, wiki_page_attrs)
-  end
-
-  def force_wiki_change_branch
-    old_default_branch = wiki.default_branch
-    wiki.repository.add_branch(user, 'another_branch', old_default_branch)
-    wiki.repository.rm_branch(user, old_default_branch)
-    wiki.repository.expire_status_cache
-
-    wiki.container.clear_memoization(:wiki)
   end
 
   before do
@@ -464,7 +457,7 @@ RSpec.shared_examples 'wiki_page' do |container_type|
         expect(wiki.find_page(title).content).to eq(page.content)
       end
 
-      it 'do not create the page with the same title, even if the orginal path contains spaces' do
+      it 'do not create the page with the same title, even if the original path contains spaces' do
         page = create_file_in_repository(path: "#{title}.md")
 
         subject.create(attributes.merge(title: title))
@@ -658,7 +651,7 @@ RSpec.shared_examples 'wiki_page' do |container_type|
         expect(subject.content).to eq 'new_content'
       end
 
-      it 'raises an error if the page already exists even if it contains spaces in the orginal path' do
+      it 'raises an error if the page already exists even if it contains spaces in the original path' do
         create_file_in_repository(path: 'foo/Existing Page.md')
 
         expect do
@@ -767,6 +760,73 @@ RSpec.shared_examples 'wiki_page' do |container_type|
     end
   end
 
+  describe 'line endings' do
+    def create_page_file(content)
+      wiki.create_wiki_repository
+      wiki.repository.create_file(
+        user, 'Home.md', content,
+        branch_name: wiki.default_branch,
+        message: 'test commit'
+      )
+
+      wiki.find_page('Home')
+    end
+
+    def stored_content(page)
+      wiki.repository.blob_at_branch(wiki.default_branch, page.path).data
+    end
+
+    describe '#create' do
+      it 'stores CRLF content with LF line endings' do
+        page = build_wiki_page(container, title: 'CRLF Page')
+
+        expect(page.create(content: "first\r\nsecond\r\n", message: 'test commit')).to be(true)
+
+        page = wiki.find_page('CRLF Page')
+
+        expect(stored_content(page)).to eq("first\nsecond\n")
+      end
+    end
+
+    describe '#update' do
+      context 'when the page is stored with CRLF line endings' do
+        it 'converts the page to LF line endings' do
+          page = create_page_file("first\r\nsecond\r\n")
+
+          expect(page.update(content: "first\r\nsecond\r\nthird\r\n")).to be_truthy
+
+          page = wiki.find_page('Home')
+
+          expect(stored_content(page)).to eq("first\nsecond\nthird\n")
+        end
+      end
+
+      context 'when the page is stored with LF line endings' do
+        it 'keeps the line endings unchanged' do
+          page = create_page_file("first\nsecond\n")
+
+          expect(page.update(content: "first\nsecond\nthird\n")).to be_truthy
+
+          page = wiki.find_page('Home')
+
+          expect(stored_content(page)).to eq("first\nsecond\nthird\n")
+        end
+      end
+
+      context 'when the content is nil' do
+        it 'keeps the existing page content' do
+          page = create_page_file("first\nsecond\n")
+
+          expect(page.update(content: nil)).to be_truthy
+
+          page = wiki.find_page('Home')
+
+          expect(stored_content(page)).to eq("first\nsecond\n")
+        end
+      end
+    end
+  end
+
   describe "#delete" do
     it "deletes the page and returns true", :aggregate_failures do
       page = create_wiki_page(container)
@@ -792,82 +852,6 @@ RSpec.shared_examples 'wiki_page' do |container_type|
         expect(deleted).to be(false)
         expect(wiki.error_message).to match(/Gitaly broken in this spec/)
         expect(wiki.list_pages.length).to be(1)
-      end
-    end
-  end
-
-  describe "#versions" do
-    subject { create_wiki_page(container) }
-
-    before do
-      3.times { |i| subject.update(content: "content #{i}") }
-    end
-
-    context 'when number of versions is less than the default paginated per page' do
-      it "returns an array of all commits for the page" do
-        expect(subject.versions).to be_a(::CommitCollection)
-        expect(subject.versions.length).to eq(4)
-        expect(subject.versions.first.id).to eql(subject.last_version.id)
-      end
-    end
-
-    context 'when number of versions is more than the default paginated per page' do
-      before do
-        allow(Kaminari.config).to receive(:default_per_page).and_return(3)
-      end
-
-      it "returns an arrary containing the first page of commits for the page" do
-        expect(subject.versions).to be_a(::CommitCollection)
-        expect(subject.versions.length).to eq(3)
-        expect(subject.versions.first.id).to eql(subject.last_version.id)
-      end
-
-      it "returns an arrary containing the second page of commits for the page with options[:page] = 2" do
-        versions = subject.versions(page: 2)
-        expect(versions).to be_a(::CommitCollection)
-        expect(versions.length).to eq(1)
-      end
-    end
-
-    context "when wiki repository's default is updated" do
-      before do
-        force_wiki_change_branch
-      end
-
-      it "returns the correct versions in the default branch" do
-        page = container.wiki.find_page(subject.title)
-
-        expect(page.versions).to be_a(::CommitCollection)
-        expect(page.versions.length).to eq(4)
-        expect(page.versions.first.id).to eql(page.last_version.id)
-
-        page.update(content: "final content")
-        expect(page.versions.length).to eq(5)
-      end
-    end
-  end
-
-  describe "#count_versions" do
-    subject { create_wiki_page(container) }
-
-    it "returns the total numbers of commits" do
-      expect do
-        3.times { |i| subject.update(content: "content #{i}") }
-      end.to change { subject.count_versions }.from(1).to(4)
-    end
-
-    context "when wiki repository's default is updated" do
-      before do
-        subject
-        force_wiki_change_branch
-      end
-
-      it "returns the correct number of versions in the default branch" do
-        page = container.wiki.find_page(subject.title)
-        expect(page.count_versions).to eq(1)
-
-        page.update(content: "final content")
-        expect(page.count_versions).to eq(2)
       end
     end
   end
@@ -1026,9 +1010,9 @@ RSpec.shared_examples 'wiki_page' do |container_type|
   describe '#historical?' do
     let!(:container) { create(container_type) }
     let(:wiki) { subject.wiki }
-    let(:old_version) { subject.versions.last.id }
+    let(:old_version) { wiki_page_versions(subject).last.id }
     let(:old_page) { wiki.find_page(subject.title, old_version) }
-    let(:latest_version) { subject.versions.first.id }
+    let(:latest_version) { wiki_page_versions(subject).first.id }
     let(:latest_page) { wiki.find_page(subject.title, latest_version) }
 
     subject { create_wiki_page(container) }
@@ -1193,7 +1177,7 @@ RSpec.shared_examples 'wiki_page' do |container_type|
     include_context 'when subject is a persisted page'
 
     it 'returns a diff instance' do
-      diffs = subject.diffs(foo: 'bar')
+      diffs = subject.diffs({ foo: 'bar' })
 
       expect(diffs).to be_a(Gitlab::Diff::FileCollection::WikiPage)
       expect(diffs.diffable).to be_a(Commit)
@@ -1204,6 +1188,14 @@ RSpec.shared_examples 'wiki_page' do |container_type|
         paths: [subject.path],
         foo: 'bar'
       )
+    end
+
+    context 'with a previous path' do
+      it 'includes the previous path in the diff' do
+        diffs = subject.diffs({}, previous_path: 'previous/path.md')
+
+        expect(diffs.diff_options).to include(paths: ['previous/path.md', subject.path])
+      end
     end
   end
 

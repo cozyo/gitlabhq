@@ -311,12 +311,102 @@ export const timeoutsWithoutFindings = {
   counts: {},
 };
 
+// Relation rows as Gitlab::Database::Diagnostics::Checks::PlannerStatistics emits them:
+// problems first, then by heap size. Only partitioned tables carry an estimate and an interval.
+export const plannerStatisticsRelations = [
+  {
+    schema_name: 'public',
+    table_name: 'ci_builds',
+    kind: 'table',
+    heap_bytes: 2147483648,
+    last_analyze: null,
+    last_autoanalyze: null,
+    analyze_age_seconds: null,
+    modifications_since_analyze: 0,
+    status: 'missing',
+  },
+  {
+    schema_name: 'public',
+    table_name: 'audit_events',
+    kind: 'partitioned_table',
+    heap_bytes: 536870912,
+    last_analyze: '2026-10-01T00:00:00.000Z',
+    last_autoanalyze: null,
+    analyze_age_seconds: 1296000,
+    estimated_rows: 1200000,
+    analyze_interval: 604800,
+    status: 'stale',
+  },
+  {
+    schema_name: 'public',
+    table_name: 'p_ci_builds',
+    kind: 'partitioned_table',
+    heap_bytes: 3221225472,
+    last_analyze: '2026-10-15T00:00:00.000Z',
+    last_autoanalyze: null,
+    analyze_age_seconds: 86400,
+    estimated_rows: 9000000,
+    analyze_interval: 259200,
+    status: null,
+  },
+];
+
+export const plannerStatistics = {
+  stats_reset: '2026-09-01T00:00:00.000Z',
+  relations: plannerStatisticsRelations,
+  relations_capped: false,
+  findings: [
+    {
+      severity: 'error',
+      code: 'statistics_missing',
+      message:
+        '1 large table has no planner statistics, so PostgreSQL can choose bad query plans for it.',
+    },
+    {
+      severity: 'warning',
+      code: 'partitioned_statistics_stale',
+      message: '1 partitioned table was last analyzed more than twice its expected interval ago.',
+    },
+  ],
+  severity: 'error',
+  counts: { error: 1, warning: 1 },
+};
+
+export const plannerStatisticsWithoutFindings = {
+  stats_reset: null,
+  relations: [plannerStatisticsRelations[2]],
+  relations_capped: false,
+  findings: [],
+  severity: null,
+  counts: {},
+};
+
+export const plannerStatisticsEmpty = {
+  stats_reset: null,
+  relations: [],
+  relations_capped: false,
+  findings: [],
+  severity: null,
+  counts: {},
+};
+
 export const databaseInformationResults = {
+  databases: {
+    main: {
+      timeouts: timeoutsWithoutFindings,
+      planner_statistics: plannerStatisticsWithoutFindings,
+      vacuums: vacuumActivity,
+      vacuum_activity_available: true,
+      autovacuum_config: autovacuumConfig,
+    },
+  },
+};
+
+export const searchPathInformationResults = {
   databases: {
     main: {
       current_user: 'gitlab',
       search_path: '"$user", public',
-      timeouts: timeoutsWithoutFindings,
       schemas: [
         { name: 'public', current: true, owner: 'postgres' },
         { name: 'gitlab_partitions_dynamic', current: false, owner: 'postgres' },
@@ -325,14 +415,11 @@ export const databaseInformationResults = {
       findings: [],
       severity: null,
       counts: {},
-      vacuums: vacuumActivity,
-      vacuum_activity_available: true,
-      autovacuum_config: autovacuumConfig,
     },
   },
 };
 
-export const databaseInformationWithFindings = {
+export const searchPathInformationWithFindings = {
   databases: {
     main: {
       current_user: 'gitlab',
@@ -566,4 +653,65 @@ export const autovacuumConfigHealthy = {
   counts: {},
   table_overrides: [],
   scale_factor_risks: [],
+};
+
+// The unattributed row comes back first here, as pg_ash ranks it by load.
+export const activeSessionHistoryQueries = [
+  {
+    query_id: null,
+    query_text: null,
+    avg_aas: 0.6,
+    peak_aas: 1,
+    p99_aas: 1,
+    pct: 48.13,
+  },
+  {
+    query_id: '-7134873239275742000',
+    query_text: 'select pg_advisory_lock($1), pg_advisory_unlock($1)',
+    avg_aas: 0.4,
+    peak_aas: 4,
+    p99_aas: 4,
+    pct: 41.5,
+  },
+  {
+    query_id: '2056750108613291649',
+    query_text: null,
+    avg_aas: 0.12,
+    peak_aas: null,
+    p99_aas: null,
+    pct: 10.37,
+  },
+];
+
+export const activeSessionHistorySummary = {
+  installed: true,
+  window: { from: '2026-10-15T08:58:00Z', to: '2026-10-15T09:59:00Z' },
+  sampling_enabled: true,
+  coverage: { from: '2026-10-15T08:58:00Z', to: '2026-10-15T09:59:00Z', source: 'rollup_1m' },
+  wait_event_types: [
+    { wait_event_type: 'Lock', avg_aas: 3.95, peak_aas: 4, p99_aas: 4, pct: 62.5 },
+    { wait_event_type: 'CPU*', avg_aas: 0, peak_aas: null, p99_aas: null, pct: 37.5 },
+  ],
+  top_queries: activeSessionHistoryQueries,
+};
+
+// One bucket a minute over the summary window. Lock is busiest from 09:10 to
+// 09:14, no minute is sampled at 09:30, and at 09:40 only CPU* is.
+const timelineBucket = (minute, load) => ({
+  bucket_start: new Date(Date.UTC(2026, 9, 15, 8, 58 + minute)).toISOString().replace('.000', ''),
+  source: 'rollup_1m',
+  avg_aas: load,
+  peak_aas: load,
+  p99_aas: load,
+});
+const timeline = (load) =>
+  Array.from({ length: 61 }, (_, minute) => timelineBucket(minute, load(minute)));
+
+export const activeSessionHistoryTimelines = {
+  Lock: timeline((minute) => {
+    if (minute === 32 || minute === 42) return null;
+
+    return minute >= 12 && minute <= 16 ? 4 : 1;
+  }),
+  'CPU*': timeline((minute) => (minute === 32 ? null : 0.5)),
 };

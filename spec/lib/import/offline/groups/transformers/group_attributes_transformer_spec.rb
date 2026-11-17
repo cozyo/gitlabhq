@@ -74,6 +74,14 @@ RSpec.describe Import::Offline::Groups::Transformers::GroupAttributesTransformer
       expect(transformed_data).not_to have_key('organization_id')
     end
 
+    context 'when the source share_with_group_lock is NULL' do
+      let(:data) { super().merge('share_with_group_lock' => nil) }
+
+      it 'keeps the group locked' do
+        expect(transformed_data['share_with_group_lock']).to be(true)
+      end
+    end
+
     context 'when data is nil' do
       let(:data) { nil }
 

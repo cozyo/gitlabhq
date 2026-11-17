@@ -144,24 +144,6 @@ module CommitsHelper
     }
   end
 
-  def conditionally_paginate_diff_files(diffs, paginate:, page:, per:)
-    if paginate
-      diff_files = diffs.diff_files.to_a
-      project = diffs.project
-      repo = project.repository
-
-      Gitlab::Utils::BatchLoader.clear_key([:repository_blobs, repo,
-        Gitlab::Diff::FileCollection::MergeRequestDiffBase.max_blob_size])
-      Gitlab::Utils::BatchLoader.clear_key([:repository_blobs, repo, Gitlab::Git::Blob::MAX_DATA_DISPLAY_SIZE])
-
-      Kaminari.paginate_array(diff_files).page(page).per(per).tap do |diff_files|
-        diff_files.each(&:add_blobs_to_batch_loader)
-      end
-    else
-      diffs.diff_files
-    end
-  end
-
   def local_committed_date(commit, user)
     server_timezone = Time.zone
     user_timezone = user.timezone if user
@@ -317,3 +299,5 @@ module CommitsHelper
     end
   end
 end
+
+CommitsHelper.prepend_mod_with('CommitsHelper')

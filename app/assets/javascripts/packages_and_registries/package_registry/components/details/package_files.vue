@@ -133,7 +133,10 @@ export default {
       return this.selectedReferences.length > 0;
     },
     areAllFilesSelected() {
-      return this.packageFiles.length > 0 && this.packageFiles.every(this.isSelected);
+      return (
+        this.packageFiles.length > 0 &&
+        this.packageFiles.every((packageFile) => this.isSelected(packageFile))
+      );
     },
     filesTableRows() {
       return this.packageFiles.map((pf) => ({

@@ -23,11 +23,21 @@ module Gitlab
           end
 
           # Applies the GranularScope directives to a type or mutation class.
+          #
+          # `parent_authorizes:` skips the type's own check, like `skip_reason: :parent_authorizes`,
+          # and names the permissions that every field returning the type checks on its parent.
           def authorize_granular_token(
             permissions: nil, boundary_type: nil, boundary: nil, boundary_argument: nil,
-            boundaries: nil, skip_reason: nil, assignable_when: nil)
+            boundaries: nil, skip_reason: nil, assignable_when: nil, parent_authorizes: nil)
             other_args = { permissions:, boundary_type:, boundary:, boundary_argument:, boundaries:,
                            assignable_when: }
+
+            if parent_authorizes
+              raise ArgumentError, '`parent_authorizes:` cannot be combined with `skip_reason:`' if skip_reason
+
+              return apply_skip_directive(:parent_authorizes, other_args, parent_authorizes)
+            end
+
             return apply_skip_directive(skip_reason, other_args) if skip_reason
 
             raise ArgumentError, 'missing keyword: :permissions' if permissions.nil?
@@ -50,10 +60,13 @@ module Gitlab
             scopes.map { |b| b.merge(assignable_when: Array.wrap(assignable_when) | Array.wrap(b[:assignable_when])) }
           end
 
-          def apply_skip_directive(reason, other_args)
+          def apply_skip_directive(reason, other_args, parent_authorizes = nil)
             validate_skip_authorization!(other_args)
 
-            directive Directives::Authz::GranularScope, skip_reason: reason.to_s
+            directive Directives::Authz::GranularScope, **{
+              skip_reason: reason.to_s,
+              parent_authorizes: parent_authorizes && Array.wrap(parent_authorizes).map(&:to_s)
+            }.compact
           end
 
           def validate_skip_authorization!(other_args)

@@ -5,8 +5,8 @@ classes:
 feature_categories:
 - importers
 description: Maps one continuously-synced GitHub object to the GitLab issue, merge
-  request, or note it produced, so replayed provider updates converge on the same
-  local record.
+  request, note, or release it produced, so replayed provider updates converge on
+  the same local record.
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255079
 milestone: '19.5'
 gitlab_schema: gitlab_main_org

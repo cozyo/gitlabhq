@@ -234,6 +234,9 @@ module LoginHelpers
   #   2. Reloads routes
   #   3. Re-aliases missing provider actions on OmniauthCallbacksController
   #
+  # Outside an example (for example in before_all), nothing is tagged, so the
+  # caller must call restore_provider_routes itself, for example in after(:all).
+  #
   # Do NOT manipulate routes.disable_clear_and_finalize or draw provider
   # routes directly - the cleanup won't run and state will leak.
   def prepare_provider_route(provider_name)
@@ -252,21 +255,26 @@ module LoginHelpers
 
     # Tag the example so the after hook in spec/support/omniauth.rb
     # calls cleanup_provider_routes after the test.
-    RSpec.current_example.metadata[:provider_routes_modified] = true
+    RSpec.current_example&.metadata&.store(:provider_routes_modified, true)
   end
 
   # Reverses the global side effects of prepare_provider_route.
   # Called from the after hook in spec/support/omniauth.rb.
-  #
+  def cleanup_provider_routes
+    return restore_provider_routes unless RSpec.current_example.metadata[:type] == :feature
+
+    # The page can still send requests here. Keep them blocked until the routes
+    # are redrawn, or one that arrives mid-reload fails with a RoutingError.
+    block_and_wait_for_requests_complete { restore_provider_routes }
+  end
+
   # Must restore:
   # 1. The route set flag so subsequent draws clear/finalize properly.
   # 2. The full route table via reload_routes!.
   # 3. Any provider actions on OmniauthCallbacksController that were lost
   #    when the controller was autoloaded while Provider.providers was
   #    stubbed to a subset (e.g. only [:saml]).
-  def cleanup_provider_routes
-    block_and_wait_for_requests_complete if RSpec.current_example.metadata[:type] == :feature
-
+  def restore_provider_routes
     Rails.application.routes.disable_clear_and_finalize = false
     Rails.application.reload_routes!
 

@@ -5,6 +5,7 @@ import { sprintf } from '~/locale';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { AVAILABILITY_STATUS } from '~/set_status_modal/constants';
 import UserPopover from '~/vue_shared/components/user_popover/user_popover.vue';
+import UserStatusBubble from '~/vue_shared/components/user_status_bubble.vue';
 import {
   I18N_USER_BLOCKED,
   I18N_USER_LEARN,
@@ -195,7 +196,7 @@ describe('User Popover Component', () => {
       expect(findBio().text()).toBe('hello');
     });
 
-    it('shows icon for bio', () => {
+    it('does not show an icon for bio', () => {
       const user = {
         ...DEFAULT_PROPS.user,
         bioHtml,
@@ -205,7 +206,7 @@ describe('User Popover Component', () => {
 
       expect(
         wrapper.findAllComponents(GlIcon).filter((icon) => icon.props('name') === 'profile'),
-      ).toHaveLength(1);
+      ).toHaveLength(0);
     });
 
     it('shows icon for work information', () => {
@@ -248,7 +249,16 @@ describe('User Popover Component', () => {
       createWrapper({ user });
 
       expect(findUserStatus().exists()).toBe(true);
-      expect(wrapper.text()).toContain('Hello World');
+      expect(findUserStatus().text()).toBe('Hello World');
+      expect(findUserStatus().find('gl-emoji').exists()).toBe(false);
+    });
+
+    it('renders the status in a status bubble', () => {
+      const user = { ...DEFAULT_PROPS.user, status: { message_html: 'Hello World' } };
+
+      createWrapper({ user });
+
+      expect(wrapper.findComponent(UserStatusBubble).element).toBe(findUserStatus().element);
     });
 
     it('should show message and emoji', () => {
@@ -260,8 +270,8 @@ describe('User Popover Component', () => {
       createWrapper({ user });
 
       expect(findUserStatus().exists()).toBe(true);
-      expect(wrapper.text()).toContain('Hello World');
-      expect(wrapper.html()).toContain('<gl-emoji data-name="basketball_player"');
+      expect(findUserStatus().text()).toContain('Hello World');
+      expect(findUserStatus().html()).toContain('<gl-emoji data-name="basketball_player"');
     });
 
     it('should show only emoji', () => {
@@ -273,7 +283,7 @@ describe('User Popover Component', () => {
       createWrapper({ user });
 
       expect(findUserStatus().exists()).toBe(true);
-      expect(wrapper.html()).toContain('<gl-emoji data-name="basketball_player"');
+      expect(findUserStatus().html()).toContain('<gl-emoji data-name="basketball_player"');
     });
 
     it('hides the div when status is null', () => {
@@ -686,22 +696,6 @@ describe('User Popover Component', () => {
       createWrapper({}, target);
 
       expect(findRecommendationReason().exists()).toBe(false);
-    });
-  });
-
-  describe('when the target has a recommendation created at date', () => {
-    const target = document.createElement('a');
-    target.classList.add('js-user-link');
-
-    it('renders the recommendation created at date', () => {
-      target.dataset.recommendationReason = 'Owns the changed files.';
-      target.dataset.recommendationCreatedAt = '2026-09-20T10:00:00Z';
-
-      createWrapper({}, target);
-
-      expect(wrapper.find('[data-testid="user-popover-recommendation-created-at"]').exists()).toBe(
-        true,
-      );
     });
   });
 });

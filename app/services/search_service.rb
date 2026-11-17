@@ -61,7 +61,8 @@ class SearchService
   strong_memoize_attr :show_snippets?
 
   delegate :scope, to: :search_service
-  delegate :valid_terms_count?, :valid_query_length?, to: :params
+  delegate :valid_terms_count?, :valid_query_length?, :valid_date_params?, :invalid_date_params,
+    :valid_assignee_ids?, :oversized_assignee_id_params, :malformed_assignee_id_params, to: :params
 
   def search_results
     abuse_detected? ? ::Search::EmptySearchResults.new : search_service.execute

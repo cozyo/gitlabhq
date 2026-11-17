@@ -43,7 +43,10 @@ class SwapColumnsForCiSourcesPipelinesBigintConversion < Gitlab::Database::Migra
     with_lock_retries(raise_on_exhaustion: true) do
       # Swap columns
       COLUMNS.each do |column|
-        swap_columns(TABLE_NAME, column, convert_to_bigint_column(column))
+        # swap_not_null_check_names below already exchanges the names, and letting the helper
+        # do it as well would swap them back.
+        swap_columns(TABLE_NAME, column, convert_to_bigint_column(column),
+          swap_check_constraint_names: false)
         swap_columns_default(TABLE_NAME, column, convert_to_bigint_column(column))
       end
 

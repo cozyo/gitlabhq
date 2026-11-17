@@ -1,7 +1,7 @@
 <script>
 import { GlBadge, GlPagination, GlSearchBoxByType, GlTab, GlTabs, GlLoadingIcon } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import { updateHistory, setUrlParams, queryToObject } from '~/lib/utils/url_utility';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import pageInfoQuery from '~/graphql_shared/client/page_info.query.graphql';
@@ -81,17 +81,6 @@ export default {
     },
   },
   inject: ['newEnvironmentPath', 'canCreateEnvironment', 'helpPagePath'],
-  i18n: {
-    newEnvironmentButtonLabel: s__('Environments|New environment'),
-    reviewAppButtonLabel: s__('Environments|Enable review apps'),
-    cleanUpEnvsButtonLabel: s__('Environments|Clean up environments'),
-    active: __('Active'),
-    stopped: __('Stopped'),
-    searchPlaceholder: s__('Environments|Search by environment name'),
-    name: s__('Environments|Name'),
-    deployments: s__('Environments|Deployments'),
-    actions: s__('Environments|Actions'),
-  },
   modalId: 'enable-review-app-info',
   stopStaleEnvsModalId: 'stop-stale-environments-modal',
   data() {
@@ -161,7 +150,7 @@ export default {
       }
 
       return {
-        text: this.$options.i18n.newEnvironmentButtonLabel,
+        text: s__('Environments|New environment'),
         attributes: {
           href: this.newEnvironmentPath,
           category: 'primary',
@@ -178,7 +167,7 @@ export default {
       }
 
       return {
-        text: this.$options.i18n.reviewAppButtonLabel,
+        text: s__('Environments|Enable review apps'),
         attributes: {
           variant: 'default',
         },
@@ -190,7 +179,7 @@ export default {
       }
 
       return {
-        text: this.$options.i18n.cleanUpEnvsButtonLabel,
+        text: s__('Environments|Clean up environments'),
         attributes: {
           variant: 'default',
         },
@@ -290,7 +279,7 @@ export default {
           @click="setScope($options.ENVIRONMENTS_SCOPE.ACTIVE)"
         >
           <template #title>
-            <span>{{ $options.i18n.active }}</span>
+            <span>{{ __('Active') }}</span>
             <gl-badge class="gl-tab-counter-badge">
               <gl-loading-icon v-if="loading" label="" variant="dots" :inline="true" />
               <span v-else>{{ activeCount }}</span>
@@ -302,7 +291,7 @@ export default {
           @click="setScope($options.ENVIRONMENTS_SCOPE.STOPPED)"
         >
           <template #title>
-            <span>{{ $options.i18n.stopped }}</span>
+            <span>{{ __('Stopped') }}</span>
 
             <gl-badge class="gl-tab-counter-badge">
               <gl-loading-icon v-if="loading" label="" variant="dots" :inline="true" />
@@ -314,7 +303,7 @@ export default {
       <gl-search-box-by-type
         class="gl-mb-4"
         :value="search"
-        :placeholder="$options.i18n.searchPlaceholder"
+        :placeholder="s__('Environments|Search by environment name')"
         :is-loading="loading"
         @input="setSearch"
     /></template>
@@ -325,9 +314,9 @@ export default {
         class="gl-border-t gl-border-b gl-hidden @lg/panel:gl-flex"
         data-testid="environments-table-header"
       >
-        <div class="gl-w-1/5 gl-p-4 gl-font-bold">{{ $options.i18n.name }}</div>
-        <div class="gl-w-3/5 gl-p-4 gl-font-bold">{{ $options.i18n.deployments }}</div>
-        <div class="gl-p-4 gl-font-bold">{{ $options.i18n.actions }}</div>
+        <div class="gl-w-1/5 gl-p-4 gl-font-bold">{{ s__('Environments|Name') }}</div>
+        <div class="gl-w-3/5 gl-p-4 gl-font-bold">{{ s__('Environments|Deployments') }}</div>
+        <div class="gl-p-4 gl-font-bold">{{ s__('Environments|Actions') }}</div>
       </div>
       <environment-folder
         v-for="folder in folders"

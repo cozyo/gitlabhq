@@ -77,7 +77,7 @@ describe('system note component', () => {
       'merge',
       'merge-request-close',
       'issue-close',
-      'issues',
+      'work-item-issue',
       'error',
       'review-warning',
       'comment-lines',
@@ -90,6 +90,22 @@ describe('system note component', () => {
       createComponent({ note: { ...props.note, system_note_icon_name: icon } });
       expect(vm.find('[data-testid="timeline-icon"]').exists()).toBe(true);
     });
+  });
+
+  it.each`
+    noteableType      | icon
+    ${'Issue'}        | ${'issue-open-m'}
+    ${'MergeRequest'} | ${'merge-request-open'}
+  `('renders the $icon icon for reopened notes on $noteableType', ({ noteableType, icon }) => {
+    createComponent({
+      note: {
+        ...props.note,
+        system_note_icon_name: 'work-item-issue',
+        noteable_type: noteableType,
+      },
+    });
+
+    expect(vm.findComponent('[data-testid="timeline-icon"]').props('name')).toBe(icon);
   });
 
   // Redcarpet Markdown renderer wraps text in `<p>` tags

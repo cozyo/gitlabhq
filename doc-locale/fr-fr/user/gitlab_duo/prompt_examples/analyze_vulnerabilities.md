@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Duo Chat
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Analysez les vulnérabilités de sécurité et hiérarchisez les corrections en fonction de l'impact sur l'entreprise."
 title: Analyser les vulnérabilités de sécurité et hiérarchiser les corrections
 ---

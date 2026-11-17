@@ -70,4 +70,6 @@ RSpec.describe DeployKeysProjectPolicy do
       end
     end
   end
+
+  it { expect(described_class).to delegate_to(ProjectPolicy) }
 end

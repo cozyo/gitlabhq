@@ -189,7 +189,7 @@ RSpec.describe Ci::AuthJobFinder, feature_category: :continuous_integration do
       end
     end
 
-    it 'raises error if the the project is missing' do
+    it 'raises error if the project is missing' do
       expect(finder).to receive(:find_job_by_token).and_return(job)
       expect(job).to receive(:project).and_return(nil)
 
@@ -199,7 +199,7 @@ RSpec.describe Ci::AuthJobFinder, feature_category: :continuous_integration do
       end
     end
 
-    it 'raises error if the the project is being removed' do
+    it 'raises error if the project is being removed' do
       project = instance_double(Project)
 
       expect(finder).to receive(:find_job_by_token).and_return(job)

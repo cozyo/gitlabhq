@@ -26,7 +26,7 @@ RSpec.describe ContainerRegistry::Protection::UpdateRuleService, '#execute', fea
     let(:expected_attributes) { params }
 
     it_behaves_like 'returning a success service response' do
-      it do
+      it 'has no errors and returns the rule with the expected attributes in the payload' do
         is_expected.to have_attributes(
           errors: be_blank,
           payload: {
@@ -45,7 +45,7 @@ RSpec.describe ContainerRegistry::Protection::UpdateRuleService, '#execute', fea
 
   shared_examples 'an erroneous service response with side effect' do |message: nil|
     it_behaves_like 'returning an error service response', message: message do
-      it do
+      it 'has errors and returns no rule in the payload' do
         is_expected.to have_attributes(
           errors: be_present,
           payload: { container_registry_protection_rule: nil }
@@ -126,7 +126,7 @@ RSpec.describe ContainerRegistry::Protection::UpdateRuleService, '#execute', fea
     it_behaves_like 'an erroneous service response with side effect',
       message: ['Repository path pattern has already been taken']
 
-    it do
+    it 'does not change the repository path pattern of the other existing rule' do
       expect { service_execute }.not_to(
         change { other_existing_container_registry_protection_rule.reload.repository_path_pattern }
       )

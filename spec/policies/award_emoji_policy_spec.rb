@@ -51,4 +51,8 @@ RSpec.describe AwardEmojiPolicy do
     include_examples 'when the user can read the awardable'
     include_examples 'when the user cannot read the awardable'
   end
+
+  describe 'delegation' do
+    it { expect(described_class).to delegate_to(IssuePolicy) }
+  end
 end

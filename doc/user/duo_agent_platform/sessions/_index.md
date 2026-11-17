@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: View and manage the status and execution data for agents and flows you have run.
 title: Sessions
 ---
@@ -25,7 +25,7 @@ Sessions are created by GitLab Duo Agentic Chat and foundational flows in the ID
   [classic layout](../../gitlab_duo_chat/agentic_chat.md#change-the-layout-in-your-ide).
 - Sessions created by GitLab Duo Chat. These sessions are visible on the right sidebar
   by selecting **GitLab Duo Chat history**.
-- Flows that are invoked by triggers. These sessions are visible in the UI under **AI** > **Sessions**.
+- Flows that are invoked by automations. These sessions are visible in the UI under **AI** > **Sessions**.
 
 ## View sessions for your project
 
@@ -49,12 +49,6 @@ To view sessions you've triggered:
 
 ### Triage sessions in the session inbox
 
-{{< details >}}
-
-- Status: Experiment
-
-{{< /details >}}
-
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/616493) in GitLab 19.4 as an
@@ -63,15 +57,15 @@ To view sessions you've triggered:
   `duo_panel_session_inbox`. Disabled by default.
 - [Changed](https://gitlab.com/gitlab-org/gitlab/-/issues/621748) in GitLab 19.5 to also
   require the GitLab Duo experiment and beta features setting.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/634559) in GitLab 19.6.
+  Feature flag `duo_panel_session_inbox` removed. The GitLab Duo experiment and beta features
+  setting is no longer required.
 
 {{< /history >}}
 
 The session list in the right sidebar has two tabs: **Needs a decision** and **All**.
 **Needs a decision** shows sessions that wait for you to approve or respond to an agent action.
 **All** shows every session you've triggered.
-
-To see the tabs, [GitLab Duo experiment and beta features](../../gitlab_duo/turn_on_off.md)
-must be turned on. Without it, the sidebar shows a single list of sessions.
 
 ## GitLab Duo Agentic Chat sessions
 

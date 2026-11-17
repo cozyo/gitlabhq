@@ -5,6 +5,8 @@ module Types
     class Deployment < BasePermissionType
       graphql_name 'DeploymentPermissions'
 
+      authorize_granular_token parent_authorizes: :read_deployment
+
       abilities :destroy_deployment
       ability_field :update_deployment, calls_gitaly: true
     end

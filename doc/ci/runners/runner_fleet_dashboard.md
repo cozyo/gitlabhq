@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: CI Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Runner fleet dashboard for administrators
 ---
 
@@ -39,7 +39,7 @@ Status: Beta
 The following metrics are available in the runner fleet dashboard:
 
 > [!note]
-> To view **Runner usage** and **Wait time to pick a job** metrics, you must configure the [ClickHouse integration](../../integration/clickhouse.md).
+> To view {{< ui text="Runners|Runner Usage" >}} and {{< ui text="Runners|Wait time to pick a job" >}} metrics, you must configure the [ClickHouse integration](../../integration/clickhouse.md).
 >
 > <i class="fa-youtube-play" aria-hidden="true"></i>
 > For an overview, see [setting up runner fleet dashboard with ClickHouse](https://www.youtube.com/watch?v=YpGV95Ctbpk).
@@ -58,13 +58,13 @@ The following metrics are available in the runner fleet dashboard:
 Prerequisites:
 
 - You must be an administrator.
-- To view metrics for **Runner usage** and **Wait time to pick a job**, you must configure the [ClickHouse integration](../../integration/clickhouse.md).
+- To view metrics for {{< ui text="Runners|Runner Usage" >}} and {{< ui text="Runners|Wait time to pick a job" >}}, you must configure the [ClickHouse integration](../../integration/clickhouse.md).
 
 To view the runner fleet dashboard:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **CI/CD** > **Runners**.
-1. Select **Fleet dashboard**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|CI/CD" >}} > {{< ui text="Runners" >}}.
+1. Select {{< ui text="Runners|Fleet dashboard" >}}.
 
 ## Export compute minutes used by instance runners
 
@@ -78,7 +78,7 @@ CSV file shows the runner type and job status for each project. The CSV is sent 
 
 To export compute minutes used by instance runners:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **CI/CD** > **Runners**.
-1. Select **Fleet dashboard**.
-1. Select **Export CSV**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|CI/CD" >}} > {{< ui text="Runners" >}}.
+1. Select {{< ui text="Runners|Fleet dashboard" >}}.
+1. Select {{< ui text="Runners|Export as CSV" >}}.

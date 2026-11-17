@@ -10,6 +10,20 @@ RSpec.describe Branches::DeleteMergedService, feature_category: :source_code_man
   let(:project) { create(:project, :repository) }
 
   describe '#execute' do
+    context 'when there are no merged branches' do
+      before do
+        allow(project.repository).to receive(:merged_branch_names).and_return([])
+      end
+
+      it 'skips merge request queries and deletes nothing', :aggregate_failures do
+        expect(project).not_to receive(:origin_merge_requests)
+        expect(project).not_to receive(:merge_requests)
+        expect(::Branches::DeleteService).not_to receive(:new)
+
+        service.execute
+      end
+    end
+
     it 'deletes a branch that was merged' do
       service.execute
 

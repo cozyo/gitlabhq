@@ -268,6 +268,7 @@ export default {
       icon="pencil"
       category="tertiary"
       class="@max-sm/discussion:gl-hidden"
+      data-testid="note-edit-button"
       @click="$emit('start-editing')"
     />
     <gl-button

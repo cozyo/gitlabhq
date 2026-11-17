@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to retrieve CI/CD job details, retry and cancel jobs, run manual jobs, and access job logs.
 title: Jobs API
 ---
@@ -14,6 +14,11 @@ title: Jobs API
 {{< /details >}}
 
 Use this API to interact with [CI/CD jobs](../ci/jobs/_index.md).
+
+The `artifacts_file` attribute shows up in a job response as long as the archive is
+downloadable, even after `artifacts_expire_at` has passed. Artifacts kept by the
+[**Keep artifacts from most recent successful jobs**](../ci/jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs)
+setting do not expire.
 
 ## List all jobs for a project
 
@@ -310,7 +315,7 @@ Example of response:
       "architecture": "amd64",
       "created_at": "2024-05-01T10:12:02.507Z",
       "contacted_at": "2024-05-07T06:30:09.355Z",
-      "ip_address": "127.0.0.1",
+      "ip_address": "127.0.0.1"
     },
     "stage": "test",
     "status": "failed",
@@ -787,6 +792,9 @@ Possible response status codes:
 
 Cancel a single job of a project.
 
+If you exceed the [job cancellation rate limits](../administration/cicd/limits.md#job-cancellation-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
+
 ```plaintext
 POST /projects/:id/jobs/:job_id/cancel
 ```
@@ -853,12 +861,12 @@ Example of response:
 
 Retry a single job of a project
 
+If you exceed the [job retry rate limits](../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
+
 ```plaintext
 POST /projects/:id/jobs/:job_id/retry
 ```
-
-If you exceed the [job retry rate limits](../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits),
-this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
 
 | Attribute    | Type              | Required | Description |
 |--------------|-------------------|----------|-------------|
@@ -919,12 +927,12 @@ Example of response:
 
 Erase a single job of a project (remove job artifacts and a job log)
 
+If you exceed the [job erasure rate limits](../administration/cicd/limits.md#job-erasure-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
+
 ```plaintext
 POST /projects/:id/jobs/:job_id/erase
 ```
-
-If you exceed the [job erasure rate limits](../administration/cicd/limits.md#job-erasure-rate-limits),
-this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
 
 Parameters
 
@@ -996,12 +1004,12 @@ Example of response:
 
 For a job in manual status, trigger an action to start the job.
 
+If you exceed the [manual job run rate limits](../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
+
 ```plaintext
 POST /projects/:id/jobs/:job_id/play
 ```
-
-If you exceed the [manual job run rate limits](../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits),
-this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
 
 | Attribute                  | Type              | Required | Description |
 |----------------------------|-------------------|----------|-------------|

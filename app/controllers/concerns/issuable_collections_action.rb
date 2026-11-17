@@ -32,9 +32,7 @@ module IssuableCollectionsAction
   # -- Instance variables needed to pass data to views
   def merge_requests
     respond_to do |format|
-      format.html do
-        render_merge_requests
-      end
+      format.html
       format.atom do
         render_merge_requests
         render layout: 'xml'
@@ -56,7 +54,7 @@ module IssuableCollectionsAction
     case action_name
     when 'issues', 'work_items'
       Issue::SORTING_PREFERENCE_FIELD
-    when 'merge_requests', 'search_merge_requests'
+    when 'merge_requests'
       MergeRequest::SORTING_PREFERENCE_FIELD
     end
   end
@@ -65,7 +63,7 @@ module IssuableCollectionsAction
     case action_name
     when 'issues', 'issues_calendar', 'work_items', 'work_items_calendar'
       IssuesFinder
-    when 'merge_requests', 'search_merge_requests'
+    when 'merge_requests'
       MergeRequestsFinder
     end
   end

@@ -57,6 +57,50 @@ Publishing stays a single job. It groups principles by owning team and builds
 each team's branch against one shared working tree, so it cannot be split the
 way distillation can.
 
+When reusing an open sync MR, publishing skips the branch if any MR commit
+has an author or committer email different from the configured Git author.
+Checking the committer also catches a reviewer who amends a generated commit.
+It also skips the branch if commit ownership cannot be verified. This preserves
+reviewer fixes without opening a replacement MR or closing the existing one.
+Publication stops if account or MR discovery fails.
+
+Every push uses an explicit force-with-lease, so commits pushed after the
+ownership check are never overwritten:
+
+- An adopted branch is leased at the MR head verified during discovery.
+- A missing branch gets a create-only lease.
+- An existing branch without an open MR, such as the reconcile branch after its
+  MR closes or a dated branch left behind by a failed run, is replaced only if
+  every commit beyond the default branch was authored and committed by the
+  distiller account. Otherwise publication of that branch fails and the branch
+  is preserved for a human to inspect.
+
+When regeneration produces no changes, the existing MR stays open for a human
+to close: its remote branch might contain a concurrent reviewer fix.
+
+For adopted team, tooling, and metadata MRs, the distiller posts a notice when
+publication is frozen or regeneration produces no publishable changes.
+The notice asks a human to review and merge the existing changes or close the
+MR if obsolete. Only one notice is posted per MR, even if the reason changes later.
+The distiller checks every page of notes for its own notice marker;
+note lookup or posting failures warn without changing publication behavior.
+The notice mentions assigned reviewers except the distiller account and Duo.
+MRs without reviewers, including tooling MRs, still receive a notice but may
+have no human notification recipients unless someone is subscribed.
+An ownership-check failure only pauses the current run; later runs verify
+ownership again and may resume publication.
+The collect job uses a shared resource group to prevent overlapping CI runs
+from posting duplicate notices. Serialize manual publication runs with collectors
+too: the notes API does not provide an atomic check-and-create operation.
+
+The date-free reconcile branch uses the existing-branch ownership check even
+when its MR is open. If it contains human commits and needs another fence
+update, publication fails with `ERROR: reconcile push failed` and preserves
+the branch. Subsequent runs continue to fail until the branch is resolved.
+Review and merge the fixes, or preserve any needed changes elsewhere before
+closing the MR and deleting its source branch. Closing the MR alone does not
+unblock publication while the branch still contains unmerged human commits.
+
 ### Artifact contract
 
 Each `distill-one` job writes its files under `tmp/ai-principles-distilled/`:

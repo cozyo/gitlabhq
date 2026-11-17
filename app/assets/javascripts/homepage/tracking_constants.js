@@ -2,6 +2,12 @@
 export const EVENT_USER_FOLLOWS_LINK_ON_HOMEPAGE = 'user_follows_link_on_homepage';
 export const EVENT_USER_CLICKS_LINK_ON_ACTIVITY_FEED = 'user_clicks_link_in_activity_feed';
 export const EVENT_FILTER_TODOS_ON_HOMEPAGE = 'filter_todos_on_homepage';
+export const EVENT_VIEW_USE_GITLAB_LOCALLY_WIDGET = 'view_use_gitlab_locally_widget_on_homepage';
+export const EVENT_EXPAND_USE_GITLAB_LOCALLY_WIDGET_ITEM = 'expand_use_gitlab_locally_widget_item';
+export const EVENT_CLICK_USE_GITLAB_LOCALLY_WIDGET_LINK = 'click_use_gitlab_locally_widget_link';
+export const EVENT_DISMISS_USE_GITLAB_LOCALLY_WIDGET = 'dismiss_use_gitlab_locally_widget';
+export const EVENT_UNDO_DISMISS_USE_GITLAB_LOCALLY_WIDGET =
+  'undo_dismiss_use_gitlab_locally_widget';
 
 // Labels
 export const TRACKING_LABEL_MERGE_REQUESTS_WIDGET = 'Merge requests widget';

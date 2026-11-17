@@ -185,6 +185,35 @@ RSpec.describe Gitlab::GitAccessSnippet, feature_category: :source_code_manageme
         end
       end
     end
+
+    context 'with a project snippet on a public project and a token without snippet permissions' do
+      let_it_be(:project) { create(:project, :public) }
+
+      let(:boundary) { Authz::Boundary.for(project) }
+      let(:permissions) { [] }
+
+      before_all do
+        project.add_developer(user)
+      end
+
+      context 'when anonymous users can read the snippet' do
+        let_it_be(:snippet) { create(:project_snippet, :public, :repository, project: project) }
+
+        it 'allows git pull' do
+          expect { pull_access_check }.not_to raise_error
+        end
+      end
+
+      context 'when anonymous users cannot read the snippet' do
+        let_it_be(:snippet) { create(:project_snippet, :private, :repository, project: project) }
+
+        it 'denies git pull' do
+          expect { pull_access_check }.to raise_error(Gitlab::GitAccess::ForbiddenError,
+            'Access denied: This operation requires a fine-grained personal access token ' \
+              'with the following project permissions: [Snippet: Read].')
+        end
+      end
+    end
   end
 
   context 'terms are enforced', :aggregate_failures do

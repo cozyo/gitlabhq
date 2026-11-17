@@ -65,7 +65,7 @@ RSpec.describe Gitlab::GitalyClient::DiffStitcher do
   end
 
   let(:diff_msgs) { [msg_1, msg_2, msg_3, msg_4] }
-  let(:stitcher) { described_class.new(diff_msgs, lookahead: true) }
+  let(:stitcher) { described_class.new(diff_msgs) }
 
   describe 'enumeration' do
     it 'combines segregated diff messages together' do
@@ -76,6 +76,16 @@ RSpec.describe Gitlab::GitalyClient::DiffStitcher do
       ]
 
       expect(stitcher.to_a).to eq(expected_diffs)
+    end
+
+    context 'when the chunks are frozen, as gRPC returns them' do
+      before do
+        diff_msgs.each { |msg| msg.raw_patch_data.freeze }
+      end
+
+      it 'combines them' do
+        expect(stitcher.map(&:patch)).to eq([diff_1.patch, diff_2.patch, diff_3.patch])
+      end
     end
   end
 
@@ -93,24 +103,6 @@ RSpec.describe Gitlab::GitalyClient::DiffStitcher do
 
       it 'is true when that patch is yielded' do
         expect(single_file_per_yield).to eq([true])
-      end
-    end
-
-    context 'when the look-ahead is disabled' do
-      let(:stitcher) { described_class.new(diff_msgs, lookahead: false) }
-
-      # Without the look-ahead the count is of patches seen so far, which is
-      # why the first file of a multi-file diff used to auto-expand.
-      it 'reports the first patch of a multi-patch stream as single' do
-        expect(single_file_per_yield).to eq([true, false, false])
-      end
-
-      context 'with a single patch in the stream' do
-        let(:diff_msgs) { [msg_1] }
-
-        it 'is true' do
-          expect(single_file_per_yield).to eq([true])
-        end
       end
     end
   end
@@ -132,20 +124,12 @@ RSpec.describe Gitlab::GitalyClient::DiffStitcher do
     end
 
     it 'does not lose the held patch when a consumer stops early' do
-      stitcher = described_class.new(consumed_once, lookahead: true)
+      stitcher = described_class.new(consumed_once)
 
       first = stitcher.first # stops iterating after one patch
 
       expect([first.to_path] + stitcher.map(&:to_path))
         .to eq([diff_1.to_path, diff_2.to_path, diff_3.to_path])
-    end
-
-    context 'when the look-ahead is disabled' do
-      it 'still yields every patch exactly once, in order' do
-        stitcher = described_class.new(consumed_once, lookahead: false)
-
-        expect(stitcher.map(&:to_path)).to eq([diff_1.to_path, diff_2.to_path, diff_3.to_path])
-      end
     end
   end
 end

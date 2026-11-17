@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 require_relative '../../../support/helpers/kubernetes_helpers'
 
-RSpec.describe Gitlab::Kubernetes::Deployment do
+RSpec.describe Gitlab::Kubernetes::Deployment, feature_category: :deployment_management do
   include KubernetesHelpers
 
   let(:pods) { {} }

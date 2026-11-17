@@ -90,6 +90,12 @@ describe('Source Viewer component', () => {
     return createComponent();
   });
 
+  it('forwards the rendered-content signal from a chunk', () => {
+    findChunks().at(0).vm.$emit('highlighted');
+
+    expect(wrapper.emitted('content-rendered')).toEqual([[]]);
+  });
+
   it('instantiates the lineHighlighter class', () => {
     expect(LineHighlighter).toHaveBeenCalled();
   });
@@ -182,18 +188,48 @@ describe('Source Viewer component', () => {
         expect(findChunks().at(0).props('isBlameLoading')).toBe(false);
       });
 
-      it('preloads blame data', async () => {
+      it('does not fetch blame for chunks that appear after a preload while blame is hidden', async () => {
         createComponent({ showBlame: false, shouldPreloadBlame: true });
-        await triggerChunkAppear();
+        await triggerChunkAppear(1);
 
-        expect(blameDataQueryHandlerSuccess).toHaveBeenCalledWith(
-          expect.objectContaining({
-            filePath: BLOB_DATA_MOCK.path,
-            fullPath: projectPath,
-            ref: currentRef,
-          }),
-        );
+        expect(blameDataQueryHandlerSuccess).not.toHaveBeenCalled();
       });
+
+      it('clears the loading state when enabling blame after preloading', async () => {
+        createComponent({ showBlame: false });
+        await triggerChunkAppear();
+        await wrapper.setProps({ shouldPreloadBlame: true });
+        await waitForPromises();
+        blameDataQueryHandlerSuccess.mockClear();
+
+        await wrapper.setProps({ showBlame: true });
+        await waitForPromises();
+
+        expect(findChunks().at(0).props('blameGroups')).toHaveLength(1);
+        expect(findChunks().at(0).props('isBlameLoading')).toBe(false);
+        expect(blameDataQueryHandlerSuccess).not.toHaveBeenCalled();
+      });
+
+      it.each([false, true])(
+        'retains a late blame response only when preloading is enabled: %s',
+        async (shouldPreloadBlame) => {
+          let resolveBlame;
+          const blameQueryHandler = jest.fn().mockReturnValue(
+            new Promise((resolve) => {
+              resolveBlame = resolve;
+            }),
+          );
+          createComponent({ shouldPreloadBlame, blameQueryHandler });
+          await triggerChunkAppear();
+          expect(blameQueryHandler).toHaveBeenCalledTimes(1);
+
+          await wrapper.setProps({ showBlame: false });
+          resolveBlame(BLAME_DATA_QUERY_RESPONSE_MOCK);
+          await waitForPromises();
+
+          expect(wrapper.vm.blameData).toEqual(shouldPreloadBlame ? blameInfo : []);
+        },
+      );
 
       it('loads blame for all already-visible chunks when showBlame is enabled', async () => {
         createComponent({ showBlame: false });

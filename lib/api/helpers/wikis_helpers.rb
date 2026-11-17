@@ -17,6 +17,12 @@ module API
         raise "Unknown wiki container #{kind}"
       end
 
+      def check_unauthenticated_wiki_read_rate_limit!
+        return if current_user
+
+        check_rate_limit!(:wiki_read_unauthenticated, scope: Gitlab::ApplicationRateLimiter.parent_scope(container))
+      end
+
       def wiki_page(version = nil)
         Wiki.for_container(container, current_user).find_page(params[:slug], version.presence) || not_found!('Wiki Page')
       end

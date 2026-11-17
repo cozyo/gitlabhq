@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe 'Project wiki > User views AsciiDoc page with includes', :js, feature_category: :wiki do
+  include WikiHelpers
+
   let_it_be(:user) { create(:user) }
 
   let(:wiki) { create(:project_wiki, user: user, project: project) }
@@ -48,8 +50,8 @@ RSpec.describe 'Project wiki > User views AsciiDoc page with includes', :js, fea
         # rubocop:enable Rails/SaveBang
       end
 
-      let(:latest_version_id) { wiki_page.versions.first.id }
-      let(:oldest_version_id) { wiki_page.versions.last.id }
+      let(:latest_version_id) { wiki_page_versions(wiki_page).first.id }
+      let(:oldest_version_id) { wiki_page_versions(wiki_page).last.id }
 
       context 'when viewing the latest version' do
         it 'includes the latest content' do

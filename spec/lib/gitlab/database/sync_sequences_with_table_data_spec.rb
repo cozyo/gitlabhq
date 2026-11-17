@@ -50,9 +50,16 @@ RSpec.describe Gitlab::Database::SyncSequencesWithTableData, :delete, feature_ca
         expect(next_value_of('_test_shared_id_seq')).to eq(1501)
       end
 
-      it 'disables and restores the transaction timeout around the sync' do
-        expect(Gitlab::Database::TransactionTimeout).to receive(:disable).at_least(:once).ordered
-        expect(Gitlab::Database::TransactionTimeout).to receive(:restore).at_least(:once).ordered
+      it 'lifts the transaction timeout around the sync through the session settings' do
+        expect(Gitlab::Database::Session::Settings::TransactionTimeout)
+          .to receive(:with).with(anything, 0).at_least(:once).and_call_original
+
+        sync!('_test_shared_id_seq')
+      end
+
+      it 'lifts the statement timeout around the sync through the session settings' do
+        expect(Gitlab::Database::Session::Settings::StatementTimeout)
+          .to receive(:with).with(anything, 0).at_least(:once).and_call_original
 
         sync!('_test_shared_id_seq')
       end
@@ -109,9 +116,9 @@ RSpec.describe Gitlab::Database::SyncSequencesWithTableData, :delete, feature_ca
         allow(connection).to receive(:select_value).and_call_original
         allow(connection).to receive(:select_value).with('SHOW statement_timeout')
           .and_raise(ActiveRecord::StatementInvalid, 'boom')
-        allow(connection).to receive(:execute).and_call_original
+        allow(connection).to receive(:exec_query).and_call_original
 
-        expect(connection).not_to receive(:execute).with(/statement_timeout/)
+        expect(connection).not_to receive(:exec_query).with(/statement_timeout/)
         expect { described_class.new(logger: logger, only_sequences: ['_test_shared_id_seq']).execute }
           .to raise_error(ActiveRecord::StatementInvalid, 'boom')
       end

@@ -46,18 +46,6 @@ RSpec.describe Projects::MergeRequests::DraftsController, feature_category: :cod
 
       get :index, params: params
     end
-
-    context 'when the draft_note_merge_head_line_code feature flag is disabled' do
-      before do
-        stub_feature_flags(draft_note_merge_head_line_code: false)
-      end
-
-      it 'does not retrace draft note positions' do
-        expect(DraftNotes::TraceMergeHeadPositionService).not_to receive(:new)
-
-        get :index, params: params
-      end
-    end
   end
 
   describe 'POST #create' do
@@ -81,6 +69,18 @@ RSpec.describe Projects::MergeRequests::DraftsController, feature_category: :cod
       it 'does not allow draft note creation' do
         expect { create_draft_note }.not_to change { DraftNote.count }
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the user is over the draft_notes_create rate limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      it 'returns 429 Too Many Requests with the error message as JSON' do
+        stub_application_setting(draft_notes_create_limit: 1)
+
+        create_draft_note
+        create_draft_note
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['errors']).to eq(Gitlab::ApplicationRateLimiter.throttled_error_message)
       end
     end
 
@@ -346,6 +346,78 @@ RSpec.describe Projects::MergeRequests::DraftsController, feature_category: :cod
   end
 
   describe 'POST #publish' do
+    context 'when rate limiting notes_create', :clean_gitlab_redis_rate_limiting do
+      let!(:draft_notes) { create_list(:draft_note, 2, merge_request: merge_request, author: user) }
+
+      def publish_drafts(extra_params = {})
+        post :publish, params: params.merge(extra_params)
+      end
+
+      context 'when the limit is exceeded' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:notes_create, any_args).and_return(true)
+        end
+
+        it 'responds with a JSON message that tells the review drawer how long to wait' do
+          publish_drafts
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(json_response).to eq('message' => 'Too many notes have been created. Try again in 60 seconds.')
+        end
+      end
+
+      describe 'the cost charged' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        end
+
+        it 'is one unit per draft note' do
+          expect(Gitlab::ApplicationRateLimiter)
+            .to receive(:throttled?).with(:notes_create, hash_including(cost: 2)).and_call_original
+
+          publish_drafts
+        end
+
+        it 'is one unit for a single draft note' do
+          expect(Gitlab::ApplicationRateLimiter)
+            .to receive(:throttled?).with(:notes_create, hash_including(cost: 1)).and_call_original
+
+          publish_drafts(id: draft_notes.first.id)
+        end
+
+        it 'is one unit per selected draft note' do
+          expect(Gitlab::ApplicationRateLimiter)
+            .to receive(:throttled?).with(:notes_create, hash_including(cost: 1)).and_call_original
+
+          publish_drafts(ids: [draft_notes.first.id])
+        end
+
+        it 'includes one unit for a summary note' do
+          expect(Gitlab::ApplicationRateLimiter)
+            .to receive(:throttled?).with(:notes_create, hash_including(cost: 3)).and_call_original
+
+          publish_drafts(note: 'Summary of the review')
+        end
+      end
+
+      context 'when the draft notes outnumber the limit' do
+        before do
+          stub_application_setting(notes_create_limit: 1)
+        end
+
+        it 'charges at most the limit so the review can still be published' do
+          publish_drafts
+          expect(response).to have_gitlab_http_status(:ok)
+
+          create(:draft_note, merge_request: merge_request, author: user)
+          publish_drafts
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
+    end
+
     it 'starts both submit review user experiences' do
       create(:draft_note, merge_request: merge_request, author: user)
 
@@ -469,6 +541,35 @@ RSpec.describe Projects::MergeRequests::DraftsController, feature_category: :cod
         it 'does not start the submit_and_notify_mr_review_ui user experience' do
           expect { post :publish, params: params }
             .not_to start_user_experience(:submit_and_notify_mr_review_ui)
+        end
+      end
+
+      context 'when the review is published but some draft notes are not' do
+        let(:draft) { create(:draft_note, merge_request: merge_request, author: user) }
+
+        before do
+          expect_next_instance_of(DraftNotes::PublishService) do |service|
+            allow(service).to receive(:execute).and_return(
+              { status: :success, review_id: 1, summary_note_id: 2,
+                unpublished_drafts: [{ id: draft.id, errors: ['boom'] }] }
+            )
+          end
+        end
+
+        it 'returns the review with the unpublished draft notes' do
+          post :publish, params: params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).to eq(
+            'review_id' => 1,
+            'summary_note_id' => 2,
+            'unpublished_drafts' => [{ 'id' => draft.id, 'errors' => ['boom'] }]
+          )
+        end
+
+        it 'completes the submit_mr_review_ui user experience' do
+          expect { post :publish, params: params }
+            .to complete_user_experience(:submit_mr_review_ui)
         end
       end
     end
@@ -628,10 +729,12 @@ RSpec.describe Projects::MergeRequests::DraftsController, feature_category: :cod
         expect(merge_request.notes.reload.size).to be(2)
       end
 
-      it 'adds the note to the review' do
+      it 'adds the note to the review and returns its id' do
         post :publish, params: params.merge!(note: 'Hello world')
 
-        expect(merge_request.notes.find_by(note: 'Hello world').review).to eq(merge_request.reviews.sole)
+        summary_note = merge_request.notes.find_by(note: 'Hello world')
+        expect(summary_note.review).to eq(merge_request.reviews.sole)
+        expect(json_response['summary_note_id']).to eq(summary_note.id)
       end
 
       context 'when improved_review_email is disabled' do
@@ -684,6 +787,107 @@ RSpec.describe Projects::MergeRequests::DraftsController, feature_category: :cod
         post :publish, params: params.merge!(reviewer_state: 'approved')
 
         expect(merge_request.approvals.reload.size).to eq(1)
+      end
+
+      context 'when the reviewer can review but not update the merge request' do
+        let(:user) { create(:user, reporter_of: project) }
+
+        it 'submits the review as reviewed when requesting changes', :aggregate_failures do
+          expect(DraftNotes::PublishService).to receive(:new).and_wrap_original do |original, *args|
+            expect(args.last[:reviewer_state]).to eq('reviewed')
+
+            original.call(*args)
+          end
+
+          post :publish, params: params.merge!(reviewer_state: 'requested_changes')
+
+          expect(json_response['reviewer_state_error'])
+            .to eq(_('You must be able to approve this merge request to request changes.'))
+          expect(merge_request.find_reviewer(user)).to be_reviewed
+        end
+
+        it 'submits the review as reviewed when approving', :aggregate_failures do
+          expect(DraftNotes::PublishService).to receive(:new).and_wrap_original do |original, *args|
+            expect(args.last[:reviewer_state]).to eq('reviewed')
+
+            original.call(*args)
+          end
+
+          post :publish, params: params.merge!(reviewer_state: 'approved')
+
+          expect(json_response['reviewer_state_error']).to eq('User is not eligible to approve')
+          expect(merge_request.find_reviewer(user)).to be_reviewed
+          expect(merge_request.approvals.reload).to be_empty
+        end
+      end
+
+      it 'hands the state to the publish service for the review to-do items' do
+        expect(DraftNotes::PublishService).to receive(:new).and_wrap_original do |original, *args|
+          expect(args.last[:reviewer_state]).to eq('approved')
+
+          original.call(*args)
+        end
+
+        post :publish, params: params.merge!(reviewer_state: 'approved')
+      end
+
+      it 'hands the applied state to the publish service when requesting changes' do
+        expect(DraftNotes::PublishService).to receive(:new).and_wrap_original do |original, *args|
+          expect(args.last[:reviewer_state]).to eq('requested_changes')
+
+          original.call(*args)
+        end
+
+        post :publish, params: params.merge!(reviewer_state: 'requested_changes')
+      end
+
+      it 'applies the state before publishing, so the published event sees it' do
+        allow(::Gitlab::EventStore).to receive(:publish).and_call_original
+        expect(::Gitlab::EventStore).to receive(:publish)
+          .with(an_instance_of(MergeRequests::DraftNotePublishedEvent)) do
+            expect(merge_request.merge_request_reviewers.reload[0].state).to eq('requested_changes')
+          end
+
+        post :publish, params: params.merge!(reviewer_state: 'requested_changes')
+      end
+
+      context 'when the state cannot be applied' do
+        before do
+          merge_request.mark_as_merged!
+        end
+
+        it 'does not hand the state to the publish service' do
+          expect(DraftNotes::PublishService).to receive(:new).and_wrap_original do |original, *args|
+            expect(args.last).not_to have_key(:reviewer_state)
+
+            original.call(*args)
+          end
+
+          post :publish, params: params.merge!(reviewer_state: 'approved')
+
+          expect(json_response['reviewer_state_error']).to eq('Merge request is already merged')
+        end
+      end
+
+      context 'when the reviewer state update fails' do
+        before do
+          allow_next_instance_of(MergeRequests::UpdateReviewerStateService) do |service|
+            allow(service).to receive(:execute)
+              .and_return({ status: :error, message: 'Failed to update reviewer' })
+          end
+        end
+
+        it 'does not hand the state to the publish service' do
+          expect(DraftNotes::PublishService).to receive(:new).and_wrap_original do |original, *args|
+            expect(args.last).not_to have_key(:reviewer_state)
+
+            original.call(*args)
+          end
+
+          post :publish, params: params.merge!(reviewer_state: 'requested_changes')
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
       end
     end
 

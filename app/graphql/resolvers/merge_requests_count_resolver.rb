@@ -5,8 +5,8 @@ module Resolvers
     type GraphQL::Types::Int, null: true
 
     def resolve
-      BatchLoader::GraphQL.for(object.id).batch do |ids, loader, _args|
-        counts = MergeRequestIssue.count_for_collection(ids, context[:current_user]).to_h
+      BatchLoader::GraphQL.for(object.id).batch(key: current_user) do |ids, loader, args|
+        counts = MergeRequestIssue.count_for_collection(ids, args[:key]).to_h
 
         ids.each do |id|
           loader.call(id, counts[id] || 0)

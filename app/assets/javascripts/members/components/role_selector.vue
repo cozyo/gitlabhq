@@ -29,6 +29,11 @@ export default {
       required: false,
       default: s__('MemberRole|Change role'),
     },
+    toggleId: {
+      type: String,
+      required: false,
+      default: null,
+    },
   },
   emits: ['input'],
   computed: {
@@ -55,6 +60,7 @@ export default {
     :items="roles.formatted"
     :selected="value && value.value"
     :loading="loading"
+    :toggle-id="toggleId"
     block
     fluid-width
     @reset="navigateToManageMemberRolesPage"

@@ -23,6 +23,7 @@ import workItemMetadataQuery from 'ee_else_ce/work_items/graphql/work_item_metad
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import { visitUrl, updateHistory, setUrlParams, removeParams } from '~/lib/utils/url_utility';
 import { makeDetailPanelUrlParam } from '~/work_items/utils';
+import * as pendingRequests from '~/lib/graphql_pending_requests';
 import {
   mockProjectPermissionsQueryResponse,
   workItemMetadataProviderResponse,
@@ -63,6 +64,7 @@ describe('WorkItemDetailPanel', () => {
     issuableType = TYPE_ISSUE,
     isGroup = true,
     mountFn = shallowMountExtended,
+    route = undefined,
     stubs = {
       WorkItemDetail,
       MountingPortal: { template: '<div data-testid="mounting-portal"><slot /></div>' },
@@ -88,11 +90,13 @@ describe('WorkItemDetailPanel', () => {
         hasSubepicsFeature: false,
         hasLinkedItemsEpicsFeature: true,
         isGroup,
+        workItemTypesConfiguration: [],
       },
       mocks: {
         $router: {
           push: mockRouterPush,
         },
+        $route: route,
       },
       stubs,
       apolloProvider: createMockApollo([
@@ -195,7 +199,7 @@ describe('WorkItemDetailPanel', () => {
     });
   });
 
-  describe('when browser history navigates away from the drawer', () => {
+  describe('when navigating browser history', () => {
     beforeEach(() => {
       createComponent({ open: true });
       updateHistory.mockClear();
@@ -218,6 +222,24 @@ describe('WorkItemDetailPanel', () => {
 
       window.dispatchEvent(new PopStateEvent('popstate'));
 
+      expect(wrapper.emitted('close')).toBeUndefined();
+      expect(updateHistory).not.toHaveBeenCalled();
+    });
+
+    it('restores another item without adding a history entry', async () => {
+      const activeItem = {
+        id: 'gid://gitlab/WorkItem/2',
+        iid: '2',
+        webUrl: '/gitlab-org/gitlab/-/work_items/2',
+        fullPath: 'gitlab-org/gitlab',
+      };
+      const showParam = makeDetailPanelUrlParam(activeItem, 'gitlab-org/gitlab');
+      setWindowLocation(`?show=${encodeURIComponent(showParam)}`);
+
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await wrapper.setProps({ activeItem });
+
+      expect(findWorkItem().props('workItemIid')).toBe('2');
       expect(wrapper.emitted('close')).toBeUndefined();
       expect(updateHistory).not.toHaveBeenCalled();
     });
@@ -410,6 +432,69 @@ describe('WorkItemDetailPanel', () => {
     });
   });
 
+  describe('when content in the panel opens the item page', () => {
+    const query = { show: 'workplan', workplan_state: 'edit' };
+    // Stands in for panel content, such as the workplan, that asks for the item page.
+    const stubs = {
+      WorkItemDetail: stubComponent(WorkItemDetail, {
+        inject: ['openDetailPanelItemPage'],
+        data: () => ({ query }),
+        template: '<button data-testid="open-item-page" @click="openDetailPanelItemPage(query)" />',
+      }),
+      MountingPortal: { template: '<div data-testid="mounting-portal"><slot /></div>' },
+      DynamicPanel,
+    };
+    const openItemPage = () => wrapper.findByTestId('open-item-page').trigger('click');
+    const sameProjectItem = {
+      iid: '1',
+      webUrl: '/gitlab-org/gitlab/-/work_items/1',
+      fullPath: 'gitlab-org/gitlab',
+    };
+    const workItemRoute = { name: 'workItem', matched: [{ name: 'workItem' }] };
+    const designRoute = { name: 'design', matched: [{ name: 'workItem' }, { name: 'design' }] };
+    const createWithItem = (activeItem, options = {}) =>
+      createComponent({ isGroup: false, activeItem, stubs, ...options });
+
+    describe.each`
+      description                                        | route
+      ${'when the drawer is on a list page'}             | ${undefined}
+      ${'when the drawer is on a work item page'}        | ${workItemRoute}
+      ${'when the drawer is on a design of a work item'} | ${designRoute}
+    `('$description', ({ route }) => {
+      beforeEach(async () => {
+        createWithItem(sameProjectItem, { route });
+        await openItemPage();
+      });
+
+      it('stays in the app and keeps the query', () => {
+        expect(visitUrl).not.toHaveBeenCalled();
+        expect(mockRouterPush).toHaveBeenCalledWith({
+          name: 'workItem',
+          params: { iid: '1', type: 'work_items' },
+          query,
+        });
+      });
+    });
+
+    describe.each`
+      description                              | activeItem                                                                                        | options
+      ${'when the item is in another project'} | ${{ iid: '1', webUrl: '/gitlab-org/gitlab-other/-/work_items/1', fullPath: 'gitlab-org/gitlab' }} | ${{}}
+      ${'when on a board'}                     | ${sameProjectItem}                                                                                | ${{ isBoard: true }}
+    `('$description', ({ activeItem, options }) => {
+      beforeEach(async () => {
+        createWithItem(activeItem, options);
+        await openItemPage();
+      });
+
+      it('loads the item page with the query', () => {
+        expect(mockRouterPush).not.toHaveBeenCalled();
+        expect(visitUrl).toHaveBeenCalledWith(
+          `${activeItem.webUrl}?show=workplan&workplan_state=edit`,
+        );
+      });
+    });
+  });
+
   describe('when `activeItem` prop is changed and it contains an `id`', () => {
     const activeItem = {
       iid: '1',
@@ -488,20 +573,8 @@ describe('WorkItemDetailPanel', () => {
   });
 
   describe('when drawer is opened from a board', () => {
-    let originalWindow;
-
     beforeEach(() => {
-      originalWindow = global.window;
-      delete global.window;
-
-      global.window = {
-        ...originalWindow,
-        pendingApolloRequests: 2,
-      };
-    });
-
-    afterEach(() => {
-      global.window = originalWindow;
+      jest.spyOn(pendingRequests, 'pendingNonDedupedOperations').mockReturnValue(2);
     });
 
     it.skip('does not close drawer immediately when `pendingApolloRequests` exist when clicking to close drawer', () => {
@@ -546,6 +619,20 @@ describe('WorkItemDetailPanel', () => {
       await nextTick();
 
       expect(wrapper.emitted('close')).toHaveLength(1);
+    });
+
+    it('does not close the drawer when Escape is pressed inside a modal', async () => {
+      const modalButton = document.createElement('button');
+      const modal = document.createElement('div');
+      modal.classList.add('modal');
+      modal.appendChild(modalButton);
+      document.body.appendChild(modal);
+
+      modalButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await nextTick();
+
+      expect(wrapper.emitted('close')).toBeUndefined();
+      modal.remove();
     });
   });
 });

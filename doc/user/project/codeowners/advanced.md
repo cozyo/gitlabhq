@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use Code Owners to define experts for your codebase, and set review requirements based on file type or location.
 title: Advanced `CODEOWNERS` configuration
 ---
@@ -25,8 +25,9 @@ GitLab uses `File::fnmatch` with the `File::FNM_DOTMATCH` and `File::FNM_PATHNAM
 - The patterns follow a subset of shell filename globbing rules, and are not regular expressions.
 - The `File::FNM_DOTMATCH` flag allows `*` to match dotfiles like `.gitignore`.
 - The `File::FNM_PATHNAME` flag prevents `*` from matching the `/` path separator.
-- `**` matches directories recursively. For example, `**/*.rb` matches `config/database.rb`
+- `**/` matches directories recursively. For example, `**/*.rb` matches `config/database.rb`
   and `app/controllers/users/stars_controller.rb`.
+  A trailing `/**` does not match files in subdirectories. Use a trailing `/` instead.
 
 ## Default Code Owners and optional sections
 
@@ -124,7 +125,7 @@ This requires `n` approvals from the Code Owners in this section.
 Valid entries for `n` are integers `≥ 1`. `[1]` is optional because it is the default. Invalid values for `n` are treated as `1`.
 
 > [!warning]
-> [Issue 384881](https://gitlab.com/gitlab-org/gitlab/-/issues/385881) proposes changes
+> [Issue 385881](https://gitlab.com/gitlab-org/gitlab/-/issues/385881) proposes changes
 > to the behavior of this setting. Do not intentionally set invalid values. They might
 > become valid in the future and cause unexpected behavior.
 

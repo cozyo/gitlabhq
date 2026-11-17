@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab.com settings
 description: Configuration for the GitLab.com instance.
 ---
@@ -26,7 +26,8 @@ the default value [is the same as for GitLab Self-Managed instances](../../admin
 
 | Setting                                                                                                                                                                                                            | GitLab.com default |
 |--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------|
-| [Repository size including LFS](../../administration/settings/account_and_limit_settings.md#repository-size-limit)                                                                                                 | 10 GB              |
+| [Repository size including LFS](../storage_usage_quotas.md#free-limit) - Free                                                                                                                                      | 10 GiB             |
+| [Repository size including LFS](../storage_usage_quotas.md#fixed-project-limit) - Premium and Ultimate                                                                                                             | 500 GiB            |
 | [Maximum import size](../project/settings/import_export.md#import-a-project-and-its-data)                                                                                                                          | 5 GiB              |
 | [Maximum export size](../project/settings/import_export.md#export-a-project-and-its-data)                                                                                                                          | 40 GiB             |
 | [Maximum remote file size for imports from external object storages](../../administration/settings/import_and_export_settings.md#maximum-remote-file-size-for-imports)                                             | 10 GiB             |
@@ -85,11 +86,16 @@ the related documentation:
 | Maximum test cases for each [unit test report](../../ci/testing/unit_test_reports.md) | `500000`                                                                                              | Unlimited.                    |
 | Maximum registered runners                                                       | Free tier: `50` for each group and `50`for each project<br/>All paid tiers: `1000` for each group and `1000` for each project | See [Number of registered runners for each scope](../../administration/cicd/limits.md#number-of-registered-runners-for-groups-and-projects). |
 | Limit of dotenv variables                                                        | Free tier: `50`<br>Premium tier: `100`<br>Ultimate tier: `150`                                             | See [Limit dotenv variables](../../administration/cicd/limits.md#limit-dotenv-variables). |
+| Maximum pipeline variables in a pipeline                                         | `1200`                                                                                                     | See [Limit pipeline variables](../../administration/cicd/limits.md#limit-pipeline-variables). |
+| Maximum size of a CI/CD variable value                                           | `128 KiB`, or `1 MiB` for file type variables                                                              | See [Limit CI/CD variable values](../../administration/cicd/limits.md#limit-cicd-variable-values). |
+| Maximum job variables in a job                                                   | `200`                                                                                                      | See [Limit job variables](../../administration/cicd/limits.md#limit-job-variables). |
 | Maximum downstream pipeline trigger rate (for a given project, user, and commit) | `350` each minute                                                                                          | See [Maximum downstream pipeline trigger rate](../../administration/cicd/limits.md#limit-downstream-pipeline-trigger-rate). |
 | Maximum pipeline cancellation rate per pipeline (for a given user) | `5` each minute   | See [Pipeline cancellation rate limits](../../administration/cicd/limits.md#pipeline-cancellation-rate-limits). |
 | Maximum pipeline cancellation rate per project (for a given user)  | `120` each minute | See [Pipeline cancellation rate limits](../../administration/cicd/limits.md#pipeline-cancellation-rate-limits). |
 | Maximum pipeline retry rate per pipeline (for a given user) | `5` each minute   | See [Pipeline retry rate limits](../../administration/cicd/limits.md#pipeline-retry-rate-limits). |
 | Maximum pipeline retry rate per project (for a given user)  | `200` each minute | See [Pipeline retry rate limits](../../administration/cicd/limits.md#pipeline-retry-rate-limits). |
+| Maximum pipeline schedule change rate per user | `300` each minute | See [Pipeline schedule management rate limits](../../administration/cicd/limits.md#pipeline-schedule-management-rate-limits). |
+| Maximum pipeline trigger token change rate per user | `300` each minute | See [Pipeline trigger token management rate limits](../../administration/cicd/limits.md#pipeline-trigger-token-management-rate-limits). |
 | Maximum job retry rate per job (for a given user)                                | `3` each minute                                                                                            | See [Job retry and manual job run rate limits](../../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits). |
 | Maximum job retry rate per project (for a given user)                            | `320` each minute                                                                                          | See [Job retry and manual job run rate limits](../../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits). |
 | Maximum manual job run rate per job (for a given user)                           | `3` each minute                                                                                            | See [Job retry and manual job run rate limits](../../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits). |
@@ -98,6 +104,11 @@ the related documentation:
 | Maximum pipeline deletion rate per project (for a given user)  | `400` each minute | See [Pipeline deletion rate limits](../../administration/cicd/limits.md#pipeline-deletion-rate-limits). |
 | Maximum job erasure rate per job (for a given user)                              | `5` each minute                                                                                            | See [Job erasure rate limits](../../administration/cicd/limits.md#job-erasure-rate-limits). |
 | Maximum job erasure rate per project (for a given user)                          | `400` each minute                                                                                          | See [Job erasure rate limits](../../administration/cicd/limits.md#job-erasure-rate-limits). |
+| Maximum job cancellation rate per job (for a given user)                         | `5` each minute                                                                                            | See [Job cancellation rate limits](../../administration/cicd/limits.md#job-cancellation-rate-limits). |
+| Maximum job cancellation rate per project (for a given user)                     | `150` each minute                                                                                          | See [Job cancellation rate limits](../../administration/cicd/limits.md#job-cancellation-rate-limits). |
+| Maximum runner job list rate filtered by completed status (for a given user) | `330` each minute | See [Runner job list rate limits](../../administration/cicd/limits.md#runner-job-list-rate-limits). |
+| Maximum runner job list rate filtered to user projects (for a given user) | `330` each minute | See [Runner job list rate limits for user projects](../../administration/cicd/limits.md#runner-job-list-rate-limits-for-user-projects). |
+| Maximum runner managers listed (for a given user) | `300000` each minute | See [Runner manager list rate limits](../../administration/cicd/limits.md#runner-manager-list-rate-limits). |
 | Maximum number of downstream pipelines in a pipeline's hierarchy tree            | `1000`                                                                                                     | See [Limit pipeline hierarchy size](../../administration/cicd/limits.md#limit-pipeline-hierarchy-size). |
 | Maximum number of pipeline creation requests per project, commit, and user (per minute) | `25`                                                                                                | See [pipeline creation rate limits](../../administration/cicd/limits.md#pipeline-creation-rate-limits). |
 
@@ -313,7 +324,7 @@ repository mirroring come from these IP addresses. You should allow these connec
 - Outgoing connections from CI/CD runners - We don't provide static IP addresses for outgoing
   connections from CI/CD runners. However, these guidelines can help:
   - Linux GPU-enabled and Linux Arm64 runners are deployed into Google Cloud, in `us-central1`.
-  - Other GitLab.com instance runners are deployed into Google Cloud in `us-east1`.
+  - Other GitLab.com instance runners are deployed into Google Cloud in `us-east1` and `us-east5`.
   - macOS runners are hosted on AWS in the `us-east-1` region, with runner managers hosted on Google Cloud.
 
 To configure an IP-based firewall, you must allow both [AWS IP address ranges](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html) and [Google Cloud IP address ranges](https://cloud.google.com/compute/docs/faq#find_ip_range).
@@ -382,8 +393,8 @@ Settings related to the deletion of projects and groups.
 
 {{< history >}}
 
-- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in 18.0.
-- [Increased deletion period](https://gitlab.com/groups/gitlab-org/-/work_items/17375) from seven days to 30 days in 18.0.2.
+- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in GitLab 18.0.
+- Deletion period [changed](https://gitlab.com/groups/gitlab-org/-/work_items/17375) from seven days to 30 days in GitLab 18.0.2.
 
 {{< /history >}}
 
@@ -539,6 +550,11 @@ automatically re-enabled in the next minute.
 When rate limited, a badge appears next to the webhook in the webhook list. On the webhook edit
 page, a message states how many times per minute the namespace limit was exceeded and when webhooks
 are re-enabled.
+
+System hooks managed by [organization](../organization/_index.md) administrators can be called
+`500` times each minute for each organization. All system hooks in the organization share this limit.
+When the limit is reached, the organization's system hooks are temporarily disabled and
+automatically re-enabled in the next minute.
 
 ### Security policy limits
 

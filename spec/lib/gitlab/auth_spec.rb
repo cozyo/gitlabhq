@@ -607,6 +607,43 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
         end
       end
 
+      it 'authenticates with a routable access token', :aggregate_failures do
+        expect(Gitlab::DoorkeeperSecretStoring::Token::RoutableAccessToken.token?(token)).to be(true)
+        expect(authenticate(username: 'oauth2', password: token)).to have_attributes(actor: user, type: :oauth)
+      end
+
+      context 'when the routable_oauth_access_token feature flag is disabled' do
+        before do
+          stub_feature_flags(routable_oauth_access_token: false)
+        end
+
+        it 'authenticates with a hex access token', :aggregate_failures do
+          expect(token).to match(/\A\h{64}\z/)
+          expect(authenticate(username: 'oauth2', password: token)).to have_attributes(actor: user, type: :oauth)
+        end
+      end
+
+      context 'when the token was issued before the routable_oauth_access_token flag changed' do
+        it 'authenticates a hex token after the flag is enabled', :aggregate_failures do
+          stub_feature_flags(routable_oauth_access_token: false)
+          hex_token = token
+
+          stub_feature_flags(routable_oauth_access_token: true)
+
+          expect(hex_token).to match(/\A\h{64}\z/)
+          expect(authenticate(username: 'oauth2', password: hex_token)).to have_attributes(actor: user, type: :oauth)
+        end
+
+        it 'authenticates a routable token after the flag is disabled', :aggregate_failures do
+          routable_token = token
+
+          stub_feature_flags(routable_oauth_access_token: false)
+
+          expect(Gitlab::DoorkeeperSecretStoring::Token::RoutableAccessToken.token?(routable_token)).to be(true)
+          expect(authenticate(username: 'oauth2', password: routable_token)).to have_attributes(actor: user, type: :oauth)
+        end
+      end
+
       it 'includes the OAuth access token in the authentication context' do
         expect(authenticate(username: 'oauth2', password: token).oauth_access_token)
           .to eq(OauthAccessToken.find_by(application_id: application.id, resource_owner_id: user.id))
@@ -673,6 +710,54 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
         context 'when feature flag is enabled' do
           before do
             stub_feature_flags(iam_svc_oauth: user)
+          end
+
+          context 'when the token is revoked' do
+            before do
+              stub_iam_revocation_check(revoked: true)
+            end
+
+            it_behaves_like 'an oauth failure'
+
+            it 'does not try the token as a password' do
+              expect(gl_auth).not_to receive(:find_with_user_password)
+
+              authenticate(username: user.username, password: iam_jwt_token)
+            end
+
+            it 'counts toward the IP ban' do
+              stub_rack_attack_setting(enabled: true, ip_whitelist: [])
+
+              expect_next_instance_of(Gitlab::Auth::IpRateLimiter) do |rate_limiter|
+                expect(rate_limiter).to receive(:register_fail!)
+              end
+
+              authenticate(username: user.username, password: iam_jwt_token)
+            end
+          end
+
+          context 'when IAM cannot answer the revocation check' do
+            before do
+              stub_iam_revocation_check_failure
+            end
+
+            it 'fails without counting toward the IP ban' do
+              stub_rack_attack_setting(enabled: true, ip_whitelist: [])
+
+              expect_next_instance_of(Gitlab::Auth::IpRateLimiter) do |rate_limiter|
+                expect(rate_limiter).not_to receive(:register_fail!)
+                expect(rate_limiter).not_to receive(:reset!)
+              end
+
+              expect(authenticate(username: user.username, password: iam_jwt_token))
+                .to be_iam_revocation_check_failed.and(be_failed)
+            end
+
+            it 'does not try the token as a password' do
+              expect(gl_auth).not_to receive(:find_with_user_password)
+
+              authenticate(username: user.username, password: iam_jwt_token)
+            end
           end
 
           context 'with specified scopes' do
@@ -1881,6 +1966,16 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
         expect(gl_auth).not_to receive(:find_with_user_password)
 
         result = gl_auth.send(:user_with_password_for_git, user.username, pat.token)
+        expect(result).to be_nil
+      end
+    end
+
+    context 'when password is an IAM access token' do
+      it 'returns nil immediately without calling find_with_user_password' do
+        expect(gl_auth).not_to receive(:find_with_user_password)
+
+        result = gl_auth.send(:user_with_password_for_git, user.username,
+          "#{Authn::Tokens::IamOauthToken::ACCESS_TOKEN_PREFIX}not-a-valid-jwt")
         expect(result).to be_nil
       end
     end

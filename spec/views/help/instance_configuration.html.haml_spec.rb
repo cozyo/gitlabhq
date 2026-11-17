@@ -32,6 +32,15 @@ RSpec.describe 'help/instance_configuration', feature_category: :configuration d
       expect(rendered).to have_link(nil, href: '#organizations-api-rate-limits')
     end
 
+    it 'lists the pipeline variable limits in the CI/CD limits section', :aggregate_failures do
+      render
+
+      expect(rendered).to have_content('Maximum number of pipeline variables in a single pipeline')
+      expect(rendered).to have_content('Maximum size of a CI/CD variable value in bytes')
+      expect(rendered).to have_content('Maximum size of a file type CI/CD variable value in bytes')
+      expect(rendered).to have_content('Maximum number of job variables in a single job')
+    end
+
     it 'has several sections' do
       render
 

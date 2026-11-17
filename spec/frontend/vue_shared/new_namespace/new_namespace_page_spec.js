@@ -20,8 +20,8 @@ describe('Experimental new namespace creation app', () => {
     title: 'Create something',
     initialBreadcrumbs: [{ text: 'Something', href: '#' }],
     panels: [
-      { name: 'panel1', selector: '#some-selector1' },
-      { name: 'panel2', selector: '#some-selector2' },
+      { name: 'panel1', title: 'Panel 1', selector: '#some-selector1' },
+      { name: 'panel2', title: 'Panel 2', selector: '#some-selector2' },
     ],
     persistenceKey: 'DEMO-PERSISTENCE-KEY',
   };
@@ -93,7 +93,9 @@ describe('Experimental new namespace creation app', () => {
   });
 
   describe('contribute to built-in templates message', () => {
-    const TEMPLATE_PANELS = [{ name: 'template_panel', key: 'template', selector: '#template' }];
+    const TEMPLATE_PANELS = [
+      { name: 'template_panel', title: 'Template', key: 'template', selector: '#template' },
+    ];
 
     it.each`
       showBuiltInProjectTemplates | rendered | outcome

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: Configure the maximum number of projects users can create on GitLab Self-Managed. Configure size limits for attachments, pushes, and repository size.
 title: Account and limit settings
@@ -206,6 +206,29 @@ When the session duration is met, the session ends and the user is signed out ev
 
 After a session ends, a window prompts the user to sign in again.
 
+### Sign-in prompt on SAML instances
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257368) in GitLab 19.6 [with a flag](../feature_flags/_index.md) named `session_expire_modal_on_saml_instances`. Enabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+On instances with SAML configured, users are prompted to sign in again after their session
+expires from inactivity. Without the prompt, pages can show stale data or stop responding,
+with no error.
+
+If a user selects [**Remember me**](#configure-the-remember-me-option) when signing in, they can
+keep their session alive without a prompt by keeping GitLab open in their browser.
+
+Users are prompted again after their remember me session expires, or after you turn off
+**Allow users to extend their session**. Users must reload open pages to pick up changes to this
+setting.
+
 ### Configure the Remember me option
 
 Users can select the **Remember me** checkbox on sign-in. Their session remains active for an indefinite
@@ -347,7 +370,8 @@ To modify the retention period for inactive tokens:
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **Account and limit**.
 1. In the **Inactive project and group access token retention period** text box, modify the retention period.
-   - If a number is defined, all group and project access tokens are deleted after they are inactive for the specified number of days.
+   - If a number is defined, GitLab deletes a token family after all of its tokens are
+     inactive for the specified number of days.
    - If the field is blank, inactive tokens are never deleted.
 1. Select **Save changes**.
 
@@ -472,11 +496,15 @@ This lifetime is not a requirement, and can be set to any value greater than 0 a
 - 400 days, if you enable the `buffered_token_expiration_limit` feature flag.
   This extended limit is not available on GitLab Dedicated.
 
-If this setting is left blank, the default allowable lifetime of access tokens is:
+If you leave this setting blank and **Require expiration date** is selected,
+the default allowable lifetime of new access tokens is:
 
 - 365 days by default.
 - 400 days, if you enable the `buffered_token_expiration_limit` feature flag.
   This extended limit is not available on GitLab Dedicated.
+
+If you leave this setting blank and **Require expiration date** is cleared,
+new access tokens have no maximum lifetime.
 
 Access tokens are the only tokens needed for programmatic access to GitLab.
 However, organizations with security requirements may want to enforce more protection by
@@ -484,8 +512,7 @@ requiring the regular rotation of these tokens.
 
 ### Set a lifetime
 
-Only a GitLab administrator can set a lifetime. Leaving it empty means
-there are no restrictions.
+Only a GitLab administrator can set a lifetime.
 
 To set a lifetime on how long access tokens are valid:
 
@@ -495,13 +522,26 @@ To set a lifetime on how long access tokens are valid:
 1. Fill in the **Maximum allowable lifetime for access tokens (days)** field.
 1. Select **Save changes**.
 
-After a lifetime for access tokens is set, GitLab:
+After you set or change a lifetime for access tokens, GitLab:
 
 - Applies the lifetime for new personal access tokens, and requires users to set an expiration date
   and a date no later than the allowed lifetime.
 - After three hours, revokes old tokens with no expiration date or with a lifetime longer than the
   allowed lifetime. Three hours is given to allow administrators to change the allowed lifetime,
   or remove it, before revocation takes place.
+
+Revocation applies to existing personal, group, and project access tokens, even when you set a
+lifetime for the first time. For example, if you set a lifetime of 90 days, GitLab revokes tokens
+that expire more than 90 days after the revocation runs. Tokens that expire in 90 days or less
+keep working until their expiration date.
+
+Affected users receive an email that lists their revoked personal access tokens.
+No email is sent for revoked group or project access tokens.
+
+To check which tokens would be revoked before you set a lifetime, use the
+[personal access tokens API](../../api/personal_access_tokens.md#list-all-personal-access-tokens)
+with `state=active` and `expires_after` set to the lifetime plus one day.
+For example, for a lifetime of 90 days, set `expires_after` to the date 91 days from today.
 
 ## Limit the lifetime of SSH keys
 

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Workflows
 ---
 
@@ -40,7 +40,7 @@ enhancement. They are responsible for:
   delivered, and when.
 - Requesting technical reviews from other developers in their group.
 - Requesting documentation reviews from the technical writer
-  [assigned to the DevOps stage group](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments)
+  [assigned to the DevOps stage group](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments)
   that is delivering the new feature or feature enhancements.
 
 When possible, the merge request with the code should include the
@@ -79,7 +79,7 @@ otherwise agreed with the product manager and technical writer:
   - [Documentation Style Guide](styleguide/_index.md).
   - [Markdown Guide](../../user/markdown.md).
 - Contact the technical writer for the relevant
-  [DevOps stage](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments)
+  [DevOps stage](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments)
   in your issue or merge request, or in the `#docs` Slack channel, if you:
   - Need any help to choose the correct place for documentation.
   - Want to discuss a documentation idea or outline.
@@ -510,7 +510,7 @@ To further classify the type of effort, include one or more of the following lab
 - [`L10N-docs`](https://gitlab.com/groups/gitlab-org/-/labels?subscribed=&sort=relevance&search=l10n-docs): Localization issue, MR, or epic that impacts the workflows of the Technical Writing team or the `docs.gitlab.com` site and infrastructure.
 - [`release post item`](https://gitlab.com/groups/gitlab-org/-/labels?utf8=%E2%9C%93&subscribed=&search=release+post+item): Release post items.
 - [`Technical Writing Leadership`](https://gitlab.com/gitlab-org/gitlab/-/labels?subscribed=&search=tech+writing+leadership): Work driven or owned by the Technical Writing leadership team, such as OKRs.
-- [`tw-lead`](https://gitlab.com/groups/gitlab-org/-/labels?utf8=%E2%9C%93&subscribed=&search=tw-lead): MRs that are driven by or require input from one of the [stage leads](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#stage-leads).
+- [`tw-lead`](https://gitlab.com/groups/gitlab-org/-/labels?utf8=%E2%9C%93&subscribed=&search=tw-lead): MRs that are driven by or require input from one of the [stage leads](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#stage-leads).
 - [`tw-style`](https://gitlab.com/groups/gitlab-org/-/labels?utf8=%E2%9C%93&subscribed=&search=tw-style): Style standards for documentation and UI text.
 - [`UI text`](https://gitlab.com/groups/gitlab-org/-/labels?utf8=%E2%9C%93&subscribed=&search=ui+text): Any user-facing text, such as UI text and error messages.
 
@@ -678,8 +678,8 @@ When a community contributor opens a Hackathon merge request:
 
 ## Related topics
 
-- [Technical Writing assignments](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments)
-- [Reviews and levels of edit](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#reviews)
+- [Technical Writing assignments](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments)
+- [Reviews and levels of edit](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#reviews)
 - [Documentation Style Guide](styleguide/_index.md)
 - [Recommended word list](styleguide/word_list.md)
 - [Product availability details](styleguide/availability_details.md)

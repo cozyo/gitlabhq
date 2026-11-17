@@ -38,6 +38,10 @@ module Kaminari
           c
         end
     end
+
+    def preset_total_count(count)
+      @total_count = count
+    end
     # rubocop: enable Gitlab/ModuleWithInstanceVariables
 
     Kaminari::ActiveRecordRelationMethods.prepend(self)

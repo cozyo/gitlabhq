@@ -15,6 +15,8 @@ RSpec.describe API::WorkItems::EmailParticipants, feature_category: :service_des
     create(:issue_email_participant, issue: work_item, email: 'bob@example.com')
   end
 
+  it_behaves_like 'work item list routes declaring cursor pagination', 'email_participants'
+
   shared_examples 'email participants endpoint' do
     it 'returns email participants with default fields', :aggregate_failures do
       get api(api_request_path, user)
@@ -63,12 +65,25 @@ RSpec.describe API::WorkItems::EmailParticipants, feature_category: :service_des
         expect(json_response.first).to include('id', 'email', 'created_at', 'updated_at')
       end
 
-      it 'ignores unknown field names', :aggregate_failures do
-        get api(api_request_path, user), params: { fields: 'nonexistent,created_at' }
+      it 'tolerates whitespace and case in field names', :aggregate_failures do
+        get api(api_request_path, user), params: { fields: ' Created_At , UPDATED_AT ' }
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.first).to include('id', 'email', 'created_at')
-        expect(json_response.first).not_to include('nonexistent')
+        expect(json_response.first).to include('id', 'email', 'created_at', 'updated_at')
+      end
+
+      it 'returns 400 for unknown field names', :aggregate_failures do
+        get api(api_request_path, user), params: { fields: 'nonexistent,created_at' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response).to eq('error' => 'fields does not have a valid value: nonexistent')
+      end
+
+      it 'ignores the undeclared features param', :aggregate_failures do
+        get api(api_request_path, user), params: { fields: 'created_at', features: 'nonexistent' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.first.keys).to contain_exactly('id', 'email', 'created_at')
       end
     end
 
@@ -97,33 +112,22 @@ RSpec.describe API::WorkItems::EmailParticipants, feature_category: :service_des
     end
 
     context 'when work item type does not support email_participants widget' do
-      let_it_be(:task_work_item) { create(:work_item, :task, project: project) }
+      # Every CE work item type supports the widget, so stub it away
+      before do
+        allow_next_found_instance_of(WorkItem) do |instance|
+          allow(instance).to receive(:get_widget).and_call_original
+          allow(instance).to receive(:get_widget).with(:email_participants).and_return(nil)
+        end
+      end
 
       it 'returns 404' do
-        path = api_request_path.sub("/#{work_item.iid}/", "/#{task_work_item.iid}/")
-
-        get api(path, user)
+        get api(api_request_path, user)
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
     end
 
-    context 'with pagination', :aggregate_failures do
-      it 'respects per_page parameter' do
-        get api(api_request_path, user), params: { per_page: 1 }
-
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.size).to eq(1)
-        expect(response.headers).to include('X-Next-Page')
-      end
-
-      it 'returns the second page' do
-        get api(api_request_path, user), params: { per_page: 1, page: 2 }
-
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.size).to eq(1)
-      end
-    end
+    it_behaves_like 'a work item endpoint paginated by cursor'
   end
 
   describe 'GET /projects/:id/-/work_items/:work_item_iid/email_participants' do

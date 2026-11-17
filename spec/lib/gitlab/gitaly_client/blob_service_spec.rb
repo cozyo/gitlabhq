@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::GitalyClient::BlobService do
+RSpec.describe Gitlab::GitalyClient::BlobService, feature_category: :gitaly do
   let_it_be(:project) { create(:project, :small_repo) }
   let(:storage_name) { project.repository_storage }
   let(:repository) { project.repository }
@@ -68,6 +68,19 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
 
         subject
       end
+    end
+  end
+
+  describe '#each_blob_chunk', feature_category: :source_code_management do
+    let(:blob) { repository.blob_at(repository.root_ref, 'test.txt') }
+
+    it 'yields the full blob' do
+      chunks = []
+
+      result = client.each_blob_chunk(oid: blob.id) { |data| chunks << data }
+
+      expect(result).to be_nil
+      expect(chunks.join).to eq('test')
     end
   end
 

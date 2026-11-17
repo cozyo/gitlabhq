@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: External agents
 ---
 
@@ -21,9 +21,10 @@ title: External agents
 {{< history >}}
 
 - Introduced on GitLab.com in GitLab 18.3 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_flow_triggers`. Enabled by default.
-- Renamed from CLI agents in GitLab 18.6
+- Renamed from CLI agents in GitLab 18.6.
 - Claude Code Agent and Codex Agent enabled on GitLab Self-Managed and GitLab Dedicated in GitLab 18.6.
 - Enabling in groups [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/578318) in GitLab 18.7 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_agents`. Enabled on GitLab.com.
+- Feature flag `ai_catalog_agents` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/580685) in GitLab 18.9.
 - Enabling directly in projects as a maintainer [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/20743) in GitLab 18.10 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_project_level_enablement`. Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated by default.
 - Feature flag `ai_catalog_project_level_enablement` removed in GitLab 18.11.
 - **Merge request ready** trigger event type [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/592454) in GitLab 19.0 with a [flag](../../../administration/feature_flags/_index.md) named `merge_request_ready_flow_trigger`. Disabled by default.
@@ -31,6 +32,7 @@ title: External agents
 - **Merge request** trigger event type with the **Approved** action [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/237081) in GitLab 19.1.
 - **Work item created** trigger event type [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/599985) in GitLab 19.1.
 - **Merge request ready** trigger event type [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/598421) in GitLab 19.1. Feature flag `merge_request_ready_flow_trigger` removed.
+- Feature flag `ai_flow_triggers` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/560138) in GitLab 19.1.
 - **Work item status changed** trigger event type [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/599983) in GitLab 19.2.
 - **Merge request** trigger event type with the **Created** action [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242698) in GitLab 19.4.
 
@@ -413,10 +415,12 @@ To enable an external agent:
 1. In the left sidebar, select **AI** > **Agents**.
 1. Select the **Managed** tab, then select the agent you want to enable.
 1. In the upper-right corner, select **Enable**.
-1. Under **Project**, select the project you want to enable the agent in.
-1. For **Add triggers**, select:
-   - One or more [trigger event types](../triggers/_index.md#trigger-event-types).
-   - If needed for the trigger event type, a trigger event action.
+1. Optional. In the **Instructions** field, enter what the agent should do each time it runs.
+   For more information, see [Add instructions](../automations/_index.md#add-instructions).
+1. Under **Runs when**, review the [events](../automations/_index.md#event-types) that trigger the external agent.
+   By default, the agent runs on **Mention**, **Assign**, and **Assign reviewer**.
+   - To add an event, select **Add trigger** > **On an event**.
+   - To change or remove an event, select the edit or delete icon next to it.
 1. Select **Enable**.
 
 {{< /tab >}}
@@ -429,14 +433,15 @@ To enable an external agent:
 1. Select **AI Catalog**, then select the **Agents** tab.
 1. Select the agent you want to enable.
 1. In the upper-right corner, select **Enable**.
-1. Under **Project**, select the project you want to enable the agent in.
+1. Under **Select projects**, select the project you want to enable the agent in.
 
-   To turn on a public or restricted agent for multiple projects, from the **Project** dropdown list,
-   select the relevant projects. You can select up to 100 projects.
+   To turn on a public or restricted agent for multiple projects, select the relevant projects.
+   You can select up to 100 projects.
 
-1. For **Add triggers**, select:
-   - One or more [trigger event types](../triggers/_index.md#trigger-event-types).
-   - If needed for the trigger event type, a trigger event action.
+1. Under **Conditions**, review the [events](../automations/_index.md#event-types) that trigger the external agent.
+   By default, the agent runs on **Mention**, **Assign**, and **Assign reviewer**.
+   - To add an event, select **Add condition** > **On an event**.
+   - To change or remove an event, select the edit or delete icon next to it.
 1. Select **Enable**.
 
 {{< /tab >}}
@@ -451,22 +456,22 @@ follows this naming convention: `ai-<agent>-<group>`.
 
 ## Enable in a project
 
-If an external agent is already enabled in a top-level group, you can enable it in the group's projects.
-
 Prerequisites:
 
-- You must have the Maintainer or Owner role for the project.
-- The agent must be enabled in the project's top-level group.
+- Have the Maintainer or Owner role for the project.
 
 To enable an external agent in a project:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **AI** > **Agents**.
-1. In the upper-right corner, select **Enable agent from group**.
+1. In the upper-right corner, select **Enable**.
 1. From the dropdown list, select the external agent you want to enable.
-1. For **Add triggers**, select:
-   - One or more [trigger event types](../triggers/_index.md#trigger-event-types).
-   - If needed for the trigger event type, a trigger event action.
+1. Under **Conditions**, review the [events](../automations/_index.md#event-types) that trigger the external agent.
+   By default, the agent runs on **Mention**, **Assign**, and **Assign reviewer**.
+   - To add an event, select **Add condition** > **On an event**.
+   - To change or remove an event, select the edit or delete icon next to it.
+1. Optional. To tell the agent what to do for an event, edit the event, then enter text in the **Instructions** field.
+   For more information, see [Add instructions](../automations/_index.md#add-instructions).
 1. Select **Enable**.
 
 The external agent appears in the project's **AI** > **Agents** list.
@@ -522,7 +527,7 @@ Instead, use a [GitLab-managed external agent](#quickstart-for-gitlab-managed-ex
 The preferred workflow is:
 
 1. Create the agent in the AI Catalog.
-1. Enable the agent for your project and specify a trigger that determines how you call the agent.
+1. Enable the agent for your project and specify an automation that determines how you call the agent.
 
 In this case, a service account is created for you.
 When the agent runs, it uses a combination of the user's memberships and the service account memberships.
@@ -606,7 +611,7 @@ If you prefer to not follow the UI flow, you can create an external agent manual
 
 1. Create a configuration file in your project.
 1. Create a service account.
-1. Create a trigger that determines how you call the agent.
+1. Create an automation that determines how you call the agent.
 1. Use the agent.
 
 In this case, you manually create the service account that is used to run the agent.
@@ -669,9 +674,9 @@ permissions, ask your instance administrator or top-level group Owner for help.
 When adding the service account to your project, you must enter the exact name
 of the service account. If you enter the wrong name, the external agent does not work.
 
-#### Create a trigger
+#### Create an automation
 
-You must now [create a trigger](../triggers/_index.md), which determines when the external agent runs.
+You must now [create an automation](../automations/_index.md), which determines when the external agent runs.
 
 For example, you can specify the agent to be triggered when you mention a service account
 in a discussion, or when you assign the service account as a reviewer.

@@ -172,8 +172,14 @@ RSpec.describe 'Profile > Applications', feature_category: :user_profile do
     let(:other_app) { create(:oauth_application) }
     let!(:consent) { create(:oauth_consent, user: user, application: other_app, granted_scopes: %w[openid profile]) }
 
+    let(:iam_response) { ::Gitlab::Iam::Auth::V1::InternalOAuthTokensServiceRevokeUserClientTokensResponse.new }
+
     before do
       stub_feature_flags(iam_svc_oauth: user)
+
+      allow_next_instance_of(Authn::IamService::GrpcClient) do |client|
+        allow(client).to receive(:revoke_user_client_tokens).and_return(iam_response)
+      end
     end
 
     it 'displays consents with a locally-resolvable application' do
@@ -190,6 +196,75 @@ RSpec.describe 'Profile > Applications', feature_category: :user_profile do
       end
     end
 
+    context 'when a consent belongs to an application registered on another cell' do
+      let!(:cross_cell_consent) { create(:oauth_consent, :cross_cell, user: user, granted_scopes: %w[api]) }
+
+      let(:iam_client_response) do
+        ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceGetClientResponse.new(
+          client: ::Gitlab::Iam::Auth::V1::ManagedClient.new(
+            client_id: cross_cell_consent.client_id,
+            client_name: 'Remote app',
+            owner: 'Jane Doe',
+            created_at: Google::Protobuf::Timestamp.new(seconds: 2.days.ago.to_i)
+          )
+        )
+      end
+
+      before do
+        allow_next_instance_of(Authn::IamService::GrpcClient) do |client|
+          allow(client).to receive(:get_oauth_application).and_return(iam_client_response)
+        end
+      end
+
+      it 'shows the application as IAM describes it, without a Revoke button', :aggregate_failures do
+        visit oauth_applications_path
+
+        within_testid('oauth-authorized-applications') do
+          within_testid('crud-count') do
+            expect(page).to have_content('2')
+          end
+
+          row = find('tr', text: 'Remote app')
+          expect(row).to have_content('Jane Doe added this OAuth application 2 days ago.')
+          expect(row).to have_content('api')
+          expect(row).not_to have_button('Revoke')
+          expect(page).to have_button('Revoke', count: 1)
+        end
+      end
+
+      it 'hides the consent when IAM no longer knows the application' do
+        allow_next_instance_of(Authn::IamService::GrpcClient) do |client|
+          allow(client).to receive(:get_oauth_application)
+            .and_raise(Authn::IamService::GrpcClient::RequestError.new('not found', reason: :not_found))
+        end
+
+        visit oauth_applications_path
+
+        within_testid('oauth-authorized-applications') do
+          within_testid('crud-count') do
+            expect(page).to have_content('1')
+          end
+
+          expect(page).not_to have_content(cross_cell_consent.client_id)
+        end
+      end
+
+      it 'names the row after the client id when IAM cannot answer', :aggregate_failures do
+        allow_next_instance_of(Authn::IamService::GrpcClient) do |client|
+          allow(client).to receive(:get_oauth_application)
+            .and_raise(Authn::IamService::GrpcClient::RequestError.new('unavailable', reason: :unavailable))
+        end
+
+        visit oauth_applications_path
+
+        within_testid('oauth-authorized-applications') do
+          row = find('tr', text: cross_cell_consent.client_id)
+          expect(row).to have_content('Application details are temporarily unavailable.')
+          expect(row).not_to have_button('Revoke')
+        end
+      end
+    end
+
     it 'revokes the consent when the user revokes the application', :js do
       visit oauth_applications_path
 
@@ -203,6 +278,28 @@ RSpec.describe 'Profile > Applications', feature_category: :user_profile do
 
       expect(page).to have_content('The application was revoked access.')
       expect(consent.reload).to be_revoked
+    end
+
+    it 'keeps the consent and shows an alert when IAM does not respond', :js do
+      allow_next_instance_of(Authn::IamService::GrpcClient) do |client|
+        allow(client).to receive(:revoke_user_client_tokens).and_raise(
+          Authn::IamService::GrpcClient::RequestError.new('IAM service request failed: 14', reason: :unavailable)
+        )
+      end
+
+      visit oauth_applications_path
+
+      within_testid('oauth-authorized-applications') do
+        page.within("tr#application_#{other_app.id}") do
+          click_button 'Revoke'
+        end
+      end
+
+      accept_gl_confirm(button_text: 'Revoke application')
+
+      expect(page).to have_content('The application could not be revoked because the authentication service did ' \
+        'not respond. Nothing was changed. Try again in a few minutes.')
+      expect(consent.reload).to be_authorized
     end
   end
 end

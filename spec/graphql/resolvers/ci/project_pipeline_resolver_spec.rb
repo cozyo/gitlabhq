@@ -207,4 +207,16 @@ RSpec.describe Resolvers::Ci::ProjectPipelineResolver, feature_category: :contin
       expect(result).to eq(project_pipeline_1)
     end
   end
+
+  context 'when the pipeline is a child pipeline' do
+    let_it_be(:child_pipeline) { create(:ci_pipeline, project: project, source: :parent_pipeline) }
+
+    it 'resolves pipeline for the passed id' do
+      result = batch_sync do
+        resolve_pipeline(project, { id: child_pipeline.to_global_id })
+      end
+
+      expect(result).to eq(child_pipeline)
+    end
+  end
 end

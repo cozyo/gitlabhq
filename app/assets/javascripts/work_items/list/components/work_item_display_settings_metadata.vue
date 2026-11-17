@@ -1,12 +1,9 @@
 <script>
 import { GlDisclosureDropdownItem, GlIcon, GlSearchBoxByType, GlToggle } from '@gitlab/ui';
 import { s__ } from '~/locale';
+import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { InternalEvents } from '~/tracking';
-import {
-  applicableMetadataFields,
-  persistMetadataPreference,
-  alertPreferenceError,
-} from '~/work_items/list/display_settings_preferences';
+import { applicableMetadataFields } from '~/work_items/list/display_settings_preferences';
 
 export default {
   name: 'WorkItemDisplaySettingsMetadata',
@@ -16,7 +13,10 @@ export default {
     GlSearchBoxByType,
     GlToggle,
   },
-  mixins: [InternalEvents.mixin()],
+  mixins: [glFeatureFlagMixin(), InternalEvents.mixin()],
+  inject: {
+    duoRemoteFlowsAvailability: { default: false },
+  },
   i18n: {
     fields: s__('WorkItems|Fields'),
     shown: s__('WorkItems|Shown'),
@@ -25,16 +25,8 @@ export default {
     noFieldsFound: s__('WorkItems|No fields match your search.'),
   },
   props: {
-    workItemTypeId: {
-      type: String,
-      required: true,
-    },
-    sortKey: {
-      type: String,
-      required: true,
-    },
-    fullPath: {
-      type: String,
+    isSignedIn: {
+      type: Boolean,
       required: true,
     },
     namespacePreferences: {
@@ -43,11 +35,6 @@ export default {
       default: () => ({}),
     },
     isServiceDeskList: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    isSavedView: {
       type: Boolean,
       required: false,
       default: false,
@@ -72,6 +59,8 @@ export default {
       return applicableMetadataFields({
         isServiceDeskList: this.isServiceDeskList,
         viewMode: this.viewMode,
+        hasAiSessions:
+          Boolean(this.glFeatures.planningViewBoardAiSessions) && this.duoRemoteFlowsAvailability,
       });
     },
     filteredMetadataPreferences() {
@@ -96,7 +85,7 @@ export default {
     },
   },
   methods: {
-    async toggleMetadataDisplaySettings(metadataKey) {
+    toggleMetadataDisplaySettings(metadataKey) {
       const wasHidden = this.hiddenMetadataKeys.includes(metadataKey);
       const newHiddenKeys = wasHidden
         ? this.hiddenMetadataKeys.filter((key) => key !== metadataKey)
@@ -107,33 +96,11 @@ export default {
         hiddenMetadataKeys: newHiddenKeys,
       };
 
-      if (this.isSavedView) {
-        this.$emit('update-settings', input);
-        if (!wasHidden) {
-          this.trackEvent('work_item_metadata_field_hidden', {
-            property: metadataKey,
-          });
-        }
-        return;
-      }
-
-      try {
-        await persistMetadataPreference({
-          apolloClient: this.$apollo,
-          namespace: this.fullPath,
-          workItemTypeId: this.workItemTypeId,
-          userPreferencesOnly: this.isSavedView,
-          displaySettings: input,
-          sort: this.sortKey,
+      this.$emit('update-settings', input);
+      if (!wasHidden && this.isSignedIn) {
+        this.trackEvent('work_item_metadata_field_hidden', {
+          property: metadataKey,
         });
-
-        if (!wasHidden) {
-          this.trackEvent('work_item_metadata_field_hidden', {
-            property: metadataKey,
-          });
-        }
-      } catch (error) {
-        alertPreferenceError(error);
       }
     },
   },

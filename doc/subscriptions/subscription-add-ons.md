@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Discover GitLab Duo subscription add-ons and assign seats.
 title: GitLab Duo add-ons
 ---
@@ -70,7 +70,7 @@ Your access to these features is subject to the
 
 GitLab will provide 30 days prior notice before enforcement of these limits takes effect.
 At that time, organization administrators will have tools to monitor and manage
-consumption and will be able to purchase additional capacity.
+consumption and can purchase additional capacity.
 
 Limits do not apply to GitLab Duo Pro or Enterprise.
 
@@ -139,7 +139,7 @@ contact the [GitLab Sales team](https://about.gitlab.com/solutions/gitlab-duo-pr
 To use the portal:
 
 1. Sign in to the [GitLab Customers Portal](https://customers.gitlab.com/).
-1. On the subscription card, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}).
+1. By the relevant subscription, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}).
 1. Select **Buy GitLab Duo Pro**.
 1. Enter the number of seats for GitLab Duo.
 1. Review the **Purchase summary** section.
@@ -178,7 +178,7 @@ Prerequisites:
 - You must be an administrator.
 
 1. Sign in to the [GitLab Customers Portal](https://customers.gitlab.com/).
-1. On the **GitLab Duo Pro** section of your subscription card, select **Add seats**.
+1. By the relevant subscription, in the **GitLab Duo Pro** section, select **Add seats**.
 1. Enter the number of seats. The amount cannot be higher than the number of seats in the subscription.
 1. Review the **Purchase summary** section.
 1. From the **Payment method** dropdown list, select your payment method.
@@ -311,7 +311,7 @@ The GitLab Duo seat utilization page shows the following information for each us
 - Last GitLab activity: The date the user last performed any action in GitLab.
 - Last GitLab Duo activity: The date the user last used GitLab Duo features. Refreshes on any GitLab Duo activity.
 
-These fields use data from the `AddOnUser` type in the [GraphQL API](../api/graphql/reference/_index.md#addonuser).
+These fields use data from the `AddOnUser` type in the [GraphQL API](../api/graphql/reference/objects.md#addonuser).
 
 ### For GitLab.com
 

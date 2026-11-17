@@ -74,19 +74,6 @@ RSpec.describe 'Revoke the reassignment of an import source user', feature_categ
         expect(mutation_response['importSourceUser']['status']).to eq('REVOKED')
       end
     end
-
-    context 'when revoke_import_source_user_reassignment feature flag is disabled' do
-      before do
-        stub_feature_flags(revoke_import_source_user_reassignment: false)
-      end
-
-      it 'returns an error' do
-        post_graphql_mutation(mutation, current_user: current_user)
-
-        expect(graphql_errors.first['message'])
-          .to include('`revoke_import_source_user_reassignment` feature flag is disabled.')
-      end
-    end
   end
 
   context 'when user is an owner of the namespace' do

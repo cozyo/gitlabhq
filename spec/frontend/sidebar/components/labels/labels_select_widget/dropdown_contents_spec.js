@@ -242,4 +242,50 @@ describe('DropdownContent', () => {
       expect(findDropdownFooter().exists()).toBe(true);
     });
   });
+
+  describe('when the dropdown hides after an item click', () => {
+    const hideEvent = { preventDefault: jest.fn() };
+    const hideDropdownMenu = () => findDropdown().vm.$emit('hide', hideEvent);
+
+    afterEach(() => {
+      hideEvent.preventDefault.mockClear();
+    });
+
+    it.each`
+      action                                       | allowMultiselect | click                                                                          | preventedTimes
+      ${'clicking a label'}                        | ${true}          | ${() => findLabelsView().vm.$emit('label-click')}                              | ${1}
+      ${'clicking a label in single select'}       | ${false}         | ${() => findLabelsView().vm.$emit('label-click')}                              | ${0}
+      ${'clicking the footer create label item'}   | ${true}          | ${() => findDropdownFooter().vm.$emit('toggle-dropdown-contents-create-view')} | ${1}
+      ${'clicking the header create label button'} | ${true}          | ${() => findDropdownHeader().vm.$emit('toggle-dropdown-contents-create-view')} | ${0}
+    `(
+      'calls preventDefault $preventedTimes time(s) after $action',
+      ({ allowMultiselect, click, preventedTimes }) => {
+        createComponent({ props: { allowMultiselect } });
+
+        click();
+        hideDropdownMenu();
+
+        expect(hideEvent.preventDefault).toHaveBeenCalledTimes(preventedTimes);
+      },
+    );
+
+    it('shows the create view after clicking the footer create label item', async () => {
+      createComponent();
+
+      findDropdownFooter().vm.$emit('toggle-dropdown-contents-create-view');
+      await nextTick();
+
+      expect(findCreateView().exists()).toBe(true);
+    });
+
+    it('closes the dropdown on the next hide', () => {
+      createComponent();
+
+      findLabelsView().vm.$emit('label-click');
+      hideDropdownMenu();
+      hideDropdownMenu();
+
+      expect(hideEvent.preventDefault).toHaveBeenCalledTimes(1);
+    });
+  });
 });

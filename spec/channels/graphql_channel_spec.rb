@@ -43,6 +43,51 @@ RSpec.describe GraphqlChannel, feature_category: :api do
       expect(subscription.streams).to include(/graphql-event::mergeRequestReviewersUpdated:issuableId/)
     end
 
+    it 'does not transmit the empty result of the initial execution' do
+      subscribe(subscribe_params)
+
+      expect(subscription).to be_confirmed
+      expect(transmissions).to be_empty
+    end
+
+    context 'when the subscription returns initial data' do
+      before do
+        allow_next_instance_of(Subscriptions::IssuableUpdated) do |instance|
+          allow(instance).to receive(:subscribe).and_return(merge_request)
+        end
+      end
+
+      it 'transmits the initial data' do
+        subscribe(subscribe_params)
+
+        expect(transmissions).to contain_exactly(
+          a_hash_including(
+            'result' => {
+              'data' => { 'mergeRequestReviewersUpdated' => a_hash_including('title' => merge_request.title) }
+            },
+            'more' => true
+          )
+        )
+      end
+    end
+
+    context 'when the subscription is unauthorized' do
+      before do
+        stub_action_cable_connection current_user: create(:user)
+      end
+
+      it 'transmits the errors' do
+        subscribe(subscribe_params)
+
+        expect(transmissions).to contain_exactly(
+          a_hash_including(
+            'result' => a_hash_including('errors' => [a_hash_including('message' => 'Unauthorized subscription')]),
+            'more' => true
+          )
+        )
+      end
+    end
+
     context 'with a personal access token' do
       let(:app_context) { Gitlab::ApplicationContext.current }
 
@@ -185,6 +230,34 @@ RSpec.describe GraphqlChannel, feature_category: :api do
 
           subscribe(subscribe_params)
         end
+      end
+    end
+
+    context "with a query listing a runner's jobs by a completed status", :clean_gitlab_redis_rate_limiting,
+      feature_category: :fleet_visibility do
+      let_it_be(:group) { create(:group, owners: user) }
+      let_it_be(:runner) { create(:ci_runner, :group, groups: [group]) }
+      let_it_be(:pipeline) { create(:ci_pipeline, project: create(:project, group: group)) }
+      let_it_be(:job) { create(:ci_build, :failed, runner: runner, pipeline: pipeline) }
+
+      let(:jobs_query) do
+        %(query { runner(id: "#{runner.to_global_id}") { jobs(statuses: [FAILED]) { nodes { id } } } })
+      end
+
+      before do
+        stub_application_setting(runner_job_list_completed_statuses_limit_per_user: 1)
+      end
+
+      it 'rate limits the user past the limit', :aggregate_failures do
+        subscribe(query: jobs_query, variables: {})
+
+        expect(transmissions.last.dig('result', 'data', 'runner', 'jobs', 'nodes'))
+          .to contain_exactly('id' => job.to_global_id.to_s)
+
+        subscribe(query: jobs_query, variables: {})
+
+        expect(transmissions.last.dig('result', 'errors'))
+          .to contain_exactly(a_hash_including('message' => Gitlab::ApplicationRateLimiter.throttled_error_message))
       end
     end
 

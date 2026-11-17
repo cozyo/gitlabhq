@@ -162,6 +162,41 @@ RSpec.describe Groups::LabelsController, feature_category: :team_planning do
           expect(response).to redirect_to(group_labels_path)
         end
       end
+
+      context 'when the user reaches the label delete limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(label_delete_limit: 1)
+        end
+
+        it 'returns 429 and keeps the label' do
+          label = create(:group_label, group: group)
+          other_label = create(:group_label, group: group)
+
+          delete :destroy, params: { group_id: group.to_param, id: other_label.to_param }
+          expect(response).to redirect_to(group_labels_path)
+
+          delete :destroy, params: { group_id: group.to_param, id: label.to_param }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(label.reload).to be_persisted
+        end
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :label_delete do
+        let_it_be(:other_user) { create(:user, maintainer_of: group) }
+
+        let(:current_user) { user }
+
+        def request
+          sign_in(user)
+          delete :destroy, params: { group_id: group.to_param, id: create(:group_label, group: group).to_param }
+        end
+
+        def request_with_second_scope
+          sign_in(other_user)
+          delete :destroy, params: { group_id: group.to_param, id: create(:group_label, group: group).to_param }
+        end
+      end
     end
 
     it_behaves_like 'when current_user does not have ability to modify the label' do
@@ -200,7 +235,7 @@ RSpec.describe Groups::LabelsController, feature_category: :team_planning do
       end
 
       shared_examples 'allows setting lock_on_merge' do
-        it do
+        it 'sets lock_on_merge on the label and redirects to the group labels page' do
           update_request
 
           expect(response).to redirect_to(group_labels_path)

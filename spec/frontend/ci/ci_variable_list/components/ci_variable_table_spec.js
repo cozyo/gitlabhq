@@ -79,9 +79,8 @@ describe('Ci variable table', () => {
     });
 
     it('displays the number of added CI/CD Variables', () => {
-      const variables = [1, 2, 3];
-      createComponent({ props: { variables } });
-      expect(findCrud().text()).toContain(String(variables.length));
+      createComponent();
+      expect(findCrud().text()).toContain(String(defaultProps.variables.length));
     });
   });
 

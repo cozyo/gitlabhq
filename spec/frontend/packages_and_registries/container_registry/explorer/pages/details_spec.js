@@ -147,6 +147,32 @@ describe('Details Page', () => {
 
       expect(findTagsList().exists()).toBe(true);
     });
+
+    it.each`
+      isSelfArchived | archiveProject | showArchivedHint
+      ${true}        | ${true}        | ${true}
+      ${true}        | ${false}       | ${false}
+      ${false}       | ${true}        | ${false}
+    `(
+      'sets showArchivedHint to $showArchivedHint when isSelfArchived is $isSelfArchived and archiveProject is $archiveProject',
+      async ({ isSelfArchived, archiveProject, showArchivedHint }) => {
+        mountComponent({
+          resolver: jest.fn().mockResolvedValue(
+            graphQLImageDetailsMock({
+              project: {
+                ...containerRepositoryMock.project,
+                isSelfArchived,
+                userPermissions: { archiveProject },
+              },
+            }),
+          ),
+        });
+
+        await waitForApolloRequestRender();
+
+        expect(findTagsList().props('showArchivedHint')).toBe(showArchivedHint);
+      },
+    );
   });
 
   describe('modal', () => {

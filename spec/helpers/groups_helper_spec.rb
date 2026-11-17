@@ -474,6 +474,9 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
 
   describe '#groups_show_app_data' do
     let(:initial_sort) { 'created_asc' }
+    let(:group) { build_stubbed(:group, organization: organization) }
+
+    subject(:app_data) { Gitlab::Json.parse(helper.groups_show_app_data(group)) }
 
     before do
       allow(helper).to receive(:can?).with(user, :create_subgroup, group).and_return(true)
@@ -481,19 +484,34 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
       allow(helper).to receive_messages(current_user: user, group_project_list_sort_by: initial_sort)
     end
 
-    it 'returns expected json' do
-      expect(Gitlab::Json.parse(helper.groups_show_app_data(group))).to match(
-        {
-          'subgroups_and_projects_endpoint' => group_children_path(group, format: :json),
-          'initial_sort' => initial_sort,
-          'full_path' => group.full_path,
-          'new_subgroup_path' => "/groups/new?parent_id=#{group.id}#create-group-pane",
-          'new_project_path' => "/projects/new?namespace_id=#{group.id}",
-          'empty_projects_illustration' => including('illustrations/empty-state/empty-projects-md'),
-          'can_create_subgroups' => true,
-          'can_create_projects' => true
-        }
-      )
+    context 'when group is in the default organization' do
+      let(:organization) { build_stubbed(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- the paths branch on the default organization so we need to test this
+
+      it 'returns expected json' do
+        expect(app_data).to match(
+          {
+            'subgroups_and_projects_endpoint' => group_children_path(group, format: :json),
+            'initial_sort' => initial_sort,
+            'full_path' => group.full_path,
+            'new_subgroup_path' => "/groups/new?parent_id=#{group.id}#create-group-pane",
+            'new_project_path' => "/projects/new?namespace_id=#{group.id}",
+            'empty_projects_illustration' => including('illustrations/empty-state/empty-projects-md'),
+            'can_create_subgroups' => true,
+            'can_create_projects' => true
+          }
+        )
+      end
+    end
+
+    context 'when group is in a non-default organization' do
+      let(:organization) { build_stubbed(:organization) }
+
+      it 'returns organization-scoped new subgroup and project paths' do
+        expect(app_data).to include(
+          'new_subgroup_path' => "/o/#{organization.path}/groups/new?parent_id=#{group.id}#create-group-pane",
+          'new_project_path' => "/o/#{organization.path}/projects/new?namespace_id=#{group.id}"
+        )
+      end
     end
   end
 
@@ -527,6 +545,29 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
 
       it 'when user can not see the project' do
         expect(helper.show_group_readme?(group)).to be(false)
+      end
+    end
+  end
+
+  describe '#show_group_overview_sidebar?' do
+    let_it_be(:group) { build_stubbed(:group) }
+    let_it_be(:subgroup) { build_stubbed(:group, parent: group) }
+
+    it 'returns true for a top-level group' do
+      expect(helper.show_group_overview_sidebar?(group)).to be(true)
+    end
+
+    it 'returns false for a subgroup' do
+      expect(helper.show_group_overview_sidebar?(subgroup)).to be(false)
+    end
+
+    context 'when group_overview_sidebar feature flag is disabled' do
+      before do
+        stub_feature_flags(group_overview_sidebar: false)
+      end
+
+      it 'returns false for a top-level group' do
+        expect(helper.show_group_overview_sidebar?(group)).to be(false)
       end
     end
   end
@@ -664,7 +705,8 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
 
     before do
       allow(helper).to receive(:current_user).and_return(user)
-      allow(user).to receive(:can_create_group?).and_return(true)
+      allow(helper).to receive(:can?).and_call_original
+      allow(helper).to receive(:can?).with(user, :create_group).and_return(true)
     end
 
     it 'returns expected json' do
@@ -858,6 +900,104 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
         end
 
         it { is_expected.to be(false) }
+      end
+    end
+  end
+
+  describe '#group_general_settings_data' do
+    let_it_be(:settings_group) { create(:group) }
+
+    subject(:data) { helper.group_general_settings_data(settings_group) }
+
+    before do
+      allow(helper).to receive(:current_user).and_return(current_user)
+    end
+
+    it 'returns the general settings data' do
+      expect(data).to include(
+        group_id: settings_group.id,
+        group_name: settings_group.name,
+        group_description: settings_group.description,
+        group_avatar_removable: 'false',
+        max_description_length: GroupsHelper::GROUP_DESCRIPTION_MAX_LENGTH,
+        form_action: group_path(settings_group),
+        group_path: settings_group.full_path,
+        service_ping_settings_path: ''
+      )
+    end
+
+    it 'includes the README data' do
+      expect(data).to include(helper.group_settings_readme_app_data(settings_group))
+    end
+
+    it 'includes the visibility level data' do
+      expect(data).to include(
+        visibility_level: settings_group.visibility_level,
+        visibility_levels: Gitlab::VisibilityLevel.values.to_json,
+        public_visibility_billing_path: nil
+      )
+    end
+
+    context 'when the user can change the visibility level' do
+      before do
+        allow(helper).to receive(:can_change_group_visibility_level?).with(settings_group).and_return(true)
+      end
+
+      it 'allows changing the visibility level' do
+        expect(data).to include(can_change_visibility_level: 'true')
+      end
+    end
+
+    context 'when a visibility level is restricted by the administrator' do
+      before do
+        stub_application_setting(restricted_visibility_levels: [Gitlab::VisibilityLevel::PUBLIC])
+      end
+
+      it 'disables that level with the restriction reason' do
+        expect(Gitlab::Json.parse(data[:disabled_visibility_levels])).to include(
+          Gitlab::VisibilityLevel::PUBLIC.to_s => 'This visibility level has been restricted by your administrator.'
+        )
+      end
+    end
+
+    context 'when a child has a less restrictive visibility level' do
+      let_it_be(:parent_group) { create(:group, :public) }
+      let_it_be(:public_project) { create(:project, :public, group: parent_group) }
+
+      subject(:data) { helper.group_general_settings_data(parent_group) }
+
+      it 'disables the more restrictive levels with a reason the client can link' do
+        reason = Gitlab::Json.parse(data[:disabled_visibility_levels])[Gitlab::VisibilityLevel::PRIVATE.to_s]
+
+        expect(reason).to include(parent_group.name, '%{linkStart}Learn more%{linkEnd}')
+      end
+    end
+
+    context 'when the group has an uploaded avatar' do
+      let_it_be(:avatar_group) { create(:group, :with_avatar) }
+
+      subject(:data) { helper.group_general_settings_data(avatar_group) }
+
+      it 'marks the avatar as removable' do
+        expect(data).to include(group_avatar_removable: 'true')
+      end
+    end
+
+    context 'when registration features can be prompted' do
+      before do
+        allow(helper).to receive(:registration_features_can_be_prompted?).and_return(true)
+      end
+
+      it 'shows the repository size limit CTA' do
+        expect(data).to include(show_repository_size_limit_cta: 'true')
+      end
+    end
+
+    context 'when the user is an admin', :enable_admin_mode do
+      let(:current_user) { build_stubbed(:admin) }
+
+      it 'includes the service ping settings path' do
+        expect(data[:service_ping_settings_path]).to be_present
       end
     end
   end

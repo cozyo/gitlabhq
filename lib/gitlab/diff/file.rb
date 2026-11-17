@@ -11,7 +11,7 @@ module Gitlab
       delegate :new_file?, :deleted_file?, :renamed_file?, :unidiff,
         :old_path, :new_path, :a_mode, :b_mode, :mode_changed?,
         :submodule?, :expanded?, :too_large?, :collapsed?, :line_count, :has_binary_notice?,
-        :generated?, to: :diff, prefix: false
+        :generated?, :collapsed_for_deletion?, to: :diff, prefix: false
 
       # Finding a viewer for a diff file happens based only on extension and whether the
       # diff file blobs are binary or text, which means 1 diff file should only be matched by 1 viewer,
@@ -203,16 +203,16 @@ module Gitlab
       def unfold_diff_lines(position)
         return unless position
 
-        unfolder = Gitlab::Diff::LinesUnfolder.new(self, position)
+        range_start = line_range_start_to_unfold(position)
 
-        if unfolder.unfold_required?
-          @diff_lines = unfolder.unfolded_diff_lines
-          @unfolded = true
-          # Highlighted lines may be memoized from the pre-unfold highlight cache
-          # (e.g. preloaded by MergeRequestDiffBase#diff_files); invalidate them so
-          # they are recomputed from the now-expanded diff lines.
-          self.highlighted_diff_lines = nil
+        # Checking the diff lines first keeps the old blob unread when the start is already shown.
+        if range_start && !line_for_position(range_start)
+          # An added line has no old_line; its old_pos is the old line it precedes.
+          range_end = position.old_line || line_for_position(position)&.old_pos
+          unfold_diff_lines_at(range_start, extend_to: range_end)
         end
+
+        unfold_diff_lines_at(position, extend_to: range_start&.old_line)
       end
 
       def unfolded?
@@ -423,13 +423,17 @@ module Gitlab
       end
 
       def rendered
-        return unless ipynb? && modified_file? && !collapsed? && !too_large?
+        return unless renderable_notebook?
 
         strong_memoize(:rendered) { Rendered::Notebook::DiffFile.new(self).rendered }
       end
 
       def rendered?
         false
+      end
+
+      def renderable_notebook?
+        ipynb? && modified_file? && !collapsed? && !too_large?
       end
 
       def ipynb?
@@ -463,7 +467,20 @@ module Gitlab
       end
 
       def no_preview?
-        collapsed? || !modified_file? || (empty? && !content_changed? && !submodule?)
+        collapsed_without_preview? || !modified_file? || (empty? && !content_changed? && !submodule?)
+      end
+
+      # Image diffs render from the blobs, so the diff limits do not hide them.
+      # Generated files stay collapsed, because .gitattributes asked for it.
+      def collapsed_without_preview?
+        collapsed? && (generated? || !image_diff?)
+      end
+
+      # Reads only the paths, so it loads no blobs, unlike image_diff?.
+      def image_path?
+        [old_path, new_path].any? do |path|
+          DiffViewer::Image.extensions.include?(::File.extname(path.to_s).downcase.delete_prefix('.'))
+        end
       end
 
       def diffable_text?
@@ -527,6 +544,24 @@ module Gitlab
       end
 
       private
+
+      def line_range_start_to_unfold(position)
+        return unless Feature.enabled?(:unfold_diff_note_line_range_start, repository.project)
+
+        position.line_range_start_position
+      end
+
+      def unfold_diff_lines_at(position, extend_to: nil)
+        unfolder = Gitlab::Diff::LinesUnfolder.new(self, position, extend_to: extend_to)
+        return unless unfolder.unfold_required?
+
+        @diff_lines = unfolder.unfolded_diff_lines
+        @unfolded = true
+        # Highlighted lines may be memoized from the pre-unfold highlight cache
+        # (e.g. preloaded by MergeRequestDiffBase#diff_files); invalidate them so
+        # they are recomputed from the now-expanded diff lines.
+        self.highlighted_diff_lines = nil
+      end
 
       def diffable_by_attribute?
         repository.attributes(file_path).fetch('diff', true)
@@ -607,9 +642,12 @@ module Gitlab
       end
 
       def viewer_class_from(classes)
-        return if collapsed?
+        return if collapsed? && generated?
         return unless diffable?
         return unless modified_file?
+
+        # The diff limits drop the patch, which binary viewers render without.
+        classes = classes.select(&:binary?) if collapsed?
 
         find_renderable_viewer_class(classes)
       end

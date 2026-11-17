@@ -14,6 +14,7 @@
 #   - kubectl configured and pointing at the Caproni cluster
 #   - A running gitlab-webservice-default deployment in the target namespace
 #   - The GitLab Rails repo checked out locally
+#   - Ruby 2.6 or later, to build the test: block of config/gitlab.yml
 #
 # Usage:
 #   .gitlab/caproni/setup.sh [--namespace <ns>] [--context <kubectl-context>]
@@ -532,7 +533,8 @@ fi
 #     RSpec requires a `test` environment.  For each config file that was
 #     rewritten from production → development, append a `test:` block by
 #     duplicating the `development:` section.  database.yml gets an extra
-#     rewrite (gitlabhq_development → gitlabhq_test).
+#     rewrite (gitlabhq_development → gitlabhq_test).  gitlab.yml is the
+#     exception: its test: block comes from config/gitlab.yml.example.
 # ---------------------------------------------------------------------------
 
 echo ""
@@ -562,24 +564,17 @@ for file in "${TEST_SECTION_FILES[@]}"; do
   fi
 
   if [[ "$file" == "config/gitlab.yml" ]]; then
-    # gitlab.yml: rewrite /srv/gitlab paths to local tmp/tests so tests
-    # don't try to write to cluster-only paths, and rewrite gitaly_address
-    # from tcp:// to a local unix socket for the test Gitaly process.
-    {
-      echo ""
-      awk -v repo="$GITLAB_DIR" '
-        BEGIN { gsub(/[&\\]/, "\\\\&", repo) }
-        /^development:/{found=1; print "test:"; next}
-        found && /^[^ ]/{exit}
-        found{
-          gsub(/\/srv\/gitlab/, repo "/tmp/tests")
-          gsub(/\/home\/git/, repo "/tmp/tests")
-          gsub(/gitaly_address: tcp:\/\/[^ ]+/, "gitaly_address: unix:" repo "/tmp/tests/gitaly/praefect.socket")
-          gsub(/_development/, "_test")
-          print
-        }
-      ' "$file_path"
-    } >> "$file_path"
+    # gitlab.yml: CI also takes test: from .example. The cluster's
+    # development: would leave test settings it lacks at defaults such as
+    # ~/.ssh/authorized_keys, which authorized_keys_spec.rb deletes.
+    ruby -ryaml -e '
+      path, example = ARGV
+      config = YAML.safe_load(File.read(path), aliases: true)
+      config["test"] = YAML.safe_load(File.read(example), aliases: true).fetch("test")
+      # Keep the default CSP: specs here load assets from the Vite dev server
+      config["test"]["gitlab"].delete("content_security_policy")
+      File.write(path, config.to_yaml)
+    ' "$file_path" "$GITLAB_DIR/config/gitlab.yml.example"
   elif [[ "$file" == "config/click_house.yml" ]]; then
     # click_house.yml: the cluster database is gitlab_main (no *_development
     # suffix), so point test: at gitlab_clickhouse_test, which the RSpec
@@ -612,99 +607,6 @@ for file in "${TEST_SECTION_FILES[@]}"; do
   fi
   echo "  ✓ $file"
 done
-
-# ---------------------------------------------------------------------------
-# 5e. Enable pages.local_store only in the test: block of gitlab.yml
-#
-#     The cluster config has pages.local_store.enabled: false because prod
-#     uses object storage. RSpec's TestEnv resolves pages_path via
-#     Gitlab::Pages::Settings#path, which raises DiskAccessDenied unless
-#     local_store is enabled. We flip it to true for test: only, leaving
-#     development: matching cluster prod.
-# ---------------------------------------------------------------------------
-
-GITLAB_YML="$GITLAB_DIR/config/gitlab.yml"
-if [[ -f "$GITLAB_YML" ]]; then
-  echo ""
-  echo "==> Enabling pages.local_store in the test: block of config/gitlab.yml..."
-  awk '
-    /^test:/                        { in_test = 1 }
-    in_test && /^    local_store:$/ { print; getline; sub(/false/, "true"); print; next }
-    { print }
-  ' "$GITLAB_YML" > "$GITLAB_YML.tmp" && mv "$GITLAB_YML.tmp" "$GITLAB_YML"
-  echo "  ✓ config/gitlab.yml"
-fi
-
-# ---------------------------------------------------------------------------
-# 5f. Clear /etc/ paths in the test: block of gitlab.yml
-#
-#     The cluster config points various secret/key/keytab/ca_file settings
-#     at /etc/gitlab/... or /etc/krb5.keytab, none of which exist on local
-#     machines during tests.  Any setting whose value points under /etc/ is
-#     blanked.  For features with sensible defaults (workhorse,
-#     gitlab_shell) Rails falls back to the default file relative to
-#     Rails.root.  For features that are disabled (kerberos, smartcard,
-#     iam_auth_service, pages) the value is never read.  For enabled
-#     features that lack a default (registry), specs stub the config.
-# ---------------------------------------------------------------------------
-
-if [[ -f "$GITLAB_YML" ]]; then
-  echo ""
-  echo "==> Clearing /etc/ paths in the test: block of config/gitlab.yml..."
-  awk '
-    /^test:/                             { in_test = 1 }
-    in_test && /^[^ ]/ && !/^test:/      { in_test = 0 }
-    in_test && /^ +[a-zA-Z_]+:[ ]+.*\/etc\// {
-      sub(/:[ ]+.*/, ":")
-      print
-      next
-    }
-    { print }
-  ' "$GITLAB_YML" > "$GITLAB_YML.tmp" && mv "$GITLAB_YML.tmp" "$GITLAB_YML"
-  echo "  ✓ config/gitlab.yml"
-fi
-
-# ---------------------------------------------------------------------------
-# 5g. Disable object_store.enabled in every block of the test: section
-#
-#     The cluster config points uploads/artifacts/LFS/external_diffs/etc. at
-#     the in-cluster minio (gitlab-minio-svc.gitlab.svc:9000) with
-#     object_store.enabled: true. RSpec loads WebMock and blocks real HTTP,
-#     so fixtures that touch storage (e.g. Duo Bot avatar upload during user
-#     seeding) fail with WebMock::NetConnectNotAllowedError.
-#
-#     GitLab CI / GDK seed test config from config/gitlab.yml.example, whose
-#     test: block sets object_store.enabled: false at every level. We can't
-#     swap to .example wholesale (we'd lose the cluster-derived development:
-#     section), so flip every object_store.enabled within the test: block.
-# ---------------------------------------------------------------------------
-
-if [[ -f "$GITLAB_YML" ]]; then
-  echo ""
-  echo "==> Disabling object_store.enabled in the test: block of config/gitlab.yml..."
-  awk '
-    BEGIN { in_test = 0; in_object_store = 0; os_indent = -1 }
-    /^test:/                             { in_test = 1; in_object_store = 0; print; next }
-    in_test && /^[a-zA-Z]/               { in_test = 0; in_object_store = 0 }
-    in_test && /^[[:space:]]+object_store:[[:space:]]*$/ {
-      match($0, /^ +/)
-      os_indent = RLENGTH
-      in_object_store = 1
-      print; next
-    }
-    in_test && in_object_store {
-      match($0, /^ */)
-      this_indent = RLENGTH
-      if ($0 !~ /^[[:space:]]*$/ && this_indent <= os_indent) {
-        in_object_store = 0
-      } else if ($0 ~ /^[[:space:]]+enabled:[[:space:]]+true[[:space:]]*$/) {
-        sub(/true/, "false")
-      }
-    }
-    { print }
-  ' "$GITLAB_YML" > "$GITLAB_YML.tmp" && mv "$GITLAB_YML.tmp" "$GITLAB_YML"
-  echo "  ✓ config/gitlab.yml"
-fi
 
 # ---------------------------------------------------------------------------
 # 5h. Give edit mode and tests their own Redis databases
@@ -777,6 +679,7 @@ fi
 #     without the setting it falls back to the cloud Duo Workflow Service.
 # ---------------------------------------------------------------------------
 
+GITLAB_YML="$GITLAB_DIR/config/gitlab.yml"
 for yml in "$GITLAB_YML" "$SIDEKIQ_GITLAB_YML"; do
   if [[ -f "$yml" ]] && ! grep -q '^  duo_workflow:' "$yml"; then
     echo ""

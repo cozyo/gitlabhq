@@ -98,6 +98,9 @@ Read [Migrations for Multiple Databases](migrations_for_multiple_databases.md).
 
 ## CI and Sec Databases
 
+To stand up a brand-new decomposed database, see
+[Stand up a new decomposed database](new_decomposed_database.md).
+
 ### Configure single database
 
 By default, GDK is configured to run with multiple databases.
@@ -125,9 +128,9 @@ To configure GDK to use a single database:
 To switch back to using multiple databases, set `gitlab.rails.databases.<db_name>.enabled` to `true` and run `gdk reconfigure`.
 
 <!--
-The `validate_cross_joins!` method in `spec/support/database/prevent_cross_joins.rb` references
+The `DOCS_URL` constant in `spec/support/database/prevent_cross_joins/analyzer.rb` references
 the following heading in the code, so if you make a change to this heading, make sure to update
-the corresponding documentation URL used in `spec/support/database/prevent_cross_joins.rb`.
+the corresponding documentation URL used in `spec/support/database/prevent_cross_joins/analyzer.rb`.
 -->
 
 ### Removing joins between `main` and non `main` tables

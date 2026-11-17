@@ -4,6 +4,7 @@ import {
   FREQUENT_ITEMS,
   FIFTEEN_MINUTES_IN_MS,
   SIDEBAR_PINNED_GROUPS_EXPANDED_STORAGE_KEY,
+  HIDDEN_NAV_ITEM_CLASS,
 } from '~/super_sidebar/constants';
 import axios from '~/lib/utils/axios_utils';
 import { numberToMetricPrefix } from '~/lib/utils/number_utils';
@@ -138,6 +139,10 @@ const readPinnedGroupCollapseStates = () => {
   }
 };
 
+// Scoped by panel so the same category id stays independent across the
+// project and group sidebars.
+export const pinnedGroupCollapseKey = (panelType, groupId) => `${panelType}-${groupId}`;
+
 // Expanded unless explicitly collapsed, matching the sidebar's default.
 export const isPinnedGroupExpanded = (key) => readPinnedGroupCollapseStates()[key] !== false;
 
@@ -157,3 +162,6 @@ const isValidNumber = (count) => {
 export const formatAsyncCount = (count) => {
   return isValidNumber(count) ? numberToMetricPrefix(count) : null;
 };
+
+export const isNavItemHidden = (item) =>
+  Boolean(item.link_classes?.includes(HIDDEN_NAV_ITEM_CLASS));

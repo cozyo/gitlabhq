@@ -100,6 +100,8 @@ module Boards
     end
 
     def move_params_from_list_position(position)
+      return {} unless moving_to_list
+
       if position == LIST_END_POSITION
         { move_before_id: moving_to_list_items_relation.reverse_order.pick(:id), move_after_id: nil }
       else

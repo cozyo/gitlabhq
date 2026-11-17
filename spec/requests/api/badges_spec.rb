@@ -9,9 +9,9 @@ RSpec.describe API::Badges, feature_category: :groups_and_projects do
   let_it_be(:developer) { create(:user) }
   let_it_be(:access_requester) { create(:user) }
   let_it_be(:stranger) { create(:user) }
-  let(:project_group) { create(:group) }
-  let(:project) { setup_project }
-  let(:group) { setup_group }
+  let_it_be(:project_group) { create(:group) }
+  let_it_be_with_reload(:group) { setup_group }
+  let_it_be_with_reload(:project) { setup_project }
 
   shared_context 'source helpers' do
     def get_source(source_type)

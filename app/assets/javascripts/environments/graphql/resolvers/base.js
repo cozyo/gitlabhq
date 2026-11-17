@@ -1,11 +1,9 @@
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
+import { HTTP_STATUS_CONFLICT, HTTP_STATUS_TOO_MANY_REQUESTS } from '~/lib/utils/http_status';
 import { s__ } from '~/locale';
 import { refreshCurrentPage } from '~/lib/utils/url_utility';
-import {
-  convertObjectPropsToCamelCase,
-  parseIntPagination,
-  normalizeHeaders,
-} from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase, parseIntPagination } from '~/lib/utils/common_utils';
 
 import pageInfoQuery from '~/graphql_shared/client/page_info.query.graphql';
 import pollIntervalQuery from '../queries/poll_interval.query.graphql';
@@ -19,6 +17,9 @@ const buildErrors = (errors = []) => ({
   errors,
   __typename: 'LocalEnvironmentErrors',
 });
+
+// The API explains these: a partly deleted environment needs a retry, and a throttled user waits
+const DELETE_STATUSES_WITH_API_MESSAGE = [HTTP_STATUS_CONFLICT, HTTP_STATUS_TOO_MANY_REQUESTS];
 
 const mapNestedEnvironment = (env) => ({
   ...convertObjectPropsToCamelCase(env, { deep: true }),
@@ -49,7 +50,7 @@ export const baseQueries = (endpoint) => ({
 
       return {
         activeCount: res.data.active_count,
-        environments: res.data.environments.map(mapNestedEnvironment),
+        environments: res.data.environments.map((env) => mapNestedEnvironment(env)),
         reviewApp: {
           ...convertObjectPropsToCamelCase(res.data.review_app),
           __typename: 'ReviewApp',
@@ -68,7 +69,7 @@ export const baseQueries = (endpoint) => ({
       .get(folderPath, { params: { scope, search, per_page, page: pageNumber } })
       .then((res) => ({
         activeCount: res.data.active_count,
-        environments: res.data.environments.map(mapEnvironment),
+        environments: res.data.environments.map((env) => mapEnvironment(env)),
         stoppedCount: res.data.stopped_count,
         __typename: 'LocalEnvironmentFolder',
       }));
@@ -113,13 +114,18 @@ export const baseMutations = {
         cache.evict({ fieldName: 'folder' });
         return buildErrors();
       })
-      .catch(() =>
-        buildErrors([
-          s__(
-            'Environments|An error occurred while deleting the environment. Check if the environment stopped; if not, stop it and try again.',
-          ),
-        ]),
-      );
+      .catch((err) => {
+        const apiMessage = DELETE_STATUSES_WITH_API_MESSAGE.includes(err?.response?.status)
+          ? err.response.data?.message
+          : null;
+
+        return buildErrors([
+          apiMessage ||
+            s__(
+              'Environments|An error occurred while deleting the environment. Check if the environment stopped; if not, stop it and try again.',
+            ),
+        ]);
+      });
   },
   rollbackEnvironment(_, { environment, isLastDeployment }, { cache }) {
     return axios

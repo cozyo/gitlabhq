@@ -4,6 +4,7 @@ module API
   class Notes < ::API::Base
     include PaginationParams
     include APIGuard
+    include ::API::Concerns::AiWorkflowsAccess
 
     helpers ::API::Helpers::NotesHelpers
 
@@ -11,9 +12,7 @@ module API
       authenticate!
     end
 
-    allow_access_with_scope :ai_workflows, if: ->(request) do
-      request.get? || request.head? || request.post?
-    end
+    allow_ai_workflows_access
 
     urgency :low, [
       '/projects/:id/merge_requests/:noteable_id/notes',
@@ -33,6 +32,28 @@ module API
       boundary_type = parent_type.to_sym
       noteable_name = noteable_type.human_name
       noteable_article = noteable_name.match?(/\A[aeiou]/i) ? 'an' : 'a'
+      noteable_id_desc =
+        case noteable_class.name
+        when 'Issue', 'MergeRequest'
+          "IID of the #{noteable_name}."
+        when 'Epic'
+          'ID of the epic. Use the epic ID, not the IID. An IID returns a `404` error or the notes of a different epic.'
+        when 'WikiPage::Meta'
+          'ID of the wiki page meta. Use the meta ID, not the page slug. A slug returns a `404` error.'
+        else
+          'ID of the resource the note is attached to.'
+        end
+      create_detail_extra = ''
+      if noteable_class == MergeRequest
+        create_detail_extra = ' The note is not attached to a specific line of the merge request. To comment on ' \
+          'a line, create a discussion thread or comment on a commit instead.'
+      end
+
+      body_desc = 'Content of the note. Limited to 1,000,000 characters.'
+      if noteable_class == Issue
+        body_desc += ' To promote the issue to an epic, put `/promote` at the start of a line. If the body ' \
+          'contains only quick actions, no comment is added.'
+      end
 
       params do
         requires :id, type: String, desc: "ID or URL-encoded path of the #{parent_type}."
@@ -41,10 +62,11 @@ module API
         desc "List all #{noteable_name} notes" do
           detail "Lists all notes for a specified #{noteable_name}."
           success Entities::Note
+          is_array true
           tags ['notes']
         end
         params do
-          requires :noteable_id, type: Integer, desc: 'ID of the resource the note is attached to.'
+          requires :noteable_id, type: Integer, desc: noteable_id_desc
           optional :order_by, type: String, values: %w[created_at updated_at], default: 'created_at',
             desc: 'Sort results by the specified field.'
           optional :sort, type: String, values: %w[asc desc], default: 'desc',
@@ -100,7 +122,7 @@ module API
         end
         params do
           requires :note_id, type: Integer, desc: 'ID of the note.'
-          requires :noteable_id, type: Integer, desc: 'ID of the resource the note is attached to.'
+          requires :noteable_id, type: Integer, desc: noteable_id_desc
         end
         policy = Helpers::NotesHelpers.job_token_policy_for(noteable_type, 'GET')
 
@@ -126,16 +148,16 @@ module API
         end
 
         desc "Create #{noteable_article} #{noteable_name} note" do
-          detail "Creates a note for #{noteable_article} #{noteable_name}."
+          detail "Creates a note for #{noteable_article} #{noteable_name}.#{create_detail_extra}"
           success Entities::Note
           tags %w[notes]
         end
         params do
-          requires :noteable_id, type: Integer, desc: 'ID of the resource the note is attached to.'
-          requires :body, type: String, desc: 'Content of the note. Limited to 1,000,000 characters.'
+          requires :noteable_id, type: Integer, desc: noteable_id_desc
+          requires :body, type: String, desc: body_desc
           optional :confidential, type: Boolean, desc: 'If `true`, marks the note as internal. Deprecated. Use `internal` instead.'
           optional :internal, type: Boolean, default: false, desc: 'Internal note flag.'
-          optional :created_at, type: String, desc: 'Date and time the note was created, in ISO 8601 format such as `2016-03-11T03:45:40Z`. Requires administrator or project/group owner rights.'
+          optional :created_at, type: String, desc: 'Date and time the note was created, in ISO 8601 format such as `2016-03-11T03:45:40Z`. Must be on or after 1970-01-01. Requires administrator or project/group owner rights.'
           optional :merge_request_diff_head_sha, type: String, desc: "SHA of the head commit, which ensures the merge request wasn't updated after the API request was sent. Required for the [`/merge`](https://docs.gitlab.com/user/project/quick_actions/#merge) quick action."
         end
 
@@ -145,9 +167,7 @@ module API
           boundary_type: boundary_type
 
         post ":id/#{noteables_str}/:noteable_id/notes", feature_category: feature_category do
-          allowlist =
-            Gitlab::CurrentSettings.current_application_settings.notes_create_limit_allowlist
-          check_rate_limit! :notes_create, scope: { user: current_user }, users_allowlist: allowlist
+          check_notes_create_rate_limit!
           noteable = find_noteable(noteable_class, params[:noteable_id], parent_type)
           validator = ::Gitlab::Auth::ScopeValidator.new(current_user, Gitlab::Auth::RequestAuthenticator.new(request))
           opts = {
@@ -177,7 +197,7 @@ module API
           tags %w[notes]
         end
         params do
-          requires :noteable_id, type: Integer, desc: 'ID of the resource the note is attached to.'
+          requires :noteable_id, type: Integer, desc: noteable_id_desc
           requires :note_id, type: Integer, desc: 'ID of the note.'
           optional :body, type: String, allow_blank: false, desc: 'Content of the note. Limited to 1,000,000 characters.'
           optional :confidential, type: Boolean,
@@ -201,7 +221,7 @@ module API
           tags %w[notes]
         end
         params do
-          requires :noteable_id, type: Integer, desc: 'ID of the resource the note is attached to.'
+          requires :noteable_id, type: Integer, desc: noteable_id_desc
           requires :note_id, type: Integer, desc: 'ID of the note.'
         end
 

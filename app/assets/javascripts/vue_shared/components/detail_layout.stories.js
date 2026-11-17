@@ -143,6 +143,51 @@ Loading.args = {
   loading: true,
 };
 
+export const LoadingWithHeaderSkeleton = Template.bind({});
+LoadingWithHeaderSkeleton.args = {
+  heading: '',
+  description: '',
+  loading: true,
+};
+LoadingWithHeaderSkeleton.parameters = {
+  docs: {
+    description: {
+      story:
+        'While loading, the heading and description areas show skeletons when the page provides no prop or slot for them.',
+    },
+  },
+};
+
+export const LoadingWithSlots = WithSlots.bind({});
+LoadingWithSlots.args = {
+  loading: true,
+};
+LoadingWithSlots.parameters = {
+  docs: {
+    description: {
+      story: 'The skeleton only renders regions for the slots the page uses.',
+    },
+  },
+};
+
+export const LoadingWithCustomLoadingSlot = (args, { argTypes }) => ({
+  components: { DetailLayout },
+  props: Object.keys(argTypes),
+  template: `
+    <detail-layout v-bind="$props">
+      <template #loading>
+        <p>Custom loading state.</p>
+      </template>
+      <p>Detail layout default slot.</p>
+    </detail-layout>
+  `,
+});
+LoadingWithCustomLoadingSlot.args = {
+  heading: 'Page Title',
+  description: 'This is a page description',
+  loading: true,
+};
+
 export const PageHeadingSrOnly = Template.bind({});
 PageHeadingSrOnly.args = {
   heading: 'Page Title present for screen readers but not visible to sighted users',
@@ -151,7 +196,7 @@ PageHeadingSrOnly.args = {
 
 export default {
   component: DetailLayout,
-  title: 'vue_shared/layouts/detail_layout',
+  title: 'vue_shared/components/detail_layout',
   argTypes: {
     heading: {
       control: 'text',
@@ -161,6 +206,8 @@ export default {
     },
     loading: {
       control: 'boolean',
+      description:
+        'Show skeleton placeholders instead of the content. A custom #loading slot replaces them.',
     },
     pageHeadingSrOnly: {
       control: 'boolean',

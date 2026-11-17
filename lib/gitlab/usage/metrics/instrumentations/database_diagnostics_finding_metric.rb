@@ -18,7 +18,8 @@ module Gitlab
           CHECKS = {
             'autovacuum_settings' => ::Gitlab::Database::Diagnostics::Checks::AutovacuumSettings,
             'search_path' => ::Gitlab::Database::Diagnostics::Checks::SchemaResolution,
-            'timeouts' => ::Gitlab::Database::Diagnostics::Checks::Timeouts
+            'timeouts' => ::Gitlab::Database::Diagnostics::Checks::Timeouts,
+            'planner_statistics' => ::Gitlab::Database::Diagnostics::Checks::PlannerStatistics
           }.freeze
 
           value do

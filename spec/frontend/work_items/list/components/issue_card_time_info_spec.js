@@ -20,6 +20,7 @@ describe('CE IssueCardTimeInfo component', () => {
   const issueObject = ({
     milestoneStartDate,
     milestoneDueDate,
+    startDate,
     dueDate,
     state,
     timeEstimate,
@@ -30,6 +31,7 @@ describe('CE IssueCardTimeInfo component', () => {
       title: 'My milestone',
       webPath: '/milestone/webPath',
     },
+    startDate,
     dueDate,
     humanTimeEstimate: timeEstimate,
     state,
@@ -78,6 +80,10 @@ describe('CE IssueCardTimeInfo component', () => {
   } = {}) => ({
     state,
     features: {
+      startAndDueDate: {
+        startDate,
+        dueDate,
+      },
       milestone: {
         milestone: {
           dueDate: milestoneDueDate,
@@ -88,11 +94,6 @@ describe('CE IssueCardTimeInfo component', () => {
       },
     },
     widgets: [
-      {
-        type: WIDGET_TYPE_START_AND_DUE_DATE,
-        dueDate,
-        startDate,
-      },
       {
         type: WIDGET_TYPE_TIME_TRACKING,
         humanReadableAttributes: {
@@ -234,22 +235,40 @@ describe('CE IssueCardTimeInfo component', () => {
     });
 
     describe('start date', () => {
-      describe('with start date and due date', () => {
-        it('renders date range', () => {
+      describe('when dates are excluded from metadata', () => {
+        beforeEach(() => {
           wrapper = mountComponent({
-            issue: workItemObject({ startDate: '2020-11-30', dueDate: '2020-12-12' }),
+            issue: object({ startDate: '2020-11-30' }),
+            hiddenMetadataKeys: ['dates'],
           });
+        });
 
+        it('hides the start date', () => {
+          expect(wrapper.findComponent(WorkItemDatesAttribute).exists()).toBe(false);
+        });
+      });
+
+      describe('with start date and due date', () => {
+        beforeEach(() => {
+          wrapper = mountComponent({
+            issue: object({ startDate: '2020-11-30', dueDate: '2020-12-12' }),
+          });
+        });
+
+        it('renders date range', () => {
           expect(findWorkItemAttribute().props('title')).toBe('Nov 30 – Dec 12, 2020');
         });
       });
 
       describe('with start date and no due date', () => {
-        it('renders date range', () => {
+        beforeEach(() => {
           wrapper = mountComponent({
-            issue: workItemObject({ startDate: '2020-11-30', dueDate: null }),
+            issue: object({ startDate: '2020-11-30', dueDate: null }),
           });
+        });
 
+        it('renders date range', () => {
+          expect(findWorkItemAttribute().exists()).toBe(true);
           expect(findWorkItemAttribute().props('title')).toBe('Nov 30, 2020 – No due date');
         });
       });
@@ -263,6 +282,97 @@ describe('CE IssueCardTimeInfo component', () => {
         expect(findWorkItemAttribute().props('title')).toBe('1w');
         expect(findWorkItemAttribute().props('tooltipText')).toBe('Estimate');
         expect(timeEstimate.findComponent(GlIcon).props('name')).toBe('timer');
+      });
+    });
+  });
+
+  describe('start date data compatibility', () => {
+    describe.each([undefined, null])('when both dates are %s', (date) => {
+      beforeEach(() => {
+        wrapper = mountComponent({ issue: issueObject({ startDate: date, dueDate: date }) });
+      });
+
+      it('hides dates', () => {
+        expect(wrapper.findComponent(WorkItemDatesAttribute).exists()).toBe(false);
+      });
+    });
+
+    describe('with features and no legacy widgets', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({
+          issue: {
+            features: {
+              startAndDueDate: { startDate: '2020-11-30', dueDate: '2020-12-12' },
+            },
+          },
+        });
+      });
+
+      it('renders a date range', () => {
+        expect(findWorkItemAttribute().props('title')).toBe('Nov 30 – Dec 12, 2020');
+      });
+    });
+
+    describe('with a milestone start date and no issue start date', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({
+          issue: issueObject({ milestoneStartDate: '2020-11-30', dueDate: '2020-12-12' }),
+        });
+      });
+
+      it('does not use the milestone start date as the issue start date', () => {
+        expect(findWorkItemAttribute().props('title')).toBe('No start date – Dec 12, 2020');
+      });
+    });
+
+    describe.each`
+      type          | object
+      ${'widgets'}  | ${workItemObject}
+      ${'features'} | ${featuresObject}
+    `('with $type dates', ({ object }) => {
+      describe.each([undefined, null])('when the root start date is %s', (date) => {
+        beforeEach(() => {
+          wrapper = mountComponent({
+            issue: {
+              ...object({ startDate: '2020-11-30', dueDate: '2020-12-12' }),
+              startDate: date,
+            },
+          });
+        });
+
+        it('preserves the fallback', () => {
+          expect(findWorkItemAttribute().props('title')).toBe('Nov 30 – Dec 12, 2020');
+        });
+      });
+
+      describe('with an explicitly returned root date', () => {
+        beforeEach(() => {
+          wrapper = mountComponent({
+            issue: {
+              ...object({ startDate: '2020-11-30', dueDate: '2020-12-12' }),
+              startDate: '2020-12-01',
+            },
+          });
+        });
+
+        it('uses the root date before the fallback', () => {
+          expect(findWorkItemAttribute().props('title')).toBe('Dec 1 – 12, 2020');
+        });
+      });
+    });
+
+    describe('when features explicitly clear the start date', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({
+          issue: {
+            ...workItemObject({ startDate: '2020-11-30', dueDate: '2020-12-12' }),
+            features: { startAndDueDate: { startDate: null, dueDate: '2020-12-12' } },
+          },
+        });
+      });
+
+      it('does not restore stale widget dates', () => {
+        expect(findWorkItemAttribute().props('title')).toBe('No start date – Dec 12, 2020');
       });
     });
   });

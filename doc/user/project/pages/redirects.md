@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pages redirects
 description: Configure URL redirects and rewrites for GitLab Pages sites with Netlify-style rules.
 ---
@@ -33,6 +33,7 @@ are supported.
 | [Domain-level redirects](#domain-level-redirects) | {{< yes >}} | `http://blog.example.com/* https://www.example.com/blog/:splat 301` |
 | Redirect by country or language                   | {{< no >}} | `/  /anz     302  Country=au,nz` |
 | Redirect by role                                  | {{< no >}} | `/admin/*  200!  Role=admin` |
+{.sortable}
 
 > [!note]
 > The [matching behavior test cases](https://gitlab.com/gitlab-org/gitlab-pages/-/blob/master/internal/redirects/matching_test.go)

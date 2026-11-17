@@ -49,8 +49,7 @@ module Types
       null: true,
       resolver: Resolvers::Import::ReassignedSourceUsersResolver,
       experiment: { milestone: '19.5' },
-      description: 'Completed mappings of source users whose contributions were reassigned to the current user. ' \
-        'Returns an empty result if the `revoke_import_source_user_reassignment` feature flag is disabled.'
+      description: 'Completed mappings of source users whose contributions were reassigned to the current user.'
 
     field :runners,
       Types::Ci::RunnerType.connection_type,

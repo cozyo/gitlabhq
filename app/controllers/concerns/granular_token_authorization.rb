@@ -14,6 +14,11 @@ module GranularTokenAuthorization
     editor_extension: :create_editor_telemetry
   }.freeze
 
+  # Formats that return the same data to every reader (a repository archive, a release link download),
+  # so a token that only the public access rule admits gets what anonymous users get. Only with the
+  # format's default permission: a `permission:` override can name a read that depends on the reader.
+  GRANULAR_PUBLIC_ACCESS_FORMATS = %i[archive download].freeze
+
   def authorize_granular_token!(request_format, permission: nil)
     permission ||= GRANULAR_FORMAT_PERMISSIONS[request_format]
     return unless permission
@@ -21,7 +26,11 @@ module GranularTokenAuthorization
     token = sessionless_access_token
     return unless token
 
-    deny_granular_token! unless granular_scopes_authorized?(token, permission, granular_token_boundary)
+    allow_public_access = GRANULAR_PUBLIC_ACCESS_FORMATS.include?(request_format) &&
+      permission == GRANULAR_FORMAT_PERMISSIONS[request_format]
+    return if granular_scopes_authorized?(token, permission, granular_token_boundary, allow_public_access:)
+
+    deny_granular_token!
   end
 
   private
@@ -40,11 +49,14 @@ module GranularTokenAuthorization
     end
   end
 
-  def granular_scopes_authorized?(token, permission, subject)
+  # Sessionless requests are served as the token's user, so a token that only the public
+  # access rule admits is denied unless the caller reads what every reader gets.
+  def granular_scopes_authorized?(token, permission, subject, allow_public_access: false)
     ::Authz::Tokens::AuthorizeGranularScopesService.new(
       boundaries: ::Authz::Boundary.for(subject),
       permissions: permission,
-      token: token
+      token: token,
+      allow_public_access: allow_public_access
     ).execute.success?
   end
 
@@ -72,11 +84,11 @@ module GranularTokenAuthorization
   end
   strong_memoize_attr :granular_access_token
 
-  def access_token_authorized?(subject, permission)
+  def access_token_authorized?(subject, permission, allow_public_access: false)
     token = authentication_result_token
     return true unless token
 
-    granular_scopes_authorized?(token, permission, subject)
+    granular_scopes_authorized?(token, permission, subject, allow_public_access: allow_public_access)
   end
 
   def authentication_result_token

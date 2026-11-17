@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Planner Intelligence
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Wiki settings
 description: Configure Wiki settings.
 ---
@@ -30,7 +30,7 @@ is edited again and the content changes.
 
 ### Wiki page content size limit configuration
 
-This setting is not available through the [**Admin** area settings](../settings/_index.md).
+This setting is not available through the [{{< ui text="Navigation|Admin" >}} area settings](../settings/_index.md).
 To configure this setting, use either the Rails console
 or the [Application settings API](../../api/settings.md).
 

@@ -17,6 +17,7 @@ describe('ContentViewer', () => {
       propsData: { path, fileSize: 1024, type },
     });
 
+    // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
     expect(wrapper.find(selector).exists()).toBe(true);
   });
 });

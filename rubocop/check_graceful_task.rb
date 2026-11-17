@@ -55,9 +55,12 @@ module RuboCop
     end
 
     def notify_slack
-      job_name, job_url, _ = env_values('CI_JOB_NAME', 'CI_JOB_URL', 'CI_SLACK_WEBHOOK_URL')
+      job_name, job_url = env_values('CI_JOB_NAME', 'CI_JOB_URL')
+      slack_credential = ENV.slice('CI_SLACK_BOT_TOKEN', 'CI_SLACK_WEBHOOK_URL').reject { |_, value| value.empty? }
 
-      unless job_name
+      puts 'Missing ENV keys: CI_SLACK_BOT_TOKEN or CI_SLACK_WEBHOOK_URL' if slack_credential.empty?
+
+      unless job_name && slack_credential.any?
         puts 'Skipping Slack notification.'
         return
       end
@@ -75,7 +78,8 @@ module RuboCop
 
       puts "Notifying Slack ##{channel}."
 
-      _output, result = Gitlab::Popen.popen(['scripts/slack', channel, message, emoji, user_name])
+      output, result = Gitlab::Popen.popen(['scripts/slack', channel, message, emoji, user_name])
+      puts output unless output.empty?
       puts "Failed to notify Slack channel ##{channel}." if result.nonzero?
     end
 

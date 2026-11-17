@@ -124,7 +124,13 @@ export const MR_FILTER_OPTIONS = [
   {
     text: __('Merge request status'),
     value: 'status',
-    systemNoteIcons: ['merge-request', 'issue-close', 'issues', 'merge-request-close', 'merge'],
+    systemNoteIcons: [
+      'merge-request',
+      'issue-close',
+      'work-item-issue',
+      'merge-request-close',
+      'merge',
+    ],
   },
   {
     text: __('Tracking'),

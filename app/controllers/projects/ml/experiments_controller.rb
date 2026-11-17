@@ -30,8 +30,8 @@ module Projects
           end
 
           format.html do
-            paginator = finder.execute.keyset_paginate(cursor: params.permit(:cursor)[:cursor],
-              per_page: MAX_CANDIDATES_PER_PAGE)
+            paginator = finder.execute.including_ci_build_user_and_project
+              .keyset_paginate(cursor: params.permit(:cursor)[:cursor], per_page: MAX_CANDIDATES_PER_PAGE)
 
             @candidates = paginator.records
             @page_info = page_info(paginator)
@@ -40,11 +40,14 @@ module Projects
       end
 
       def destroy
-        @experiment.destroy
+        result = ::Ml::DestroyExperimentService.new(@experiment).execute
+        flash_message = if result.success?
+                          { notice: s_("MlExperimentTracking|Experiment removed") }
+                        else
+                          { alert: result.errors.to_sentence }
+                        end
 
-        redirect_to project_ml_experiments_path(@project),
-          status: :found,
-          notice: s_("MlExperimentTracking|Experiment removed")
+        redirect_to project_ml_experiments_path(@project), status: :found, **flash_message
       end
 
       private

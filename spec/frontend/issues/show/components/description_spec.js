@@ -14,7 +14,7 @@ import workItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.q
 import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.graphql';
 import TaskList from '~/task_list';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
-import { taskListSortableOptions } from '~/issues/show/utils';
+import { listSortableOptions } from '~/issues/show/utils';
 import {
   createWorkItemMutationErrorResponse,
   createWorkItemMutationResponse,
@@ -240,10 +240,10 @@ describe('Description component', () => {
       });
     });
 
-    it('passes the shared task list drag callbacks to Sortable', () => {
+    it('passes the shared list drag callbacks to Sortable', () => {
       const options = Sortable.create.mock.calls[0][1];
 
-      expect(options).toMatchObject(taskListSortableOptions);
+      expect(options).toMatchObject(listSortableOptions);
     });
 
     it('creates Sortable with revertOnEscape enabled', () => {
@@ -348,7 +348,6 @@ describe('Description component', () => {
               title: 'item 2',
               workItemTypeId: workItemTypeIdForTask,
             },
-            useWorkItemFeatures: false,
           });
         });
 

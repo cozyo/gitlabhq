@@ -349,6 +349,18 @@ RSpec.shared_examples 'no email is sent' do
   end
 end
 
+RSpec.shared_examples 'a note email for a deleted note' do
+  it_behaves_like 'no email is sent'
+
+  it 'completes the mail delivery job without raising', :aggregate_failures do
+    perform_enqueued_jobs do
+      expect { subject.deliver_later }.not_to raise_error
+    end
+
+    expect(ActionMailer::Base.deliveries).to be_empty
+  end
+end
+
 RSpec.shared_examples 'a mail with default delivery method' do
   it 'uses mailer default delivery method' do
     expect(subject.delivery_method).to be_a ActionMailer::Base.delivery_methods[described_class.delivery_method]

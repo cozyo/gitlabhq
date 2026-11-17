@@ -5,9 +5,11 @@ import {
   GlFormInput,
   GlButton,
   GlLink,
-  GlTooltip,
+  GlPopover,
   GlSprintf,
   GlModal,
+  GlDisclosureDropdown,
+  GlDisclosureDropdownItem,
 } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapState, mapGetters, mapActions } from 'vuex';
@@ -31,9 +33,11 @@ export default {
     GlIcon,
     GlBadge,
     GlLink,
-    GlTooltip,
+    GlPopover,
     GlSprintf,
     GlModal,
+    GlDisclosureDropdown,
+    GlDisclosureDropdownItem,
   },
   inject: {
     userNamespace: {
@@ -193,20 +197,6 @@ export default {
           class="gl-fill-icon-link"
         />
       </gl-link>
-      <div v-if="isFinished" class="gl-mt-2 gl-text-sm">
-        <gl-sprintf :message="s__('BulkImport|Last imported to %{link}')">
-          <template #link>
-            <gl-link
-              :href="repo.importedProject.fullPath"
-              class="gl-text-sm"
-              target="_blank"
-              data-testid="go-to-project-link"
-            >
-              {{ displayFullPath }}
-            </gl-link>
-          </template>
-        </gl-sprintf>
-      </div>
     </td>
     <td data-testid="fullPath">
       <div class="gl-flex @sm/panel:gl-flex-wrap">
@@ -231,25 +221,38 @@ export default {
             />
           </div>
         </template>
-        <template v-else-if="repo.importedProject">{{ displayFullPath }}</template>
+        <gl-link
+          v-else-if="repo.importedProject"
+          :href="repo.importedProject.fullPath"
+          target="_blank"
+          data-testid="imported-project-link"
+          >{{ displayFullPath }}</gl-link
+        >
       </div>
     </td>
     <td data-testid="import-status-indicator">
       <import-status :project-id="importedProjectId" :status="importStatus" :stats="stats" />
     </td>
     <td data-testid="actions" class="gl-whitespace-nowrap">
-      <gl-tooltip :target="() => $refs.cancelButton && $refs.cancelButton.$el">
-        <div class="gl-text-left">
-          <p class="gl-mb-5 gl-font-bold">{{ s__('ImportProjects|Cancel import') }}</p>
-          {{
+      <gl-popover
+        :target="() => $refs.cancelButton && $refs.cancelButton.$el"
+        :title="s__('ImportProjects|Cancel import')"
+        triggers="hover focus"
+        placement="top"
+        data-testid="cancel-import-popover"
+      >
+        <gl-sprintf
+          :message="
             s__(
-              'ImportProjects|Imported files will be kept. You can import this repository again later.',
+              'ImportProjects|Imported files will be kept. You can import this repository again later. %{linkStart}Learn more%{linkEnd}.',
             )
-          }}
-          <help-page-link href="/user/project/import/github">{{ __('Learn more') }}</help-page-link
-          >.
-        </div>
-      </gl-tooltip>
+          "
+        >
+          <template #link="{ content }">
+            <help-page-link href="/user/project/import/github">{{ content }}</help-page-link>
+          </template>
+        </gl-sprintf>
+      </gl-popover>
       <gl-button
         v-show="isCancelable"
         ref="cancelButton"
@@ -259,8 +262,43 @@ export default {
         :aria-label="__('Cancel')"
         @click="cancelImport({ repoId: repo.importSource.id })"
       />
+      <template v-if="isFinished && !isSelectedForReimport">
+        <gl-button
+          :href="repo.importedProject.fullPath"
+          target="_blank"
+          data-testid="go-to-project-link"
+          class="gl-mr-3"
+        >
+          {{ __('View project') }}
+        </gl-button>
+        <gl-disclosure-dropdown
+          no-caret
+          icon="ellipsis_v"
+          category="tertiary"
+          placement="bottom-end"
+          :toggle-text="__('More actions')"
+          text-sr-only
+          data-testid="repo-row-menu"
+        >
+          <gl-disclosure-dropdown-item data-testid="reimport-item" @action="onImportClick">
+            <template #list-item>
+              <span class="gl-flex gl-items-center gl-gap-2">
+                <gl-icon name="warning" variant="warning" />
+                {{ __('Re-import') }}
+              </span>
+              <span class="gl-mt-1 gl-block gl-text-sm gl-text-subtle">
+                {{
+                  s__(
+                    'ImportProjects|Re-import creates a new project. It does not sync with the existing project.',
+                  )
+                }}
+              </span>
+            </template>
+          </gl-disclosure-dropdown-item>
+        </gl-disclosure-dropdown>
+      </template>
       <gl-button
-        v-if="isImportNotStarted || isFinished"
+        v-else-if="isImportNotStarted || isSelectedForReimport"
         type="button"
         data-testid="import-button"
         @click="onImportClick"
@@ -300,16 +338,7 @@ export default {
           >.
         </help-popover>
 
-        <help-popover v-if="isFinished" icon="information-o">
-          {{
-            s__(
-              'ImportProjects|Re-import creates a new project. It does not sync with the existing project.',
-            )
-          }}
-        </help-popover>
-        <gl-badge v-else-if="isIncompatible" variant="danger">{{
-          __('Incompatible project')
-        }}</gl-badge>
+        <gl-badge v-if="isIncompatible" variant="danger">{{ __('Incompatible project') }}</gl-badge>
       </span>
     </td>
   </tr>

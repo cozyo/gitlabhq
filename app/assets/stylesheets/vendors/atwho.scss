@@ -17,29 +17,24 @@
     @apply gl-text-subtle;
   }
 
+  .atwho-secondary-text {
+    @apply gl-text-subtle;
+  }
+
+  .atwho-member-names {
+    grid-template-columns: minmax(0, max-content) minmax(0, max-content);
+  }
+
   small.description {
     display: block;
     width: auto;
     margin-top: $gl-spacing-scale-2;
   }
 
-  .avatar-inline {
-    margin-bottom: 0;
-  }
-
   .has-warning {
     .description {
       color: $gray-900;
       background-color: $orange-50;
-    }
-  }
-
-  .cur {
-    .avatar {
-      transition-property: none !important;
-      transform: none !important;
-      animation: none !important;
-      border: 1px solid $white;
     }
   }
 
@@ -65,19 +60,14 @@
         color: var(--gl-dropdown-option-text-color-hover);
         background-color: var(--gl-dropdown-option-background-color-unselected-hover);
 
-        small {
+        small,
+        .atwho-secondary-text {
           color: inherit;
         }
 
         &.has-warning {
           @apply gl-text-warning;
         }
-      }
-
-      div.avatar {
-        display: inline-flex;
-        justify-content: center;
-        align-items: center;
       }
 
       strong {

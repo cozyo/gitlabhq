@@ -72,14 +72,20 @@ export const initAdminUserActions = (el = document.querySelector('#js-admin-user
     props: { showButtonLabels: true },
   });
 
-export const initAdminUsersApp = (el = document.querySelector('#js-admin-users-app')) =>
-  initApp({
+export const initAdminUsersApp = (organizationId = null) => {
+  const el = document.querySelector('#js-admin-users-app');
+
+  if (!el) return false;
+
+  return initApp({
     el,
     component: AdminUsersApp,
     userPropKey: 'users',
     name: 'AdminUsersAppRoot',
+    props: { organizationId },
     provide: { isAtSeatsLimit: parseBoolean(el?.dataset?.isAtSeatsLimit) },
   });
+};
 
 export const initDeleteUserModals = () => {
   return new Vue({

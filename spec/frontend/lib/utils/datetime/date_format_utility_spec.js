@@ -191,6 +191,62 @@ describe('date_format_utility.js', () => {
     });
   });
 
+  describe('localizeTimeTrackingDuration', () => {
+    const setLanguage = (lang) => document.querySelector('html').setAttribute('lang', lang);
+
+    afterEach(() => {
+      document.querySelector('html').removeAttribute('lang');
+    });
+
+    it.each([null, undefined, ''])('returns %p as is', (duration) => {
+      setLanguage('de');
+
+      expect(utils.localizeTimeTrackingDuration(duration)).toBe(duration);
+    });
+
+    describe('when the language is English', () => {
+      it.each(['en', 'en-GB'])('keeps the short syntax for %s', (lang) => {
+        setLanguage(lang);
+
+        expect(utils.localizeTimeTrackingDuration('1mo 2d 3h 30m')).toBe('1mo 2d 3h 30m');
+      });
+
+      it('keeps the short syntax when no language is set', () => {
+        expect(utils.localizeTimeTrackingDuration('3h 30m')).toBe('3h 30m');
+      });
+    });
+
+    describe('when the language is not English', () => {
+      beforeEach(() => {
+        setLanguage('de');
+      });
+
+      it('formats each part with the unit names of the language', () => {
+        const unit = (value, name) =>
+          new Intl.NumberFormat('de', { style: 'unit', unit: name, unitDisplay: 'short' }).format(
+            value,
+          );
+        const expected = new Intl.ListFormat('de', { type: 'unit', style: 'short' }).format([
+          unit(1, 'month'),
+          unit(1, 'week'),
+          unit(2, 'day'),
+          unit(3, 'hour'),
+          unit(30, 'minute'),
+        ]);
+
+        expect(utils.localizeTimeTrackingDuration('1mo 1w 2d 3h 30m')).toBe(expected);
+      });
+
+      it('does not use the English short syntax', () => {
+        expect(utils.localizeTimeTrackingDuration('3h 30m')).not.toBe('3h 30m');
+      });
+
+      it('returns the duration as is when a part is not in the short syntax', () => {
+        expect(utils.localizeTimeTrackingDuration('3 hours')).toBe('3 hours');
+      });
+    });
+  });
+
   describe('get localized day name', () => {
     it('should return Sunday', () => {
       const day = utils.getDayName(new Date('07/17/2016'));

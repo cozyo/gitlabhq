@@ -45,6 +45,10 @@ export const initSecurityConfiguration = (el) => {
     canManageAttributes,
     securityScanProfilesLicensed,
     groupManageAttributesPath,
+    rootGroupName,
+    canAdminRootGroup,
+    duoSettingsPath,
+    groupOwnersPath,
     features,
     latestPipelinePath,
     gitlabCiHistoryPath,
@@ -55,6 +59,7 @@ export const initSecurityConfiguration = (el) => {
     vulnerabilityArchiveExportPath,
     licenseConfigurationSource,
     maxTrackedRefs,
+    showNewLabels,
   } = el.dataset;
 
   const { augmentedSecurityFeatures } = augmentFeatures(features ? JSON.parse(features) : []);
@@ -70,7 +75,12 @@ export const initSecurityConfiguration = (el) => {
       canReadAttributes: parseBoolean(canReadAttributes),
       canManageAttributes: parseBoolean(canManageAttributes),
       securityScanProfilesLicensed: parseBoolean(securityScanProfilesLicensed),
+      showNewLabels: parseBoolean(showNewLabels),
       groupManageAttributesPath,
+      rootGroupName,
+      canAdminRootGroup: parseBoolean(canAdminRootGroup),
+      duoSettingsPath,
+      groupOwnersPath,
       autoDevopsHelpPagePath,
       autoDevopsPath,
       vulnerabilityTrainingDocsPath,

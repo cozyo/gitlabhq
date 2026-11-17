@@ -11,7 +11,7 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
     it { is_expected.to belong_to(:group).with_foreign_key(:namespace_id).inverse_of(:bulk_import_entities) }
     it { is_expected.to belong_to(:project) }
 
-    it do
+    it 'has many trackers keyed by bulk_import_entity_id' do
       is_expected.to have_many(:trackers).class_name('BulkImports::Tracker')
         .with_foreign_key(:bulk_import_entity_id).inverse_of(:entity)
     end
@@ -415,6 +415,11 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
             namespace: project.namespace,
             additional_properties: { label: 'gitlab_migration', property: entity.hashed_import_source }
           )
+          .and increment_usage_metrics(
+            'counts.count_total_fail_project_import',
+            'counts.count_total_fail_project_import_weekly',
+            'counts.count_total_fail_project_import_monthly'
+          )
       end
 
       it 'tracks cancel_project_import on cancel' do
@@ -426,6 +431,11 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
             namespace: project.namespace,
             additional_properties: { label: 'gitlab_migration', property: entity.hashed_import_source }
           )
+          .and increment_usage_metrics(
+            'counts.count_total_cancel_project_import',
+            'counts.count_total_cancel_project_import_weekly',
+            'counts.count_total_cancel_project_import_monthly'
+          )
       end
 
       it 'tracks timeout_project_import on cleanup_stale' do
@@ -436,6 +446,11 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
             user: entity.bulk_import.user,
             namespace: project.namespace,
             additional_properties: { label: 'gitlab_migration', property: entity.hashed_import_source }
+          )
+          .and increment_usage_metrics(
+            'counts.count_total_timeout_project_import',
+            'counts.count_total_timeout_project_import_weekly',
+            'counts.count_total_timeout_project_import_monthly'
           )
       end
     end
@@ -453,6 +468,11 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
             namespace: group,
             additional_properties: { label: 'gitlab_migration', property: entity.hashed_import_source }
           )
+          .and increment_usage_metrics(
+            'counts.count_total_fail_group_import',
+            'counts.count_total_fail_group_import_weekly',
+            'counts.count_total_fail_group_import_monthly'
+          )
       end
 
       it 'tracks cancel_group_import on cancel' do
@@ -463,6 +483,11 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
             namespace: group,
             additional_properties: { label: 'gitlab_migration', property: entity.hashed_import_source }
           )
+          .and increment_usage_metrics(
+            'counts.count_total_cancel_group_import',
+            'counts.count_total_cancel_group_import_weekly',
+            'counts.count_total_cancel_group_import_monthly'
+          )
       end
 
       it 'tracks timeout_group_import on cleanup_stale' do
@@ -472,6 +497,11 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
             user: entity.bulk_import.user,
             namespace: group,
             additional_properties: { label: 'gitlab_migration', property: entity.hashed_import_source }
+          )
+          .and increment_usage_metrics(
+            'counts.count_total_timeout_group_import',
+            'counts.count_total_timeout_group_import_weekly',
+            'counts.count_total_timeout_group_import_monthly'
           )
       end
 
@@ -557,12 +587,17 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
     end
   end
 
-  describe 'entity-level internal events on state transitions' do
+  describe 'entity-level internal events on state transitions', :clean_gitlab_redis_shared_state do
     shared_examples 'tracks the entity-level event' do |event_name, transition|
       it "tracks #{event_name} on #{transition}" do
         expect { entity.public_send(:"#{transition}!") }
           .to trigger_internal_events(event_name)
           .with(expected_payload)
+          .and increment_usage_metrics(
+            "counts.count_total_#{event_name}",
+            "counts.count_total_#{event_name}_weekly",
+            "counts.count_total_#{event_name}_monthly"
+          )
       end
     end
 
@@ -593,6 +628,26 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
         it_behaves_like 'tracks the entity-level event', 'fail_gitlab_migration_entity', :fail_op
         it_behaves_like 'tracks the entity-level event', 'cancel_gitlab_migration_entity', :cancel
         it_behaves_like 'tracks the entity-level event', 'timeout_gitlab_migration_entity', :cleanup_stale
+
+        context 'when trackers have object counts' do
+          before do
+            create(:bulk_import_tracker, entity: entity, source_objects_count: 5, imported_objects_count: 5)
+            create(:bulk_import_tracker, entity: entity, source_objects_count: 3, imported_objects_count: 2)
+            create(:bulk_import_tracker, entity: entity, source_objects_count: 0, imported_objects_count: 4)
+          end
+
+          it 'sends fidelity_rate summed across trackers that have a source count on finish' do
+            expect { entity.finish! }
+              .to trigger_internal_events('finish_gitlab_migration_entity')
+              .with(expected_payload.merge(additional_properties: {
+                label: 'gitlab_migration',
+                property: entity.hashed_import_source,
+                fidelity_rate: 0.875
+              }))
+          end
+
+          it_behaves_like 'tracks the entity-level event', 'fail_gitlab_migration_entity', :fail_op
+        end
       end
     end
 
@@ -739,6 +794,77 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
           )
       end
     end
+
+    context 'when the entity has relation failures' do
+      let_it_be(:project) { create(:project, import_type: 'gitlab_project_migration') }
+      let_it_be_with_reload(:bulk_import) { create(:bulk_import, :with_configuration) }
+      let_it_be_with_reload(:entity) do
+        create(:bulk_import_entity, :project_entity, :started, project: project, bulk_import: bulk_import)
+      end
+
+      let_it_be(:bulk_import_failures) do
+        [
+          ['BulkImports::Projects::Pipelines::IssuesPipeline', 'BulkImports::NetworkError'],
+          ['BulkImports::Projects::Pipelines::IssuesPipeline', 'BulkImports::Pipeline::FailedError'],
+          ['BulkImports::Common::Pipelines::MilestonesPipeline', 'BulkImports::NetworkError'],
+          ['BulkImports::Common::Pipelines::MilestonesPipeline', 'BulkImports::Pipeline::FailedError']
+        ].each do |pipeline_class, exception_class|
+          create_list(
+            :bulk_import_failure, 2, entity: entity,
+            pipeline_class: pipeline_class, exception_class: exception_class
+          )
+        end
+      end
+
+      shared_examples 'tracks rolled-up failed relation events' do |transition|
+        it "fires one fail_import_relation event per relation and exception_class on #{transition}" do
+          properties = {
+            project: project,
+            user: entity.bulk_import.user,
+            namespace: project.namespace
+          }
+
+          additional_properties = {
+            label: 'gitlab_migration',
+            value: 2,
+            import_source: entity.hashed_import_source
+          }
+
+          expect { entity.public_send(:"#{transition}!") }
+            .to trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'BulkImports::NetworkError', relation_key: 'issues')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'BulkImports::Pipeline::FailedError', relation_key: 'issues')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'BulkImports::NetworkError', relation_key: 'milestones')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'BulkImports::Pipeline::FailedError', relation_key: 'milestones')).once
+            .and increment_usage_metrics(
+              'counts.count_total_fail_import_relation',
+              'counts.count_total_fail_import_relation_weekly',
+              'counts.count_total_fail_import_relation_monthly'
+            ).by(4)
+        end
+      end
+
+      it_behaves_like 'tracks rolled-up failed relation events', :finish
+      it_behaves_like 'tracks rolled-up failed relation events', :fail_op
+      it_behaves_like 'tracks rolled-up failed relation events', :cancel
+      it_behaves_like 'tracks rolled-up failed relation events', :cleanup_stale
+
+      it 'does not fire fail_import_relation on start' do
+        created_entity = create(:bulk_import_entity, :project_entity, :created, project: project,
+          bulk_import: bulk_import)
+        create(:bulk_import_failure, entity: created_entity)
+
+        expect { created_entity.start! }
+          .not_to trigger_internal_events('fail_import_relation')
+      end
+    end
   end
 
   describe '#hashed_import_source' do
@@ -834,6 +960,7 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
             hash_including(pipeline: BulkImports::Common::Pipelines::MilestonesPipeline, stage: 2),
             hash_including(pipeline: Import::Offline::Projects::Pipelines::BadgesPipeline, stage: 2),
             hash_including(pipeline: BulkImports::Projects::Pipelines::IssuesPipeline, stage: 3),
+            hash_including(pipeline: BulkImports::Projects::Pipelines::SnippetsPipeline, stage: 3),
             hash_including(pipeline: BulkImports::Common::Pipelines::BoardsPipeline, stage: 4),
             hash_including(pipeline: BulkImports::Projects::Pipelines::MergeRequestsPipeline, stage: 4),
             hash_including(pipeline: BulkImports::Projects::Pipelines::ExternalPullRequestsPipeline, stage: 4),
@@ -841,7 +968,9 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
             hash_including(pipeline: BulkImports::Projects::Pipelines::ProjectFeaturePipeline, stage: 4),
             hash_including(pipeline: BulkImports::Projects::Pipelines::ContainerExpirationPolicyPipeline, stage: 4),
             hash_including(pipeline: BulkImports::Projects::Pipelines::ServiceDeskSettingPipeline, stage: 4),
+            hash_including(pipeline: BulkImports::Projects::Pipelines::CiCdSettingsPipeline, stage: 4),
             hash_including(pipeline: BulkImports::Projects::Pipelines::ReleasesPipeline, stage: 4),
+            hash_including(pipeline: Import::Offline::Projects::Pipelines::SnippetsRepositoryPipeline, stage: 4),
             hash_including(pipeline: BulkImports::Projects::Pipelines::CiPipelinesPipeline, stage: 5),
             hash_including(pipeline: BulkImports::Projects::Pipelines::CommitNotesPipeline, stage: 5),
             hash_including(pipeline: BulkImports::Common::Pipelines::UploadsPipeline, stage: 5),
@@ -1236,6 +1365,43 @@ RSpec.describe BulkImports::Entity, feature_category: :importers do
         entity.cancel!
 
         expect(tracker.reload.canceled?).to be(true)
+      end
+    end
+
+    context 'when entity is created' do
+      let(:entity) { create(:bulk_import_entity, :created) }
+
+      it 'marks entity as canceled' do
+        expect(entity.cancel).to be(true)
+        expect(entity).to be_canceled
+      end
+    end
+
+    context 'when entity has already ended' do
+      where(state: %i[finished failed timeout canceled])
+
+      with_them do
+        let(:entity) do
+          create(:bulk_import_entity, status: described_class.state_machines[:status].states[state].value)
+        end
+
+        it 'does not change the entity status' do
+          expect(entity.cancel).to be(false)
+          expect(entity.reload.status_name).to eq(state)
+        end
+
+        it 'does not cancel its trackers' do
+          tracker = create(:bulk_import_tracker, :started, entity: entity)
+
+          entity.cancel
+
+          expect(tracker.reload).to be_started
+        end
+
+        it 'does not track cancel events' do
+          expect { entity.cancel }
+            .not_to trigger_internal_events('cancel_project_import', 'cancel_group_import', 'cancel_gitlab_migration_entity')
+        end
       end
     end
   end

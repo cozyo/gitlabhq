@@ -27,7 +27,7 @@ module Gitlab
         types Issue
         condition do
           quick_action_target.respond_to?(:due_date) &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         parse_params do |due_date_param|
           Chronic.parse(due_date_param).try(:to_date)
@@ -48,7 +48,7 @@ module Gitlab
           quick_action_target.persisted? &&
             quick_action_target.respond_to?(:due_date) &&
             quick_action_target.due_date? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         command :remove_due_date do
           @updates[:due_date] = nil
@@ -62,7 +62,7 @@ module Gitlab
         params '~"Target column"'
         types Issue
         condition do
-          current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target) &&
+          Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target) &&
             quick_action_target.project&.boards&.count == 1
         end
         command :board_move do |target_list_name|
@@ -96,7 +96,7 @@ module Gitlab
         types Issue
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         parse_params do |duplicate_param|
           extract_references(duplicate_param, :issue).first ||
@@ -132,7 +132,7 @@ module Gitlab
         types Issue, WorkItem
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"clone_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"clone_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         command :clone do |params = ''|
           remaining, target_type_name = extract_target_type_token!(params.to_s)
@@ -151,7 +151,7 @@ module Gitlab
           message =
             if target_container.nil?
               _("Unable to clone. Target project or group doesn't exist or doesn't support this item type.")
-            elsif !current_user.can?(:admin_issue, target_container)
+            elsif !Ability.allowed?(current_user, :admin_issue, target_container)
               _("Unable to clone. Insufficient permissions.")
             else
               target_type, type_error = resolve_target_work_item_type(target_container, target_type_name, action: 'clone')
@@ -190,7 +190,7 @@ module Gitlab
         types Issue, WorkItem
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"move_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"move_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         command :move do |params = ''|
           remaining, target_type_name = extract_target_type_token!(params.to_s)
@@ -207,7 +207,7 @@ module Gitlab
           message =
             if target_container.nil?
               _("Unable to move. Target project or group doesn't exist or doesn't support this item type.")
-            elsif !current_user.can?(:admin_issue, target_container)
+            elsif !Ability.allowed?(current_user, :admin_issue, target_container)
               _("Unable to move. Insufficient permissions.")
             else
               target_type, type_error = resolve_target_work_item_type(target_container, target_type_name, action: 'move')
@@ -242,7 +242,7 @@ module Gitlab
         params "<branch name>"
         types Issue
         condition do
-          current_user.can?(:create_merge_request_in, project) && current_user.can?(:push_code, project)
+          Ability.allowed?(current_user, :create_merge_request_in, project) && Ability.allowed?(current_user, :push_code, project)
         end
         command :create_merge_request do |branch_name = nil|
           @updates[:create_merge_request] = {
@@ -290,7 +290,7 @@ module Gitlab
         types Issue
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
             quick_action_target.resource_parent.is_a?(Project)
         end
         command :add_email do |emails = ""|
@@ -309,7 +309,7 @@ module Gitlab
         types Issue
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
             quick_action_target.issue_email_participants.any?
         end
         command :remove_email do |emails = ""|
@@ -329,7 +329,7 @@ module Gitlab
         condition do
           quick_action_target.persisted? &&
             ServiceDesk.enabled?(quick_action_target.resource_parent) &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
             !quick_action_target.work_item_type&.service_desk?
         end
         command :convert_to_ticket do |email = ""|
@@ -347,7 +347,7 @@ module Gitlab
         types Issue
         condition do
           !quick_action_target.work_item_type&.incident? &&
-            current_user.can?(:"set_#{quick_action_target.issue_type}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.issue_type}_metadata", quick_action_target)
         end
         command :promote_to_incident do
           @execution_message[:promote_to_incident] = success_msg[:promote_to_incident]
@@ -360,7 +360,7 @@ module Gitlab
         params '[contact:contact@example.com] [contact:person@example.org]'
         types Issue
         condition do
-          current_user.can?(:set_issue_crm_contacts, quick_action_target) &&
+          Ability.allowed?(current_user, :set_issue_crm_contacts, quick_action_target) &&
             CustomerRelations::Contact.exists_for_group?(quick_action_target.resource_parent.crm_group)
         end
         execution_message do
@@ -376,7 +376,7 @@ module Gitlab
         params '[contact:contact@example.com] [contact:person@example.org]'
         types Issue
         condition do
-          current_user.can?(:set_issue_crm_contacts, quick_action_target) &&
+          Ability.allowed?(current_user, :set_issue_crm_contacts, quick_action_target) &&
             quick_action_target.customer_relations_contacts.exists?
         end
         execution_message do
@@ -393,7 +393,7 @@ module Gitlab
         types Issue
         condition do
           quick_action_target.work_item_type&.incident? &&
-            current_user.can?(:admin_incident_management_timeline_event, quick_action_target)
+            Ability.allowed?(current_user, :admin_incident_management_timeline_event, quick_action_target)
         end
         parse_params do |event_params|
           Gitlab::QuickActions::TimelineTextAndDateTimeSeparator.new(event_params).execute
@@ -436,8 +436,8 @@ module Gitlab
       end
 
       def can_mark_as_duplicate?(canonical_item)
-        current_user.can?("update_#{quick_action_target.to_ability_name}", quick_action_target) &&
-          current_user.can?(:create_note, canonical_item)
+        Ability.allowed?(current_user, "update_#{quick_action_target.to_ability_name}", quick_action_target) &&
+          Ability.allowed?(current_user, :create_note, canonical_item)
       end
 
       def insufficient_permission_message(for_explain)

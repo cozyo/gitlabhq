@@ -203,7 +203,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Artifact, feature_category: :
 
     subject(:metadata) { external_file.metadata }
 
-    it do
+    it 'returns the artifact location and project with no job name' do
       is_expected.to eq(
         context_project: project.full_path,
         context_sha: nil,
@@ -220,7 +220,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Artifact, feature_category: :
 
       let(:params) { { artifact: 'generated.yml', job: 'a_secret_variable_value' } }
 
-      it do
+      it 'masks the job name' do
         is_expected.to eq(
           context_project: project.full_path,
           context_sha: nil,

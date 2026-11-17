@@ -22,4 +22,12 @@ RSpec.describe API::Entities::Ci::RunnerManager, feature_category: :runner_core 
   end
 
   it_behaves_like 'job_execution_status field', :runner_manager
+
+  context 'when ci_runner_manager_job_status_by_runner is disabled' do
+    before do
+      stub_feature_flags(ci_runner_manager_job_status_by_runner: false)
+    end
+
+    it_behaves_like 'job_execution_status field', :runner_manager
+  end
 end

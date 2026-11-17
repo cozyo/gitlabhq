@@ -325,6 +325,56 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
     end
   end
 
+  describe 'extend_to' do
+    subject(:unfolder) { described_class.new(diff_file, position, extend_to: extend_to) }
+
+    let(:unfolded_old_lines) { unfolder.blob_lines.map(&:old_line) }
+
+    context 'when it is below the position inside the folded gap' do
+      let(:position) { build(:text_diff_position, old_line: 30, new_line: 27) }
+      let(:extend_to) { 40 }
+
+      it 'unfolds from the position down to it, with context' do
+        expect(unfolded_old_lines).to eq((27..43).to_a)
+      end
+    end
+
+    context 'when it is past the end of the folded gap' do
+      let(:position) { build(:text_diff_position, old_line: 50, new_line: 47) }
+      let(:extend_to) { 63 }
+
+      it 'unfolds to the end of the gap and drops the bottom match line', :aggregate_failures do
+        expect(unfolded_old_lines).to eq((47..61).to_a)
+
+        lines = unfolder.unfolded_diff_lines
+        line_62 = lines.index { |line| line.type != 'match' && line.old_pos == 62 }
+        expect(lines[line_62 - 1]).to have_attributes(old_pos: 61, new_pos: 58, type: nil)
+      end
+    end
+
+    context 'when it is not a valid line number below the last hunk' do
+      let(:position) { build(:text_diff_position, old_line: 107, new_line: 99) }
+      let(:unfolded_without_extend_to) { described_class.new(diff_file, position).blob_lines.map(&:old_line) }
+
+      where(:extend_to) { [2**64, 0, '120'] }
+
+      with_them do
+        it 'unfolds around the position only' do
+          expect(unfolded_old_lines).to eq(unfolded_without_extend_to)
+        end
+      end
+    end
+
+    context 'when it is before the start of the folded gap' do
+      let(:position) { build(:text_diff_position, old_line: 20, new_line: 17) }
+      let(:extend_to) { 5 }
+
+      it 'unfolds from the start of the gap' do
+        expect(unfolded_old_lines).to eq((16..23).to_a)
+      end
+    end
+  end
+
   context 'position requires a middle expansion and new match lines' do
     let(:position) do
       build(:text_diff_position, old_line: 43, new_line: 40)

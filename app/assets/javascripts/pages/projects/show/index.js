@@ -9,6 +9,7 @@ import initReadMore from '~/read_more';
 import initAmbiguousRefModal from '~/vue_shared/components/ref/init_ambiguous_ref_modal';
 import EmptyProject from '~/pages/projects/show/empty_project';
 import initHeaderApp from '~/repository/init_header_app';
+import { parseCustomCodeDropdownClients } from '~/repository/utils/parse_header_area_dataset';
 import { initWebIdeLink } from '~/pages/projects/shared/web_ide_link/init_web_ide_link';
 import CompactCodeDropdown from 'ee_else_ce/repository/components/code_dropdown/compact_code_dropdown.vue';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
@@ -17,7 +18,7 @@ import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import { initHomePanel } from '~/projects/home_panel';
 
 // Project show page loads different overview content based on user preferences
-if (document.getElementById('js-tree-list')) {
+if (document.getElementById('js-tree-list') || document.getElementById('js-repository-app')) {
   import(/* webpackChunkName: 'treeList' */ 'ee_else_ce/repository')
     .then(({ default: initTree }) => {
       initTree();
@@ -49,6 +50,14 @@ initClustersDeprecationAlert();
 initReadMore();
 initAmbiguousRefModal();
 initHomePanel();
+
+if (document.getElementById('js-project-delete-button')) {
+  import(/* webpackChunkName: 'projectDeleteButton' */ '~/projects/project_delete_button')
+    .then(({ default: initProjectDeleteButton }) => {
+      initProjectDeleteButton();
+    })
+    .catch(() => {});
+}
 
 if (document.querySelector('.js-autodevops-banner')) {
   import(/* webpackChunkName: 'userCallOut' */ '~/user_callout')
@@ -85,16 +94,6 @@ const initCodeDropdown = () => {
     customCodeDropdownClients,
   } = codeDropdownEl.dataset;
 
-  let parsedCustomClients = [];
-  try {
-    const parsed = JSON.parse(customCodeDropdownClients || '[]');
-    if (Array.isArray(parsed)) {
-      parsedCustomClients = parsed.map((client) => convertObjectPropsToCamelCase(client));
-    }
-  } catch (_e) {
-    parsedCustomClients = [];
-  }
-
   const { gitpodEnabled, showWebIdeButton, showGitpodButton, webIdeUrl, gitpodUrl } =
     convertObjectPropsToCamelCase(ideData ? JSON.parse(ideData) : {});
 
@@ -119,7 +118,7 @@ const initCodeDropdown = () => {
       userSettingsSshKeysPath,
       projectId,
       projectPath,
-      customClients: parsedCustomClients,
+      customClients: parseCustomCodeDropdownClients(customCodeDropdownClients),
     },
   });
 };

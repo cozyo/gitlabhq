@@ -11,6 +11,16 @@ RSpec.describe Ci::InitialPipelineProcessWorker, feature_category: :continuous_i
       builds: [job])
   end
 
+  describe '.get_data_consistency_per_database' do
+    before do
+      skip_if_shared_database(:ci)
+    end
+
+    it 'reads the ci database from the primary and keeps main sticky' do
+      expect(described_class.get_data_consistency_per_database).to include({ main: :sticky, ci: :always })
+    end
+  end
+
   describe '#perform' do
     include_examples 'an idempotent worker' do
       let(:job_args) { pipeline.id }

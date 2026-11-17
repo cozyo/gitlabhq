@@ -31,6 +31,26 @@ RSpec.describe WorkItems::SavedViews::SavedView, feature_category: :planning_vie
     it { is_expected.to allow_value(true).for(:private) }
     it { is_expected.to allow_value(false).for(:private) }
     it { is_expected.not_to allow_value(nil).for(:private) }
+
+    describe 'filter_data with relative date filters' do
+      def created_after(value)
+        { 'relative_date_filters' => { 'created_after' => value } }
+      end
+
+      it { is_expected.to allow_value(created_after({ 'amount' => -7, 'unit' => 'DAY' })).for(:filter_data) }
+      it { is_expected.not_to allow_value(created_after({ 'amount' => -7, 'unit' => 'HOUR' })).for(:filter_data) }
+      it { is_expected.not_to allow_value(created_after({ 'amount' => 10_000, 'unit' => 'DAY' })).for(:filter_data) }
+      it { is_expected.not_to allow_value(created_after({ 'amount' => -7 })).for(:filter_data) }
+
+      it 'rejects unknown keys' do
+        is_expected.not_to allow_value(
+          created_after({ 'amount' => -7, 'unit' => 'DAY', 'extra' => true })
+        ).for(:filter_data)
+        is_expected.not_to allow_value(
+          { 'relative_date_filters' => { 'assignee' => { 'amount' => -7, 'unit' => 'DAY' } } }
+        ).for(:filter_data)
+      end
+    end
   end
 
   describe '.in_namespace' do

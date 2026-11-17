@@ -50,7 +50,9 @@ module API
     end
 
     desc 'Retrieve a license template' do
-      detail 'Retrieves a specified license template. You can pass parameters to replace the license placeholder.'
+      detail 'Retrieves a specified license template. You can pass parameters to replace the license placeholder. ' \
+        'If `fullname` is omitted and the request is authenticated, the name of the authenticated user replaces ' \
+        'the copyright holder placeholder.'
       success ::API::Entities::License
       tags ['templates']
     end

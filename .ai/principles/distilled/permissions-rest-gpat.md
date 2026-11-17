@@ -1,6 +1,6 @@
 ---
-source_checksum: bd90059cc38c045e
-distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
+source_checksum: 84f01b481e0719dc
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -42,6 +42,11 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - DO NOT remove raw permissions from an assignable permission without using a rename migration to split the old permission into the retained and moved parts.
 - Changing `boundary_type` between `project` and `group` is safe; changing to or from `user` or `instance` is a **breaking change** requiring token holders to recreate scopes.
 - Renaming a raw permission requires only updating the raw permission YAML and any referencing assignable permission YAMLs; DO NOT create a database migration for raw permission renames.
+- Decide assignable permission granularity before tokens or roles hold it, and create it in the merge request that adds the first check for its raw permissions; stay consistent with related assignable permissions for the same resource.
+- Keep read, create, update, and delete actions on a resource in separate assignable permissions by default; create a new assignable permission when the action needs a higher role, license, or add-on, exposes sensitive data, has its own lifecycle, has more impact, or needs different `assignable_when` conditions; otherwise add the raw permission to the existing one (nested resources, reversing actions, same action on another format, parent state changes, parent metadata).
+- Usually omit an assignable permission for a private (`_`-prefixed) raw permission or for a raw permission that only hides or shows fields inside an endpoint or type already granted by another assignable permission.
+- Use one assignable permission when different user permissions protect different fields of the same response; DO NOT split it per field.
+- DO NOT treat `assignable_when` as a security control; the endpoint must still enforce the same condition at request time (e.g., `authenticated_as_admin!`), and every boundary listed in `assignable_when` must also appear in the permission's `boundaries`.
 
 ### REST API Endpoint Decorators
 
@@ -54,6 +59,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Use `skip_granular_token_authorization: :<reason>` (a symbol naming the reason, e.g., `:public_endpoint`) only for endpoints that are publicly accessible, authenticate by means other than PATs, or where authentication is optional; DO NOT use it to bypass permission checks on authenticated endpoints, and DO NOT pass `true` — the reason must be a key defined in `lib/tasks/gitlab/permissions/routes/skip_reasons.rb` (add a new key with a human-readable label if no existing reason fits).
 - Use `todo: '<issue-link-or-reason>'` (a non-empty string) to defer granular token authorization when you have not yet decided how it should work for an endpoint; granular PATs receive `403 Forbidden` while legacy PATs are unaffected. Replace `todo` with `permissions` + `boundary_type` (or `skip_granular_token_authorization`) once the decision is made. DO NOT leave `todo` blank — the validation task fails on a blank value.
 - Add permissions that represent read-only access to publicly visible data to `config/authz/roles/public_anonymous.yml` under the matching `project:` or `group:` boundary so that granular PATs without an explicit scope can access them on public resources; DO NOT add `user` or `instance` boundary permissions to this file.
+- Treat a request admitted only through public-access fallback as anonymous, even when the token owner is a member: REST `current_user` is `nil`, and an endpoint requiring authentication denies it with `insufficient_granular_scope`, not `401 Unauthorized`. In GraphQL, `context[:current_user]` is `nil` for the reached object and its descendants; logs and activity tracking still identify the token owner.
 
 ### Testing
 
@@ -63,6 +69,7 @@ distilled_at_sha: f821a52e7e6c48d5eb961fe53f9049f25bb4d274
 - Pass `expected_success_status:` as a keyword argument to the shared example when the success response is not `:success` (e.g., `:created`, `:accepted`, `:no_content`, `:redirect`).
 - Pass `legacy_token_scopes:` as a keyword argument when the endpoint requires legacy token scopes other than the default `%w[api]`.
 - Ensure the `request` block supplies valid `params` and that any resource the request path references exists, so the "granting access" assertion receives a real success response.
+- Add a second shared example invocation with a public project or group as `boundary_object` when the existing `describe` block uses a private one and anonymous users can reach the GET endpoint on a public one; the public-resource comparison runs only for public boundary objects, so otherwise a permission missing from `public_anonymous.yml` fails no spec.
 
 ### Documentation and Validation
 

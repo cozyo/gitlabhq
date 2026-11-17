@@ -7,6 +7,8 @@ module Types
       # This is presented through `Repository` that has its own authorization
       graphql_name 'CommitData'
 
+      authorize_granular_token skip_reason: :parent_authorizes
+
       field :age_map_class, GraphQL::Types::String, null: false, description: 'CSS class for age of commit.'
       field :author_avatar, GraphQL::Types::String, null: false, description: 'Link to author avatar.'
       field :commit_author_link, GraphQL::Types::String, null: false, description: 'Link to the commit author.'

@@ -366,6 +366,17 @@ scope_to ->(relation) { relation.where('expires_at < ?', Time.current) }
 reset_cursor!
 ```
 
+### Pause all background operations
+
+The `schedule_background_operations` ops [feature flag](../../administration/feature_flags/_index.md)
+controls whether the scheduler workers pick up operations.
+The flag is enabled by default.
+
+While the flag is disabled, enqueued operations stay `queued`.
+The scheduler workers also stop enqueuing orchestrator jobs for active operations.
+Orchestrator jobs already in the Sidekiq queue still run, and each one can run one more batch of an active operation.
+The scheduler workers pick up operations again when the flag gets enabled.
+
 ## Monitoring
 
 Background operations emit structured logs and Prometheus metrics for

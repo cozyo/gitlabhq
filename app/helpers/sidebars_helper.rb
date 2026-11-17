@@ -5,6 +5,9 @@ module SidebarsHelper
   include Nav::NewDropdownHelper
   include Users::CalloutsHelper
 
+  # Panels whose sidebar becomes pin-only under hide_unpinned_sidebar_items.
+  TAILORED_NAV_PANELS = %w[group project].freeze
+
   def organization_sidebar_context(organization, user, **args)
     Sidebars::Context.new(container: organization, current_user: user, **args)
   end
@@ -56,6 +59,8 @@ module SidebarsHelper
   end
 
   def super_sidebar_logged_in_context(user, group:, project:, panel:, panel_type:)
+    saved_pins = pins_with_merged_defaults(user)
+
     super_sidebar_shared_context(panel: panel, panel_type: panel_type).merge({
       is_logged_in: true,
       is_admin: user.can_admin_all_resources?,
@@ -80,14 +85,16 @@ module SidebarsHelper
       create_new_menu_groups: create_new_menu_groups(group: group, project: project),
       gitlab_com_and_canary: Gitlab.com_and_canary?,
       current_context: super_sidebar_current_context(project: project, group: group),
-      pinned_items: pinned_items(user, panel_type, group: group),
+      pinned_items: pinned_items(user, panel_type, group: group, saved_pins: saved_pins),
+      sidebar_navigation_mode: user.sidebar_navigation_mode,
       is_impersonating: impersonating?,
       shortcut_links: shortcut_links(user: user, project: project),
       work_items: work_items_modal_data(group, project),
       has_multiple_organizations: user.has_multiple_organizations?,
       show_feature_library_shimmer: show_feature_library_shimmer?,
-      ai_search_available: feature_library_ai_search_available?(project: project, group: group),
-      manage_organization_link: manage_organization_link(user, panel_type)
+      explore_pages_available: feature_catalog_explore_pages_available?(user, group: group, project: project),
+      manage_organization_link: manage_organization_link(user, panel_type),
+      show_tailored_navigation_onboarding: show_tailored_navigation_onboarding?(user, panel_type)
     })
   end
 
@@ -206,7 +213,7 @@ module SidebarsHelper
     organization = ::Current.organization_resolver&.from_request
     return unless organization
     return unless ::Organizations::Release.enabled?(:org_admin_area, organization)
-    return unless user&.can?(:access_organization_admin_area, organization)
+    return unless Ability.allowed?(user, :access_organization_admin_area, organization)
 
     # rubocop:disable Gitlab/AvoidOrganizationUrlRoutes -- Explicitly scope the link to the current organization
     return organization_path(organization) if panel_type == 'organization_admin'
@@ -215,12 +222,9 @@ module SidebarsHelper
     # rubocop:enable Gitlab/AvoidOrganizationUrlRoutes
   end
 
-  # overridden on EE with the FF/trial/resource checks
-  # rubocop:disable Lint/UnusedMethodArgument -- project and group are used on EE
-  def feature_library_ai_search_available?(project:, group:)
-    false
+  def feature_catalog_explore_pages_available?(user, project:, group:)
+    Onboarding::FeatureLibrary::ExplorePagesBuilder.available?(user: user, resource: project || group)
   end
-  # rubocop:enable Lint/UnusedMethodArgument
 
   def fallback_sidebar_panel(nav, context_adds, user = nil)
     # Fallback when panels fail to render:
@@ -423,8 +427,8 @@ module SidebarsHelper
 
   # overridden on EE
   # rubocop:disable Lint/UnusedMethodArgument -- group is used on EE
-  def pinned_items(user, panel_type, group: nil)
-    user.pinned_nav_items[panel_type]&.map(&:to_s) ||
+  def pinned_items(user, panel_type, group: nil, saved_pins: user.pinned_nav_items)
+    saved_pins[panel_type]&.map(&:to_s) ||
       super_sidebar_default_pins(panel_type)
   end
   # rubocop:enable Lint/UnusedMethodArgument
@@ -438,6 +442,33 @@ module SidebarsHelper
     else
       []
     end
+  end
+
+  # Gates the one-time popover that introduces the pin-only sidebar.
+  def show_tailored_navigation_onboarding?(user, panel_type)
+    ::Feature.enabled?(:hide_unpinned_sidebar_items, user) &&
+      TAILORED_NAV_PANELS.include?(panel_type) &&
+      !user.dismissed_callout?(feature_name: ::Users::CalloutsHelper::TAILORED_NAVIGATION_ONBOARDING)
+  end
+
+  # The flag is the control valve: until a user changes their pins with it enabled,
+  # the sidebar shows the defaults merged into their saved pins.
+  def merge_default_pins?(user)
+    ::Feature.enabled?(:hide_unpinned_sidebar_items, user) &&
+      !user.dismissed_callout?(feature_name: ::Users::CalloutsHelper::TAILORED_NAVIGATION_DEFAULT_PINS_MERGED)
+  end
+
+  def default_pins_by_panel
+    TAILORED_NAV_PANELS.index_with { |panel| super_sidebar_default_pins(panel) }
+  end
+
+  # Merges in memory only, so page loads never write. Users::PinsController#update saves
+  # the merge when the user first changes their pins; anything else reading
+  # pinned_nav_items for display should use this instead.
+  def pins_with_merged_defaults(user)
+    return user.pinned_nav_items unless merge_default_pins?(user)
+
+    Users::Pins::MergeDefaultsService.merge(user.pinned_nav_items, default_pins_by_panel)
   end
 end
 

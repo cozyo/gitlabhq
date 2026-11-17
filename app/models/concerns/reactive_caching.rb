@@ -12,7 +12,8 @@ module ReactiveCaching
   WORK_TYPE = {
     no_dependency: ReactiveCachingWorker,
     no_dependency_low_urgency: ReactiveCaching::LowUrgencyWorker,
-    external_dependency: ExternalServiceReactiveCachingWorker
+    external_dependency: ExternalServiceReactiveCachingWorker,
+    error_tracking: Observability::ErrorTrackingReactiveCachingWorker
   }.freeze
 
   included do

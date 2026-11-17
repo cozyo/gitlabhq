@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.description = "GitLab Backup CLI"
   spec.homepage = "https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/gitlab-backup-cli"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.0"
+  spec.required_ruby_version = ">= 3.3"
 
   spec.metadata["rubygems_mfa_required"] = "true"
   spec.metadata["homepage_uri"] = spec.homepage
@@ -44,7 +44,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "json", "~> 2.7"
   spec.add_dependency "jwt", "~> 2.5"
   spec.add_dependency "logger", "~> 1.5"
-  spec.add_dependency "minitest", "~> 5.11.0"
+  spec.add_dependency "minitest", "~> 5.27.0"
   spec.add_dependency "parallel", "~> 1.19"
   spec.add_dependency "rack", "~> 2.2.9"
   spec.add_dependency "rexml", "~> 3.4.0"

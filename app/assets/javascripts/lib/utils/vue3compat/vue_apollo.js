@@ -39,6 +39,14 @@ function getInternals() {
     const probeVm = {};
     mixin.beforeCreate.call(probeVm);
 
+    // v4 SmartSubscription restarts itself on every error, which loops forever
+    // when the error is permanent. vue-apollo v3 reports the error and stops.
+    // A skipped subscription never starts, so it only exposes the class.
+    const smartSubscription = Object.getPrototypeOf(
+      probeVm.$apollo.addSmartSubscription('probe', { skip: true }),
+    );
+    smartSubscription.catchError = Object.getPrototypeOf(smartSubscription).catchError;
+
     internals = {
       DollarApollo: probeVm.$apollo.constructor,
       apolloOptionMergeStrategy: carrier.config.optionMergeStrategies.apollo,
@@ -185,6 +193,11 @@ export default class VueCompatApollo {
       return;
     }
     globalMixinInstalled = true;
+
+    // Vue 3 merges a component's options before its beforeCreate runs, so the
+    // fallback in apolloMixin is too late for a root that gets a mount-time
+    // provider: its mixins' `apollo` entries would be dropped.
+    Vue.config.optionMergeStrategies.apollo = getInternals().apolloOptionMergeStrategy;
 
     // Register before any app exists: @vue/compat copies singleton global
     // mixins into every `createApp` app, which is how component-level

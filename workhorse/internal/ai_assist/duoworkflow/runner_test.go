@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	redis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	pb "gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/clients/gopb/contract"
@@ -249,7 +248,6 @@ type mockMcpManager struct {
 		name string
 		args string
 	}
-	setWorkflowIDCalls []string
 }
 
 func (m *mockMcpManager) HasTool(_ string) bool {
@@ -290,13 +288,6 @@ func (m *mockMcpManager) CallTool(_ context.Context, action *pb.Action) (*pb.Cli
 	return m.callToolResult, nil
 }
 
-func (m *mockMcpManager) SetWorkflowID(id string) {
-	if m == nil {
-		return
-	}
-	m.setWorkflowIDCalls = append(m.setWorkflowIDCalls, id)
-}
-
 func (m *mockMcpManager) Close() error {
 	if m == nil {
 		return nil
@@ -333,16 +324,70 @@ func Test_newRunner(t *testing.T) {
 		LockConcurrentFlow: true,
 	}
 
+	setupLabels := map[string]string{"stage": setupStageGRPC}
+	grpcSetups := histogramSampleCount(t, "gitlab_workhorse_duo_workflow_session_setup_duration_seconds", setupLabels)
+
 	runner, err := newRunner(newWsManager(mockConn), apiClient, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "", req, cfg, initRdb(t))
 
 	require.NoError(t, err)
 	require.NotNil(t, runner)
+	require.Equal(t, grpcSetups+1, histogramSampleCount(t, "gitlab_workhorse_duo_workflow_session_setup_duration_seconds", setupLabels))
 	require.Equal(t, "oauth-token-123", runner.httpActionHandler.token)
-	require.Equal(t, req, runner.originalReq)
+	require.Equal(t, req, runner.session.req)
+	// The workflow ID recorded on the start request must reach every part of the run.
+	require.Same(t, runner.session, runner.httpActionHandler.session)
+	require.Same(t, runner.session, runner.streamManager.session)
 	require.Equal(t, mockConn, wsClientOf(t, runner).conn)
 	require.NotNil(t, runner.streamManager)
 
 	runner.Close()
+}
+
+func Test_gitlabToken(t *testing.T) {
+	tests := []struct {
+		name     string
+		cfg      *api.DuoWorkflow
+		expected string
+	}{
+		{
+			name: "prefers GitlabToken",
+			cfg: &api.DuoWorkflow{
+				GitlabToken: "field-token",
+				Service: &api.DuoWorkflowServiceConfig{
+					Headers: map[string]string{"x-gitlab-oauth-token": "header-token"},
+				},
+			},
+			expected: "field-token",
+		},
+		{
+			name: "falls back to the Duo Workflow Service header",
+			cfg: &api.DuoWorkflow{
+				Service: &api.DuoWorkflowServiceConfig{
+					Headers: map[string]string{"x-gitlab-oauth-token": "header-token"},
+				},
+			},
+			expected: "header-token",
+		},
+		{
+			name: "works without the header",
+			cfg: &api.DuoWorkflow{
+				GitlabToken: "field-token",
+				Service:     &api.DuoWorkflowServiceConfig{Headers: map[string]string{}},
+			},
+			expected: "field-token",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.expected, gitlabToken(tt.cfg))
+		})
+	}
+}
+
+func Test_mcpSetupTimeout(t *testing.T) {
+	require.Equal(t, mcpServerSetupTimeout, mcpSetupTimeout(&api.DuoWorkflow{TimeoutMcpSetup: true}))
+	require.Zero(t, mcpSetupTimeout(&api.DuoWorkflow{}))
 }
 
 func Test_newRunner_WithServerCapabilities(t *testing.T) {
@@ -425,8 +470,7 @@ func Test_newRunner_WithoutRedis(t *testing.T) {
 	runner, err := newRunner(newWsManager(mockConn), apiClient, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "", req, cfg, nil)
 
 	require.NoError(t, err)
-	require.False(t, runner.lockFlow)
-	require.Nil(t, runner.lockManager)
+	require.False(t, runner.lease.enabled())
 
 	runner.Close()
 }
@@ -518,7 +562,7 @@ func TestRunner_Execute(t *testing.T) {
 	}{
 		{
 			name:            "ws messages",
-			wsMessages:      [][]byte{[]byte(`{"type": "test"}`), []byte(`{"type": "test2"}`)},
+			wsMessages:      [][]byte{[]byte(`{"startRequest": {"workflowID": "id-123", "goal": "test goal"}}`), []byte(`{"heartbeat": {}}`)},
 			wfBlockCh:       make(chan bool),
 			sendEventsCount: 2,
 			expectedErrMsg:  "handleClientEvents: failed to read a client event: EOF",
@@ -556,18 +600,21 @@ func TestRunner_Execute(t *testing.T) {
 			}
 
 			req := httptest.NewRequest("GET", "/duo", nil)
+			sess := newSession(req)
 			r := &runner{
-				originalReq: req,
-				client:      newWsManager(mockConn),
+				session: sess,
+				client:  newWsManager(mockConn),
 				httpActionHandler: &runHTTPActionHandler{
-					backend:     http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
-					token:       "test-token",
-					originalReq: req,
+					backend: http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
+					token:   "test-token",
+					session: sess,
 				},
 				streamManager: &streamManager{
-					wf:          mockWf,
-					originalReq: req,
+					wf:      mockWf,
+					session: sess,
 				},
+				mcpManager: &mockMcpManager{},
+				lease:      newWorkflowLease(nil),
 			}
 
 			ctx := context.Background()
@@ -631,10 +678,13 @@ func TestRunner_Execute_with_errors(t *testing.T) {
 				blockCh:   tt.wfBlockCh,
 			}
 
+			sess := newSession(httptest.NewRequest("GET", "/", nil))
 			r := &runner{
-				client: newWsManager(mockConn),
+				session: sess,
+				client:  newWsManager(mockConn),
 				streamManager: &streamManager{
-					wf: mockWf,
+					session: sess,
+					wf:      mockWf,
 				},
 			}
 			err := r.Execute(context.Background())
@@ -692,12 +742,13 @@ func TestRunner_Execute_with_close_errors(t *testing.T) {
 
 			req := httptest.NewRequest("GET", "/duo", nil)
 			stopAcked := make(chan struct{})
+			sess := newSession(req)
 			r := &runner{
-				client:      newWsManager(mockConn),
-				originalReq: req,
+				client:  newWsManager(mockConn),
+				session: sess,
 				streamManager: &streamManager{
-					wf:          mockWf,
-					originalReq: req,
+					wf:      mockWf,
+					session: sess,
 				},
 				stop: stopCoordinator{
 					acked: stopAcked,
@@ -714,7 +765,7 @@ func TestRunner_Execute_with_close_errors(t *testing.T) {
 			require.True(t, wsClientOf(t, r).closed.Load())
 
 			// Simulate DWS acknowledging the stop request
-			close(stopAcked)
+			r.stop.acknowledge()
 			blockCh <- true // Unblock WF stream
 			require.NoError(t, <-errCh)
 
@@ -739,19 +790,19 @@ func TestRunner_handleClientEvent(t *testing.T) {
 	}{
 		{
 			name:           "send error",
-			message:        []byte(`{"type": "test"}`),
+			message:        []byte(`{"startRequest": {"workflowID": "id-123", "goal": "test goal"}}`),
 			sendError:      errors.New("send error"),
 			expectedErrMsg: "handleClientEvent: failed to write a gRPC message: send error",
 		},
 		{
 			name:           "send EOF error",
-			message:        []byte(`{"type": "test"}`),
+			message:        []byte(`{"startRequest": {"workflowID": "id-123", "goal": "test goal"}}`),
 			sendError:      io.EOF,
 			expectedErrMsg: "",
 		},
 		{
 			name:           "successful message handling",
-			message:        []byte(`{"type": "test"}`),
+			message:        []byte(`{"startRequest": {"workflowID": "id-123", "goal": "test goal"}}`),
 			expectedErrMsg: "",
 		},
 		{
@@ -850,20 +901,21 @@ func TestRunner_handleClientEvent(t *testing.T) {
 			rdb := initRdb(t)
 
 			req := httptest.NewRequest("GET", "/duo", nil)
+			sess := newSession(req)
 			r := &runner{
-				originalReq: req,
-				client:      newWsManager(&mockWebSocketConn{}),
+				session: sess,
+				client:  newWsManager(&mockWebSocketConn{}),
 				httpActionHandler: &runHTTPActionHandler{
-					backend:     http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
-					token:       "test-token",
-					originalReq: req,
+					backend: http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
+					token:   "test-token",
+					session: sess,
 				},
 				streamManager: &streamManager{
-					wf:          mockWf,
-					originalReq: req,
+					wf:      mockWf,
+					session: sess,
 				},
 				mcpManager:         tt.mcpManager,
-				lockManager:        newWorkflowLockManager(rdb),
+				lease:              newWorkflowLease(newWorkflowLockManager(rdb)),
 				serverCapabilities: tt.serverCapabilities,
 			}
 
@@ -901,16 +953,13 @@ func TestRunner_handleClientEvent(t *testing.T) {
 					assert.ElementsMatch(t, tt.clientCapabilities, startReq.ClientCapabilities)
 				}
 
-				if tt.mcpManager != nil {
-					require.Len(t, tt.mcpManager.setWorkflowIDCalls, 1)
-					assert.Equal(t, "id-123", tt.mcpManager.setWorkflowIDCalls[0])
-				}
+				assert.Equal(t, event.GetStartRequest().GetWorkflowID(), r.session.WorkflowID())
 			}
 		})
 	}
 }
 
-func TestRunner_handleAgentAction(t *testing.T) {
+func TestActionDispatcher_dispatch(t *testing.T) {
 	tests := []struct {
 		name           string
 		action         *pb.Action
@@ -947,7 +996,7 @@ func TestRunner_handleAgentAction(t *testing.T) {
 				},
 			},
 			wfSendError:    errors.New("workflow send failed"),
-			expectedErrMsg: "handleAgentAction: failed to send gRPC message: workflow send failed",
+			expectedErrMsg: "dispatch: failed to send gRPC message: workflow send failed",
 		},
 		{
 			name: "successful non-HTTP action forwarded to websocket",
@@ -1073,23 +1122,24 @@ func TestRunner_handleAgentAction(t *testing.T) {
 			}
 
 			req := httptest.NewRequest("GET", "/duo", nil)
+			sess := newSession(req)
 			r := &runner{
-				originalReq: req,
-				client:      newWsManager(mockConn),
+				session: sess,
+				client:  newWsManager(mockConn),
 				httpActionHandler: &runHTTPActionHandler{
-					backend:     createBackendHandler(server.Client(), server.Listener.Addr().String()),
-					token:       "test-token",
-					originalReq: req,
+					backend: createBackendHandler(server.Client(), server.Listener.Addr().String()),
+					token:   "test-token",
+					session: sess,
 				},
 				streamManager: &streamManager{
-					wf:          mockWf,
-					originalReq: req,
+					wf:      mockWf,
+					session: sess,
 				},
 				mcpManager: tt.mcpManager,
 			}
 
 			ctx := context.Background()
-			err := r.handleAgentAction(ctx, tt.action)
+			err := r.actionDispatcher().dispatch(ctx, tt.action)
 
 			if tt.expectedErrMsg != "" {
 				require.EqualError(t, err, tt.expectedErrMsg)
@@ -1138,13 +1188,13 @@ func (t *unsupportedActionTransport) WriteAction(_ context.Context, action *pb.A
 	return fmt.Errorf("%w: RunCommand", errActionUnsupported)
 }
 
-func TestRunner_handleAgentAction_UnsupportedByClient(t *testing.T) {
+func TestActionDispatcher_dispatch_UnsupportedByClient(t *testing.T) {
 	transport := &unsupportedActionTransport{}
 	mockWf := &mockWorkflowStream{}
 
 	req := httptest.NewRequest("GET", "/duo", nil)
 	r := &runner{
-		originalReq:   req,
+		session:       newSession(req),
 		client:        transport,
 		streamManager: newTestStreamManager(t, mockWf),
 		mcpManager:    &mockMcpManager{},
@@ -1157,7 +1207,7 @@ func TestRunner_handleAgentAction_UnsupportedByClient(t *testing.T) {
 		},
 	}
 
-	require.NoError(t, r.handleAgentAction(context.Background(), action))
+	require.NoError(t, r.actionDispatcher().dispatch(context.Background(), action))
 
 	require.Len(t, transport.writtenActions, 1, "the action should still be offered to the client first")
 
@@ -1174,13 +1224,13 @@ func TestRunner_handleAgentAction_UnsupportedByClient(t *testing.T) {
 	require.Empty(t, response.GetPlainTextResponse().Response)
 }
 
-func TestRunner_handleAgentAction_UnknownMcpToolUnsupportedByClient(t *testing.T) {
+func TestActionDispatcher_dispatch_UnknownMcpToolUnsupportedByClient(t *testing.T) {
 	transport := &unsupportedActionTransport{}
 	mockWf := &mockWorkflowStream{}
 
 	req := httptest.NewRequest("GET", "/duo", nil)
 	r := &runner{
-		originalReq:   req,
+		session:       newSession(req),
 		client:        transport,
 		streamManager: newTestStreamManager(t, mockWf),
 		// hasTool defaults to false, so the tool is unknown to workhorse and
@@ -1195,7 +1245,7 @@ func TestRunner_handleAgentAction_UnknownMcpToolUnsupportedByClient(t *testing.T
 		},
 	}
 
-	require.NoError(t, r.handleAgentAction(context.Background(), action))
+	require.NoError(t, r.actionDispatcher().dispatch(context.Background(), action))
 
 	require.Len(t, transport.writtenActions, 1)
 	require.Empty(t, transport.writtenActions[0].GetRunMCPTool().Args)
@@ -1206,7 +1256,7 @@ func TestRunner_handleAgentAction_UnknownMcpToolUnsupportedByClient(t *testing.T
 	require.NotEmpty(t, sendEvents[0].GetActionResponse().GetPlainTextResponse().Error)
 }
 
-func TestRunner_handleAgentAction_McpToolCallFails(t *testing.T) {
+func TestActionDispatcher_dispatch_McpToolCallFails(t *testing.T) {
 	mockWf := &mockWorkflowStream{}
 	mcpManager := &mockMcpManager{
 		hasToolResult: true,
@@ -1215,7 +1265,7 @@ func TestRunner_handleAgentAction_McpToolCallFails(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/duo", nil)
 	r := &runner{
-		originalReq:   req,
+		session:       newSession(req),
 		client:        newWsManager(&mockWebSocketConn{}),
 		streamManager: newTestStreamManager(t, mockWf),
 		mcpManager:    mcpManager,
@@ -1228,7 +1278,7 @@ func TestRunner_handleAgentAction_McpToolCallFails(t *testing.T) {
 		},
 	}
 
-	require.NoError(t, r.handleAgentAction(context.Background(), action), "a failed tool call must not end the workflow")
+	require.NoError(t, r.actionDispatcher().dispatch(context.Background(), action), "a failed tool call must not end the workflow")
 
 	require.Len(t, mcpManager.callToolInvocations, 1)
 
@@ -1241,13 +1291,13 @@ func TestRunner_handleAgentAction_McpToolCallFails(t *testing.T) {
 	require.Empty(t, response.GetPlainTextResponse().Response)
 }
 
-func TestRunner_handleAgentAction_UnsupportedActionSendFails(t *testing.T) {
+func TestActionDispatcher_dispatch_UnsupportedActionSendFails(t *testing.T) {
 	transport := &unsupportedActionTransport{}
 	mockWf := &mockWorkflowStream{sendError: errors.New("stream closed")}
 
 	req := httptest.NewRequest("GET", "/duo", nil)
 	r := &runner{
-		originalReq:   req,
+		session:       newSession(req),
 		client:        transport,
 		streamManager: newTestStreamManager(t, mockWf),
 		mcpManager:    &mockMcpManager{},
@@ -1260,8 +1310,8 @@ func TestRunner_handleAgentAction_UnsupportedActionSendFails(t *testing.T) {
 
 	require.EqualError(
 		t,
-		r.handleAgentAction(context.Background(), action),
-		"sendActionError: failed to send gRPC message: stream closed",
+		r.actionDispatcher().dispatch(context.Background(), action),
+		"dispatch: failed to send gRPC message: stream closed",
 	)
 }
 
@@ -1289,13 +1339,14 @@ func TestRunner_Close_WithCloudConnector(t *testing.T) {
 		mockCloudStream := &mockSelfHostedWorkflowStream{}
 
 		r := &runner{
-			client: newWsManager(mockConn),
+			session: newSession(httptest.NewRequest("GET", "/", nil)),
+			client:  newWsManager(mockConn),
 			streamManager: &streamManager{
 				wf:                 mockWf,
 				client:             mainClient,
 				cloudServiceStream: mockCloudStream,
 				cloudServiceClient: cloudClient,
-				originalReq:        httptest.NewRequest(http.MethodGet, "/", nil),
+				session:            newSession(httptest.NewRequest(http.MethodGet, "/", nil)),
 			},
 			mcpManager: &mockMcpManager{},
 		}
@@ -1318,13 +1369,14 @@ func TestRunner_Close_WithCloudConnector(t *testing.T) {
 		mockWf := &mockWorkflowStream{}
 
 		r := &runner{
-			client: newWsManager(mockConn),
+			session: newSession(httptest.NewRequest("GET", "/", nil)),
+			client:  newWsManager(mockConn),
 			streamManager: &streamManager{
 				wf:                 mockWf,
 				client:             mainClient,
 				cloudServiceStream: nil,
 				cloudServiceClient: nil,
-				originalReq:        httptest.NewRequest(http.MethodGet, "/", nil),
+				session:            newSession(httptest.NewRequest(http.MethodGet, "/", nil)),
 			},
 			mcpManager: &mockMcpManager{},
 		}
@@ -1348,13 +1400,14 @@ func TestRunner_Close_WithCloudConnector(t *testing.T) {
 		mockCloudStream := &mockSelfHostedWorkflowStream{}
 
 		r := &runner{
-			client: newWsManager(mockConn),
+			session: newSession(httptest.NewRequest("GET", "/", nil)),
+			client:  newWsManager(mockConn),
 			streamManager: &streamManager{
 				wf:                 mockWf,
 				client:             mainClient,
 				cloudServiceStream: mockCloudStream,
 				cloudServiceClient: nil,
-				originalReq:        httptest.NewRequest(http.MethodGet, "/", nil),
+				session:            newSession(httptest.NewRequest(http.MethodGet, "/", nil)),
 			},
 			mcpManager: &mockMcpManager{},
 		}
@@ -1404,6 +1457,11 @@ func Test_intersectServerCapabilities(t *testing.T) {
 			name:       "incremental_checkpoints_only server capability passes through",
 			fromServer: []string{"incremental_checkpoints_only"},
 			expected:   []string{"incremental_checkpoints_only"},
+		},
+		{
+			name:       "idle_status_event server capability passes through",
+			fromServer: []string{"idle_status_event"},
+			expected:   []string{"idle_status_event"},
 		},
 	}
 
@@ -1461,6 +1519,11 @@ func Test_intersectClientCapabilities(t *testing.T) {
 			fromClient: []string{"shell_command", "auto_mode"},
 			expected:   []string{"shell_command", "auto_mode"},
 		},
+		{
+			name:       "idle_status capability passes through",
+			fromClient: []string{"shell_command", "idle_status"},
+			expected:   []string{"shell_command", "idle_status"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1481,25 +1544,23 @@ func TestRunner_Shutdown(t *testing.T) {
 		req := httptest.NewRequest("GET", "/duo", nil)
 		req = req.WithContext(ctx)
 
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(mockConn),
-			lockFlow:    true,
+			session: sess,
+			client:  newWsManager(mockConn),
+			lease:   newWorkflowLease(newWorkflowLockManager(rdb)),
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
-			lockManager: newWorkflowLockManager(rdb),
-			workflowID:  "shutdown-lock-test-234",
 			stop: stopCoordinator{
 				acked: make(chan struct{}),
 			},
 		}
 
 		// Pre-acquire the lock so we can verify it gets released
-		mutex, err := r.lockManager.acquireLock(context.Background(), r.workflowID, "software_development")
+		err := r.lease.acquire(context.Background(), "shutdown-lock-test-234", "software_development")
 		require.NoError(t, err)
-		r.mutex = mutex
 
 		shutdownDone := make(chan error, 1)
 		shutdownCtx, shutdownCancel := context.WithCancel(context.Background())
@@ -1525,7 +1586,7 @@ func TestRunner_Shutdown(t *testing.T) {
 		}, 100*time.Millisecond, 10*time.Millisecond)
 
 		// Simulate DWS acknowledging the stop
-		close(r.stop.acked)
+		r.stop.acknowledge()
 
 		err = <-shutdownDone
 		require.NoError(t, err)
@@ -1537,10 +1598,10 @@ func TestRunner_Shutdown(t *testing.T) {
 		require.Equal(t, "WORKHORSE_SERVER_SHUTDOWN", stopEvent.Reason)
 
 		// Verify the lock was released: acquiring it again should succeed
-		newMutex, lockErr := r.lockManager.acquireLock(context.Background(), r.workflowID, "software_development")
+		newMutex, lockErr := r.lease.manager.acquireLock(context.Background(), "shutdown-lock-test-234", "software_development")
 		require.NoError(t, lockErr)
 		require.NotNil(t, newMutex)
-		r.lockManager.releaseLock(context.Background(), newMutex, r.workflowID)
+		r.lease.manager.releaseLock(context.Background(), newMutex, "shutdown-lock-test-234")
 	})
 
 	t.Run("sends CloseGoingAway to websocket when shutdown context fires", func(t *testing.T) {
@@ -1559,12 +1620,13 @@ func TestRunner_Shutdown(t *testing.T) {
 		req := httptest.NewRequest("GET", "/duo", nil)
 
 		stopAcked := make(chan struct{})
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(wrappedConn),
+			session: sess,
+			client:  newWsManager(wrappedConn),
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stop: stopCoordinator{
 				acked: stopAcked,
@@ -1575,7 +1637,7 @@ func TestRunner_Shutdown(t *testing.T) {
 			for len(mockWf.getSendEvents()) == 0 {
 				time.Sleep(5 * time.Millisecond)
 			}
-			close(stopAcked)
+			r.stop.acknowledge()
 		}()
 
 		// Cancel the shutdown context immediately so it fires first.
@@ -1604,17 +1666,18 @@ func TestRunner_Shutdown(t *testing.T) {
 		}
 
 		ctx, cancel := context.WithCancel(context.Background())
-		cancel() // cancel immediately so originalReq context is already done
+		cancel() // cancel immediately so the session context is already done
 		req := httptest.NewRequest("GET", "/duo", nil)
 		req = req.WithContext(ctx)
 
 		stopAcked := make(chan struct{})
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(wrappedConn),
+			session: sess,
+			client:  newWsManager(wrappedConn),
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stopWorkflowTimeout: 10 * time.Millisecond,
 			stop: stopCoordinator{
@@ -1634,17 +1697,15 @@ func TestRunner_Shutdown(t *testing.T) {
 		mockWf := &mockWorkflowStream{}
 		mockConn := &mockWebSocketConn{}
 
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel() // cancel immediately to unblock the select
 		req := httptest.NewRequest("GET", "/duo", nil)
-		req = req.WithContext(ctx)
 
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(mockConn),
+			session: sess,
+			client:  newWsManager(mockConn),
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stopWorkflowTimeout: 10 * time.Millisecond,
 			stop: stopCoordinator{
@@ -1652,7 +1713,7 @@ func TestRunner_Shutdown(t *testing.T) {
 			},
 		}
 
-		err := r.Shutdown(context.Background())
+		err := r.Shutdown(expiredContext())
 		require.NoError(t, err, "Shutdown should always return nil")
 	})
 
@@ -1661,21 +1722,17 @@ func TestRunner_Shutdown(t *testing.T) {
 		mockWf := &mockWorkflowStream{}
 		mockConn := &mockWebSocketConn{}
 
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel() // cancel immediately to unblock the select
 		req := httptest.NewRequest("GET", "/duo", nil)
-		req = req.WithContext(ctx)
 
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(mockConn),
-			lockFlow:    true,
+			session: sess,
+			client:  newWsManager(mockConn),
+			lease:   newWorkflowLease(newWorkflowLockManager(rdb)),
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
-			lockManager:         newWorkflowLockManager(rdb),
-			workflowID:          "shutdown-no-release-test",
 			stopWorkflowTimeout: 10 * time.Millisecond,
 			stop: stopCoordinator{
 				acked: make(chan struct{}), // never closed = timeout
@@ -1683,30 +1740,79 @@ func TestRunner_Shutdown(t *testing.T) {
 		}
 
 		// Pre-acquire the lock
-		mutex, err := r.lockManager.acquireLock(context.Background(), r.workflowID, "software_development")
+		err := r.lease.acquire(context.Background(), "shutdown-no-release-test", "software_development")
 		require.NoError(t, err)
-		r.mutex = mutex
 
-		err = r.Shutdown(context.Background())
+		err = r.Shutdown(expiredContext())
 		require.NoError(t, err)
 
 		// Lock should have been released even though stop timed out,
 		// so the executor can reconnect to a new workhorse instance.
-		newMutex, lockErr := r.lockManager.acquireLock(context.Background(), r.workflowID, "software_development")
+		newMutex, lockErr := r.lease.manager.acquireLock(context.Background(), "shutdown-no-release-test", "software_development")
 		require.NoError(t, lockErr, "lock should be released even when stop fails")
-		r.lockManager.releaseLock(context.Background(), newMutex, r.workflowID)
+		r.lease.manager.releaseLock(context.Background(), newMutex, "shutdown-no-release-test")
 	})
+	t.Run("skips the stop request when the session ended first", func(t *testing.T) {
+		rdb := initRdb(t)
+		mockWf := &mockWorkflowStream{}
+		controlMessages := []struct {
+			msgType int
+			data    []byte
+		}{}
+		wrappedConn := &shutdownTrackingConn{
+			mockWebSocketConn: &mockWebSocketConn{},
+			controlMessages:   &controlMessages,
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel() // the run was closed, or its caller is gone
+		sess := newSession(httptest.NewRequest("GET", "/duo", nil).WithContext(ctx))
+		r := &runner{
+			session: sess,
+			client:  newWsManager(wrappedConn),
+			lease:   newWorkflowLease(newWorkflowLockManager(rdb)),
+			streamManager: &streamManager{
+				wf:      mockWf,
+				session: sess,
+			},
+			stop: stopCoordinator{
+				acked:        make(chan struct{}),
+				shutdownDone: make(chan struct{}),
+			},
+		}
+		require.NoError(t, r.lease.acquire(context.Background(), "shutdown-session-done-test", "software_development"))
+
+		require.NoError(t, r.Shutdown(context.Background()))
+
+		require.Empty(t, mockWf.getSendEvents(), "the stream to DWS runs on the session context, so there is nothing to stop")
+		require.False(t, r.stop.requested.Load())
+		require.Equal(t, teardownUnsolicited, r.teardown.load(), "a run that ended on its own is not recorded as a workhorse shutdown")
+		require.Empty(t, controlMessages, "CloseGoingAway should not be sent when the session ended first")
+
+		newMutex, err := r.lease.manager.acquireLock(context.Background(), "shutdown-session-done-test", "software_development")
+		require.NoError(t, err, "the lock must still be released")
+		r.lease.manager.releaseLock(context.Background(), newMutex, "shutdown-session-done-test")
+	})
+}
+
+// expiredContext returns a context that is already done, so Shutdown stops
+// waiting for the drain deadline at once while the session is still live.
+func expiredContext() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
 }
 
 func TestRunner_stopWorkflow_returnsNilOnAck(t *testing.T) {
 	mockWf := &mockWorkflowStream{}
 	req := httptest.NewRequest("GET", "/duo", nil)
 
+	sess := newSession(req)
 	r := &runner{
-		originalReq: req,
+		session: sess,
 		streamManager: &streamManager{
-			wf:          mockWf,
-			originalReq: req,
+			wf:      mockWf,
+			session: sess,
 		},
 		stop: stopCoordinator{
 			acked: make(chan struct{}),
@@ -1718,7 +1824,7 @@ func TestRunner_stopWorkflow_returnsNilOnAck(t *testing.T) {
 		for len(mockWf.getSendEvents()) == 0 {
 			time.Sleep(10 * time.Millisecond)
 		}
-		close(r.stop.acked)
+		r.stop.acknowledge()
 	}()
 
 	err := r.stopWorkflow("TEST_REASON", fmt.Errorf("test close error"))
@@ -1732,17 +1838,144 @@ func TestRunner_stopWorkflow_returnsNilOnAck(t *testing.T) {
 	require.Equal(t, "TEST_REASON", stopEvent.Reason)
 }
 
+func TestRunner_stopWorkflow_sendsOneStopRequestForConcurrentCallers(t *testing.T) {
+	mockWf := &mockWorkflowStream{}
+	req := httptest.NewRequest("GET", "/duo", nil)
+
+	sess := newSession(req)
+	r := &runner{
+		session: sess,
+		streamManager: &streamManager{
+			wf:      mockWf,
+			session: sess,
+		},
+		stop: stopCoordinator{
+			acked: make(chan struct{}),
+		},
+	}
+
+	// The keepalive, the client reader and Shutdown can all stop the workflow.
+	const callers = 3
+	errs := make(chan error, callers)
+	for range callers {
+		go func() { errs <- r.stopWorkflow("TEST_REASON", errors.New("test close error")) }()
+	}
+
+	require.Eventually(t, func() bool { return len(mockWf.getSendEvents()) > 0 }, time.Second, 5*time.Millisecond)
+	r.stop.acknowledge()
+
+	for range callers {
+		require.NoError(t, <-errs)
+	}
+	require.Len(t, mockWf.getSendEvents(), 1)
+}
+
+func TestRunner_stopWorkflow_reportsSendFailureToEveryCaller(t *testing.T) {
+	mockWf := &mockWorkflowStream{sendError: errors.New("stream closed")}
+	sess := newSession(httptest.NewRequest("GET", "/duo", nil))
+
+	r := &runner{
+		session:       sess,
+		streamManager: &streamManager{wf: mockWf, session: sess},
+		stop:          stopCoordinator{acked: make(chan struct{})},
+		// Long enough that a caller waiting for an acknowledgment would fail the test.
+		stopWorkflowTimeout: time.Minute,
+	}
+
+	for range 2 {
+		err := r.stopWorkflow("TEST_REASON", errors.New("test close error"))
+		require.ErrorContains(t, err, "failed to send stop request: stream closed")
+	}
+}
+
+func TestStopCoordinator_request_metrics(t *testing.T) {
+	send := func() error { return nil }
+
+	t.Run("counts one acknowledged stop for all callers", func(t *testing.T) {
+		acked := counterVecValue(t, stopRequestsTotal, stopOutcomeAcked)
+		s := stopCoordinator{acked: make(chan struct{})}
+		s.acknowledge()
+
+		require.NoError(t, s.request(send, time.Second))
+		require.NoError(t, s.request(send, time.Second))
+
+		require.InDelta(t, acked+1, counterVecValue(t, stopRequestsTotal, stopOutcomeAcked), 0)
+	})
+
+	t.Run("counts a stop that times out", func(t *testing.T) {
+		timeouts := counterVecValue(t, stopRequestsTotal, stopOutcomeTimeout)
+		s := stopCoordinator{acked: make(chan struct{})}
+
+		require.ErrorIs(t, s.request(send, time.Millisecond), errStopTimedOut)
+
+		require.InDelta(t, timeouts+1, counterVecValue(t, stopRequestsTotal, stopOutcomeTimeout), 0)
+	})
+
+	t.Run("counts a stop that could not be sent", func(t *testing.T) {
+		failures := counterVecValue(t, stopRequestsTotal, stopOutcomeSendFailed)
+		s := stopCoordinator{acked: make(chan struct{})}
+		sendErr := errors.New("stream closed")
+
+		require.ErrorIs(t, s.request(func() error { return sendErr }, time.Second), sendErr)
+		require.ErrorIs(t, s.request(send, time.Second), sendErr)
+
+		require.InDelta(t, failures+1, counterVecValue(t, stopRequestsTotal, stopOutcomeSendFailed), 0)
+	})
+}
+
+func TestStopCoordinator_waitForAck_timesOut(t *testing.T) {
+	s := stopCoordinator{acked: make(chan struct{})}
+
+	require.ErrorIs(t, s.waitForAck(10*time.Millisecond), errStopTimedOut)
+}
+
+func TestStopCoordinator_request_joiningCallerWaitsForWhatIsLeft(t *testing.T) {
+	// A stop sent long ago, whose timeout has already run out.
+	newSentStop := func() *stopCoordinator {
+		s := &stopCoordinator{acked: make(chan struct{})}
+		s.sendOnce.Do(func() {})
+		s.requested.Store(true)
+		s.requestedAt.Store(time.Now().Add(-time.Hour).UnixNano())
+		return s
+	}
+
+	request := func(s *stopCoordinator) error {
+		result := make(chan error, 1)
+		go func() { result <- s.request(func() error { return nil }, time.Minute) }()
+
+		select {
+		case err := <-result:
+			return err
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "a joining caller waited for a fresh timeout")
+			return nil
+		}
+	}
+
+	t.Run("times out at once", func(t *testing.T) {
+		require.ErrorIs(t, request(newSentStop()), errStopTimedOut)
+	})
+
+	t.Run("still reports an acknowledgment that already arrived", func(t *testing.T) {
+		s := newSentStop()
+		s.acknowledge()
+
+		require.NoError(t, request(s))
+	})
+}
+
 func TestRunner_handleAgentMessages_setsWorkflowEndedOnEOF(t *testing.T) {
 	mockWf := &mockWorkflowStream{
 		recvError: io.EOF,
 	}
 	req := httptest.NewRequest("GET", "/duo", nil)
 
+	sess := newSession(req)
 	r := &runner{
-		originalReq: req,
+		session: sess,
 		streamManager: &streamManager{
-			wf:          mockWf,
-			originalReq: req,
+			wf:      mockWf,
+			session: sess,
 		},
 		stop: stopCoordinator{
 			acked: make(chan struct{}),
@@ -1769,12 +2002,13 @@ func TestRunner_Shutdown_skipsStopAndCloseGoingAwayWhenWorkflowEnded(t *testing.
 	}
 
 	req := httptest.NewRequest("GET", "/duo", nil)
+	sess := newSession(req)
 	r := &runner{
-		originalReq: req,
-		client:      newWsManager(wrappedConn),
+		session: sess,
+		client:  newWsManager(wrappedConn),
 		streamManager: &streamManager{
-			wf:          mockWf,
-			originalReq: req,
+			wf:      mockWf,
+			session: sess,
 		},
 		stop: stopCoordinator{
 			acked:        make(chan struct{}),
@@ -1800,11 +2034,12 @@ func TestRunner_handleAgentMessages_stopAck(t *testing.T) {
 		}
 		req := httptest.NewRequest("GET", "/duo", nil)
 
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
+			session: sess,
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stop: stopCoordinator{
 				acked: make(chan struct{}),
@@ -1841,12 +2076,13 @@ func TestRunner_handleAgentMessages_stopAck(t *testing.T) {
 		}
 		req := httptest.NewRequest("GET", "/duo", nil)
 
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(wrappedConn),
+			session: sess,
+			client:  newWsManager(wrappedConn),
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stop: stopCoordinator{
 				acked: make(chan struct{}),
@@ -1885,12 +2121,13 @@ func TestRunner_handleAgentMessages_stopAck(t *testing.T) {
 		}
 		req := httptest.NewRequest("GET", "/duo", nil)
 
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(&mockWebSocketConn{writeControlError: errors.New("write failed")}),
+			session: sess,
+			client:  newWsManager(&mockWebSocketConn{writeControlError: errors.New("write failed")}),
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stop: stopCoordinator{
 				acked: make(chan struct{}),
@@ -1907,7 +2144,6 @@ func TestRunner_handleAgentMessages_stopAck(t *testing.T) {
 
 func TestRunner_Execute_stopAckFromDWS(t *testing.T) {
 	t.Run("websocket close triggers stop and DWS ack completes cleanly", func(t *testing.T) {
-		acked := make(chan struct{})
 		mockWf := &mockWorkflowStream{
 			blockCh: make(chan bool, 1),
 		}
@@ -1916,15 +2152,16 @@ func TestRunner_Execute_stopAckFromDWS(t *testing.T) {
 		}
 
 		req := httptest.NewRequest("GET", "/duo", nil)
+		sess := newSession(req)
 		r := &runner{
-			client:      newWsManager(mockConn),
-			originalReq: req,
+			client:  newWsManager(mockConn),
+			session: sess,
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stop: stopCoordinator{
-				acked: acked,
+				acked: make(chan struct{}),
 			},
 		}
 
@@ -1937,7 +2174,7 @@ func TestRunner_Execute_stopAckFromDWS(t *testing.T) {
 		}, 2*time.Second, 10*time.Millisecond)
 
 		// Simulate DWS acknowledging the stop
-		close(acked)
+		r.stop.acknowledge()
 		// Unblock the agent messages goroutine
 		mockWf.blockCh <- true
 
@@ -1961,11 +2198,12 @@ func TestRunner_Close_waitsForAgentDone(t *testing.T) {
 		require.NoError(t, err)
 
 		r := &runner{
-			client: newWsManager(&mockWebSocketConn{}),
+			session: newSession(httptest.NewRequest("GET", "/", nil)),
+			client:  newWsManager(&mockWebSocketConn{}),
 			streamManager: &streamManager{
-				wf:          &mockWorkflowStream{},
-				client:      mainClient,
-				originalReq: httptest.NewRequest(http.MethodGet, "/", nil),
+				wf:      &mockWorkflowStream{},
+				client:  mainClient,
+				session: newSession(httptest.NewRequest(http.MethodGet, "/", nil)),
 			},
 			mcpManager: &mockMcpManager{},
 			stop: stopCoordinator{
@@ -2008,6 +2246,45 @@ func TestRunner_Close_waitsForAgentDone(t *testing.T) {
 		}
 	})
 
+	t.Run("stops waiting after the stop timeout", func(t *testing.T) {
+		// DWS never ends the stream, so agentDone is never signaled. Close must
+		// give up and close the stream itself rather than block forever.
+		r := newRunnerWithInFlightAgent(t, true)
+		r.stopWorkflowTimeout = 50 * time.Millisecond
+
+		closeDone := make(chan error, 1)
+		go func() {
+			closeDone <- r.Close()
+		}()
+
+		select {
+		case err := <-closeDone:
+			require.NoError(t, err)
+		case <-time.After(2 * time.Second):
+			t.Fatal("Close should return once the stop timeout has passed")
+		}
+	})
+
+	t.Run("waits only for what is left of the stop timeout", func(t *testing.T) {
+		// stopWorkflow already waited out the timeout for an ack that never came,
+		// so Close must not hold the lock for a second timeout.
+		r := newRunnerWithInFlightAgent(t, true)
+		r.stopWorkflowTimeout = time.Minute
+		r.stop.requestedAt.Store(time.Now().Add(-time.Minute).UnixNano())
+
+		closeDone := make(chan error, 1)
+		go func() {
+			closeDone <- r.Close()
+		}()
+
+		select {
+		case err := <-closeDone:
+			require.NoError(t, err)
+		case <-time.After(2 * time.Second):
+			t.Fatal("Close should not wait again once the stop timeout has passed")
+		}
+	})
+
 	t.Run("does not wait when no stop was requested", func(t *testing.T) {
 		// There is no acknowledgment coming, so waiting would block until the
 		// gRPC stream failed on its own. A workflow that never started because
@@ -2041,11 +2318,12 @@ func TestRunner_Close_shutdownCoordination(t *testing.T) {
 		require.NoError(t, err)
 
 		return &runner{
-			client: newWsManager(&mockWebSocketConn{}),
+			session: newSession(httptest.NewRequest("GET", "/", nil)),
+			client:  newWsManager(&mockWebSocketConn{}),
 			streamManager: &streamManager{
-				wf:          &mockWorkflowStream{},
-				client:      mainClient,
-				originalReq: httptest.NewRequest(http.MethodGet, "/", nil),
+				wf:      &mockWorkflowStream{},
+				client:  mainClient,
+				session: newSession(httptest.NewRequest(http.MethodGet, "/", nil)),
 			},
 			mcpManager: &mockMcpManager{},
 			stop: stopCoordinator{
@@ -2057,7 +2335,7 @@ func TestRunner_Close_shutdownCoordination(t *testing.T) {
 
 	t.Run("returns without waiting for shutdownDone when no shutdown is in progress", func(t *testing.T) {
 		r := newRunnerForClose(t)
-		// shutdownStarted is false and shutdownDone is never closed, simulating
+		// shutdownStopping is false and shutdownDone is never closed, simulating
 		// the normal request path where Shutdown is never invoked. Close must
 		// not block on shutdownDone.
 		closeDone := make(chan error, 1)
@@ -2073,11 +2351,11 @@ func TestRunner_Close_shutdownCoordination(t *testing.T) {
 		}
 	})
 
-	t.Run("waits for shutdownDone before closing when a shutdown is in progress", func(t *testing.T) {
+	t.Run("waits for shutdownDone before closing when Shutdown is stopping the workflow", func(t *testing.T) {
 		r := newRunnerForClose(t)
-		// Simulate a shutdown in progress: shutdownStarted is set but
+		// Simulate Shutdown stopping the workflow: shutdownStopping is set but
 		// shutdownDone has not been closed yet.
-		r.stop.shutdownStarted.Store(true)
+		r.stop.shutdownStopping.Store(true)
 
 		closeDone := make(chan error, 1)
 		go func() {
@@ -2103,24 +2381,87 @@ func TestRunner_Close_shutdownCoordination(t *testing.T) {
 		}
 	})
 
-	// A session that finishes while the instance drains has nothing left for
-	// Shutdown to tell the client, and Shutdown only wakes on the drain deadline.
-	// Waiting for it held the client's connection open for the whole grace period.
-	t.Run("does not wait for shutdownDone when the workflow already ended", func(t *testing.T) {
-		r := newRunnerForClose(t)
-		r.stop.shutdownStarted.Store(true)
-		r.stop.workflowEnded.Store(true)
+	// The run can end for its own reason while the instance drains, here the
+	// client's connection failing. Shutdown is then still waiting for the drain
+	// deadline and only wakes once Close ends the session, so a Close waiting on
+	// it held the lock until the drain deadline and every reconnect was refused.
+	t.Run("releases the lock when the run ends while Shutdown waits for the drain deadline", func(t *testing.T) {
+		rdb := initRdb(t)
+		controlMessages := []struct {
+			msgType int
+			data    []byte
+		}{}
+		conn := &shutdownTrackingConn{
+			mockWebSocketConn: &mockWebSocketConn{
+				readMessages: [][]byte{
+					[]byte(`{"startRequest": {"goal": "test", "workflowID": "drain-test-123"}}`),
+				},
+			},
+			controlMessages: &controlMessages,
+		}
 
-		closeDone := make(chan error, 1)
+		sess := newSession(httptest.NewRequest("GET", "/", nil))
+		sm := newTestStreamManager(t, &mockWorkflowStream{blockCh: make(chan bool)})
+		sm.session = sess
+		r := &runner{
+			session: sess,
+			client:  newWsManager(conn),
+			httpActionHandler: &runHTTPActionHandler{
+				backend: http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
+				session: sess,
+			},
+			streamManager:       sm,
+			lease:               newWorkflowLease(newWorkflowLockManager(rdb)),
+			mcpManager:          &mockMcpManager{},
+			stopWorkflowTimeout: 10 * time.Millisecond,
+			stop: stopCoordinator{
+				acked:        make(chan struct{}),
+				shutdownDone: make(chan struct{}),
+			},
+		}
+
+		// A drain deadline that does not fire during the test.
+		shutdownErr := make(chan error, 1)
 		go func() {
-			closeDone <- r.Close()
+			shutdownErr <- r.Shutdown(context.Background())
+		}()
+
+		// Let Shutdown reach its wait for the drain deadline before the run ends.
+		select {
+		case <-shutdownErr:
+			t.Fatal("Shutdown should wait while the session and the drain are alive")
+		case <-time.After(50 * time.Millisecond):
+		}
+
+		err := r.Execute(sess.Context())
+		require.EqualError(t, err, "handleClientEvents: failed to read a client event: EOF")
+
+		closeErr := make(chan error, 1)
+		go func() {
+			closeErr <- r.Close()
 		}()
 
 		select {
-		case err := <-closeDone:
-			require.NoError(t, err)
+		case closeResult := <-closeErr:
+			require.NoError(t, closeResult)
 		case <-time.After(2 * time.Second):
-			t.Fatal("Close should not wait for shutdownDone once the workflow has ended")
+			t.Fatal("Close should not wait for a Shutdown that is still waiting for the drain deadline")
+		}
+
+		mutex, err := r.lease.manager.acquireLock(context.Background(), "drain-test-123", "software_development")
+		require.NoError(t, err, "the lock must be released once Close returns")
+		r.lease.manager.releaseLock(context.Background(), mutex, "drain-test-123")
+
+		select {
+		case shutdownResult := <-shutdownErr:
+			require.NoError(t, shutdownResult)
+		case <-time.After(2 * time.Second):
+			t.Fatal("Shutdown should return once Close has ended the session")
+		}
+
+		goingAway := websocket.FormatCloseMessage(websocket.CloseGoingAway, closeReasonWorkhorseShutdown)
+		for _, msg := range controlMessages {
+			require.NotEqual(t, goingAway, msg.data, "the client is gone, so Shutdown must not signal it to go away")
 		}
 	})
 }
@@ -2143,37 +2484,37 @@ func TestRunner_AcquireWorkflowLock_ConcurrentAttempts(t *testing.T) {
 	}
 
 	req1 := httptest.NewRequest("GET", "/", nil)
+	sess1 := newSession(req1)
 	r1 := &runner{
-		originalReq: req1,
-		client:      newWsManager(mockConn1),
+		session: sess1,
+		client:  newWsManager(mockConn1),
 		httpActionHandler: &runHTTPActionHandler{
-			backend:     http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
-			originalReq: req1,
+			backend: http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
+			session: sess1,
 		},
 		streamManager: &streamManager{
-			wf:          mockWf1,
-			originalReq: req1,
+			wf:      mockWf1,
+			session: sess1,
 		},
-		lockManager: newWorkflowLockManager(rdb),
-		mcpManager:  &mockMcpManager{},
-		lockFlow:    true,
+		lease:      newWorkflowLease(newWorkflowLockManager(rdb)),
+		mcpManager: &mockMcpManager{},
 	}
 
 	req2 := httptest.NewRequest("GET", "/", nil)
+	sess2 := newSession(req2)
 	r2 := &runner{
-		originalReq: req2,
-		client:      newWsManager(mockConn2),
+		session: sess2,
+		client:  newWsManager(mockConn2),
 		httpActionHandler: &runHTTPActionHandler{
-			backend:     http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
-			originalReq: req2,
+			backend: http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
+			session: sess2,
 		},
 		streamManager: &streamManager{
-			wf:          mockWf2,
-			originalReq: req2,
+			wf:      mockWf2,
+			session: sess2,
 		},
-		lockManager: newWorkflowLockManager(rdb),
-		mcpManager:  &mockMcpManager{},
-		lockFlow:    true,
+		lease:      newWorkflowLease(newWorkflowLockManager(rdb)),
+		mcpManager: &mockMcpManager{},
 	}
 
 	startReq := &pb.StartWorkflowRequest{
@@ -2183,19 +2524,46 @@ func TestRunner_AcquireWorkflowLock_ConcurrentAttempts(t *testing.T) {
 	}
 
 	// First runner acquires the lock
-	err := r1.acquireWorkflowLock(startReq)
+	err := r1.lease.acquire(context.Background(), startReq.WorkflowID, "")
 	require.NoError(t, err)
-	assert.NotNil(t, r1.mutex)
+	mutex, _ := r1.lease.held()
+	assert.NotNil(t, mutex)
 
 	// Second runner should fail to acquire the same lock. This uses the full
 	// Execute() code path to be closer to an integration test.
 	err = r2.Execute(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to acquire lock")
-	assert.Nil(t, r2.mutex)
+	mutex, _ = r2.lease.held()
+	assert.Nil(t, mutex)
 
 	// Clean up
-	r1.lockManager.releaseLock(context.Background(), r1.mutex, r1.workflowID)
+	r1.lease.release(context.Background())
+}
+
+func TestRunner_Execute_RejectsSecondStartRequest(t *testing.T) {
+	mockConn := &mockWebSocketConn{
+		readMessages: [][]byte{
+			[]byte(`{"startRequest": {"goal": "test", "workflowID": "first-123"}}`),
+			[]byte(`{"startRequest": {"goal": "test", "workflowID": "second-456"}}`),
+		},
+	}
+	mockWf := &mockWorkflowStream{blockCh: make(chan bool)}
+
+	sess := newSession(httptest.NewRequest("GET", "/", nil))
+	r := &runner{
+		session:           sess,
+		client:            newWsManager(mockConn),
+		httpActionHandler: &runHTTPActionHandler{session: sess},
+		streamManager:     &streamManager{wf: mockWf, session: sess},
+		mcpManager:        &mockMcpManager{},
+	}
+
+	err := r.Execute(context.Background())
+	require.ErrorIs(t, err, errDuplicateStartRequest)
+
+	require.Len(t, mockWf.getSendEvents(), 1)
+	require.Equal(t, "first-123", sess.WorkflowID())
 }
 
 func TestRunner_HandleWebSocketMessage_AcquiresLock(t *testing.T) {
@@ -2204,20 +2572,20 @@ func TestRunner_HandleWebSocketMessage_AcquiresLock(t *testing.T) {
 	mockWf := &mockWorkflowStream{}
 
 	req := httptest.NewRequest("GET", "/", nil)
+	sess := newSession(req)
 	r := &runner{
-		originalReq: req,
-		client:      newWsManager(mockConn),
+		session: sess,
+		client:  newWsManager(mockConn),
 		httpActionHandler: &runHTTPActionHandler{
-			backend:     http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
-			originalReq: req,
+			backend: http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
+			session: sess,
 		},
 		streamManager: &streamManager{
-			wf:          mockWf,
-			originalReq: req,
+			wf:      mockWf,
+			session: sess,
 		},
-		lockManager: newWorkflowLockManager(rdb),
-		mcpManager:  &mockMcpManager{},
-		lockFlow:    true,
+		lease:      newWorkflowLease(newWorkflowLockManager(rdb)),
+		mcpManager: &mockMcpManager{},
 	}
 
 	event := &pb.ClientEvent{}
@@ -2226,14 +2594,15 @@ func TestRunner_HandleWebSocketMessage_AcquiresLock(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify lock was acquired
-	assert.Equal(t, "msg-test-123", r.workflowID)
-	assert.NotNil(t, r.mutex)
+	mutex, workflowID := r.lease.held()
+	assert.Equal(t, "msg-test-123", workflowID)
+	assert.NotNil(t, mutex)
 
 	// Clean up
-	r.lockManager.releaseLock(context.Background(), r.mutex, r.workflowID)
+	r.lease.release(context.Background())
 }
 
-func TestRunner_Execute_ReleasesLock(t *testing.T) {
+func TestRunner_Close_ReleasesLock(t *testing.T) {
 	rdb := initRdb(t)
 
 	mockConn := &mockWebSocketConn{
@@ -2246,34 +2615,107 @@ func TestRunner_Execute_ReleasesLock(t *testing.T) {
 		blockCh: make(chan bool),
 	}
 
-	req := httptest.NewRequest("GET", "/", nil)
+	reqCtx, cancelReq := context.WithCancel(context.Background())
+	req := httptest.NewRequest("GET", "/", nil).WithContext(reqCtx)
+	sess := newSession(req)
+	sm := newTestStreamManager(t, mockWf)
+	sm.session = sess
 	r := &runner{
-		originalReq: req,
-		client:      newWsManager(mockConn),
+		session: sess,
+		client:  newWsManager(mockConn),
 		httpActionHandler: &runHTTPActionHandler{
-			backend:     http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
-			originalReq: req,
+			backend: http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}),
+			session: sess,
 		},
-		streamManager: &streamManager{
-			wf:          mockWf,
-			originalReq: req,
-		},
-		lockManager: newWorkflowLockManager(rdb),
-		mcpManager:  &mockMcpManager{},
-		lockFlow:    true,
+		streamManager: sm,
+		lease:         newWorkflowLease(newWorkflowLockManager(rdb)),
+		mcpManager:    &mockMcpManager{},
 	}
 
-	ctx := context.Background()
-	err := r.Execute(ctx)
+	err := r.Execute(reqCtx)
 
 	// since we block gRPC stream we expect websockets to end with EOF
 	require.Equal(t, "handleClientEvents: failed to read a client event: EOF", err.Error())
 
-	// Verify lock was released (we can acquire it again)
-	mutex, err := r.lockManager.acquireLock(ctx, "execute-test-123", "software_development")
+	// The stream to DWS is still open until Close, so the lock must be held.
+	_, err = r.lease.manager.acquireLock(context.Background(), "execute-test-123", "software_development")
+	require.Error(t, err)
+
+	// A caller that went away has canceled the request context, which must
+	// not stop the lock from being released.
+	cancelReq()
+	require.NoError(t, r.Close())
+
+	mutex, err := r.lease.manager.acquireLock(context.Background(), "execute-test-123", "software_development")
 	require.NoError(t, err)
 	require.NotNil(t, mutex)
 }
+
+func TestRunner_Close_EndsSession(t *testing.T) {
+	sess := newSession(httptest.NewRequest("GET", "/", nil))
+	sm := newTestStreamManager(t, &mockWorkflowStream{})
+	sm.session = sess
+	r := &runner{
+		session:       sess,
+		client:        newWsManager(&mockWebSocketConn{}),
+		streamManager: sm,
+		mcpManager:    &mockMcpManager{},
+	}
+
+	require.NoError(t, r.Close())
+	require.ErrorIs(t, sess.Context().Err(), context.Canceled)
+}
+
+func TestRunner_Close_ReleasesLockWhenClosingPanics(t *testing.T) {
+	manager := newWorkflowLockManager(initRdb(t))
+	lease := newWorkflowLease(manager)
+	require.NoError(t, lease.acquire(context.Background(), "close-panic-test", "software_development"))
+
+	req := httptest.NewRequest("GET", "/", nil)
+	sm := newTestStreamManager(t, &mockWorkflowStream{})
+	sm.session = newSession(req)
+	r := &runner{
+		session:       sm.session,
+		client:        newWsManager(&mockWebSocketConn{}),
+		streamManager: sm,
+		mcpManager:    &panickingMcpManager{},
+		lease:         lease,
+	}
+
+	require.Panics(t, func() { _ = r.Close() })
+
+	_, err := manager.acquireLock(context.Background(), "close-panic-test", "software_development")
+	require.NoError(t, err, "the lock should be released even though Close panicked")
+}
+
+type panickingMcpManager struct {
+	mockMcpManager
+}
+
+func (*panickingMcpManager) Close() error { panic("close failed") }
+
+func TestRunner_keepaliveClient_ReturnsWithoutInterval(t *testing.T) {
+	r := &runner{client: &noKeepaliveTransport{wsManager: newWsManager(&mockWebSocketConn{})}}
+
+	// Called directly, so a panic from time.NewTicker(0) surfaces here instead
+	// of crashing the test binary from a goroutine. The context never ends, so
+	// returning at all means no ticker was started.
+	require.NotPanics(t, func() {
+		r.keepaliveClient(context.Background(), make(chan error, 1))
+	})
+}
+
+type noKeepaliveTransport struct {
+	*wsManager
+}
+
+func (*noKeepaliveTransport) KeepaliveInterval() time.Duration { return 0 }
+
+type fastKeepaliveTransport struct {
+	*wsManager
+}
+
+func (*fastKeepaliveTransport) KeepaliveInterval() time.Duration { return 10 * time.Millisecond }
 
 func TestRunner_isUsageQuotaExceededError(t *testing.T) {
 	tests := []struct {
@@ -2315,7 +2757,7 @@ func TestRunner_isUsageQuotaExceededError(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sm := &streamManager{}
+			sm := &streamManager{session: newSession(httptest.NewRequest("GET", "/", nil))}
 			result := sm.isUsageQuotaExceededError(tt.err)
 			require.Equal(t, tt.expected, result)
 		})
@@ -2323,27 +2765,60 @@ func TestRunner_isUsageQuotaExceededError(t *testing.T) {
 }
 
 func TestStreamManager_Close(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 
 	tests := []struct {
 		name               string
-		ctx                context.Context
+		reqCtx             context.Context
+		sessionCtx         context.Context
 		wantCloseSendCalls int
 	}{
-		{name: "active context", ctx: context.Background(), wantCloseSendCalls: 1},
-		{name: "canceled context", ctx: ctx},
+		{name: "active context", reqCtx: context.Background(), sessionCtx: context.Background(), wantCloseSendCalls: 1},
+		{name: "canceled session context", reqCtx: canceled, sessionCtx: canceled},
+		// The caller is gone, but the session context has not caught up yet. The
+		// request context is already canceled, so the half-close must be skipped;
+		// otherwise an END_STREAM could reach DWS as a clean EOF.
+		{name: "canceled request context, live session context", reqCtx: canceled, sessionCtx: context.Background()},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			wf := &mockWorkflowStream{}
 			sm := newTestStreamManager(t, wf)
-			sm.originalReq = sm.originalReq.WithContext(tt.ctx)
+			sm.session = &session{
+				req: httptest.NewRequest(http.MethodGet, "/", nil).WithContext(tt.reqCtx),
+				ctx: tt.sessionCtx,
+			}
 
 			require.NoError(t, sm.Close())
 			require.Equal(t, tt.wantCloseSendCalls, wf.closeSendCalls)
 		})
+	}
+}
+
+func TestNewStreamManager_ClosesWorkflowStreamWhenCloudServiceFails(t *testing.T) {
+	server := setupTestServer(t)
+	streamEnded := make(chan struct{})
+	server.execWorkflowHandler = func(stream pb.DuoWorkflow_ExecuteWorkflowServer) error {
+		<-stream.Context().Done()
+		close(streamEnded)
+		return nil
+	}
+
+	cfg := testDuoWorkflowConfig(server)
+	// Port 1 always refuses, so the tracking stream cannot be opened.
+	cfg.CloudServiceForSelfHosted = &api.DuoWorkflowServiceConfig{URI: "localhost:1"}
+
+	sm, err := newStreamManager(newSession(httptest.NewRequest(http.MethodGet, "/", nil)), cfg)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "failed to initialize cloud service stream")
+	require.Nil(t, sm)
+
+	select {
+	case <-streamEnded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the workflow stream should be closed when the cloud service stream fails to open")
 	}
 }
 
@@ -2400,12 +2875,13 @@ func TestRunner_handleAgentMessages_invalidRequest(t *testing.T) {
 		}
 
 		req := httptest.NewRequest("GET", "/duo", nil)
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(wrappedConn),
+			session: sess,
+			client:  newWsManager(wrappedConn),
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stop: stopCoordinator{
 				acked: make(chan struct{}),
@@ -2448,12 +2924,13 @@ func TestRunner_handleAgentMessages_invalidRequest(t *testing.T) {
 		}
 
 		req := httptest.NewRequest("GET", "/duo", nil)
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(wrappedConn),
+			session: sess,
+			client:  newWsManager(wrappedConn),
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stop: stopCoordinator{acked: make(chan struct{})},
 		}
@@ -2477,12 +2954,13 @@ func TestRunner_handleAgentMessages_invalidRequest(t *testing.T) {
 		}
 
 		req := httptest.NewRequest("GET", "/duo", nil)
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(&mockWebSocketConn{writeControlError: errors.New("write failed")}),
+			session: sess,
+			client:  newWsManager(&mockWebSocketConn{writeControlError: errors.New("write failed")}),
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stop: stopCoordinator{
 				acked: make(chan struct{}),
@@ -2497,40 +2975,7 @@ func TestRunner_handleAgentMessages_invalidRequest(t *testing.T) {
 	})
 }
 
-func TestRunner_AcquireWorkflowLock_MisconfiguredRedis(t *testing.T) {
-	// Port 1 always refuses. The default localhost:6379 is a live service on the kubernetes executor.
-	rdb := redis.NewClient(&redis.Options{Addr: "localhost:1"})
-	lockManager := newWorkflowLockManager(rdb)
-	require.NotNil(t, lockManager)
-
-	mockConn := &mockWebSocketConn{}
-	mockWf := &mockWorkflowStream{}
-
-	r := &runner{
-		originalReq: httptest.NewRequest("GET", "/", nil),
-		client:      newWsManager(mockConn),
-		streamManager: &streamManager{
-			wf: mockWf,
-		},
-		lockManager: lockManager,
-		lockFlow:    true,
-	}
-
-	startReq := &pb.StartWorkflowRequest{
-		Goal:       "test workflow",
-		WorkflowID: "misconfigured-redis-test",
-		McpTools:   []*pb.McpTool{},
-	}
-
-	// With misconfigured Redis, acquireLock should return errLockIsUnavailable
-	// but acquireWorkflowLock should not return an error (it should proceed without lock)
-	err := r.acquireWorkflowLock(startReq)
-	require.NoError(t, err)
-	require.Equal(t, "misconfigured-redis-test", r.workflowID)
-	require.Nil(t, r.mutex)
-}
-
-func TestRunner_handleAgentAction_TrackLlmCallForSelfHosted(t *testing.T) {
+func TestActionDispatcher_dispatch_TrackLlmCallForSelfHosted(t *testing.T) {
 	t.Run("successful tracking of LLM call", func(t *testing.T) {
 		mockConn := &mockWebSocketConn{}
 		mockWf := &mockWorkflowStream{}
@@ -2543,13 +2988,14 @@ func TestRunner_handleAgentAction_TrackLlmCallForSelfHosted(t *testing.T) {
 		}
 
 		req := httptest.NewRequest("GET", "/duo", nil)
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(mockConn),
+			session: sess,
+			client:  newWsManager(mockConn),
 			streamManager: &streamManager{
 				wf:                 mockWf,
 				cloudServiceStream: mockCloudStream,
-				originalReq:        req,
+				session:            sess,
 			},
 		}
 
@@ -2560,12 +3006,13 @@ func TestRunner_handleAgentAction_TrackLlmCallForSelfHosted(t *testing.T) {
 					WorkflowID:           "wf-456",
 					FeatureQualifiedName: "duo_workflow",
 					FeatureAiCatalogItem: true,
+					SourceType:           "merge_request_code_conflict",
 				},
 			},
 		}
 
 		ctx := context.Background()
-		err := r.handleAgentAction(ctx, action)
+		err := r.actionDispatcher().dispatch(ctx, action)
 
 		require.NoError(t, err)
 
@@ -2576,6 +3023,7 @@ func TestRunner_handleAgentAction_TrackLlmCallForSelfHosted(t *testing.T) {
 		require.Equal(t, "wf-456", sentEvents[0].WorkflowID)
 		require.Equal(t, "duo_workflow", sentEvents[0].FeatureQualifiedName)
 		require.True(t, sentEvents[0].FeatureAiCatalogItem)
+		require.Equal(t, "merge_request_code_conflict", sentEvents[0].SourceType)
 
 		// Verify workflow stream received the acknowledgment
 		wfEvents := mockWf.getSendEvents()
@@ -2593,13 +3041,14 @@ func TestRunner_handleAgentAction_TrackLlmCallForSelfHosted(t *testing.T) {
 		mockWf := &mockWorkflowStream{}
 
 		req := httptest.NewRequest("GET", "/duo", nil)
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(mockConn),
+			session: sess,
+			client:  newWsManager(mockConn),
 			streamManager: &streamManager{
 				wf:                 mockWf,
 				cloudServiceStream: nil,
-				originalReq:        req,
+				session:            sess,
 			},
 		}
 
@@ -2615,7 +3064,7 @@ func TestRunner_handleAgentAction_TrackLlmCallForSelfHosted(t *testing.T) {
 		}
 
 		ctx := context.Background()
-		err := r.handleAgentAction(ctx, action)
+		err := r.actionDispatcher().dispatch(ctx, action)
 
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "cloud service stream not initialized")
@@ -2629,13 +3078,14 @@ func TestRunner_handleAgentAction_TrackLlmCallForSelfHosted(t *testing.T) {
 		}
 
 		req := httptest.NewRequest("GET", "/duo", nil)
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(mockConn),
+			session: sess,
+			client:  newWsManager(mockConn),
 			streamManager: &streamManager{
 				wf:                 mockWf,
 				cloudServiceStream: mockCloudStream,
-				originalReq:        req,
+				session:            sess,
 			},
 		}
 
@@ -2651,7 +3101,7 @@ func TestRunner_handleAgentAction_TrackLlmCallForSelfHosted(t *testing.T) {
 		}
 
 		ctx := context.Background()
-		err := r.handleAgentAction(ctx, action)
+		err := r.actionDispatcher().dispatch(ctx, action)
 
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "failed to send to cloud service")
@@ -2665,13 +3115,14 @@ func TestRunner_handleAgentAction_TrackLlmCallForSelfHosted(t *testing.T) {
 		}
 
 		req := httptest.NewRequest("GET", "/duo", nil)
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(mockConn),
+			session: sess,
+			client:  newWsManager(mockConn),
 			streamManager: &streamManager{
 				wf:                 mockWf,
 				cloudServiceStream: mockCloudStream,
-				originalReq:        req,
+				session:            sess,
 			},
 		}
 
@@ -2687,7 +3138,7 @@ func TestRunner_handleAgentAction_TrackLlmCallForSelfHosted(t *testing.T) {
 		}
 
 		ctx := context.Background()
-		err := r.handleAgentAction(ctx, action)
+		err := r.actionDispatcher().dispatch(ctx, action)
 
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "failed to receive from cloud service")
@@ -2712,12 +3163,12 @@ func TestRunner_keepaliveClient(t *testing.T) {
 		}
 
 		r := &runner{
-			originalReq: httptest.NewRequest("GET", "/duo", nil),
-			client:      newWsManager(wrappedConn),
+			session: newSession(httptest.NewRequest("GET", "/duo", nil)),
+			client:  &fastKeepaliveTransport{wsManager: newWsManager(wrappedConn)},
 		}
 
 		errCh := make(chan error, 1)
-		go r.keepaliveClient(ctx, errCh, 10*time.Millisecond)
+		go r.keepaliveClient(ctx, errCh)
 
 		select {
 		case <-pingSent:
@@ -2741,12 +3192,13 @@ func TestRunner_keepaliveClient(t *testing.T) {
 		defer cancel()
 		req, _ := http.NewRequestWithContext(ctx, "GET", "/duo", nil)
 		stopAcked := make(chan struct{})
+		sess := newSession(req)
 		r := &runner{
-			originalReq: req,
-			client:      newWsManager(wrappedConn),
+			session: sess,
+			client:  &fastKeepaliveTransport{wsManager: newWsManager(wrappedConn)},
 			streamManager: &streamManager{
-				wf:          mockWf,
-				originalReq: req,
+				wf:      mockWf,
+				session: sess,
 			},
 			stop: stopCoordinator{
 				acked: stopAcked,
@@ -2754,7 +3206,7 @@ func TestRunner_keepaliveClient(t *testing.T) {
 		}
 
 		errCh := make(chan error, 1)
-		go r.keepaliveClient(ctx, errCh, 10*time.Millisecond)
+		go r.keepaliveClient(ctx, errCh)
 
 		// Wait for the StopWorkflow event to be sent, then close stopAcked
 		// so stopWorkflow unblocks and keepaliveClient can send to errCh.
@@ -2765,9 +3217,9 @@ func TestRunner_keepaliveClient(t *testing.T) {
 		stopEvent := mockWf.getSendEvents()[0].GetStopWorkflow()
 		require.NotNil(t, stopEvent)
 		assert.Equal(t, "WORKHORSE_WEBSOCKET_PING_FAILED", stopEvent.Reason)
-		assert.True(t, wsClientOf(t, r).closed.Load())
+		assert.True(t, r.client.(*fastKeepaliveTransport).closed.Load())
 
-		close(stopAcked)
+		r.stop.acknowledge()
 
 		select {
 		case err := <-errCh:

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::SystemHooks, :with_current_organization, feature_category: :webhooks do
+RSpec.describe API::SystemHooks, :with_current_organization, :clean_gitlab_redis_rate_limiting, feature_category: :webhooks do
   let_it_be(:non_admin) { create(:user) }
   let_it_be(:admin) { create(:admin) }
   let_it_be_with_refind(:hook) do
@@ -22,96 +22,175 @@ RSpec.describe API::SystemHooks, :with_current_organization, feature_category: :
 
       let(:request) { post api("/hooks/#{hook.id}", personal_access_token: pat) }
     end
+
+    it_behaves_like 'a webhook endpoint checking the permission', :test_webhook do
+      let(:user) { admin }
+      let(:permission_subject) { :global }
+      let(:request) { post api("/hooks/#{hook.id}", admin) }
+    end
   end
 
-  it_behaves_like 'web-hook API endpoints', '' do
-    let(:resource) { :instance }
-    let(:user) { admin }
-    let(:unauthorized_user) { non_admin }
+  context 'when admin mode is enabled', :enable_admin_mode do
+    it_behaves_like 'web-hook API endpoints', '' do
+      let(:resource) { :instance }
+      let(:permission_subject) { :global }
+      let(:user) { admin }
+      let(:unauthorized_user) { non_admin }
 
-    def scope
-      SystemHook
+      def scope
+        SystemHook
+      end
+
+      def collection_uri
+        "/hooks"
+      end
+
+      def match_collection_schema
+        match_response_schema('public_api/v4/system_hooks')
+      end
+
+      def hook_uri(hook_id = hook.id)
+        "/hooks/#{hook_id}"
+      end
+
+      def match_hook_schema
+        match_response_schema('public_api/v4/system_hook')
+      end
+
+      def event_names
+        %i[
+          push_events
+          tag_push_events
+          merge_requests_events
+          repository_update_events
+        ]
+      end
+
+      def hook_param_overrides
+        {}
+      end
+
+      let(:update_params) do
+        {
+          push_events: false,
+          tag_push_events: true
+        }
+      end
+
+      let(:default_values) do
+        { repository_update_events: true }
+      end
+
+      it_behaves_like 'POST webhook API endpoints with a branch filter', ''
+      it_behaves_like 'PUT webhook API endpoints with a branch filter', ''
     end
-
-    def collection_uri
-      "/hooks"
-    end
-
-    def match_collection_schema
-      match_response_schema('public_api/v4/system_hooks')
-    end
-
-    def hook_uri(hook_id = hook.id)
-      "/hooks/#{hook_id}"
-    end
-
-    def match_hook_schema
-      match_response_schema('public_api/v4/system_hook')
-    end
-
-    def event_names
-      %i[
-        push_events
-        tag_push_events
-        merge_requests_events
-        repository_update_events
-      ]
-    end
-
-    def hook_param_overrides
-      {}
-    end
-
-    let(:update_params) do
-      {
-        push_events: false,
-        tag_push_events: true
-      }
-    end
-
-    let(:default_values) do
-      { repository_update_events: true }
-    end
-
-    it_behaves_like 'POST webhook API endpoints with a branch filter', ''
-    it_behaves_like 'PUT webhook API endpoints with a branch filter', ''
   end
 
-  describe 'organization scoping', :aggregate_failures do
-    let_it_be(:other_organization) { create(:organization) }
-    let_it_be_with_refind(:other_hook) do
-      create(:system_hook,
-        url: 'http://other.example.com',
-        url_variables: { 'abc' => 'other secret' },
-        custom_headers: { 'X-Other' => 'other value' },
-        organization: other_organization)
+  describe 'POST /hooks rate limit', :aggregate_failures do
+    let_it_be(:other_admin) { create(:admin) }
+
+    let(:params) { { url: 'http://example.com/new-hook' } }
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :system_hooks_create do
+      let(:current_user) { admin }
+
+      def request
+        post api('/hooks', admin, admin_mode: true), params: params
+      end
+
+      def request_with_second_scope
+        post api('/hooks', other_admin, admin_mode: true), params: params
+      end
     end
 
-    let(:other_hook_uri) { "/hooks/#{other_hook.id}" }
+    context 'when the limit is reached', :freeze_time do
+      before do
+        stub_application_setting(system_hooks_create_limit: 2)
+      end
+
+      it 'blocks further requests for the same user only' do
+        2.times do
+          post api('/hooks', admin, admin_mode: true), params: params
+
+          expect(response).to have_gitlab_http_status(:created)
+        end
+
+        expect { post api('/hooks', admin, admin_mode: true), params: params }
+          .not_to change { SystemHook.count }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+
+        post api('/hooks', other_admin, admin_mode: true), params: params
+        expect(response).to have_gitlab_http_status(:created)
+      end
+    end
+
+    context 'when the limit is disabled in application settings' do
+      before do
+        stub_application_setting(system_hooks_create_limit: 0)
+      end
+
+      it 'does not block requests' do
+        3.times do
+          post api('/hooks', admin, admin_mode: true), params: params
+
+          expect(response).to have_gitlab_http_status(:created)
+        end
+      end
+    end
+  end
+
+  # Organization admins are granted the granular webhook abilities by their role, but this
+  # API authorizes against the instance (no subject), so it must stay instance-admin only.
+  describe 'when the user is an organization admin but not an instance admin', :aggregate_failures do
+    let_it_be(:organization_admin) { create(:user, organizations: []) }
+
+    before_all do
+      create(:organization_owner, organization: current_organization, user: organization_admin)
+    end
+
+    it 'returns 403 for listing hooks' do
+      get api('/hooks', organization_admin)
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+    end
+
+    it 'returns 403 for creating a hook' do
+      expect do
+        post api('/hooks', organization_admin), params: { url: 'http://example.com/new' }
+      end.not_to change { SystemHook.count }
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+    end
+  end
+
+  describe 'organization scoping' do
+    let(:organization) { current_organization }
 
     def admin_api(path)
       api(path, admin, admin_mode: true)
     end
 
     describe 'GET /hooks' do
-      it 'returns only hooks of the current organization' do
-        get admin_api('/hooks')
+      it_behaves_like 'system hook listing scoped to the organization' do
+        def listed_system_hook_ids
+          get admin_api('/hooks')
 
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.pluck('id')).to contain_exactly(hook.id)
+          json_response.pluck('id')
+        end
       end
     end
 
     describe 'GET /hooks/:hook_id' do
-      it 'returns 404 for a hook in another organization' do
-        get admin_api(other_hook_uri)
-
-        expect(response).to have_gitlab_http_status(:not_found)
+      it_behaves_like 'system hook lookup scoped to the organization' do
+        def request_system_hook(hook)
+          get admin_api("/hooks/#{hook.id}")
+        end
       end
     end
 
     describe 'POST /hooks' do
-      it 'creates the hook in the current organization' do
+      it 'creates the hook in the current organization', :aggregate_failures do
         post admin_api('/hooks'), params: { url: 'http://example.com/new' }
 
         expect(response).to have_gitlab_http_status(:created)
@@ -120,72 +199,62 @@ RSpec.describe API::SystemHooks, :with_current_organization, feature_category: :
     end
 
     describe 'PUT /hooks/:hook_id' do
-      it 'returns 404 and does not update a hook in another organization' do
-        expect do
-          put admin_api(other_hook_uri), params: { url: 'http://changed.example.com' }
-        end.not_to change { other_hook.reload.attributes }
-
-        expect(response).to have_gitlab_http_status(:not_found)
+      it_behaves_like 'system hook lookup scoped to the organization' do
+        def request_system_hook(hook)
+          put admin_api("/hooks/#{hook.id}"), params: { url: 'http://changed.example.com' }
+        end
       end
     end
 
     describe 'DELETE /hooks/:hook_id' do
-      it 'returns 404 and does not delete a hook in another organization' do
-        expect do
-          delete admin_api(other_hook_uri)
-        end.not_to change { SystemHook.count }
-
-        expect(response).to have_gitlab_http_status(:not_found)
+      it_behaves_like 'system hook lookup scoped to the organization' do
+        def request_system_hook(hook)
+          delete admin_api("/hooks/#{hook.id}")
+        end
       end
     end
 
     describe 'POST /hooks/:hook_id' do
-      it 'returns 404 and does not execute a hook in another organization' do
-        expect(WebHookService).not_to receive(:new)
-
-        post admin_api(other_hook_uri)
-
-        expect(response).to have_gitlab_http_status(:not_found)
+      it_behaves_like 'system hook lookup scoped to the organization' do
+        def request_system_hook(hook)
+          post admin_api("/hooks/#{hook.id}")
+        end
       end
     end
 
     describe 'PUT /hooks/:hook_id/url_variables/:key' do
-      it 'returns 404 and does not change a hook in another organization' do
-        expect do
-          put admin_api("#{other_hook_uri}/url_variables/abc"), params: { value: 'changed' }
-        end.not_to change { other_hook.reload.url_variables }
-
-        expect(response).to have_gitlab_http_status(:not_found)
+      it_behaves_like 'system hook lookup scoped to the organization',
+        hook_attributes: { url_variables: { 'abc' => 'secret' } } do
+        def request_system_hook(hook)
+          put admin_api("/hooks/#{hook.id}/url_variables/abc"), params: { value: 'changed' }
+        end
       end
     end
 
     describe 'DELETE /hooks/:hook_id/url_variables/:key' do
-      it 'returns 404 and does not change a hook in another organization' do
-        expect do
-          delete admin_api("#{other_hook_uri}/url_variables/abc")
-        end.not_to change { other_hook.reload.url_variables }
-
-        expect(response).to have_gitlab_http_status(:not_found)
+      it_behaves_like 'system hook lookup scoped to the organization',
+        hook_attributes: { url_variables: { 'abc' => 'secret' } } do
+        def request_system_hook(hook)
+          delete admin_api("/hooks/#{hook.id}/url_variables/abc")
+        end
       end
     end
 
     describe 'PUT /hooks/:hook_id/custom_headers/:key' do
-      it 'returns 404 and does not change a hook in another organization' do
-        expect do
-          put admin_api("#{other_hook_uri}/custom_headers/X-Other"), params: { value: 'changed' }
-        end.not_to change { other_hook.reload.custom_headers }
-
-        expect(response).to have_gitlab_http_status(:not_found)
+      it_behaves_like 'system hook lookup scoped to the organization',
+        hook_attributes: { custom_headers: { 'X-Custom' => 'value' } } do
+        def request_system_hook(hook)
+          put admin_api("/hooks/#{hook.id}/custom_headers/X-Custom"), params: { value: 'changed' }
+        end
       end
     end
 
     describe 'DELETE /hooks/:hook_id/custom_headers/:key' do
-      it 'returns 404 and does not change a hook in another organization' do
-        expect do
-          delete admin_api("#{other_hook_uri}/custom_headers/X-Other")
-        end.not_to change { other_hook.reload.custom_headers }
-
-        expect(response).to have_gitlab_http_status(:not_found)
+      it_behaves_like 'system hook lookup scoped to the organization',
+        hook_attributes: { custom_headers: { 'X-Custom' => 'value' } } do
+        def request_system_hook(hook)
+          delete admin_api("/hooks/#{hook.id}/custom_headers/X-Custom")
+        end
       end
     end
   end

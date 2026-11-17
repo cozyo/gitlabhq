@@ -26,7 +26,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
       },
       milestone: { number: 4 },
       user: { id: 4, login: 'alice' },
-      assignee: { id: 4, login: 'alice' },
+      assignees: [{ id: 4, login: 'alice' }],
       merged_by: { id: 4, login: 'alice' },
       created_at: 1.second.ago,
       updated_at: 1.second.ago,

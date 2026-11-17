@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"runtime"
 	"strings"
@@ -27,6 +28,17 @@ func TestWsManager_ReadClientEvent(t *testing.T) {
 		require.NotNil(t, event)
 		require.NotNil(t, event.GetStartRequest())
 		assert.Equal(t, "wf-1", event.GetStartRequest().WorkflowID)
+	})
+
+	t.Run("keeps fetch_flow_config on the start request", func(t *testing.T) {
+		msg := []byte(`{"startRequest": {"workflowID": "wf-1", "fetch_flow_config": true}}`)
+		ws := newWsManager(&mockWebSocketConn{readMessages: [][]byte{msg}})
+
+		event, err := ws.ReadClientEvent()
+
+		require.NoError(t, err)
+		require.NotNil(t, event.GetStartRequest().FetchFlowConfig)
+		assert.True(t, event.GetStartRequest().GetFetchFlowConfig())
 	})
 
 	t.Run("returns error and marks closed on read failure", func(t *testing.T) {
@@ -71,13 +83,17 @@ func TestWsManager_WriteAction(t *testing.T) {
 	})
 
 	t.Run("no-op when connection is already closed", func(t *testing.T) {
+		hook := newLogHook(t)
+
 		mockConn := &mockWebSocketConn{}
 		ws := newWsManager(mockConn)
 		ws.closed.Store(true)
 
 		require.NoError(t, ws.WriteAction(context.Background(), sampleAction()))
+		require.NoError(t, ws.WriteAction(context.Background(), sampleAction()))
 
 		assert.Empty(t, mockConn.writeMessages, "no message should be written to a closed connection")
+		assert.Len(t, entriesWithPrefix(hook, "WriteAction: websocket already closed"), 1, "dropped actions should be logged once")
 	})
 
 	t.Run("ErrCloseSent is swallowed silently", func(t *testing.T) {
@@ -179,8 +195,9 @@ func TestWsManager_MarshalBufferPooling(t *testing.T) {
 		})
 		runtime.KeepAlive(sink)
 
-		assert.LessOrEqual(t, allocs, 1.0,
-			"a new connection must allocate only the wsManager struct, not a marshaling buffer")
+		// 3: the wsManager struct, its clientTraffic and that one's windows.
+		assert.LessOrEqual(t, allocs, 3.0,
+			"a new connection must allocate only the wsManager struct and its clientTraffic, not a marshaling buffer")
 	})
 
 	t.Run("never hands out a buffer holding a previous payload", func(t *testing.T) {
@@ -472,6 +489,28 @@ func TestWsManager_SendGoingAway(t *testing.T) {
 	}
 }
 
+func TestWsManager_SendClose(t *testing.T) {
+	controlMessages := []struct {
+		msgType int
+		data    []byte
+	}{}
+	conn := &shutdownTrackingConn{
+		mockWebSocketConn: &mockWebSocketConn{},
+		controlMessages:   &controlMessages,
+	}
+	ws := newWsManager(conn)
+
+	require.NoError(t, ws.SendClose(websocket.CloseTryAgainLater, "Failed to acquire lock on workflow"))
+	require.True(t, ws.closed.Load())
+
+	// Close must not send a second close frame after SendClose.
+	require.NoError(t, ws.Close())
+	require.Len(t, controlMessages, 1)
+	require.Equal(t, websocket.CloseMessage, controlMessages[0].msgType)
+	require.Equal(t, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "Failed to acquire lock on workflow"), controlMessages[0].data)
+	require.Equal(t, 1, conn.closeCalls)
+}
+
 func TestTruncateCloseReason(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -626,3 +665,73 @@ func TestWsManager_Close(t *testing.T) {
 // timeoutError is defined in runner_test.go; it is accessible here because
 // both files share the same test package (package duoworkflow).
 var _ net.Error = &timeoutError{}
+
+func TestWsManager_clientTraffic(t *testing.T) {
+	startMsg := []byte(`{"startRequest": {"workflowID": "wf-1", "goal": "test"}}`)
+	heartbeatMsg := []byte(`{"heartbeat": {}}`)
+	invalidMsg := []byte("invalid json")
+
+	sizeLabels := func(eventType string) map[string]string {
+		return map[string]string{"transport": testTrafficTransport, "event_type": eventType}
+	}
+	sizeBefore := func(eventType string) (uint64, float64) {
+		return histogramStats(t, "gitlab_workhorse_duo_workflow_client_message_size_bytes", sizeLabels(eventType))
+	}
+
+	startCount, startSum := sizeBefore("startRequest")
+	heartbeatCount, heartbeatSum := sizeBefore("heartbeat")
+	invalidCount, invalidSum := sizeBefore(eventTypeInvalid)
+	peaksBefore := snapshotPeaks(t, testTrafficTransport)
+
+	conn := &mockWebSocketConn{readMessages: [][]byte{startMsg, heartbeatMsg, invalidMsg, heartbeatMsg}}
+	ws := newWsManager(conn)
+	// A fixed clock keeps the three messages in one window of every length.
+	now := time.Unix(1_000_000, 0)
+	ws.traffic = newClientTrafficWithClock(testTrafficTransport, func() time.Time { return now })
+
+	_, err := ws.ReadClientEvent()
+	require.NoError(t, err)
+	_, err = ws.ReadClientEvent()
+	require.NoError(t, err)
+	_, err = ws.ReadClientEvent()
+	require.Error(t, err, "the invalid message fails to decode")
+	_, err = ws.ReadClientEvent()
+	require.NoError(t, err)
+
+	requireClientMessageSize(t, sizeLabels("startRequest"), startCount, startSum, 1, len(startMsg))
+	requireClientMessageSize(t, sizeLabels("heartbeat"), heartbeatCount, heartbeatSum, 2, 2*len(heartbeatMsg))
+	requireClientMessageSize(t, sizeLabels(eventTypeInvalid), invalidCount, invalidSum, 1, len(invalidMsg))
+	requirePeaksUnchanged(t, testTrafficTransport, peaksBefore)
+
+	// A read error is not a client message.
+	_, err = ws.ReadClientEvent()
+	require.ErrorIs(t, err, io.EOF)
+	requireClientMessageSize(t, sizeLabels("heartbeat"), heartbeatCount, heartbeatSum, 2, 2*len(heartbeatMsg))
+
+	require.NoError(t, ws.Close())
+	require.NoError(t, ws.Close())
+
+	total := len(startMsg) + 2*len(heartbeatMsg) + len(invalidMsg)
+	requirePeaksObserved(t, testTrafficTransport, peaksBefore,
+		map[string]int{"1s": 4, "10s": 4, "60s": 4},
+		map[string]int{"1s": total, "10s": total, "60s": total},
+	)
+}
+
+func TestWsManager_WriteActionIsNotClientTraffic(t *testing.T) {
+	before := snapshotPeaks(t, testTrafficTransport)
+	conn := &mockWebSocketConn{}
+	ws := newWsManager(conn)
+	ws.traffic = newClientTraffic(testTrafficTransport)
+
+	require.NoError(t, ws.WriteAction(context.Background(), &pb.Action{
+		RequestID: "req-1",
+		Action:    &pb.Action_RunCommand{RunCommand: &pb.RunCommandAction{Program: "ls"}},
+	}))
+	require.NoError(t, ws.Close())
+
+	requirePeaksObserved(t, testTrafficTransport, before,
+		map[string]int{"1s": 0, "10s": 0, "60s": 0},
+		map[string]int{"1s": 0, "10s": 0, "60s": 0},
+	)
+}

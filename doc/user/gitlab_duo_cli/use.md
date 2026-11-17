@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Developer Clients
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use the GitLab Duo CLI in interactive and headless modes.
 title: Use the GitLab Duo CLI
 ---
@@ -285,7 +285,7 @@ Your options are:
 > The availability of this feature is controlled by a feature flag.
 > For more information, see the history.
 
-In auto mode, GitLab Duo uses tools without asking for approval.
+In auto mode, GitLab Duo can use tools without asking for approval.
 Where your settings allow it, GitLab Duo can perform the following actions:
 
 - Run any shell command, including commands that delete files or change your system.
@@ -294,7 +294,10 @@ Where your settings allow it, GitLab Duo can perform the following actions:
 - Run MCP tools and start flows.
 
 Auto mode does not override [agent tool governance](../ai-governance/tool-governance.md).
-Tools set to **Always Deny** stay blocked.
+If tool governance for local access is turned on for your top-level group, tools set to
+**Always deny** do not run, and tools set to **Always ask** still prompt for approval.
+For more information, see
+[auto mode in the GitLab Duo CLI](../ai-governance/tool-governance.md#auto-mode-in-the-gitlab-duo-cli).
 
 > [!warning]
 > GitLab Duo can make mistakes.
@@ -392,7 +395,7 @@ To stop using auto mode, press <kbd>Tab</kbd> to switch to another mode.
 The change applies to your next prompt.
 
 Auto mode does not persist between sessions.
-Each new or resumed session, including a session you start with `/new`, starts in build mode.
+Each new or resumed session starts in build mode unless you set a different [default mode](settings.md#default-mode).
 
 #### Troubleshooting auto mode
 
@@ -447,6 +450,7 @@ duo run --goal "Fix these errors: $eslint_output"
 
 When you use headless mode, the GitLab Duo CLI:
 
+- In GitLab 19.4 and later, runs the [Developer Flow](../project/merge_requests/developer.md#use-the-flow-in-the-gitlab-duo-cli).
 - Bypasses manual tool approvals and automatically approves all tools for use.
 - Does not maintain context from previous conversations.
   A new workflow starts every time you execute the `run` command.
@@ -455,18 +459,63 @@ When you use headless mode, the GitLab Duo CLI:
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.27.0) in GitLab Duo CLI 9.27.0, during the GitLab 19.5 release.
+- [Introduced](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/releases/v9.27.0) in GitLab Duo CLI 9.27.0, during the GitLab 19.5 release, [with a feature flag](../../administration/feature_flags/_index.md) named `dap_tool_image_input`. Disabled by default.
+- [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/work_items/2806) in GitLab 19.6.
+- Support for self-hosted models [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/work_items/3335) in GitLab 19.6.
 
 {{< /history >}}
 
-In interactive and headless mode, GitLab Duo can read images and use them as context.
-You cannot attach an image to your prompt.
-Instead, in your prompt, name an image file in the repository or an image attached to an issue or
-merge request in the same project.
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
 
-For more information about how to reference images and the image requirements, see
-[provide images as context](../project/merge_requests/developer.md#provide-images-as-context).
-For example prompts, see [use images as context](../project/merge_requests/developer.md#use-images-as-context).
+Prerequisites:
+
+- GitLab Duo CLI 9.27.0 or later.
+- A model that accepts image input. For a self-hosted model, an administrator can
+  [declare whether the model reads images](../../administration/gitlab_duo_self_hosted/configure_duo_features.md#declare-image-support-for-a-self-hosted-model).
+
+When you run GitLab Duo CLI locally in interactive or headless mode,
+GitLab Duo can read images and use them as context.
+The CLI can read:
+
+- Image files in the repository.
+- Images attached to an issue, merge request, or comment in the same project.
+
+You cannot upload an image directly in your prompt.
+Instead, name an image that already exists:
+
+- For a file in the repository, give the file path. For example, `docs/architecture.png`.
+- For an attachment, give the upload reference as it appears in the Markdown.
+  For example, `/uploads/<secret>/screenshot.png`.
+
+### Image requirements
+
+To use an image as context, the image must meet the following requirements:
+
+- Format: PNG, JPEG, or WebP file
+- Size: 10 MB or smaller
+- Dimensions: Not wider or taller than 8,000 pixels
+
+### Example prompts
+
+You can ask GitLab Duo CLI to fix a UI bug shown in a screenshot attached to an issue:
+
+```plaintext
+Look at the screenshot attached to issue 1234 and fix the alignment bug it shows.
+```
+
+You can ask GitLab Duo CLI to explain an architecture diagram:
+
+```plaintext
+Read docs/architecture.png, explain the data flow, and identify any single points of failure.
+```
+
+You can ask GitLab Duo CLI to turn a whiteboard photo into a design document:
+
+```plaintext
+Read whiteboard.jpg and turn it into a design document in docs/design.md.
+```
 
 ## Select a model
 

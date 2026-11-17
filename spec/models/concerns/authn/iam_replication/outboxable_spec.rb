@@ -21,4 +21,10 @@ RSpec.describe Authn::IamReplication::Outboxable, feature_category: :system_acce
       expect(model_class.iam_outbox_entity_type).to eq('oauth_application')
     end
   end
+
+  describe '#iam_replication_needed?' do
+    it 'replicates every record by default' do
+      expect(build(:oauth_application).iam_replication_needed?).to be(true)
+    end
+  end
 end

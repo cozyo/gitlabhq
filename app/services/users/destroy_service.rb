@@ -6,7 +6,13 @@ module Users
 
     DestroyError = Class.new(StandardError)
 
-    handles_removal_of :project_authorization_reverifications, :oauth_consent_grants
+    handles_removal_of :project_authorization_reverifications, :oauth_consent_grants, :import_user_credentials
+    handles_removal_of :bulk_import_exports
+    handles_removal_of :abuse_metadata
+    # Nullified by the ghost user migration through EE::User#workforce_people.
+    handles_removal_of :workforce_people
+    # Deleted by EE::User's dependent: :delete_all on the associations.
+    handles_removal_of :namespace_ai_user_memories, :organization_ai_user_memories
 
     attr_accessor :current_user
 
@@ -57,6 +63,10 @@ module Users
       end
 
       return user if user.errors.any?
+
+      # Refreshes skip blocked users unless they are being deleted, so mark the user before blocking
+      # them. The refreshes scheduled by the destroyed memberships then remove their rows.
+      UserCustomAttribute.set_deletion_started_at(user)
 
       user.block
 

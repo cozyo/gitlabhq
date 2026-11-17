@@ -17,6 +17,7 @@ export const issuesQueryResponse = {
           mergeRequestsCount: false,
           moved: false,
           reference: 'group/project#123456',
+          startDate: null,
           state: 'opened',
           title: 'Issue title',
           titleHtml: 'Issue title',

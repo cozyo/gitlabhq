@@ -20,3 +20,5 @@ module Types
     end
   end
 end
+
+Types::Notes::SystemNoteMetadataType.prepend_mod

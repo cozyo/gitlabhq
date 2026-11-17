@@ -37,9 +37,9 @@ RSpec.describe 'Home - Todos', :js, feature_category: :notifications do
         create(:todo, target: other_merge_request, project: project, user: user)
       end
 
-      # Regression test for https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257236. Feature specs
-      # enable all feature flags, so the sidebar/topbar use Vue 3 (vue3_migrate_super_sidebar) while the
-      # homepage app stays Vue 2, running both Vue runtimes on one page. user_counts_manager.js was
+      # Regression test for https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257236. With the
+      # sidebar/topbar on Vue 3 and the homepage app on Vue 2, both Vue runtimes ran on one page.
+      # user_counts_manager.js was
       # compiled once per Vue lane and each copy added a `todo:toggle` listener, so marking a to-do done
       # decremented the shared count twice.
       it 'decrements the topbar to-do count by exactly one', :use_clean_rails_memory_store_caching do

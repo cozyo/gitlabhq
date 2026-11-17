@@ -10,20 +10,9 @@ const mockMermaid = () => ({
     render: jest.fn().mockResolvedValue({ svg: '<svg></svg>' }),
   },
   initialize: jest.fn(),
-  registerLayoutLoaders: jest.fn(),
 });
 
-jest.mock('mermaid-v11', () => mockMermaid());
 jest.mock('mermaid-v12', () => mockMermaid());
-
-jest.mock(
-  '@mermaid-js/layout-elk',
-  () => ({
-    __esModule: true,
-    default: [{ name: 'elk' }],
-  }),
-  { virtual: true },
-);
 
 jest.mock('dompurify', () => ({
   sanitize: jest.fn(),
@@ -32,10 +21,7 @@ jest.mock('dompurify', () => ({
 
 jest.mock('~/lib/utils/webpack');
 
-[
-  ['mermaid_v11', 'mermaid-v11'],
-  ['mermaid_v12', 'mermaid-v12'],
-].forEach(([entrypoint, mermaidModule]) => {
+[['mermaid_v12', 'mermaid-v12']].forEach(([entrypoint, mermaidModule]) => {
   describe(`${entrypoint} module - path validation integration`, () => {
     let resetServiceWorkersPublicPath;
 
@@ -175,17 +161,6 @@ describe('mermaid initialization config', () => {
     jest.resetModules();
   });
 
-  describe('mermaid_v11', () => {
-    it('leaves layout, look, and node sizing at their v11 defaults', () => {
-      const config = initializeConfig('mermaid_v11', 'mermaid-v11');
-
-      expect(config).not.toHaveProperty('layout');
-      expect(config).not.toHaveProperty('look');
-      expect(config.flowchart).toEqual({ useMaxWidth: true, htmlLabels: true });
-      expect(config).not.toHaveProperty('state');
-    });
-  });
-
   describe('mermaid_v12', () => {
     let config;
 
@@ -218,23 +193,8 @@ describe('mermaid initialization config', () => {
   });
 });
 
-describe('mermaid_v11 ELK layout', () => {
-  beforeEach(() => {
-    jest.resetModules();
-  });
-
-  it('registers the ELK layout loaders so `layout: elk` is honored', () => {
-    const mermaid = require('mermaid-v11');
-    const elkLayouts = require('@mermaid-js/layout-elk').default;
-
-    require('~/lib/mermaid_v11');
-
-    expect(mermaid.registerLayoutLoaders).toHaveBeenCalledWith(elkLayouts);
-  });
-});
-
 describe('mermaid DOMPurify instance', () => {
-  it.each(['mermaid-v11', 'mermaid-v12'])(
+  it.each(['mermaid-v12'])(
     '%s resolves the same DOMPurify the sandbox registers its hooks on',
     (mermaidModule) => {
       const mermaidPackageJson = require.resolve(`${mermaidModule}/package.json`);

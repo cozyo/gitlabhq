@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Packages::Npm::MetadataCache, feature_category: :package_registry do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:project) { create(:project) }
   let_it_be(:package_name) { '@root/test' }
 
@@ -91,9 +93,41 @@ RSpec.describe Packages::Npm::MetadataCache, feature_category: :package_registry
     end
   end
 
+  describe '.metadata_version' do
+    where(:include_time, :expected_version) do
+      true  | described_class::METADATA_VERSION_WITH_TIME
+      false | described_class::METADATA_VERSION_WITHOUT_TIME
+    end
+
+    with_them do
+      it { expect(described_class.metadata_version(include_time: include_time)).to eq(expected_version) }
+    end
+  end
+
+  describe '#servable?' do
+    where(:metadata_version, :include_time, :file_exists, :expected) do
+      1 | false | true  | true
+      1 | true  | true  | false
+      2 | true  | true  | true
+      2 | false | true  | false
+      2 | true  | false | false
+    end
+
+    with_them do
+      let(:cache) { build(:npm_metadata_cache, metadata_version: metadata_version) }
+
+      before do
+        allow(cache.file).to receive(:exists?).and_return(file_exists)
+      end
+
+      it { expect(cache.servable?(include_time: include_time)).to eq(expected) }
+    end
+  end
+
   describe '#object_storage_key' do
     it_behaves_like 'object_storage_key callbacks' do
       let(:model) { build(:npm_metadata_cache, project: project, package_name: package_name) }
+      let(:key_source_attributes) { { package_name: '@root/other' } }
       let(:expected_object_storage_key) do
         Gitlab::HashedPath.new(
           'packages', 'metadata_caches', 'npm', OpenSSL::Digest::SHA256.hexdigest(package_name),

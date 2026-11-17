@@ -9,5 +9,5 @@ RSpec.describe GitlabSchema.types['SavedReply'] do
     expect(described_class).to have_graphql_fields(:id, :content, :name)
   end
 
-  specify { expect(described_class).to require_graphql_authorizations(:read_saved_replies) }
+  specify { expect(described_class).to require_graphql_authorizations(:read_saved_reply) }
 end

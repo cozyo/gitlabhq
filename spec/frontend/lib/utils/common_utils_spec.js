@@ -151,19 +151,6 @@ describe('common_utils', () => {
     });
   });
 
-  describe('debounceByAnimationFrame', () => {
-    it('debounces a function to allow a maximum of one call per animation frame', () => {
-      const spy = jest.fn();
-      const debouncedSpy = commonUtils.debounceByAnimationFrame(spy);
-
-      debouncedSpy();
-      debouncedSpy();
-      jest.runOnlyPendingTimers();
-
-      expect(spy).toHaveBeenCalledTimes(1);
-    });
-  });
-
   describe('insertText', () => {
     let textArea;
 
@@ -234,23 +221,6 @@ describe('common_utils', () => {
 
         expect(textArea.value).toBe('');
       });
-    });
-  });
-
-  describe('normalizedHeaders', () => {
-    it('should upperCase all the header keys to keep them consistent', () => {
-      const apiHeaders = {
-        'X-Something-Workhorse': { workhorse: 'ok' },
-        'x-something-nginx': { nginx: 'ok' },
-      };
-
-      const normalized = commonUtils.normalizeHeaders(apiHeaders);
-
-      const WORKHORSE = 'X-SOMETHING-WORKHORSE';
-      const NGINX = 'X-SOMETHING-NGINX';
-
-      expect(normalized[WORKHORSE].workhorse).toBe('ok');
-      expect(normalized[NGINX].nginx).toBe('ok');
     });
   });
 
@@ -641,19 +611,16 @@ describe('common_utils', () => {
       });
     });
 
-    describe.each`
-      functionName                       | mockObj                                          | mockObjNested
-      ${'convertObjectProps'}            | ${mockObjects.convertObjectProps.obj}            | ${mockObjects.convertObjectProps.objNested}
-      ${'convertObjectPropsToCamelCase'} | ${mockObjects.convertObjectPropsToCamelCase.obj} | ${mockObjects.convertObjectPropsToCamelCase.objNested}
-      ${'convertObjectPropsToSnakeCase'} | ${mockObjects.convertObjectPropsToSnakeCase.obj} | ${mockObjects.convertObjectPropsToSnakeCase.objNested}
-      ${'convertObjectPropsToLowerCase'} | ${mockObjects.convertObjectPropsToLowerCase.obj} | ${mockObjects.convertObjectPropsToLowerCase.objNested}
-    `('$functionName', ({ functionName, mockObj, mockObjNested }) => {
-      const testFunction =
-        functionName === 'convertObjectProps'
-          ? (obj, options = {}) =>
-              commonUtils.convertObjectProps(mockConversionFunction, obj, options)
-          : commonUtils[functionName];
+    const convertObjectPropsWithMock = (obj, options = {}) =>
+      commonUtils.convertObjectProps(mockConversionFunction, obj, options);
 
+    describe.each`
+      functionName                       | testFunction                                 | mockObj                                          | mockObjNested
+      ${'convertObjectProps'}            | ${convertObjectPropsWithMock}                | ${mockObjects.convertObjectProps.obj}            | ${mockObjects.convertObjectProps.objNested}
+      ${'convertObjectPropsToCamelCase'} | ${commonUtils.convertObjectPropsToCamelCase} | ${mockObjects.convertObjectPropsToCamelCase.obj} | ${mockObjects.convertObjectPropsToCamelCase.objNested}
+      ${'convertObjectPropsToSnakeCase'} | ${commonUtils.convertObjectPropsToSnakeCase} | ${mockObjects.convertObjectPropsToSnakeCase.obj} | ${mockObjects.convertObjectPropsToSnakeCase.objNested}
+      ${'convertObjectPropsToLowerCase'} | ${commonUtils.convertObjectPropsToLowerCase} | ${mockObjects.convertObjectPropsToLowerCase.obj} | ${mockObjects.convertObjectPropsToLowerCase.objNested}
+    `('$functionName', ({ functionName, testFunction, mockObj, mockObjNested }) => {
       it('returns an empty object if `obj` parameter is null, undefined or an empty object', () => {
         expect(isEmptyObject(testFunction(null))).toBe(true);
         expect(isEmptyObject(testFunction())).toBe(true);
@@ -1124,17 +1091,6 @@ describe('common_utils', () => {
     });
   });
 
-  describe('convertArrayOfObjectsToCamelCase', () => {
-    it('returns a new array with snake_case object property names converted camelCase', () => {
-      const result = commonUtils.convertArrayOfObjectsToCamelCase([
-        { hello: '' },
-        { hello_world: '' },
-      ]);
-
-      expect(result).toEqual([{ hello: '' }, { helloWorld: '' }]);
-    });
-  });
-
   describe('isCurrentUser', () => {
     describe('when user is not signed in', () => {
       it('returns `false`', () => {
@@ -1244,30 +1200,6 @@ describe('common_utils', () => {
 
       expect(cloned.ref).toMatchObject({ foo: 'bar' });
       expect(cloned.ref === ref).toBe(false);
-    });
-  });
-
-  describe('isDefaultCiConfig', () => {
-    it('returns true when the path is the default CI config path', () => {
-      expect(commonUtils.isDefaultCiConfig('.gitlab-ci.yml')).toBe(true);
-    });
-
-    it('returns false when the path is not the default CI config path', () => {
-      expect(commonUtils.isDefaultCiConfig('some/other/path.yml')).toBe(false);
-    });
-  });
-
-  describe('hasCiConfigExtension', () => {
-    it('returns true when the path is the default CI config path', () => {
-      expect(commonUtils.hasCiConfigExtension('.gitlab-ci.yml')).toBe(true);
-    });
-
-    it('returns true when the path has a CI config extension', () => {
-      expect(commonUtils.hasCiConfigExtension('some/path.gitlab-ci.yml')).toBe(true);
-    });
-
-    it('returns false when the path does not have a CI config extension', () => {
-      expect(commonUtils.hasCiConfigExtension('some/other/path.yml')).toBe(false);
     });
   });
 });

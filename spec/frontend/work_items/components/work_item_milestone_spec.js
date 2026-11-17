@@ -13,11 +13,13 @@ import projectMilestonesQuery from '~/sidebar/queries/project_milestones.query.g
 import { ISSUE_MR_CHANGE_MILESTONE } from '~/behaviors/shortcuts/keybindings';
 import {
   updateWorkItemMutationErrorResponse,
-  updateWorkItemMutationResponse,
+  updateWorkItemMutationResponseFactory,
   projectMilestonesResponse,
   projectMilestonesResponseWithNoMilestones,
   mockMilestoneWidgetResponse,
 } from 'ee_else_ce_jest/work_items/mock_data';
+
+const updateWorkItemMutationResponse = updateWorkItemMutationResponseFactory();
 
 describe('WorkItemMilestone component', () => {
   Vue.use(VueApollo);
@@ -46,7 +48,6 @@ describe('WorkItemMilestone component', () => {
     searchQueryHandler = successSearchQueryHandler,
     mutationHandler = successUpdateWorkItemMutationHandler,
     isGroup = false,
-    provide = {},
   } = {}) => {
     wrapper = mountFn(WorkItemMilestone, {
       apolloProvider: createMockApollo([
@@ -60,9 +61,6 @@ describe('WorkItemMilestone component', () => {
         workItemId,
         workItemType,
         isGroup,
-      },
-      provide: {
-        ...provide,
       },
     });
   };
@@ -168,7 +166,7 @@ describe('WorkItemMilestone component', () => {
             milestoneId: null,
           },
         },
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
 
       await waitForPromises();
@@ -238,24 +236,6 @@ describe('WorkItemMilestone component', () => {
         property: 'type_Task',
         extra: { viewContext: 'full_screen' },
       });
-    });
-  });
-
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    it('passes useWorkItemFeatures as true to the mutation', async () => {
-      createComponent({
-        canUpdate: true,
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-
-      showDropdown();
-      findSidebarDropdownWidget().vm.$emit('update-value', null);
-
-      await waitForPromises();
-
-      expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith(
-        expect.objectContaining({ useWorkItemFeatures: true }),
-      );
     });
   });
 });

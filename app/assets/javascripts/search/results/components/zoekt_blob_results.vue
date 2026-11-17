@@ -143,6 +143,7 @@ export default {
             :file-url="file.fileUrl"
             :is-header-only="!hasCode(file)"
             :system-color-scheme="systemColorScheme"
+            :position="position(index)"
           />
         </template>
 

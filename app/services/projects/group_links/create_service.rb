@@ -30,6 +30,8 @@ module Projects
       end
 
       def setup_authorizations
+        return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+
         AuthorizedProjectUpdate::ProjectRecalculateWorker.perform_async(project.id)
 
         # Low-priority safety net for the specialized refresh above, to catch

@@ -35,6 +35,7 @@ module Types
 
       field :versions, Types::Terraform::StateVersionType.connection_type,
         null: true,
+        extras: [:lookahead],
         description: 'Versions of the Terraform state, most recent first.'
 
       field :created_at, Types::TimeType,
@@ -71,8 +72,8 @@ module Types
         end
       end
 
-      def versions
-        Gitlab::Graphql::Loaders::Terraform::StateVersionsLoader.new(context, object)
+      def versions(lookahead:)
+        Gitlab::Graphql::Loaders::Terraform::StateVersionsLoader.new(context, object, **lookahead.arguments)
       end
 
       def locked_by_user

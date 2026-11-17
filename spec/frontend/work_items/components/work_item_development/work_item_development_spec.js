@@ -15,7 +15,6 @@ import {
   workItemByIidResponseFactory,
   workItemDevelopmentFragmentResponse,
   workItemDevelopmentMRNodes,
-  workItemDevelopmentResponse,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 import WorkItemDevelopment from '~/work_items/components/work_item_development/work_item_development.vue';
@@ -33,13 +32,20 @@ describe('WorkItemDevelopment CE', () => {
 
   const workItemSuccessQueryHandler = jest.fn().mockResolvedValue(workItemResponse);
 
-  const createWorkItemDevelopmentResponse = (config) =>
-    workItemDevelopmentResponse({
-      widgets: [
-        ...workItemResponse.data.namespace.workItem.widgets,
-        workItemDevelopmentFragmentResponse(config),
-      ],
-    });
+  const createWorkItemDevelopmentResponse = (config) => ({
+    data: {
+      workItem: {
+        __typename: 'WorkItem',
+        id: 'gid://gitlab/WorkItem/1',
+        iid: '1',
+        namespace: { __typename: 'Project', id: '1' },
+        features: {
+          __typename: 'WorkItemFeatures',
+          development: workItemDevelopmentFragmentResponse(config),
+        },
+      },
+    },
+  });
 
   const devWidgetWithOneMR = createWorkItemDevelopmentResponse({
     mrNodes: [workItemDevelopmentMRNodes[0]],
@@ -85,7 +91,6 @@ describe('WorkItemDevelopment CE', () => {
     workItemDevelopmentUpdatedSubscriptionHandler:
       subscriptionHandler = workItemDevelopmentUpdatedSubscriptionHandler,
     namespaceMergeRequestsEnabledHandler = defaultNamespaceMergeRequestsEnabledHandler,
-    provide = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemDevelopment, {
       apolloProvider: createMockApollo([
@@ -97,7 +102,6 @@ describe('WorkItemDevelopment CE', () => {
       directives: {
         GlTooltip: createMockDirective('gl-tooltip'),
       },
-      provide,
       propsData: {
         workItemId: 'gid://gitlab/WorkItem/1',
         workItemIid: '1',
@@ -279,75 +283,31 @@ describe('WorkItemDevelopment CE', () => {
     });
   });
 
-  describe('workItemFeaturesField feature flag', () => {
-    describe('when the feature flag is disabled', () => {
-      let queryHandler;
-      let subscriptionHandler;
+  describe('query variables', () => {
+    let queryHandler;
+    let subscriptionHandler;
 
-      beforeEach(async () => {
-        queryHandler = jest.fn().mockResolvedValue(devWidgetWithOneMR);
-        subscriptionHandler = jest.fn().mockResolvedValue({ data: { workItemUpdated: null } });
-        createComponent({
-          workItemDevelopmentQueryHandler: queryHandler,
-          workItemDevelopmentUpdatedSubscriptionHandler: subscriptionHandler,
-        });
-        await waitForPromises();
+    beforeEach(async () => {
+      queryHandler = jest.fn().mockResolvedValue(devWidgetWithOneMR);
+      subscriptionHandler = jest.fn().mockResolvedValue({ data: { workItemUpdated: null } });
+      createComponent({
+        workItemDevelopmentQueryHandler: queryHandler,
+        workItemDevelopmentUpdatedSubscriptionHandler: subscriptionHandler,
       });
+      await waitForPromises();
+    });
 
-      it('passes useWorkItemFeatures as false to the query', () => {
-        expect(queryHandler).toHaveBeenCalledWith({
-          id: 'gid://gitlab/WorkItem/1',
-          useWorkItemFeatures: false,
-        });
-      });
-
-      it('passes useWorkItemFeatures as false to the subscription', () => {
-        expect(subscriptionHandler).toHaveBeenCalledWith({
-          id: 'gid://gitlab/WorkItem/1',
-          useWorkItemFeatures: false,
-        });
+    it('passes useWorkItemFeatures as true to the query', () => {
+      expect(queryHandler).toHaveBeenCalledWith({
+        id: 'gid://gitlab/WorkItem/1',
+        useWorkItemFeatures: true,
       });
     });
 
-    describe('when the feature flag is enabled', () => {
-      let queryHandler;
-
-      beforeEach(async () => {
-        queryHandler = jest.fn().mockResolvedValue({
-          data: {
-            workItem: {
-              __typename: 'WorkItem',
-              id: 'gid://gitlab/WorkItem/1',
-              iid: '1',
-              namespace: { __typename: 'Project', id: '1' },
-              features: {
-                development: workItemDevelopmentFragmentResponse({
-                  mrNodes: [workItemDevelopmentMRNodes[0]],
-                  willAutoCloseByMergeRequest: true,
-                  featureFlagNodes: null,
-                  branchNodes: [],
-                  relatedMergeRequests: [],
-                }),
-              },
-            },
-          },
-        });
-        createComponent({
-          workItemDevelopmentQueryHandler: queryHandler,
-          provide: { glFeatures: { workItemFeaturesField: true } },
-        });
-        await waitForPromises();
-      });
-
-      it('passes useWorkItemFeatures as true to the query', () => {
-        expect(queryHandler).toHaveBeenCalledWith({
-          id: 'gid://gitlab/WorkItem/1',
-          useWorkItemFeatures: true,
-        });
-      });
-
-      it('renders the relationship list with features.development data', () => {
-        expect(findRelationshipList().exists()).toBe(true);
+    it('passes useWorkItemFeatures as true to the subscription', () => {
+      expect(subscriptionHandler).toHaveBeenCalledWith({
+        id: 'gid://gitlab/WorkItem/1',
+        useWorkItemFeatures: true,
       });
     });
   });

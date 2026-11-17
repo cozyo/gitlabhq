@@ -218,6 +218,7 @@ RSpec.shared_examples 'filters on each package_type' do |is_project: false|
   let_it_be(:package13, freeze: false) { create(:rpm_package, project: project) }
   let_it_be(:package14, freeze: false) { create(:ml_model_package, project: project) }
   let_it_be(:package15, freeze: false) { create(:cargo_package, project: project) }
+  let_it_be(:package16, freeze: false) { create(:swift_package, project: project) }
 
   Packages::Package.package_types.keys.each do |package_type|
     context "for package type #{package_type}" do

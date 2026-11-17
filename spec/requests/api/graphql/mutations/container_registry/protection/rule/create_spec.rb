@@ -43,7 +43,7 @@ RSpec.describe 'Creating the container registry protection rule', :aggregate_fai
   shared_examples 'a successful response' do
     it { subject.tap { expect_graphql_errors_to_be_empty } }
 
-    it do
+    it 'returns the created rule with its repository path pattern and no errors' do
       subject
 
       expect(mutation_response).to include(
@@ -88,7 +88,7 @@ RSpec.describe 'Creating the container registry protection rule', :aggregate_fai
 
     it_behaves_like 'an erroneous response'
 
-    it do
+    it 'returns GraphQL errors naming both invalid access level fields' do
       subject
 
       expect_graphql_errors_to_include([/minimumAccessLevelForPush/, /minimumAccessLevelForDelete/])

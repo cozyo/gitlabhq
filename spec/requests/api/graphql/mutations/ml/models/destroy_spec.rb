@@ -89,6 +89,32 @@ RSpec.describe 'Destroying a model', feature_category: :mlops do
         let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
 
+      context 'when deleting the experiment of the model' do
+        let!(:experiment_id) { model.default_experiment.id }
+
+        it 'hides the experiment without enqueuing a job' do
+          expect(Ml::DestroyExperimentWorker).not_to receive(:perform_async)
+
+          mutation_request
+
+          expect(Ml::Experiment.find(experiment_id).deleted_on).to be_present
+        end
+
+        context 'when ml_delete_experiments_in_batches is disabled' do
+          before do
+            stub_feature_flags(ml_delete_experiments_in_batches: false)
+          end
+
+          it 'deletes the experiment in the request' do
+            expect(Ml::DestroyExperimentWorker).not_to receive(:perform_async)
+
+            mutation_request
+
+            expect(Ml::Experiment.find_by(id: experiment_id)).to be_nil
+          end
+        end
+      end
+
       context 'with invalid id' do
         let(:params) { { project_path: project.full_path, id: "gid://gitlab/Ml::Model/#{non_existing_record_id}" } }
 

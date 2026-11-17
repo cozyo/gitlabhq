@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 의미 기반의 코드 검색으로 리포지토리에서 키워드 매칭이 아닌 의미에 따라 관련 코드 스니펫을 찾습니다.
 title: 의미 기반의 코드 검색
 ---

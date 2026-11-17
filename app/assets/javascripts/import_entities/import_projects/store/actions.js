@@ -100,12 +100,14 @@ const setImportTarget = ({ commit }, { repoId, importTarget }) =>
 
 const importAll = ({ state, dispatch }, config = {}) => {
   return Promise.all(
-    state.repositories.filter(isProjectImportable).map((r) =>
-      dispatch('fetchImport', {
-        repoId: r.importSource.id,
-        optionalStages: config?.optionalStages,
-      }),
-    ),
+    state.repositories
+      .filter((repo) => isProjectImportable(repo))
+      .map((r) =>
+        dispatch('fetchImport', {
+          repoId: r.importSource.id,
+          optionalStages: config?.optionalStages,
+        }),
+      ),
   );
 };
 

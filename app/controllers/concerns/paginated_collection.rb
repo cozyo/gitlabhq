@@ -24,7 +24,7 @@ module PaginatedCollection
   end
 
   def paginate_for_collection(collection, row_count:)
-    row_count = request.format.atom? ? -1 : row_count
+    row_count = request.format.atom? ? -1 : row_count.call
 
     paginated = collection.page(page_param)
 

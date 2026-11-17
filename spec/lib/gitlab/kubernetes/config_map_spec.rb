@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Kubernetes::ConfigMap do
+RSpec.describe Gitlab::Kubernetes::ConfigMap, feature_category: :deployment_management do
   let(:name) { 'my-name' }
   let(:files) { [] }
   let(:config_map) { described_class.new(name, files) }

@@ -196,3 +196,7 @@ Gitlab/Authz/DisallowAbilityAllowed:
 # This cop doesn't make sense in the context of gems
 Gitlab/Authz/UsePolicyHelpers:
   Enabled: false
+
+# TODO: Enable once the gem offenses are fixed: https://gitlab.com/gitlab-org/gitlab/-/work_items/637153
+Gitlab/CommentLength:
+  Enabled: false

@@ -69,9 +69,13 @@ RSpec.describe Organizations::ConfirmService, feature_category: :organization do
             allow(organization).to receive(:confirmed?).and_return(false)
           end
 
-          it 'rolls back the transfer without publishing a GroupTransferredEvent' do
-            expect { response }.to not_publish_event(Organizations::GroupTransferredEvent)
-            expect(external_group.reload.organization_id).to eq(other_organization.id)
+          it 'returns an error and leaves the group transferred' do
+            expect(response).to be_error
+            expect(external_group.reload.organization_id).to eq(organization.id)
+          end
+
+          it 'does not publish an Organizations::ConfirmedEvent' do
+            expect { response }.to not_publish_event(Organizations::ConfirmedEvent)
           end
         end
       end

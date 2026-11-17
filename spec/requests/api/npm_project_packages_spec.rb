@@ -79,6 +79,36 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
         it_behaves_like 'generates metadata response "on-the-fly"'
         it_behaves_like 'enqueue a worker to sync a npm metadata cache'
       end
+
+      context 'when metadata cache has the metadata version without time' do
+        before do
+          npm_metadata_cache.update!(metadata_version: Packages::Npm::MetadataCache::METADATA_VERSION_WITHOUT_TIME)
+        end
+
+        it_behaves_like 'generates metadata response "on-the-fly"'
+        it_behaves_like 'enqueue a worker to sync a npm metadata cache'
+
+        context 'with the npm_metadata_time feature flag disabled' do
+          before do
+            stub_feature_flags(npm_metadata_time: false)
+          end
+
+          it 'returns response from metadata cache' do
+            subject
+
+            expect(response.headers['X-Sendfile']).to eq(npm_metadata_cache.file.path)
+          end
+        end
+      end
+
+      context 'with the npm_metadata_time feature flag disabled' do
+        before do
+          stub_feature_flags(npm_metadata_time: false)
+        end
+
+        it_behaves_like 'generates metadata response "on-the-fly"'
+        it_behaves_like 'enqueue a worker to sync a npm metadata cache'
+      end
     end
 
     context 'when user is not authorized after exception was raised' do

@@ -23,7 +23,7 @@ const baseTimelogMock = {
   summary: 'Summary from timelog field',
   issue: {
     title: 'Issue title',
-    webUrl: 'https://example.gitlab.com/issue_url_a',
+    webPath: '/group/project/-/issues/1',
     state: STATUS_OPEN,
     reference: '#111',
   },
@@ -49,7 +49,7 @@ const timelogsMock = [
     summary: null,
     issue: {
       title: 'Other issue title',
-      webUrl: 'https://example.gitlab.com/issue_url_b',
+      webPath: '/group/project/-/issues/2',
       state: STATUS_CLOSED,
       reference: '#112',
     },
@@ -71,7 +71,7 @@ const timelogsMock = [
     issue: null,
     mergeRequest: {
       title: 'MR title',
-      webUrl: 'https://example.gitlab.com/mr_url',
+      webPath: '/group/project/-/merge_requests/1',
       state: STATUS_MERGED,
       reference: '!99',
     },

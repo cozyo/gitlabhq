@@ -9,8 +9,10 @@ import { useDiffDiscussions } from '~/rapid_diffs/stores/diff_discussions';
 import NoteForm from '~/rapid_diffs/app/discussions/note_form.vue';
 import LineRangeHeadline from '~/rapid_diffs/app/discussions/line_range_headline.vue';
 import NewLineDiscussionForm from '~/rapid_diffs/app/discussions/new_line_discussion_form.vue';
+import { showQuickActionMessages } from '~/rapid_diffs/app/discussions/quick_actions';
 
 jest.mock('~/alert');
+jest.mock('~/rapid_diffs/app/discussions/quick_actions');
 jest.mock('~/lib/utils/autosave');
 jest.mock('~/lib/utils/confirm_via_gl_modal/confirm_action');
 
@@ -190,18 +192,19 @@ describe('NewLineDiscussionForm', () => {
   });
 
   describe('focus request', () => {
-    it('focuses the comment textarea when shouldFocus becomes true', async () => {
+    it('focuses the note form when shouldFocus becomes true', async () => {
       const discussion = reactive({ ...createDiscussion(), shouldFocus: false });
+      const focusSpy = jest.fn();
       store.discussionForms = [discussion];
       wrapper = shallowMount(NewLineDiscussionForm, {
         pinia,
         propsData: { discussion },
         provide: { store },
-        stubs: { LineRangeHeadline: stubComponent(LineRangeHeadline) },
+        stubs: {
+          LineRangeHeadline: stubComponent(LineRangeHeadline),
+          NoteForm: stubComponent(NoteForm, { methods: { focus: focusSpy } }),
+        },
       });
-      const textarea = document.createElement('textarea');
-      wrapper.element.appendChild(textarea);
-      const focusSpy = jest.spyOn(textarea, 'focus');
 
       discussion.shouldFocus = true;
       await nextTick();
@@ -238,6 +241,16 @@ describe('NewLineDiscussionForm', () => {
         noteBody,
         showWhitespace: false,
       });
+    });
+
+    it('shows the quick action messages returned by the store', async () => {
+      const status = { messages: ['Tagged this commit to v1.0.'] };
+      store.createLineDiscussion.mockResolvedValue(status);
+      createComponent();
+
+      await findNoteForm().props('saveNote')('/tag v1.0');
+
+      expect(showQuickActionMessages).toHaveBeenCalledWith(status);
     });
 
     it('propagates submission failure to the form', async () => {

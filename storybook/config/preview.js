@@ -1,6 +1,8 @@
 // Some modules read window.gon on initialization thus we need to define this object before anything else
 import './gon';
-import Vue from 'vue';
+// Not a public export. Check this path when you upgrade Storybook.
+import { applyDecorators as storybookApplyDecorators } from '@storybook/vue3/dist/entry-preview.mjs';
+import Vue, { h } from 'vue';
 import VueApollo from 'vue-apollo';
 import Vuex from 'vuex'; // eslint-disable-line no-restricted-imports
 import translateMixin from '~/vue_shared/translate';
@@ -44,6 +46,17 @@ Vue.use(Vuex);
 stylesheetsRequireCtx('./application.scss');
 import('../../app/assets/builds/tailwind.css');
 stylesheetsRequireCtx('./highlight/themes/white.scss');
+
+// The Vue 3 renderer passes no args to a story, and each `<story />` in a decorator drops
+// every attribute but class and style. So bind the args before any decorator runs.
+const withArgsAsProps = (storyFn) => (context) => {
+  const story = storyFn(context);
+  // A copy, because `h` writes normalized `class` and `style` back into a plain props object.
+  return { render: () => h(story, { ...context.args }) };
+};
+
+export const applyDecorators = (storyFn, storyDecorators) =>
+  storybookApplyDecorators(withArgsAsProps(storyFn), storyDecorators);
 
 // Recreate the named containers from app/views/layouts/_page.html.haml so container
 // query utilities such as `@md/panel:gl-grid-cols-2` also apply in stories.

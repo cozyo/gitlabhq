@@ -1,4 +1,4 @@
-import Vue from 'vue';
+import Vue, { computed } from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlButton, GlCollapsibleListbox, GlLoadingIcon } from '@gitlab/ui';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -28,7 +28,8 @@ import getTopLevelGroupsQuery from '~/explore/analytics_dashboards/graphql/get_t
 import searchNamespacesGlobalQuery from '~/explore/analytics_dashboards/graphql/search_namespaces_global.query.graphql';
 import getScopeNamespaceQuery from '~/explore/analytics_dashboards/graphql/get_scope_namespace.query.graphql';
 import getFrecentGroupsQuery from '~/explore/analytics_dashboards/graphql/get_frecent_groups.query.graphql';
-import getOrganizationGroupQuery from '~/explore/analytics_dashboards/graphql/get_organization_group.query.graphql';
+import getDuoAgentPlatformGroupsQuery from 'ee_else_ce/explore/analytics_dashboards/graphql/get_duo_agent_platform_groups.query.graphql';
+import getDuoAgentPlatformTopLevelGroupsQuery from 'ee_else_ce/explore/analytics_dashboards/graphql/get_duo_agent_platform_top_level_groups.query.graphql';
 
 Vue.use(VueApollo);
 
@@ -42,14 +43,16 @@ describe('ScopePicker', () => {
   let globalSearchRequestHandler;
   let scopeNamespaceRequestHandler;
   let frecentGroupsRequestHandler;
-  let organizationGroupRequestHandler;
+  let duoAgentPlatformGroupsRequestHandler;
+  let duoAgentPlatformTopLevelGroupsRequestHandler;
 
   const groupFullPath = 'gitlab-org';
   const closeListbox = jest.fn();
 
-  const groupPermissions = (readProAiAnalytics = true) => ({
+  const groupPermissions = (readProAiAnalytics = true, readEnterpriseAiAnalytics = true) => ({
     __typename: 'GroupPermissions',
     readProAiAnalytics,
+    readEnterpriseAiAnalytics,
   });
   const projectPermissions = (readProAiAnalytics = true) => ({
     __typename: 'ProjectPermissions',
@@ -228,10 +231,48 @@ describe('ScopePicker', () => {
     },
   };
 
-  const searchResponse = ({ groups = [mockDeepSubgroup], projects = [mockDeepProject] } = {}) => ({
+  // A page names the cursor the next one starts from, so naming one is what says there is more.
+  const pageInfo = (endCursor) => ({
+    __typename: 'PageInfo',
+    hasNextPage: Boolean(endCursor),
+    endCursor: endCursor ?? null,
+  });
+
+  // What the second page of a search adds to the results above.
+  const mockSecondPageGroup = {
+    ...mockDeepSubgroup,
+    id: 'gid://gitlab/Group/43',
+    name: 'Pipelines',
+    fullName: 'GitLab.org / Frontend / Pipelines',
+    fullPath: `${groupFullPath}/frontend/pipelines`,
+  };
+
+  const mockOrganization = {
+    __typename: 'Organization',
+    id: 'gid://gitlab/Organizations::Organization/1',
+    name: 'Business Org Inc',
+  };
+
+  const searchResponse = ({
+    groups = [mockDeepSubgroup],
+    projects = [mockDeepProject],
+    groupsEndCursor = null,
+    projectsEndCursor = null,
+  } = {}) => ({
     data: {
-      groups: { __typename: 'GroupConnection', nodes: groups },
-      projects: { __typename: 'ProjectConnection', nodes: projects },
+      organization: {
+        ...mockOrganization,
+        groups: {
+          __typename: 'GroupConnection',
+          nodes: groups,
+          pageInfo: pageInfo(groupsEndCursor),
+        },
+        projects: {
+          __typename: 'ProjectConnection',
+          nodes: projects,
+          pageInfo: pageInfo(projectsEndCursor),
+        },
+      },
     },
   });
 
@@ -246,6 +287,7 @@ describe('ScopePicker', () => {
     fullName: 'GitLab.org / Runner',
     fullPath: `${groupFullPath}/runner`,
     userPermissions: projectPermissions(),
+    namespace: { __typename: TYPENAME_GROUP, id: 'gid://gitlab/Group/1' },
   };
 
   const respondWithScopeNamespace = ({ group = null, projects = [] } = {}) =>
@@ -274,34 +316,18 @@ describe('ScopePicker', () => {
       });
     });
 
-  // A page names the cursor the next one starts from, so naming one is what says there is more.
-  const pageInfo = (endCursor) => ({
-    __typename: 'PageInfo',
-    hasNextPage: Boolean(endCursor),
-    endCursor: endCursor ?? null,
-  });
-
   const topLevelGroupsPage = (groups = mockTopLevelGroups, endCursor = null) => ({
     data: {
-      groups: { __typename: 'GroupConnection', nodes: groups, pageInfo: pageInfo(endCursor) },
+      organization: {
+        ...mockOrganization,
+        groups: { __typename: 'GroupConnection', nodes: groups, pageInfo: pageInfo(endCursor) },
+      },
     },
   });
 
   // Ordered by frecency, so the first is the one a default is derived from.
   const respondWithFrecentGroups = (frecentGroups = []) =>
     jest.fn().mockResolvedValue({ data: { frecentGroups } });
-
-  // Empty nodes are how the connection reports a group the page's organization does not hold.
-  const respondWithOrganizationGroup = (groups = []) =>
-    jest.fn().mockResolvedValue({
-      data: {
-        organization: {
-          __typename: 'Organization',
-          id: 'gid://gitlab/Organizations::Organization/1',
-          groups: { __typename: 'GroupConnection', nodes: groups },
-        },
-      },
-    });
 
   const subgroupProjectsPage = (projects = mockSubgroupProjects, endCursor = null) => ({
     data: {
@@ -322,6 +348,21 @@ describe('ScopePicker', () => {
 
   const respondWithSubgroupProjects = (projects, endCursor) =>
     jest.fn().mockResolvedValue(subgroupProjectsPage(projects, endCursor));
+
+  // Every group asked about has Duo Agent Platform on, except the ones named.
+  const respondWithDuoAgentPlatformGroups = (disabledIds = []) =>
+    jest.fn().mockImplementation(({ ids }) =>
+      Promise.resolve({
+        data: {
+          groups: {
+            __typename: 'GroupConnection',
+            nodes: ids
+              .filter((id) => !disabledIds.includes(id))
+              .map((id) => ({ __typename: TYPENAME_GROUP, id })),
+          },
+        },
+      }),
+    );
 
   const asNamespace = ({ id, name, fullName, fullPath, __typename }) => ({
     id,
@@ -359,7 +400,8 @@ describe('ScopePicker', () => {
     globalSearchHandler = respondWithGlobalSearch(),
     scopeNamespaceHandler = respondWithScopeNamespace(),
     frecentGroupsHandler = respondWithFrecentGroups(),
-    organizationGroupHandler = respondWithOrganizationGroup(),
+    duoAgentPlatformGroupsHandler = respondWithDuoAgentPlatformGroups(),
+    duoAgentPlatformTopLevelGroupsHandler = respondWithTopLevelGroups(),
     props = {},
     listeners = {},
     provide = {},
@@ -369,7 +411,8 @@ describe('ScopePicker', () => {
     globalSearchRequestHandler = globalSearchHandler;
     scopeNamespaceRequestHandler = scopeNamespaceHandler;
     frecentGroupsRequestHandler = frecentGroupsHandler;
-    organizationGroupRequestHandler = organizationGroupHandler;
+    duoAgentPlatformGroupsRequestHandler = duoAgentPlatformGroupsHandler;
+    duoAgentPlatformTopLevelGroupsRequestHandler = duoAgentPlatformTopLevelGroupsHandler;
 
     wrapper = shallowMountExtended(ScopePicker, {
       apolloProvider: createMockApollo([
@@ -378,7 +421,8 @@ describe('ScopePicker', () => {
         [searchNamespacesGlobalQuery, globalSearchRequestHandler],
         [getScopeNamespaceQuery, scopeNamespaceRequestHandler],
         [getFrecentGroupsQuery, frecentGroupsRequestHandler],
-        [getOrganizationGroupQuery, organizationGroupRequestHandler],
+        [getDuoAgentPlatformGroupsQuery, duoAgentPlatformGroupsRequestHandler],
+        [getDuoAgentPlatformTopLevelGroupsQuery, duoAgentPlatformTopLevelGroupsRequestHandler],
       ]),
       propsData: { multiSelect: true, ...props },
       listeners,
@@ -652,6 +696,27 @@ describe('ScopePicker', () => {
         expect(findOptions().find(({ placeholder }) => placeholder)).toMatchObject({
           disabled: true,
         });
+      });
+
+      it('indents the placeholder as a project would be', () => {
+        expect(findEmptyItem().classes()).toContain('gl-pl-5');
+      });
+    });
+
+    describe('when an expanded group has no projects, beneath the organization', () => {
+      beforeEach(async () => {
+        createWrapper({
+          props: { showOrganization: true },
+          subgroupHandler: respondWithSubgroupProjects([]),
+        });
+        await waitForPromises();
+        await toggleExpanded(mockCapsuleCorp);
+        await waitForPromises();
+      });
+
+      it('indents the placeholder one level further in', () => {
+        expect(findEmptyItem().classes()).toContain('gl-pl-7');
+        expect(findEmptyItem().classes()).not.toContain('gl-pl-5');
       });
     });
 
@@ -1161,8 +1226,15 @@ describe('ScopePicker', () => {
     it('holds one pick at a time, a second replacing the first', async () => {
       await selectAll(mockCapsuleCorp, mockAcme);
 
-      expect(findSelectedNames()).toEqual([mockAcme.name]);
+      expect(findListbox().props('toggleText')).toBe(mockAcme.name);
       expect(wrapper.emitted('change').at(-1)).toEqual([[asNamespace(mockAcme)]]);
+    });
+
+    it('does not pin the pick in a Selected section, the toggle already names it', async () => {
+      await toggleSelected(mockCapsuleCorp);
+
+      expect(findSectionNames()).not.toContain('Selected');
+      expect(findPinnedOptions()).toEqual([]);
     });
 
     it('emits each pick straight away, without waiting for the listbox to close', async () => {
@@ -1214,7 +1286,7 @@ describe('ScopePicker', () => {
       });
 
       it('restores that one alone', () => {
-        expect(findSelectedNames()).toEqual([mockCapsuleCorp.name]);
+        expect(findListbox().props('toggleText')).toBe(mockCapsuleCorp.name);
       });
     });
   });
@@ -1241,11 +1313,31 @@ describe('ScopePicker', () => {
       });
 
       it('searches on the trimmed term', async () => {
-        expect(globalSearchRequestHandler).toHaveBeenCalledWith({ search: 'design' });
+        expect(globalSearchRequestHandler).toHaveBeenCalledWith(
+          expect.objectContaining({ search: 'design' }),
+        );
 
         await search('  design  ');
 
-        expect(globalSearchRequestHandler).toHaveBeenLastCalledWith({ search: 'design' });
+        expect(globalSearchRequestHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({ search: 'design' }),
+        );
+      });
+
+      it('asks for 10 groups and 10 projects, neither after a cursor', () => {
+        expect(globalSearchRequestHandler).toHaveBeenCalledTimes(1);
+        expect(globalSearchRequestHandler).toHaveBeenCalledWith({
+          search: 'design',
+          first: 10,
+          searchGroups: true,
+          searchProjects: true,
+          groupsAfter: undefined,
+          projectsAfter: undefined,
+        });
+      });
+
+      it('has no Load more row when both kinds are exhausted', () => {
+        expect(findLoadMoreItems()).toHaveLength(0);
       });
 
       it('treats whitespace alone as no search at all', async () => {
@@ -1400,6 +1492,270 @@ describe('ScopePicker', () => {
       });
     });
 
+    describe('when more results are available', () => {
+      const firstPage = searchResponse({
+        groupsEndCursor: 'groups-1',
+        projectsEndCursor: 'projects-1',
+      });
+      const secondPage = searchResponse({
+        groups: [mockSecondPageGroup],
+        projects: [mockUnrelatedProject],
+      });
+
+      const searchWith = async (globalSearchHandler) => {
+        createWrapper({ globalSearchHandler });
+        await waitForPromises();
+        await search('design');
+      };
+
+      describe('once the first page arrives', () => {
+        beforeEach(() =>
+          searchWith(jest.fn().mockResolvedValueOnce(firstPage).mockResolvedValueOnce(secondPage)),
+        );
+
+        it('ends the list with a Load more results row', () => {
+          expect(findItemTexts()).toEqual([
+            mockDeepSubgroup.name,
+            mockDeepProject.name,
+            'Load more results',
+          ]);
+          expect(findListLoadMore().props('nested')).toBe(false);
+        });
+
+        it('leaves the row out of the result count', () => {
+          expect(findSearchSummary().text()).toBe('2 results');
+        });
+
+        it('gives the row a value of its own', () => {
+          const values = findOptions().map(({ value }) => value);
+
+          expect(new Set(values).size).toBe(values.length);
+        });
+
+        it('drops the row once the search is cleared', async () => {
+          await search('');
+
+          expect(findLoadMoreItems()).toHaveLength(0);
+        });
+
+        describe('when it is clicked', () => {
+          beforeEach(() => findListLoadMore().vm.$emit('load-more'));
+
+          it('asks for 10 of each, from where each kind left off', () => {
+            expect(globalSearchRequestHandler).toHaveBeenLastCalledWith({
+              search: 'design',
+              first: 10,
+              searchGroups: true,
+              searchProjects: true,
+              groupsAfter: 'groups-1',
+              projectsAfter: 'projects-1',
+            });
+          });
+
+          it('sets the loading state on the button, not the listbox', () => {
+            expect(findListLoadMore().props('loading')).toBe(true);
+            expect(findListbox().props('searching')).toBe(false);
+          });
+
+          describe('once the page arrives', () => {
+            beforeEach(() => waitForPromises());
+
+            it('appends its groups and then its projects, after the first page', () => {
+              expect(findItemValues()).toEqual([
+                mockDeepSubgroup.fullPath,
+                mockDeepProject.fullPath,
+                mockSecondPageGroup.fullPath,
+                mockUnrelatedProject.fullPath,
+              ]);
+            });
+
+            it('drops the row, both kinds being exhausted', () => {
+              expect(findLoadMoreItems()).toHaveLength(0);
+            });
+
+            it('counts every result listed', () => {
+              expect(findSearchSummary().text()).toBe('4 results');
+            });
+          });
+        });
+      });
+
+      describe('when only projects have more results', () => {
+        beforeEach(async () => {
+          await searchWith(
+            jest
+              .fn()
+              .mockResolvedValueOnce(searchResponse({ projectsEndCursor: 'projects-1' }))
+              .mockResolvedValueOnce(
+                searchResponse({
+                  groups: [],
+                  projects: [mockUnrelatedProject],
+                  projectsEndCursor: 'projects-2',
+                }),
+              ),
+          );
+          findListLoadMore().vm.$emit('load-more');
+          await waitForPromises();
+        });
+
+        it('asks for projects alone, 20 of them, so the page stays the same size', () => {
+          expect(globalSearchRequestHandler).toHaveBeenLastCalledWith({
+            search: 'design',
+            first: 20,
+            searchGroups: false,
+            searchProjects: true,
+            groupsAfter: null,
+            projectsAfter: 'projects-1',
+          });
+        });
+
+        it('appends the projects, keeping the groups already listed, and the row after them', () => {
+          expect(findItemTexts()).toEqual([
+            mockDeepSubgroup.name,
+            mockDeepProject.name,
+            mockUnrelatedProject.name,
+            'Load more results',
+          ]);
+        });
+      });
+
+      describe('when the next page fails', () => {
+        const error = new Error('oh no');
+
+        beforeEach(async () => {
+          await searchWith(jest.fn().mockResolvedValueOnce(firstPage).mockRejectedValueOnce(error));
+          findListLoadMore().vm.$emit('load-more');
+          await waitForPromises();
+        });
+
+        it('emits error', () => {
+          expect(wrapper.emitted('error')).toEqual([[error]]);
+        });
+
+        it('logs the error to sentry', () => {
+          expect(sentryBrowserWrapper.captureException).toHaveBeenCalledWith(error);
+        });
+
+        it('keeps the results already listed, and the row, so it can be asked for again', () => {
+          expect(findItemTexts()).toEqual([
+            mockDeepSubgroup.name,
+            mockDeepProject.name,
+            'Load more results',
+          ]);
+          expect(findListLoadMore().props('loading')).toBe(false);
+        });
+      });
+
+      describe('when the search changes while the next page is in flight', () => {
+        beforeEach(async () => {
+          let resolveNextPage;
+          const nextPage = new Promise((resolve) => {
+            resolveNextPage = resolve;
+          });
+
+          await searchWith(
+            jest
+              .fn()
+              .mockResolvedValueOnce(firstPage)
+              .mockReturnValueOnce(nextPage)
+              .mockResolvedValue(searchResponse({ groups: [], projects: [mockUnrelatedProject] })),
+          );
+          findListLoadMore().vm.$emit('load-more');
+          await search('charts');
+
+          resolveNextPage(secondPage);
+          await waitForPromises();
+        });
+
+        it('starts the new search from its first page', () => {
+          expect(globalSearchRequestHandler).toHaveBeenLastCalledWith({
+            search: 'charts',
+            first: 10,
+            searchGroups: true,
+            searchProjects: true,
+            groupsAfter: undefined,
+            projectsAfter: undefined,
+          });
+        });
+
+        it('lists only the new search, dropping the page that no longer belongs', () => {
+          expect(findItemValues()).toEqual([mockUnrelatedProject.fullPath]);
+          expect(findLoadMoreItems()).toHaveLength(0);
+        });
+      });
+    });
+
+    describe('when typing returns to a term whose first page is already listed', () => {
+      beforeEach(async () => {
+        createWrapper({
+          globalSearchHandler: jest
+            .fn()
+            .mockResolvedValueOnce(
+              searchResponse({ groupsEndCursor: 'groups-1', projectsEndCursor: 'projects-1' }),
+            )
+            .mockReturnValueOnce(new Promise(() => {}))
+            .mockResolvedValue(searchResponse()),
+        });
+        await waitForPromises();
+        await search('design');
+        await search('designs');
+        await search('design');
+        await waitForPromises();
+      });
+
+      it('never asks for the next page', () => {
+        expect(globalSearchRequestHandler).not.toHaveBeenCalledWith(
+          expect.objectContaining({ groupsAfter: 'groups-1' }),
+        );
+      });
+
+      it('lists the first page, with its Load more row idle', () => {
+        expect(findItemTexts()).toEqual([
+          mockDeepSubgroup.name,
+          mockDeepProject.name,
+          'Load more results',
+        ]);
+        expect(findListLoadMore().props('loading')).toBe(false);
+      });
+    });
+
+    describe('when a term is typed again while its next page is in flight', () => {
+      let resolveNextPage;
+
+      beforeEach(async () => {
+        const nextPage = new Promise((resolve) => {
+          resolveNextPage = resolve;
+        });
+
+        createWrapper({
+          globalSearchHandler: jest
+            .fn()
+            .mockResolvedValueOnce(
+              searchResponse({ groupsEndCursor: 'groups-1', projectsEndCursor: 'projects-1' }),
+            )
+            .mockReturnValueOnce(nextPage)
+            .mockResolvedValue(searchResponse({ groups: [], projects: [mockUnrelatedProject] })),
+        });
+        await waitForPromises();
+        await search('design');
+        findListLoadMore().vm.$emit('load-more');
+        await search('designs');
+        await search('design');
+
+        resolveNextPage(searchResponse({ groups: [mockSecondPageGroup], projects: [] }));
+        await waitForPromises();
+      });
+
+      it('drops the page, keeping the first page the term was typed back to', () => {
+        expect(findItemValues()).toEqual([
+          mockDeepSubgroup.fullPath,
+          mockDeepProject.fullPath,
+          expect.stringContaining('load-more'),
+        ]);
+        expect(findListLoadMore().props('loading')).toBe(false);
+      });
+    });
+
     describe('with a pick made before searching', () => {
       const pickThenSearch = async (globalSearchHandler) => {
         createWrapper({ globalSearchHandler });
@@ -1456,8 +1812,8 @@ describe('ScopePicker', () => {
         await search('design');
       });
 
-      // Apollo never runs update on a rejection, so anything keying off "results have not
-      // arrived yet" would stay true forever and leave the listbox spinning with no way out.
+      // A rejection delivers no results, so anything keying off "results have not arrived yet"
+      // would stay true forever and leave the listbox spinning with no way out.
       it('stops searching, rather than spinning on a result that will never arrive', () => {
         expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
       });
@@ -1853,17 +2209,12 @@ describe('ScopePicker', () => {
       beforeEach(async () => {
         createWrapper({
           frecentGroupsHandler: respondWithFrecentGroups(mockFrecentGroups),
-          organizationGroupHandler: respondWithOrganizationGroup([asFrecentGroup(mockAcme)]),
         });
         await waitForPromises();
       });
 
       it('asks for the frecent groups', () => {
         expect(frecentGroupsRequestHandler).toHaveBeenCalled();
-      });
-
-      it('validates that the most frecentGroup is in the organization', () => {
-        expect(organizationGroupRequestHandler).toHaveBeenCalledWith({ ids: [mockAcme.id] });
       });
 
       it('names the most frecent group on the toggle', () => {
@@ -1883,7 +2234,6 @@ describe('ScopePicker', () => {
       const { events, listeners } = recordEvents();
       createWrapper({
         frecentGroupsHandler: respondWithFrecentGroups(mockFrecentGroups),
-        organizationGroupHandler: respondWithOrganizationGroup([asFrecentGroup(mockAcme)]),
         listeners,
       });
       await waitForPromises();
@@ -1903,7 +2253,6 @@ describe('ScopePicker', () => {
 
       it('does not send a request for the frecent group', () => {
         expect(frecentGroupsRequestHandler).not.toHaveBeenCalled();
-        expect(organizationGroupRequestHandler).not.toHaveBeenCalled();
       });
 
       it('keeps what the param named', () => {
@@ -1917,33 +2266,7 @@ describe('ScopePicker', () => {
         await waitForPromises();
       });
 
-      it('has nothing to check against the organization', () => {
-        expect(organizationGroupRequestHandler).not.toHaveBeenCalled();
-      });
-
       it('leaves the picker empty, for the page to show its empty state', () => {
-        expectEmptyState();
-      });
-
-      it('emits no change', () => {
-        expect(wrapper.emitted('change')).toBeUndefined();
-      });
-
-      it('emits ready', () => {
-        expectReadyOnce();
-      });
-    });
-
-    describe('when the page organization does not hold the most frecent group', () => {
-      beforeEach(async () => {
-        createWrapper({
-          frecentGroupsHandler: respondWithFrecentGroups(mockFrecentGroups),
-          organizationGroupHandler: respondWithOrganizationGroup([]),
-        });
-        await waitForPromises();
-      });
-
-      it('leaves the picker empty rather than falling to the next frecent group', () => {
         expectEmptyState();
       });
 
@@ -1960,7 +2283,6 @@ describe('ScopePicker', () => {
       beforeEach(async () => {
         createWrapper({
           frecentGroupsHandler: respondWithFrecentGroups(mockFrecentGroups),
-          organizationGroupHandler: respondWithOrganizationGroup([asFrecentGroup(mockAcme)]),
         });
         await waitForPromises();
 
@@ -1970,7 +2292,6 @@ describe('ScopePicker', () => {
       it('stays empty rather than deriving the default again', () => {
         expectEmptyState();
         expect(frecentGroupsRequestHandler).toHaveBeenCalledTimes(1);
-        expect(organizationGroupRequestHandler).toHaveBeenCalledTimes(1);
       });
 
       it('emits the cleared selection', async () => {
@@ -1984,7 +2305,6 @@ describe('ScopePicker', () => {
       const lookup = deferFrecentGroups();
       createWrapper({
         frecentGroupsHandler: lookup.handler,
-        organizationGroupHandler: respondWithOrganizationGroup([asFrecentGroup(mockAcme)]),
       });
       await waitForPromises();
 
@@ -2016,31 +2336,10 @@ describe('ScopePicker', () => {
         expectReadyOnce();
       });
     });
-
-    describe('when the organization check fails', () => {
-      beforeEach(async () => {
-        createWrapper({
-          frecentGroupsHandler: respondWithFrecentGroups(mockFrecentGroups),
-          organizationGroupHandler: rejecting(),
-        });
-        await waitForPromises();
-      });
-
-      it('logs the error to sentry', () => {
-        expect(sentryBrowserWrapper.captureException).toHaveBeenCalledWith(error);
-      });
-
-      it('leaves the picker empty', () => {
-        expectEmptyState();
-      });
-
-      it('emits ready', () => {
-        expectReadyOnce();
-      });
-    });
   });
 
-  describe('required permissions', () => {
+  // `readProAiAnalytics` is EE-only, so only the EE fragments select `userPermissions`.
+  (IS_EE ? describe : describe.skip)('required permissions', () => {
     const requirePermissions = ['readProAiAnalytics'];
 
     const lockedGroup = { ...mockCapsuleCorp, userPermissions: groupPermissions(false) };
@@ -2207,11 +2506,12 @@ describe('ScopePicker', () => {
 
     describe('when the most frecent group denies one', () => {
       beforeEach(async () => {
+        // The picker's lists and the frecent query share one cache entry per group.
+        const deniedAcme = { ...mockAcme, userPermissions: groupPermissions(false) };
+
         createWrapper({
-          frecentGroupsHandler: respondWithFrecentGroups([mockAcme]),
-          organizationGroupHandler: respondWithOrganizationGroup([
-            { ...mockAcme, userPermissions: groupPermissions(false) },
-          ]),
+          topLevelGroupsHandler: respondWithTopLevelGroups([deniedAcme]),
+          frecentGroupsHandler: respondWithFrecentGroups([deniedAcme]),
           props: { requirePermissions },
         });
         await waitForPromises();
@@ -2230,8 +2530,7 @@ describe('ScopePicker', () => {
     describe('when the permission of the most frecent group is unknown', () => {
       beforeEach(async () => {
         createWrapper({
-          frecentGroupsHandler: respondWithFrecentGroups([mockAcme]),
-          organizationGroupHandler: respondWithOrganizationGroup([
+          frecentGroupsHandler: respondWithFrecentGroups([
             { ...mockAcme, userPermissions: groupPermissions(null) },
           ]),
           props: { requirePermissions },
@@ -2246,15 +2545,213 @@ describe('ScopePicker', () => {
     });
   });
 
+  // `withDuoAgentPlatformEnabled` and `readEnterpriseAiAnalytics` are EE-only.
+  (IS_EE ? describe : describe.skip)('when the dashboard requires Duo Agent Platform', () => {
+    const props = {
+      requirePermissions: ['readProAiAnalytics', 'readEnterpriseAiAnalytics'],
+      requireDuoAgentPlatform: true,
+    };
+    const deniedGroup = { ...mockCapsuleCorp, userPermissions: groupPermissions(true, false) };
+    const personalProject = {
+      ...mockProject(50, 'Dotfiles', 'dotfiles'),
+      namespace: {
+        __typename: 'Namespace',
+        id: 'gid://gitlab/Namespaces::UserNamespace/1',
+        name: 'Jane',
+        fullPath: 'jane',
+      },
+    };
+
+    describe('when the dashboard does not require it', () => {
+      beforeEach(async () => {
+        createWrapper({
+          frecentGroupsHandler: respondWithFrecentGroups([mockAcme]),
+          props: { requirePermissions: props.requirePermissions },
+        });
+        await waitForPromises();
+        await search('design');
+      });
+
+      it('sends none of the Duo Agent Platform queries', () => {
+        expect(duoAgentPlatformTopLevelGroupsRequestHandler).not.toHaveBeenCalled();
+        expect(duoAgentPlatformGroupsRequestHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when browsing', () => {
+      beforeEach(async () => {
+        createWrapper({
+          duoAgentPlatformTopLevelGroupsHandler: respondWithTopLevelGroups([deniedGroup, mockAcme]),
+          props,
+        });
+        await waitForPromises();
+      });
+
+      it('asks only for groups with Duo Agent Platform turned on', () => {
+        expect(duoAgentPlatformTopLevelGroupsRequestHandler).toHaveBeenCalledWith({ after: null });
+        expect(topLevelGroupsRequestHandler).not.toHaveBeenCalled();
+      });
+
+      it('hides a group that denies a permission, rather than disabling it', () => {
+        expect(findListValues()).toEqual([mockAcme.fullPath]);
+      });
+
+      it('does not emit no-qualifying-groups', () => {
+        expect(wrapper.emitted('no-qualifying-groups')).toBeUndefined();
+      });
+    });
+
+    describe('when a page holds only hidden groups', () => {
+      beforeEach(async () => {
+        createWrapper({
+          duoAgentPlatformTopLevelGroupsHandler: jest
+            .fn()
+            .mockResolvedValueOnce(topLevelGroupsPage([deniedGroup], 'next'))
+            .mockResolvedValueOnce(topLevelGroupsPage([mockAcme])),
+          props,
+        });
+        await waitForPromises();
+      });
+
+      it('loads the next page on its own', () => {
+        expect(duoAgentPlatformTopLevelGroupsRequestHandler).toHaveBeenLastCalledWith({
+          after: 'next',
+        });
+        expect(findListValues()).toEqual([mockAcme.fullPath]);
+      });
+    });
+
+    describe('when no group qualifies', () => {
+      beforeEach(async () => {
+        createWrapper({
+          duoAgentPlatformTopLevelGroupsHandler: respondWithTopLevelGroups([deniedGroup]),
+          props,
+        });
+        await waitForPromises();
+      });
+
+      it('emits no-qualifying-groups', () => {
+        expect(wrapper.emitted('no-qualifying-groups')).toEqual([[]]);
+      });
+
+      it('still emits ready', () => {
+        expectReadyOnce();
+      });
+    });
+
+    describe('the default selection', () => {
+      const createWrapperWithFrecentGroups = (frecentGroups, disabledIds = []) =>
+        createWrapper({
+          duoAgentPlatformTopLevelGroupsHandler: respondWithTopLevelGroups([
+            mockAcme,
+            mockUmbrellaCorp,
+          ]),
+          frecentGroupsHandler: respondWithFrecentGroups(frecentGroups),
+          duoAgentPlatformGroupsHandler: respondWithDuoAgentPlatformGroups(disabledIds),
+          props,
+        });
+
+      it('is the most visited group that qualifies', async () => {
+        createWrapperWithFrecentGroups([mockFrontend, mockUmbrellaCorp], [mockFrontend.id]);
+        await waitForPromises();
+
+        expect(duoAgentPlatformGroupsRequestHandler).toHaveBeenCalledWith({
+          ids: [mockFrontend.id, mockUmbrellaCorp.id],
+        });
+        expect(wrapper.emitted('change')).toEqual([[[asNamespace(mockUmbrellaCorp)]]]);
+      });
+
+      it('skips a most visited group that denies a permission', async () => {
+        createWrapperWithFrecentGroups([deniedGroup, mockUmbrellaCorp]);
+        await waitForPromises();
+
+        expect(wrapper.emitted('change')).toEqual([[[asNamespace(mockUmbrellaCorp)]]]);
+      });
+
+      it('falls back to the first group listed when no most visited group qualifies', async () => {
+        createWrapperWithFrecentGroups([mockFrontend], [mockFrontend.id]);
+        await waitForPromises();
+
+        expect(wrapper.emitted('change')).toEqual([[[asNamespace(mockAcme)]]]);
+        expectReadyOnce();
+      });
+
+      it('falls back to the first group listed when the most visited groups fail to load', async () => {
+        createWrapper({
+          duoAgentPlatformTopLevelGroupsHandler: respondWithTopLevelGroups([mockAcme]),
+          frecentGroupsHandler: jest.fn().mockRejectedValue(new Error('oh no')),
+          props,
+        });
+        await waitForPromises();
+
+        expect(wrapper.emitted('change')).toEqual([[[asNamespace(mockAcme)]]]);
+        expectReadyOnce();
+      });
+
+      it('falls back to the first group listed when there are no most visited groups', async () => {
+        createWrapperWithFrecentGroups([]);
+        await waitForPromises();
+
+        expect(wrapper.emitted('change')).toEqual([[[asNamespace(mockAcme)]]]);
+      });
+    });
+
+    describe('when searching across the hierarchy', () => {
+      beforeEach(async () => {
+        createWrapper({
+          globalSearchHandler: respondWithGlobalSearch({
+            groups: [mockDeepSubgroup, mockSecondPageGroup],
+            projects: [mockDeepProject, mockUnrelatedProject, personalProject],
+          }),
+          duoAgentPlatformGroupsHandler: respondWithDuoAgentPlatformGroups([
+            mockSecondPageGroup.id,
+            mockGroup.id,
+          ]),
+          props,
+        });
+        await waitForPromises();
+        await search('design');
+      });
+
+      it('checks each group, and the group each project sits in', () => {
+        expect(duoAgentPlatformGroupsRequestHandler).toHaveBeenCalledWith({
+          ids: [mockDeepSubgroup.id, mockSecondPageGroup.id, mockGroup.id],
+        });
+      });
+
+      it('lists only the results whose group has Duo Agent Platform turned on', () => {
+        expect(findItemValues()).toEqual([mockDeepSubgroup.fullPath, mockDeepProject.fullPath]);
+      });
+    });
+
+    describe('when the `scope` URL param names a group without Duo Agent Platform', () => {
+      beforeEach(async () => {
+        createWrapper({
+          scopeNamespaceHandler: respondWithScopeNamespaces({
+            [mockAcme.fullPath]: mockAcme,
+            [mockUmbrellaCorp.fullPath]: mockUmbrellaCorp,
+          }),
+          duoAgentPlatformGroupsHandler: respondWithDuoAgentPlatformGroups([mockAcme.id]),
+          props: { ...props, initialPaths: [mockAcme.fullPath, mockUmbrellaCorp.fullPath] },
+        });
+        await waitForPromises();
+      });
+
+      it('restores only the groups that qualify', () => {
+        expect(wrapper.emitted('change')).toEqual([[[asNamespace(mockUmbrellaCorp)]]]);
+      });
+    });
+  });
+
   describe('load performance', () => {
-    const timed = { isLoadTimed: { value: true } };
+    const timed = { isLoadTimed: computed(() => true) };
     const findMarks = (mark) =>
       markLoadStep.mock.calls.filter(([step]) => step.mark === mark).map(([step]) => step);
 
     it.each`
       description                      | provide
       ${'without the timing provided'} | ${{}}
-      ${'on a dashboard not timed'}    | ${{ isLoadTimed: { value: false } }}
+      ${'on a dashboard not timed'}    | ${{ isLoadTimed: computed(() => false) }}
     `('records no marks $description', async ({ provide }) => {
       createWrapper({ props: { initialPaths: [mockFrontend.fullPath] }, provide });
       await waitForPromises();
@@ -2316,6 +2813,275 @@ describe('ScopePicker', () => {
           start: EXPLORE_DASHBOARD_MARK_SCOPE_PICKER_START,
         },
       ]);
+    });
+  });
+
+  describe('the Organization option', () => {
+    const organizationPath = '@organization';
+    // The name is not asserted: the default is emitted before the group list brings it.
+    const mockOrganizationScope = expect.objectContaining({
+      id: null,
+      fullPath: organizationPath,
+      type: 'Organization',
+    });
+    const findOrganizationItem = () => findItemFor({ fullPath: organizationPath });
+
+    describe('when it is not shown', () => {
+      beforeEach(async () => {
+        createWrapper();
+        await waitForPromises();
+      });
+
+      it('is not listed', () => {
+        expect(findOrganizationItem()).toBeUndefined();
+      });
+
+      it('asks for a group or project', () => {
+        expect(findListbox().props('toggleText')).toBe('Select a group or project');
+      });
+
+      it('stays empty when the picker closes with nothing picked', async () => {
+        await toggleSelected(mockCapsuleCorp);
+        await toggleSelected(mockCapsuleCorp);
+        await hideListbox();
+
+        expectEmptyState();
+      });
+
+      it('derives the frecent group as the default instead', async () => {
+        createWrapper({ frecentGroupsHandler: respondWithFrecentGroups([mockCapsuleCorp]) });
+        await waitForPromises();
+
+        expect(wrapper.emitted('change')).toEqual([[[asNamespace(mockCapsuleCorp)]]]);
+      });
+    });
+
+    describe('when it is shown', () => {
+      beforeEach(async () => {
+        createWrapper({ props: { showOrganization: true } });
+        await waitForPromises();
+      });
+
+      it('lists it as the root, ahead of the groups', () => {
+        expect(findItemValues().slice(0, 2)).toEqual([organizationPath, mockCapsuleCorp.fullPath]);
+        expect(findOrganizationItem().props()).toMatchObject({
+          text: 'Business Org Inc',
+          itemType: 'organization',
+          expandable: true,
+          expanded: true,
+          level: 0,
+          disabled: false,
+        });
+      });
+
+      it('indents the top-level groups beneath it', () => {
+        expect(findItemFor(mockCapsuleCorp).props('level')).toBe(1);
+        expect(findItemFor(mockAcme).props('level')).toBe(1);
+      });
+
+      it('defaults to it when the load names no scope', () => {
+        expect(wrapper.emitted('change')).toEqual([[[mockOrganizationScope]]]);
+        expect(findListbox().props('toggleText')).toBe('Business Org Inc');
+        expectReadyOnce();
+      });
+
+      it('looks up neither a frecent group nor a path', () => {
+        expect(frecentGroupsRequestHandler).not.toHaveBeenCalled();
+        expect(scopeNamespaceRequestHandler).not.toHaveBeenCalled();
+      });
+
+      it('still asks for a group or project once it is unticked', async () => {
+        await toggleSelected({ fullPath: organizationPath });
+
+        expect(findListbox().props('toggleText')).toBe('Select a group or project');
+      });
+
+      it('counts it among the results, being an option that can be picked', () => {
+        expect(findSearchSummary().text()).toBe('3 results');
+      });
+
+      it('counts as a selected item in the footer', () => {
+        expect(findSlotsLeft().text()).toBe('19 of 20 slots left');
+      });
+
+      it('does not pin it above itself in a Selected section', () => {
+        expect(findSectionNames()).not.toContain('Selected');
+        expect(findPinnedOptions()).toEqual([]);
+      });
+
+      it('shows every group ticked and locked while it is selected', () => {
+        [mockCapsuleCorp, mockAcme].forEach((group) => {
+          expect(findItemFor(group).props()).toMatchObject({ selected: true, disabled: true });
+        });
+      });
+
+      it('is not indeterminate with nothing beneath it picked', () => {
+        expect(findOrganizationItem().props('indeterminate')).toBe(false);
+      });
+
+      it('hides its groups when it is collapsed, and lists them again when it is opened', async () => {
+        await findOrganizationItem().vm.$emit('toggle-expanded');
+
+        expect(findItemFor(mockCapsuleCorp)).toBeUndefined();
+        expect(findOrganizationItem().props('expanded')).toBe(false);
+
+        await findOrganizationItem().vm.$emit('toggle-expanded');
+
+        expect(findItemFor(mockCapsuleCorp)).toBeDefined();
+      });
+
+      it('fetches nothing when it is opened', async () => {
+        await findOrganizationItem().vm.$emit('toggle-expanded');
+        await findOrganizationItem().vm.$emit('toggle-expanded');
+
+        expect(subgroupRequestHandler).not.toHaveBeenCalled();
+      });
+
+      describe('when it is unticked', () => {
+        beforeEach(() => toggleSelected({ fullPath: organizationPath }));
+
+        it('selects it again when the picker closes with nothing picked', async () => {
+          await hideListbox();
+
+          expect(wrapper.emitted('change').at(-1)).toEqual([[mockOrganizationScope]]);
+          expect(findOrganizationItem().props('selected')).toBe(true);
+        });
+
+        it('keeps the groups picked when the picker closes', async () => {
+          await selectAll(mockCapsuleCorp);
+          await hideListbox();
+
+          expect(wrapper.emitted('change').at(-1)).toEqual([[asNamespace(mockCapsuleCorp)]]);
+        });
+
+        it('frees the groups beneath it', () => {
+          expect(findItemFor(mockCapsuleCorp).props()).toMatchObject({
+            selected: false,
+            disabled: false,
+          });
+        });
+
+        describe('and groups are picked', () => {
+          beforeEach(async () => {
+            await selectAll(mockCapsuleCorp, mockAcme);
+            await hideListbox();
+          });
+
+          it('emits them', () => {
+            expect(wrapper.emitted('change').at(-1)).toEqual([
+              [asNamespace(mockCapsuleCorp), asNamespace(mockAcme)],
+            ]);
+          });
+
+          it('leaves it indeterminate, not selected', () => {
+            expect(findOrganizationItem().props()).toMatchObject({
+              selected: false,
+              indeterminate: true,
+            });
+          });
+
+          it('stays indeterminate while it is collapsed', async () => {
+            await findOrganizationItem().vm.$emit('toggle-expanded');
+
+            expect(findOrganizationItem().props()).toMatchObject({
+              expanded: false,
+              indeterminate: true,
+            });
+          });
+
+          it('replaces them when it is picked again', async () => {
+            await toggleSelected({ fullPath: organizationPath });
+            await hideListbox();
+
+            expect(wrapper.emitted('change').at(-1)).toEqual([[mockOrganizationScope]]);
+          });
+        });
+      });
+    });
+
+    describe('when the selection is full', () => {
+      beforeEach(async () => {
+        const groups = Array.from({ length: 20 }, (_, index) =>
+          mockTopLevelGroup({ id: 100 + index, name: `Group ${index}`, path: `group-${index}` }),
+        );
+
+        createWrapper({
+          props: { showOrganization: true, initialPaths: groups.map(({ fullPath }) => fullPath) },
+          scopeNamespaceHandler: respondWithScopeNamespaces(
+            Object.fromEntries(groups.map((group) => [group.fullPath, group])),
+          ),
+        });
+        await waitForPromises();
+      });
+
+      it('can still be picked, replacing every pick', async () => {
+        expect(findOrganizationItem().props('disabled')).toBe(false);
+
+        await toggleSelected({ fullPath: organizationPath });
+        await hideListbox();
+
+        expect(wrapper.emitted('change').at(-1)).toEqual([[mockOrganizationScope]]);
+      });
+    });
+
+    describe('when more top-level groups are available', () => {
+      it('indents the Load more row with the groups it extends', async () => {
+        createWrapper({
+          props: { showOrganization: true },
+          topLevelGroupsHandler: respondWithTopLevelGroups(mockTopLevelGroups, 'next'),
+        });
+        await waitForPromises();
+
+        expect(findListLoadMore().props('level')).toBe(1);
+      });
+    });
+
+    describe('when the dashboard requires Duo Agent Platform', () => {
+      beforeEach(async () => {
+        createWrapper({ props: { showOrganization: true, requireDuoAgentPlatform: true } });
+        await waitForPromises();
+      });
+
+      it('defaults to the organization without looking for a qualifying group', () => {
+        expect(wrapper.emitted('change')).toEqual([[[mockOrganizationScope]]]);
+        expect(duoAgentPlatformGroupsRequestHandler).not.toHaveBeenCalled();
+        expect(frecentGroupsRequestHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when multi-select is off', () => {
+      beforeEach(async () => {
+        createWrapper({ props: { showOrganization: true, multiSelect: false } });
+        await waitForPromises();
+        await toggleSelected({ fullPath: organizationPath });
+      });
+
+      it('emits the empty selection as soon as it is unticked', () => {
+        expect(wrapper.emitted('change').at(-1)).toEqual([[]]);
+      });
+
+      it('selects the organization again when the picker closes', async () => {
+        await hideListbox();
+
+        expect(wrapper.emitted('change').at(-1)).toEqual([[mockOrganizationScope]]);
+      });
+    });
+
+    describe('when the URL names a group', () => {
+      beforeEach(async () => {
+        createWrapper({
+          props: { showOrganization: true, initialPaths: [mockCapsuleCorp.fullPath] },
+          scopeNamespaceHandler: respondWithScopeNamespaces({
+            [mockCapsuleCorp.fullPath]: mockCapsuleCorp,
+          }),
+        });
+        await waitForPromises();
+      });
+
+      it('restores the group rather than defaulting to the organization', () => {
+        expect(wrapper.emitted('change')).toEqual([[[asNamespace(mockCapsuleCorp)]]]);
+        expect(findOrganizationItem().props('selected')).toBe(false);
+      });
     });
   });
 });

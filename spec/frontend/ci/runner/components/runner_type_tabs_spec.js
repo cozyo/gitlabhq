@@ -1,4 +1,4 @@
-import { GlTab } from '@gitlab/ui';
+import { GlTab, GlTabs } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import RunnerTypeTabs from '~/ci/runner/components/runner_type_tabs.vue';
 import RunnerCount from '~/ci/runner/components/stat/runner_count.vue';
@@ -42,10 +42,7 @@ describe('RunnerTypeTabs', () => {
   let wrapper;
 
   const findTabs = () => wrapper.findAllComponents(GlTab);
-  const findActiveTab = () =>
-    findTabs()
-      .filter((tab) => tab.attributes('active') === 'true')
-      .at(0);
+  const findActiveTab = () => findTabs().at(wrapper.findComponent(GlTabs).props('value'));
   const getTabsTitles = () => findTabs().wrappers.map((tab) => tab.text().replace(/\s+/g, ' '));
 
   const createComponent = ({ props, stubs, ...options } = {}) => {
@@ -157,6 +154,20 @@ describe('RunnerTypeTabs', () => {
     });
 
     expect(findActiveTab().text()).toBe('Instance');
+  });
+
+  it('"All" is selected when the runner type has no tab', () => {
+    createComponent({
+      props: {
+        runnerTypes: [GROUP_TYPE, PROJECT_TYPE],
+        value: {
+          ...mockSearch,
+          runnerType: INSTANCE_TYPE,
+        },
+      },
+    });
+
+    expect(findActiveTab().text()).toBe('All');
   });
 
   describe('When the user selects a tab', () => {

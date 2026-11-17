@@ -247,6 +247,10 @@ FK validation can proceed at a lower level of risk.
 1. [Verify the MR was deployed and the FK is valid in production](#verify-the-mr-was-deployed-and-the-fk-is-valid-in-production).
 1. [Add a migration to validate the FK synchronously](#add-a-migration-to-validate-the-fk-synchronously).
 
+On a partitioned table, the last step
+[works differently](#partitioned-tables-also-need-the-foreign-key-on-the-parent-table): the
+migration validates every partition and adds the foreign key to the parent table.
+
 ##### Schedule the FK to be validated
 
 1. Create a merge request containing a post-deployment migration, which prepares
@@ -325,6 +329,61 @@ asynchronous example.
 end
 
 ```
+
+##### Partitioned tables also need the foreign key on the parent table
+
+`add_concurrent_partitioned_foreign_key` with `validate: false` adds the foreign key to
+each existing partition as `NOT VALID` and does not add it to the parent table.
+A foreign key on the parent is what makes new partitions inherit the constraint, so the
+second merge request has to add it.
+
+Call the same helper again with `validate: true` instead of `validate_foreign_key`.
+It validates the foreign key on every partition and then adds it to the parent table.
+Pass the same name the foreign key was created with, because the generated name is derived
+from the table and column.
+
+```ruby
+# in db/post_migrate/
+
+class ValidateFkOnPCiBuildsProjectId < Gitlab::Database::Migration[2.4]
+  include Gitlab::Database::PartitioningMigrationHelpers
+
+  milestone '18.10'
+
+  disable_ddl_transaction!
+
+  FK_NAME = :fk_rails_52a8e1b8b4
+
+  def up
+    add_concurrent_partitioned_foreign_key(
+      :p_ci_builds, :projects,
+      column: :project_id,
+      name: FK_NAME,
+      on_delete: :cascade,
+      validate: true
+    )
+  end
+
+  def down
+    # no-op
+  end
+end
+```
+
+`disable_ddl_transaction!` is required, because the helper refuses to run inside a
+transaction block.
+
+Partitions created between the two merge requests have no foreign key to inherit, because
+the parent does not have one yet.
+The second migration creates and validates the foreign key on those partitions while it
+runs, which is cheap because the partitions are new and hold little data.
+
+For an example, see the migrations that added these foreign keys to
+`merge_request_diff_files_99208b8fac`:
+[`20260526222208`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/db/post_migrate/20260526222208_add_fk_to_merge_request_diff_files_99208b8fac_retry.rb)
+adds them with `validate: false`, and
+[`20260821135516`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/db/post_migrate/20260821135516_validate_fks_on_merge_request_diff_files_99208b8fac.rb)
+completes them three milestones later.
 
 #### Test database FK changes locally
 

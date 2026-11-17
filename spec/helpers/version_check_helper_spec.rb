@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe VersionCheckHelper do
+RSpec.describe VersionCheckHelper, feature_category: :service_ping do
   include StubVersion
 
   let(:user) { build_stubbed(:user) }

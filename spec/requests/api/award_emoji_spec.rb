@@ -60,6 +60,17 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
         expect(json_response.first['name']).to eq(award_emoji.name)
       end
 
+      it 'loads only the requested page of awards' do
+        create_list(:award_emoji, 2, awardable: issue)
+
+        recorder = ActiveRecord::QueryRecorder.new { get api(request_path, user), params: { per_page: 1 } }
+
+        award_loads = recorder.log.grep(/SELECT "award_emoji"\.\* FROM "award_emoji"/)
+        expect(award_loads.size).to eq(1)
+        expect(award_loads.first).to include('LIMIT')
+        expect(json_response.size).to eq(1)
+      end
+
       it "includes custom emoji attributes" do
         group = create(:group)
         group.add_maintainer(user)
@@ -397,6 +408,17 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
         end
       end
 
+      context 'when the user has reached the limit of emoji reactions' do
+        it 'returns a 404 status code with the error message' do
+          stub_const('Awardable::MAX_AWARD_EMOJI_PER_USER', 1)
+
+          post api(request_path, user), params: { name: 'blowfish' }
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(json_response['message']).to include('This item has the maximum number of emoji reactions.')
+        end
+      end
+
       it_behaves_like 'authorizing granular token permissions', :create_issue_award_emoji do
         let(:boundary_object) { project }
         let(:request) do
@@ -462,6 +484,18 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
         post api(request_path, user), params: { name: '+1' }
 
         expect(note.award_emoji.last.name).to eq(AwardEmoji::THUMBS_UP)
+      end
+
+      context 'when the user has awarded another skin tone of the same emoji' do
+        let!(:existing_award) { create(:award_emoji, name: 'thumbsup_tone3', awardable: note, user: user) }
+
+        it 'replaces it with the new tone' do
+          post api(request_path, user), params: { name: 'thumbsup_tone1' }
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(json_response['name']).to eq('thumbsup_tone1')
+          expect(note.award_emoji.awarded_by(user).pluck(:name)).to contain_exactly('thumbsup_tone1')
+        end
       end
 
       context 'when the emoji already has been awarded' do

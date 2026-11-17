@@ -85,7 +85,7 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestNotesService, feature_c
   end
 
   describe '#execute' do
-    let(:request) { instance_double(ActionDispatch::Request) }
+    let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
     let(:params) do
       { arguments: { project_id: project.id.to_s, merge_request_iid: merge_request.iid } }
     end
@@ -103,7 +103,9 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestNotesService, feature_c
       expect(Mcp::Tools::MergeRequests::GetMergeRequestNotesTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)
@@ -125,7 +127,9 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestNotesService, feature_c
         expect(Mcp::Tools::MergeRequests::GetMergeRequestNotesTool).to receive(:new).with(
           current_user: user,
           params: hash_including(first: 10, after: 'cursor1'),
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil,
+          request: request
         ).and_call_original
 
         service.execute(request: request, params: params)

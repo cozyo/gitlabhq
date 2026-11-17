@@ -316,6 +316,24 @@ describe('DiffDiscussionRow', () => {
     });
   });
 
+  describe('hide event', () => {
+    it('emits hide when all discussions get hidden', async () => {
+      store.discussions = [createDiscussion({ resolvable: true, resolved: false })];
+      createComponent();
+      store.discussions[0].resolved = true;
+      await nextTick();
+      expect(wrapper.emitted('hide')).toHaveLength(1);
+    });
+
+    it('does not emit hide when discussions get shown', async () => {
+      store.discussions = [createDiscussion({ hidden: true })];
+      createComponent();
+      store.discussions[0].hidden = false;
+      await nextTick();
+      expect(wrapper.emitted('hide')).toBeUndefined();
+    });
+  });
+
   describe('parallel collapsed state', () => {
     it('does not collapse when only one side has all discussions hidden', () => {
       store.discussions = [

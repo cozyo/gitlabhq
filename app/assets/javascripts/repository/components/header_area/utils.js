@@ -1,6 +1,45 @@
 import { getBaseURL, mergeUrlParams, relativePathToAbsolute } from '~/lib/utils/url_utility';
 
 /**
+ * Whether the route renders a blob (as opposed to a tree or the project root)
+ *
+ * @param {Object} route - A Vue Router route
+ * @returns {Boolean}
+ */
+export const isBlobRoute = (route) => Boolean(route?.name?.startsWith('blobPath'));
+
+/**
+ * Points a server-built fork path at a new `continue[to]` destination,
+ * keeping its other params (namespace, notices) as they are
+ *
+ * @param {String} forkPath - A fork path with a `continue` param
+ * @param {String} to - Where the fork should continue to
+ * @returns {String}
+ */
+export const withContinueTo = (forkPath, to) => {
+  if (!forkPath) return forkPath;
+
+  return mergeUrlParams({ 'continue[to]': to }, forkPath);
+};
+
+/**
+ * Points a server-built Gitpod URL at a new target URL. The target is everything
+ * after the last `#`, because the server percent-encodes `#` in the target path.
+ *
+ * @param {String} gitpodUrl - `<gitpod instance url>#<target url>`, or empty if Gitpod is unavailable
+ * @param {String} targetUrl - The absolute URL Gitpod should open
+ * @returns {String}
+ */
+export const withGitpodTarget = (gitpodUrl, targetUrl) => {
+  if (!gitpodUrl) return '';
+
+  const separatorIndex = gitpodUrl.lastIndexOf('#');
+  const gitpodBaseUrl = separatorIndex === -1 ? gitpodUrl : gitpodUrl.slice(0, separatorIndex);
+
+  return `${gitpodBaseUrl}#${targetUrl}`;
+};
+
+/**
  * Generates an absolute permalink path with proper handling of URL hash
  *
  * @param {String} permalinkPath - The relative permalink path

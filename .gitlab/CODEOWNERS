@@ -9,6 +9,15 @@
 #
 # The fallback list should be reduced over time:
 #   * BE maintainers group was removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/228392
+#
+# On entries that list @gitlab-bot, GitLab Bot's approval stands in for the
+# maintainer approval above when the triage-ops MR approval flow's verdict
+# allows it (config/mr_approval_flow.yml in gitlab-org/quality/triage-ops).
+# Basis: https://gitlab.com/gitlab-org/gitlab/-/work_items/638502 and
+# https://gitlab.com/gitlab-org/gitlab/-/work_items/638236. GitLab Bot is
+# never an entry's only owner. CODEOWNERS, CI and agent configuration,
+# tooling, lint todo lists, dependency and release files, and the human-only
+# entries after /shared/ below, do not list it.
 [Maintainers] @gitlab-org/maintainers/frontend @gitlab-org/maintainers/database @gl-dx/maintainers @gl-dx/tooling-maintainers @gitlab-org/delivery @gitlab-org/maintainers/cicd-templates @gitlab-org/tw-leadership @gitlab-org/technical-writing/tw-docops @gitlab-org/maintainers/kas-version-maintainers
 *
 
@@ -47,22 +56,77 @@ config.ru @gitlab-org/maintainers/rails-backend
 # By default Backend owns these directories.
 # Further lines in this [Maintainers] section may override these.
 /.rubocop/ @gitlab-org/maintainers/rails-backend
-/.rubocop_todo/ @gitlab-org/maintainers/rails-backend
-/app/ @gitlab-org/maintainers/rails-backend
+# Frontend can approve RuboCop todo entry edits for added, moved, or deleted specs.
+/.rubocop_todo/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
+/app/ @gitlab-org/maintainers/rails-backend @gitlab-bot
 /bin/ @gitlab-org/maintainers/rails-backend
-/cells-mailroom/ @gitlab-org/maintainers/rails-backend
 /config/ @gitlab-org/maintainers/rails-backend
-/ee/ @gitlab-org/maintainers/rails-backend
+/domains/ @gitlab-org/maintainers/rails-backend
+/ee/ @gitlab-org/maintainers/rails-backend @gitlab-bot
 /gems/ @gitlab-org/maintainers/rails-backend
 /generator_templates/ @gitlab-org/maintainers/rails-backend
 /haml_lint/ @gitlab-org/maintainers/rails-backend
 /keeps/ @gitlab-org/maintainers/rails-backend
-/lib/ @gitlab-org/maintainers/rails-backend
+/lib/ @gitlab-org/maintainers/rails-backend @gitlab-bot
 /lib/gitlab/ci/templates/ @gitlab-org/maintainers/cicd-templates
 /log/ @gitlab-org/maintainers/rails-backend
-/metrics_server/ @gitlab-org/maintainers/rails-backend
+/metrics_server/ @gitlab-org/maintainers/rails-backend @gitlab-bot
 /rubocop/ @gitlab-org/maintainers/rails-backend
 /shared/ @gitlab-org/maintainers/rails-backend
+# Human-only within the /app/, /ee/ and /lib/ entries above, which list
+# @gitlab-bot: EE boot files and config, the code owner and approval rule
+# engine, the approval rule and settings APIs, security policies and
+# approval settings, rake tasks, and security paths whose required-section
+# entries no longer match them. Approval code already covered by the
+# required [Merge Requests backend] section is not listed. That section's
+# entries for /ee/app/services/ee/merge_requests and
+# /ee/app/workers/ee/merge_requests lack a trailing slash and match no file,
+# so both directories are listed here.
+/ee/bin/ @gitlab-org/maintainers/rails-backend
+/ee/config/ @gitlab-org/maintainers/rails-backend
+/ee/lib/gitlab/code_owners.rb @gitlab-org/maintainers/rails-backend
+/ee/lib/gitlab/code_owners/ @gitlab-org/maintainers/rails-backend
+/ee/app/models/approval*.rb @gitlab-org/maintainers/rails-backend
+/ee/app/models/approval_rules/ @gitlab-org/maintainers/rails-backend
+/ee/app/models/approvals/ @gitlab-org/maintainers/rails-backend
+/ee/app/models/merge_requests/approval*.rb @gitlab-org/maintainers/rails-backend
+/ee/app/models/concerns/approval_rule*.rb @gitlab-org/maintainers/rails-backend
+/ee/app/models/concerns/ee/approvable.rb @gitlab-org/maintainers/rails-backend
+/ee/app/services/approval_rules/ @gitlab-org/maintainers/rails-backend
+/app/models/approval.rb @gitlab-org/maintainers/rails-backend
+/app/models/concerns/approvable.rb @gitlab-org/maintainers/rails-backend
+/ee/app/services/security/scan_result_policies/ @gitlab-org/maintainers/rails-backend
+/ee/app/services/security/security_orchestration_policies/ @gitlab-org/maintainers/rails-backend
+/ee/app/workers/security/scan_result_policies/ @gitlab-org/maintainers/rails-backend
+/ee/app/workers/security/delete_approval_policy_rules_worker.rb @gitlab-org/maintainers/rails-backend
+/ee/app/models/security/approval_policy*.rb @gitlab-org/maintainers/rails-backend
+/ee/app/models/security/scan_result_policy*.rb @gitlab-org/maintainers/rails-backend
+/ee/app/models/security/policy.rb @gitlab-org/maintainers/rails-backend
+/ee/lib/security/scan_result_policies/ @gitlab-org/maintainers/rails-backend
+/ee/lib/govern/policy_engine/ @gitlab-org/maintainers/rails-backend
+/ee/lib/api/*approval*.rb @gitlab-org/maintainers/rails-backend
+/ee/lib/ee/api/merge_request_approvals.rb @gitlab-org/maintainers/rails-backend
+/lib/api/merge_request_approvals.rb @gitlab-org/maintainers/rails-backend
+/ee/lib/api/helpers/*approval_rules_helpers.rb @gitlab-org/maintainers/rails-backend
+/ee/lib/security/security_orchestration_policies/ @gitlab-org/maintainers/rails-backend
+/ee/app/services/govern/policy_engine/ @gitlab-org/maintainers/rails-backend
+/ee/lib/compliance_management/merge_request_approval_settings/ @gitlab-org/maintainers/rails-backend
+/ee/app/models/concerns/security/approval_policy_filtering.rb @gitlab-org/maintainers/rails-backend
+/ee/app/models/concerns/visible_approvable.rb @gitlab-org/maintainers/rails-backend
+/ee/app/models/concerns/deprecated_approvals_before_merge.rb @gitlab-org/maintainers/rails-backend
+/ee/app/models/**/*merge_request_approval_setting.rb @gitlab-org/maintainers/rails-backend
+/app/models/merge_request/approval*.rb @gitlab-org/maintainers/rails-backend
+/ee/app/services/concerns/approval_rules/ @gitlab-org/maintainers/rails-backend
+/ee/app/services/concerns/merge_requests/approval_rules_attribute_mapping.rb @gitlab-org/maintainers/rails-backend
+/ee/app/services/merge_request_approval_settings/ @gitlab-org/maintainers/rails-backend
+/ee/app/workers/approval_rules/ @gitlab-org/maintainers/rails-backend
+/ee/app/services/ee/merge_requests/ @gitlab-org/maintainers/rails-backend
+/ee/app/workers/ee/merge_requests/ @gitlab-org/maintainers/rails-backend
+/ee/lib/tasks/ @gitlab-org/maintainers/rails-backend
+/lib/tasks/ @gitlab-org/maintainers/rails-backend
+/lib/gitlab/sanitizers/ @gitlab-org/maintainers/rails-backend
+/lib/banzai/iframe_providers.rb @gitlab-org/maintainers/rails-backend
+/lib/banzai/iframe_providers/ @gitlab-org/maintainers/rails-backend
 # @gitlab-bot is an owner here so its triage-ops auto-approval of
 # `gitlab-bot::auto-approve` MRs counts towards the code owner rule.
 /spec/ @gitlab-org/maintainers/rails-backend @gl-dx/maintainers @gitlab-bot
@@ -71,17 +135,26 @@ config.ru @gitlab-org/maintainers/rails-backend
 /sidekiq_cluster/ @gitlab-org/maintainers/rails-backend
 /tmp/ @gitlab-org/maintainers/rails-backend
 /vendor/ @gitlab-org/maintainers/rails-backend
-/locale/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
+/locale/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
 
 # HAML markup is considered ~frontend code.
 # However, Ruby code in HAML templates is considered ~backend code
 *.haml @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
+/app/**/*.haml @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/ee/app/**/*.haml @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
 /.haml-lint.yml @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
 /public/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
-/app/views/**/*.erb @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
-/ee/app/views/**/*.erb @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
-/spec/views/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
-/ee/spec/views/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
+/app/views/**/*.erb @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/ee/app/views/**/*.erb @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/spec/views/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/ee/spec/views/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/spec/features/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gl-dx/maintainers @gitlab-bot
+/ee/spec/features/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gl-dx/maintainers @gitlab-bot
+# These spec list data files are edited mechanically when specs are
+# added, moved, or deleted, so frontend maintainers can approve them too.
+/spec/support/rspec_order_todo.yml @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gl-dx/maintainers @gitlab-bot
+/spec/support/rspec_order_failures.yml @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gl-dx/maintainers @gitlab-bot
+/spec/support/helpers/user_with_namespace_shim.yml @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gl-dx/maintainers @gitlab-bot
 
 # Analytics dashboard definitions are data, not Ruby: they override the
 # `/ee/` backend default so either maintainer group can approve them.
@@ -108,20 +181,21 @@ yarn.lock @gitlab-org/maintainers/frontend
 /.dependency_cruiser_todo/ @gitlab-org/maintainers/frontend
 /storybook/ @gitlab-org/maintainers/frontend
 # Overrides above BE directory assignments
-/app/assets/ @gitlab-org/maintainers/frontend
-/ee/app/assets/ @gitlab-org/maintainers/frontend
-/ee/frontend_islands/ @gitlab-org/maintainers/frontend
-/spec/frontend/ @gitlab-org/maintainers/frontend
-/ee/spec/frontend/ @gitlab-org/maintainers/frontend
+/app/assets/ @gitlab-org/maintainers/frontend @gitlab-bot
+/ee/app/assets/ @gitlab-org/maintainers/frontend @gitlab-bot
+# @gitlab-bot is an owner here for the same reason as in `/spec/` above.
+/spec/frontend/ @gitlab-org/maintainers/frontend @gitlab-bot
+/ee/spec/frontend/ @gitlab-org/maintainers/frontend @gitlab-bot
 /lib/gitlab/js_routes.rb @gitlab-org/maintainers/frontend
+/spec/support/browser_console_allowlist.yml @gitlab-org/maintainers/frontend
 
 # Events / Analytics / Feature flags
-/config/metrics/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
-/ee/config/metrics/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
-/config/events/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
-/ee/config/events/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
-/config/feature_flags/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
-/ee/config/feature_flags/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend
+/config/metrics/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/ee/config/metrics/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/config/events/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/ee/config/events/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/config/feature_flags/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/ee/config/feature_flags/ @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
 
 # Database
 /db/ @gitlab-org/maintainers/database
@@ -163,23 +237,36 @@ yarn.lock @gitlab-org/maintainers/frontend
 !/doc/**/*.png
 !/doc/**/*.svg
 !/doc/api/openapi/**/*.yaml
+!/doc/api/openapi/oasdiff*
 !/data/**/*.yml
 
-# Auto-generated JavaScript path helpers do not need approval, they are generated by `/lib/gitlab/js_routes.rb`
-# They cannot be manually modified because `bin/rake gitlab:js:routes:updated_check` is run in CI
-!/app/assets/javascripts/lib/utils/path_helpers/*.js
-!/ee/app/assets/javascripts/lib/utils/path_helpers/*.js
+# JavaScript path helpers are generated by `bin/rake gitlab:js:routes` and verified by
+# `gitlab:js:routes:updated_check` in CI. Keep these entries below the `*.js` and
+# `/app/assets/` rules so this ownership applies.
+/app/assets/javascripts/lib/utils/path_helpers/*.js @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
+/ee/app/assets/javascripts/lib/utils/path_helpers/*.js @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gitlab-bot
 
 ## Technical writing files that do not need `*` rule approval,
 ## but still require an approval from a TW team DRI for each file.
 .markdownlint-cli2.yaml @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
+.vale.ini @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
 /data/deprecations/templates/ @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
-/doc/.markdownlint/ @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
 /doc/.vale/ @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
 /doc/.vale/gitlab_base/spelling-exceptions.txt @gl-docsteam
+/doc/.rumdl/rumdl.toml @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
 /lib/tasks/gitlab/tw/codeowners.rake @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
 /scripts/lint-doc.sh @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
 /scripts/lint-docs-redirects.rb @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
+
+## Templates that generate Markdown documentation. These keep their existing
+## maintainer groups and add @gl-docsteam, so any technical writer can approve them.
+/data/events/templates/_event_template.md.erb @gitlab-org/maintainers/rails-backend @gl-docsteam
+/tooling/audit_events/docs/templates/*.md.erb @gitlab-org/maintainers/rails-backend @gl-docsteam
+/tooling/authz/permissions/docs/templates/*.md.erb @gitlab-org/maintainers/rails-backend @gl-docsteam
+/tooling/ci/job_tokens/docs/templates/*.md.erb @gitlab-org/maintainers/rails-backend @gl-docsteam
+/tooling/custom_roles/docs/templates/*.md.erb @gitlab-org/maintainers/rails-backend @gl-docsteam
+/tooling/graphql/docs/templates/**/*.md.erb @gitlab-org/maintainers/rails-backend @gl-docsteam
+/tooling/dast_variables/docs/templates/*.md.haml @gitlab-org/maintainers/rails-backend @gitlab-org/maintainers/frontend @gl-docsteam
 
 ## Localization files that do not need `*` rule approval,
 ## but still require an approval from a Localization team DRI for each file.
@@ -222,6 +309,7 @@ yarn.lock @gitlab-org/maintainers/frontend
 /.ai/principles/distilled/graphql.md @mwoolf @cfeick @vwolanyk @abignotti @gitlab-org/graphql-experts
 /.ai/principles/distilled/workers.md @gitlab-org/maintainers/rails-backend
 /.ai/principles/distilled/cicd-internals.md @gitlab-org/maintainers/cicd-verify
+/.ai/principles/distilled/secrets-manager.md @gitlab-com/secrets-manager
 /.ai/principles/distilled/frontend-vue.md @gitlab-org/maintainers/frontend
 /.ai/principles/distilled/internationalization.md @gitlab-com/localization/maintainers/i18n
 /.ai/principles/distilled/frontend-style.md @gitlab-org/maintainers/frontend
@@ -245,6 +333,7 @@ yarn.lock @gitlab-org/maintainers/frontend
 /.ai/principles/distilled/import-direct-and-offline.md @gitlab-com/create-team/import
 /.ai/principles/distilled/webhooks.md @gitlab-com/create-team/import
 /.ai/principles/distilled/mcp-server.md @gitlab-org/ai-powered/mcp-tool-review-board
+/.ai/principles/distilled/geo.md @gitlab-org/geo-team/geo-backend
 # END GENERATED: gitlab-ai-principles-distiller
 /.claude/ @gitlab-org/maintainers/ai-harness
 /.claude/skills/gitlab-mcp-tool-builder/ @gitlab-org/maintainers/ai-harness @gitlab-org/ai-powered/mcp-tool-review-board
@@ -339,6 +428,7 @@ config/bounded_contexts.yml @fabiopitino @grzesiek @stanhu @tkuah
 /.gitlab-ci.yml
 /.gitlab/ci/
 /.gitlab/ci/docs.gitlab-ci.yml @gl-dx/pipeline-maintainers @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
+/.gitlab/ci/includes/review-docs.gitlab-ci.yml @gl-dx/pipeline-maintainers @gitlab-org/technical-writing/tw-docops @gitlab-org/tw-leadership
 /.gitlab/ci/frontend.gitlab-ci.yml @gl-dx/pipeline-maintainers @gitlab-org/maintainers/frontend
 /.gitlab/ci/frontend/ @gl-dx/pipeline-maintainers @gitlab-org/maintainers/frontend
 /.gitlab/ci/test-on-omnibus/ @gl-dx/pipeline-maintainers @gl-dx/maintainers
@@ -358,6 +448,10 @@ Dangerfile
 /scripts/
 /spec/scripts/
 /scripts/**/*.rb @gl-dx/tooling-maintainers @gitlab-org/maintainers/rails-backend
+/scripts/semgrep_result_processor.rb @gitlab-com/gl-security/appsec
+/scripts/sast_triage_classifier.rb @gitlab-com/gl-security/appsec
+/spec/scripts/semgrep_result_processor_spec.rb @gitlab-com/gl-security/appsec
+/spec/scripts/sast_triage_classifier_spec.rb @gitlab-com/gl-security/appsec
 /scripts/**/*.js @gl-dx/tooling-maintainers @gitlab-org/maintainers/frontend
 /scripts/frontend/ @gl-dx/tooling-maintainers @gitlab-org/maintainers/frontend
 /scripts/release_environment/ @gl-dx/tooling-maintainers @gitlab-org/delivery
@@ -402,7 +496,7 @@ Dangerfile
 
 # Secure & Threat Management ownership delineation
 # https://handbook.gitlab.com/handbook/engineering/development/sec/delineate-sec/#technical-boundaries
-^[Security Insights backend] @gitlab-org/security-risk-management/security-insights/backend
+^[Security Insights backend] @gitlab-org/sec/security-factory/vulnerability-management/backend
 /development/sec/cyclonedx_property_taxonomy.md
 /app/finders/security/
 /app/models/vulnerability.rb
@@ -418,7 +512,7 @@ Dangerfile
 /ee/spec/policies/vulnerabilities/
 /ee/spec/policies/vulnerability*.rb
 
-^[Security Insights frontend] @gitlab-org/security-risk-management/security-insights/frontend
+^[Security Insights frontend] @gitlab-org/sec/security-factory/vulnerability-management/frontend
 /app/assets/javascripts/vue_merge_request_widget/widgets/security_reports/
 /ee/app/assets/javascripts/vue_merge_request_widget/widgets/security_reports/
 /ee/app/assets/javascripts/security_dashboard/
@@ -429,7 +523,7 @@ Dangerfile
 /ee/app/assets/javascripts/dependencies/
 /ee/spec/frontend/dependencies/
 
-[Security Insights frontend GraphQL] @gitlab-org/security-risk-management/security-insights/frontend
+[Security Insights frontend GraphQL] @gitlab-org/sec/security-factory/vulnerability-management/frontend
 /ee/app/assets/javascripts/security_dashboard/graphql/
 
 ^[Composition Analysis backend] @gitlab-org/secure/composition-analysis-be
@@ -655,7 +749,7 @@ Dangerfile
 /ee/spec/workers/security/configuration/set_group_validity_checks_worker_spec.rb
 /ee/spec/workers/security/secret_detection/
 
-^[Code Owners] @reprazent @kerrizor @garyh @jwoodwardgl
+^[Code Owners] @kerrizor @garyh @jwoodwardgl
 /ee/lib/gitlab/code_owners.rb
 /ee/lib/gitlab/code_owners/
 /ee/spec/lib/gitlab/code_owners/
@@ -717,21 +811,22 @@ Dangerfile
 /app/models/concerns/issuable.rb
 
 ^[Analytics Dashboards backend] @gitlab-org/analytics-section/platform-insights/engineers/backend @gitlab-org/analytics-section/optimize-group/engineers/backend
-/ee/app/controllers/projects/settings/analytics_controller.rb
+/ee/app/controllers/groups/settings/analytics_controller.rb
 /ee/app/controllers/projects/analytics/dashboards_controller.rb
 /ee/app/helpers/analytics/analytics_dashboards_helper.rb
-/ee/app/helpers/analytics/analytics_settings_helper.rb
-/ee/app/helpers/projects/analytics_dashboard_helper.rb
-/ee/app/models/analytics/dashboard.rb
-/ee/app/models/analytics/panel.rb
-/ee/app/models/analytics/visualization.rb
+/ee/app/models/analytics/dashboards/
 
 ^[Analytics Dashboards frontend] @gitlab-org/analytics-section/platform-insights/engineers/frontend @gitlab-org/analytics-section/optimize-group/engineers/frontend
 /app/assets/javascripts/vue_shared/components/customizable_dashboard/
 /ee/app/assets/javascripts/analytics/analytics_dashboards/
 
+^[Explore Analytics Dashboards frontend] @gitlab-org/analytics-section/optimize-group/engineers/frontend
+/app/assets/javascripts/explore/analytics_dashboards/
+/ee/app/assets/javascripts/explore/analytics_dashboards/
+
 [Analytics Dashboards definitions] @gitlab-org/analytics-section/optimize-group/engineers @gitlab-org/analytics-section/platform-insights/engineers
 /ee/lib/gitlab/analytics/**/*.yaml
+/ee/app/validators/json_schemas/analytics_dashboard.json
 
 ^[Product Analytics backend] @gitlab-org/analytics-section/platform-insights/engineers/backend
 /ee/lib/analytics/product_analytics/
@@ -804,6 +899,9 @@ Dangerfile
 /spec/models/onboarding/
 /app/services/onboarding/
 /spec/services/onboarding/
+/lib/onboarding/feature_library/
+/spec/lib/onboarding/feature_library/
+/ee/spec/lib/onboarding/feature_library/
 /app/controllers/registrations_controller.rb
 /spec/controllers/registrations_controller_spec.rb
 /app/controllers/registrations/
@@ -848,19 +946,26 @@ Dangerfile
 [Application Security] @gitlab-com/gl-security/appsec
 /.gitlab/duo/flows/appsec-review.yaml
 /doc/development/application_secrets.md
+/app/assets/javascripts/behaviors/components/embedded_iframe.vue
+/app/assets/javascripts/behaviors/markdown/render_iframe.js
+/app/assets/javascripts/content_editor/components/wrappers/iframe.vue
 /app/assets/javascripts/lib/dompurify.js
 /app/assets/javascripts/gfm_auto_complete.js
 /ee/app/assets/javascripts/gfm_auto_complete.js
 /app/validators/addressable_url_validator.rb
 /app/validators/public_url_validator.rb
+/config/iframe_providers.yml
 /config/initializers/content_security_policy.rb
 /config/initializers/gitlab_http.rb
 /gems/gitlab-http/**/*.rb
+/lib/banzai/filter/iframe_link_filter.rb
 /lib/gitlab/content_security_policy/
 /lib/gitlab/http.rb
 /lib/gitlab/http_connection_adapter.rb
+/lib/gitlab/markdown/iframe_providers/
+/lib/gitlab/markdown/iframe_providers.rb
 /lib/gitlab/sanitizers
-/lib/gitlab/untrusted_regexp.rb
+/gems/gitlab-utils/lib/gitlab/untrusted_regexp.rb
 /lib/gitlab/url_blocker.rb
 /lib/gitlab/url_blockers/
 /lib/gitlab/utils.rb
@@ -882,7 +987,10 @@ lib/gitlab/checks/
 /tooling/custom_roles/docs/
 /tooling/eslint-config/eslint-local-rules/require_valid_help_page_path.js
 /tooling/graphql/docs/
-/tooling/graphql/deprecated_docs/
+
+# Required (not optional) section: changes here need a technical writing approval.
+[Technical writing - documentation guidelines] @gitlab-org/tw-leadership @ashrafkhamis 
+/doc/development/documentation/
 
 ^[Documentation Pages] @gl-docsteam
 /doc/
@@ -891,18 +999,17 @@ lib/gitlab/checks/
 # Begin rake-managed-docs-block
 /doc/administration/_index.md @eread
 /doc/administration/administer_users.md @idurham
-/doc/administration/analytics.md @lciutacu
-/doc/administration/analytics/ @lciutacu
 /doc/administration/auditor_users.md @idurham
 /doc/administration/auth/ @idurham
 /doc/administration/auth/ldap/ldap_synchronization.md @lciutacu
-/doc/administration/cicd/ @lyspin
+/doc/administration/cells.md @eread
+/doc/administration/cicd/ @marcel.amirault
 /doc/administration/cicd/job_logs.md @rsarangadharan
 /doc/administration/clusters/ @rsarangadharan
 /doc/administration/configure.md @eread
 /doc/administration/consul.md @eread
 /doc/administration/credentials_inventory.md @idurham
-/doc/administration/dedicated/ @lyspin
+/doc/administration/dedicated/ @eread
 /doc/administration/dedicated/configure_instance/dedicated_self_hosted_models.md @ashrafkhamis
 /doc/administration/diff_limits.md @uchandran
 /doc/administration/docs_self_host.md @eread
@@ -912,7 +1019,6 @@ lib/gitlab/checks/
 /doc/administration/environment_variables.md @eread
 /doc/administration/external_users.md @idurham
 /doc/administration/feature_flags/ @eread
-/doc/administration/file_hooks.md @eread
 /doc/administration/get_started.md @eread
 /doc/administration/git_protocol.md @brendan777
 /doc/administration/gitaly/ @eread
@@ -937,7 +1043,6 @@ lib/gitlab/checks/
 /doc/administration/merge_request_diffs.md @uchandran
 /doc/administration/merge_requests_approvals.md @brendan777
 /doc/administration/moderate_users.md @lciutacu
-/doc/administration/monitoring/ @eread
 /doc/administration/monitoring/prometheus/_index.md @eread
 /doc/administration/monitoring/prometheus/registry_exporter.md @z_painter
 /doc/administration/nfs.md @eread
@@ -953,6 +1058,7 @@ lib/gitlab/checks/
 /doc/administration/project_templates.md @brendan777
 /doc/administration/raketasks/ @eread
 /doc/administration/raketasks/ldap.md @idurham
+/doc/administration/raketasks/spdx.md @rsarangadharan
 /doc/administration/raketasks/tokens/ @idurham
 /doc/administration/raketasks/x509_signatures.md @brendan777
 /doc/administration/read_only_gitlab.md @eread
@@ -965,32 +1071,22 @@ lib/gitlab/checks/
 /doc/administration/restart_gitlab.md @eread
 /doc/administration/review_abuse_reports.md @idurham
 /doc/administration/review_spam_logs.md @idurham
+/doc/administration/secrets_manager/ @idurham
 /doc/administration/semantic_code_search.md @ashrafkhamis
 /doc/administration/server_hooks.md @eread
-/doc/administration/settings/account_and_limit_settings.md @brendan777
-/doc/administration/settings/code-dropdown-custom-clients.md @brendan777
-/doc/administration/settings/continuous_integration.md @lyspin
-/doc/administration/settings/email.md @brendan777
+/doc/administration/settings/ @brendan777
+/doc/administration/settings/continuous_integration.md @marcel.amirault
+/doc/administration/settings/editor_extensions.md @lyspin
 /doc/administration/settings/external_authorization.md @idurham
 /doc/administration/settings/gitaly_timeouts.md @eread
-/doc/administration/settings/import_and_export_settings.md @eread
-/doc/administration/settings/import_export_rate_limits.md @eread
-/doc/administration/settings/instance_template_repository.md @brendan777
-/doc/administration/settings/jira_cloud_app.md @brendan777
-/doc/administration/settings/jira_cloud_app_troubleshooting.md @brendan777
-/doc/administration/settings/push_event_activities_limit.md @brendan777
-/doc/administration/settings/rate-limit-on-webhook-operations.md @eread
 /doc/administration/settings/scim_setup.md @lciutacu
+/doc/administration/settings/security_and_compliance.md @rsarangadharan
 /doc/administration/settings/sign_in_restrictions.md @idurham
 /doc/administration/settings/sign_up_restrictions.md @idurham
-/doc/administration/settings/slack_app.md @brendan777
 /doc/administration/settings/terraform_state_settings.md @rsarangadharan
 /doc/administration/settings/third_party_offers.md @z_painter
-/doc/administration/settings/visibility_and_access_controls.md @brendan777
-/doc/administration/sidekiq/ @eread
 /doc/administration/smime_signing_email.md @eread
 /doc/administration/snippets/ @brendan777
-/doc/administration/system_hooks.md @eread
 /doc/administration/terraform_state.md @rsarangadharan
 /doc/administration/timezone.md @eread
 /doc/administration/troubleshooting/ @eread
@@ -1003,11 +1099,11 @@ lib/gitlab/checks/
 /doc/api/admin_sidekiq_queues.md @eread
 /doc/api/appearance.md @idurham
 /doc/api/applications.md @idurham
-/doc/api/attestations.md @marcel.amirault
+/doc/api/attestations.md @idurham
 /doc/api/avatar.md @idurham
 /doc/api/boards.md @brendan777
 /doc/api/branches.md @brendan777
-/doc/api/bulk_imports.md @eread
+/doc/api/chat.md @lyspin
 /doc/api/cluster_agents.md @rsarangadharan
 /doc/api/cluster_discovery.md @rsarangadharan
 /doc/api/code_suggestions.md @uchandran
@@ -1017,13 +1113,14 @@ lib/gitlab/checks/
 /doc/api/container_repository_protection_rules.md @z_painter
 /doc/api/container_virtual_registries.md @z_painter
 /doc/api/custom_attributes.md @idurham
-/doc/api/dependency_firewall.md @marcel.amirault
+/doc/api/dependencies.md @rsarangadharan
+/doc/api/dependency_firewall.md @idurham
+/doc/api/dependency_list_export.md @idurham
 /doc/api/dependency_proxy.md @z_painter
 /doc/api/deploy_keys.md @rsarangadharan
 /doc/api/deploy_tokens.md @rsarangadharan
 /doc/api/deployments.md @rsarangadharan
 /doc/api/discussions.md @brendan777
-/doc/api/dora/ @lciutacu
 /doc/api/draft_notes.md @uchandran
 /doc/api/duo_agent_platform_flows.md @fneill
 /doc/api/emoji_reactions.md @brendan777
@@ -1037,22 +1134,16 @@ lib/gitlab/checks/
 /doc/api/freeze_periods.md @rsarangadharan
 /doc/api/glql.md @brendan777
 /doc/api/google_cloud_integration.md @idurham
+/doc/api/graphql/ @brendan777
 /doc/api/graphql/assign_gitlab_duo_seats.md @lciutacu
-/doc/api/graphql/branch_rules.md @brendan777
-/doc/api/graphql/custom_emoji.md @brendan777
-/doc/api/graphql/duo_and_sdlc_trends.md @lciutacu
-/doc/api/graphql/epic_work_items_api_migration_guide.md @brendan777
-/doc/api/graphql/sample_issue_boards.md @brendan777
 /doc/api/graphql/users_example.md @idurham
-/doc/api/graphql/value_stream_analytics.md @lciutacu
 /doc/api/group_access_tokens.md @idurham
-/doc/api/group_activity_analytics.md @lciutacu
+/doc/api/group_applications.md @idurham
 /doc/api/group_badges.md @z_painter
 /doc/api/group_boards.md @brendan777
 /doc/api/group_clusters.md @rsarangadharan
 /doc/api/group_enterprise_users.md @idurham
 /doc/api/group_epic_boards.md @brendan777
-/doc/api/group_import_export.md @eread
 /doc/api/group_iterations.md @brendan777
 /doc/api/group_labels.md @brendan777
 /doc/api/group_ldap_links.md @lciutacu
@@ -1060,17 +1151,13 @@ lib/gitlab/checks/
 /doc/api/group_markdown_uploads.md @brendan777
 /doc/api/group_members.md @z_painter
 /doc/api/group_milestones.md @brendan777
-/doc/api/group_placeholder_reassignments.md @eread
 /doc/api/group_protected_branches.md @brendan777
 /doc/api/group_protected_environments.md @rsarangadharan
 /doc/api/group_push_rules.md @brendan777
-/doc/api/group_relations_export.md @eread
 /doc/api/group_releases.md @rsarangadharan
 /doc/api/group_ssh_certificates.md @brendan777
-/doc/api/group_webhooks.md @eread
 /doc/api/group_wikis.md @brendan777
 /doc/api/groups.md @z_painter
-/doc/api/import.md @eread
 /doc/api/instance_clusters.md @rsarangadharan
 /doc/api/instance_level_ci_variables.md @marcel.amirault
 /doc/api/instance_ssh_certificates.md @brendan777
@@ -1079,8 +1166,8 @@ lib/gitlab/checks/
 /doc/api/issues.md @brendan777
 /doc/api/issues_statistics.md @brendan777
 /doc/api/iterations.md @brendan777
-/doc/api/job_artifacts.md @lyspin
-/doc/api/jobs.md @lyspin
+/doc/api/job_artifacts.md @marcel.amirault
+/doc/api/jobs.md @marcel.amirault
 /doc/api/keys.md @brendan777
 /doc/api/labels.md @brendan777
 /doc/api/license.md @lciutacu
@@ -1093,7 +1180,7 @@ lib/gitlab/checks/
 /doc/api/merge_request_approvals.md @uchandran
 /doc/api/merge_request_context_commits.md @uchandran
 /doc/api/merge_requests.md @uchandran
-/doc/api/merge_trains.md @lyspin
+/doc/api/merge_trains.md @marcel.amirault
 /doc/api/metadata.md @rsarangadharan
 /doc/api/milestones.md @brendan777
 /doc/api/mobile_push_subscriptions.md @brendan777
@@ -1107,31 +1194,29 @@ lib/gitlab/checks/
 /doc/api/pages.md @brendan777
 /doc/api/pages_domains.md @brendan777
 /doc/api/personal_access_tokens.md @idurham
-/doc/api/pipeline_schedules.md @lyspin
-/doc/api/pipeline_triggers.md @lyspin
-/doc/api/pipelines.md @lyspin
+/doc/api/pipeline_schedules.md @marcel.amirault
+/doc/api/pipeline_triggers.md @marcel.amirault
+/doc/api/pipelines.md @marcel.amirault
 /doc/api/plan_limits.md @idurham
 /doc/api/project_access_tokens.md @idurham
 /doc/api/project_aliases.md @brendan777
 /doc/api/project_badges.md @z_painter
 /doc/api/project_clusters.md @rsarangadharan
 /doc/api/project_forks.md @z_painter
-/doc/api/project_import_export.md @eread
-/doc/api/project_job_token_scopes.md @marcel.amirault
+/doc/api/project_job_token_scopes.md @idurham
 /doc/api/project_level_variables.md @marcel.amirault
 /doc/api/project_markdown_uploads.md @brendan777
 /doc/api/project_members.md @z_painter
 /doc/api/project_packages_protection_rules.md @z_painter
 /doc/api/project_pull_mirroring.md @brendan777
 /doc/api/project_push_rules.md @brendan777
-/doc/api/project_relations_export.md @eread
 /doc/api/project_repository_storage_moves.md @eread
 /doc/api/project_security_settings.md @rsarangadharan
 /doc/api/project_snippets.md @brendan777
 /doc/api/project_starring.md @z_painter
 /doc/api/project_statistics.md @brendan777
 /doc/api/project_templates.md @brendan777
-/doc/api/project_webhooks.md @eread
+/doc/api/project_vulnerabilities.md @idurham
 /doc/api/projects.md @z_painter
 /doc/api/protected_branches.md @brendan777
 /doc/api/protected_environments.md @rsarangadharan
@@ -1152,8 +1237,8 @@ lib/gitlab/checks/
 /doc/api/runners.md @rsarangadharan
 /doc/api/saml.md @idurham
 /doc/api/scim.md @lciutacu
-/doc/api/secrets_manager.md @marcel.amirault
-/doc/api/secure_files.md @marcel.amirault
+/doc/api/secrets_manager.md @idurham
+/doc/api/secure_files.md @idurham
 /doc/api/service_accounts.md @idurham
 /doc/api/settings.md @idurham
 /doc/api/sidekiq_metrics.md @eread
@@ -1161,11 +1246,12 @@ lib/gitlab/checks/
 /doc/api/snippets.md @brendan777
 /doc/api/statistics.md @idurham
 /doc/api/suggestions.md @brendan777
-/doc/api/system_hooks.md @eread
 /doc/api/tags.md @brendan777
-/doc/api/templates/ @brendan777
+/doc/api/templates/dockerfiles.md @brendan777
+/doc/api/templates/gitignores.md @brendan777
 /doc/api/templates/gitlab_ci_ymls.md @marcel.amirault
-/doc/api/test_balancing.md @lyspin
+/doc/api/templates/licenses.md @rsarangadharan
+/doc/api/test_balancing.md @marcel.amirault
 /doc/api/todos.md @brendan777
 /doc/api/topics.md @z_painter
 /doc/api/user_applications.md @idurham
@@ -1176,58 +1262,41 @@ lib/gitlab/checks/
 /doc/api/user_tokens.md @idurham
 /doc/api/users.md @idurham
 /doc/api/virtual_registries_cleanup_policies.md @z_painter
+/doc/api/vulnerabilities.md @idurham
+/doc/api/vulnerability_archive_exports.md @idurham
+/doc/api/vulnerability_exports.md @idurham
+/doc/api/vulnerability_findings.md @idurham
 /doc/api/web_commits.md @brendan777
 /doc/api/wikis.md @brendan777
 /doc/auth/ @idurham
-/doc/ci/_index.md @lyspin
-/doc/ci/caching/ @marcel.amirault
+/doc/auth/tokens/permissions_assistant.md @fneill
+/doc/ci/ @marcel.amirault
 /doc/ci/chatops/ @rsarangadharan
-/doc/ci/ci_cd_for_external_repos/ @lyspin
 /doc/ci/cloud_deployment/ @rsarangadharan
-/doc/ci/cloud_services/ @marcel.amirault
-/doc/ci/components/ @marcel.amirault
-/doc/ci/debugging.md @marcel.amirault
-/doc/ci/docker/ @lyspin
+/doc/ci/cloud_services/ @idurham
 /doc/ci/docker/using_docker_images.md @rsarangadharan
 /doc/ci/environments/ @rsarangadharan
-/doc/ci/examples/ @lyspin
 /doc/ci/examples/deployment/ @rsarangadharan
 /doc/ci/examples/semantic-release.md @z_painter
 /doc/ci/functions/ @rsarangadharan
 /doc/ci/gitlab_google_cloud_integration/ @z_painter
-/doc/ci/inputs/ @marcel.amirault
 /doc/ci/interactive_web_terminal/ @rsarangadharan
-/doc/ci/jobs/ @marcel.amirault
+/doc/ci/jobs/ci_job_token.md @idurham
 /doc/ci/jobs/fine_grained_permissions.md @idurham
-/doc/ci/jobs/job_artifacts.md @lyspin
-/doc/ci/jobs/job_artifacts_troubleshooting.md @lyspin
-/doc/ci/jobs/job_logs.md @lyspin
-/doc/ci/migration/ @marcel.amirault
-/doc/ci/migration/bamboo.md @lyspin
+/doc/ci/jobs/ssh_keys.md @idurham
 /doc/ci/migration/convert_to_gitlab_ci.md @fneill
-/doc/ci/migration/teamcity.md @lyspin
-/doc/ci/pipeline_editor/ @marcel.amirault
-/doc/ci/pipeline_security/ @marcel.amirault
-/doc/ci/pipelines/ @lyspin
-/doc/ci/pipelines/_index.md @marcel.amirault
-/doc/ci/pipelines/downstream_pipelines.md @marcel.amirault
-/doc/ci/pipelines/downstream_pipelines_troubleshooting.md @marcel.amirault
-/doc/ci/pipelines/pipeline_architectures.md @marcel.amirault
-/doc/ci/quick_start/ @marcel.amirault
+/doc/ci/pipeline_security/ @idurham
 /doc/ci/resource_groups/ @rsarangadharan
-/doc/ci/review_apps/ @lyspin
 /doc/ci/runners/ @rsarangadharan
-/doc/ci/runners/git_submodules.md @lyspin
-/doc/ci/secrets/ @marcel.amirault
-/doc/ci/secure_files/ @marcel.amirault
+/doc/ci/runners/git_submodules.md @marcel.amirault
+/doc/ci/runners/runner_fleet_dashboard.md @marcel.amirault
+/doc/ci/runners/runner_fleet_dashboard_groups.md @marcel.amirault
+/doc/ci/secrets/ @idurham
+/doc/ci/secure_files/ @idurham
 /doc/ci/services/ @rsarangadharan
-/doc/ci/sustainability/ @lyspin
 /doc/ci/test_cases/ @brendan777
-/doc/ci/testing/ @lyspin
-/doc/ci/triggers/ @marcel.amirault
-/doc/ci/variables/ @marcel.amirault
-/doc/ci/yaml/ @marcel.amirault
-/doc/ci/yaml/artifacts_reports.md @lyspin
+/doc/ci/yaml/signing_examples.md @idurham
+/doc/ci/yaml/signing_self_hosted.md @idurham
 /doc/development/advanced_search.md @gitlab-org/search-team/maintainers/advanced-framework
 /doc/development/advanced_search/ @gitlab-org/search-team/maintainers/advanced-framework
 /doc/development/application_slis/ @gitlab-org/search-team/maintainers/advanced-framework
@@ -1243,10 +1312,12 @@ lib/gitlab/checks/
 /doc/development/database/ @OmarQunsulGitlab @bmarjanovic
 /doc/development/distributed_tracing.md @gitlab-org/analytics-section/product-analytics/engineers/frontend
 /doc/development/distribution/ @gitlab-org/distribution
-/doc/development/documentation/ @fneill
+/doc/development/documentation/ @fneill @ashrafkhamis
 /doc/development/email_one_time_passwords.md @gitlab-org/software-supply-chain-security/authentication/approvers
 /doc/development/exact_code_search.md @gitlab-org/search-team/maintainers/advanced-framework
-/doc/development/fe_guide/ @gitlab-org/analytics-section/product-analytics/engineers/frontend
+/doc/development/fe_guide/ @gitlab-org/maintainers/frontend
+/doc/development/fe_guide/analytics_dashboards.md @gitlab-org/analytics-section/product-analytics/engineers/frontend
+/doc/development/fe_guide/dashboard_layout_framework.md @gitlab-org/analytics-section/product-analytics/engineers/frontend
 /doc/development/fe_guide/keyboard_shortcuts.md @gitlab-org/growth
 /doc/development/git_object_deduplication.md @proglottis @toon
 /doc/development/gitaly.md @proglottis @toon
@@ -1256,6 +1327,8 @@ lib/gitlab/checks/
 /doc/development/integrations/arkose.md @gitlab-org/software-supply-chain-security/authorization/approvers
 /doc/development/integrations/jenkins.md @gitlab-org/maintainers/cicd-verify
 /doc/development/internal_analytics/ @gitlab-org/analytics-section/product-analytics/engineers/frontend @gitlab-org/analytics-section/analytics-instrumentation/engineers
+/doc/development/internal_api/org_mover.md @abdwdd @alexpooley
+/doc/development/internal_api/service_ping.md @gitlab-org/analytics-section/product-analytics/engineers/frontend @gitlab-org/analytics-section/analytics-instrumentation/engineers
 /doc/development/logging.md @gitlab-org/analytics-section/product-analytics/engineers/frontend
 /doc/development/namespaces_state_propagation.md @abdwdd @alexpooley
 /doc/development/navigation_sidebar.md @gitlab-org/growth
@@ -1273,15 +1346,22 @@ lib/gitlab/checks/
 /doc/development/software_design.md @gl-dx/pipeline-maintainers
 /doc/development/spam_protection_and_captcha/ @gitlab-org/software-supply-chain-security/authorization/approvers
 /doc/development/stage_group_observability/ @gitlab-org/analytics-section/product-analytics/engineers/frontend
-/doc/development/testing_guide/ @abdwdd @alexpooley
+/doc/development/testing_guide/ @gitlab-org/maintainers/rails-backend
+/doc/development/testing_guide/end_to_end/ @gl-dx/maintainers
+/doc/development/testing_guide/frontend_testing.md @gitlab-org/maintainers/frontend
+/doc/development/testing_guide/testing_vue3.md @gitlab-org/maintainers/frontend
+/doc/development/testing_guide/testing_with_organizations.md @abdwdd @alexpooley
+/doc/editor_extensions/ @lyspin
+/doc/editor_extensions/software_development.md @fneill
 /doc/install/ @eread
+/doc/install/ai_gateway_troubleshooting.md @ashrafkhamis
 /doc/install/install_ai_gateway.md @ashrafkhamis
 /doc/integration/ @idurham
-/doc/integration/datadog.md @rsarangadharan
-/doc/integration/diffblue_cover.md @lyspin
+/doc/integration/datadog.md @marcel.amirault
+/doc/integration/diffblue_cover.md @marcel.amirault
 /doc/integration/external-issue-tracker.md @brendan777
 /doc/integration/gmail_action_buttons_for_gitlab.md @brendan777
-/doc/integration/jenkins.md @lyspin
+/doc/integration/jenkins.md @marcel.amirault
 /doc/integration/jira/ @brendan777
 /doc/integration/mattermost/ @eread
 /doc/integration/sourcegraph.md @brendan777
@@ -1290,31 +1370,35 @@ lib/gitlab/checks/
 /doc/operations/ @rsarangadharan
 /doc/policy/ @eread
 /doc/rate_limits/ @brendan777
-/doc/rate_limits/api/ @z_painter
 /doc/rate_limits/api/deprecated.md @brendan777
+/doc/rate_limits/api/environments.md @rsarangadharan
+/doc/rate_limits/api/feature-flag-user-lists.md @rsarangadharan
+/doc/rate_limits/api/groups.md @z_painter
+/doc/rate_limits/api/organizations.md @z_painter
+/doc/rate_limits/api/package-registry.md @z_painter
+/doc/rate_limits/api/projects.md @z_painter
+/doc/rate_limits/api/releases.md @rsarangadharan
 /doc/rate_limits/api/repository-files.md @brendan777
 /doc/rate_limits/api/users.md @idurham
 /doc/security/ @idurham
 /doc/security/asset_proxy.md @brendan777
-/doc/security/dedicated_for_government_secure_config_guide.md @lyspin
-/doc/security/dedicated_for_government_shared_responsibility_model.md @lyspin
-/doc/security/hardening_nist_800_53.md @lyspin
 /doc/security/user_file_uploads.md @brendan777
 /doc/solutions/ @jfullam @Darwinjs @sbrightwell
-/doc/solutions/integrations/servicenow.md @eread
 /doc/subscriptions/ @lciutacu
-/doc/subscriptions/gitlab_com/compute_minutes.md @lyspin
+/doc/subscriptions/gitlab_com/compute_minutes.md @marcel.amirault
 /doc/subscriptions/gitlab_com/gitlab_subscription_troubleshooting.md @lciutacu
-/doc/subscriptions/gitlab_dedicated/ @lyspin
-/doc/subscriptions/gitlab_dedicated_for_government/ @lyspin
+/doc/subscriptions/gitlab_dedicated/ @eread
 /doc/topics/autodevops/ @rsarangadharan
 /doc/topics/build_your_application.md @marcel.amirault
+/doc/topics/build_your_application/ @marcel.amirault
 /doc/topics/git/ @brendan777
 /doc/topics/git/project.md @z_painter
 /doc/topics/manage_code.md @brendan777
 /doc/topics/offline/ @eread
+/doc/topics/offline/package-metadata-database.md @rsarangadharan
 /doc/topics/plan_and_track.md @brendan777
-/doc/topics/runner_fleet_design_guides/ @rsarangadharan
+/doc/topics/runner_fleet_design_guides/ @marcel.amirault
+/doc/topics/runner_fleet_design_guides/gitlab_runner_manager_performance.md @rsarangadharan
 /doc/topics/set_up_organization.md @z_painter
 /doc/tutorials/ @gl-docsteam
 /doc/tutorials/agile_sprint/ @brendan777
@@ -1323,9 +1407,14 @@ lib/gitlab/checks/
 /doc/tutorials/boards_for_teams/ @brendan777
 /doc/tutorials/build_runner_admission_controller/ @rsarangadharan
 /doc/tutorials/configure_gitlab_runner_to_use_gke/ @rsarangadharan
+/doc/tutorials/container_scanning/ @rsarangadharan
 /doc/tutorials/convert_personal_namespace_to_group/ @z_painter
 /doc/tutorials/create_issue_in_existing_project/ @brendan777
 /doc/tutorials/create_register_first_runner/ @rsarangadharan
+/doc/tutorials/dependency_scanning.md @rsarangadharan
+/doc/tutorials/dependency_scanning_by_sbom.md @rsarangadharan
+/doc/tutorials/duo_chat_issues/ @lyspin
+/doc/tutorials/export_sbom.md @rsarangadharan
 /doc/tutorials/fuzz_testing/ @rsarangadharan
 /doc/tutorials/hugo/ @brendan777
 /doc/tutorials/idea_management/ @brendan777
@@ -1343,20 +1432,37 @@ lib/gitlab/checks/
 /doc/tutorials/update_commit_messages/ @brendan777
 /doc/tutorials/update_git_remote_url/ @brendan777
 /doc/update/ @eread
-/doc/user/analytics/ @lciutacu
-/doc/user/analytics/ci_cd_analytics.md @rsarangadharan
+/doc/user/analytics/ci_cd_analytics.md @marcel.amirault
+/doc/user/analytics/data_analyst.md @fneill
 /doc/user/analytics/dora_metrics_charts.md @rsarangadharan
 /doc/user/application_security/ @rsarangadharan
+/doc/user/application_security/analyze/ @idurham
+/doc/user/application_security/cve_id_request.md @idurham
+/doc/user/application_security/dependency_firewall/ @idurham
+/doc/user/application_security/dependency_list/ @idurham
+/doc/user/application_security/detect/ @idurham
+/doc/user/application_security/detect/package-metadata-database.md @rsarangadharan
+/doc/user/application_security/remediate/dependency_scanning_auto_remediation.md @rsarangadharan
+/doc/user/application_security/remediate/duo.md @idurham
+/doc/user/application_security/security_center/ @idurham
+/doc/user/application_security/security_dashboard/ @idurham
+/doc/user/application_security/vulnerabilities/_index.md @idurham
+/doc/user/application_security/vulnerabilities/severities.md @idurham
+/doc/user/application_security/vulnerability_archival/ @idurham
+/doc/user/application_security/vulnerability_report/ @idurham
 /doc/user/asciidoc.md @brendan777
 /doc/user/clusters/ @rsarangadharan
+/doc/user/compliance/license_scanning_of_cyclonedx_files/ @rsarangadharan
 /doc/user/crm/ @brendan777
 /doc/user/custom_roles/ @idurham
 /doc/user/discussions/ @uchandran
 /doc/user/duo_agent_platform/ @fneill
+/doc/user/duo_agent_platform/automations/ @uchandran
 /doc/user/duo_agent_platform/code_suggestions/ @uchandran
 /doc/user/duo_agent_platform/customize/review_instructions.md @uchandran
+/doc/user/duo_agent_platform/flows/foundational_flows/_index.md @fneill
 /doc/user/duo_agent_platform/flows/foundational_flows/code_review/ @uchandran
-/doc/user/duo_agent_platform/flows/foundational_flows/fix_pipeline.md @lyspin
+/doc/user/duo_agent_platform/flows/foundational_flows/secret_false_positive_detection.md @rsarangadharan
 /doc/user/duo_agent_platform/model_selection.md @ashrafkhamis
 /doc/user/duo_amazon_q/ @ashrafkhamis
 /doc/user/emoji_reactions.md @brendan777
@@ -1373,19 +1479,19 @@ lib/gitlab/checks/
 /doc/user/gitlab_duo/customize_duo/ @uchandran
 /doc/user/gitlab_duo/feature_summary.md @uchandran
 /doc/user/gitlab_duo/model_context_protocol/ @fneill
+/doc/user/gitlab_duo/prompt_examples/ @lyspin
 /doc/user/gitlab_duo/tutorials/ @gl-docsteam
+/doc/user/gitlab_duo/use_cases.md @lyspin
+/doc/user/gitlab_duo_chat/ @lyspin
+/doc/user/gitlab_duo_cli/ @lyspin
 /doc/user/group/ @z_painter
 /doc/user/group/clusters/ @rsarangadharan
-/doc/user/group/contribution_analytics/ @lciutacu
 /doc/user/group/custom_project_templates.md @brendan777
-/doc/user/group/devops_adoption/ @lciutacu
 /doc/user/group/epics/ @brendan777
-/doc/user/group/import/ @eread
-/doc/user/group/issues_analytics/ @lciutacu
 /doc/user/group/iterations/ @brendan777
 /doc/user/group/moderate_users.md @idurham
 /doc/user/group/reporting/ @idurham
-/doc/user/group/repositories_analytics/ @lyspin
+/doc/user/group/repositories_analytics/ @marcel.amirault
 /doc/user/group/roadmap/ @brendan777
 /doc/user/group/saml_sso/_index.md @idurham
 /doc/user/group/saml_sso/example_saml_config.md @idurham
@@ -1395,9 +1501,7 @@ lib/gitlab/checks/
 /doc/user/group/saml_sso/troubleshooting_scim.md @lciutacu
 /doc/user/group/settings/ @idurham
 /doc/user/group/ssh_certificates.md @brendan777
-/doc/user/group/value_stream_analytics/ @lciutacu
-/doc/user/import/ @eread
-/doc/user/import/third_party_systems/jira.md @brendan777
+/doc/user/import/third_party_systems/ @brendan777
 /doc/user/infrastructure/ @rsarangadharan
 /doc/user/infrastructure/clusters/manage/management_project_applications/ @rsarangadharan
 /doc/user/markdown.md @brendan777
@@ -1423,25 +1527,20 @@ lib/gitlab/checks/
 /doc/user/project/deploy_boards.md @rsarangadharan
 /doc/user/project/deploy_keys/ @rsarangadharan
 /doc/user/project/deploy_tokens/ @rsarangadharan
-/doc/user/project/import/ @eread
-/doc/user/project/insights/ @lciutacu
 /doc/user/project/integrations/aws_codepipeline.md @jfullam @Darwinjs @sbrightwell
-/doc/user/project/integrations/bamboo.md @lyspin
-/doc/user/project/integrations/github.md @lyspin
+/doc/user/project/integrations/bamboo.md @marcel.amirault
+/doc/user/project/integrations/github.md @marcel.amirault
 /doc/user/project/integrations/google_artifact_management.md @z_painter
 /doc/user/project/integrations/harbor.md @z_painter
-/doc/user/project/integrations/mock_ci.md @lyspin
-/doc/user/project/integrations/pipeline_status_emails.md @lyspin
-/doc/user/project/integrations/webhook_events.md @eread
-/doc/user/project/integrations/webhooks.md @eread
-/doc/user/project/integrations/webhooks_troubleshooting.md @eread
-/doc/user/project/issues/csv_import.md @eread
+/doc/user/project/integrations/mock_ci.md @marcel.amirault
+/doc/user/project/integrations/pipeline_status_emails.md @marcel.amirault
 /doc/user/project/members/ @z_painter
 /doc/user/project/merge_requests/ @uchandran
 /doc/user/project/merge_requests/approvals/ @brendan777
 /doc/user/project/merge_requests/cherry_pick_changes.md @brendan777
 /doc/user/project/merge_requests/developer.md @fneill
 /doc/user/project/merge_requests/methods/ @brendan777
+/doc/user/project/merge_requests/reports.md @idurham
 /doc/user/project/merge_requests/squash_and_merge.md @brendan777
 /doc/user/project/organize_work_with_projects.md @z_painter
 /doc/user/project/project_topics.md @z_painter
@@ -1450,8 +1549,6 @@ lib/gitlab/checks/
 /doc/user/project/repository/code_suggestions/ @uchandran
 /doc/user/project/repository/monorepos/ @eread
 /doc/user/project/settings/_index.md @z_painter
-/doc/user/project/settings/import_export.md @eread
-/doc/user/project/settings/import_export_troubleshooting.md @eread
 /doc/user/project/settings/project_access_tokens.md @idurham
 /doc/user/project/troubleshooting.md @z_painter
 /doc/user/project/working_with_projects.md @z_painter
@@ -1471,10 +1568,46 @@ lib/gitlab/checks/
 /doc/user/work_items/ @brendan777
 # End rake-managed-docs-block
 
+[Artifact registry] @gitlab-org/ci-cd/package-stage/package-registry-group @gitlab-org/ci-cd/package-stage/container-registry-group @trizzi @jaime @rchanila @sylviashen @fmccawley
+/ee/app/graphql/mutations/artifact_registry/
+/ee/app/graphql/mutations/concerns/artifact_registry/
+/ee/app/graphql/resolvers/artifact_registry/
+/ee/app/graphql/resolvers/concerns/artifact_registry/
+/ee/app/graphql/types/artifact_registry/
+/ee/app/graphql/types/concerns/artifact_registry/
+/ee/app/graphql/types/permission_types/artifact_registry/
+/ee/app/models/artifact_registry/
+/ee/app/models/concerns/artifact_registry/
+/ee/app/presenters/artifact_registry/
+/ee/app/services/artifact_registry/
+/ee/lib/artifact_registry/
+/ee/lib/gitlab/graphql/artifact_registry/
+/ee/spec/factories/artifact_registry/
+/ee/spec/frontend/fixtures/artifact_registry/
+/ee/spec/graphql/mutations/artifact_registry/
+/ee/spec/graphql/mutations/concerns/artifact_registry/
+/ee/spec/graphql/resolvers/artifact_registry/
+/ee/spec/graphql/resolvers/concerns/artifact_registry/
+/ee/spec/graphql/types/artifact_registry/
+/ee/spec/graphql/types/permission_types/artifact_registry/
+/ee/spec/lib/artifact_registry/
+/ee/spec/models/artifact_registry/
+/ee/spec/models/concerns/artifact_registry/
+/ee/spec/presenters/artifact_registry/
+/ee/spec/requests/api/graphql/artifact_registry/
+/ee/spec/requests/api/graphql/mutations/artifact_registry/
+/ee/spec/services/artifact_registry/
+/ee/spec/support/shared_contexts/features/artifact_registry/
+/ee/spec/support/shared_contexts/requests/api/graphql/artifact_registry/
+/ee/spec/support/shared_examples/artifact_registry/
+/ee/spec/support/shared_examples/graphql/types/permission_types/artifact_registry_permission_type_shared_examples.rb
+/ee/spec/support/shared_examples/requests/api/graphql/mutations/artifact_registry/
+
 [Authorization] @gitlab-org/software-supply-chain-security/authorization/approvers
 /app/**/authz/
 /app/models/ability.rb
 /app/policies/
+/app/services/authz/redaction_service.rb @gitlab-org/software-supply-chain-security/authorization/approvers @gitlab-org/orbit/team
 /config/authz/
 /config/initializers/declarative_policy_cached_attributes.rb
 /config/initializers/declarative_policy.rb
@@ -1484,6 +1617,7 @@ lib/gitlab/checks/
 /ee/app/models/preloaders/user_member_roles_in_groups_preloader.rb
 /ee/app/models/preloaders/user_member_roles_in_projects_preloader.rb
 /ee/app/policies/
+/ee/app/services/ee/authz/redaction_service.rb @gitlab-org/software-supply-chain-security/authorization/approvers @gitlab-org/orbit/team
 /ee/app/services/member_roles/
 /ee/config/custom_abilities/
 /ee/lib/api/member_roles.rb
@@ -1824,7 +1958,7 @@ lib/gitlab/checks/
 /lib/omni_auth/strategies/bitbucket.rb
 /lib/security/weak_passwords.rb
 /lib/system_check/ldap_check.rb
-/vendor/gems/gitlab-iam-grpc/
+/vendor/gems/gitlab-iam-grpc/ @gitlab-org/software-supply-chain-security/authentication/approvers @gitlab-org/software-supply-chain-security/authentication/gate-infra-team
 
 # Necessary for GitLab availability
 [Verify] @gitlab-org/maintainers/cicd-verify @stanhu @ayufan
@@ -1906,12 +2040,12 @@ lib/gitlab/checks/
 
 ^[Security reports]
 /ee/lib/gitlab/ci/parsers/license_compliance/ @gitlab-org/secure/composition-analysis-be
-/ee/lib/gitlab/ci/parsers/security/ @gitlab-org/security-risk-management/security-insights/backend
-/ee/lib/gitlab/security/parsers/ @gitlab-org/security-risk-management/security-insights/backend
-/ee/spec/lib/gitlab/security/parsers/ @gitlab-org/security-risk-management/security-insights/backend
+/ee/lib/gitlab/ci/parsers/security/ @gitlab-org/sec/security-factory/vulnerability-management/backend
+/ee/lib/gitlab/security/parsers/ @gitlab-org/sec/security-factory/vulnerability-management/backend
+/ee/spec/lib/gitlab/security/parsers/ @gitlab-org/sec/security-factory/vulnerability-management/backend
 /ee/lib/gitlab/ci/reports/coverage_fuzzing/ @gitlab-org/secure/dynamic-analysis
 /ee/lib/gitlab/ci/reports/license_scanning/ @gitlab-org/secure/composition-analysis-be
-/ee/lib/gitlab/ci/reports/security/ @gitlab-org/security-risk-management/security-insights/backend
+/ee/lib/gitlab/ci/reports/security/ @gitlab-org/sec/security-factory/vulnerability-management/backend
 
 # AST shared CI/CD templates
 [AST] @gitlab-org/secure/static-analysis @gitlab-org/secure/composition-analysis-be @gitlab-org/secure/dynamic-analysis @gitlab-org/secure/secret-detection @mbenayoun
@@ -2014,6 +2148,15 @@ lib/api/entities/project_with_access.rb
 lib/api/entities/project_identity.rb
 lib/api/entities/project.rb
 ee/lib/ee/api/entities/project.rb
+# Intrinsic methods of omniscient classes: https://docs.gitlab.com/development/software_design/#taming-omniscient-classes
+/rubocop/cop/gitlab/config/omniscient_classes/group/intrinsic_methods.yml
+/rubocop/cop/gitlab/config/omniscient_classes/project/intrinsic_methods.yml
+/rubocop/cop/gitlab/config/omniscient_classes/user/intrinsic_methods.yml
+/rubocop/cop/gitlab/config/omniscient_classes/ee_group/intrinsic_methods.yml
+/rubocop/cop/gitlab/config/omniscient_classes/ee_project/intrinsic_methods.yml
+/rubocop/cop/gitlab/config/omniscient_classes/organizations_organization/intrinsic_methods.yml
+/rubocop/cop/gitlab/config/omniscient_classes/ee_user/intrinsic_methods.yml
+/rubocop/cop/gitlab/config/omniscient_classes/ee_organizations_organization/intrinsic_methods.yml
 
 [Compliance] @gitlab-org/software-supply-chain-security/compliance/engineering
 /app/services/audit_events/build_service.rb
@@ -2030,7 +2173,7 @@ ee/lib/ee/api/entities/project.rb
 /ee/app/models/concerns/audit_events/
 /config/audit_events/types/type_schema.json
 
-[Category:Duo Chat] @gitlab-org/ai-powered/duo-chat
+[Category:Duo Chat] @gitlab-org/ai-powered/duo-chat/duo-chat-engineers
 ee/lib/gitlab/duo/chat/
 ee/lib/gitlab/llm/chain/tools/
 ee/lib/gitlab/llm/chain/utils/chat_authorizer.rb
@@ -2211,7 +2354,7 @@ ee/lib/gitlab/llm/embeddings/
 ^[DiffMatchPatch gem]
 /vendor/gems/diff_match_patch @garyh
 
-^[Gitlab Housekeeper gem] @DylanGriffith @rymai @tigerwnz
+^[Gitlab Housekeeper gem] @rymai @tigerwnz
 /gems/gitlab-housekeeper/
 /keeps/
 
@@ -2263,6 +2406,7 @@ frontend/**/geo_* @zcuddy
 /lib/gitlab/security/dast_variables.rb @gitlab-org/secure/dynamic-analysis @gitlab-org/security-risk-management/security-platform-management-group @rsarangadharan
 
 [Delivery]
+/.gitlab/ee-only-paths.txt @gitlab-org/delivery
 /doc/policy/maintenance.md @gitlab-org/delivery
 /.gitlab/merge_request_templates/Security\ Fix.md @gitlab-org/delivery
 /.gitlab/merge_request_templates/Stable\ Branch.md @gitlab-org/delivery
@@ -2270,6 +2414,7 @@ frontend/**/geo_* @zcuddy
 
 [API Team]
 /rubocop/cop/api/config/api_entity_exposure_baseline.yml @cfeick @mwoolf @vwolanyk @abignotti
+/doc/api/openapi/oasdiff* @cfeick @mwoolf @vwolanyk @abignotti
 
 [Source Code Backend] @gitlab-com/create-team/source-code/backend
 # Repositories & Git Core
@@ -2307,7 +2452,7 @@ frontend/**/geo_* @zcuddy
 /ee/app/controllers/groups/push_rules_controller.rb
 /ee/app/controllers/admin/push_rules_controller.rb
 /ee/app/helpers/push_rules_helper.rb
-/ee/app/finders/push_rule_finder.rb
+/ee/app/finders/organization_push_rule_finder.rb
 
 # Git Checks & Validations
 /lib/gitlab/checks/
@@ -2321,6 +2466,7 @@ frontend/**/geo_* @zcuddy
 /app/controllers/projects/commits_controller.rb
 /app/controllers/projects/compare_controller.rb
 /lib/gitlab/diff/
+/gems/gitlab-diff/
 
 # Snippets
 /app/models/snippet.rb
@@ -2418,7 +2564,6 @@ frontend/**/geo_* @zcuddy
 /app/workers/flush_counter_increments_worker.rb
 /app/workers/post_receive.rb
 /app/workers/project_cache_worker.rb
-/app/workers/system_hook_push_worker.rb
 /app/workers/update_project_statistics_worker.rb
 /app/workers/detect_repository_languages_worker.rb
 /app/workers/repository_fork_worker.rb
@@ -2525,6 +2670,9 @@ frontend/**/geo_* @zcuddy
 [Database Sharding] @gitlab-com/gl-infra/tenant-scale/transport/backend-engineers @tkuah @tskorupa-gl @chen-gitlab @dblessing @alexpooley @rutgerwessels
 /spec/lib/gitlab/organizations/sharding_key_spec.rb
 
+[Import] @gitlab-com/create-team/import
+/lib/gitlab/import_export/project/ignored_exported_attributes.yml
+
 [Webhooks] @gitlab-com/create-team/import
 
 # Models & concerns
@@ -2544,7 +2692,10 @@ frontend/**/geo_* @zcuddy
 /ee/app/services/test_hooks/
 
 # Payload builders
+/ee/lib/ee/gitlab/data_builder/
 /ee/lib/ee/gitlab/hook_data/
+/ee/lib/gitlab/data_builder/
+/lib/gitlab/data_builder/
 /lib/gitlab/hook_data/
 
 # HTTP delivery & rate limiting

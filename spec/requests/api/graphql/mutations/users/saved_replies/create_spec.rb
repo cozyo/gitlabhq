@@ -30,4 +30,18 @@ RSpec.describe 'mutation Users::SavedReplies::Create', feature_category: :code_r
     let(:mutation) { graphql_mutation(:saved_reply_create, input, 'errors') }
     let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
   end
+
+  context 'when a granular token creates the saved reply' do
+    let(:pat) do
+      create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:user),
+        permissions: %w[create_saved_reply read_saved_reply])
+    end
+
+    it 'returns the saved reply', :aggregate_failures do
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(graphql_errors).to be_nil
+      expect(mutation_response['savedReply']).to include('name' => 'Test name', 'content' => 'Test content')
+    end
+  end
 end

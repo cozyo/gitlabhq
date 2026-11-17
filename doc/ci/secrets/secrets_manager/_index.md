@@ -1,7 +1,7 @@
 ---
 stage: Security Platform
 group: Secrets Manager Application
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Secrets Manager
 ignore_in_report: true
 ---
@@ -39,7 +39,7 @@ such as access tokens, database credentials, or private keys.
 Unlike CI/CD variables, which are always available to jobs by default,
 secrets must be explicitly requested by a job.
 
-You can [use secrets in CI/CD jobs](#use-secrets-in-job-scripts) or [outside of CI/CD for runtime workloads](non_cicd_access.md), such as Kubernetes, Terraform, or through the API.
+You can use secrets in [CI/CD jobs](#use-secrets-in-job-scripts) or [with external tools](external-tools.md) like Kubernetes and Terraform.
 
 GitLab Secrets Manager [consumes GitLab Credits](credit_usage.md).
 
@@ -229,6 +229,8 @@ To access secrets stored in the Secret Manager for a group:
 
 - Use the [`secrets`](../../yaml/_index.md#secrets) and `gitlab_secrets_manager` keywords.
 - Specify the group as a secret manager source by using the `source` field with the `group/` prefix followed by the `<full-path-to-group>`.
+  The group must be the project's group or one of its parent groups.
+  For example, a pipeline in a fork that belongs to another group cannot read the secret.
 
 For example:
 
@@ -266,14 +268,20 @@ which you can use like any other environment variable.
 
 Users with the Owner role in the project receive an email notification to rotate a secret on the day specified in a secret's configuration.
 
-## Access secrets from non-CI/CD workloads
+## Access secrets from external tools
 
-Workloads that do not run as GitLab CI/CD jobs can read secrets through the Secrets Manager API.
-For more information, see [Access secrets from non-CI/CD workloads](non_cicd_access.md).
+Applications and tools can read secrets through the Secrets Manager API.
+For more information, see [access secrets from external tools](external-tools.md).
 
 ## Manage secrets permissions
 
 ### For a project
+
+{{< history >}}
+
+- Write permission [updated](https://gitlab.com/gitlab-org/gitlab/-/work_items/630995) to separate create and update permissions in GitLab 19.6.
+
+{{< /history >}}
 
 Prerequisites:
 
@@ -288,11 +296,12 @@ To update the secrets permissions for a project:
 1. Expand **Visibility, project features, permissions**.
 1. Under **GitLab Secrets Manager**, in the **User permissions** section:
    - Select **Add** to add permissions rules for specific users or roles.
-   - You can set permission scopes to read metadata, read value, write (create & update), and delete secrets.
+   - You can set permission scopes to read metadata, read value, delete, create, and update secrets.
+     To select the update scope, you must also select the create scope.
    - Optional. Set an **Access expiration date** to make the permissions expire.
 
 For secrets managers enabled in GitLab 19.4 and later, users with the Maintainer role for the project have the
-read and write (create & update) permissions by default.
+read metadata, create, and update permissions by default.
 
 Users with the Developer role for the project have the read metadata and create permissions by default.
 The create permission does not include update, so these users can add secrets
@@ -305,6 +314,7 @@ Users with the Owner role can remove or change these default permissions.
 {{< history >}}
 
 - Top-level group setting [moved](https://gitlab.com/gitlab-org/gitlab/-/issues/605581) from **Settings** > **General** to **Settings** > **Secure** in GitLab 19.4
+- Write permission [updated](https://gitlab.com/gitlab-org/gitlab/-/work_items/630995) to separate create and update permissions in GitLab 19.6.
 
 {{< /history >}}
 
@@ -322,7 +332,8 @@ To update the secrets permissions for a group:
    - In a subgroup, select **Settings** > **General** and expand **Permissions and group features**.
 1. Under **GitLab Secrets Manager**, in the **User permissions** section:
    - Select **Add** to add permissions rules for specific users or roles.
-   - You can set permission scopes to read metadata, read value, write (create & update), and delete secrets.
+   - You can set permission scopes to read metadata, read value, delete, create, and update secrets.
+     To select the update scope, you must also select the create scope.
    - Optional. Set an **Access expiration date** to make the permissions expire.
 
 Users with the Owner role for the group always have permissions to perform all operations in the Secrets Manager.
@@ -388,6 +399,7 @@ To disable GitLab Secrets Manager:
 ## Related topics
 
 - [GitLab Secrets Manager credit usage](credit_usage.md)
+- [Rotate leaked tokens with GitLab Duo](rotate-leaked-tokens.md)
 - [Secret Audit Tool for Variables](https://gitlab.com/guided-explorations/secrets-management/secret-audit-tool-for-variables):
   A community tool that scans a GitLab group hierarchy for CI/CD variables whose names suggest they may hold credentials
   (passwords, tokens, API keys, and similar). It generates an HTML report to help you identify
@@ -456,3 +468,25 @@ Possible causes:
 
 To restore access, ask an instance administrator to add GitLab Secrets Manager to the
 instance subscription. Instances with a paid subscription can also start a free trial.
+
+### Error: `secret source group is not accessible from this project`
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/633509) in GitLab 19.6.
+
+{{< /history >}}
+
+A job fails with this error before it runs when a secret uses
+`source: group/<full-path-to-group>` and that group is not the project's group or one of its parent groups.
+For example, this happens in a pipeline for a merge request from a fork, because the pipeline runs in the fork project.
+
+GitLab still creates the pipeline. Only the jobs that use the secret fail.
+Other jobs in the pipeline run as usual.
+
+To resolve this error, do one of the following:
+
+- Change `source` to the project's group or one of its parent groups.
+- Use [`rules`](../../yaml/_index.md#rules) to run the job only in projects that can read the secret.
+  For example, if `source` is the top-level group `group/my-group`, use
+  `if: $CI_PROJECT_ROOT_NAMESPACE == "my-group"`.

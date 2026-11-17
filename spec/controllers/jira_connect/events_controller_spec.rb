@@ -4,6 +4,14 @@ require 'spec_helper'
 
 RSpec.describe JiraConnect::EventsController, :with_current_organization, feature_category: :integrations do
   shared_examples 'verifies asymmetric JWT token' do
+    it 'verifies the token against the base URL from the payload' do
+      expect(Atlassian::JiraConnect::Jwt::Asymmetric).to receive(:new)
+        .with(anything, anything, base_url: params[:baseUrl])
+        .and_return(instance_double(Atlassian::JiraConnect::Jwt::Asymmetric, valid?: false))
+
+      send_request
+    end
+
     context 'when token is valid' do
       include_context 'valid JWT token'
 
@@ -98,6 +106,114 @@ RSpec.describe JiraConnect::EventsController, :with_current_organization, featur
       let(:send_request) { subject }
     end
 
+    context 'when the jira connect domain allowlist is configured' do
+      shared_examples 'rejects the request' do
+        it 'returns 422 and does not create an installation' do
+          expect { subject }.not_to change { JiraConnectInstallation.count }
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        end
+      end
+
+      context 'when the base_url domain matches an allowlisted domain' do
+        before do
+          stub_application_setting(jira_connect_domain_allowlist: ['test.atlassian.net'])
+        end
+
+        it 'saves the jira installation data' do
+          expect { subject }.to change { JiraConnectInstallation.count }.by(1)
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when the base_url domain is not allowlisted' do
+        before do
+          stub_application_setting(jira_connect_domain_allowlist: ['other.atlassian.net'])
+        end
+
+        it_behaves_like 'rejects the request'
+
+        it 'logs the rejected lifecycle event' do
+          allow(Gitlab::IntegrationsLogger).to receive(:info)
+
+          subject
+
+          expect(Gitlab::IntegrationsLogger).to have_received(:info).with(
+            hash_including(
+              jira_client_key: client_key,
+              jira_errors: ['Jira domain is not allowlisted'],
+              jira_event_action: :installed,
+              message: 'JiraConnect lifecycle event rejected'
+            )
+          )
+        end
+      end
+
+      context 'when an installation already exists and its host is not allowlisted' do
+        let!(:existing_installation) do
+          create(
+            :jira_connect_installation,
+            base_url: base_url,
+            client_key: client_key,
+            organization: current_organization,
+            shared_secret: 'old-secret'
+          )
+        end
+
+        before do
+          stub_application_setting(jira_connect_domain_allowlist: ['other.atlassian.net'])
+        end
+
+        it 'returns 422 and leaves the installation unchanged' do
+          expect { subject }.not_to change { JiraConnectInstallation.count }
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+          expect(existing_installation.reload.shared_secret).to eq('old-secret')
+        end
+      end
+
+      context 'when the allowlist contains only the parent domain' do
+        let(:base_url) { 'https://company.atlassian.net' }
+
+        before do
+          stub_application_setting(jira_connect_domain_allowlist: ['atlassian.net'])
+        end
+
+        it_behaves_like 'rejects the request'
+      end
+
+      context 'when the base_url host case differs from the allowlisted domain' do
+        let(:base_url) { 'https://TEST.Atlassian.net' }
+
+        before do
+          stub_application_setting(jira_connect_domain_allowlist: ['test.atlassian.net'])
+        end
+
+        it 'saves the jira installation data' do
+          expect { subject }.to change { JiraConnectInstallation.count }.by(1)
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when base_url is blank' do
+        let(:base_url) { '' }
+
+        before do
+          stub_application_setting(jira_connect_domain_allowlist: ['test.atlassian.net'])
+        end
+
+        it_behaves_like 'rejects the request'
+      end
+
+      context 'when base_url is not a valid URI' do
+        let(:base_url) { 'not a url' }
+
+        before do
+          stub_application_setting(jira_connect_domain_allowlist: ['test.atlassian.net'])
+        end
+
+        it_behaves_like 'rejects the request'
+      end
+    end
+
     it 'saves the jira installation data' do
       expect { subject }.to change { JiraConnectInstallation.count }.by(1)
     end
@@ -119,6 +235,62 @@ RSpec.describe JiraConnect::EventsController, :with_current_organization, featur
       installation = JiraConnectInstallation.find_by_client_key_and_organization_id(client_key, current_organization.id)
 
       expect(installation.cloud_id).to eq('jira-cloud-id-xyz')
+    end
+
+    context 'when a native Forge installation exists for the same site' do
+      let_it_be(:cloud_id) { 'jira-cloud-id-xyz' }
+
+      let(:params) { super().merge(cloudId: cloud_id) }
+
+      context 'in the current organization' do
+        let_it_be(:native_installation) do
+          create(:jira_connect_installation, :forge, cloud_id: cloud_id, organization: current_organization)
+        end
+
+        it 'adopts the native row instead of creating a second installation', :aggregate_failures do
+          expect { subject }.not_to change { JiraConnectInstallation.count }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(native_installation.reload).to have_attributes(
+            client_key: client_key, shared_secret: shared_secret, base_url: base_url, display_url: display_url
+          )
+          expect(native_installation.forge_installation_xid).to be_present
+        end
+
+        it 'leaves the native row unchanged when adoption fails', :aggregate_failures do
+          post :installed, params: params.except(:sharedSecret)
+
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+          expect(native_installation.reload.client_key).to be_nil
+        end
+      end
+
+      context 'in the current organization with an instance_url' do
+        let_it_be(:native_installation) do
+          create(:jira_connect_installation, :forge,
+            cloud_id: cloud_id, organization: current_organization, instance_url: 'https://gitlab.example.com')
+        end
+
+        it 'forwards the installed event with the Connect credentials to the instance', :aggregate_failures do
+          forward = stub_request(:post, 'https://gitlab.example.com/-/jira_connect/events/installed')
+            .with(body: hash_including('clientKey' => client_key, 'sharedSecret' => shared_secret))
+
+          subject
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(forward).to have_been_requested
+        end
+      end
+
+      context 'in another organization' do
+        let_it_be(:native_installation) do
+          create(:jira_connect_installation, :forge, cloud_id: cloud_id, organization: create(:organization))
+        end
+
+        it 'creates a new installation' do
+          expect { subject }.to change { JiraConnectInstallation.count }.by(1)
+        end
+      end
     end
 
     context 'when the shared_secret param is missing' do
@@ -231,7 +403,7 @@ RSpec.describe JiraConnect::EventsController, :with_current_organization, featur
 
     shared_examples 'generates JWT validation claims' do
       specify do
-        expect_next_instance_of(Atlassian::JiraConnect::Jwt::Asymmetric, anything, expected_claims) do |asymmetric_jwt|
+        expect_next_instance_of(Atlassian::JiraConnect::Jwt::Asymmetric, anything, expected_claims, anything) do |asymmetric_jwt|
           allow(asymmetric_jwt).to receive(:valid?).and_return(true)
         end
 
@@ -381,6 +553,23 @@ RSpec.describe JiraConnect::EventsController, :with_current_organization, featur
         post_uninstalled
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
+      end
+
+      context 'when no installation matches the client key' do
+        let(:client_key) { 'unknown-client-key' }
+
+        it 'logs the event and returns ok without calling the DestroyService' do
+          expect(JiraConnectInstallations::DestroyService).not_to receive(:execute)
+          expect(Gitlab::IntegrationsLogger).to receive(:info).with(
+            hash_including(
+              jira_event_action: :uninstall, jira_client_key: client_key, jira_errors: ['Installation not found']
+            )
+          )
+
+          post_uninstalled
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
       end
     end
   end

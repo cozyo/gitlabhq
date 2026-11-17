@@ -108,17 +108,17 @@ The **primary** site uses the `access_key` field to look up the corresponding
 ### File transfers
 
 When the **secondary** site wishes to download a file, the JWT payload
-contains additional information to identify the file
-request. This ensures that the **secondary** site downloads the right
-file for the right database ID. For example, for an LFS object, the
-request must also include the SHA256 sum of the file. An example JWT
-payload looks like:
+identifies the file by its replicable name and database ID. This ensures
+that the **secondary** site downloads the right file for the right database ID.
+The framework builds this payload in `Gitlab::Geo::Replicator#replicable_params`,
+so a new blob replicator does not add its own fields. An example JWT payload
+for an LFS object looks like:
 
 ```json
-{"data": {"sha256": "31806bb23580caab78040f8c45d329f5016b0115"}, "iat": "1234567890"}
+{"data": {"replicable_name": "lfs_object", "replicable_id": 42}, "iat": "1234567890"}
 ```
 
-If the requested file matches the requested SHA256 sum, then the Geo
+If the JWT data matches the requested replicable and the file exists,
 **primary** site sends data via the X-Sendfile
 feature, which allows NGINX to handle the file transfer without tying
 up Rails or Workhorse.
@@ -197,8 +197,9 @@ Redis on the **secondary** site works the same as on the **primary**
 site. It is used for caching, storing sessions, and other persistent
 data.
 
-Redis data replication between **primary** and **secondary** site is
-not used, so sessions and so on, aren't shared between sites.
+Geo does not replicate Redis data between sites. Each site has its own
+sessions, caches, and exclusive leases. Do not assume that data written
+to Redis on the **primary** site exists on the **secondary** site.
 
 ## Object Storage
 
@@ -325,9 +326,9 @@ codebase.
 The class method `.current_node` returns the `GeoNode` record for the
 current site.
 
-We use the `host`, `port`, and `relative_url_root` values from
-`gitlab.yml` and search in the database to identify which site we are
-in (see `GeoNode.current_node`).
+`GeoNode.current_node` finds the `GeoNode` record whose name matches
+`geo.node_name` in `gitlab.yml` (`geo_node_name` in `gitlab.rb`).
+When `geo.node_name` is not set, it defaults to the external URL of the site.
 
 #### Primary or secondary
 
@@ -335,8 +336,11 @@ To determine whether the current site is a **primary** site or a
 **secondary** site use the `.primary?` and `.secondary?` class
 methods.
 
-It is possible for these methods to both return `false` on a site when
-the site is not enabled. See [Enablement](#enablement).
+These methods both return `false` on a site when:
+
+- No Geo site exists. See [Enablement](#enablement).
+- The name of the current site does not match any Geo site.
+  See [Current site](#current-site).
 
 #### Geo Database configured?
 
@@ -349,11 +353,11 @@ bootstrapping of a new site.
 
 #### Enablement
 
-We consider Geo feature enabled when the user has a valid license with the
-feature included, and they have at least one site defined at the Geo Nodes
-screen.
+`Gitlab::Geo.enabled?` returns `true` when at least one Geo site exists.
+It does not check the license. When the license expires, `.enabled?`,
+`.primary?`, and `.secondary?` keep their values.
 
-See `Gitlab::Geo.enabled?` and `Gitlab::Geo.license_allows?` methods.
+To check that the license includes Geo, use `Gitlab::Geo.license_allows?`.
 
 #### Read-only
 
@@ -373,7 +377,7 @@ so we don't need to take any extra step for that.
 
 ## Ensuring a new feature has Geo support
 
-Geo depends on PostgreSQL replication of the main and CI databases, so if you add a new table or field, it should already work on secondary Geo sites.
+Geo depends on PostgreSQL replication of the main and CI databases. A new table or column in those databases replicates to secondary Geo sites with no Geo work. This covers only the database rows.
 
 However, if you introduce a new kind of data which is stored outside of the main and CI PostgreSQL databases, then you need to ensure that this data is replicated and verified by Geo. This is necessary for customers to be able to rely on their secondary sites for [disaster recovery](../administration/geo/disaster_recovery/_index.md).
 

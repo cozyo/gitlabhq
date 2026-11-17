@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to apply security policies and compliance frameworks across multiple groups and projects from a single, centralized location.
 title: Instance-wide compliance and security policy management
 ---
@@ -86,6 +86,12 @@ curl --request GET \
 For more information, see the [policy settings API documentation](../api/compliance_policy_settings.md).
 
 The selected group becomes your compliance and security policy group, serving as the central place to manage security policies and compliance frameworks across your instance.
+
+If the compliance and security policy group transfers to a different organization,
+the group is no longer the compliance and security policy group of its previous organization.
+GitLab removes the group's compliance frameworks from all projects, including projects in the group,
+the same as when you [change the compliance and security policy group](../user/compliance/compliance_frameworks/centralized_compliance_frameworks.md#changing-the-compliance-and-security-policy-group).
+To keep managing security policies and compliance frameworks centrally, designate a different group.
 
 ### Security policy management in the compliance and security policy group
 

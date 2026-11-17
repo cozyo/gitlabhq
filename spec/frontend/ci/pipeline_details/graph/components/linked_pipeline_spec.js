@@ -1,17 +1,18 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlButton, GlLoadingIcon, GlPopover } from '@gitlab/ui';
-import { createWrapper } from '@vue/test-utils';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
+import { hideGlTooltip } from '~/vue_shared/utils/tooltips';
 import { ACTION_FAILURE, UPSTREAM, DOWNSTREAM } from '~/ci/pipeline_details/graph/constants';
 import LinkedPipelineComponent from '~/ci/pipeline_details/graph/components/linked_pipeline.vue';
 import CancelPipelineMutation from '~/ci/pipeline_details/graphql/mutations/cancel_pipeline.mutation.graphql';
 import RetryPipelineMutation from '~/ci/pipeline_details/graphql/mutations/retry_pipeline.mutation.graphql';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import mockPipeline from './linked_pipelines_mock_data';
+
+jest.mock('~/vue_shared/utils/tooltips');
 
 describe('Linked pipeline', () => {
   let wrapper;
@@ -498,11 +499,11 @@ describe('Linked pipeline', () => {
       expect(wrapper.emitted('pipeline-clicked')).toHaveLength(1);
     });
 
-    it(`should emit ${BV_HIDE_TOOLTIP} to close the tooltip`, async () => {
-      const root = createWrapper(wrapper.vm.$root);
+    it('hides tooltips to close the tooltip', async () => {
       await findButton().vm.$emit('click');
 
-      expect(root.emitted(BV_HIDE_TOOLTIP)).toHaveLength(1);
+      expect(hideGlTooltip).toHaveBeenCalledTimes(1);
+      expect(hideGlTooltip).toHaveBeenCalledWith(expect.anything());
     });
 
     it('should emit downstream-hovered with job name on mouseover', () => {

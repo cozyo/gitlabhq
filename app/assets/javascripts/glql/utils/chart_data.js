@@ -69,6 +69,25 @@ export const dimensionValue = (node, dimension) => {
   return String(formatter?.(value) ?? '');
 };
 
+// Charts page by distinct `dimension` values rather than by row, so a page never splits a value
+// whose rows a second dimension stacks.
+export const dimensionValueCount = (nodes, dimension) =>
+  new Set(nodes.map((node) => dimensionValue(node, dimension))).size;
+
+// One page of a stacked chart's groups. Every series stays, even one with nothing on the page, so
+// series order (and so color) and any fold into Other are the same on every page.
+export const pageOfStacked = (stacked, page, size) => {
+  if (!size) return stacked;
+
+  const start = page * size;
+  const end = start + size;
+
+  return {
+    groups: stacked.groups.slice(start, end),
+    bars: stacked.bars.map((bar) => ({ ...bar, data: bar.data.slice(start, end) })),
+  };
+};
+
 // Year-less labels are ambiguous when a series crosses a calendar year, so
 // once buckets span two years (weekly and fixed-day: range ends included),
 // all labels carry the year. Cosmetic only - bucket identity is the raw value.

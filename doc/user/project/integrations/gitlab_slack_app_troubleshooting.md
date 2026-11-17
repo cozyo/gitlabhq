@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Work Items
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting GitLab for Slack app
 description: "Troubleshooting guide for the GitLab for Slack app. Covers common issues like missing projects and notification problems."
 ---
@@ -74,14 +74,14 @@ Use the message text to identify the cause and apply the fix.
 | Slack message | Cause | Fix |
 |---|---|---|
 | Lock emoji (🔒) and an authorization prompt | Your Slack account is not linked to a GitLab account. | Complete the authorization flow to link your Slack and GitLab accounts. |
-| `"You do not have access to this feature yet"` | The `slack_duo_agent` feature flag is not enabled for your account. | Ask an administrator to enable the feature flag for your user. |
 | `"This feature requires experiment and beta GitLab Duo features to be turned on"` | Experiment and beta GitLab Duo features are turned off. | Turn on [beta and experimental features](../../gitlab_duo/turn_on_off.md#turn-on-beta-and-experimental-features). On GitLab.com, this setting is for the top-level group. On GitLab Self-Managed and GitLab Dedicated, it is for the instance. |
 | `"This feature requires GitLab Duo Agent Platform"` | Your account does not have a GitLab Duo Agent Platform license. | Check your GitLab Duo entitlement with your administrator. |
 | `"Set your default Duo namespace in your preferences"` | Your GitLab account has no default GitLab Duo namespace configured. | Set a default GitLab Duo namespace in your GitLab preferences. On GitLab.com, you must have an active GitLab Duo add-on seat in the namespace. |
-| `"The <flow_name> flow is not turned on for your namespace"` | The foundational GitLab Duo flow that GitLab Duo in Slack uses is not turned on for your namespace. | Ask a group owner to turn on the flow named in the message in GitLab Duo Agent Platform settings. |
+| `"The <flow_name> flow is turned off in <namespace>"` | The flow is turned off in the top-level group of your default GitLab Duo namespace. Turning on the flow for a project or subgroup has no effect on GitLab Duo in Slack. | Ask an Owner of the group named in the message to turn on the flow in the group GitLab Duo settings. If the message names the wrong group, change your default GitLab Duo namespace in your GitLab preferences. |
+| `"Foundational flows are turned off in <namespace>"` | The **Allow foundational flows** setting is turned off in the top-level group of your default GitLab Duo namespace. | Ask an Owner of the group named in the message to turn on **Allow foundational flows** and the flow named in the message in the group GitLab Duo settings. If the message names the wrong group, change your default GitLab Duo namespace in your GitLab preferences. |
 | `"Could not set up the service account…"` | The service account for your namespace could not be provisioned. | Check your namespace GitLab Duo configuration and service account provisioning. |
 | `"Could not set up the workspace project…"` | GitLab could not find or create the `duo-workspace` project in your namespace. | Verify that you can create projects in the namespace. Your role and the namespace `project_creation_level` setting must allow project creation. |
-| `"Failed to start the GitLab Duo session"` or `"Something went wrong…"` | The GitLab Duo flow trigger or execution failed. | Check the CI job logs and GitLab integration logs for details. |
+| `"Failed to start the GitLab Duo session"` or `"Something went wrong…"` | The GitLab Duo flow failed to start or run. | Check the CI job logs and GitLab integration logs for details. |
 
 ### Debugging tips for GitLab Duo `@mention`
 

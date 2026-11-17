@@ -3,6 +3,10 @@ import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { useFileBrowser } from '~/diffs/stores/file_browser';
 import { DiffFile } from '~/rapid_diffs/web_components/diff_file';
 import { initFileFinder } from '~/rapid_diffs/app/init_file_finder';
+import { addShortcutsExtension } from '~/behaviors/shortcuts';
+import { Mousetrap } from '~/lib/mousetrap';
+
+jest.mock('~/behaviors/shortcuts');
 
 jest.mock('~/vue_shared/components/file_finder/index.vue', () => ({
   name: 'FindFile',
@@ -86,5 +90,15 @@ describe('initFileFinder', () => {
     const vm = initFileFinder();
 
     expect(vm.isLoadingFileBrowser).toBe(true);
+  });
+
+  it('binds the go-to-file hotkey through a shortcuts extension', () => {
+    const vm = initFileFinder();
+    const [[Extension]] = addShortcutsExtension.mock.calls;
+
+    new Extension(); // eslint-disable-line no-new
+    Mousetrap.trigger('t');
+
+    expect(vm.visible).toBe(true);
   });
 });

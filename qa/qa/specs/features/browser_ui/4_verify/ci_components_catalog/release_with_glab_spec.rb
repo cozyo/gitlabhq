@@ -59,7 +59,7 @@ module QA
             expect(show).to have_component_name('new_component')
             expect(show).to have_input(
               name: 'scanner-output',
-              required: 'false',
+              required: false,
               type: 'string',
               description: '',
               default: 'json'
@@ -114,7 +114,7 @@ module QA
             expect(show).to have_component_name('new_component')
             expect(show).to have_input(
               name: 'scanner-output',
-              required: 'false',
+              required: false,
               type: 'string',
               description: '',
               default: 'json'

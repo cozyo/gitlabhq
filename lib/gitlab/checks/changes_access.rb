@@ -123,9 +123,7 @@ module Gitlab
 
       def single_access_checks!
         # Iterate over all changes to find if user allowed all of them to be applied
-        single_change_accesses.each do |single_change_access|
-          single_change_access.validate!
-        end
+        single_change_accesses.each(&:validate!)
       end
 
       def bulk_access_checks!
@@ -154,7 +152,8 @@ module Gitlab
 
       def changes_access_logger
         @changes_access_logger ||= ChangesAccessLogger.new(
-          project: project
+          project: project,
+          total_ref_count: changes.length
         )
       end
     end

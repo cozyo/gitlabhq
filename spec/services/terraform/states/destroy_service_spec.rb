@@ -78,6 +78,21 @@ RSpec.describe Terraform::States::DestroyService, feature_category: :infrastruct
           execute
         end
       end
+
+      context 'when permanent: true' do
+        subject(:execute) { described_class.new(state, permanent: true).execute }
+
+        before do
+          state.update!(deleted_at: Terraform::State::GRACE_PERIOD.ago + 1.second)
+        end
+
+        it 'skips the grace period check and destroys the state' do
+          expect(file).to receive(:remove!).once
+          expect(state).to receive(:destroy!)
+
+          execute
+        end
+      end
     end
 
     context 'when the state is not marked for deletion' do
@@ -87,6 +102,16 @@ RSpec.describe Terraform::States::DestroyService, feature_category: :infrastruct
         expect(state).not_to receive(:destroy!)
 
         execute
+      end
+
+      context 'when permanent: true' do
+        subject(:execute) { described_class.new(state, permanent: true).execute }
+
+        it 'still requires deleted_at to be set' do
+          expect(state).not_to receive(:destroy!)
+
+          execute
+        end
       end
     end
   end

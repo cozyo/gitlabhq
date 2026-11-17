@@ -5,6 +5,7 @@ import { getAdaptiveStatusColor } from '~/lib/utils/color_utils';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { isUserBusy } from '~/set_status_modal/utils';
 import { REFERENCE_TYPES } from '~/content_editor/constants/reference_types';
+import { NOTEABLE_ROLE_LABELS } from '~/vue_shared/constants';
 import { s__ } from '~/locale';
 
 export default {
@@ -67,6 +68,7 @@ export default {
   data() {
     return {
       selectedIndex: -1,
+      itemsQuery: this.query,
     };
   },
 
@@ -143,14 +145,27 @@ export default {
       return this.nodeType === REFERENCE_TYPES.EMOJI;
     },
 
+    isDuoCodeReviewDepth() {
+      return this.nodeProps.referenceType === REFERENCE_TYPES.DUO_CODE_REVIEW_DEPTH;
+    },
+
     shouldSelectFirstItem() {
       return this.items.length && this.query;
     },
   },
 
   watch: {
-    items() {
-      this.selectedIndex = this.shouldSelectFirstItem ? 0 : -1;
+    items(items, oldItems) {
+      // Refined results replace the items without changing the query, so keep the
+      // highlighted item, or Enter could insert one the user did not pick.
+      const refreshed = this.query === this.itemsQuery;
+      this.itemsQuery = this.query;
+      const highlighted = refreshed && oldItems[this.selectedIndex];
+      const text = highlighted && this.getText(highlighted);
+      const kept = text ? items.findIndex((item) => this.getText(item) === text) : -1;
+
+      if (kept >= 0) this.selectedIndex = kept;
+      else this.selectedIndex = this.shouldSelectFirstItem ? 0 : -1;
     },
     async selectedIndex(val) {
       // wait for the DOM to update before scrolling
@@ -174,6 +189,7 @@ export default {
 
     getText(item) {
       if (this.isEmoji) return item.emoji.e;
+      if (this.isDuoCodeReviewDepth) return `${this.char}${item.name}`;
 
       switch (this.isReference && this.nodeProps.referenceType) {
         case REFERENCE_TYPES.USER:
@@ -313,8 +329,15 @@ export default {
       }
     },
 
+    userTitle(item) {
+      const badgeLabels = this.userBadges(item)
+        .map(({ label }) => label)
+        .join(', ');
+      return [item.username, this.avatarSubLabel(item), badgeLabels].filter(Boolean).join('\n');
+    },
+
     avatarSubLabel(item) {
-      return item.count ? `${item.name} (${item.count})` : item.name;
+      return item.count && !item.mentionsDisabled ? `${item.name} (${item.count})` : item.name;
     },
 
     highlight(text) {
@@ -328,6 +351,9 @@ export default {
 
     userBadges(item) {
       const badges = [];
+      if (item.blocked) {
+        badges.push({ variant: 'neutral', label: s__('UserProfile|Blocked') });
+      }
       if (item.availability && isUserBusy(item.availability)) {
         badges.push({ variant: 'warning', label: s__('UserProfile|Busy') });
       }
@@ -338,12 +364,16 @@ export default {
     },
   },
   safeHtmlConfig: { ALLOWED_TAGS: ['strong'], ALLOW_DATA_ATTR: false },
+  NOTEABLE_ROLE_LABELS,
 };
 </script>
 
 <template>
   <div class="gl-new-dropdown-container content-editor-suggestions-dropdown">
-    <div v-if="!loading && items.length > 0" class="gl-new-dropdown-panel gl-relative !gl-block">
+    <div
+      v-if="!loading && items.length > 0"
+      class="gl-new-dropdown-panel content-editor-suggestions-panel gl-relative !gl-block"
+    >
       <div class="gl-new-dropdown-inner">
         <ul
           id="content-editor-suggestions"
@@ -366,34 +396,51 @@ export default {
               type="button"
               role="option"
               :aria-selected="index === selectedIndex ? 'true' : 'false'"
-              class="gl-new-dropdown-item-content"
+              class="gl-new-dropdown-item-content content-editor-suggestions-item-content"
               @click="selectItem(index)"
             >
-              <div class="gl-new-dropdown-item-text-wrapper">
-                <span v-if="isUser" class="gl-flex gl-items-center gl-gap-3">
+              <div class="gl-new-dropdown-item-text-wrapper gl-wrap-anywhere">
+                <span v-if="isUser" class="gl-flex gl-items-center" :title="userTitle(item)">
                   <gl-avatar
                     :src="item.avatar_url"
                     :entity-name="item.username"
                     :size="24"
                     :shape="item.type === 'Group' ? 'rect' : 'circle'"
+                    :alt="''"
+                    class="gl-mr-3 gl-shrink-0"
                   />
-                  <span class="gl-flex gl-flex-col">
-                    <span class="gl-flex gl-items-center gl-gap-2">
-                      <span v-safe-html:[$options.safeHtmlConfig]="highlight(item.username)"></span>
+                  <span class="gl-flex gl-min-w-0 gl-grow gl-items-baseline gl-gap-2">
+                    <span
+                      class="content-editor-suggestions-member-names gl-grid gl-min-w-0 gl-items-baseline gl-gap-2"
+                    >
+                      <span class="gl-truncate gl-font-bold">{{ item.username }}</span>
+                      <span class="content-editor-suggestions-secondary-text gl-truncate"
+                        ><span class="gl-sr-only">, </span>{{ avatarSubLabel(item) }}</span
+                      >
+                    </span>
+                    <template v-for="badge in userBadges(item)">
+                      <span :key="`${badge.label}-separator`" class="gl-sr-only">, </span>
                       <gl-badge
-                        v-for="badge in userBadges(item)"
                         :key="badge.label"
                         :variant="badge.variant"
                         size="sm"
-                        class="gl-ml-0"
+                        class="gl-shrink-0"
                       >
                         {{ badge.label }}
                       </gl-badge>
-                    </span>
+                    </template>
+                    <gl-icon
+                      v-if="item.mentionsDisabled"
+                      name="notifications-off"
+                      class="gl-shrink-0 gl-self-center"
+                    />
                     <small
-                      v-safe-html:[$options.safeHtmlConfig]="highlight(avatarSubLabel(item))"
-                      class="gl-text-subtle"
-                    ></small>
+                      v-if="$options.NOTEABLE_ROLE_LABELS[item.role]"
+                      class="content-editor-suggestions-secondary-text gl-ml-auto gl-shrink-0 gl-pl-3 gl-text-sm"
+                    >
+                      <span class="gl-sr-only">, </span
+                      >{{ $options.NOTEABLE_ROLE_LABELS[item.role] }}
+                    </small>
                   </span>
                 </span>
                 <span v-if="isIssue || isIssueAlternative || isWorkItem || isMergeRequest">
@@ -435,6 +482,10 @@ export default {
                 <span v-if="isType">
                   <gl-icon class="gl-mr-2" :name="item.iconName" :size="12" />
                   <span v-safe-html:[$options.safeHtmlConfig]="highlight(item.name)"></span>
+                </span>
+                <span v-if="isDuoCodeReviewDepth">
+                  <span class="gl-font-bold">{{ item.header }}</span>
+                  <small class="gl-text-subtle">{{ item.description }}</small>
                 </span>
                 <span v-if="isMilestone">
                   <span v-safe-html:[$options.safeHtmlConfig]="highlight(item.title)"></span>

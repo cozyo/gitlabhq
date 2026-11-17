@@ -16,6 +16,9 @@ require 'sprockets/railtie'
 
 require 'gitlab/utils/all'
 require 'banzai/all'
+require 'gitlab/diff/all'
+require 'gitlab/platform/core/all'
+require 'gitlab/platform/database/all'
 require 'gitlab/email_handler'
 
 require_relative 'freeze_gems'
@@ -99,6 +102,8 @@ module Gitlab
     # config/initializers/query_logs.rb.
     config.active_record.query_log_tags_enabled = true
     config.active_record.query_log_tags_format = :legacy
+
+    config.action_controller.live_streaming_excluded_keys = [:gitlab_markdown_cache_refresh_batch]
 
     require_dependency Rails.root.join('lib/gitlab')
     require_dependency Rails.root.join('lib/gitlab/action_cable/config')
@@ -187,8 +192,17 @@ module Gitlab
       config.paths['config/routes'].unshift "#{config.root}/#{dir}/config/routes"
     end
 
+    # Each domains/<name> (and its ee/ half) mirrors the top-level layout, so moved
+    # files keep their path relative to the Zeitwerk root and constants are unchanged.
+    domain_dirs = ->(glob) do
+      Dir[config.root.join(glob)].map { |path| Pathname(path).dirname.relative_path_from(config.root).to_s }.uniq.sort
+    end
+
+    domain_dirs.call('domains/*/{app,lib}').each { |dir| load_paths.call(dir: dir) }
+
     Gitlab.ee do
       load_paths.call(dir: 'ee')
+      domain_dirs.call('domains/*/ee/{app,lib}').each { |dir| load_paths.call(dir: dir) }
     end
 
     Gitlab.jh do
@@ -341,6 +355,7 @@ module Gitlab
     config.assets.precompile << "page_bundles/admin/geo_sites.css"
     config.assets.precompile << "page_bundles/alert_management_details.css"
     config.assets.precompile << "page_bundles/alert_management_settings.css"
+    config.assets.precompile << "page_bundles/analytics_dashboards.css"
     config.assets.precompile << "page_bundles/billings.css"
     config.assets.precompile << "page_bundles/boards.css"
     config.assets.precompile << "page_bundles/branches.css"
@@ -354,7 +369,6 @@ module Gitlab
     config.assets.precompile << "page_bundles/compare_rapid_diffs.css"
     config.assets.precompile << "page_bundles/continuous_deployment.css"
     config.assets.precompile << "page_bundles/cycle_analytics.css"
-    config.assets.precompile << "page_bundles/dashboard.css"
     config.assets.precompile << "page_bundles/dashboard_projects.css"
     config.assets.precompile << "page_bundles/design_management.css"
     config.assets.precompile << "page_bundles/dev_ops_reports.css"
@@ -363,7 +377,6 @@ module Gitlab
     config.assets.precompile << "page_bundles/error_tracking_details.css"
     config.assets.precompile << "page_bundles/escalation_policies.css"
     config.assets.precompile << "page_bundles/explore_analytics_dashboards.css"
-    config.assets.precompile << "page_bundles/graph_charts.css"
     config.assets.precompile << "page_bundles/graphql_explorer.css"
     config.assets.precompile << "page_bundles/group_edit.css"
     config.assets.precompile << "page_bundles/group.css"
@@ -629,6 +642,12 @@ module Gitlab
 
     if defined?(FactoryBotRails)
       config.factory_bot.definition_file_paths << 'ee/spec/factories' if Gitlab.ee?
+      config.factory_bot.definition_file_paths.concat(Dir[config.root.join('domains/*/spec/factories')])
+
+      if Gitlab.ee?
+        config.factory_bot.definition_file_paths.concat(Dir[config.root.join('domains/*/ee/spec/factories')])
+      end
+
       config.factory_bot.definition_file_paths << 'jh/spec/factories' if Gitlab.jh?
     end
 

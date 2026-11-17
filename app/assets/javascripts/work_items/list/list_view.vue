@@ -14,13 +14,12 @@ import produce from 'immer';
 import { isEmpty } from 'lodash-es';
 import IssueCardStatistics from 'ee_else_ce/work_items/list/components/issue_card_statistics.vue';
 import IssueCardTimeInfo from 'ee_else_ce/work_items/list/components/issue_card_time_info.vue';
-import { convertToSearchQuery, getInitialPageParams } from 'ee_else_ce/work_items/list/utils';
+import { getInitialPageParams } from 'ee_else_ce/work_items/list/utils';
 import getWorkItemsQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_full.query.graphql';
 import getWorkItemsSlimQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_slim.query.graphql';
 import getWorkItemsRestQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_rest.query.graphql';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { evictNamespaceWorkItems } from '~/work_items/list/graphql/cache_updates';
-import { STATUS_OPEN } from '~/issues/constants';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
 import PageSizeSelector from '~/vue_shared/components/page_size_selector.vue';
 import { RELATIVE_POSITION_ASC, CREATED_DESC } from '~/work_items/list/constants';
@@ -39,6 +38,7 @@ import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import UserCalloutDismisser from '~/vue_shared/components/user_callout_dismisser.vue';
 import workItemsReorderMutation from '~/work_items/graphql/work_items_reorder.mutation.graphql';
 import { getParameterByName, removeParams, updateHistory } from '~/lib/utils/url_utility';
+import WorkItemTicketModal from '../components/work_item_ticket_modal.vue';
 import {
   STATE_CLOSED,
   WORK_ITEM_TYPE_NAME_TICKET,
@@ -79,6 +79,7 @@ export default {
     GlSkeletonLoader,
     GlAlert,
     UserCalloutDismisser,
+    WorkItemTicketModal,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -136,11 +137,6 @@ export default {
       required: false,
       default: DEFAULT_PAGE_SIZE,
     },
-    filterTokens: {
-      type: Array,
-      required: false,
-      default: () => [],
-    },
     apiFilterParams: {
       type: Object,
       required: false,
@@ -152,10 +148,6 @@ export default {
     },
     isSortKeyInitialized: {
       type: Boolean,
-      required: true,
-    },
-    state: {
-      type: String,
       required: true,
     },
     activeItem: {
@@ -200,11 +192,7 @@ export default {
       return this.isManualOrdering ? VueDraggable : 'ul';
     },
     workItems() {
-      const combined = combineWorkItemLists(
-        this.workItemsSlim,
-        this.workItemsFull,
-        !this.useRestApi && Boolean(this.glFeatures.workItemFeaturesField),
-      );
+      const combined = combineWorkItemLists(this.workItemsSlim, this.workItemsFull);
       const sortKey = this.queryVariables.sort || CREATED_DESC;
       return getSortedWorkItems(combined, sortKey);
     },
@@ -228,15 +216,6 @@ export default {
     isServiceDeskList() {
       return this.workItemType === WORK_ITEM_TYPE_NAME_TICKET;
     },
-    hasSearch() {
-      return Boolean(this.searchQuery);
-    },
-    isOpenTab() {
-      return this.state === STATUS_OPEN;
-    },
-    searchQuery() {
-      return convertToSearchQuery(this.filterTokens);
-    },
     showPaginationControls() {
       return !this.isLoading && (this.pageInfo.hasNextPage || this.pageInfo.hasPreviousPage);
     },
@@ -254,6 +233,9 @@ export default {
     },
     shouldLoad() {
       return !this.isInitialLoadComplete || (!this.isSortKeyInitialized && !this.error);
+    },
+    showTicketModal() {
+      return this.glFeatures.workItemTicketMigration && this.isServiceDeskList;
     },
   },
   watch: {
@@ -380,7 +362,6 @@ export default {
         .catch((error) => {
           this.$emit('set-error', s__('WorkItem|An error occurred while reordering work items.'));
           Sentry.captureException(error);
-          throw error;
         });
     },
     updateWorkItemsCache(cache, oldIndex, newIndex) {
@@ -462,6 +443,14 @@ export default {
       });
       scrollUp();
     },
+    // Runs when the page size saved in local storage is restored on load.
+    // This corrects the URL rather than navigating, so the parent replaces the
+    // current history entry instead of adding one.
+    handleStoredPageSize(pageSize) {
+      this.$emit('set-page-size', pageSize);
+      this.$emit('set-page-params', getInitialPageParams(pageSize), { replace: true });
+      scrollUp();
+    },
     handlePreviousPage() {
       this.$emit('set-page-params', {
         beforeCursor: this.pageInfo.startCursor,
@@ -500,6 +489,12 @@ export default {
     :class="{ 'work-item-list-container': !isServiceDeskList }"
     class="issuable-list-container"
   >
+    <user-callout-dismisser v-if="showTicketModal" feature-name="work_item_ticket_migration">
+      <template #default="{ dismiss, shouldShowCallout }">
+        <work-item-ticket-modal v-if="shouldShowCallout" @hide="dismiss" />
+      </template>
+    </user-callout-dismisser>
+
     <issuable-bulk-edit-sidebar :expanded="showBulkEditSidebar">
       <template #bulk-edit-actions>
         <gl-button
@@ -620,13 +615,7 @@ export default {
         </issuable-item>
       </component>
       <template v-if="!error && workItems.length === 0">
-        <slot
-          name="list-empty-state"
-          :has-search="hasSearch"
-          :is-open-tab="isOpenTab"
-          :with-tabs="false"
-        >
-        </slot>
+        <slot name="list-empty-state"></slot>
       </template>
     </template>
 
@@ -646,7 +635,7 @@ export default {
         v-if="showPageSizeSelector"
         :value="pageSize"
         :storage-key="$options.constants.PAGE_SIZE_STORAGE_KEY"
-        @input="handlePageSizeChange"
+        @input="handleStoredPageSize"
       >
         <page-size-selector
           :value="pageSize"

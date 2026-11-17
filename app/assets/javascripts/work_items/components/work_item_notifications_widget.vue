@@ -6,7 +6,6 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { __, s__ } from '~/locale';
 import toast from '~/vue_shared/plugins/global_toast';
 import { isLoggedIn } from '~/lib/utils/common_utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 import getWorkItemNotificationsByIdQuery from '../graphql/get_work_item_notifications_by_id.query.graphql';
 import updateWorkItemNotificationsMutation from '../graphql/update_work_item_notifications.mutation.graphql';
@@ -20,6 +19,7 @@ export default {
     notificationOff: s__('WorkItem|Notifications turned off.'),
     labelOn: __('Notifications are on'),
     labelOff: __('Notifications are off'),
+    label: __('Notifications'),
   },
   components: {
     GlButton,
@@ -28,7 +28,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     workItemId: {
       type: String,
@@ -50,7 +49,7 @@ export default {
       variables() {
         return {
           id: this.workItemId,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -93,7 +92,7 @@ export default {
               id: this.workItemId,
               subscribed,
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+            useWorkItemFeatures: true,
           },
           optimisticResponse: {
             workItemSubscribe: {
@@ -101,14 +100,10 @@ export default {
               workItem: {
                 __typename: 'WorkItem',
                 id: this.workItemId,
-                ...(this.glFeatures?.workItemFeaturesField
-                  ? {
-                      features: {
-                        __typename: 'WorkItemFeatures',
-                        notifications: notificationWidget,
-                      },
-                    }
-                  : { widgets: [notificationWidget] }),
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  notifications: notificationWidget,
+                },
               },
             },
           },
@@ -142,7 +137,7 @@ export default {
     :selected="workItemNotificationsSubscribed"
     data-testid="subscribe-button"
     :data-subscribed="workItemNotificationsSubscribedStateText"
-    :aria-label="notificationTooltip"
+    :aria-label="$options.i18n.label"
     :aria-pressed="workItemNotificationsSubscribedStateText"
     class="btn-icon"
     @click="toggleNotifications(!workItemNotificationsSubscribed)"

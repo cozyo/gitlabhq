@@ -8,7 +8,6 @@ class Label < ApplicationRecord
   include Sortable
   include FromUnion
   include Presentable
-  include EachBatch
   include BatchNullifyDependentAssociations
 
   DESCRIPTION_LENGTH_MAX = 512.kilobytes

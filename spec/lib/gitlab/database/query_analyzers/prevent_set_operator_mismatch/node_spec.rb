@@ -12,7 +12,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Nod
 
   describe '.descendants' do
     context 'with a block' do
-      it do
+      it 'yields each descendant of the from clause' do
         nodes = []
         described_class.descendants(node.from_clause) do |node|
           nodes << node.class

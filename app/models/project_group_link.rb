@@ -2,7 +2,6 @@
 
 class ProjectGroupLink < ApplicationRecord
   include Expirable
-  include EachBatch
   include AfterCommitQueue
 
   belongs_to :project

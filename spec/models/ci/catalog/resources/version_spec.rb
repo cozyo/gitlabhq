@@ -63,7 +63,7 @@ RSpec.describe Ci::Catalog::Resources::Version, feature_category: :pipeline_comp
       with_them do
         let(:catalog_version) { build(:ci_catalog_resource_version, semver: version) }
 
-        it do
+        it 'parses the semver into its major, minor, patch and prerelease parts' do
           expect(catalog_version.semver_major).to be semver_major
           expect(catalog_version.semver_minor).to be semver_minor
           expect(catalog_version.semver_patch).to be semver_patch

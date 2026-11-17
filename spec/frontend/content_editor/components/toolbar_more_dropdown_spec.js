@@ -20,7 +20,7 @@ describe('content_editor/components/toolbar_more_dropdown', () => {
     tiptapEditor = createTestEditor({
       extensions: [Diagram, HorizontalRule],
     });
-    contentEditor = { drawioEnabled: true, supportsTableOfContents: true };
+    contentEditor = { drawioEnabled: true, supportsTableOfContents: true, iframeEnabled: true };
     eventHub = eventHubFactory();
   };
 
@@ -55,6 +55,7 @@ describe('content_editor/components/toolbar_more_dropdown', () => {
     ${'Horizontal rule'}        | ${'horizontalRule'}  | ${'setHorizontalRule'}     | ${[]}
     ${'Create or edit diagram'} | ${'drawioDiagram'}   | ${'createOrEditDiagram'}   | ${[]}
     ${'Embedded view'}          | ${'glqlView'}        | ${'insertGLQLView'}        | ${[]}
+    ${'Embedded content'}       | ${'iframe'}          | ${'insertIframe'}          | ${[]}
   `('when option $name is clicked', ({ name, command, contentType, params }) => {
     let commands;
     let btn;
@@ -85,6 +86,13 @@ describe('content_editor/components/toolbar_more_dropdown', () => {
     expect(wrapper.findByRole('button', { name: 'Create or edit diagram' }).exists()).toBe(false);
   });
 
+  it('does not show the embedded content option when iframes are disabled', () => {
+    contentEditor.iframeEnabled = false;
+    buildWrapper();
+
+    expect(wrapper.findByRole('button', { name: 'Embedded content' }).exists()).toBe(false);
+  });
+
   it('does not show TOC option when supportsTableOfContents is false', () => {
     contentEditor.supportsTableOfContents = false;
     buildWrapper();
@@ -102,6 +110,7 @@ describe('content_editor/components/toolbar_more_dropdown', () => {
     ${'Task list'}              | ${'list-task'}
     ${'Horizontal rule'}        | ${'dash'}
     ${'Embedded view'}          | ${'kind'}
+    ${'Embedded content'}       | ${'live-preview'}
     ${'Mermaid diagram'}        | ${'diagram'}
     ${'PlantUML diagram'}       | ${'diagram'}
     ${'Create or edit diagram'} | ${'pencil-square'}

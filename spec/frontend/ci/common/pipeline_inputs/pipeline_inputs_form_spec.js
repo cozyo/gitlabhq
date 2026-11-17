@@ -15,15 +15,13 @@ import PipelineInputsPreviewDrawer from '~/ci/common/pipeline_inputs/pipeline_in
 import getPipelineInputsQuery from '~/ci/common/pipeline_inputs/graphql/queries/pipeline_creation_inputs.query.graphql';
 import { CI_FORM_MAX_POLLING_TIME, CI_FORM_POLLING_INTERVAL } from '~/ci/constants';
 
-/** mock data to be replaced with fixtures - https://gitlab.com/gitlab-org/gitlab/-/issues/525243 */
-import {
-  mockPipelineInputsResponse,
-  mockEmptyInputsResponse,
-  mockPipelineInputsErrorResponse,
-  mockPipelineInputsWithRules,
-  mockPipelineInputsWithComplexRules,
-  mockPipelineInputsWithChainedRules,
-} from './mock_data';
+import mockPipelineInputsResponse from 'test_fixtures/graphql/ci/common/pipeline_inputs/pipeline_creation_inputs.query.graphql.basic.json';
+import mockPipelineInputsWithRules from 'test_fixtures/graphql/ci/common/pipeline_inputs/pipeline_creation_inputs.query.graphql.rules.json';
+import mockPipelineInputsWithComplexRules from 'test_fixtures/graphql/ci/common/pipeline_inputs/pipeline_creation_inputs.query.graphql.complex_rules.json';
+import mockPipelineInputsWithChainedRules from 'test_fixtures/graphql/ci/common/pipeline_inputs/pipeline_creation_inputs.query.graphql.chained_rules.json';
+import mockPipelineInputsWithArrayRules from 'test_fixtures/graphql/ci/common/pipeline_inputs/pipeline_creation_inputs.query.graphql.array_rules.json';
+import mockEmptyInputsResponse from 'test_fixtures/graphql/ci/common/pipeline_inputs/pipeline_creation_inputs.query.graphql.empty.json';
+import mockPipelineInputsErrorResponse from 'test_fixtures/graphql/ci/common/pipeline_inputs/pipeline_creation_inputs.query.graphql.error.json';
 
 Vue.use(VueApollo);
 
@@ -46,39 +44,48 @@ const expectedInputs = [
     description: 'Specify deployment environment',
     default: 'staging',
     value: 'staging',
-    type: 'text',
+    type: 'STRING',
     required: false,
     options: ['staging', 'production'],
     regex: '^(staging|production)$',
     rules: null,
     isSelected: false,
     hasRules: false,
+    lastMatchedRuleIndex: null,
+    rulesEvaluated: false,
+    __typename: 'CiInputsSpec',
   },
   {
     name: 'api_token',
     description: 'API token for deployment',
-    default: '',
-    value: '',
-    type: 'text',
+    default: null,
+    value: null,
+    type: 'STRING',
     required: true,
-    options: [],
+    options: null,
     regex: null,
     rules: null,
     isSelected: false,
     hasRules: false,
+    lastMatchedRuleIndex: null,
+    rulesEvaluated: false,
+    __typename: 'CiInputsSpec',
   },
   {
     name: 'tags',
     description: 'Tags for deployment',
-    default: '',
-    value: '',
+    default: [],
+    value: [],
     type: 'ARRAY',
     required: false,
-    options: [],
+    options: null,
     regex: null,
     rules: null,
     isSelected: false,
     hasRules: false,
+    lastMatchedRuleIndex: null,
+    rulesEvaluated: false,
+    __typename: 'CiInputsSpec',
   },
 ];
 
@@ -441,7 +448,7 @@ describe('PipelineInputsForm', () => {
         await createComponent();
 
         expect(createAlert).toHaveBeenCalledWith({
-          message: 'ref can only be an existing branch or tag',
+          message: 'The branch or tag does not exist',
         });
       });
 
@@ -671,6 +678,65 @@ describe('PipelineInputsForm', () => {
     });
   });
 
+  describe('urlInputValues prop', () => {
+    beforeEach(() => {
+      pipelineInputsHandler = jest.fn().mockResolvedValue(mockPipelineInputsResponse);
+    });
+
+    describe('with URL values', () => {
+      beforeEach(async () => {
+        await createComponent({
+          props: {
+            preselectAllInputs: true,
+            emitModifiedOnly: true,
+            urlInputValues: { deploy_environment: 'production', tags: 'a,b', unknown_input: 'x' },
+          },
+        });
+      });
+
+      it('uses the URL values converted to the input type', () => {
+        expect(getInputByName('deploy_environment')).toMatchObject({
+          value: 'production',
+          urlValue: 'production',
+          savedValue: undefined,
+        });
+        expect(getInputByName('tags')).toMatchObject({ value: ['a', 'b'], urlValue: ['a', 'b'] });
+      });
+
+      it('ignores names that are not defined in the configuration', () => {
+        expect(getInputByName('unknown_input')).toBeUndefined();
+      });
+
+      it('emits the inputs changed by the URL after loading', () => {
+        expect(wrapper.emitted('update-inputs')).toEqual([
+          [
+            [
+              { name: 'deploy_environment', value: 'production' },
+              { name: 'tags', value: ['a', 'b'] },
+            ],
+          ],
+        ]);
+      });
+    });
+
+    describe('without URL values', () => {
+      beforeEach(async () => {
+        await createComponent({ props: { preselectAllInputs: true, emitModifiedOnly: true } });
+      });
+
+      it('keeps the default values', () => {
+        expect(getInputByName('deploy_environment')).toMatchObject({
+          value: 'staging',
+          urlValue: undefined,
+        });
+      });
+
+      it('does not emit inputs after loading', () => {
+        expect(wrapper.emitted('update-inputs')).toBeUndefined();
+      });
+    });
+  });
+
   describe('input update event handling', () => {
     it('processes and emits update events from the table component', async () => {
       pipelineInputsHandler = jest.fn().mockResolvedValue(mockPipelineInputsResponse);
@@ -687,8 +753,8 @@ describe('PipelineInputsForm', () => {
 
       const expectedEmittedValue = [
         { name: 'deploy_environment', value: 'updated-value' },
-        { name: 'api_token', value: '' },
-        { name: 'tags', value: '' },
+        { name: 'api_token', value: null },
+        { name: 'tags', value: [] },
       ];
 
       expect(wrapper.emitted('update-inputs')[1][0]).toEqual(expectedEmittedValue);
@@ -723,6 +789,49 @@ describe('PipelineInputsForm', () => {
       ];
 
       expect(wrapper.emitted('update-inputs')[0][0]).toEqual(expectedEmittedValue);
+    });
+
+    it('emits a destroy entry with the saved value when the input has no default', async () => {
+      const [input] = mockPipelineInputsResponse.data.project.ciPipelineCreationInputs;
+      pipelineInputsHandler = jest.fn().mockResolvedValue({
+        data: {
+          project: {
+            ...mockPipelineInputsResponse.data.project,
+            ciPipelineCreationInputs: [{ ...input, default: null }],
+          },
+        },
+      });
+      const savedInputs = [{ name: 'deploy_environment', value: 'saved-value' }];
+      await createComponent({ props: { savedInputs } });
+
+      await selectInputs([]);
+
+      expect(wrapper.emitted('update-inputs')[0][0]).toEqual([
+        { name: 'deploy_environment', value: 'saved-value', destroy: true },
+      ]);
+    });
+
+    describe('when a saved input is no longer defined in the configuration', () => {
+      const savedInputs = [{ name: 'removed_input', value: 'kept' }];
+
+      beforeEach(async () => {
+        pipelineInputsHandler = jest.fn().mockResolvedValue(mockPipelineInputsResponse);
+        await createComponent({ props: { savedInputs } });
+      });
+
+      it('renders it in the selected group', () => {
+        const groups = findInputsSelector().props('items');
+        const selected = groups.find((group) => group.text === 'Selected');
+
+        expect(selected.options).toContainEqual({ text: 'removed_input', value: 'removed_input' });
+      });
+
+      it('does not count it as an available or modified input', () => {
+        const [{ totalAvailable, totalModified }] = wrapper.emitted('update-inputs-metadata')[0];
+
+        expect(totalAvailable).toBe(3);
+        expect(totalModified).toBe(0);
+      });
     });
 
     it('converts string values to arrays for ARRAY type inputs', async () => {
@@ -783,8 +892,8 @@ describe('PipelineInputsForm', () => {
 
       const expectedEmittedValue = [
         { name: 'deploy_environment', value: 'updated-value' },
-        { name: 'api_token', value: '' },
-        { name: 'tags', value: '' },
+        { name: 'api_token', value: null },
+        { name: 'tags', value: [] },
       ];
 
       expect(wrapper.emitted('update-inputs')[1][0]).toEqual(expectedEmittedValue);
@@ -906,6 +1015,66 @@ describe('PipelineInputsForm', () => {
     });
   });
 
+  describe('dynamic rules with array inputs', () => {
+    beforeEach(async () => {
+      pipelineInputsHandler = jest.fn().mockResolvedValue(mockPipelineInputsWithArrayRules);
+      await createComponent();
+      await selectInputs(['environment']);
+    });
+
+    it.each([
+      [[], []],
+      [['medium'], ['medium']],
+      [
+        ['small', 'medium'],
+        ['small', 'medium'],
+      ],
+      [['medium', 'unknown'], ['small']],
+    ])('resolves selection %j to %j', async (value, expected) => {
+      findInputsTable().vm.$emit('update', {
+        ...getInputByName('instance_type'),
+        value,
+      });
+      await nextTick();
+
+      expect(getInputByName('instance_type').value).toEqual(expected);
+    });
+
+    describe('when the selection is invalid under the next rule', () => {
+      it('uses the new rule default', async () => {
+        findInputsTable().vm.$emit('update', {
+          ...getInputByName('instance_type'),
+          value: ['medium'],
+        });
+        await nextTick();
+
+        findInputsTable().vm.$emit('update', {
+          ...getInputByName('environment'),
+          value: 'production',
+        });
+        await nextTick();
+
+        expect(getInputByName('instance_type').value).toEqual(['large']);
+        expect(getInputByName('instance_type').options).toEqual(['large', 'xlarge']);
+      });
+    });
+
+    describe('when the array input has not been edited', () => {
+      it('uses the new rule default', async () => {
+        expect(getInputByName('instance_type').value).toEqual(['small']);
+
+        findInputsTable().vm.$emit('update', {
+          ...getInputByName('environment'),
+          value: 'production',
+        });
+        await nextTick();
+
+        expect(getInputByName('instance_type').value).toEqual(['large']);
+        expect(getInputByName('instance_type').options).toEqual(['large', 'xlarge']);
+      });
+    });
+  });
+
   describe('dynamic rules with free-form text input', () => {
     beforeEach(async () => {
       pipelineInputsHandler = jest.fn().mockResolvedValue(mockPipelineInputsWithRules);
@@ -965,6 +1134,300 @@ describe('PipelineInputsForm', () => {
 
       expect(getInputByName('instance_type').value).toBe('e2-small');
       expect(getInputByName('instance_type').options).toEqual(['e2-small', 'e2-medium']);
+    });
+  });
+
+  describe('dynamic rules with URL values', () => {
+    const createWithUrlValues = (urlInputValues) =>
+      createComponent({ props: { preselectAllInputs: true, urlInputValues } });
+
+    beforeEach(() => {
+      pipelineInputsHandler = jest.fn().mockResolvedValue(mockPipelineInputsWithRules);
+    });
+
+    it('seeds a rule-driven input without options from the URL value on load', async () => {
+      await createWithUrlValues({ cloud_provider: 'custom', instance_type: 'my-instance' });
+
+      expect(getInputByName('instance_type')).toMatchObject({
+        isSelected: true,
+        options: [],
+        value: 'my-instance',
+      });
+    });
+
+    it('keeps the URL value when it is one of the matching rule options', async () => {
+      await createWithUrlValues({ cloud_provider: 'gcp', instance_type: 'e2-medium' });
+
+      expect(getInputByName('instance_type').options).toEqual(['e2-small', 'e2-medium']);
+      expect(getInputByName('instance_type').value).toBe('e2-medium');
+    });
+
+    it('falls back to the rule default when the URL value is not a valid option', async () => {
+      await createWithUrlValues({ cloud_provider: 'gcp', instance_type: 'not-an-option' });
+
+      expect(getInputByName('instance_type').value).toBe('e2-small');
+    });
+
+    it('still resets to the rule default when the controlling input changes after load', async () => {
+      await createWithUrlValues({ cloud_provider: 'custom', instance_type: 'my-instance' });
+
+      findInputsTable().vm.$emit('update', { ...getInputByName('cloud_provider'), value: 'gcp' });
+      await nextTick();
+
+      expect(getInputByName('instance_type').value).toBe('e2-small');
+      expect(getInputByName('instance_type').options).toEqual(['e2-small', 'e2-medium']);
+    });
+  });
+
+  describe('dynamic rules with saved inputs', () => {
+    beforeEach(() => {
+      pipelineInputsHandler = jest.fn().mockResolvedValue(mockPipelineInputsWithRules);
+    });
+
+    it('seeds a rule-driven input without options from the saved value on load', async () => {
+      await createComponent({
+        props: {
+          savedInputs: [
+            { name: 'cloud_provider', value: 'custom' },
+            { name: 'instance_type', value: 'my-saved-instance' },
+          ],
+        },
+      });
+
+      const instanceType = getInputByName('instance_type');
+
+      expect(instanceType.isSelected).toBe(true);
+      expect(instanceType.options).toEqual([]);
+      expect(instanceType.value).toBe('my-saved-instance');
+    });
+
+    it('keeps the saved value when it is one of the matching rule options', async () => {
+      await createComponent({
+        props: {
+          savedInputs: [
+            { name: 'cloud_provider', value: 'gcp' },
+            { name: 'instance_type', value: 'e2-medium' },
+          ],
+        },
+      });
+
+      expect(getInputByName('instance_type').options).toEqual(['e2-small', 'e2-medium']);
+      expect(getInputByName('instance_type').value).toBe('e2-medium');
+    });
+
+    it('falls back to the rule default when the saved value is not a valid option', async () => {
+      await createComponent({
+        props: {
+          savedInputs: [
+            { name: 'cloud_provider', value: 'gcp' },
+            { name: 'instance_type', value: 'no-longer-valid' },
+          ],
+        },
+      });
+
+      expect(getInputByName('instance_type').value).toBe('e2-small');
+    });
+
+    it('still resets to the rule default when the controlling input changes after load', async () => {
+      await createComponent({
+        props: {
+          savedInputs: [
+            { name: 'cloud_provider', value: 'custom' },
+            { name: 'instance_type', value: 'my-saved-instance' },
+          ],
+        },
+      });
+
+      expect(getInputByName('instance_type').value).toBe('my-saved-instance');
+
+      findInputsTable().vm.$emit('update', {
+        ...getInputByName('cloud_provider'),
+        value: 'gcp',
+      });
+      await nextTick();
+
+      expect(getInputByName('instance_type').value).toBe('e2-small');
+      expect(getInputByName('instance_type').options).toEqual(['e2-small', 'e2-medium']);
+    });
+
+    it('resets to the rule default when the controlling input changes to a rule without options', async () => {
+      await createComponent({
+        props: {
+          savedInputs: [
+            { name: 'cloud_provider', value: 'gcp' },
+            { name: 'instance_type', value: 'e2-medium' },
+          ],
+        },
+      });
+
+      expect(getInputByName('instance_type').value).toBe('e2-medium');
+
+      findInputsTable().vm.$emit('update', {
+        ...getInputByName('cloud_provider'),
+        value: 'custom',
+      });
+      await nextTick();
+
+      expect(getInputByName('instance_type').options).toEqual([]);
+      expect(getInputByName('instance_type').value).toBe('');
+    });
+
+    it('resets to the rule default when a rule matches again after none matched', async () => {
+      const initialInputs = [
+        {
+          name: 'mode',
+          type: 'STRING',
+          description: 'Operating mode',
+          required: false,
+          default: 'ModeA',
+          options: ['ModeA', 'ModeB', 'ModeC'],
+          regex: null,
+          rules: null,
+        },
+        {
+          name: 'config_file',
+          type: 'STRING',
+          description: 'Configuration file',
+          required: false,
+          default: '',
+          options: [],
+          regex: null,
+          rules: [
+            {
+              conditionTree: { field: 'mode', operator: 'equals', value: 'ModeB', children: null },
+              options: null,
+              default: 'config_modeb.json',
+            },
+            {
+              conditionTree: { field: 'mode', operator: 'equals', value: 'ModeC', children: null },
+              options: null,
+              default: 'config_modec.json',
+            },
+          ],
+        },
+      ];
+
+      await createComponent({
+        props: {
+          initialInputs,
+          queryRef: '',
+          savedInputs: [
+            { name: 'mode', value: 'ModeB' },
+            { name: 'config_file', value: 'my-config.json' },
+          ],
+        },
+      });
+
+      expect(getInputByName('config_file').value).toBe('my-config.json');
+
+      findInputsTable().vm.$emit('update', { ...getInputByName('mode'), value: 'ModeA' });
+      await nextTick();
+
+      expect(getInputByName('config_file').isSelected).toBe(false);
+      expect(getInputByName('config_file').value).toBe('');
+
+      findInputsTable().vm.$emit('update', { ...getInputByName('mode'), value: 'ModeC' });
+      await nextTick();
+
+      expect(getInputByName('config_file').value).toBe('config_modec.json');
+    });
+
+    it('preserves boolean false value when rule has no options and rule unchanged', async () => {
+      const initialInputs = [
+        {
+          name: 'environment',
+          type: 'STRING',
+          description: 'Environment',
+          required: false,
+          default: 'production',
+          options: ['development', 'production'],
+          regex: null,
+          rules: null,
+        },
+        {
+          name: 'enable_feature',
+          type: 'BOOLEAN',
+          description: 'Enable feature flag',
+          required: false,
+          default: true,
+          options: [],
+          regex: null,
+          rules: [
+            {
+              conditionTree: {
+                field: 'environment',
+                operator: 'equals',
+                value: 'production',
+                children: null,
+              },
+              options: null,
+              default: true,
+            },
+          ],
+        },
+      ];
+
+      await createComponent({
+        props: {
+          initialInputs,
+          queryRef: '',
+          savedInputs: [
+            { name: 'environment', value: 'production' },
+            { name: 'enable_feature', value: false },
+          ],
+        },
+      });
+
+      expect(getInputByName('enable_feature').value).toBe(false);
+    });
+
+    it('preserves number zero value when rule has no options and rule unchanged', async () => {
+      const initialInputs = [
+        {
+          name: 'environment',
+          type: 'STRING',
+          description: 'Environment',
+          required: false,
+          default: 'production',
+          options: ['development', 'production'],
+          regex: null,
+          rules: null,
+        },
+        {
+          name: 'threshold',
+          type: 'NUMBER',
+          description: 'Threshold value',
+          required: false,
+          default: 10,
+          options: [],
+          regex: null,
+          rules: [
+            {
+              conditionTree: {
+                field: 'environment',
+                operator: 'equals',
+                value: 'production',
+                children: null,
+              },
+              options: null,
+              default: 10,
+            },
+          ],
+        },
+      ];
+
+      await createComponent({
+        props: {
+          initialInputs,
+          queryRef: '',
+          savedInputs: [
+            { name: 'environment', value: 'production' },
+            { name: 'threshold', value: 0 },
+          ],
+        },
+      });
+
+      expect(getInputByName('threshold').value).toBe(0);
     });
   });
 

@@ -107,8 +107,6 @@ import getSubscribedSavedViewsQuery from '~/work_items/list/graphql/work_item_sa
 import namespaceSavedViewQuery from '~/work_items/list/graphql/namespace_saved_view.query.graphql';
 import workItemSavedViewUnsubscribe from '~/work_items/list/graphql/unsubscribe_from_saved_view.mutation.graphql';
 import workItemSavedViewReorder from '~/work_items/graphql/reorder_saved_view.mutation.graphql';
-import getUserWorkItemsPreferences from '~/work_items/graphql/get_user_preferences.query.graphql';
-import updateWorkItemListUserPreference from '~/work_items/graphql/update_work_item_list_user_preferences.mutation.graphql';
 
 export const getInitialPageParams = (
   pageSize,
@@ -120,16 +118,21 @@ export const getInitialPageParams = (
 ) => ({
   firstPageSize: lastPageSize ? undefined : firstPageSize,
   lastPageSize,
-  afterCursor,
-  beforeCursor,
+  afterCursor: afterCursor ?? undefined,
+  beforeCursor: beforeCursor ?? undefined,
 });
 
-// REST keyset cursors include the `_kd` direction marker; GraphQL cursors do not.
-// A cursor is considered compatible when its presence (or absence) of `_kd` matches
-// the API mode being used. Empty/invalid cursors are treated as compatible so they
-// pass through unchanged and can be handled by downstream logic.
+// REST keyset cursors include the `_kd` direction marker and REST offset cursors (sorts with
+// no keyset form) carry an `offset` key; GraphQL cursors have neither. A cursor is compatible
+// when that matches the API mode being used. Empty/undecodable cursors are treated as compatible
+// so they pass through unchanged and can be handled by downstream logic. The exception is a bare
+// page number, which neither API accepts as a cursor.
 export const isCursorCompatibleWithApi = (cursor, useRestApi) => {
   if (!cursor) return true;
+
+  // A bare page number comes from a URL bookmarked before the REST API paged by cursor on every sort.
+  // The flag is per user, so a GraphQL-mode user can open such a link too.
+  if (/^\d+$/.test(cursor)) return false;
 
   let decoded;
   try {
@@ -138,11 +141,12 @@ export const isCursorCompatibleWithApi = (cursor, useRestApi) => {
     return true;
   }
 
-  if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return true;
+  // GraphQL offset cursors are a bare integer, which the REST API rejects, so they only fit GraphQL mode.
+  if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return !useRestApi;
 
-  const hasDirectionMarker = Object.hasOwn(decoded, '_kd');
+  const isRestCursor = Object.hasOwn(decoded, '_kd') || Object.hasOwn(decoded, 'offset');
 
-  return useRestApi ? hasDirectionMarker : !hasDirectionMarker;
+  return useRestApi ? isRestCursor : !isRestCursor;
 };
 
 export const getSortKey = (sort, sortMap = urlSortParams) =>
@@ -578,9 +582,20 @@ export const getSavedViewFilterTokens = (filterObject, options = {}) => {
         Object.entries(value).forEach(([apiParamKey, data]) => {
           const type = getTokenTypeFromApiParamKey(apiParamKey);
           if (!type) return;
-          const notData =
-            type === TOKEN_TYPE_PARENT ? getIdFromGraphQLId(data?.[0])?.toString() : data;
-          acc.push({ type, data: notData, operator: OPERATOR_NOT });
+          if (type === TOKEN_TYPE_PARENT) {
+            acc.push({
+              type,
+              data: getIdFromGraphQLId(data?.[0])?.toString(),
+              operator: OPERATOR_NOT,
+            });
+            return;
+          }
+          // The server resolves ids back to names, so every `not` filter it knows about comes
+          // back as an array. Push one token per value: single-select tokens then match the
+          // filter bar, and groupMultiSelectFilterTokens merges the multi-select ones back.
+          acc.push(
+            ...[data].flat().map((datum) => ({ type, data: datum, operator: OPERATOR_NOT })),
+          );
         });
         return acc;
       }
@@ -647,16 +662,6 @@ export const getSavedViewFilterTokens = (filterObject, options = {}) => {
     }, [])
     .map(({ type, data, operator }) => {
       if (Array.isArray(data)) {
-        /**
-         * heath status returns an array for a single value with
-         * the 'not' operator.
-         */
-        if (operator === OPERATOR_NOT && type === TOKEN_TYPE_HEALTH) {
-          return {
-            type,
-            value: { data: convertToTokenValue(type, data[0]), operator },
-          };
-        }
         return {
           type,
           value: { data: data.map((datum) => convertToTokenValue(type, datum)), operator },
@@ -757,16 +762,21 @@ export function groupMultiSelectFilterTokens(filterTokensToGroup, tokenDefs) {
       t.type === token.type && t.value.operator === token.value.operator;
     const existingToken = groupedTokens.find(sameTypeAndOperator);
 
+    // Saved view `or` tokens already carry arrays, so flatten instead of nesting them.
+    const data = [token.value.data].flat();
+
     if (!existingToken) {
       groupedTokens.push({
         ...token,
         value: {
           ...token.value,
-          data: [token.value.data],
+          data,
         },
       });
-    } else if (!existingToken.value.data.includes(token.value.data)) {
-      existingToken.value.data.push(token.value.data);
+    } else {
+      existingToken.value.data.push(
+        ...data.filter((datum) => !existingToken.value.data.includes(datum)),
+      );
     }
   });
 
@@ -1477,61 +1487,3 @@ export const reorderSavedView = async ({
       }),
   });
 };
-
-// Persists namespace-level work item display settings (for example collapsed
-// groups or hidden metadata fields) and patches the cached preferences so the
-// change is reflected without a refetch. Errors propagate to the caller.
-export const updateNamespaceDisplaySettings = ({
-  apolloClient,
-  namespacePath,
-  workItemTypeId,
-  isSavedView = false,
-  sort,
-  displaySettings,
-}) =>
-  apolloClient.mutate({
-    mutation: updateWorkItemListUserPreference,
-    variables: {
-      namespace: namespacePath,
-      displaySettings,
-    },
-    optimisticResponse: {
-      workItemUserPreferenceUpdate: {
-        errors: [],
-        userPreferences: {
-          displaySettings,
-          sort,
-          __typename: 'WorkItemTypesUserPreference',
-        },
-        __typename: 'WorkItemUserPreferenceUpdatePayload',
-      },
-    },
-    update(
-      cache,
-      {
-        data: {
-          workItemUserPreferenceUpdate: { userPreferences },
-        },
-      },
-    ) {
-      cache.updateQuery(
-        {
-          query: getUserWorkItemsPreferences,
-          variables: {
-            namespace: namespacePath,
-            workItemTypeId,
-            userPreferencesOnly: isSavedView,
-          },
-        },
-        (existingData) =>
-          produce(existingData, (draftData) => {
-            if (draftData?.currentUser) {
-              draftData.currentUser.workItemPreferences = {
-                ...(draftData?.currentUser?.workItemPreferences ?? {}),
-                displaySettings: userPreferences.displaySettings,
-              };
-            }
-          }),
-      );
-    },
-  });

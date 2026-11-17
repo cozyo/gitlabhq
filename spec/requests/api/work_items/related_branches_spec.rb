@@ -50,6 +50,8 @@ RSpec.describe API::WorkItems::RelatedBranches, feature_category: :portfolio_man
     name
   end
 
+  it_behaves_like 'work item list routes declaring cursor pagination', 'related_branches'
+
   shared_examples 'related_branches endpoint' do
     it_behaves_like 'a work item development feature endpoint'
 
@@ -104,6 +106,16 @@ RSpec.describe API::WorkItems::RelatedBranches, feature_category: :portfolio_man
       let(:boundary_object) { project }
       let(:request) do
         get api(api_request_path, personal_access_token: pat)
+      end
+    end
+
+    it_behaves_like 'allows access with the ai_workflows scope' do
+      let(:api_request) { get api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'returns the related branches' do
+        api_request
+
+        expect(json_response.pluck('name')).to include(branch_name, other_branch_name)
       end
     end
 

@@ -176,6 +176,25 @@ In addition, there are a few circumstances where we would always run the full Je
 The `rules` definitions for full Jest tests are defined at `.frontend:rules:jest` in
 [`rules.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/42321b18b946c64d2f6f788c38844499a5ae9141/.gitlab/ci/rules.gitlab-ci.yml#L938-955).
 
+#### Frontend integration tests
+
+The frontend integration suite (`ee/spec/frontend/integration/`) follows the same scheme. Tier-1 and
+tier-2 merge request pipelines run `jest-integration predictive` and `jest-integration vue3 predictive`
+with `--findRelatedTests`. Tier-3 pipelines and `master` run the full suite in `jest-integration` and
+`jest-integration vue3`. The exceptional cases above apply, plus changes to files that
+`--findRelatedTests` cannot trace:
+
+- The suite's shared setup: `ee/spec/frontend/integration/{server,test_setup}.js` and `core/`.
+- Any `handlers.js` or `fixture_variants/` under `ee/spec/frontend/integration/`. The MSW server
+  registers every area's handlers, so any spec may depend on them.
+- Jest setup shared with unit tests: `spec/frontend/environment.js`,
+  `spec/frontend/vue_compat_test_setup.js`, and the setup files and snapshot serializers in
+  `spec/frontend/__helpers__/`.
+- Fixture generators in `{,ee/}spec/frontend/fixtures/`, and `jest.config.{base,integration}.js`.
+
+See `.frontend:rules:jest-integration` and `.frontend:rules:jest-integration:predictive` in
+`rules.gitlab-ci.yml`.
+
 #### Have you encountered a problem with frontend predictive tests?
 
 If so, have a look at [the Development Health RUNBOOK on predictive tests](https://gitlab.com/gitlab-org/quality/analytics/team/-/blob/main/runbooks/predictive-test-selection.md) for instructions on how to act upon predictive tests issues.
@@ -300,7 +319,7 @@ We don't have a specific number, but we need to have better numbers for flaky te
 
 When you need to [fix a broken `master`](https://handbook.gitlab.com/handbook/engineering/workflow/#resolution-of-broken-master), you can add the `pipeline::expedited` label to expedite the pipelines that run on the merge request.
 
-Note that the merge request also needs to have the `master:broken` or `master:foss-broken` label set.
+Note that the merge request also needs to have the `ci-health:fix` or `ci-health:fix-foss` label set.
 
 ### Revert MRs
 
@@ -311,7 +330,7 @@ To make your Revert MRs faster, use the [revert MR template](https://gitlab.com/
 When this label is assigned, the following steps of the CI/CD pipeline are skipped:
 
 - The `e2e:test-on-omnibus-ee` job.
-- The `rspec:undercoverage` job.
+- The `rspec:coverage` job, which includes the undercoverage check.
 
 Apply the label to the merge request, and run a new pipeline for the MR.
 
@@ -355,15 +374,14 @@ We run them in the following cases:
 - when CI configuration file is changed (for example, `.gitlab-ci.yml` or `.gitlab/ci/**/*`)
 
 The `* as-if-foss` jobs are run in addition to the regular EE-context jobs.
-They have the `FOSS_ONLY='1'` variable set and get the `ee/` folder removed
-before the tests start running.
+They have the `FOSS_ONLY='1'` variable set and get the EE-only paths removed
+before the tests start running. These paths are listed in
+[`.gitlab/ee-only-paths.txt`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ee-only-paths.txt).
 
 Cross project downstream FOSS pipeline simulates merging the merge request
-into the default branch in the FOSS project instead, which removes a list of
-files. The list can be found in
-[`.gitlab/ci/as-if-foss.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/215d1e27d74cbebaa787d35bf7dcabc5c34ebf86/.gitlab/ci/as-if-foss.gitlab-ci.yml#L22-30)
-and in
-[`merge-train/bin/merge-train`](https://gitlab.com/gitlab-org/merge-train/-/blob/041d942ae1b5615703b7a786982340b61620e7c5/bin/merge-train#L228-239).
+into the default branch in the FOSS project instead, which removes the same
+paths. [`merge-train`](https://gitlab.com/gitlab-org/merge-train) reads the
+same list when it syncs `gitlab-org/gitlab` to `gitlab-org/gitlab-foss`.
 
 The intent is to ensure that a change doesn't introduce a failure after
 `gitlab-org/gitlab` is synced to `gitlab-org/gitlab-foss`.
@@ -604,28 +622,28 @@ We can consider merging the two projects to simplify the
 setup and process, but we need to make sure that all of these reasons
 are no longer concerns.
 
-### `rspec:undercoverage` job
+### Undercoverage check in the `rspec:coverage` job
 
-The `rspec:undercoverage` job runs [`undercover`](https://rubygems.org/gems/undercover)
-to detect, and fail if any changes introduced in the merge request has zero coverage.
+In merge request pipelines, the `rspec:coverage` job runs [`undercover`](https://rubygems.org/gems/undercover)
+after it merges the coverage data of all RSpec jobs.
+It fails if any changes introduced in the merge request have zero coverage.
+In tier 2 and tier 3 pipelines, or with the `pipeline:run-all-rspec` label, this failure blocks the pipeline.
+In other merge request pipelines, the job is allowed to fail.
 
-The `rspec:undercoverage` job obtains coverage data from the `rspec:coverage`
-job.
+If the undercoverage check detects missing coverage due to a CE method being overridden in EE, add the `pipeline:run-as-if-foss` label to the merge request and start a new pipeline.
 
-If the `rspec:undercoverage` job detects missing coverage due to a CE method being overridden in EE, add the `pipeline:run-as-if-foss` label to the merge request and start a new pipeline.
+In the event of an emergency, or false positive from this check, add the
+`pipeline:skip-undercoverage` label to the merge request and start a new pipeline.
+The `rspec:coverage` job still merges the coverage data, but doesn't run the check.
 
-In the event of an emergency, or false positive from this job, add the
-`pipeline:skip-undercoverage` label to the merge request to allow this job to
-fail.
+#### Troubleshooting undercoverage failures
 
-#### Troubleshooting `rspec:undercoverage` failures
-
-First, review the coverage data from the `gitlab.lcov` artifact from the
+First, review the coverage data in the `gitlab.lcov` artifact of the
 `rspec:coverage` job.
 The `rspec:coverage` job might have failed to gather coverage data for various
 [reasons](https://gitlab.com/gitlab-org/gitlab/-/issues/578019).
 
-It is possible the `rspec:undercoverage` job will detect undercoverage for a method call but does not display [warnings](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218529).
+It is possible the undercoverage check will detect undercoverage for a method call but does not display [warnings](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218529).
 
 ```ruby
 loc: app/controllers/projects/attestations_controller.rb:84:102, coverage: 87.5%
@@ -650,7 +668,7 @@ loc: app/controllers/projects/attestations_controller.rb:84:102, coverage: 87.5%
   end hits: n/a
 ```
 
-The `rspec:undercoverage` job has [known bugs](https://gitlab.com/groups/gitlab-org/-/work_items/8254)
+The undercoverage check has [known bugs](https://gitlab.com/groups/gitlab-org/-/work_items/8254)
 that can cause false positive failures. Such false positive failures may also happen if you are updating database migration that is too old.
 You can test coverage locally to determine if it's safe to apply `pipeline:skip-undercoverage`. For example, using `<spec>` as the name of the
 test causing the failure:
@@ -756,16 +774,20 @@ Exceptions to this general guideline should be motivated and documented.
 ### Ruby versions testing
 
 We're running Ruby 3.3 on GitLab.com, as well as for the default branch.
-Merge request pipelines run the default version too, unless you add a
-label to opt into another version.
+Merge request pipelines run the next Ruby version by default, so changes
+are tested on it before the default branch moves to it. Merge requests
+that target a stable branch, or that have the `pipeline:run-in-ruby3_3` or
+`pipeline:run-with-rails-next` label, run the default version instead.
+The Rails label keeps the Ruby version fixed so that failures come from
+Rails alone.
 
 To prepare for the next Ruby version, we run 2-hourly scheduled pipelines
 (every odd-numbered hour) on the `ruby-next` branch. See the roadmap at the
 [Ruby 3.4 epic](https://gitlab.com/groups/gitlab-org/-/work_items/16601)
 for more details.
 
-For merge requests, you can add one of the following labels to change
-which Ruby version the pipeline runs:
+For merge requests, the following labels affect which Ruby version the
+pipeline runs:
 
 - `pipeline:run-in-ruby3_3`: keeps the merge request pipeline on the
   default Ruby version. If the default Ruby version changes later, this
@@ -773,18 +795,13 @@ which Ruby version the pipeline runs:
   `pipeline:run-with-ruby-next` when both labels are present.
 - `pipeline:run-with-ruby-next`: runs the merge request pipeline with the
   next Ruby version, from the `RUBY_VERSION_NEXT` CI variable. It works the
-  same way `pipeline:run-with-rails-next` does for Rails. Add it to any
-  merge request that bumps `RUBY_VERSION_NEXT`, so the new version gets
-  validated before it merges. Merge train pipelines always run the default
-  Ruby version regardless of this label. The label also has no effect on
-  merge requests matched by an earlier-evaluated workflow rule, such as
-  community contributions, bot-authored merge requests, and merge
-  requests targeting stable branches. The rule for
-  `pipeline:run-with-rails-next` is also evaluated first, so a merge
-  request carrying both labels gets the default Ruby version. The
-  `database` label rule, on the other hand, is evaluated after this one,
-  so a merge request with both labels runs on the next Ruby version and
-  does not get `QUERY_LOG_LINE`.
+  same way `pipeline:run-with-rails-next` does for Rails. Merge request
+  pipelines already run the next Ruby version, so on its own this label
+  does not change the Ruby version. The rule for
+  `pipeline:run-with-rails-next` is evaluated first, so a merge request
+  carrying both labels gets the default Ruby version. The `database` label
+  rule, on the other hand, is evaluated after this one, so a merge request
+  with both labels does not get `QUERY_LOG_LINE`.
 
 ### PostgreSQL versions testing
 
@@ -801,7 +818,7 @@ We run our test suite against PostgreSQL 16, 17, and 18 on nightly scheduled pip
 
 | Where?                                                                                          | PostgreSQL version              | Ruby version          |
 |-------------------------------------------------------------------------------------------------|---------------------------------|-----------------------|
-| Merge requests                                                                                  | 17 (default version)            | 3.3 (default version) |
+| Merge requests                                                                                  | 17 (default version)            | 3.4                   |
 | `master` branch commits                                                                         | 17 (default version)            | 3.3 (default version) |
 | `maintenance` scheduled pipelines for the `master` branch (every even-numbered hour at XX:05)   | 17 (default version)            | 3.3 (default version) |
 | `maintenance` scheduled pipelines for the `ruby-next` branch (every odd-numbered hour at XX:10) | 17 (default version)            | 3.4                   |

@@ -29,13 +29,15 @@ module Gitlab
         end.reduce({}, &:merge)
       end
 
-      # `delete_multi_entries` in Rails runs a multi-key `del` command
-      # patch will run pipelined single-key `del` for Redis Cluster compatibility
+      # Issue `del` directly: Rails 8.1 uses `unlink`, which redis-cluster-client cannot split
+      # across slots. The CROSSSLOT error is swallowed by failsafe and nothing gets deleted.
       def delete_multi_entries(entries, **options)
         return super unless enable_rails_cache_pipeline_patch?
 
         ::Gitlab::Redis::ClusterUtil.batch_entries(entries) do |batched_names|
-          super(batched_names)
+          failsafe(:delete_multi_entries, returning: 0) do
+            redis.with { |c| c.del(*batched_names) }
+          end
         end.sum
       end
 

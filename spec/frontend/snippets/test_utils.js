@@ -23,7 +23,7 @@ export const createGQLSnippet = () => ({
   blobs: [],
   userPermissions: {
     __typename: 'SnippetPermissions',
-    adminSnippet: true,
+    deleteSnippet: true,
     updateSnippet: true,
   },
   project: {

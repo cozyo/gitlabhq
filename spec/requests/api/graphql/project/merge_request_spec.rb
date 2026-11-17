@@ -59,6 +59,48 @@ RSpec.describe 'getting merge request information nested in a project', feature_
     end
   end
 
+  describe 'granular PAT authorization for the user permissions of the merge request users' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:participant) { create(:user, developer_of: project) }
+
+    before_all do
+      merge_request.assignees << participant
+      merge_request.reviewers << participant
+    end
+
+    def post_with_token(user_scopes)
+      pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+        permissions: %w[read_project read_merge_request], additional_scopes: user_scopes)
+      query = graphql_query_for(:project, { full_path: project.full_path },
+        query_graphql_field(:merge_request, { iid: merge_request.iid.to_s }, fields))
+
+      post_graphql(query, token: { personal_access_token: pat })
+    end
+
+    where(:fields, :path) do
+      'author { userPermissions { createSnippet } }' | %i[author user_permissions]
+      'assignees { nodes { userPermissions { createSnippet } } }'    | [:assignees, :nodes, 0, :user_permissions]
+      'reviewers { nodes { userPermissions { createSnippet } } }'    | [:reviewers, :nodes, 0, :user_permissions]
+      'participants { nodes { userPermissions { createSnippet } } }' | [:participants, :nodes, 0, :user_permissions]
+    end
+
+    with_them do
+      it 'returns the user permissions to a token that can also read users', :aggregate_failures do
+        post_with_token([{ boundary: ::Authz::Boundary.for(:user), permissions: %w[read_user] }])
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:project, :merge_request, *path)).to be_present
+      end
+
+      it 'does not return them to a token that cannot read users' do
+        post_with_token([])
+
+        expect(graphql_data_at(:project, :merge_request, *path)).to be_nil
+      end
+    end
+  end
+
   describe 'granular PAT authorization for the merge request interaction' do
     let_it_be(:reviewer) { create(:user, developer_of: project) }
 
@@ -105,6 +147,77 @@ RSpec.describe 'getting merge request information nested in a project', feature_
 
       expect(graphql_data_at(:project, :merge_request, :reviewers, :nodes, 0, :merge_request_interaction))
         .to eq({ 'reviewState' => 'REQUESTED_CHANGES' })
+    end
+  end
+
+  describe 'granular PAT authorization for the types below the merge request' do
+    let_it_be(:private_project) { create(:project, :repository, :private) }
+    let_it_be(:user) { create(:user, developer_of: private_project) }
+    let_it_be(:private_merge_request) { create(:merge_request, source_project: private_project) }
+    let_it_be(:diff_note) do
+      create(:diff_note_on_merge_request, noteable: private_merge_request, project: private_project)
+    end
+
+    let(:boundary_object) { private_project }
+    let(:query) do
+      graphql_query_for(
+        :project,
+        { full_path: private_project.full_path },
+        query_graphql_field(:merge_request, { iid: private_merge_request.iid.to_s }, merge_request_fields)
+      )
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    context 'with the mergeability checks' do
+      let(:merge_request_fields) { 'mergeabilityChecks { identifier status }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request] do
+        let(:skipped_data_path) { %i[project merge_request mergeability_checks] }
+      end
+    end
+
+    context 'with the diff refs' do
+      let(:merge_request_fields) { 'diffRefs { baseSha headSha startSha }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request, :read_note] do
+        let(:skipped_data_path) { %i[project merge_request diff_refs] }
+      end
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+        [:read_project, :read_merge_request] do
+        let(:parent_data_path) { %i[project merge_request] }
+        let(:field_data_path) { %i[project merge_request diff_refs] }
+      end
+    end
+
+    context 'with the truncated diff lines of the diff discussion' do
+      let(:merge_request_fields) { 'discussions { nodes { truncatedDiffLines { newLine text } } }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request, :read_note] do
+        let(:skipped_data_path) { [:project, :merge_request, :discussions, :nodes, 0, :truncated_diff_lines] }
+      end
+    end
+
+    context 'with the permissions of the diff discussion' do
+      let(:merge_request_fields) { 'discussions { nodes { userPermissions { resolveNote } } }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request, :read_note] do
+        let(:skipped_data_path) { [:project, :merge_request, :discussions, :nodes, 0, :user_permissions] }
+      end
+    end
+
+    context 'with the diff refs of the diff note position' do
+      let(:merge_request_fields) { 'notes { nodes { position { diffRefs { baseSha headSha startSha } } } }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request, :read_note] do
+        let(:skipped_data_path) { [:project, :merge_request, :notes, :nodes, 0, :position, :diff_refs] }
+      end
     end
   end
 

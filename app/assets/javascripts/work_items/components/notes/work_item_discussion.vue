@@ -4,11 +4,15 @@ import { ASC } from '~/notes/constants';
 import TimelineEntryItem from '~/vue_shared/components/notes/timeline_entry_item.vue';
 import gfmEventHub from '~/vue_shared/components/markdown/eventhub';
 import toggleWorkItemNoteResolveDiscussion from '~/work_items/graphql/notes/toggle_work_item_note_resolve_discussion.mutation.graphql';
-import { resolveDuoQuestionDecision } from 'ee_else_ce/work_items/utils/duo_question_decision';
+import {
+  resolveDuoQuestionDecision,
+  syncDuoQuestionDecision,
+} from 'ee_else_ce/work_items/utils/duo_question_decision';
 import DiscussionNotesRepliesWrapper from '~/notes/components/discussion_notes_replies_wrapper.vue';
 import ToggleRepliesWidget from '~/notes/components/toggle_replies_widget.vue';
 import WorkItemNote from '~/work_items/components/notes/work_item_note.vue';
 import WorkItemNoteReplying from '~/work_items/components/notes/work_item_note_replying.vue';
+import { threadParticipantUsernames } from '~/lib/utils/autocomplete_mentions';
 import WorkItemAddNote from './work_item_add_note.vue';
 
 export default {
@@ -121,6 +125,9 @@ export default {
     };
   },
   computed: {
+    threadParticipants() {
+      return threadParticipantUsernames(this.notes.map((note) => note.author));
+    },
     notes() {
       return this.discussion.notes.nodes;
     },
@@ -147,10 +154,13 @@ export default {
       return this.discussion.id || '';
     },
     shouldShowReplyForm() {
-      return this.showForm || this.hasReplies;
+      return this.showForm || this.hasReplies || this.isResolvableSingleComment;
+    },
+    isResolvableSingleComment() {
+      return !this.hasReplies && this.isDiscussionResolvable;
     },
     isOnlyCommentOfAThread() {
-      return !this.hasReplies && !this.showForm;
+      return !this.hasReplies && !this.shouldShowReplyForm;
     },
     isDiscussionResolved() {
       return this.discussion.resolved;
@@ -167,6 +177,11 @@ export default {
         }
       },
       deep: true,
+    },
+    isExpandedOnLoad(expanded) {
+      if (expanded) {
+        this.isExpanded = true;
+      }
     },
   },
   mounted() {
@@ -290,6 +305,17 @@ export default {
         answerNote,
       });
     },
+    syncDuoDecision({ note, previousBody }) {
+      return syncDuoQuestionDecision({
+        apolloClient: this.$apollo.getClient(),
+        fullPath: this.fullPath,
+        workItemIid: this.workItemIid,
+        discussionId: this.discussionId,
+        questionNote: this.firstNote,
+        answerNote: note,
+        previousBody,
+      });
+    },
   },
 };
 </script>
@@ -346,7 +372,7 @@ export default {
                     :replies="replies"
                     @toggle="toggleDiscussion({ discussionId })"
                   />
-                  <template v-if="isExpanded">
+                  <template v-if="isExpanded || isResolvableSingleComment">
                     <work-item-note
                       v-for="reply in replies"
                       :key="threadKey(reply)"
@@ -369,6 +395,7 @@ export default {
                       :uploads-path="uploadsPath"
                       @start-replying="showReplyForm"
                       @delete-note="$emit('delete-note', reply)"
+                      @note-updated="syncDuoDecision"
                       @report-abuse="$emit('report-abuse', reply)"
                       @start-editing="$emit('start-editing')"
                       @cancel-editing="$emit('cancel-editing')"
@@ -388,6 +415,7 @@ export default {
                       :work-item-id="workItemId"
                       :work-item-iid="workItemIid"
                       :discussion-id="discussionId"
+                      :thread-participants="threadParticipants"
                       :work-item-type="workItemType"
                       :sort-order="sortOrder"
                       :add-padding="true"
@@ -400,7 +428,6 @@ export default {
                       :is-discussion-resolved="isDiscussionResolved"
                       :is-discussion-resolvable="isDiscussionResolvable"
                       :is-resolving="isResolving"
-                      :has-replies="hasReplies"
                       :hide-fullscreen-markdown-button="hideFullscreenMarkdownButton"
                       :uploads-path="uploadsPath"
                       @start-replying="showReplyForm"

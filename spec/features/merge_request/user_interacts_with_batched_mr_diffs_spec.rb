@@ -51,13 +51,8 @@ RSpec.describe 'Batch diffs', :js, feature_category: :code_review_workflow do
 
   context 'when user visits a URL with a link directly to to a discussion' do
     context 'which is in the first batched page of diffs' do
-      it 'scrolls to the correct discussion', skip: 'Rapid Diffs: #note_ discussion deep-link not handled by fragment loader (index.js populateLegacyFileFragment); ' \
-                                                'https://gitlab.com/gitlab-org/gitlab/-/issues/628498' do
-        within(get_first_diff) do
-          click_link('just now')
-        end
-
-        visit page.current_url
+      it 'scrolls to the correct discussion' do
+        visit within(get_first_diff) { find_link('just now')[:href] }
 
         wait_for_requests
 
@@ -67,20 +62,13 @@ RSpec.describe 'Batch diffs', :js, feature_category: :code_review_workflow do
     end
 
     context 'which is in at least page 2 of the batched pages of diffs' do
-      it 'scrolls to the correct discussion', skip: 'Rapid Diffs: #note_ discussion deep-link not handled by fragment loader (index.js populateLegacyFileFragment); ' \
-                                                'https://gitlab.com/gitlab-org/gitlab/-/issues/628498' do
-        within(get_second_diff) do
-          click_link('just now')
-        end
-
-        visit page.current_url
+      it 'scrolls to the correct discussion' do
+        visit within(get_second_diff) { find_link('just now')[:href] }
 
         wait_for_requests
 
-        stream_all_diffs
-
-        expect(page).to have_selector('[data-testid="noteable-note-container"]', text: 'Last Line Comment', obscured: false)
-        expect(page).to have_selector('[data-testid="noteable-note-container"]', text: 'First Line Comment', obscured: true)
+        # The linked file opens first
+        expect(get_first_diff).to have_selector('[data-testid="noteable-note-container"]', text: 'Last Line Comment', obscured: false)
       end
     end
   end

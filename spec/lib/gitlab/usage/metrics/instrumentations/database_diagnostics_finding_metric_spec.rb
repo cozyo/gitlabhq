@@ -56,7 +56,8 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::DatabaseDiagnosticsFind
   describe 'the check option' do
     it 'rejects a check that does not exist' do
       expect { metric(check: 'not_a_check', finding_code: 'autovacuum_disabled') }
-        .to raise_error(ArgumentError, "option 'check' must be one of: autovacuum_settings, search_path, timeouts")
+        .to raise_error(ArgumentError,
+          "option 'check' must be one of: autovacuum_settings, search_path, timeouts, planner_statistics")
     end
   end
 
@@ -164,6 +165,41 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::DatabaseDiagnosticsFind
         end
 
         expect(defined_finding_codes('timeouts')).to match_array(emitted)
+      end
+    end
+
+    context 'for planner_statistics' do
+      let(:check_class) { Gitlab::Database::Diagnostics::Checks::PlannerStatistics }
+
+      # A large table that was never analyzed, and a large partitioned table whose
+      # statistics are older than twice any interval the partition manager uses.
+      let(:never_analyzed_rows) do
+        [{
+          'schema_name' => 'public', 'table_name' => 'ci_builds', 'heap_bytes' => 20.megabytes,
+          'modifications_since_analyze' => 0,
+          'last_analyze' => nil, 'last_autoanalyze' => nil, 'analyze_age_seconds' => nil
+        }]
+      end
+
+      let(:partitioned_rows) do
+        [{
+          'schema_name' => 'public', 'table_name' => 'issue_search_data', 'heap_bytes' => 20.megabytes,
+          'reltuples' => 1000.0,
+          'last_analyze' => Time.current - 60.days, 'last_autoanalyze' => nil, 'analyze_age_seconds' => 60.days.to_i
+        }]
+      end
+
+      before do
+        allow(connection).to receive(:select_value).with(check_class::STATS_RESET_SQL).and_return(nil)
+        allow(connection).to receive(:select_all)
+          .with(check_class::NEVER_ANALYZED_TABLES_SQL).and_return(never_analyzed_rows)
+        allow(connection).to receive(:select_all)
+          .with(check_class::PARTITIONED_TABLES_SQL).and_return(partitioned_rows)
+      end
+
+      it 'has one definition per code the check emits' do
+        expect(defined_finding_codes('planner_statistics'))
+          .to match_array(emitted_finding_codes('planner_statistics'))
       end
     end
   end

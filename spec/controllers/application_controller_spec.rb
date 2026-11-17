@@ -1312,4 +1312,109 @@ RSpec.describe ApplicationController, feature_category: :shared do
       get :index
     end
   end
+
+  describe '#prevent_session_extension_for_background_request' do
+    controller(described_class) do
+      def index
+        head :ok
+      end
+    end
+
+    def skip_flag_after(verb, format)
+      public_send(verb, :index, format: format)
+      request.session_options[:skip]
+    end
+
+    def tag_as_background
+      request.headers[described_class::BACKGROUND_REQUEST_HEADER] = '1'
+    end
+
+    context 'when signed in' do
+      before do
+        sign_in user
+      end
+
+      context 'when the request is tagged as background' do
+        before do
+          tag_as_background
+        end
+
+        it 'skips the session commit for a non-HTML GET' do
+          expect(skip_flag_after(:get, :json)).to be(true)
+        end
+
+        it 'skips the session commit for a non-HTML HEAD' do
+          expect(skip_flag_after(:head, :json)).to be(true)
+        end
+
+        it 'extends the session for an HTML GET (navigation)' do
+          expect(skip_flag_after(:get, :html)).to be_nil
+        end
+
+        it 'extends the session for a write (POST)' do
+          routes.draw { post 'index' => 'anonymous#index' }
+
+          expect(skip_flag_after(:post, :json)).to be_nil
+        end
+
+        context 'when the browser sends Sec-Fetch-Mode' do
+          it 'extends the session for a navigation, whatever the format' do
+            request.headers['Sec-Fetch-Mode'] = 'navigate'
+
+            expect(skip_flag_after(:get, :json)).to be_nil
+          end
+
+          it 'skips the session commit for a fetch that asks for HTML' do
+            request.headers['Sec-Fetch-Mode'] = 'cors'
+
+            expect(skip_flag_after(:get, :html)).to be(true)
+          end
+        end
+
+        context 'when the remember me cookie is present' do
+          before do
+            cookies[:remember_user_token] = 'token'
+          end
+
+          it 'extends the session' do
+            expect(skip_flag_after(:get, :json)).to be_nil
+          end
+
+          context 'when remember me is disabled' do
+            before do
+              stub_application_setting(remember_me_enabled: false)
+            end
+
+            it 'skips the session commit' do
+              expect(skip_flag_after(:get, :json)).to be(true)
+            end
+          end
+        end
+
+        context 'when skip_session_extension_for_background_requests is disabled' do
+          before do
+            stub_feature_flags(skip_session_extension_for_background_requests: false)
+          end
+
+          it 'does not touch the session' do
+            expect(skip_flag_after(:get, :json)).to be_nil
+          end
+        end
+      end
+
+      context 'when the request is not tagged as background' do
+        it 'extends the session for a non-HTML GET' do
+          expect(skip_flag_after(:get, :json)).to be_nil
+        end
+      end
+    end
+
+    context 'when not signed in' do
+      it 'does not skip the session commit' do
+        tag_as_background
+
+        expect(skip_flag_after(:get, :json)).to be_nil
+      end
+    end
+  end
 end

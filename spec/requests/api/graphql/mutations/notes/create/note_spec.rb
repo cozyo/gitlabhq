@@ -41,6 +41,36 @@ RSpec.describe 'Adding a Note', feature_category: :team_planning do
     end
   end
 
+  context 'when a granular token with the create_note permission sends a quick action' do
+    let(:pat) do
+      create(:granular_pat,
+        user: developer,
+        boundary: ::Authz::Boundary.for(project),
+        permissions: ::Authz::PermissionGroups::Assignable.preferred_for_permission(:create_note).name)
+    end
+
+    it 'returns the quick actions status', :aggregate_failures do
+      post_graphql_mutation(
+        graphql_mutation(
+          :create_note,
+          { noteable_id: global_id_of(noteable).to_s, body: "a note\n/internal_note" },
+          'errors quickActionsStatus { commandNames commandsOnly messages }'
+        ),
+        token: { personal_access_token: pat }
+      )
+
+      expect_graphql_errors_to_be_empty
+      expect(mutation_response).to include(
+        'errors' => [],
+        'quickActionsStatus' => {
+          'commandNames' => ['internal_note'],
+          'commandsOnly' => false,
+          'messages' => ['Made this comment an internal note.']
+        }
+      )
+    end
+  end
+
   context 'when the user has permission' do
     let(:current_user) { developer }
 

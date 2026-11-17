@@ -65,6 +65,11 @@ module Mutations
         ::Types::WorkItems::Widgets::NotificationsUpdateInputType,
         required: false,
         description: 'Input for notifications widget.'
+      argument :severity_widget,
+        ::Types::WorkItems::Widgets::SeverityInputType,
+        required: false,
+        experiment: { milestone: '19.6' },
+        description: 'Input for severity widget.'
       argument :start_and_due_date_widget,
         ::Types::WorkItems::Widgets::StartAndDueDateUpdateInputType,
         required: false,
@@ -152,7 +157,7 @@ module Mutations
       end
 
       def can_update?(work_item)
-        current_user.can?(:update_work_item, work_item)
+        Ability.allowed?(current_user, :update_work_item, work_item)
       end
 
       # The task list toggle arrives in the description widget, but it's executed

@@ -37,7 +37,7 @@ module Achievements
     private
 
     def allowed?(achievement)
-      current_user&.can?(:award_achievement, achievement)
+      Ability.allowed?(current_user, :award_achievement, achievement)
     end
 
     def error_no_permissions

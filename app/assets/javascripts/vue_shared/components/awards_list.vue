@@ -6,6 +6,12 @@ import EmojiPicker from '~/emoji/components/picker.vue';
 import { __, sprintf } from '~/locale';
 import { glEmojiTag } from '~/emoji';
 import { EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN } from '~/emoji/constants';
+import {
+  baseName,
+  isSkinTonePreferenceEnabled,
+  preferredVariant,
+  variantsFor,
+} from '~/emoji/skin_tone';
 
 // Internal constant, specific to this component, used when no `currentUserId` is given
 const NO_USER_ID = -1;
@@ -62,12 +68,15 @@ export default {
   },
   computed: {
     groupedDefaultAwards() {
-      return this.defaultAwards.reduce((obj, key) => Object.assign(obj, { [key]: [] }), {});
+      return this.defaultAwards.reduce(
+        (obj, key) => Object.assign(obj, { [this.groupName(key)]: [] }),
+        {},
+      );
     },
     groupedAwards() {
       const { thumbsup, thumbsdown, ...rest } = {
         ...this.groupedDefaultAwards,
-        ...groupBy(this.awards, (x) => x.name),
+        ...groupBy(this.awards, (x) => this.groupName(x.name)),
       };
 
       return [
@@ -88,26 +97,54 @@ export default {
       };
     },
     hasReactionByCurrentUser(awardList) {
+      return Boolean(this.currentUserAward(awardList));
+    },
+    currentUserAward(awardList) {
       if (this.currentUserId === NO_USER_ID) {
-        return false;
+        return undefined;
       }
 
-      return awardList.some((award) => award.user.id === this.currentUserId);
+      return awardList.find((award) => award.user.id === this.currentUserId);
+    },
+    // With the skin tone preference, every tone of an emoji shares one group named after the plain emoji.
+    groupName(name) {
+      return isSkinTonePreferenceEnabled() ? baseName(name) : name;
     },
     createAwardList(name, list) {
+      const ownAward = this.currentUserAward(list);
+      const awardsByName = this.awardsByName(list, name);
+      const names = awardsByName.length
+        ? awardsByName.map(([awardName]) => awardName)
+        : [this.defaultAwardName(name)];
+
       return {
         name,
         list,
-        title: this.getAwardListTitle(list, name),
+        // One tooltip line per emoji name, so a grouped pill reads like Slack's reaction tooltip.
+        title: awardsByName
+          .map(([awardName, awards]) => this.getReactionTitle(awards, awardName))
+          .join('\n\n'),
         classes: this.getAwardClassBindings(list),
-        html: glEmojiTag(name),
+        html: names.map((awardName) => glEmojiTag(awardName)).join(''),
+        toggleName: ownAward?.name ?? this.toggleNameFor(name),
       };
     },
-    getAwardListTitle(awardsList, name) {
-      if (!awardsList.length) {
-        return '';
-      }
+    toggleNameFor(name) {
+      return isSkinTonePreferenceEnabled() ? preferredVariant(name) : name;
+    },
+    // A pill without reactions shows the default award as the mount site gave it, which may be toned.
+    defaultAwardName(name) {
+      return this.defaultAwards.find((award) => this.groupName(award) === name) ?? name;
+    },
+    // The group's awards per emoji name, the plain emoji first and then the skin tones light to dark.
+    awardsByName(awardsList, name) {
+      const toneOrder = [name, ...variantsFor(name)];
 
+      return Object.entries(groupBy(awardsList, (award) => award.name)).sort(
+        ([a], [b]) => toneOrder.indexOf(a) - toneOrder.indexOf(b),
+      );
+    },
+    getReactionTitle(awardsList, name) {
       const awardList = awardsList;
 
       // Make sure current user shows in the list if there are too many reactions to list all users
@@ -155,6 +192,13 @@ export default {
 
       return title + sprintf(__(' reacted with :%{name}:'), { name });
     },
+    // Resolved on click: on Vue 3 the button keeps its first click listener until another
+    // attribute changes, so a listener closing over `toggleName` would send a stale tone.
+    toggleAward(groupName) {
+      const awardList = this.groupedAwards.find(({ name }) => name === groupName);
+
+      this.handleAward(awardList ? awardList.toggleName : this.toggleNameFor(groupName));
+    },
     handleAward(awardName) {
       if (!this.canAwardEmoji) {
         return;
@@ -181,12 +225,12 @@ export default {
     <gl-button
       v-for="awardList in groupedAwards"
       :key="awardList.name"
-      v-gl-tooltip
+      v-gl-tooltip="{ customClass: 'gl-tooltip gl-whitespace-pre-line' }"
       :class="awardList.classes"
       :title="awardList.title"
       :data-emoji-name="awardList.name"
       data-testid="award-button"
-      @click="handleAward(awardList.name)"
+      @click="toggleAward(awardList.name)"
     >
       <template #emoji>
         <span

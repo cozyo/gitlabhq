@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Database Operations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Upgrading external PostgreSQL databases
 ---
 
@@ -62,7 +62,6 @@ update the extensions installed in your databases. After the upgrade:
 After you complete a major version upgrade:
 
 1. Connect to the GitLab database as a superuser.
-
 1. Confirm all [required extensions](../../install/requirements.md#extensions) are present:
 
    ```sql

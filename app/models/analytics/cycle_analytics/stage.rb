@@ -3,15 +3,17 @@
 module Analytics
   module CycleAnalytics
     class Stage < ApplicationRecord
-      MAX_STAGES_PER_VALUE_STREAM = 15
-
-      self.table_name = :analytics_cycle_analytics_group_stages
-
       include Analytics::CycleAnalytics::Stageable
       include Analytics::CycleAnalytics::Parentable
 
+      MAX_STAGES_PER_VALUE_STREAM = 15
+      MAX_STAGES_PER_HIERARCHY = 750
+
+      self.table_name = :analytics_cycle_analytics_group_stages
+
       validates :name, uniqueness: { scope: [:group_id, :group_value_stream_id] }
       validate :max_stages_count, on: :create
+      validate :max_stages_per_hierarchy, on: :create
       validate :validate_default_stage_name
 
       belongs_to :value_stream, class_name: 'Analytics::CycleAnalytics::ValueStream',
@@ -26,14 +28,13 @@ module Analytics
 
       after_create :ensure_aggregation_record_presence!
 
-      def to_global_id
-        return super if persisted?
-
-        # Returns default name as the id for built in stages at the FOSS level
-        name
+      def self.distinct_stages_within_hierarchy(namespace)
+        within_hierarchy(namespace)
+          .with_preloaded_labels
+          .select("DISTINCT ON(stage_event_hash_id) #{quoted_table_name}.*")
       end
 
-      def self.distinct_stages_within_hierarchy(namespace)
+      def self.within_hierarchy(namespace)
         # Looking up the whole hierarchy including all kinds (type) of Namespace records.
         # We're doing a custom traversal_ids query because:
         # - The traversal_ids based `self_and_descendants` doesn't include the ProjectNamespace records.
@@ -45,9 +46,14 @@ module Analytics
           .select(Arel.sql('namespaces.traversal_ids[array_length(namespaces.traversal_ids, 1)]').as('id'))
           .where("traversal_ids @> ('{?}')", namespace.id)
 
-        with_preloaded_labels
-          .where(parent_id: all_namespace_ids)
-          .select("DISTINCT ON(stage_event_hash_id) #{quoted_table_name}.*")
+        where(parent_id: all_namespace_ids)
+      end
+
+      def to_global_id
+        return super if persisted?
+
+        # Returns default name as the id for built in stages at the FOSS level
+        name
       end
 
       private
@@ -57,6 +63,27 @@ module Analytics
         return unless value_stream.stages.count >= MAX_STAGES_PER_VALUE_STREAM
 
         errors.add(:value_stream, _('Maximum number of stages per value stream exceeded'))
+      end
+
+      def max_stages_per_hierarchy
+        return unless new_record? && namespace
+
+        root_namespace = namespace.root_ancestor
+        return unless Feature.enabled?(:vsa_hierarchy_stage_limit, root_namespace)
+
+        persisted_count = self.class.within_hierarchy(root_namespace).count
+        return if persisted_count + pending_stages_count <= MAX_STAGES_PER_HIERARCHY
+
+        errors.add(:namespace, _('Maximum number of stages per top-level namespace exceeded'))
+      end
+
+      # Stages submitted together through `stages_attributes` all validate before any is inserted or
+      # destroyed, so unsaved siblings are added to the count and siblings marked for destruction are subtracted.
+      def pending_stages_count
+        return 1 unless value_stream
+
+        siblings = value_stream.stages.target
+        [siblings.count(&:new_record?), 1].max - siblings.count(&:marked_for_destruction?)
       end
 
       def validate_default_stage_name

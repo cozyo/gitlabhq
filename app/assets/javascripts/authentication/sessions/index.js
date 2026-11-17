@@ -33,7 +33,7 @@ export const initExpireSessionModal = () => {
 
   if (!el) return null;
 
-  const { sessionTimeout, signInUrl } = el.dataset;
+  const { rememberMeExpiresAt, sessionTimeout, signInUrl } = el.dataset;
   const message = s__(
     'SessionExpire|Please, sign in again. To avoid data loss, if you have unsaved edits, dismiss the modal and copy the unsaved text before sign in again.',
   );
@@ -47,6 +47,7 @@ export const initExpireSessionModal = () => {
           announceShown: true,
           broadcastChannel: BROADCAST_CHANNEL_SESSION_EXPIRY,
           message,
+          rememberMeExpiresAt: rememberMeExpiresAt ? parseInt(rememberMeExpiresAt, 10) : null,
           sessionTimeout: parseInt(sessionTimeout, 10),
           signInUrl,
           title,

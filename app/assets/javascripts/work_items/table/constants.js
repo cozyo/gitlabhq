@@ -14,7 +14,12 @@ export const COLUMN_DUE_DATE = 'dueDate';
 export const COLUMN_HEALTH_STATUS = 'healthStatus';
 export const COLUMN_CREATED_AT = 'createdAt';
 
-export const CURSOR_VARIABLES = ['afterCursor', 'beforeCursor', 'lastPageSize'];
+// How an editable cell starts editing: with a pencil button, or by clicking anywhere in the cell.
+export const EDIT_TRIGGER_BUTTON = 'button';
+export const EDIT_TRIGGER_CELL = 'cell';
+
+// How many positions a column shifts by on Move left / Move right.
+export const COLUMN_DIRECTION = { LEFT: -1, RIGHT: 1 };
 
 /**
  * The columns the table renders, in order.
@@ -23,13 +28,17 @@ export const CURSOR_VARIABLES = ['afterCursor', 'beforeCursor', 'lastPageSize'];
  * list and board views. `licensedFeature` names the injected flag that says whether the
  * namespace has the field at all, so unavailable columns don't render as empty ones.
  * `widthClass` sets the column width, since the table is laid out with fixed columns and
- * scrolls horizontally rather than squeezing them.
+ * scrolls horizontally rather than squeezing them. `rowHeader` marks the column that names
+ * the row, which renders as its `th`. `fixed` keeps a column first, with no Move or Hide
+ * actions.
  */
 export const TABLE_COLUMNS = [
   {
     key: COLUMN_TITLE,
     label: __('Title'),
     widthClass: 'gl-w-48',
+    rowHeader: true,
+    fixed: true,
   },
   {
     key: COLUMN_REFERENCE,
@@ -48,12 +57,14 @@ export const TABLE_COLUMNS = [
     label: __('Assignees'),
     widthClass: 'gl-w-26',
     metadataKey: METADATA_KEYS.ASSIGNEE,
+    inlineEditable: true,
   },
   {
     key: COLUMN_LABELS,
     label: __('Labels'),
     widthClass: 'gl-w-48',
     metadataKey: METADATA_KEYS.LABELS,
+    inlineEditable: true,
   },
   {
     key: COLUMN_WEIGHT,
@@ -61,6 +72,7 @@ export const TABLE_COLUMNS = [
     widthClass: 'gl-w-15',
     metadataKey: METADATA_KEYS.WEIGHT,
     licensedFeature: 'hasIssueWeightsFeature',
+    inlineEditable: true,
   },
   {
     key: COLUMN_MILESTONE,

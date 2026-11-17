@@ -38,7 +38,21 @@ module Issuable
     def after_destroy(issuable)
       delete_associated_records(issuable)
       issuable.invalidate_project_counter_caches
+      invalidate_milestone_counter_caches(issuable)
       @assignees_before_destroy.each(&:invalidate_cache_counts)
+    end
+
+    def invalidate_milestone_counter_caches(issuable)
+      milestone = issuable.milestone
+      return unless milestone
+
+      case issuable
+      when Issue
+        ::Milestones::IssuesCountService.new(milestone).delete_cache
+        ::Milestones::ClosedIssuesCountService.new(milestone).delete_cache
+      when MergeRequest
+        ::Milestones::MergeRequestsCountService.new(milestone).delete_cache
+      end
     end
 
     def delete_associated_records(issuable)

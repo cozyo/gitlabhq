@@ -5,7 +5,6 @@ module API
     class Notes < ::API::Base
       include ::API::Concerns::AiWorkflowsAccess
       include APIGuard
-      include PaginationParams
 
       allow_ai_workflows_access
 
@@ -15,11 +14,16 @@ module API
       feature_category :portfolio_management
       urgency :low
 
+      DELETE_FAILURE_RESPONSES = (FAILURE_RESPONSES + [{ code: 412, message: 'Precondition failed' }]).freeze
+
       helpers ::API::Helpers::WorkItems::Authorization
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::NotesHelpers
       helpers ::API::Helpers::WorkItems::NoteCreation
+      helpers ::API::Helpers::WorkItems::NoteUpdate
+      helpers ::API::Helpers::WorkItems::NoteDeletion
 
       helpers do
         params :notes_filter_params do
@@ -32,7 +36,7 @@ module API
             values: UserPreference::NOTES_FILTERS.stringify_keys.keys,
             default: 'all_notes',
             desc: 'Filter notes by type. Supported values: all_notes, only_comments, only_activity.'
-          use :pagination
+          use :work_items_cursor_pagination_params
         end
 
         params :work_item_note_params do
@@ -40,19 +44,46 @@ module API
           requires :note_id, type: Integer, desc: 'The ID of a note'
         end
 
+        params :note_update_params do
+          use :work_item_note_params
+          requires :body, type: String, allow_blank: false, desc: 'The content of a note'
+        end
+
+        # Scoped to the work item's own notes, so a note id belonging to another noteable 404s.
+        # Deliberately not NotesHelpers#get_note: its EE override presents epics with the legacy
+        # LegacyEpicNote entity, whereas this API renders every scope with Entities::Note.
+        def find_work_item_note!(parent_work_item, preload: true)
+          notes = parent_work_item.notes
+          # The entity preloads are wasted when the note is not presented, as on delete.
+          if preload
+            notes = notes.preload(::API::Helpers::WorkItems::Preloads::NOTE_REFERENCE_PRELOADS) # rubocop:disable CodeReuse/ActiveRecord -- Preloading associations for API response
+          end
+
+          note = notes.find_by_id(params[:note_id])
+          not_found!('Note') unless note&.readable_by?(current_user)
+
+          note
+        end
+
         def render_note_for(parent_work_item)
           authorize_work_item_feature!(parent_work_item)
           authorize! :read_note, parent_work_item
 
-          # Scoped to the work item's own notes, so a note id belonging to another noteable 404s.
-          # Deliberately not NotesHelpers#get_note: its EE override presents epics with the legacy
-          # LegacyEpicNote entity, whereas this API renders every scope with Entities::Note.
-          note = parent_work_item.notes
-            .preload(::API::Helpers::WorkItems::Preloads::NOTE_REFERENCE_PRELOADS) # rubocop:disable CodeReuse/ActiveRecord -- Preloading associations for API response
-            .find_by_id(params[:note_id])
-          not_found!('Note') unless note&.readable_by?(current_user)
+          present find_work_item_note!(parent_work_item), with: ::API::Entities::Note, current_user: current_user
+        end
 
-          present note, with: ::API::Entities::Note, current_user: current_user
+        def update_note_for(parent_work_item)
+          check_notes_update_rate_limit!
+          authorize_work_item_feature!(parent_work_item)
+
+          update_work_item_note(parent_work_item, find_work_item_note!(parent_work_item))
+        end
+
+        def delete_note_for(parent_work_item)
+          authorize_work_item_feature!(parent_work_item)
+          authorize! :read_note, parent_work_item
+
+          delete_work_item_note(parent_work_item, find_work_item_note!(parent_work_item, preload: false))
         end
 
         def create_note_for(parent_work_item)
@@ -67,13 +98,13 @@ module API
 
         def render_notes_for(parent_work_item)
           authorize_work_item_feature!(parent_work_item)
+          check_pagination_param!
           authorize! :read_note, parent_work_item
 
           notes_filter = UserPreference::NOTES_FILTERS[params[:activity_filter].to_sym]
           relation = build_notes_relation(parent_work_item, notes_filter: notes_filter)
 
-          params[:pagination] = 'keyset'
-          paginated = paginate_with_strategies(relation)
+          paginated = paginate_with_keyset_cursor(relation)
 
           visible = paginated.select { |note| note.readable_by?(current_user) }
 
@@ -88,7 +119,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List notes on a work item.' do
-            detail 'Get a paginated list of notes for a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of notes for a work item in a namespace. ' \
               'Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::Note
@@ -114,7 +146,8 @@ module API
           end
 
           desc 'Get a note on a work item.' do
-            detail 'Get a single note for a work item in a namespace. Project and group namespaces are supported.'
+            detail 'This feature was introduced in GitLab 19.4. ' \
+              'Get a single note for a work item in a namespace. Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::Note
             failure FAILURE_RESPONSES
@@ -135,8 +168,55 @@ module API
             render_note_for(work_item_for_namespace!(params[:id], params[:work_item_iid]))
           end
 
+          desc 'Update a note on a work item.' do
+            detail 'This feature was introduced in GitLab 19.6. ' \
+              'Update an existing note on a work item in a namespace. Project and group namespaces are supported.'
+            hidden true
+            success ::API::Entities::Note
+            failure FAILURE_RESPONSES
+            tags WORK_ITEMS_TAGS
+          end
+
+          params do
+            use :note_update_params
+          end
+
+          route_setting :lifecycle, :experiment
+          route_setting :authorization,
+            permissions: :update_note,
+            boundary: -> { namespace_path_boundary },
+            boundaries: [{ boundary_type: :group }, { boundary_type: :project }]
+
+          put ':work_item_iid/notes/:note_id' do
+            update_note_for(work_item_for_namespace!(params[:id], params[:work_item_iid]))
+          end
+
+          desc 'Delete a note on a work item.' do
+            detail 'This feature was introduced in GitLab 19.6. ' \
+              'Delete a note from a work item in a namespace. Project and group namespaces are supported.'
+            hidden true
+            success code: 204
+            failure DELETE_FAILURE_RESPONSES
+            tags WORK_ITEMS_TAGS
+          end
+
+          params do
+            use :work_item_note_params
+          end
+
+          route_setting :lifecycle, :experiment
+          route_setting :authorization,
+            permissions: :delete_note,
+            boundary: -> { namespace_path_boundary },
+            boundaries: [{ boundary_type: :group }, { boundary_type: :project }]
+
+          delete ':work_item_iid/notes/:note_id' do
+            delete_note_for(work_item_for_namespace!(params[:id], params[:work_item_iid]))
+          end
+
           desc 'Create a note on a work item.' do
-            detail 'Create a new note on a work item in a namespace. Project and group namespaces are supported.'
+            detail 'This feature was introduced in GitLab 19.4. ' \
+              'Create a new note on a work item in a namespace. Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::Note
             failure FAILURE_RESPONSES
@@ -166,7 +246,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List notes on a work item in a project.' do
-            detail 'Get a paginated list of notes for a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of notes for a work item in a project.'
             hidden true
             success ::API::Entities::Note
             failure FAILURE_RESPONSES
@@ -184,11 +265,12 @@ module API
             boundary_type: :project
 
           get ':work_item_iid/notes' do
-            render_notes_endpoint_for(find_project!(params[:id]))
+            render_notes_endpoint_for(user_project)
           end
 
           desc 'Get a note on a work item.' do
-            detail 'Get a single note for a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.4. ' \
+              'Get a single note for a work item in a project.'
             hidden true
             success ::API::Entities::Note
             failure FAILURE_RESPONSES
@@ -205,11 +287,56 @@ module API
             boundary_type: :project
 
           get ':work_item_iid/notes/:note_id' do
-            render_note_for(work_item_for!(find_project!(params[:id]), params[:work_item_iid]))
+            render_note_for(work_item_for!(user_project, params[:work_item_iid]))
+          end
+
+          desc 'Update a note on a work item.' do
+            detail 'This feature was introduced in GitLab 19.6. ' \
+              'Update an existing note on a work item in a project.'
+            hidden true
+            success ::API::Entities::Note
+            failure FAILURE_RESPONSES
+            tags WORK_ITEMS_TAGS
+          end
+
+          params do
+            use :note_update_params
+          end
+
+          route_setting :lifecycle, :experiment
+          route_setting :authorization,
+            permissions: :update_note,
+            boundary_type: :project
+
+          put ':work_item_iid/notes/:note_id' do
+            update_note_for(work_item_for!(user_project, params[:work_item_iid]))
+          end
+
+          desc 'Delete a note on a work item.' do
+            detail 'This feature was introduced in GitLab 19.6. ' \
+              'Delete a note from a work item in a project.'
+            hidden true
+            success code: 204
+            failure DELETE_FAILURE_RESPONSES
+            tags WORK_ITEMS_TAGS
+          end
+
+          params do
+            use :work_item_note_params
+          end
+
+          route_setting :lifecycle, :experiment
+          route_setting :authorization,
+            permissions: :delete_note,
+            boundary_type: :project
+
+          delete ':work_item_iid/notes/:note_id' do
+            delete_note_for(work_item_for!(user_project, params[:work_item_iid]))
           end
 
           desc 'Create a note on a work item in a project.' do
-            detail 'Create a new note on a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.4. ' \
+              'Create a new note on a work item in a project.'
             hidden true
             success ::API::Entities::Note
             failure FAILURE_RESPONSES
@@ -226,7 +353,7 @@ module API
             boundary_type: :project
 
           post ':work_item_iid/notes' do
-            create_note_for(work_item_for!(find_project!(params[:id]), params[:work_item_iid]))
+            create_note_for(work_item_for!(user_project, params[:work_item_iid]))
           end
         end
       end
@@ -238,7 +365,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List notes on a work item in a group.' do
-            detail 'Get a paginated list of notes for a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of notes for a work item in a group.'
             hidden true
             success ::API::Entities::Note
             failure FAILURE_RESPONSES
@@ -260,7 +388,8 @@ module API
           end
 
           desc 'Get a note on a work item.' do
-            detail 'Get a single note for a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.4. ' \
+              'Get a single note for a work item in a group.'
             hidden true
             success ::API::Entities::Note
             failure FAILURE_RESPONSES
@@ -280,8 +409,53 @@ module API
             render_note_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
           end
 
+          desc 'Update a note on a work item.' do
+            detail 'This feature was introduced in GitLab 19.6. ' \
+              'Update an existing note on a work item in a group.'
+            hidden true
+            success ::API::Entities::Note
+            failure FAILURE_RESPONSES
+            tags WORK_ITEMS_TAGS
+          end
+
+          params do
+            use :note_update_params
+          end
+
+          route_setting :lifecycle, :experiment
+          route_setting :authorization,
+            permissions: :update_note,
+            boundary_type: :group
+
+          put ':work_item_iid/notes/:note_id' do
+            update_note_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
+          end
+
+          desc 'Delete a note on a work item.' do
+            detail 'This feature was introduced in GitLab 19.6. ' \
+              'Delete a note from a work item in a group.'
+            hidden true
+            success code: 204
+            failure DELETE_FAILURE_RESPONSES
+            tags WORK_ITEMS_TAGS
+          end
+
+          params do
+            use :work_item_note_params
+          end
+
+          route_setting :lifecycle, :experiment
+          route_setting :authorization,
+            permissions: :delete_note,
+            boundary_type: :group
+
+          delete ':work_item_iid/notes/:note_id' do
+            delete_note_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
+          end
+
           desc 'Create a note on a work item in a group.' do
-            detail 'Create a new note on a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.4. ' \
+              'Create a new note on a work item in a group.'
             hidden true
             success ::API::Entities::Note
             failure FAILURE_RESPONSES

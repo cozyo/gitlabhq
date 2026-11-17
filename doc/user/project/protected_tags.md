@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use protected tags in Git to control who can create tags, and prevent accidental tag updates or deletion.
 title: Protected tags
 ---
@@ -228,7 +228,7 @@ To delete a protected tag:
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Code** > **Tags**.
 1. Next to the tag you want to delete, select **Delete** ({{< icon name="remove" >}}).
-1. On the confirmation dialog, enter the tag name and select **Yes, delete protected tag**.
+1. In the confirmation dialog, enter the tag name and select **Delete protected tag**.
 
 Protected tags can only be deleted by using GitLab either from the UI or API.
 These protections prevent you from accidentally deleting a tag through local

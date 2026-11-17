@@ -327,7 +327,7 @@ RSpec.describe IncidentManagement::TimelineEvents::CreateService, feature_catego
       subject(:execute) { described_class.change_incident_status(incident, current_user, escalation_status) }
 
       let(:escalation_status) do
-        instance_double('IncidentManagement::IssuableEscalationStatus', status_name: 'acknowledged')
+        instance_double(IncidentManagement::IssuableEscalationStatus, status_name: 'acknowledged')
       end
 
       let(:expected_note) { "@#{current_user.username} changed the incident status to **Acknowledged**" }

@@ -43,6 +43,12 @@ module Mcp
                   'Omit to start at the beginning of the file.',
                 minimum: 0
               },
+              line_byte_offset: {
+                type: 'integer',
+                description: 'Byte position in the line at offset to start from. ' \
+                  'Use the value system_instruction gives after a long line is cut.',
+                minimum: 0
+              },
               limit: {
                 type: 'integer',
                 description: "Maximum number of lines to return. The maximum is #{MAX_LIMIT}.",
@@ -52,7 +58,10 @@ module Mcp
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get repository file',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 

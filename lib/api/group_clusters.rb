@@ -96,7 +96,8 @@ module API
       end
 
       desc 'Update a group cluster' do
-        detail 'Updates a specified group cluster.'
+        detail 'Updates a specified group cluster. The `name`, `api_url`, `ca_cert`, and `token` attributes can be ' \
+          'updated only if the cluster was added as an existing Kubernetes cluster.'
         success Entities::ClusterGroup
         failure [
           { code: 400, message: 'Validation error' },

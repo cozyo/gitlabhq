@@ -335,6 +335,7 @@ export const mockPipelineJobsQueryResponse = {
                   {
                     downloadPath: '/root/ci-project/-/jobs/620/artifacts/download?file_type=trace',
                     fileType: 'TRACE',
+                    id: 'gid://gitlab/Ci::JobArtifact/9001',
                     __typename: 'CiJobArtifact',
                   },
                 ],
@@ -388,6 +389,7 @@ export const mockPipelineJobsQueryResponse = {
                   {
                     downloadPath: '/root/ci-project/-/jobs/619/artifacts/download?file_type=trace',
                     fileType: 'TRACE',
+                    id: 'gid://gitlab/Ci::JobArtifact/9000',
                     __typename: 'CiJobArtifact',
                   },
                 ],
@@ -1181,11 +1183,5 @@ export const mockPipelineStatusUpdatedResponse = {
       queuedDuration: 160408,
       duration: 7210,
     },
-  },
-};
-
-export const mockPipelineStatusNullResponse = {
-  data: {
-    ciPipelineStatusUpdated: null,
   },
 };

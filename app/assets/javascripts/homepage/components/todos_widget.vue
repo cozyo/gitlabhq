@@ -1,6 +1,6 @@
 <script>
 import { computed } from 'vue';
-import { GlBadge, GlTab, GlTabs, GlTooltipDirective, GlSkeletonLoader } from '@gitlab/ui';
+import { GlBadge, GlTab, GlTabs, GlSkeletonLoader } from '@gitlab/ui';
 import emptyTodosAllDoneSvg from '@gitlab/svgs/dist/illustrations/status/status-success-sm.svg';
 import emptyTodosFilteredSvg from '@gitlab/svgs/dist/illustrations/search-sm.svg';
 import { n__, s__, sprintf } from '~/locale';
@@ -14,9 +14,13 @@ import {
   TODO_ACTION_TYPE_REVIEW_SUBMITTED,
   TODO_ACTION_TYPE_UNMERGEABLE,
 } from '~/todos/constants';
+import { reviewSubmittedActions } from '~/todos/utils';
 import TodoItem from '~/todos/components/todo_item.vue';
 import getTodosQuery from '~/todos/components/queries/get_todos.query.graphql';
+import { HOMEPAGE_MARK_TODOS_LOADED } from '~/performance/constants';
 import getTodosCountsQuery from '../graphql/queries/todos_widget_counts.query.graphql';
+import { markHomepageWidgetLoaded } from '../utils/performance';
+import { LIGHTWEIGHT_QUERIES_BATCH_KEY } from '../constants';
 import {
   EVENT_FILTER_TODOS_ON_HOMEPAGE,
   EVENT_USER_FOLLOWS_LINK_ON_HOMEPAGE,
@@ -79,9 +83,6 @@ export default {
     GlSkeletonLoader,
     BaseWidget,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   mixins: [InternalEvents.mixin()],
   provide() {
     return {
@@ -109,6 +110,14 @@ export default {
     filter() {
       return this.activeOption.value;
     },
+    // The "Review submitted" tab covers every review action, whatever decision it names.
+    filterActions() {
+      if (!this.filter) return null;
+
+      return this.filter === TODO_ACTION_TYPE_REVIEW_SUBMITTED
+        ? reviewSubmittedActions()
+        : this.filter.split(';');
+    },
     isFiltered() {
       return Boolean(this.filter);
     },
@@ -126,12 +135,13 @@ export default {
         return {
           first: N_TODOS_FETCH,
           state: ['pending'],
-          action: this.filter ? this.filter.split(';') : null,
+          action: this.filterActions,
         };
       },
       update({ currentUser }) {
         this.currentUserId = currentUser?.id;
         this.showLoading = false;
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_TODOS_LOADED);
 
         return currentUser?.todos?.nodes ?? [];
       },
@@ -139,12 +149,16 @@ export default {
         Sentry.captureException(error);
         this.showLoading = false;
         this.hasError = true;
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_TODOS_LOADED);
       },
     },
     counts: {
       query: getTodosCountsQuery,
       variables() {
-        return { limit: N_BADGE_MAX };
+        return { limit: N_BADGE_MAX, reviewSubmittedActions: reviewSubmittedActions() };
+      },
+      context: {
+        batchKey: LIGHTWEIGHT_QUERIES_BATCH_KEY,
       },
       update({ currentUser } = {}) {
         return currentUser ?? {};

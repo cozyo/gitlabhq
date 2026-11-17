@@ -13,7 +13,7 @@ export const MR_REVIEW_REQUEST_TODO = {
   author: {
     id: 'gid://gitlab/User/1',
     name: 'Administrator',
-    webUrl: 'http://gdk.test:3000/root',
+    webPath: '/root',
     avatarUrl: '/uploads/-/system/user/avatar/1/avatar.png',
     __typename: 'UserCore',
   },
@@ -49,7 +49,7 @@ export const MR_BUILD_FAILED_TODO = {
   author: {
     id: 'gid://gitlab/User/1',
     name: 'Administrator',
-    webUrl: 'http://gdk.test:3000/root',
+    webPath: '/root',
     avatarUrl: '/uploads/-/system/user/avatar/1/avatar.png',
     __typename: 'UserCore',
   },
@@ -85,7 +85,7 @@ export const DESIGN_TODO = {
   author: {
     id: 'gid://gitlab/User/1',
     name: 'Administrator',
-    webUrl: 'http://gdk.test:3000/root',
+    webPath: '/root',
     avatarUrl: '/uploads/-/system/user/avatar/1/avatar.png',
     __typename: 'UserCore',
   },

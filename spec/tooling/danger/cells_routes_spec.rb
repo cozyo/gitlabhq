@@ -16,15 +16,22 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
       '/repository/files/test%2Froutes%2Fgitlab_routes.json/raw?ref=main'
   end
 
+  let(:base_url) do
+    'https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab' \
+      '/repository/files/config%2Frouting%2Fgitlab_routes.json/raw?ref=master'
+  end
+
   let(:ci_env)            { true }
   let(:project_name)      { 'gitlab' }
   let(:project_path)      { 'gitlab-org/gitlab' }
   let(:target_branch)     { 'master' }
   let(:changed_files)     { ['config/routing/gitlab_routes.json'] }
   let(:mr_labels)         { [] }
-  let(:local_payload)     { payload('/shared') }
+  let(:base_payload)      { payload('/shared') }
+  let(:local_payload)     { payload('/shared', '/new') }
   let(:router_payload)    { local_payload }
   let(:router_status)     { 200 }
+  let(:base_status)       { 200 }
 
   subject(:cells_routes) { fake_danger.new(helper: fake_helper) }
 
@@ -32,7 +39,9 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
   # response, so pad each snapshot up to the floor.
   def payload(*templates, filler: Gitlab::Cells::HttpRouter::SnapshotComparison::MIN_ROUTES, pretty: true)
     routes = Array.new(filler) { |i| { 'template' => "/filler/#{i}", 'example' => "/filler/#{i}" } }
-    routes += templates.map { |template| { 'template' => template, 'example' => template } }
+    routes += templates.map do |template|
+      template.is_a?(Hash) ? template : { 'template' => template, 'example' => template }
+    end
 
     pretty ? "#{JSON.pretty_generate(routes)}\n" : JSON.generate(routes) # rubocop:disable Gitlab/Json -- Danger runs outside Rails
   end
@@ -51,10 +60,31 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
     allow(File).to receive(:read).with(described_class::LOCAL_SNAPSHOT).and_return(local_payload)
 
     stub_request(:get, router_url).to_return(status: router_status, body: router_payload)
+    stub_request(:get, base_url).to_return(status: base_status, body: base_payload)
   end
 
   describe '#check!' do
-    context 'when the snapshots are identical' do
+    context 'when the router has every route the merge request adds' do
+      it 'does not warn' do
+        expect(cells_routes).not_to receive(:warn)
+
+        cells_routes.check!
+      end
+    end
+
+    context 'when the router also has routes the merge request does not' do
+      let(:router_payload) { payload('/shared', '/new', '/other-merge-request') }
+
+      it 'does not warn' do
+        expect(cells_routes).not_to receive(:warn)
+
+        cells_routes.check!
+      end
+    end
+
+    context 'when only the serialization differs' do
+      let(:router_payload) { payload('/shared', '/new', pretty: false) }
+
       it 'does not warn' do
         expect(cells_routes).not_to receive(:warn)
 
@@ -63,13 +93,16 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
     end
 
     context 'when the rule does not apply' do
+      let(:router_payload) { payload('/shared') }
+
       shared_examples 'a skipped check' do
-        it 'does not warn and does not download the router snapshot' do
+        it 'does not warn and does not download either snapshot' do
           expect(cells_routes).not_to receive(:warn)
 
           cells_routes.check!
 
           expect(a_request(:get, router_url)).not_to have_been_made
+          expect(a_request(:get, base_url)).not_to have_been_made
         end
       end
 
@@ -80,8 +113,7 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
       end
 
       context 'when the merge request does not change the snapshot' do
-        let(:changed_files)  { ['app/models/user.rb'] }
-        let(:router_payload) { payload }
+        let(:changed_files) { ['app/models/user.rb'] }
 
         it_behaves_like 'a skipped check'
       end
@@ -90,17 +122,15 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
       # and `helper.stable_branch?` only covers `-ee`.
       %w[17-8-stable 17-8-stable-ee 17-8-stable-jh].each do |branch|
         context "when the merge request targets #{branch}" do
-          let(:target_branch)  { branch }
-          let(:router_payload) { payload }
+          let(:target_branch) { branch }
 
           it_behaves_like 'a skipped check'
         end
       end
 
       context 'when the project is FOSS' do
-        let(:project_name)   { 'gitlab-foss' }
-        let(:project_path)   { 'gitlab-org/gitlab-foss' }
-        let(:router_payload) { payload }
+        let(:project_name) { 'gitlab-foss' }
+        let(:project_path) { 'gitlab-org/gitlab-foss' }
 
         it_behaves_like 'a skipped check'
       end
@@ -110,9 +140,8 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
       # too, but the gate lists it, so the rule has to as well.
       %w[gitlab-cn/gitlab gitlab-org-sandbox/gitlab-jh-validation].each do |path|
         context "when the project is JiHu (#{path})" do
-          let(:project_name)   { path == 'gitlab-cn/gitlab' ? 'gitlab' : 'gitlab-jh-validation' }
-          let(:project_path)   { path }
-          let(:router_payload) { payload }
+          let(:project_name) { path == 'gitlab-cn/gitlab' ? 'gitlab' : 'gitlab-jh-validation' }
+          let(:project_path) { path }
 
           it_behaves_like 'a skipped check'
         end
@@ -123,7 +152,7 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
     # gate runs there, so the rule has to run there too.
     context 'when the project is gitlab-org/security/gitlab' do
       let(:project_path)   { 'gitlab-org/security/gitlab' }
-      let(:router_payload) { payload }
+      let(:router_payload) { payload('/shared') }
 
       it 'runs the check and warns on drift' do
         expect(cells_routes).to receive(:warn)
@@ -131,26 +160,21 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
         cells_routes.check!
 
         expect(a_request(:get, router_url)).to have_been_made
+        expect(a_request(:get, base_url)).to have_been_made
       end
     end
 
-    context 'when routes drifted' do
-      let(:local_payload)  { payload('/only-gitlab', '/shared') }
-      let(:router_payload) { payload('/shared', '/only-router') }
+    context 'when the router does not have a route the merge request adds' do
+      let(:router_payload) { payload('/shared', '/other-merge-request') }
 
-      it 'names both sides of the drift' do
+      it 'names the missing route' do
         expect(cells_routes).to receive(:warn) do |message|
-          expect(message).to include('1 route template is in GitLab but not in the HTTP Router')
-          expect(message).to include('1 route template is in the HTTP Router but not in GitLab')
-        end
-
-        cells_routes.check!
-      end
-
-      it 'lists the drifted templates' do
-        expect(cells_routes).to receive(:warn) do |message|
-          expect(message).to include('- `/only-gitlab`')
-          expect(message).to include('- `/only-router`')
+          expect(message).to include(
+            '1 route template is added or changed by this merge request but not in the HTTP Router'
+          )
+          expect(message).to include('- `/new`')
+          expect(message).not_to include('/other-merge-request')
+          expect(message).not_to include('different in the HTTP Router')
         end
 
         cells_routes.check!
@@ -180,28 +204,17 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
         cells_routes.check!
       end
 
-      context 'when only one side drifted' do
-        let(:router_payload) { payload('/shared') }
-
-        it 'omits the empty side' do
-          expect(cells_routes).to receive(:warn) do |message|
-            expect(message).to include('in GitLab but not in the HTTP Router')
-            expect(message).not_to include('in the HTTP Router but not in GitLab')
-          end
-
-          cells_routes.check!
-        end
-      end
-
-      context 'when more templates drifted than the cap' do
+      context 'when more templates are missing than the cap' do
         # Zero-padded so that the sorted order the comparison returns is also
         # the numeric order, which keeps the assertions below readable.
         let(:extra)         { Array.new(described_class::MAX_LISTED_TEMPLATES + 5) { |i| format('/extra/%02d', i) } }
-        let(:local_payload) { payload(*extra) }
+        let(:local_payload) { payload('/shared', *extra) }
 
         it 'caps the list and counts the remainder' do
           expect(cells_routes).to receive(:warn) do |message|
-            expect(message).to include('15 route templates are in GitLab but not in the HTTP Router')
+            expect(message).to include(
+              '15 route templates are added or changed by this merge request but not in the HTTP Router'
+            )
             expect(message).to include('- ... and 5 more')
             expect(message).to include('- `/extra/09`')
             expect(message).not_to include('- `/extra/10`')
@@ -226,13 +239,34 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
           stub_request(:get, branch_url).to_return(status: 200, body: local_payload)
         end
 
-        it 'compares against that ref and stays silent when it matches' do
+        it 'compares against that ref and stays silent when it has the route' do
           expect(cells_routes).not_to receive(:warn)
 
           cells_routes.check!
 
           expect(a_request(:get, branch_url)).to have_been_made
           expect(a_request(:get, router_url)).not_to have_been_made
+        end
+      end
+
+      context 'in a merged results pipeline' do
+        let(:target_url) do
+          'https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab' \
+            '/repository/files/config%2Frouting%2Fgitlab_routes.json/raw?ref=target-sha'
+        end
+
+        before do
+          stub_const('ENV',
+            { 'CI_PROJECT_NAME' => project_name, 'CI_PROJECT_PATH' => project_path,
+              'CI_MERGE_REQUEST_TARGET_BRANCH_SHA' => 'target-sha' })
+          stub_request(:get, target_url).to_return(status: 200, body: base_payload)
+        end
+
+        it 'compares against the target branch SHA, as the gate does' do
+          cells_routes.check!
+
+          expect(a_request(:get, target_url)).to have_been_made
+          expect(a_request(:get, base_url)).not_to have_been_made
         end
       end
 
@@ -243,10 +277,12 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
               'CI_JOB_TOKEN' => 'glcbt-test-token' })
         end
 
-        it 'sends the JOB-TOKEN header with the download request' do
+        it 'sends the JOB-TOKEN header with both download requests' do
           cells_routes.check!
 
           expect(a_request(:get, router_url).with(headers: { 'JOB-TOKEN' => 'glcbt-test-token' }))
+            .to have_been_made
+          expect(a_request(:get, base_url).with(headers: { 'JOB-TOKEN' => 'glcbt-test-token' }))
             .to have_been_made
         end
       end
@@ -264,28 +300,27 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
       end
     end
 
-    context 'when only the serialization differs' do
-      let(:local_payload)  { payload('/shared', pretty: true) }
-      let(:router_payload) { payload('/shared', pretty: false) }
+    context 'when the router has different fields for a route the merge request changes' do
+      let(:base_payload)   { payload({ 'template' => '/shared', 'example' => '/shared' }) }
+      let(:local_payload)  { payload({ 'template' => '/shared', 'example' => '/shared', 'acceptsFormat' => true }) }
+      let(:router_payload) { base_payload }
 
-      it 'does not warn' do
-        expect(cells_routes).not_to receive(:warn)
-
-        cells_routes.check!
-      end
-    end
-
-    context 'when the router has templates GitLab does not have' do
-      let(:router_payload) { payload('/shared', '/only-router') }
-
-      it 'does not warn' do
-        expect(cells_routes).not_to receive(:warn)
+      it 'names the outdated route' do
+        expect(cells_routes).to receive(:warn) do |message|
+          expect(message).to include(
+            '1 route template is added or changed by this merge request but different in the HTTP Router'
+          )
+          expect(message).to include('- `/shared`')
+          expect(message).not_to include('not in the HTTP Router')
+        end
 
         cells_routes.check!
       end
     end
 
     context 'when the comparison cannot be made' do
+      let(:router_payload) { payload('/shared') }
+
       shared_examples 'failing open' do
         it 'does not warn' do
           expect(cells_routes).not_to receive(:warn)
@@ -305,6 +340,13 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
       context 'when the router snapshot is not found' do
         let(:router_status)  { 404 }
         let(:router_payload) { '<!DOCTYPE html>' }
+
+        it_behaves_like 'failing open'
+      end
+
+      context 'when the base snapshot is not found' do
+        let(:base_status)  { 404 }
+        let(:base_payload) { '<!DOCTYPE html>' }
 
         it_behaves_like 'failing open'
       end
@@ -331,8 +373,7 @@ RSpec.describe Tooling::Danger::CellsRoutes, feature_category: :tooling do
       end
 
       context 'when the local snapshot is not a snapshot' do
-        let(:local_payload)  { '[]' }
-        let(:router_payload) { payload('/shared') }
+        let(:local_payload) { '[]' }
 
         it_behaves_like 'failing open'
       end

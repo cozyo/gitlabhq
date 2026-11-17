@@ -11,6 +11,8 @@ RSpec.describe Namespaces::ProjectNamespacePolicy, feature_category: :groups_and
 
   subject { described_class.new(current_user, namespace) }
 
+  it { expect(described_class.new(nil, public_project.project_namespace)).to delegate_to(ProjectPolicy) }
+
   it_behaves_like 'checks timelog categories permissions' do
     let(:project) { create(:project) }
     let(:namespace) { project.project_namespace }

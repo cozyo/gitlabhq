@@ -38,17 +38,13 @@ RSpec.describe 'a maintainer edits files on a source-branch of an MR from a fork
     wait_for_requests
   end
 
-  it 'mentions commits will go to the source branch',
-    skip: 'Rapid Diffs: cross-project (fork) diff stream never completes; ' \
-      'https://gitlab.com/gitlab-org/gitlab/-/issues/628499' do
+  it 'mentions commits will go to the source branch' do
     click_button 'Commit changes'
 
     expect(page).to have_content('Your changes can be committed to fix because a merge request is open.')
   end
 
-  it 'allows committing to the source branch',
-    skip: 'Rapid Diffs: cross-project (fork) diff stream never completes; ' \
-      'https://gitlab.com/gitlab-org/gitlab/-/issues/628499' do
+  it 'allows committing to the source branch' do
     content = 'Updated the readme'
     editor_set_value(content)
 

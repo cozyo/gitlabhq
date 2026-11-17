@@ -69,6 +69,7 @@ module Namespaces
 
         else
           create_transfer_failure_todo(group, user, worker_name: self.class.name, group_id: group.id)
+          discard_failed_transfer_changes(group)
           group.cancel_transfer!(transfer_error: service.error)
         end
       rescue StandardError => e
@@ -78,6 +79,7 @@ module Namespaces
         end
 
         begin
+          discard_failed_transfer_changes(group)
           cancel_transfer_if_in_progress(group, transfer_error: unexpected_error_message)
         rescue StandardError => cancel_error
           Gitlab::AppLogger.error(
@@ -118,6 +120,13 @@ module Namespaces
 
         cancel_transfer_if_in_progress(group)
         exclusive_lease.cancel
+      end
+
+      # The failed service leaves unsaved attribute changes (such as parent_id) on the group, and a
+      # root_ancestor memoized against the new parent. Drop both so cancel_transfer! sees the saved group.
+      def discard_failed_transfer_changes(group)
+        group.reload # rubocop:disable Cop/ActiveRecordAssociationReload -- drops unsaved changes, not an association
+        group.clear_memoization(:root_ancestor)
       end
 
       def unexpected_error_message

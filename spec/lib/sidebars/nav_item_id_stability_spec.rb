@@ -41,6 +41,7 @@ KNOWN_STABLE_CE_IDS = %i[
   cycle_analytics
   dashboard
   database_diagnostics
+  database_pre_upgrade_checks
   dependency_proxy
   deploy_keys
   dev_ops_reports
@@ -89,7 +90,9 @@ KNOWN_STABLE_CE_IDS = %i[
   observability_alerts
   observability_dashboard
   organization_admin_dashboard
+  organization_admin_scope
   organization_admin_settings_general
+  organization_admin_settings_hooks
   organization_admin_settings_integrations
   organization_admin_users
   organization_groups_and_projects
@@ -136,6 +139,7 @@ KNOWN_STABLE_EE_IDS = %i[
   ai_agents
   ai_catalog_agents
   ai_catalog_mcp_servers
+  ai_catalog_skills
   ai_flow_triggers
   ai_flows
   artifact_registry_repositories
@@ -143,19 +147,18 @@ KNOWN_STABLE_EE_IDS = %i[
   compliance
   contribution_analytics
   credentials
+  dap_software_factory
   dependency_firewall
   dependency_list
   devops_adoption
   epic_list
   geo_nodes
   geo_settings
-  get_started
   governance
   group_epic_list
   group_wiki
   insights
   issues_analytics
-  learn_gitlab
   policy_store
   productivity_analytics
   roadmap
@@ -173,7 +176,8 @@ KNOWN_STABLE_EE_IDS = %i[
 RSpec.describe 'Nav item ID stability', feature_category: :navigation do
   let(:sidebar_source_ids) do
     files = Rails.root.glob('lib/sidebars/**/*.rb')
-    files += Rails.root.glob('ee/lib/sidebars/**/*.rb') if Gitlab.ee?
+    files += Rails.root.glob('domains/*/lib/sidebars/**/*.rb')
+    files += Rails.root.glob('{ee,domains/*/ee}/lib/sidebars/**/*.rb') if Gitlab.ee?
 
     files.flat_map { |path| File.read(path).scan(/\bitem_id:\s+:([a-z_0-9]+)/).flatten }
          .map(&:to_sym)

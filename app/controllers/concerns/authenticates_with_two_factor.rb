@@ -7,19 +7,12 @@ module AuthenticatesWithTwoFactor
   extend ActiveSupport::Concern
   include Authn::WebauthnInstrumentation
 
-  # Store the user's ID in the session for later retrieval and render the
-  # two factor code prompt
-  #
-  # The user must have been authenticated with a valid login and password
-  # before calling this method!
-  #
-  # user - User record
-  #
-  # Returns nil
+  # Stores the user's ID in the session for later retrieval and renders the two factor code prompt.
+  # The user must already be authenticated with a valid login and password!
   def prompt_for_two_factor(user, status: :ok)
     @user = user # rubocop:disable Gitlab/ModuleWithInstanceVariables -- Set @user for Devise views
 
-    return handle_locked_user(user) unless user.can?(:log_in)
+    return handle_locked_user(user) unless Ability.allowed?(user, :log_in)
 
     session[:otp_user_id] = user.id
     session[:user_password_hash] = Digest::SHA256.hexdigest(user.encrypted_password)
@@ -58,14 +51,12 @@ module AuthenticatesWithTwoFactor
   def authenticate_with_two_factor
     user = self.resource = find_user
 
-    # If user does not complete two-factor authentication and authenticates as
-    # another user within the same session, we should reset-two factor data
-    # in the session, see
-    #   - https://gitlab.com/gitlab-org/gitlab-foss/-/issues/14900
-    #   - https://gitlab.com/gitlab-org/gitlab/-/issues/20302
+    # Reset two-factor data when a user leaves two-factor authentication unfinished and then
+    # authenticates as another user within the same session. See
+    # https://gitlab.com/gitlab-org/gitlab-foss/-/issues/14900 and https://gitlab.com/gitlab-org/gitlab/-/issues/20302
     clear_two_factor_attempt! if session[:otp_user_id] != user.id
 
-    return handle_locked_user(user) unless user.can?(:log_in)
+    return handle_locked_user(user) unless Ability.allowed?(user, :log_in)
     return handle_changed_user_password(user) if user_password_changed?(user)
 
     if user_params[:otp_attempt].present? && session[:otp_user_id]

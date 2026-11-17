@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Writing styles, markup, formatting, and other standards for the GitLab RESTful APIs.
 title: Documenting REST API resources
 ---
@@ -50,7 +50,7 @@ For example:
 ---
 stage: Example Stage
 group: Example Group
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to create, update, and delete issues.
 title: Example page title
 ---
@@ -130,18 +130,20 @@ Example response:
 Add [history](styleguide/availability_details.md#history)
 to describe new or updated API calls.
 
-To add history for an individual attribute, include it in the history
-for the section. For example:
+To add history for an individual attribute,
+add it to the end of the attribute's description.
+For example:
 
 ```markdown
-### Edit a widget
-
-{{</* history */>}}
-
- - `widget_message` [introduced](https://work-item-link) in GitLab 14.3.
-
-{{</* /history */>}}
+| Attribute        | Type   | Required | Description |
+|------------------|--------|----------|-------------|
+| `widget_message` | string | No       | Message to display on the widget. [Introduced](https://work-item-link) in GitLab 14.3. |
 ```
+
+Use the same pattern for other history items.
+
+To deprecate an attribute, add both a history note and inline history text.
+For more information, see [deprecations](#deprecations).
 
 If the API or attribute is deployed behind a feature flag,
 [include the feature flag information](feature_flags.md) in the history.
@@ -163,7 +165,7 @@ To deprecate an attribute:
    {{</* /history */>}}
    ```
 
-1. Add inline deprecation text to the description.
+1. Add inline history text to the description.
 
    ```markdown
    | Attribute     | Type   | Required | Description |
@@ -348,8 +350,8 @@ you can use in the API documentation.
 
 > [!warning]
 > Do not use information for real users, URLs, or tokens. For documentation, refer to our
-> relevant style guide sections on [fake user information](styleguide/_index.md#fake-user-information),
-> [fake URLs](styleguide/_index.md#fake-urls), and [fake tokens](styleguide/_index.md#fake-tokens).
+> relevant style guide sections on [fake user information](styleguide/language.md#fake-user-information),
+> [fake URLs](styleguide/language.md#fake-urls), and [fake tokens](styleguide/language.md#fake-tokens).
 
 ### Simple cURL command
 

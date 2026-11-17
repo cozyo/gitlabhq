@@ -369,6 +369,16 @@ RSpec.describe CollaborativeEditing::WikiPageChannel, :clean_gitlab_redis_shared
       expect(store_for(page).updates).to eq(['an-update'])
     end
 
+    it 'acknowledges a sync only after persisting it', :aggregate_failures do
+      expect(subscription.send(:store)).to receive(:append).with('an-update').ordered.and_call_original
+      expect(subscription).to receive(:transmit).with({ type: 'ack', messageId: 12 }).ordered.and_call_original
+
+      perform :receive, message('sync', 'an-update').merge('messageId' => 12)
+
+      expect(transmissions.last).to eq({ 'type' => 'ack', 'messageId' => 12 })
+      expect(store_for(page).updates).to eq(['an-update'])
+    end
+
     it 'broadcasts awareness without persisting it' do
       expect { perform :receive, message('awareness', 'cursor-position') }
         .to have_broadcasted_to(stream_name)
@@ -413,11 +423,69 @@ RSpec.describe CollaborativeEditing::WikiPageChannel, :clean_gitlab_redis_shared
         .not_to have_broadcasted_to(stream_name)
     end
 
-    it 'ignores a payload above the size limit' do
-      oversized = 'a' * (described_class.superclass::MAX_PAYLOAD_BYTES + 1)
+    it 'stops only the sender when a sync payload is too large to persist', :aggregate_failures do
+      stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+      oversized = 'a' * (Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES + 1)
 
       expect { perform :receive, message('sync', oversized) }
         .not_to have_broadcasted_to(stream_name)
+
+      expect(transmissions.last).to eq('type' => 'payload_too_large')
+      expect(store_for(page).updates).to be_empty
+    end
+
+    it 'does not notify a rate-limited sender for an oversized sync', :aggregate_failures do
+      stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+      oversized = 'a' * (Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES + 1)
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+      expect { perform :receive, message('sync', oversized) }.not_to have_broadcasted_to(stream_name)
+      expect(transmissions).not_to include(hash_including('type' => 'payload_too_large'))
+    end
+
+    it 'accepts a full-state sync above the awareness limit', :aggregate_failures do
+      stub_const('CollaborativeEditing::BaseChannel::MAX_PAYLOAD_BYTES', 5)
+      payload = 'a' * (described_class.superclass::MAX_PAYLOAD_BYTES + 1)
+
+      expect { perform :receive, message('sync', payload).merge('messageId' => 17) }
+        .to have_broadcasted_to(stream_name).with(hash_including('type' => 'sync', 'payload' => payload))
+
+      expect(transmissions.last).to eq('type' => 'ack', 'messageId' => 17)
+      expect(store_for(page).updates).to eq([payload])
+    end
+
+    it 'ignores awareness above its own size limit', :aggregate_failures do
+      stub_const('CollaborativeEditing::BaseChannel::MAX_PAYLOAD_BYTES', 5)
+      payload = 'a' * (described_class.superclass::MAX_PAYLOAD_BYTES + 1)
+
+      expect { perform :receive, message('awareness', payload) }.not_to have_broadcasted_to(stream_name)
+
+      expect(transmissions).not_to include(hash_including('type' => 'payload_too_large'))
+      expect(store_for(page).updates).to be_empty
+    end
+
+    it 'accepts a sync at the document byte limit', :aggregate_failures do
+      stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+      payload = 'a' * Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES
+
+      expect { perform :receive, message('sync', payload).merge('messageId' => 17) }
+        .to have_broadcasted_to(stream_name).with(hash_including('type' => 'sync', 'payload' => payload))
+
+      expect(transmissions).to include('type' => 'ack', 'messageId' => 17)
+      expect(store_for(page).updates).to eq([payload])
+    end
+
+    it 'requests compaction when a full-state sync cannot fit the existing log', :aggregate_failures do
+      stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+      perform :receive, message('sync', 'old')
+
+      expect { perform :receive, message('sync', '12345678').merge('messageId' => 17) }
+        .not_to have_broadcasted_to(stream_name)
+
+      expect(transmissions).to include('type' => 'document_full', 'messageId' => 17)
+      expect(transmissions.last).to include('type' => 'request_snapshot')
+      expect(transmissions).not_to include('type' => 'ack', 'messageId' => 17)
+      expect(store_for(page).updates).to eq(['old'])
     end
 
     it 'ignores an unknown message type' do
@@ -436,6 +504,12 @@ RSpec.describe CollaborativeEditing::WikiPageChannel, :clean_gitlab_redis_shared
       perform :receive, message('sync', 'an-update').merge('clientId' => { 'a' => 'b' })
 
       expect(store_for(page).updates).to be_empty
+    end
+
+    it 'does not acknowledge an invalid sync payload' do
+      perform :receive, message('sync', 123).merge('messageId' => 16)
+
+      expect(transmissions).not_to include(hash_including('type' => 'ack'))
     end
 
     describe 'compaction' do
@@ -459,6 +533,134 @@ RSpec.describe CollaborativeEditing::WikiPageChannel, :clean_gitlab_redis_shared
         perform :receive, message('snapshot', 'a-snapshot').merge('token' => token)
 
         expect(store_for(page).updates).to eq(['a-snapshot'])
+      end
+
+      it 'acknowledges an accepted snapshot' do
+        perform :receive, message('sync', 'first')
+        perform :receive, message('sync', 'second')
+        token = transmissions.last['token']
+
+        perform :receive, message('snapshot', 'a-snapshot').merge('token' => token, 'messageId' => 13)
+
+        expect(transmissions.last).to eq({ 'type' => 'ack', 'messageId' => 13 })
+      end
+
+      it 'reports a failed compaction only to its sender without broadcasting or acknowledging', :aggregate_failures do
+        stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+        perform :receive, message('sync', 'one')
+        perform :receive, message('sync', 'two')
+        token = transmissions.last['token']
+        perform :receive, message('sync', 'end')
+
+        expect { perform :receive, message('snapshot', '12345678').merge('token' => token, 'messageId' => 13) }
+          .not_to have_broadcasted_to(stream_name)
+        expect(transmissions.last).to eq('type' => 'document_full', 'messageId' => 13)
+        expect(transmissions).not_to include('type' => 'ack', 'messageId' => 13)
+        expect(store_for(page).updates).to eq(%w[one two end])
+      end
+
+      it 'keeps the compaction claim after rejecting a snapshot', :aggregate_failures do
+        stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+        perform :receive, message('sync', 'one')
+        perform :receive, message('sync', 'two')
+        token = transmissions.last['token']
+        perform :receive, message('sync', 'end')
+        perform :receive, message('snapshot', '12345678').merge('token' => token)
+
+        expect { perform :receive, message('snapshot', '12345678').merge('token' => token) }
+          .not_to have_broadcasted_to(stream_name)
+        perform :receive, message('sync', 'x').merge('messageId' => 14)
+
+        expect(transmissions.last).to eq('type' => 'ack', 'messageId' => 14)
+        expect(transmissions.count { |entry| entry['type'] == 'request_snapshot' }).to eq(1)
+        expect(store_for(page).updates).to eq(%w[one two end x])
+      end
+
+      it 'accepts a snapshot above the awareness size limit when it fits the byte budget', :aggregate_failures do
+        stub_const('CollaborativeEditing::BaseChannel::MAX_PAYLOAD_BYTES', 5)
+        perform :receive, message('sync', 'one')
+        perform :receive, message('sync', 'two')
+        token = transmissions.last['token']
+        oversized = 'a' * (described_class.superclass::MAX_PAYLOAD_BYTES + 1)
+
+        expect { perform :receive, message('snapshot', oversized).merge('token' => token) }
+          .to have_broadcasted_to(stream_name).with(hash_including('type' => 'sync', 'payload' => oversized))
+        expect(store_for(page).updates).to eq([oversized])
+      end
+
+      it 'accepts a snapshot at the document byte limit', :aggregate_failures do
+        stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+        perform :receive, message('sync', 'one')
+        perform :receive, message('sync', 'two')
+        token = transmissions.last['token']
+        snapshot = 'a' * Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES
+
+        expect { perform :receive, message('snapshot', snapshot).merge('token' => token) }
+          .to have_broadcasted_to(stream_name).with(hash_including('type' => 'sync', 'payload' => snapshot))
+        expect(store_for(page).updates).to eq([snapshot])
+      end
+
+      it 'rejects only the sender for a snapshot above the document budget', :aggregate_failures do
+        stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+        perform :receive, message('sync', 'one')
+        perform :receive, message('sync', 'two')
+        token = transmissions.last['token']
+        oversized = 'a' * (Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES + 1)
+
+        expect { perform :receive, message('snapshot', oversized).merge('token' => token) }
+          .not_to have_broadcasted_to(stream_name)
+        expect(transmissions.last).to eq('type' => 'payload_too_large')
+        expect(store_for(page).updates).to eq(%w[one two])
+      end
+
+      it 'does not store an oversized unclaimed snapshot' do
+        stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+        oversized = 'a' * (Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES + 1)
+
+        perform :receive, message('snapshot', oversized).merge('token' => 'forged')
+
+        expect(store_for(page).updates).to be_empty
+      end
+
+      it 'allows a later subscriber to compact after a failed claim expires', :aggregate_failures do
+        stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+        perform :receive, message('sync', 'one')
+        perform :receive, message('sync', 'two')
+        token = transmissions.last['token']
+        perform :receive, message('sync', 'end')
+        perform :receive, message('snapshot', '12345678').merge('token' => token)
+        Gitlab::Redis::SharedState.with do |redis|
+          redis.del("collaborative_editing:{#{document_key}}:compaction")
+        end
+        subscribe(subscribe_params)
+
+        expect(subscription).to be_confirmed
+        expect(transmissions.last).to include('type' => 'init', 'updates' => %w[one two end])
+        perform :receive, message('sync', 'xx').merge('messageId' => 14)
+        retry_token = transmissions.last['token']
+
+        expect(transmissions).to include('type' => 'document_full', 'messageId' => 14)
+        expect(retry_token).to be_present
+        expect(retry_token).not_to eq(token)
+        perform :receive, message('snapshot', 'small').merge('token' => retry_token, 'messageId' => 15)
+        perform :receive, message('sync', 'next').merge('messageId' => 16)
+
+        expect(transmissions).to include('type' => 'ack', 'messageId' => 15)
+        expect(transmissions).to include('type' => 'ack', 'messageId' => 16)
+        expect(store_for(page).updates).to eq(%w[small next])
+      end
+
+      it 'ignores an oversized snapshot with an invalid client id', :aggregate_failures do
+        stub_const('Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES', 10)
+        perform :receive, message('sync', 'one')
+        perform :receive, message('sync', 'two')
+        token = transmissions.last['token']
+        oversized = 'a' * (Gitlab::CollaborativeEditing::DocumentStore::MAX_LOG_BYTES + 1)
+
+        perform :receive, message('snapshot', oversized).merge('token' => token, 'clientId' => 'invalid')
+
+        expect(transmissions).not_to include(hash_including('type' => 'payload_too_large'))
+        expect(store_for(page).updates).to eq(%w[one two])
       end
 
       it 'relays the snapshot to peers as a sync' do
@@ -489,6 +691,12 @@ RSpec.describe CollaborativeEditing::WikiPageChannel, :clean_gitlab_redis_shared
 
         expect { perform :receive, message('snapshot', 'a-snapshot').merge('token' => 'forged') }
           .not_to have_broadcasted_to(stream_name)
+      end
+
+      it 'does not acknowledge a rejected snapshot' do
+        perform :receive, message('snapshot', 'a-snapshot').merge('token' => 'forged', 'messageId' => 13)
+
+        expect(transmissions).not_to include(hash_including('type' => 'ack'))
       end
 
       it 'ignores a snapshot from a client that was not asked to compact' do
@@ -536,6 +744,24 @@ RSpec.describe CollaborativeEditing::WikiPageChannel, :clean_gitlab_redis_shared
         expect(transmissions.last).to eq({ 'type' => 'document_full' })
       end
 
+      it 'identifies the rejected update when reporting a full document' do
+        perform :receive, message('sync', 'third').merge('messageId' => 14)
+
+        expect(transmissions.last).to eq({ 'type' => 'document_full', 'messageId' => 14 })
+      end
+
+      it 'does not echo a non-integer message ID when reporting a full document' do
+        perform :receive, message('sync', 'third').merge('messageId' => { 'untrusted' => 'value' })
+
+        expect(transmissions.last).to eq({ 'type' => 'document_full' })
+      end
+
+      it 'does not acknowledge the rejected update' do
+        perform :receive, message('sync', 'third').merge('messageId' => 14)
+
+        expect(transmissions).not_to include(hash_including('type' => 'ack'))
+      end
+
       it 'does not relay the rejected update' do
         expect { perform :receive, message('sync', 'third') }
           .not_to have_broadcasted_to(stream_name)
@@ -576,11 +802,11 @@ RSpec.describe CollaborativeEditing::WikiPageChannel, :clean_gitlab_redis_shared
       end
     end
 
-    context 'when the update rate limit is exceeded', :freeze_time, :clean_gitlab_redis_rate_limiting do
+    context 'when the user-wide rate limit is exceeded', :freeze_time, :clean_gitlab_redis_rate_limiting do
       before do
         allow(Gitlab::ApplicationRateLimiter)
           .to receive(:throttled?)
-          .with(:collaborative_editing_update, scope: { user: developer, document_key: document_key })
+          .with(:collaborative_editing_update_by_user, scope: { user: developer })
           .and_return(true)
       end
 
@@ -594,10 +820,46 @@ RSpec.describe CollaborativeEditing::WikiPageChannel, :clean_gitlab_redis_shared
 
         expect(store_for(page).updates).to be_empty
       end
+
+      it 'does not acknowledge the dropped update' do
+        perform :receive, message('sync', 'an-update').merge('messageId' => 15)
+
+        expect(transmissions).not_to include(hash_including('type' => 'ack'))
+      end
+    end
+
+    it 'does not relay, store or acknowledge an update when the document rate limit is exceeded',
+      :clean_gitlab_redis_rate_limiting, :aggregate_failures do
+      allow(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_update_by_user, scope: { user: developer })
+        .and_call_original
+      allow(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_bytes_by_user, scope: { user: developer }, cost: 'an-update'.bytesize)
+        .and_call_original
+      allow(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_update, scope: { user: developer, document_key: document_key })
+        .and_return(true)
+
+      expect { perform :receive, message('sync', 'an-update').merge('messageId' => 15) }
+        .not_to have_broadcasted_to(stream_name)
+      expect(store_for(page).updates).to be_empty
+      expect(transmissions).not_to include(hash_including('type' => 'ack'))
     end
 
     it 'counts updates from every subscription against one limit',
       :clean_gitlab_redis_rate_limiting do
+      allow(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_update_by_user, scope: { user: developer })
+        .and_call_original
+      allow(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_bytes_by_user, scope: { user: developer }, cost: anything)
+        .and_call_original
+
       expect(Gitlab::ApplicationRateLimiter)
         .to receive(:throttled?)
         .with(:collaborative_editing_update, scope: { user: developer, document_key: document_key })
@@ -608,6 +870,76 @@ RSpec.describe CollaborativeEditing::WikiPageChannel, :clean_gitlab_redis_shared
 
       subscribe(subscribe_params)
       perform :receive, message('sync', 'second')
+    end
+
+    it 'applies a user-wide limit across different wiki pages',
+      :clean_gitlab_redis_rate_limiting do
+      allow(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_update, scope: { user: developer, document_key: anything })
+        .and_call_original
+      allow(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_bytes_by_user, scope: { user: developer }, cost: anything)
+        .and_call_original
+
+      expect(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_update_by_user, scope: { user: developer })
+        .twice
+        .and_call_original
+
+      perform :receive, message('sync', 'first')
+
+      other_page = create(:wiki_page, wiki: project.wiki, title: 'other', content: 'Other')
+      subscribe(container_full_path: project.full_path, slug: other_page.slug)
+      perform :receive, message('sync', 'second')
+    end
+
+    it 'rejects messages when the user-wide limit is exceeded',
+      :clean_gitlab_redis_rate_limiting do
+      allow(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_update_by_user, scope: { user: developer })
+        .and_return(true)
+
+      expect { perform :receive, message('sync', 'an-update') }
+        .not_to have_broadcasted_to(stream_name)
+      expect(store_for(page).updates).to be_empty
+    end
+
+    it 'charges the payload size to the user-wide byte budget', :clean_gitlab_redis_rate_limiting do
+      allow(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_update_by_user, scope: { user: developer })
+        .and_call_original
+      allow(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_update, scope: { user: developer, document_key: document_key })
+        .and_call_original
+      expect(Gitlab::ApplicationRateLimiter)
+        .to receive(:throttled?)
+        .with(:collaborative_editing_bytes_by_user, scope: { user: developer }, cost: 2)
+        .and_call_original
+
+      perform :receive, message('awareness', 'é')
+    end
+
+    it 'rejects an update when the user-wide byte budget is exhausted across pages',
+      :clean_gitlab_redis_rate_limiting, :aggregate_failures do
+      perform :receive, message('sync', 'a')
+      Gitlab::ApplicationRateLimiter.throttled?(
+        :collaborative_editing_bytes_by_user, scope: { user: developer }, cost: 64.megabytes - 1
+      )
+
+      other_page = create(:wiki_page, wiki: project.wiki, title: 'other', content: 'Other')
+      subscribe(container_full_path: project.full_path, slug: other_page.slug)
+      other_stream_name = "collaborative_editing:wiki:Project:#{project.id}:#{CGI.escape(other_page.slug)}"
+
+      expect { perform :receive, message('sync', 'an-update').merge('messageId' => 15) }
+        .not_to have_broadcasted_to(other_stream_name)
+      expect(store_for(other_page).updates).to be_empty
+      expect(transmissions).not_to include(hash_including('type' => 'ack'))
     end
   end
 

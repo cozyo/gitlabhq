@@ -186,6 +186,51 @@ mentions carry no project context, so `Ai::Messaging::DefaultProjectFlowResolver
 your default GitLab Duo namespace and calls `Ai::Messaging::WorkspaceProjectService`, which finds the
 `duo-workspace` project in that namespace or creates it.
 
+## Test the GitLab Duo group of a Slack workspace
+
+With the `slack_duo_group` feature flag, every session from a Slack workspace runs in one
+top-level group, the GitLab Duo group of the workspace.
+Sessions no longer run in the default GitLab Duo namespace of the user.
+For the user-facing behavior, see
+[choose where GitLab Duo runs](../../user/project/integrations/gitlab_slack_application.md#choose-where-gitlab-duo-runs).
+
+To test it:
+
+1. Enable the feature flag for the instance. The flag is rolled out per top-level group, but a
+   workspace without a GitLab Duo group follows the instance:
+
+   ```ruby
+   Feature.enable(:slack_duo_group)
+   ```
+
+1. Install the app on a top-level group you own, as in [give GitLab a bot token](#give-gitlab-a-bot-token),
+   but from the group's settings. The first top-level group install of a workspace makes that group
+   its GitLab Duo group. To check, in a Rails console:
+
+   ```ruby
+   Integrations::SlackWorkspace::Workspace.for_team('<team_id>')&.duo_namespace
+   ```
+
+1. In the group, turn on GitLab Duo, the GitLab Duo Agent Platform, and experiment and beta features.
+1. Mention the bot. The session runs in the group, on Workhorse, with the GitLab Duo for Slack flow.
+   It needs no CI/CD runner and creates no `duo-workspace` project.
+
+To turn GitLab Duo off or on again, use the **GitLab Duo** section of the group's
+GitLab for Slack app settings. For a workspace installed for the instance, use the Admin area.
+
+To set up several groups, projects, and Slack workspaces in every state at once, use the
+[seed script in the implementation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/633566#note_4012898135).
+
+Where to look in the code:
+
+- `EE::Integrations::SlackEvents::AppMentionedService#duo_group_path?` decides whether a mention takes
+  this path, and `Integrations::SlackWorkspace::DuoMentionExecutionContainerResolver` finds the group.
+- `Integrations::SlackWorkspace::EnableDuoGroupService`, `DisableDuoGroupService`,
+  `ReleaseDuoGroupService`, and `ChangeDuoGroupService` write the `slack_workspaces` table.
+- `Integrations::SlackWorkspace::DuoGroupEligibility` decides whether a group can run GitLab Duo for
+  a workspace. It also says who decides: an Owner of the group, or an administrator for an
+  instance install.
+
 ## Reset your local setup
 
 To start over from scratch, remove all Slack integration data from your GDK and delete the app from Slack:
@@ -193,6 +238,7 @@ To start over from scratch, remove all Slack integration data from your GDK and 
 1. In a Rails console, run:
 
    ```ruby
+   Integrations::SlackWorkspace::Workspace.delete_all
    SlackIntegration.delete_all
    Integrations::GitlabSlackApplication.delete_all
    ChatName.delete_all

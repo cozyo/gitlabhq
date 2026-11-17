@@ -5,11 +5,8 @@ class JiraConnectInstallation < ApplicationRecord
   include Gitlab::EncryptedAttribute
   include Cells::Claimable
 
-  cells_claims_attribute :forge_installation_xid,
-    type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_JIRA_FORGE_INSTALLATION_ID,
-    feature_flag: :cells_claims_jira_connect_installations
-  cells_claims_attribute :client_key, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_JIRA_CLIENT_KEY,
-    feature_flag: :cells_claims_jira_connect_installations
+  cells_claims_attribute :forge_installation_xid, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_JIRA_FORGE_INSTALLATION_ID
+  cells_claims_attribute :client_key, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_JIRA_CLIENT_KEY
 
   cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::ORGANIZATION, subject_key: :organization_id
 
@@ -65,6 +62,9 @@ class JiraConnectInstallation < ApplicationRecord
 
   scope :direct_installations, -> { joins(:subscriptions) }
   scope :proxy_installations, -> { where.not(instance_url: nil) }
+  scope :for_site, ->(cloud_id, organization_id) do
+    where(cloud_id: cloud_id, organization_id: organization_id).order(id: :desc)
+  end
 
   # Resolves the installation for a verified FIT: by its installation id,
   # else the site's pre-Forge (Connect upgrade) row, which adopts the id on
@@ -77,8 +77,7 @@ class JiraConnectInstallation < ApplicationRecord
     return installation if installation
     return if cloud_id.blank?
 
-    fallback = where(cloud_id: cloud_id, organization_id: organization_id, forge_installation_xid: nil)
-      .order(id: :desc).first
+    fallback = for_site(cloud_id, organization_id).where(forge_installation_xid: nil).first
     return unless fallback
     return fallback if fallback.update(forge_installation_xid: installation_id)
 
@@ -88,6 +87,15 @@ class JiraConnectInstallation < ApplicationRecord
       errors: fallback.errors.full_messages
     )
     nil
+  end
+
+  # Native Forge row for a site, so a Connect installed event for the same
+  # site adopts it instead of inserting a second row. The reverse of
+  # find_or_backfill_by_forge_token.
+  def self.find_native_by_cloud_id(cloud_id:, organization_id:)
+    return if cloud_id.blank?
+
+    for_site(cloud_id, organization_id).where(client_key: nil).where.not(forge_installation_xid: nil).first
   end
 
   # The single outbound client selector: a Forge system-token client once the

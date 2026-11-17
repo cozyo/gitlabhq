@@ -5,6 +5,7 @@ module Mcp
     module Pipelines
       class SavePipelineTool < Mcp::Tools::Base::GraphqlTool
         include Gitlab::Utils::StrongMemoize
+        include Mcp::Tools::Concerns::CiVariables
         include Mcp::Tools::Concerns::ResourceFinder
         include Mcp::Tools::Concerns::UrlParser
 
@@ -28,7 +29,7 @@ module Mcp
 
         register_version VERSIONS[:v0_1_0], {}
 
-        # The pipeline mutations find the ID with GlobalID::Locator, which raises for a missing pipeline.
+        # The mutations' GlobalID::Locator lookup raises for a missing pipeline.
         def execute
           super
         rescue ActiveRecord::RecordNotFound
@@ -48,12 +49,6 @@ module Mcp
 
         def build_variables
           { input: operation == :create ? create_input : { id: pipeline_gid } }
-        end
-
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
         end
 
         private
@@ -102,21 +97,6 @@ module Mcp
           ::Gitlab::GlobalId.as_global_id(params[:pipeline_id], model_name: 'Ci::Pipeline').to_s
         end
 
-        def ci_variables
-          variables = params[:variables]
-          return if variables.blank?
-
-          variables.map do |variable|
-            variable = variable.with_indifferent_access
-
-            {
-              key: variable[:key],
-              value: variable[:value],
-              variableType: variable[:variable_type]&.upcase
-            }.compact
-          end
-        end
-
         def ci_inputs
           inputs = params[:inputs]
           return if inputs.blank?
@@ -125,7 +105,6 @@ module Mcp
         end
 
         def process_result(result)
-          # The project (create) or the pipeline (retry, cancel) exists by now, so this is a denial.
           if resource_access_denied?(result)
             return ::Mcp::Tools::Base::Response.error(
               extract_error_messages(result['errors']).join(', '), reason: ::Mcp::Tools::Base::Response::Reason::UNAUTHORIZED
@@ -143,13 +122,6 @@ module Mcp
           payload = format_pipeline(pipeline)
 
           ::Mcp::Tools::Base::Response.success([{ type: 'text', text: Gitlab::Json.dump(payload) }], payload)
-        end
-
-        def resource_access_denied?(result)
-          Array(result['errors']).any? do |error|
-            error.is_a?(Hash) &&
-              error['message'] == ::Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR
-          end
         end
 
         # PipelineType exposes a global ID and a relative path only, so the plain ID and

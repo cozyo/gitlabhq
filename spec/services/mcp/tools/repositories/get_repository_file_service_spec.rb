@@ -47,6 +47,12 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
               'file.',
             minimum: 0
           },
+          line_byte_offset: {
+            type: 'integer',
+            description: 'Byte position in the line at offset to start from. ' \
+              'Use the value system_instruction gives after a long line is cut.',
+            minimum: 0
+          },
           limit: {
             type: 'integer',
             description: 'Maximum number of lines to return. The maximum is 2000.',
@@ -68,7 +74,9 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
 
   describe '#annotations' do
     it 'is read only' do
-      expect(service.annotations).to eq({ readOnlyHint: true })
+      expect(service.annotations).to eq(
+        { title: 'Get repository file', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+      )
     end
   end
 
@@ -215,12 +223,11 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
       end
     end
 
-    context 'when a single line is larger than the byte cap' do
+    context 'with long lines' do
       let(:tool) { ::Mcp::Tools::Repositories::GetRepositoryFileTool }
-      let(:content) { "#{'a' * 20}\n" } # one line, larger than the cap
+      let(:content) { "#{'a' * 20}\n" }
 
       before do
-        stub_const("#{tool}::MAX_WINDOW_BYTES", 8)
         allow(GitlabSchema).to receive(:execute).and_return(
           'data' => {
             'project' => { 'repository' => { 'blobs' => { 'nodes' => [
@@ -231,12 +238,119 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
         )
       end
 
-      it 'cuts the line and tells the caller its remainder is unretrievable' do
-        payload = call(base_args)[:structuredContent]
+      context 'when a line is longer than the real cap' do
+        let(:content) { 'a' * 40_000 }
 
-        expect(payload[:content].bytesize).to eq(8)
-        expect(payload[:metadata][:truncated]).to be true
-        expect(payload[:system_instruction]).to include('its remainder is not retrievable due to size')
+        it 'returns at most 32 KiB and gives the next byte position', :aggregate_failures do
+          payload = call(base_args)[:structuredContent]
+
+          expect(payload[:content].bytesize).to eq(32_768)
+          expect(payload[:metadata][:truncated]).to be true
+          expect(payload[:system_instruction]).to include('"line_byte_offset": 32768')
+        end
+      end
+
+      context 'with a small byte cap' do
+        before do
+          stub_const("#{tool}::MAX_WINDOW_BYTES", 8)
+        end
+
+        it 'reassembles a long line byte for byte by following each hint' do
+          arguments = base_args
+          accumulated = +''
+
+          10.times do
+            result = call(arguments)
+            expect(result[:isError]).to be_falsey
+            payload = result[:structuredContent]
+            accumulated << payload[:content]
+            break unless payload[:system_instruction]
+
+            continuation = Gitlab::Json::SafeParser.parse(payload[:system_instruction][/\{.*\}/])
+            arguments = arguments.merge(continuation)
+          end
+
+          expect(accumulated).to eq(content)
+        end
+
+        it 'rejects a line_byte_offset past the end of the line', :aggregate_failures do
+          result = call(base_args('line_byte_offset' => 21))
+
+          expect(result[:isError]).to be true
+          expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
+          expect(error_text(result)).to eq(
+            'Validation error: line_byte_offset 21 is past the end of line 1, which is 21 bytes. ' \
+              'Use the line_byte_offset that system_instruction gives.'
+          )
+        end
+
+        it 'reports a mid-line read to the end of a one-line file as not truncated', :aggregate_failures do
+          payload = call(base_args('line_byte_offset' => 16))[:structuredContent]
+
+          expect(payload[:content]).to eq("aaaa\n")
+          expect(payload[:metadata][:truncated]).to be false
+          expect(payload[:metadata][:returned_lines]).to eq({ start: 1, end: 1 })
+          expect(payload).not_to have_key(:system_instruction)
+        end
+
+        context 'when the cap falls inside a multi-byte character' do
+          let(:content) { "aaaaaa€bbbb\n" }
+
+          it 'cuts on a character boundary', :aggregate_failures do
+            payload = call(base_args)[:structuredContent]
+
+            expect(payload[:content]).to eq('aaaaaa')
+            expect(payload[:system_instruction]).to include('"line_byte_offset": 6')
+          end
+
+          it 'rejects a line_byte_offset inside a multi-byte character', :aggregate_failures do
+            result = call(base_args('line_byte_offset' => 7))
+
+            expect(result[:isError]).to be true
+            expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
+            expect(error_text(result)).to eq(
+              'Validation error: line_byte_offset 7 is inside a multi-byte character on line 1. ' \
+                'Use the line_byte_offset that system_instruction gives.'
+            )
+          end
+        end
+
+        context 'when more lines follow the cut line' do
+          let(:content) { "#{'a' * 20}\nb\nc\n" }
+
+          it 'after a cut, gives only the continuation hint', :aggregate_failures do
+            payload = call(base_args)[:structuredContent]
+
+            expect(payload[:system_instruction]).to eq(
+              'Line 1 is longer than the 8 byte response limit and was cut. ' \
+                'To read the rest of the line, call again with {"offset": 0, "line_byte_offset": 8}.'
+            )
+            expect(payload[:system_instruction]).not_to include('"offset": 1')
+          end
+
+          it 'resets the byte offset when a finished cut line continues to the next line' do
+            arguments = base_args('line_byte_offset' => 16, 'limit' => 1)
+            result = call(arguments)
+            expect(result[:isError]).to be_falsey
+            payload = result[:structuredContent]
+
+            expect(payload[:content]).to eq("aaaa\n")
+            expect(payload[:system_instruction]).to eq(
+              'File truncated. Remaining lines: 2. To view more, call again with ' \
+                '{"offset": 1, "limit": 1, "line_byte_offset": 0}.'
+            )
+
+            continuation = Gitlab::Json::SafeParser.parse(payload[:system_instruction][/\{.*\}/])
+            result = call(arguments.merge(continuation))
+
+            expect(result[:isError]).to be_falsey
+            expect(result[:structuredContent][:content]).to eq("b\n")
+            expect(result[:structuredContent][:metadata][:returned_lines]).to eq({ start: 2, end: 2 })
+            expect(result[:structuredContent][:system_instruction]).to eq(
+              'File truncated. Remaining lines: 1. To view more, call again with {"offset": 2, "limit": 1}.'
+            )
+          end
+        end
       end
     end
 

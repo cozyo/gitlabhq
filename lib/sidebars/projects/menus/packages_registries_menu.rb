@@ -44,7 +44,7 @@ module Sidebars
             active_routes: { controller: :packages },
             item_id: :packages_registry,
             container_html_options: { class: 'shortcuts-container-registry' },
-            description: _('Publish and share packages across your organization'),
+            description: _('Publish and share packages across teams'),
             library_icon: 'package'
           )
         end

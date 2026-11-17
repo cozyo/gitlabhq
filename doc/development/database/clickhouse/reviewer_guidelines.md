@@ -37,11 +37,34 @@ To detect this issue, a CI job (`clickhouse:check-schema`) runs during the **tes
 - As a reviewer, always check the job logs. If it fails, inspect the differences carefully. Non-whitespace related differences should be discussed with the MR author.
 - In cases of false positives (for example, differences caused by ClickHouse version mismatches), add the `pipeline:skip-check-clickhouse-schema` label to the MR to skip this check.
 
+A second CI job, [`clickhouse:migrate:multi-version-upgrade`](multi_version_upgrade_job.md),
+replays migrations from the latest required upgrade stop against populated
+tables, in the same two phases a real upgrade uses. Check its logs when
+reviewing a migration that swaps a table, rebuilds a projection, or drops a
+column, because those behave differently with rows present. The job is allowed
+to fail for now, so check its logs even when the pipeline passes.
+
 To resolve legitimate schema differences, the author may try to ensure that all migrations are executed and dump the schema:
 
 ```shell
 bundle exec rake gitlab:clickhouse:migrate; bundle exec rake gitlab:clickhouse:schema:dump
 ```
+
+### Order of `ALTER` statements in migrations
+
+Verify that each migration follows the rules in
+[Order `ALTER` statements around background mutations](clickhouse_within_gitlab.md#order-alter-statements-around-background-mutations):
+
+- Statements that start a background mutation, such as `MATERIALIZE PROJECTION` or
+  `DROP PROJECTION` with `mutations_sync = 0`, are the last statements on their table where
+  possible.
+- Every `ALTER` that runs after a background mutation on the same table uses `execute_when_idle`.
+  This includes later migrations in the same merge request.
+  It also includes migrations on a table that a recent migration left with a background mutation.
+- Every `ADD` and `DROP` statement uses `IF EXISTS` or `IF NOT EXISTS`, because a failed migration
+  reruns from the start.
+- A passing pipeline does not prove the order is safe.
+  CI/CD runs a single ClickHouse server, not ClickHouse Cloud, so read the statement order yourself.
 
 ## Database Query Review
 

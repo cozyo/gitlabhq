@@ -16,6 +16,11 @@ export default {
       description: 'Dimension and metric fields the query selected.',
     },
     loading: { control: 'boolean' },
+    pageSize: {
+      control: 'number',
+      description:
+        "How many first-dimension values each page shows, from the block's `limit`. Null shows all.",
+    },
 
     // events
     error: { action: 'error' },
@@ -29,6 +34,7 @@ const Template = (args, { argTypes }) => ({
     :data="data"
     :fields="fields"
     :loading="loading"
+    :page-size="pageSize"
     v-on="{ error }"
   />`,
 });
@@ -39,6 +45,14 @@ Default.args = {
   data: MOCK_AGGREGATED_DATA_ONE_DIM,
   fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_TWO_METRICS,
   loading: false,
+  pageSize: null,
+};
+
+// Three languages, two to a page: Previous and Next page through them.
+export const Paged = Template.bind({});
+Paged.args = {
+  ...Default.args,
+  pageSize: 2,
 };
 
 export const Loading = Template.bind({});

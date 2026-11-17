@@ -3,7 +3,6 @@
 module Ci
   class BuildSource < Ci::ApplicationRecord
     include Ci::Partitionable
-    include EachBatch
 
     self.table_name = :p_ci_build_sources
     self.primary_key = :build_id

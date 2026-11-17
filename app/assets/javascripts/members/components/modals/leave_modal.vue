@@ -1,5 +1,5 @@
 <script>
-import { GlModal, GlForm, GlSprintf, GlTooltipDirective } from '@gitlab/ui';
+import { GlModal, GlForm, GlSprintf } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapState } from 'vuex';
 import csrf from '~/lib/utils/csrf';
@@ -31,9 +31,6 @@ export default {
     ),
   },
   components: { GlModal, GlForm, GlSprintf, UserDeletionObstaclesList },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   inject: ['namespace'],
   props: {
     member: {

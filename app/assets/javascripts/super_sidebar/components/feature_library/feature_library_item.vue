@@ -1,7 +1,7 @@
 <script>
 import { GlButton, GlIcon, GlLink, GlTooltipDirective } from '@gitlab/ui';
 import { sprintf, __, s__ } from '~/locale';
-import { TIERS } from './constants';
+import { TIERS, ITEM_VARIANTS } from './constants';
 
 export default {
   name: 'FeatureLibraryItem',
@@ -9,9 +9,9 @@ export default {
   directives: { GlTooltip: GlTooltipDirective },
   i18n: {
     pinLabel: s__('FeatureLibrary|Pin %{title}'),
-    unpinLabel: s__('FeatureLibrary|Unpin %{title}'),
     pinTooltip: s__('FeatureLibrary|Pin'),
     unpinTooltip: s__('FeatureLibrary|Unpin'),
+    learnMoreLabel: s__('FeatureLibrary|Learn more about %{title}'),
   },
   props: {
     supportsPins: {
@@ -33,9 +33,39 @@ export default {
       required: false,
       default: false,
     },
+    variant: {
+      type: String,
+      required: false,
+      default: ITEM_VARIANTS.DEFAULT,
+      validator: (value) => Object.values(ITEM_VARIANTS).includes(value),
+    },
   },
-  emits: ['pin-toggle', 'navigate'],
+  emits: ['pin-toggle', 'navigate', 'learn-more'],
   computed: {
+    isLocked() {
+      return this.variant === ITEM_VARIANTS.LOCKED;
+    },
+    showPin() {
+      return !this.isLocked && this.supportsPins;
+    },
+    showLearnMore() {
+      return this.isLocked && Boolean(this.item.docs_url);
+    },
+    cardClasses() {
+      // A locked card isn't a link, so it has no hover state.
+      if (this.isLocked) return 'gl-bg-section';
+
+      return this.solidBackground
+        ? 'gl-bg-default hover:gl-shadow-md'
+        : 'gl-bg-section hover:gl-bg-subtle';
+    },
+    // A locked item shows the label the catalog endpoint sends, such as "New with Premium".
+    footerLabel() {
+      return this.isLocked ? this.item.label?.text || '' : this.tierLabel;
+    },
+    learnMoreAriaLabel() {
+      return sprintf(this.$options.i18n.learnMoreLabel, { title: this.item.title });
+    },
     tierLabel() {
       switch (this.item.tier) {
         case TIERS.PREMIUM:
@@ -49,8 +79,7 @@ export default {
       }
     },
     pinAriaLabel() {
-      const template = this.pinned ? this.$options.i18n.unpinLabel : this.$options.i18n.pinLabel;
-      return sprintf(template, { title: this.item.title });
+      return sprintf(this.$options.i18n.pinLabel, { title: this.item.title });
     },
     pinIconName() {
       return this.pinned ? 'thumbtack-solid' : 'thumbtack';
@@ -66,6 +95,9 @@ export default {
     onNavigate() {
       this.$emit('navigate', this.item.id);
     },
+    onLearnMoreClick() {
+      this.$emit('learn-more', this.item.id);
+    },
     // eslint-disable-next-line vue/no-unused-properties -- invoked externally via this.$refs.searchResultItems in feature_library_modal.vue
     focus() {
       this.$refs.titleLink?.$el?.focus();
@@ -77,9 +109,7 @@ export default {
 <template>
   <li
     class="gl-flex gl-flex-col gl-rounded-xl gl-border-1 gl-border-solid gl-border-section gl-pt-4"
-    :class="
-      solidBackground ? 'gl-bg-default hover:gl-shadow-md' : 'gl-bg-section hover:gl-bg-subtle'
-    "
+    :class="cardClasses"
   >
     <!-- The title link stretches over this wrapper only, so the pin action
          stays outside the link's click target. -->
@@ -87,6 +117,7 @@ export default {
       <span class="gl-inline-flex gl-items-center gl-gap-2">
         <gl-icon :name="item.icon" class="gl-shrink-0" />
         <gl-link
+          v-if="!isLocked"
           ref="titleLink"
           variant="meta"
           :href="item.link"
@@ -96,6 +127,13 @@ export default {
         >
           {{ item.title }}
         </gl-link>
+        <span
+          v-else
+          class="gl-text-lg gl-font-semibold gl-text-strong"
+          data-testid="feature-library-item-title"
+        >
+          {{ item.title }}
+        </span>
       </span>
 
       <p data-testid="feature-library-item-description" class="gl-mb-0 gl-mt-1 gl-text-subtle">
@@ -105,20 +143,31 @@ export default {
     <div
       class="gl-mt-3 gl-flex gl-items-center gl-justify-between gl-border-t-1 gl-border-t-section gl-py-3 gl-pl-4 gl-pr-3 gl-border-t-solid"
     >
-      <span data-testid="feature-library-item-tier" class="gl-text-sm gl-text-subtle">
-        {{ tierLabel }}
+      <span data-testid="feature-library-item-footer-label" class="gl-text-sm gl-text-subtle">
+        {{ footerLabel }}
       </span>
       <gl-button
-        v-if="supportsPins"
+        v-if="showPin"
         v-gl-tooltip.hover="pinTooltipText"
         category="tertiary"
         size="small"
         :icon="pinIconName"
         :aria-label="pinAriaLabel"
-        :aria-pressed="pinned"
+        :aria-pressed="String(pinned)"
         :selected="pinned"
         @click="onPinClick"
       />
+      <gl-link
+        v-else-if="showLearnMore"
+        :href="item.docs_url"
+        target="_blank"
+        class="gl-text-sm gl-font-semibold"
+        :aria-label="learnMoreAriaLabel"
+        data-testid="feature-library-item-learn-more"
+        @click="onLearnMoreClick"
+      >
+        {{ __('Learn more') }}
+      </gl-link>
     </div>
   </li>
 </template>

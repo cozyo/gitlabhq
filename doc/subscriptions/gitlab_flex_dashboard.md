@@ -1,7 +1,7 @@
 ---
-stage: Fulfillment
-group: Utilization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Monetization
+group: Subscription Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: View your GitLab Flex commitment and usage, adjust your reservation, and control your spend.
 title: Flex dashboard
 ---
@@ -67,7 +67,7 @@ To view the Flex dashboard:
 
 1. Sign in to [Customers Portal](https://customers.gitlab.com/).
 1. Go to the **Subscriptions & purchases** page.
-1. On the relevant subscription card, select **Flex dashboard**.
+1. By the relevant subscription, select **Flex dashboard**.
 
 ### View daily usage by capability
 
@@ -88,7 +88,9 @@ The chart:
 
 To view daily usage by capability:
 
-1. Open the Flex dashboard.
+1. Sign in to [Customers Portal](https://customers.gitlab.com/).
+1. Go to the **Subscriptions & purchases** page.
+1. By the relevant subscription, select **Flex dashboard**.
 1. In the **Month** column, select the current or a past month.
 1. Select the tab for the capability you want to view.
 
@@ -113,7 +115,9 @@ The download is a ZIP file that contains two CSV files:
 
 To export usage data:
 
-1. Open the Flex dashboard.
+1. Sign in to [Customers Portal](https://customers.gitlab.com/).
+1. Go to the **Subscriptions & purchases** page.
+1. By the relevant subscription, select **Flex dashboard**.
 1. In the **Month** column, select the month you want to export data for.
 1. Select **Export usage data**.
 
@@ -132,7 +136,9 @@ Before you change a reservation, review the [conditions that apply](gitlab_flex.
 
 To adjust your reservation for the upcoming month:
 
-1. Open the Flex dashboard.
+1. Sign in to [Customers Portal](https://customers.gitlab.com/).
+1. Go to the **Subscriptions & purchases** page.
+1. By the relevant subscription, select **Flex dashboard**.
 1. In the **Month** column, select the month with the **Upcoming** status.
 1. Under **Platform access**, update the number of **seats**.
 1. Under **Add-ons**, update the number of **credits** for each capability.
@@ -172,7 +178,9 @@ You can set spend controls for the current month or the upcoming month.
 
 To set a spend control for the current month:
 
-1. Open the Flex dashboard.
+1. Sign in to [Customers Portal](https://customers.gitlab.com/).
+1. Go to the **Subscriptions & purchases** page.
+1. By the relevant subscription, select **Flex dashboard**.
 1. In the **Month** column, select the month with the **Current month** status.
 1. Select **Manage spend controls**.
 1. Under **Add-ons**, in the row of the capability you want to limit, from the **Spend control** dropdown list, select a type.
@@ -182,7 +190,9 @@ To set a spend control for the current month:
 
 To set a spend control for the upcoming month:
 
-1. Open the Flex dashboard.
+1. Sign in to [Customers Portal](https://customers.gitlab.com/).
+1. Go to the **Subscriptions & purchases** page.
+1. By the relevant subscription, select **Flex dashboard**.
 1. In the **Month** column, select the month with the **Upcoming** status.
 1. Under **Add-ons**, in the row of the capability you want to limit, from the **Spend control** dropdown list, select a type.
 1. If you selected **Usage cap**, enter the number of credits to allow above the reservation. This is converted to a dollar figure at that capability's rate.

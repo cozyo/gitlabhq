@@ -211,31 +211,6 @@ class WikiPage
     @path ||= @page.path
   end
 
-  # Returns a CommitCollection
-  #
-  # Queries the commits for current page's path, equivalent to
-  # `git log path/to/page`. Filters and options supported:
-  # https://gitlab.com/gitlab-org/gitaly/-/blob/master/proto/commit.proto#L322-344
-  def versions(options = {})
-    return [] unless persisted?
-
-    default_per_page = Kaminari.config.default_per_page
-    offset = [options[:page].to_i - 1, 0].max * options.fetch(:per_page, default_per_page)
-
-    wiki.repository.commits(
-      wiki.default_branch,
-      path: page.path,
-      limit: options.fetch(:limit, default_per_page),
-      offset: offset
-    )
-  end
-
-  def count_versions
-    return [] unless persisted?
-
-    wiki.repository.count_commits(revisions: wiki.default_branch, path: page.path)
-  end
-
   def last_version
     @last_version ||= wiki.repository.last_commit_for_path(wiki.default_branch, page.path) if page
   end
@@ -384,6 +359,7 @@ class WikiPage
   def update_attributes(attrs)
     attrs[:title] = process_title(attrs[:title]) if attrs[:title].present?
     update_front_matter(attrs)
+    attrs[:content] = normalize_line_endings(attrs[:content]) if attrs[:content]
 
     attrs.slice!(:content, :format, :message, :title)
     clear_memoization(:parsed_content) if attrs.has_key?(:content)
@@ -401,11 +377,19 @@ class WikiPage
     version&.commit&.committed_date
   end
 
-  def diffs(diff_options = {})
-    Gitlab::Diff::FileCollection::WikiPage.new(self, diff_options: diff_options)
+  def diffs(diff_options = {}, previous_path: nil)
+    Gitlab::Diff::FileCollection::WikiPage.new(self, diff_options: diff_options, previous_path: previous_path)
   end
 
   private
+
+  # Browsers always submit textarea content with CRLF, and Gitaly no longer
+  # applies `core.autocrlf=input` on commits. Store LF to keep web-created
+  # content from mutating the line endings of every page revision.
+  # https://gitlab.com/gitlab-org/gitlab/-/issues/488924
+  def normalize_line_endings(content)
+    content.gsub("\r\n", "\n")
+  end
 
   def serialize_front_matter(hash)
     return '' unless hash.present?

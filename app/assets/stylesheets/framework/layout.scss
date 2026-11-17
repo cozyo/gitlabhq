@@ -133,8 +133,7 @@ html {
   --header-height: 0px; // stylelint-disable-line length-zero-no-unit
   --top-bar-height: 0px; // stylelint-disable-line length-zero-no-unit
 
-  .panel-content-inner,
-  .vue-portal-target .work-item-detail-panel-content {
+  .panel-content-inner {
     // Hide alert wrapper if it's empty
     // stylelint-disable-next-line gitlab/no-has -- scoped to direct alert-wrapper child
     > .alert-wrapper:not(:has(*)) {
@@ -261,34 +260,6 @@ html {
 .alert-wrapper-top-space {
   .gl-alert:first-child {
     @apply gl-mt-3;
-  }
-}
-
-.alert-wrapper {
-  .alert-link-group {
-    float: right;
-  }
-
-  .flex-alert {
-    @include gl-container-width-up(lg, panel) {
-      display: flex;
-
-      .alert-message {
-        flex: 1;
-        padding-right: 40px;
-      }
-    }
-
-    .alert-link-group {
-      float: none;
-    }
-  }
-
-  @include gl-container-width-down(md, panel) {
-    .alert-link-group {
-      float: none;
-      margin-top: $gl-padding-8;
-    }
   }
 }
 

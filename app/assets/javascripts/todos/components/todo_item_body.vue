@@ -19,10 +19,13 @@ import {
   TODO_ACTION_TYPE_OKR_CHECKIN_REQUESTED,
   TODO_ACTION_TYPE_REVIEW_REQUESTED,
   TODO_ACTION_TYPE_REVIEW_SUBMITTED,
+  TODO_ACTION_TYPE_REVIEW_APPROVED,
+  TODO_ACTION_TYPE_REVIEW_CHANGES_REQUESTED,
   TODO_ACTION_TYPE_UNMERGEABLE,
   TODO_ACTION_TYPE_SSH_KEY_EXPIRED,
   TODO_ACTION_TYPE_SSH_KEY_EXPIRING_SOON,
   DUO_ACCESS_GRANTED_ACTIONS,
+  ACCESS_GRANTED_ACTIONS,
   TODO_ACTION_TYPE_DUO_WORKFLOW_INPUT_REQUIRED,
   TODO_NOTE_PREVIEW_SAFE_HTML_CONFIG,
   TODO_ACTION_TYPE_TRANSFER_FAILED,
@@ -62,6 +65,11 @@ export default {
       required: false,
       default: false,
     },
+    hideTargetName: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   computed: {
     noteText() {
@@ -79,7 +87,7 @@ export default {
         this.todo.action !== TODO_ACTION_TYPE_SSH_KEY_EXPIRING_SOON &&
         this.todo.action !== TODO_ACTION_TYPE_DUO_WORKFLOW_INPUT_REQUIRED &&
         this.todo.action !== TODO_ACTION_TYPE_TRANSFER_FAILED &&
-        !DUO_ACCESS_GRANTED_ACTIONS.includes(this.todo.action)
+        !ACCESS_GRANTED_ACTIONS.includes(this.todo.action)
       );
     },
     showAvatarOnNote() {
@@ -93,11 +101,14 @@ export default {
     titleComponent() {
       return this.isHiddenBySaml ? TodoItemTitleHiddenBySaml : TodoItemTitle;
     },
+    titleProps() {
+      return this.isHiddenBySaml ? {} : { todo: this.todo, hideTargetName: this.hideTargetName };
+    },
     author() {
       if (this.isHiddenBySaml) {
         return {
           name: s__('Todos|Someone'),
-          webUrl: this.todo.targetUrl,
+          webPath: this.todo.targetUrl,
           avatarUrl: gon.default_avatar_url,
         };
       }
@@ -170,6 +181,14 @@ export default {
         name = s__('Todos|reviewed your merge request');
       }
 
+      if (this.todo.action === TODO_ACTION_TYPE_REVIEW_APPROVED) {
+        name = s__('Todos|approved your merge request');
+      }
+
+      if (this.todo.action === TODO_ACTION_TYPE_REVIEW_CHANGES_REQUESTED) {
+        name = s__('Todos|requested changes to your merge request');
+      }
+
       if (this.todo.action === TODO_ACTION_TYPE_OKR_CHECKIN_REQUESTED) {
         name = sprintf(s__('Todos|requested an OKR update for %{which}'), {
           which: this.todo.targetEntity.name,
@@ -184,7 +203,7 @@ export default {
         name = s__('Todos|Your SSH key is expiring soon');
       }
 
-      if (DUO_ACCESS_GRANTED_ACTIONS.includes(this.todo.action)) {
+      if (ACCESS_GRANTED_ACTIONS.includes(this.todo.action)) {
         name = this.todo.body;
       }
 
@@ -272,7 +291,13 @@ export default {
       >
         <gl-icon name="error" :size="16" class="gl-fill-status-danger" />
       </div>
-      <gl-avatar-link v-else :href="author.webUrl" aria-hidden="true" tabindex="-1" class="gl-mt-1">
+      <gl-avatar-link
+        v-else
+        :href="author.webPath"
+        aria-hidden="true"
+        tabindex="-1"
+        class="gl-mt-1"
+      >
         <gl-avatar :size="32" :src="author.avatarUrl" role="none" />
       </gl-avatar-link>
     </div>
@@ -280,7 +305,7 @@ export default {
     <div class="gl-flex gl-min-w-0 gl-flex-col gl-gap-1">
       <component
         :is="titleComponent"
-        :todo="todo"
+        v-bind="titleProps"
         class="gl-flex gl-min-w-0 gl-items-center gl-gap-1 gl-overflow-hidden gl-whitespace-nowrap gl-text-sm gl-text-subtle"
       />
 
@@ -288,7 +313,7 @@ export default {
         <div v-if="showAuthorOnNote" class="gl-inline-flex gl-font-bold">
           <gl-link
             v-if="author"
-            :href="author.webUrl"
+            :href="author.webPath"
             class="!gl-text-default"
             data-testid="todo-author-name-content"
             >{{ authorOnNote }}</gl-link

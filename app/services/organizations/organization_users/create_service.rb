@@ -65,7 +65,7 @@ module Organizations
       end
 
       def allowed?
-        current_user&.can?(:create_organization_user, organization.organization_users.new)
+        Ability.allowed?(current_user, :create_organization_user, organization.organization_users.new)
       end
 
       def error_no_permissions

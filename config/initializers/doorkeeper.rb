@@ -71,17 +71,21 @@ Doorkeeper.configure do
   default_scopes(*Gitlab::Auth::DEFAULT_SCOPES)
   optional_scopes(*Gitlab::Auth.optional_scopes)
 
-  # Change the way client credentials are retrieved from the request object.
-  # By default it retrieves first from the `HTTP_AUTHORIZATION` header, then
-  # falls back to the `:client_id` and `:client_secret` params from the `params` object.
-  # Check out the wiki for more information on customization
-  # client_credentials :from_basic, :from_params
+  # Callables keep first-wins for a token or client secret sent by more than one method.
+  # Doorkeeper rejects those since 5.9.5 (client credentials) and 5.9.7 (access tokens),
+  # which changes status codes. See https://gitlab.com/gitlab-org/gitlab/-/work_items/632432.
 
-  # Change the way access token is authenticated from the request object.
-  # By default it retrieves first from the `HTTP_AUTHORIZATION` header, then
-  # falls back to the `:access_token` or `:bearer_token` params from the `params` object.
-  # Check out the wiki for more information on customization
-  access_token_methods :from_access_token_param, :from_bearer_authorization, :from_bearer_param
+  # Overrides https://github.com/doorkeeper-gem/doorkeeper/blob/v5.9.9/lib/doorkeeper/config.rb#L605
+  # Discovery maps only the symbols to its auth methods and ignores the no-op callable.
+  client_credentials :from_basic, :from_params, ->(_request) {}
+
+  # Overrides https://github.com/doorkeeper-gem/doorkeeper/blob/v5.9.9/lib/doorkeeper/config.rb#L609
+  # A single callable, since Token.from_request still counts symbols listed next to one.
+  access_token_methods(->(request) {
+    Doorkeeper::OAuth::Token.from_access_token_param(request).presence ||
+      Doorkeeper::OAuth::Token.from_bearer_authorization(request).presence ||
+      Doorkeeper::OAuth::Token.from_bearer_param(request)
+  })
 
   hash_token_secrets using: '::Gitlab::DoorkeeperSecretStoring::Sha512Hash'
 
@@ -124,6 +128,9 @@ Doorkeeper.configure do
   # Use a custom class for generating the application secret.
   # https://doorkeeper.gitbook.io/guides/configuration/other-configurations#custom-application-secret-generator
   application_secret_generator 'Gitlab::DoorkeeperSecretStoring::Token::UniqueApplicationToken'
+
+  # Generate access tokens in the routable token format, so the HTTP Router can route them to their cell.
+  access_token_generator 'Gitlab::DoorkeeperSecretStoring::Token::RoutableAccessToken'
 
   custom_access_token_attributes [:organization_id]
 

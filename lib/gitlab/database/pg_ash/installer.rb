@@ -17,6 +17,18 @@ module Gitlab
         PermissionError = Class.new(StandardError)
         VersionMismatchError = Class.new(StandardError)
 
+        # take_sample() runs as the calling role. Stock PostgreSQL lets every role read
+        # pg_stat_activity, but a hardened cluster can revoke it, and then every sample fails.
+        PG_STAT_ACTIVITY_READABLE_QUERY = <<~SQL.squish.freeze
+          SELECT
+            has_table_privilege('pg_catalog.pg_stat_activity', 'SELECT')
+            AND has_function_privilege('pg_catalog.pg_stat_get_activity(integer)', 'EXECUTE')
+        SQL
+
+        # Without the privileges of pg_read_all_stats, other users' sessions have a NULL state,
+        # and take_sample() skips them. USAGE, not MEMBER: a grant WITH INHERIT FALSE hides them too.
+        ALL_SESSIONS_VISIBLE_QUERY = "SELECT pg_has_role('pg_read_all_stats', 'USAGE')"
+
         def initialize(connection = ApplicationRecord.connection)
           @connection = connection
         end
@@ -26,6 +38,9 @@ module Gitlab
           current = installed_version
           raise VersionMismatchError, version_mismatch_message(current) if current && current != VENDORED_VERSION
 
+          error = sampling_error
+          raise PermissionError, error if error
+
           execute(PgAsh.install_sql)
 
           installed_version
@@ -33,6 +48,16 @@ module Gitlab
           raise unless e.cause.is_a?(PG::InsufficientPrivilege)
 
           raise PermissionError, permission_denied_message
+        end
+
+        # @return [String, nil] why every sample fails, or nil when the user can read pg_stat_activity
+        def sampling_error
+          pg_stat_activity_denied_message unless pg_stat_activity_readable?
+        end
+
+        # @return [String, nil] why samples will miss sessions, or nil when every session is sampled
+        def sampling_warning
+          limited_visibility_message unless all_sessions_visible?
         end
 
         # @return [Boolean] false when pg_ash was not installed to begin with
@@ -70,6 +95,14 @@ module Gitlab
           PgAsh.execute(connection, sql)
         end
 
+        def pg_stat_activity_readable?
+          connection.select_value(PG_STAT_ACTIVITY_READABLE_QUERY)
+        end
+
+        def all_sessions_visible?
+          connection.select_value(ALL_SESSIONS_VISIBLE_QUERY)
+        end
+
         def version_mismatch_message(current)
           <<~MSG
             pg_ash #{current} is installed, but this GitLab vendors #{VENDORED_VERSION}.
@@ -98,6 +131,40 @@ module Gitlab
 
             Then run this task again. The install script is idempotent, so it is
             safe to re-apply after a failure.
+          MSG
+        end
+
+        def pg_stat_activity_denied_message
+          database = ApplicationRecord.database
+
+          <<~MSG
+            pg_ash samples pg_stat_activity as user '#{database.username}', but that user is not
+            allowed to read it in database '#{database.database_name}'. Every sample fails
+            with "permission denied for view pg_stat_activity".
+
+            Grant the privileges using a database superuser:
+
+                GRANT SELECT ON pg_catalog.pg_stat_activity TO #{database.username};
+                GRANT EXECUTE ON FUNCTION pg_catalog.pg_stat_get_activity(integer) TO #{database.username};
+
+            Then run this task again.
+          MSG
+        end
+
+        def limited_visibility_message
+          username = ApplicationRecord.database.username
+
+          <<~MSG
+            pg_ash samples only the sessions of user '#{username}'. That user cannot see what the
+            sessions of other database users are doing, such as a console session or a superuser
+            session that holds a lock.
+
+            To sample every session, grant pg_read_all_stats using a database superuser:
+
+                GRANT pg_read_all_stats TO #{username};
+
+            pg_read_all_stats also lets '#{username}' read the queries and statistics of every
+            database user.
           MSG
         end
       end

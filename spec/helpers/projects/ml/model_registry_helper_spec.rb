@@ -124,7 +124,7 @@ RSpec.describe Projects::Ml::ModelRegistryHelper, feature_category: :mlops do
       let_it_be(:user) { nil }
 
       it 'canWriteModelRegistry is false' do
-        expect(parsed['canWriteModelRegistry']).to be_nil
+        expect(parsed['canWriteModelRegistry']).to be(false)
       end
     end
   end

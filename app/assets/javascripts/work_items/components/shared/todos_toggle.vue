@@ -7,8 +7,8 @@ import { TODO_ADD_ICON, TODO_DONE_ICON } from '../../constants';
 export default {
   name: 'TodosToggle',
   i18n: {
-    addATodo: s__('WorkItem|Add a to-do item'),
-    markAsDone: s__('WorkItem|Mark to-do items done'),
+    addATodo: s__('WorkItem|Add to To-Do List'),
+    markAsDone: s__('WorkItem|Mark as done'),
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -28,6 +28,11 @@ export default {
       required: false,
       default: 'tertiary',
     },
+    size: {
+      type: String,
+      required: false,
+      default: 'small',
+    },
     isUpdating: {
       type: Boolean,
       required: false,
@@ -45,8 +50,12 @@ export default {
     buttonIcon() {
       return this.pendingTodo ? TODO_DONE_ICON : TODO_ADD_ICON;
     },
-    pendingTodoStateText() {
-      return this.pendingTodo ? 'true' : 'false';
+  },
+  methods: {
+    onClick() {
+      if (this.isUpdating) return;
+
+      this.$emit('toggle');
     },
   },
 };
@@ -55,16 +64,14 @@ export default {
 <template>
   <gl-button
     v-gl-tooltip.bottom.hover
-    :disabled="isUpdating"
     :title="buttonLabel"
     :category="todosButtonType"
     :selected="pendingTodo"
     class="btn-icon"
-    size="small"
+    :size="size"
     data-testid="todos-toggle"
     :aria-label="buttonLabel"
-    :aria-pressed="pendingTodoStateText"
-    @click="$emit('toggle')"
+    @click="onClick"
   >
     <gl-animated-todo-icon :is-on="pendingTodo" class="gl-button-icon" :name="buttonIcon" />
   </gl-button>

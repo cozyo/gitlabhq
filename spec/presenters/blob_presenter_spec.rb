@@ -289,6 +289,38 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
     it { expect(presenter.code_owners).to be_empty }
   end
 
+  describe '#visible_auxiliary_viewer' do
+    subject(:viewer) { presenter.visible_auxiliary_viewer }
+
+    context 'when the blob has no auxiliary viewer' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the blob has an auxiliary viewer' do
+      let(:path) { 'LICENSE' }
+
+      it { is_expected.to be_a(BlobViewer::License) }
+
+      context 'when the viewer has a render error' do
+        before do
+          allow(project.repository).to receive(:license).and_return(nil)
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the viewer is not visible to the current user' do
+        before do
+          allow_next_instance_of(BlobViewer::License) do |instance|
+            allow(instance).to receive(:visible_to?).with(user, anything).and_return(false)
+          end
+        end
+
+        it { is_expected.to be_nil }
+      end
+    end
+  end
+
   describe '#ide_edit_path' do
     it { expect(presenter.ide_edit_path).to eq("/-/ide/project/#{project.full_path}/edit/HEAD/-/files/ruby/regex.rb") }
   end

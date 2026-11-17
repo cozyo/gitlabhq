@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe NotePolicy, feature_category: :team_planning do
   describe '#rules', :aggregate_failures do
     let_it_be(:user, freeze: false) { create(:user) }
-    let(:project) { create(:project, :public) }
+    let_it_be_with_refind(:project) { create(:project, :public) }
     let(:issue) { create(:issue, project: project) }
     let(:noteable) { issue }
     let(:policy) { described_class.new(user, note) }
@@ -23,7 +23,7 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
       end
 
       context 'when the note author can still see the noteable' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -62,14 +62,14 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
       let(:note) { create(:note_on_commit, commit_id: commit.id, author: user, project: project) }
 
       context 'when the project is private' do
-        let(:project) { create(:project, :private, :repository) }
+        let_it_be(:project) { create(:project, :private, :repository) }
 
         it_behaves_like 'a discussion with a private noteable'
       end
 
       context 'when the project is public' do
         context 'when repository access level is private' do
-          let(:project) { create(:project, :public, :repository, :repository_private) }
+          let_it_be(:project) { create(:project, :public, :repository, :repository_private) }
 
           it_behaves_like 'a discussion with a private noteable'
         end
@@ -110,7 +110,7 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
       end
 
       context 'when project is private' do
-        let(:project) { create(:project, :private) }
+        let_it_be_with_refind(:project) { create(:project, :private) }
 
         it_behaves_like 'user cannot read or act on the note'
       end
@@ -215,7 +215,7 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
         end
 
         context 'when the note author is a project member' do
-          before do
+          before_all do
             project.add_developer(user)
           end
 
@@ -244,7 +244,7 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
         let_it_be(:maintainer) { create(:user) }
         let(:policy) { described_class.new(maintainer, note) }
 
-        before do
+        before_all do
           project.add_maintainer(maintainer)
         end
 
@@ -305,7 +305,7 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
         context 'when noteable is a public issue' do
           let(:note) { create(:note, system: true, noteable: noteable, author: user, project: project) }
 
-          before do
+          before_all do
             project.add_developer(developer)
           end
 
@@ -356,7 +356,7 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
           let(:confidential_issue) { create(:issue, :confidential, project: project) }
           let(:note) { create(:note, system: true, noteable: issue, author: user, project: project, note: "mentioned in issue #{confidential_issue.to_reference(project)}") }
 
-          before do
+          before_all do
             project.add_developer(developer)
           end
 
@@ -394,12 +394,8 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
         let_it_be(:author, freeze: false) { create(:user) }
         let_it_be(:assignee, freeze: false) { create(:user) }
         let_it_be(:admin, freeze: false) { create(:admin) }
-
-        before do
-          project.add_reporter(reporter)
-          project.add_developer(developer)
-          project.add_maintainer(maintainer)
-          project.add_guest(guest)
+        let_it_be(:project) do
+          create(:project, :public, reporters: reporter, developers: developer, maintainers: maintainer, guests: guest)
         end
 
         shared_examples_for 'internal notes permissions' do
@@ -464,8 +460,8 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
         end
 
         context 'for issues' do
-          let(:issue) { create(:issue, project: project, author: author, assignees: [assignee]) }
-          let(:internal_note) { create(:note, :confidential, project: project, noteable: issue) }
+          let_it_be(:issue) { create(:issue, project: project, author: author, assignees: [assignee]) }
+          let_it_be_with_reload(:internal_note) { create(:note, :confidential, project: project, noteable: issue) }
 
           it_behaves_like 'internal notes permissions'
 
@@ -474,6 +470,15 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
           end
         end
       end
+    end
+  end
+
+  describe 'delegation' do
+    it 'delegates a note on a project issue to the project and the issue' do
+      record = build_stubbed(:note_on_issue)
+
+      expect(described_class.new(nil, record)).to delegate_to(ProjectPolicy)
+      expect(described_class.new(nil, record)).to delegate_to(IssuePolicy)
     end
   end
 end

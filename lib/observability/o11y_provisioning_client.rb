@@ -2,11 +2,11 @@
 
 module Observability
   class O11yProvisioningClient
-    PRODUCTION_GROUP_ID = 111938901
-    DEFAULT_API_KEY = 'use-this-key-for-testing-api-key'
-    PROVISIONER_API = 'https://provisioner.gitlab-o11y.com/api/v1/provision_requests'
+    include Gitlab::Utils::StrongMemoize
 
     def provision_namespace(namespace, user)
+      return { success: false, error: 'Observability provisioner is not configured' } unless configured?
+
       api_request_data = build_api_request_data(namespace, user)
       api_success = make_api_request(api_request_data)
 
@@ -24,6 +24,20 @@ module Observability
     end
 
     private
+
+    def configured?
+      provisioner_url.present? && api_key.present?
+    end
+
+    def provisioner_url
+      Gitlab::CurrentSettings.o11y_provisioner_url
+    end
+    strong_memoize_attr :provisioner_url
+
+    def api_key
+      Gitlab::CurrentSettings.o11y_provisioner_api_key
+    end
+    strong_memoize_attr :api_key
 
     def build_api_request_data(namespace, user)
       {
@@ -48,7 +62,7 @@ module Observability
 
     def make_api_request(api_request_data)
       response = Gitlab::HTTP.post(
-        PROVISIONER_API,
+        provisioner_url,
         body: { o11y_provision_request: api_request_data }.to_json,
         headers: {
           'Content-Type' => 'application/json',
@@ -78,15 +92,6 @@ module Observability
         error: filtered_message,
         error_class: error.class.name
       )
-    end
-
-    def api_key
-      Rails.env.production? ? production_api_key : DEFAULT_API_KEY
-    end
-
-    def production_api_key
-      Observability::GroupO11ySetting.find_by_group_id(PRODUCTION_GROUP_ID)
-                                     &.o11y_service_post_message_encryption_key
     end
 
     def log_error(data)

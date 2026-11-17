@@ -21,7 +21,8 @@ module API
       params :host_key_params do
         optional :host_keys, type: Array[String],
           desc: 'SSH host keys in bare format, such as `ssh-ed25519 AAAA...`, or full `known_hosts` format, such as ' \
-            '`hostname ssh-ed25519 AAAA...`. Bare keys use the hostname from the mirror URL.'
+            '`hostname ssh-ed25519 AAAA...`. Bare keys use the hostname from the mirror URL. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/203435) in GitLab 18.4.'
       end
     end
   end

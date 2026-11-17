@@ -6,12 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
-	redsync "github.com/go-redsync/redsync/v4"
 	redis "github.com/redis/go-redis/v9"
 	pb "gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/clients/gopb/contract"
 	"google.golang.org/protobuf/proto"
@@ -20,7 +16,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/log"
 )
 
-var errFailedToAcquireLockError = errors.New("handleClientEvents: failed to acquire lock")
+var errDuplicateStartRequest = errors.New("handleClientEvent: the workflow was already started on this connection")
 
 // Stamped unconditionally: a client must not get to choose its own value here.
 func markClientInjected(tools []*pb.McpTool) {
@@ -41,141 +37,47 @@ type selfHostedWorkflowStream interface {
 	CloseSend() error
 }
 
-// teardownReason explains why an ExecuteWorkflow stream ended, so that
-// sessionErrorsTotal can show what sits behind each gRPC code. Workhorse
-// records it as soon as it learns the cause, which always happens before the
-// resulting teardown reaches Recv.
-type teardownReason int32
-
-const (
-	// teardownUnsolicited means nothing on the workhorse side asked for this
-	// teardown: the stream ended on its own, so DWS closed it or the transport
-	// between the two failed. This is the zero value, so a session where
-	// workhorse never noticed anything reports it.
-	teardownUnsolicited teardownReason = iota
-
-	// teardownClientNormalClose means the client closed the WebSocket with a
-	// normal code (1000 or 1001): the user closed the browser tab or the IDE
-	// panel, or stopped the flow.
-	teardownClientNormalClose
-
-	// teardownClientPongTimeout means the client stopped answering pings.
-	teardownClientPongTimeout
-
-	// teardownClientKeepaliveFailed means writing a keepalive to the client
-	// failed, so its connection was already gone.
-	teardownClientKeepaliveFailed
-
-	// teardownClientReadFailed means reading from the client failed in a way
-	// ReadError does not treat as an orderly disconnect: an abnormal WebSocket
-	// closure, a connection reset, or an unparsable message. No
-	// StopWorkflowRequest is sent on this path; the stream is torn down
-	// locally, which is why it must not be confused with teardownUnsolicited.
-	teardownClientReadFailed
-
-	// teardownWorkhorseShutdown means this workhorse instance is draining.
-	teardownWorkhorseShutdown
-)
-
-// String returns the value used for the teardown_reason metric label.
-func (t teardownReason) String() string {
-	switch t {
-	case teardownClientNormalClose:
-		return "client_normal_close"
-	case teardownClientPongTimeout:
-		return "client_pong_timeout"
-	case teardownClientKeepaliveFailed:
-		return "client_keepalive_failed"
-	case teardownClientReadFailed:
-		return "client_read_failed"
-	case teardownWorkhorseShutdown:
-		return "workhorse_shutdown"
-	default:
-		return "unsolicited"
-	}
-}
-
-// clientDisconnectReason maps a StopWorkflowRequest reason that ReadError
-// produced onto its teardown category. ReadError only reports a reason for
-// disconnects it considers orderly; anything else is teardownClientReadFailed.
-func clientDisconnectReason(reason string) teardownReason {
-	switch {
-	case reason == reasonPongTimeout:
-		return teardownClientPongTimeout
-	case strings.HasPrefix(reason, reasonClosePrefix):
-		return teardownClientNormalClose
-	default:
-		return teardownClientReadFailed
-	}
-}
-
-// stopCoordinator manages the graceful stop handshake between workhorse and DWS.
-// When workhorse needs to stop a workflow (client disconnect, keepalive failure,
-// server shutdown), it sends a StopWorkflowRequest and waits for DWS to
-// acknowledge by closing the gRPC stream with an Unavailable status code.
-type stopCoordinator struct {
-	// requested is set to true when stopWorkflow sends a StopWorkflowRequest
-	// to DWS. It gates whether an Unavailable gRPC error from DWS should be
-	// treated as a stop acknowledgment.
-	requested atomic.Bool
-
-	// acked is closed when DWS acknowledges a stop request by returning a
-	// gRPC Unavailable error on the Recv stream. stopWorkflow selects on this
-	// channel so it can return immediately instead of waiting for the full
-	// timeout.
-	acked chan struct{}
-
-	// agentDone tracks the lifetime of handleAgentMessages. Close waits on
-	// this before tearing down the gRPC stream so that a pending Recv can
-	// observe the DWS stop acknowledgment before the connection is destroyed.
-	agentDone sync.WaitGroup
-
-	// workflowEnded is set to true when handleAgentMessages receives io.EOF,
-	// meaning DWS finished the workflow naturally, or an unsolicited Unavailable,
-	// meaning DWS closed the stream while draining. When this is set,
-	// handleClientEvents should not attempt to send a StopWorkflowRequest
-	workflowEnded atomic.Bool
-
-	// shutdownStarted is set to true at the start of Shutdown. Close only
-	// waits on shutdownDone when this is set, since Shutdown is only invoked
-	// during server shutdown and never in the normal request path.
-	shutdownStarted atomic.Bool
-
-	// shutdownDone is closed by Shutdown when it finishes. Close waits on
-	// this before closing the client transport so that Shutdown always gets to
-	// send its going-away signal before Close terminates the connection.
-	shutdownDone chan struct{}
-}
-
 type runner struct {
-	originalReq         *http.Request
+	session             *session
 	httpActionHandler   *runHTTPActionHandler
 	client              clientTransport
-	lockManager         *workflowLockManager
-	workflowID          string
-	mutex               *redsync.Mutex
-	lockFlow            bool
+	lease               *workflowLease
 	serverCapabilities  []string
 	streamManager       *streamManager
 	mcpManager          mcpManager
 	stop                stopCoordinator
 	stopWorkflowTimeout time.Duration
 
-	// teardown holds the teardownReason recorded for this session, read by
-	// Recv when it labels sessionErrorsTotal.
-	teardown atomic.Int32
-}
+	// maxConcurrentActions is the size of the action pool. At 1 or below,
+	// actions run one at a time on the goroutine receiving them.
+	maxConcurrentActions int
+	// actions is nil when actions run one at a time. Set by Execute before
+	// any goroutine starts.
+	actions *actionPool
 
-// recordTeardown notes why the stream is about to end. The first cause recorded
-// wins: anything that fails afterwards is a consequence of it, not an
-// independent cause.
-func (r *runner) recordTeardown(reason teardownReason) {
-	r.teardown.CompareAndSwap(int32(teardownUnsolicited), int32(reason))
-}
+	// started is set once the start request has been handled. Only the
+	// goroutine reading client events touches it.
+	started bool
 
-// teardownReason reports the cause recorded for the teardown Recv is observing.
-func (r *runner) teardownReason() teardownReason {
-	return teardownReason(r.teardown.Load())
+	// pending holds the actions written to the client that it hasn't answered.
+	pending pendingActions
+	// invalidEventsLogged is touched only by the goroutine reading client events.
+	invalidEventsLogged map[string]bool
+
+	// teardown is read by Recv when it labels sessionErrorsTotal.
+	teardown teardownTracker
+
+	// onStartSent, if set, is called once the start request has been sent,
+	// after the lock was taken.
+	onStartSent func()
+
+	// onFirstAction, if set, is called once when the first action arrives,
+	// the earliest sign that DWS accepted the start request.
+	onFirstAction func()
+
+	// stopSignal, if set, lets Rails stop a run whose client cannot send a
+	// stop of its own.
+	stopSignal *stopSignal
 }
 
 func newRunner(client clientTransport, rails *api.API, backend http.Handler, relativeURLRoot string, r *http.Request, cfg *api.DuoWorkflow, rdb *redis.Client) (*runner, error) {
@@ -183,42 +85,52 @@ func newRunner(client clientTransport, rails *api.API, backend http.Handler, rel
 		return nil, fmt.Errorf("failed to initialize client: Service configuration is nil")
 	}
 
-	lockFlow := cfg.LockConcurrentFlow
-	if lockFlow && rdb == nil {
-		log.WithRequest(r).Info("Workflow locking will be skipped as redis is not configured")
-		lockFlow = false
+	var lockManager *workflowLockManager
+	if cfg.LockConcurrentFlow {
+		if rdb == nil {
+			log.WithRequest(r).Info("Workflow locking will be skipped as redis is not configured")
+		} else {
+			lockManager = newWorkflowLockManager(rdb)
+		}
 	}
 
-	streamManager, err := newStreamManager(r, cfg)
+	sess := newSession(r)
+
+	start := time.Now()
+	streamManager, err := newStreamManager(sess, cfg)
 	if err != nil {
+		sess.Close()
 		return nil, fmt.Errorf("failed to initialize stream manager: %v", err)
 	}
+	sessionSetupDurationSeconds.WithLabelValues(setupStageGRPC).Observe(time.Since(start).Seconds())
 
-	mcpManager, err := newMcpManager(rails, r, cfg.McpServers)
-	if err != nil {
-		// Log the error while the feature is in development
-		log.WithRequest(r).WithError(err).Info("failed to initialize MCP server(s)")
+	// Servers that fail to initialize are reported one by one; the run goes
+	// ahead without their tools.
+	start = time.Now()
+	mcpManager, _ := newMcpManager(rails, sess, cfg.McpServers, mcpSetupTimeout(cfg))
+	if len(cfg.McpServers) > 0 {
+		sessionSetupDurationSeconds.WithLabelValues(setupStageMCP).Observe(time.Since(start).Seconds())
 	}
 
 	httpActionHandler := &runHTTPActionHandler{
 		backend:                   backend,
 		relativeURLRoot:           relativeURLRoot,
-		token:                     cfg.Service.Headers["x-gitlab-oauth-token"],
+		token:                     gitlabToken(cfg),
 		shouldTimeoutHTTPRequests: cfg.TimeoutHTTPRequests,
-		originalReq:               r,
+		session:                   sess,
 		clientType:                cfg.Service.Headers["x-gitlab-client-type"],
 		clientName:                cfg.Service.Headers["x-gitlab-client-name"],
 	}
 
 	rnr := &runner{
-		originalReq:        r,
-		httpActionHandler:  httpActionHandler,
-		client:             client,
-		lockManager:        newWorkflowLockManager(rdb),
-		lockFlow:           lockFlow,
-		serverCapabilities: cfg.ServerCapabilities,
-		streamManager:      streamManager,
-		mcpManager:         mcpManager,
+		session:              sess,
+		httpActionHandler:    httpActionHandler,
+		client:               client,
+		lease:                newWorkflowLease(lockManager),
+		serverCapabilities:   cfg.ServerCapabilities,
+		streamManager:        streamManager,
+		mcpManager:           mcpManager,
+		maxConcurrentActions: cfg.MaxConcurrentActions,
 		stop: stopCoordinator{
 			acked:        make(chan struct{}),
 			shutdownDone: make(chan struct{}),
@@ -227,9 +139,27 @@ func newRunner(client clientTransport, rails *api.API, backend http.Handler, rel
 
 	// Let Recv read back the cause workhorse recorded, so every session error
 	// is labeled with what ended the stream.
-	streamManager.teardownReason = rnr.teardownReason
+	streamManager.teardownReason = rnr.teardown.load
 
 	return rnr, nil
+}
+
+// gitlabToken returns the token for the agent's HTTP actions. Rails versions
+// that predate GitlabToken send it only among the Duo Workflow Service headers.
+func gitlabToken(cfg *api.DuoWorkflow) string {
+	if cfg.GitlabToken != "" {
+		return cfg.GitlabToken
+	}
+
+	return cfg.Service.Headers["x-gitlab-oauth-token"]
+}
+
+func mcpSetupTimeout(cfg *api.DuoWorkflow) time.Duration {
+	if cfg.TimeoutMcpSetup {
+		return mcpServerSetupTimeout
+	}
+
+	return 0
 }
 
 func (r *runner) Execute(ctx context.Context) error {
@@ -239,7 +169,11 @@ func (r *runner) Execute(ctx context.Context) error {
 		return fmt.Errorf("Execute: failed to start client transport: %w", err)
 	}
 
-	errCh := make(chan error, 3) // one slot per goroutine: client reader, agent reader, keepalive
+	errCh := make(chan error, 5) // one slot per sender: client reader, agent reader, keepalive, action pool, stop signal
+
+	if r.maxConcurrentActions > 1 {
+		r.actions = newActionPool(ctx, r.maxConcurrentActions, errCh)
+	}
 
 	r.stop.agentDone.Add(1)
 
@@ -248,26 +182,53 @@ func (r *runner) Execute(ctx context.Context) error {
 		defer r.stop.agentDone.Done()
 		r.handleAgentMessages(ctx, errCh)
 	}()
-	go r.keepaliveClient(ctx, errCh, r.client.KeepaliveInterval())
-
-	// Unfortunately the lock is acquired in handleClientEvent.  This is
-	// because the workflowID is not known until after we see the startReq. But
-	// we need to keep it as long as either of these connections is running. So
-	// we release it here instead.
-	defer func() {
-		if r.lockFlow {
-			log.WithRequest(r.originalReq).Info("Releasing lock for workflow")
-			r.lockManager.releaseLock(ctx, r.mutex, r.workflowID)
-		}
-	}()
+	go r.keepaliveClient(ctx, errCh)
+	if r.stopSignal != nil {
+		go r.watchStopSignal(ctx, errCh)
+	}
 
 	return <-errCh
 }
 
+// watchStopSignal stops the workflow once Rails has signaled that it was
+// stopped. The reason is not an infrastructure one, so DWS stops the workflow
+// for good rather than leaving it resumable.
+func (r *runner) watchStopSignal(ctx context.Context, errCh chan<- error) {
+	ticker := time.NewTicker(r.stopSignal.interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-r.stopSignal.wake:
+		}
+
+		if r.stop.workflowEnded.Load() {
+			return
+		}
+
+		if !r.stopSignal.requested(ctx, r.session) {
+			continue
+		}
+
+		r.session.logger().Info("watchStopSignal: the workflow was stopped in GitLab, stopping the run")
+		r.teardown.record(teardownStopRequested)
+		errCh <- r.stopAndWrapError("watchStopSignal", reasonStopRequested, errStopRequested)
+		return
+	}
+}
+
 // keepaliveClient signals liveness to the client at a fixed interval. A dead
 // client eventually makes ReadClientEvent fail, which terminates
-// handleClientEvents.
-func (r *runner) keepaliveClient(ctx context.Context, errCh chan<- error, interval time.Duration) {
+// handleClientEvents. A transport with no interval has nothing to keep alive.
+func (r *runner) keepaliveClient(ctx context.Context, errCh chan<- error) {
+	interval := r.client.KeepaliveInterval()
+	if interval <= 0 {
+		return
+	}
+
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -277,7 +238,7 @@ func (r *runner) keepaliveClient(ctx context.Context, errCh chan<- error, interv
 			return
 		case <-ticker.C:
 			if err := r.client.Keepalive(); err != nil {
-				r.recordTeardown(teardownClientKeepaliveFailed)
+				r.teardown.record(teardownClientKeepaliveFailed)
 				errCh <- r.stopAndWrapError("keepaliveClient", reasonKeepaliveFailed, err)
 				return
 			}
@@ -290,12 +251,12 @@ func (r *runner) handleClientEvents(errCh chan<- error) {
 		event, err := r.client.ReadClientEvent()
 		if err != nil {
 			if reason, ok := r.client.ReadError(err); ok {
-				r.recordTeardown(clientDisconnectReason(reason))
+				r.teardown.record(clientDisconnectReason(reason))
 				errCh <- r.stopAndWrapError("handleClientEvents", reason, err)
 			} else {
 				// Not an orderly disconnect, so no stop request is sent and the
 				// stream is torn down locally instead.
-				r.recordTeardown(teardownClientReadFailed)
+				r.teardown.record(teardownClientReadFailed)
 				errCh <- fmt.Errorf("handleClientEvents: failed to read a client event: %w", err)
 			}
 			return
@@ -320,33 +281,35 @@ func (r *runner) stopAndWrapError(caller string, reason string, closeErr error) 
 }
 
 func (r *runner) handleAgentMessages(ctx context.Context, errCh chan<- error) {
+	dispatcher := r.actionDispatcher()
+	onFirstAction := r.onFirstAction
+
 	for {
 		action, err := r.streamManager.Recv()
 		if err != nil {
 			switch {
 			case err == io.EOF:
-				log.WithRequest(r.originalReq).Info("handleAgentMessages: EOF, expected when workflow ends")
-				r.stop.workflowEnded.Store(true)
+				r.handleWorkflowEnd()
 				errCh <- nil // Expected error when a workflow ends
 			case errors.Is(err, errStreamUnavailable) && r.stop.requested.Load():
-				log.WithRequest(r.originalReq).Info("handleAgentMessages: DWS acknowledged stop request")
-				close(r.stop.acked)
+				r.session.logger().Info("handleAgentMessages: DWS acknowledged stop request")
+				r.stop.acknowledge()
 				errCh <- nil
 			case errors.Is(err, errStreamUnavailable):
 				// DWS closed the stream on its own, e.g. its instance is draining on
 				// SIGTERM. The session is resumable from its last checkpoint, so tell
 				// the client to reconnect the same way Shutdown does for a workhorse
 				// drain. Nothing is left to stop on the DWS side.
-				log.WithRequest(r.originalReq).Info("handleAgentMessages: DWS closed the stream as unavailable, signaling client to reconnect")
+				r.session.logger().Info("handleAgentMessages: DWS closed the stream as unavailable, signaling client to reconnect")
 				r.stop.workflowEnded.Store(true)
 				if clientErr := r.client.SendGoingAway(closeReasonDWSUnavailable); clientErr != nil {
-					log.WithRequest(r.originalReq).WithError(clientErr).Error("handleAgentMessages: failed to signal going away to client")
+					r.session.logger().WithError(clientErr).Error("handleAgentMessages: failed to signal going away to client")
 				}
 				errCh <- nil
 			case errors.Is(err, errInvalidRequest):
-				log.WithRequest(r.originalReq).WithError(err).Info("handleAgentMessages: DWS rejected reconnect with INVALID_ARGUMENT")
+				r.session.logger().WithError(err).Info("handleAgentMessages: DWS rejected reconnect with INVALID_ARGUMENT")
 				if clientErr := r.client.SendInvalidRequest(err.Error()); clientErr != nil {
-					log.WithRequest(r.originalReq).WithError(clientErr).Error("handleAgentMessages: failed to send invalid-request signal")
+					r.session.logger().WithError(clientErr).Error("handleAgentMessages: failed to send invalid-request signal")
 				}
 				errCh <- nil
 			default:
@@ -355,20 +318,38 @@ func (r *runner) handleAgentMessages(ctx context.Context, errCh chan<- error) {
 			return
 		}
 
-		if err := r.handleAgentAction(ctx, action); err != nil {
+		if onFirstAction != nil {
+			onFirstAction()
+			onFirstAction = nil
+		}
+
+		if err := dispatcher.dispatch(ctx, action); err != nil {
 			errCh <- err
 			return
 		}
 	}
 }
 
+// handleWorkflowEnd records that DWS ended the stream with OK.
+func (r *runner) handleWorkflowEnd() {
+	r.session.logger().Info("handleAgentMessages: EOF, expected when workflow ends")
+	r.stop.workflowEnded.Store(true)
+
+	// DWS ends the stream with OK, not Unavailable, once it has stopped the
+	// workflow for a reason that is not an infrastructure one, such as a stop
+	// signal from Rails.
+	if r.stop.requested.Load() {
+		r.stop.acknowledge()
+	}
+}
+
 func (r *runner) logClose(name string, err error) error {
 	if err != nil {
-		log.WithRequest(r.originalReq).WithFields(log.Fields{
+		r.session.logger().WithFields(log.Fields{
 			"connection_type": name,
 		}).WithError(err).Error("failed to close")
 	} else {
-		log.WithRequest(r.originalReq).WithFields(log.Fields{
+		r.session.logger().WithFields(log.Fields{
 			"connection_type": name,
 		}).Info("closed")
 	}
@@ -376,6 +357,14 @@ func (r *runner) logClose(name string, err error) error {
 }
 
 func (r *runner) Close() error {
+	// Deferred so the lock is released even if closing panics. It still runs
+	// last, once the stream to DWS is closed, so a reconnect elsewhere can't run
+	// alongside it. Shutdown releases earlier on purpose, as it is draining.
+	defer func() {
+		r.lease.release(r.session.Context())
+		r.session.Close()
+	}()
+
 	// Wait for handleAgentMessages to finish before closing the gRPC stream, so
 	// that a pending Recv can observe the DWS stop acknowledgment (Unavailable)
 	// before the connection is torn down.
@@ -385,21 +374,26 @@ func (r *runner) Close() error {
 	// its own: a workflow that never started, because the lock was held
 	// elsewhere, leaves DWS waiting on its first Recv and workhorse waiting on
 	// ours.
-	if r.stop.requested.Load() {
-		r.stop.agentDone.Wait()
+	if r.stop.requested.Load() && !r.stop.waitForAgent(r.stop.remaining(r.stopTimeout())) {
+		// Closing the stream below is what unblocks the pending Recv.
+		r.session.logger().Info("Close: DWS did not end the stream after a stop request, closing it")
 	}
 
-	// When a server shutdown is in progress, wait for Shutdown to finish before
-	// closing the client transport. Shutdown signals the client to reconnect;
-	// if Close races ahead and terminates the connection normally first, the
-	// client never sees that signal and won't reconnect to the new instance. In
-	// the normal request path Shutdown is never called, so we must not block on
-	// shutdownDone there.
+	// The run is over, so actions still in flight are canceled. They are
+	// waited for so that none sends its response on a closed stream.
+	if !r.actions.close(r.stopTimeout()) {
+		r.session.logger().Info("Close: actions still in flight after the stop timeout, closing the stream")
+	}
+
+	// When Shutdown is stopping the workflow, wait for it to finish before
+	// closing the client transport, so the client sees its going-away signal and
+	// reconnects to another instance. That takes at most its stop and release
+	// timeouts.
 	//
-	// Not when the workflow already ended: Shutdown sends nothing to the client
-	// then, and it only wakes on the drain deadline, so waiting would hold a
-	// finished session's connection open for the whole grace period.
-	if r.stop.shutdownStarted.Load() && !r.stop.workflowEnded.Load() {
+	// Not while Shutdown is still waiting for the drain deadline: it only wakes
+	// once the session.Close deferred above runs, so waiting would hold the lock
+	// until the deadline.
+	if r.stop.shutdownStopping.Load() {
 		<-r.stop.shutdownDone
 	}
 
@@ -410,24 +404,37 @@ func (r *runner) Close() error {
 	return errors.Join(streamManagerCloseErr, clientCloseErr, mcpManagerCloseErr)
 }
 
+func (r *runner) stopTimeout() time.Duration {
+	if r.stopWorkflowTimeout == 0 {
+		return wsStopWorkflowTimeout
+	}
+	return r.stopWorkflowTimeout
+}
+
 func (r *runner) handleClientEvent(response *pb.ClientEvent) error {
+	if err := r.checkClientEvent(response); err != nil {
+		return err
+	}
+
 	if startReq := response.GetStartRequest(); startReq != nil {
-		// Acquire distributed lock when workflow starts
-		if r.lockFlow {
-			if err := r.acquireWorkflowLock(startReq); err != nil {
-				return err
-			}
+		// The lock, the workflow ID and the injected MCP tools all belong to
+		// the first start request; a client reconnects to start again.
+		if r.started {
+			return errDuplicateStartRequest
+		}
+		r.started = true
+
+		// WorkflowDefinition is deprecated, but there is no strategy yet to stop using and eventually
+		// remove it. Legacy/chat flows have no concept of a flow definition until they are migrated to
+		// the flow registry, so this field is still the only value we get for them today.
+		//lint:ignore SA1019 see comment above
+		if err := r.lease.acquire(r.session.Context(), startReq.WorkflowID, startReq.WorkflowDefinition); err != nil { //nolint:staticcheck // SA1019: see comment above
+			return err
 		}
 
-		// Make the workflow ID available to RunHTTPRequest actions so they can
-		// tag outbound GitLab API calls with X-Gitlab-Duo-Workflow-Id. Runs
-		// outside the lockFlow guard so the header is set even when Redis is
-		// unavailable or LockConcurrentFlow is disabled.
-		if r.httpActionHandler != nil {
-			r.httpActionHandler.workflowID = startReq.WorkflowID
-		}
-
-		r.mcpManager.SetWorkflowID(startReq.WorkflowID)
+		// RunHTTPRequest actions and MCP calls tag outbound requests with the
+		// workflow ID, whether or not locking is enabled.
+		r.session.setWorkflowID(startReq.WorkflowID)
 
 		for _, tool := range startReq.McpTools {
 			tool.Trusted = nil
@@ -440,7 +447,7 @@ func (r *runner) handleClientEvent(response *pb.ClientEvent) error {
 			intersectClientCapabilities(startReq.ClientCapabilities),
 			intersectServerCapabilities(r.serverCapabilities)...,
 		)
-		log.WithRequest(r.originalReq).WithFields(log.Fields{
+		r.session.logger().WithFields(log.Fields{
 			"client_capabilities": startReq.ClientCapabilities,
 		}).Info("Sending startRequest")
 	}
@@ -454,185 +461,76 @@ func (r *runner) handleClientEvent(response *pb.ClientEvent) error {
 		return fmt.Errorf("handleClientEvent: failed to write a gRPC message: %v", err)
 	}
 
-	return nil
-}
-
-func (r *runner) acquireWorkflowLock(startReq *pb.StartWorkflowRequest) error {
-	r.workflowID = startReq.WorkflowID
-
-	if r.workflowID == "" {
-		log.WithRequest(r.originalReq).Error("No workflow ID provided in StartWorkflowRequest")
-		return fmt.Errorf("handleClientEvent: no workflow ID provided in StartWorkflowRequest")
-	}
-
-	// WorkflowDefinition is deprecated, but there is no strategy yet to stop using and eventually
-	// remove it. Legacy/chat flows have no concept of a flow definition until they are migrated to
-	// the flow registry, so this field is still the only value we get for them today.
-	//lint:ignore SA1019 see comment above
-	mutex, err := r.lockManager.acquireLock(r.originalReq.Context(), r.workflowID, startReq.WorkflowDefinition) //nolint:staticcheck // SA1019: see comment above
-	if err != nil && err != errLockIsUnavailable {
-		return errFailedToAcquireLockError
-	}
-
-	r.mutex = mutex
-	return nil
-}
-
-func (r *runner) handleAgentAction(ctx context.Context, action *pb.Action) error {
-	switch action.Action.(type) {
-	case *pb.Action_RunHTTPRequest:
-		event, err := r.httpActionHandler.Execute(ctx, action)
-		if err != nil {
-			return fmt.Errorf("handleAgentAction: failed to perform API call: %v", err)
-		}
-
-		if err := r.streamManager.Send(event); err != nil {
-			return fmt.Errorf("handleAgentAction: failed to send gRPC message: %v", err)
-		}
-
-		log.WithContextFields(r.originalReq.Context(), log.Fields{
-			"path": action.GetRunHTTPRequest().Path,
-		}).Info("Successfully sent HTTP response event")
-	case *pb.Action_RunMCPTool:
-		mcpTool := action.GetRunMCPTool()
-
-		// If a tool is not recongnized, propagate the message to the client
-		// It's possible when a user has local MCP servers configured in IDE
-		if !r.mcpManager.HasTool(mcpTool.Name) {
-			return r.writeActionToClient(ctx, action)
-		}
-
-		event, err := r.mcpManager.CallTool(ctx, action)
-		if err != nil {
-			log.WithContextFields(ctx, log.Fields{
-				"request_id": action.RequestID,
-				"name":       mcpTool.Name,
-			}).WithError(err).Error("handleAgentAction: reporting failed MCP tool call back to DWS")
-
-			return r.sendActionError(action, err)
-		}
-
-		if err := r.streamManager.Send(event); err != nil {
-			return fmt.Errorf("handleAgentAction: failed to send gRPC message: %v", err)
-		}
-	case *pb.Action_TrackLlmCallForSelfHosted:
-		return r.streamManager.HandleCloudServiceTracking(ctx, action)
-	default:
-		return r.writeActionToClient(ctx, action)
-	}
-
-	return nil
-}
-
-// writeActionToClient hands an action to the client for execution. Transports
-// whose client cannot execute actions reject them with errActionUnsupported;
-// those are reported back to Duo Workflow Service as a failed action.
-func (r *runner) writeActionToClient(ctx context.Context, action *pb.Action) error {
-	err := r.client.WriteAction(ctx, action)
-	if !errors.Is(err, errActionUnsupported) {
-		return err
-	}
-
-	log.WithContextFields(ctx, log.Fields{
-		"request_id": action.RequestID,
-	}).WithError(err).Info("writeActionToClient: reporting unsupported action back to DWS")
-
-	return r.sendActionError(action, err)
-}
-
-// sendActionError answers the action with an error so DWS does not wait forever.
-func (r *runner) sendActionError(action *pb.Action, actionErr error) error {
-	event := &pb.ClientEvent{
-		Response: &pb.ClientEvent_ActionResponse{
-			ActionResponse: &pb.ActionResponse{
-				RequestID: action.RequestID,
-				ResponseType: &pb.ActionResponse_PlainTextResponse{
-					PlainTextResponse: &pb.PlainTextResponse{Error: actionErr.Error()},
-				},
-			},
-		},
-	}
-
-	if err := r.streamManager.Send(event); err != nil {
-		return fmt.Errorf("sendActionError: failed to send gRPC message: %w", err)
+	if response.GetStartRequest() != nil && r.onStartSent != nil {
+		r.onStartSent()
 	}
 
 	return nil
 }
 
 func (r *runner) stopWorkflow(reason string, closeErr error) error {
-	log.WithRequest(r.originalReq).WithFields(log.Fields{
-		"close_error": closeErr.Error(),
-	}).Info("stopWorkflow: sending stop workflow request...")
+	return r.stop.request(func() error {
+		r.session.logger().WithFields(log.Fields{
+			"close_error": closeErr.Error(),
+		}).Info("stopWorkflow: sending stop workflow request...")
 
-	r.stop.requested.Store(true)
-
-	stopRequest := &pb.ClientEvent{
-		Response: &pb.ClientEvent_StopWorkflow{
-			StopWorkflow: &pb.StopWorkflowRequest{
-				Reason: reason,
+		stopRequest := &pb.ClientEvent{
+			Response: &pb.ClientEvent_StopWorkflow{
+				StopWorkflow: &pb.StopWorkflowRequest{
+					Reason: reason,
+				},
 			},
-		},
-	}
+		}
 
-	if err := r.streamManager.Send(stopRequest); err != nil {
-		return fmt.Errorf("failed to send stop request: %v", err)
-	}
-
-	timeout := r.stopWorkflowTimeout
-	if timeout == 0 {
-		timeout = wsStopWorkflowTimeout
-	}
-
-	select {
-	case <-r.stop.acked:
+		if err := r.streamManager.Send(stopRequest); err != nil {
+			return fmt.Errorf("failed to send stop request: %w", err)
+		}
 		return nil
-	case <-time.After(timeout):
-		return fmt.Errorf("workflow didn't stop on time")
-	}
+	}, r.stopTimeout())
 }
 
 // Shutdown gracefully stops the workflow runner during server shutdown.
 // It first waits for the workflow to finish naturally within the shutdown grace
-// period. If either the request context or the shutdown context expires before
-// the workflow completes, it sends a StopWorkflowRequest to DWS, releases the
-// distributed lock, and signals the client to go away so the executor can
-// reconnect to a new workhorse instance and resume from the last DWS
-// checkpoint.
+// period. If the shutdown context expires first, it sends a StopWorkflowRequest
+// to DWS, releases the distributed lock, and signals the client to go away so
+// the executor can reconnect to a new workhorse instance and resume from the
+// last DWS checkpoint. If the session context ends first, the run has already
+// been closed or its caller is gone, so it only releases the lock.
 // Errors during shutdown are logged but not returned to allow other runners to proceed.
 func (r *runner) Shutdown(ctx context.Context) error {
-	// Signal Close that a shutdown is in progress so it waits for shutdownDone
-	// before closing the WebSocket connection.
-	r.stop.shutdownStarted.Store(true)
-
-	// requestContextDone is set to true when the original request context fires
-	// first. In that case the client is already gone, so we skip the going-away
-	// signal — there is no one to receive it.
-	var requestContextDone bool
+	// sessionDone is set to true when the session context fires first. The run
+	// has then already been closed, or its caller is gone: the stream to DWS runs
+	// on the session context, so there is nothing left to stop, and no one to
+	// receive the going-away signal.
+	var sessionDone bool
 
 	select {
-	case <-r.originalReq.Context().Done():
-		requestContextDone = true
-		log.WithRequest(r.originalReq).Info("Shutdown: request context done, sending stop workflow")
+	case <-r.session.Context().Done():
+		sessionDone = true
+		r.session.logger().Info("Shutdown: session context done")
 	case <-ctx.Done():
-		log.WithRequest(r.originalReq).Info("Shutdown: shutdown context done, sending stop workflow")
+		r.session.logger().Info("Shutdown: shutdown context done, sending stop workflow")
 	}
+
+	// From here on Shutdown ends the run, so Close waits for shutdownDone before
+	// closing the WebSocket connection and the client sees the going-away signal.
+	r.stop.shutdownStopping.Store(true)
 
 	workflowEnded := r.stop.workflowEnded.Load()
 
 	// If the workflow already ended naturally (DWS sent EOF), there is nothing
 	// to stop and no reason to signal going away — the client does not need to
 	// reconnect to resume a workflow that has already finished.
-	if !workflowEnded {
-		r.recordTeardown(teardownWorkhorseShutdown)
+	if !workflowEnded && !sessionDone {
+		r.teardown.record(teardownWorkhorseShutdown)
 		err := r.stopWorkflow(
 			reasonServerShutdown,
 			fmt.Errorf("duoworkflow: stopping workflow due to server shutdown"),
 		)
 		if err != nil {
-			log.WithRequest(r.originalReq).WithError(err).Info("Shutdown: failed to stop workflow gracefully")
+			r.session.logger().WithError(err).Info("Shutdown: failed to stop workflow gracefully")
 		} else {
-			log.WithRequest(r.originalReq).Info("Shutdown: workflow stopped gracefully")
+			r.session.logger().Info("Shutdown: workflow stopped gracefully")
 		}
 	}
 
@@ -640,20 +538,16 @@ func (r *runner) Shutdown(ctx context.Context) error {
 	// workhorse instance. Even if the stop request failed or timed out, the
 	// instance is going away and holding the lock would block reconnection
 	// for up to 2 hours (the lock TTL).
-	if r.lockFlow {
-		// Use a detached context because the request context may already be
-		// canceled during shutdown, but we still need to reach Redis.
-		r.lockManager.releaseLock(context.Background(), r.mutex, r.workflowID) // lint:allow context.Background
-	}
+	r.lease.release(r.session.Context())
 
-	// Signal the client to reconnect. Skip this when the request context fired
+	// Signal the client to reconnect. Skip this when the session context fired
 	// first (client is already gone) or when the workflow ended naturally
 	// (nothing to reconnect to).
-	if !requestContextDone && !workflowEnded {
+	if !sessionDone && !workflowEnded {
 		if clientErr := r.client.SendGoingAway(closeReasonWorkhorseShutdown); clientErr != nil {
-			log.WithRequest(r.originalReq).WithError(clientErr).Info("Shutdown: failed to signal going away to client")
+			r.session.logger().WithError(clientErr).Info("Shutdown: failed to signal going away to client")
 		} else {
-			log.WithRequest(r.originalReq).Info("Shutdown: successfully signaled going away to client")
+			r.session.logger().Info("Shutdown: successfully signaled going away to client")
 		}
 	}
 

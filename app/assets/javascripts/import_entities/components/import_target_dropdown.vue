@@ -55,12 +55,12 @@ export default {
 
   data() {
     return {
+      namespaces: undefined,
       searchTerm: '',
     };
   },
 
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     namespaces: {
       query: searchNamespacesWhereUserCanImportProjectsQuery,
       variables() {
@@ -101,37 +101,38 @@ export default {
     },
 
     items() {
-      return [
-        this.isProject
-          ? {
-              text: __('Users'),
-              options: [
-                {
-                  text: this.userNamespace,
-                  value: this.userNamespace,
-                },
-              ],
-            }
-          : {
-              text: __('Parent'),
-              textSrOnly: true,
-              options: [
-                {
-                  text: s__('BulkImport|No parent'),
-                  value: '',
-                },
-              ],
-            },
-        {
-          text: __('Groups'),
-          options: this.filteredNamespaces.map((namespace) => {
-            return {
-              text: namespace.fullPath,
-              value: namespace.fullPath,
-            };
-          }),
-        },
-      ];
+      const groups = {
+        text: __('Groups'),
+        options: this.filteredNamespaces.map((namespace) => {
+          return {
+            text: namespace.fullPath,
+            value: namespace.fullPath,
+          };
+        }),
+      };
+
+      const users = this.isProject
+        ? {
+            text: __('Users'),
+            options: [
+              {
+                text: this.userNamespace,
+                value: this.userNamespace,
+              },
+            ],
+          }
+        : {
+            text: __('Parent'),
+            textSrOnly: true,
+            options: [
+              {
+                text: s__('BulkImport|No parent'),
+                value: '',
+              },
+            ],
+          };
+
+      return this.isProject ? [groups, users] : [users, groups];
     },
   },
 

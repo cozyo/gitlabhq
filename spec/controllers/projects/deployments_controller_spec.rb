@@ -96,6 +96,28 @@ RSpec.describe Projects::DeploymentsController, feature_category: :deployment_ma
         is_expected.to have_gitlab_http_status(:ok)
         is_expected.to render_template(:show)
       end
+
+      context 'when the deployment belongs to another environment' do
+        let(:other_environment) { create(:environment, name: 'staging', project: project) }
+
+        subject do
+          get :show, params: deployment_params(id: deployment.iid, environment_id: other_environment.id)
+        end
+
+        it 'redirects to the deployment under its own environment' do
+          is_expected.to redirect_to(project_environment_deployment_path(project, environment, deployment))
+        end
+      end
+
+      context 'when the deployment does not exist' do
+        subject do
+          get :show, params: deployment_params(id: non_existing_record_iid)
+        end
+
+        it 'renders a 404' do
+          is_expected.to have_gitlab_http_status(:not_found)
+        end
+      end
     end
 
     context 'as anonymous user' do

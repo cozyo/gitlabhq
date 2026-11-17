@@ -14,7 +14,6 @@ import {
   canResend,
   canUpdate,
 } from 'ee_else_ce/members/utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   FIELD_KEY_ACTIONS,
   FIELDS,
@@ -33,7 +32,6 @@ import MemberActions from './member_actions.vue';
 import MemberAvatar from './member_avatar.vue';
 import MemberSource from './member_source.vue';
 import MemberActivity from './member_activity.vue';
-import MaxRole from './max_role.vue';
 import MembersPagination from './members_pagination.vue';
 import RoleDetailsDrawer from './drawer/role_details_drawer.vue';
 
@@ -50,7 +48,6 @@ export default {
     MembersTableCell,
     MemberSource,
     MemberActions,
-    MaxRole,
     RemoveGroupLinkModal,
     RemoveMemberModal,
     ExpirationDatepicker,
@@ -70,7 +67,6 @@ export default {
       () => import('ee_component/members/components/table/role_badges.vue'),
     ),
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: ['namespace', 'currentUserId', 'canManageMembers'],
   props: {
     tabQueryParamValue: {
@@ -296,8 +292,8 @@ export default {
       </template>
 
       <template #cell(maxRole)="{ item: member }">
-        <members-table-cell #default="{ permissions }" :member="member">
-          <div v-if="glFeatures.showRoleDetailsInDrawer">
+        <members-table-cell :member="member">
+          <div>
             <gl-button
               variant="link"
               :disabled="isRoleDrawerBusy"
@@ -312,7 +308,6 @@ export default {
               class="gl-mt-3 gl-justify-end @lg/panel:gl-justify-start"
             />
           </div>
-          <max-role v-else :permissions="permissions" :member="member" />
         </members-table-cell>
       </template>
 
@@ -349,7 +344,6 @@ export default {
     <ldap-override-confirmation-modal />
 
     <role-details-drawer
-      v-if="glFeatures.showRoleDetailsInDrawer"
       :member="selectedMember"
       @busy="isRoleDrawerBusy = $event"
       @close="selectedMember = null"

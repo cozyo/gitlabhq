@@ -19,6 +19,9 @@ MultiplePartitionScanDetector:
       reason: 'Orphan artifact cleanup resolves object storage keys, which carry no partition_id, so the lookup cannot prune'
     - fingerprint: 668d37c479ab48ec
       reason: 'Code navigation checks whether a project has any LSIF artifact before the commit and pipeline lookups; every partition anchor needs another lookup first or would hide navigation for dormant projects, and it replaces an already unpruned p_ci_pipelines query'
+    - fingerprint: 26da8cad893bbee6
+      reason: 'duo_workflows_workloads does not store partition_id by design: it is kept out of non-CI tables so partition rebalancing cannot leave it stale'
+      issue: 'https://gitlab.com/gitlab-org/gitlab/-/merge_requests/187094#note_2466814965'
     # Queries that legitimately scan all partitions and cannot prune.
     # - fingerprint: c2cfe803a497101b
     #   reason: "Runner heartbeat scans all partitions by design"

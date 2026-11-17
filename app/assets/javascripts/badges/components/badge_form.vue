@@ -2,12 +2,12 @@
 import { GlButton, GlForm, GlFormFields, GlSprintf, GlLoadingIcon } from '@gitlab/ui';
 import { formValidators } from '@gitlab/ui/src/utils';
 import { debounce } from 'lodash-es';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapState } from 'vuex';
+import { mapActions, mapState } from 'pinia';
 import { isValidURL } from '~/lib/utils/url_utility';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import { s__ } from '~/locale';
 import createEmptyBadge from '../empty_badge';
+import { useBadgeSettings } from '../store';
 import Badge from './badge.vue';
 import SupportedPlaceholders from './supported_placeholders.vue';
 
@@ -32,7 +32,13 @@ export default {
   },
   emits: ['close-add-form'],
   computed: {
-    ...mapState(['badgeInAddForm', 'badgeInEditForm', 'isRendering', 'isSaving', 'renderedBadge']),
+    ...mapState(useBadgeSettings, [
+      'badgeInAddForm',
+      'badgeInEditForm',
+      'isRendering',
+      'isSaving',
+      'renderedBadge',
+    ]),
     badge() {
       if (this.isEditing) {
         return this.badgeInEditForm;
@@ -62,7 +68,13 @@ export default {
     }, badgePreviewDelayInMilliseconds);
   },
   methods: {
-    ...mapActions(['addBadge', 'renderBadge', 'saveBadge', 'updateBadgeInForm']),
+    ...mapActions(useBadgeSettings, [
+      'addBadge',
+      'renderBadge',
+      'saveBadge',
+      'updateBadgeInForm',
+      'resetBadgeInForm',
+    ]),
     onFormFieldsInput(fieldValues) {
       const badge = this.badge || createEmptyBadge();
       this.updateBadgeInForm({
@@ -103,7 +115,7 @@ export default {
         });
     },
     closeForm() {
-      this.updateBadgeInForm({});
+      this.resetBadgeInForm();
       this.$emit('close-add-form');
     },
   },

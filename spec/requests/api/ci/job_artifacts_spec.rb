@@ -8,6 +8,7 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
   include Ci::JobTokenScopeHelpers
 
   include HttpIOHelpers
+  include WorkhorseHelpers
 
   let_it_be_with_reload(:project) do
     create(:project, :repository, public_builds: false)
@@ -274,10 +275,14 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.headers.to_h)
-            .to include('Content-Type' => 'application/json', 'Gitlab-Workhorse-Send-Data' => /artifacts-entry/)
+            .to include('Content-Type' => 'application/json')
           expect(response.headers.to_h)
             .not_to include('Gitlab-Workhorse-Detect-Content-Type' => 'true')
           expect(response.parsed_body).to be_empty
+
+          type, params = workhorse_send_data
+          expect(type).to eq('artifacts-entry')
+          expect(Base64.decode64(params['Entry'])).to eq(artifact)
         end
 
         context 'when artifacts are locked' do
@@ -941,10 +946,13 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.headers.to_h).to include(
             'Content-Type' => 'application/json',
-            'Gitlab-Workhorse-Send-Data' => /artifacts-entry/,
             'Gitlab-Workhorse-Detect-Content-Type' => 'true'
           )
           expect(response.parsed_body).to be_empty
+
+          type, params = workhorse_send_data
+          expect(type).to eq('artifacts-entry')
+          expect(Base64.decode64(params['Entry'])).to eq(artifact)
         end
 
         it_behaves_like 'authorizing granular token permissions', :download_job_artifact do
@@ -1522,12 +1530,29 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
         job.job_artifacts_archive.update_column(:file_sha256, nil)
       end
 
-      it 'suppresses Rack::ETag instead of emitting a bogus ETag' do
-        get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", developer)
+      let(:url) { "/projects/#{project.id}/jobs/#{job.id}/artifacts" }
+
+      let(:file_mtime) { File.mtime(job.artifacts_file.file.path) }
+
+      it 'returns the file mtime as Last-Modified and no ETag' do
+        get api(url, developer)
 
         expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers['Last-Modified']).to eq(file_mtime.httpdate)
         expect(response.headers['ETag']).to be_nil
-        expect(response.headers['Last-Modified']).to eq('0')
+      end
+
+      it 'returns 304 when If-Modified-Since is the file mtime' do
+        get api(url, developer), headers: { 'If-Modified-Since' => file_mtime.httpdate }
+
+        expect(response).to have_gitlab_http_status(:not_modified)
+      end
+
+      it 'returns 200 when If-Modified-Since is before the file mtime' do
+        get api(url, developer), headers: { 'If-Modified-Since' => (file_mtime - 1.hour).httpdate }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers['X-Sendfile']).to eq(job.artifacts_file.file.path)
       end
     end
   end

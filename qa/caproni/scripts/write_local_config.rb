@@ -7,13 +7,26 @@
 require 'yaml'
 
 module WriteLocalConfig
+  # EE scenarios resolve by their full name: bin/qa looks them up under QA::Scenario
+  DUO_AGENT_PLATFORM_SCENARIO = 'QA::EE::Scenario::Test::Integration::DuoAgentPlatform'
+
   module_function
 
   # Deployment variation lives in the fragments, so this only has to pick them
-  def build(domain:, relative_url_root: nil, qa_scenario: nil)
+  def build(domain:, relative_url_root: nil, qa_scenario: nil, coverband_enabled: nil, babel_env: nil)
     fragments = []
-    fragments << 'caproni.github-oauth.yaml' if qa_scenario == 'Test::Integration::OAuth'
+
+    if qa_scenario == 'Test::Integration::OAuth'
+      fragments << 'caproni.github-oauth.yaml'
+      # The GitLab-as-IdP spec signs in from a second GitLab
+      fragments << 'caproni.oidc-consumer.yaml'
+    end
+
+    fragments << 'caproni.openbao.yaml' if qa_scenario == 'Test::Integration::SecretsManager'
+    fragments << 'caproni.duo-agent-platform.yaml' if qa_scenario == DUO_AGENT_PLATFORM_SCENARIO
     fragments << 'caproni.relative-url.yaml' unless relative_url_root.to_s.empty?
+    fragments << 'caproni.coverband.yaml' if coverband_enabled == 'true'
+    fragments << 'caproni.istanbul.yaml' if babel_env == 'istanbul'
 
     config = { 'variables' => { 'BASE_DOMAIN' => domain } }
     config['extends'] = fragments unless fragments.empty?
@@ -30,7 +43,9 @@ module WriteLocalConfig
     yaml = build(
       domain: domain,
       relative_url_root: ENV['QA_RELATIVE_URL_ROOT'],
-      qa_scenario: ENV['QA_SCENARIO']
+      qa_scenario: ENV['QA_SCENARIO'],
+      coverband_enabled: ENV['COVERBAND_ENABLED'],
+      babel_env: ENV['BABEL_ENV']
     ).to_yaml
     File.write(path, yaml)
 

@@ -33,6 +33,20 @@ RSpec.describe Gitlab::Graphql::Loaders::Terraform::StateVersionsLoader, feature
       expect { loaders.each { |loader| loader.load.load } }.not_to exceed_query_limit(1)
     end
 
+    it 'does not repeat versions when the same state is registered twice' do
+      loaders = Array.new(2) { described_class.new(query_context, state) }
+
+      expect(loaders.map { |loader| loader.load.load }).to match_array([[newer_version, older_version]] * 2)
+    end
+
+    it 'does not repeat versions when separate records have the same state ID' do
+      loaders = [state, Terraform::State.find(state.id)].map do |record|
+        described_class.new(query_context, record)
+      end
+
+      expect(loaders.map { |loader| loader.load.load }).to match_array([[newer_version, older_version]] * 2)
+    end
+
     it 'applies a limit per state rather than across states' do
       loaders = [state, other_state].map { |record| described_class.new(query_context, record) }
 

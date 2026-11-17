@@ -128,6 +128,19 @@ module Integrations
         super + build_event_channels
       end
 
+      override :should_enqueue?
+      def should_enqueue?(data)
+        object_kind = data[:object_kind]
+
+        return false unless should_execute?(object_kind)
+
+        # `#execute` sends no message for pipeline statuses that are not
+        # notified. Do not check the ref here, `notify_for_ref?` calls Gitaly.
+        return notify_for_pipeline?(data) if object_kind == 'pipeline'
+
+        true
+      end
+
       def execute(data)
         object_kind = data[:object_kind]
 

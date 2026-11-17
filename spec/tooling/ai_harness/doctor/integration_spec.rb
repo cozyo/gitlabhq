@@ -359,6 +359,57 @@ RSpec.describe 'AiHarness::Doctor integration', :aggregate_failures, feature_cat
       expect(result[:stdout]).not_to include('.claude/skills/postgresai/')
     end
 
+    it 'allows files under the .claude/skills/gitlab-query-plans/ directory committed' do
+      setup_valid_repo
+      add_tracked_file('.claude/skills/gitlab-query-plans/SKILL.md')
+      add_tracked_file('.claude/skills/gitlab-query-plans/references/dblab.md')
+
+      result = run_doctor
+
+      expect(result[:exit_code]).to eq(0)
+      expect(result[:stdout]).not_to include('.claude/skills/gitlab-query-plans/')
+    end
+
+    it 'allows files under the .claude/skills/gitlab-backport/ directory committed' do
+      setup_valid_repo
+      add_tracked_file('.claude/skills/gitlab-backport/SKILL.md')
+
+      result = run_doctor
+
+      expect(result[:exit_code]).to eq(0)
+      expect(result[:stdout]).not_to include('.claude/skills/gitlab-backport/')
+    end
+
+    it 'allows files under the .claude/skills/fe-test-janitor/ directory committed' do
+      setup_valid_repo
+      add_tracked_file('.claude/skills/fe-test-janitor/SKILL.md')
+
+      result = run_doctor
+
+      expect(result[:exit_code]).to eq(0)
+      expect(result[:stdout]).not_to include('.claude/skills/fe-test-janitor/')
+    end
+
+    it 'allows files under the .claude/skills/fixture-coverage/ directory committed' do
+      setup_valid_repo
+      add_tracked_file('.claude/skills/fixture-coverage/SKILL.md')
+
+      result = run_doctor
+
+      expect(result[:exit_code]).to eq(0)
+      expect(result[:stdout]).not_to include('.claude/skills/fixture-coverage/')
+    end
+
+    it 'allows files under the .claude/skills/feature-flag/ directory committed' do
+      setup_valid_repo
+      add_tracked_file('.claude/skills/feature-flag/SKILL.md')
+
+      result = run_doctor
+
+      expect(result[:exit_code]).to eq(0)
+      expect(result[:stdout]).not_to include('.claude/skills/feature-flag/')
+    end
+
     it 'reports AGENTS.local.md as forbidden when force-committed at root' do
       setup_valid_repo
       add_tracked_file('AGENTS.local.md', '# personal overrides')

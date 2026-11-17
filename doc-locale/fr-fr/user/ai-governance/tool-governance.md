@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: AI Governance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Configurez des politiques d'approbation au niveau des outils pour les agents d'IA afin de contrôler les actions sensibles avec une approbation humaine au moment de l'exécution."
 title: "Gouvernance des outils d'agent"
 ---

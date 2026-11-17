@@ -8,6 +8,8 @@ import {
   LANGUAGE_FILTER_PARAM,
   SOURCE_BRANCH_PARAM,
   NOT_SOURCE_BRANCH_PARAM,
+  TARGET_BRANCH_PARAM,
+  NOT_TARGET_BRANCH_PARAM,
   STATE_FILTER_PARAM,
   AUTHOR_PARAM,
   NOT_AUTHOR_PARAM,
@@ -32,6 +34,8 @@ export const SIDEBAR_PARAMS = [
   EXCLUDE_FORKS_FILTER_PARAM,
   SOURCE_BRANCH_PARAM,
   NOT_SOURCE_BRANCH_PARAM,
+  TARGET_BRANCH_PARAM,
+  NOT_TARGET_BRANCH_PARAM,
   AUTHOR_PARAM,
   NOT_AUTHOR_PARAM,
 ];
@@ -42,9 +46,9 @@ export const NUMBER_FORMATING_OPTIONS = { notation: 'compact', compactDisplay: '
 
 export const ICON_MAP = {
   blobs: 'code',
-  issues: 'issues',
+  issues: 'work-item-issue',
   work_items: 'work-items',
-  epics: 'epic',
+  epics: 'work-item-epic',
   merge_requests: 'merge-request',
   commits: 'commit',
   notes: 'comments',

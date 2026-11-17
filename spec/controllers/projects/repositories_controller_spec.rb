@@ -181,10 +181,85 @@ RSpec.describe Projects::RepositoriesController, feature_category: :source_code_
       end
 
       describe 'rate limiting' do
-        it 'rate limits user when thresholds hit' do
+        let(:archive_params) { { namespace_id: project.namespace, project_id: project, id: 'master' } }
+
+        context 'when already over the rate limit' do
+          before do
+            allow(controller).to receive(:archive_rate_limit_reached?).and_return(true)
+          end
+
+          it 'returns 429 without calling Gitaly for metadata' do
+            expect(controller).not_to receive(:archive_metadata)
+
+            get :archive, params: archive_params, format: "zip"
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(response.headers['ETag']).to be_nil
+          end
+
+          it 'does not count against the rate limit' do
+            expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:project_repositories_archive, anything)
+
+            get :archive, params: archive_params, format: "zip"
+          end
+        end
+
+        context 'when the request tips over the rate limit' do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+          end
+
+          it 'returns 429 and clears cache headers', :aggregate_failures do
+            get :archive, params: archive_params, format: "zip"
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(response.headers['Cache-Control']).to eq('no-store')
+            expect(response.headers['ETag']).to be_nil
+          end
+        end
+
+        it 'does not rate limit HEAD requests even when over the limit' do
+          expect(controller).not_to receive(:archive_rate_limit_reached?)
+
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
 
-          get :archive, params: { namespace_id: project.namespace, project_id: project, id: 'master' }, format: "zip"
+          head :archive, params: archive_params, format: 'zip'
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        it 'rate limits by the cross-project per-user limit' do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+            .and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+            .with(anything, anything, :repositories_archive, anything)
+            .and_return(true)
+
+          get :archive, params: archive_params, format: "zip"
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        it 'does not rate limit conditional requests that return 304' do
+          get :archive, params: archive_params, format: 'zip'
+          etag = response.headers['ETag']
+
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+          request.headers['If-None-Match'] = etag
+          get :archive, params: archive_params, format: 'zip'
+
+          expect(response).to have_gitlab_http_status(:not_modified)
+        end
+
+        it 'returns 429 for conditional requests when already over the limit' do
+          get :archive, params: archive_params, format: 'zip'
+          etag = response.headers['ETag']
+
+          allow(controller).to receive(:archive_rate_limit_reached?).and_return(true)
+
+          request.headers['If-None-Match'] = etag
+          get :archive, params: archive_params, format: 'zip'
 
           expect(response).to have_gitlab_http_status(:too_many_requests)
         end

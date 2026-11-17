@@ -42,6 +42,16 @@ module Import
                 pipeline: ::BulkImports::Projects::Pipelines::IssuesPipeline,
                 stage: 3
               },
+              snippets: {
+                pipeline: ::BulkImports::Projects::Pipelines::SnippetsPipeline,
+                minimum_source_version: '19.6.0',
+                stage: 3
+              },
+              snippets_repository: {
+                pipeline: Import::Offline::Projects::Pipelines::SnippetsRepositoryPipeline,
+                minimum_source_version: '19.6.0',
+                stage: 4
+              },
               boards: {
                 pipeline: ::BulkImports::Common::Pipelines::BoardsPipeline,
                 stage: 4
@@ -68,6 +78,10 @@ module Import
               },
               service_desk_setting: {
                 pipeline: ::BulkImports::Projects::Pipelines::ServiceDeskSettingPipeline,
+                stage: 4
+              },
+              ci_cd_settings: {
+                pipeline: ::BulkImports::Projects::Pipelines::CiCdSettingsPipeline,
                 stage: 4
               },
               releases: {

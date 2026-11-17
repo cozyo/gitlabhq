@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 require 're2'
 
-RSpec.describe Gitlab::ReloadableSubscribers, feature_category: :observability do
+RSpec.describe Gitlab::ReloadableSubscribers, feature_category: :scalability do
   let(:dir) { Dir.mktmpdir }
   let(:subscriber_file) { File.join(dir, 'reloadable_subscribers_spec_subscriber.rb') }
   let(:loader) do

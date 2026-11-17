@@ -10,7 +10,10 @@ module API
 
     resource :projects do
       desc 'Download snapshot of a Git repository' do
-        detail 'Downloads snapshot of a Git repository.'
+        detail 'Downloads a snapshot of the project Git repository, or of the wiki repository if `wiki` is `true`. ' \
+          'The snapshot is always in uncompressed tar format. If a repository is corrupted so that `git clone` ' \
+          'does not work, the snapshot might allow some of the data to be retrieved. Requires administrator or ' \
+          'auditor access.'
         success File
         tags ['project_snapshots']
         produces 'application/x-tar'

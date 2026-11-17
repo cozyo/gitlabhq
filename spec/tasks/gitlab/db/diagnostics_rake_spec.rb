@@ -98,8 +98,14 @@ RSpec.describe 'gitlab:db:diagnostics', :silence_stdout, feature_category: :data
   end
 
   it 'renders a report for the real database' do
-    run_rake_task('gitlab:db:diagnostics', 'main')
+    maximum = Gitlab::Database::Diagnostics::Checks::Timeouts::MAXIMUM_RECOMMENDED_MS
+    # SET LOCAL lasts only for the transaction that transactional fixtures wrap around this example.
+    # It does nothing in a :delete example, which turns that wrapper off.
+    ApplicationRecord.connection.execute("SET LOCAL statement_timeout = #{maximum}")
+
+    expect { run_rake_task('gitlab:db:diagnostics', 'main') }.not_to raise_error
 
     expect($stdout.string).to include('Database diagnostics', '== Search path ==', '== Summary ==')
+    expect($stdout.string).to match(/^   Current user: +\S/)
   end
 end

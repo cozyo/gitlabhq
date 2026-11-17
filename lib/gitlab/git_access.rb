@@ -252,13 +252,21 @@ module Gitlab
       result = ::Authz::Tokens::AuthorizeGranularScopesService.new(
         boundaries: granular_token_boundaries,
         permissions: permission_for_command,
-        token: access_token
+        token: access_token,
+        allow_public_access: granular_public_access_allowed?
       ).execute
 
       return unless result.error?
       raise NotFoundError, error_message(:project_not_found) if result.reason == :resource_not_found
 
       raise ForbiddenError, result.message
+    end
+
+    # A download returns the same refs and objects to every reader, so a token that only the
+    # public access rule admits may download what an anonymous user may download. Asked of the
+    # container, not the boundary: a snippet can be narrower than its project.
+    def granular_public_access_allowed?
+      DOWNLOAD_COMMANDS.include?(cmd) && guest_can_download?
     end
 
     def granular_token_boundaries
@@ -488,7 +496,7 @@ module Gitlab
       elsif deploy_token?
         deploy_token.has_access_to?(project)
       elsif user
-        user.can?(:read_project, project)
+        Ability.allowed?(user, :read_project, project)
       elsif ci?
         false
       end || ::Users::Anonymous.can?(:read_project, project)

@@ -176,26 +176,10 @@ describe('Mermaid diagrams renderer', () => {
       setHTMLFixture('<pre><code class="js-render-mermaid">graph LR</code></pre>');
     });
 
-    describe('when useMermaidV12 is enabled', () => {
-      beforeEach(() => {
-        window.gon.features.useMermaidV12 = true;
-        renderDiagrams();
-      });
+    it('uses the Mermaid 12 sandbox', () => {
+      renderDiagrams();
 
-      it('uses the Mermaid 12 sandbox', () => {
-        expect(findIframePath()).toBe('/-/sandbox/mermaid_v12');
-      });
-    });
-
-    describe('when useMermaidV12 is disabled', () => {
-      beforeEach(() => {
-        window.gon.features.useMermaidV12 = false;
-        renderDiagrams();
-      });
-
-      it('uses the Mermaid 11 sandbox', () => {
-        expect(findIframePath()).toBe('/-/sandbox/mermaid_v11');
-      });
+      expect(findIframePath()).toBe('/-/sandbox/mermaid_v12');
     });
   });
 

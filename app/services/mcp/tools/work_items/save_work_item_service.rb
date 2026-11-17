@@ -21,8 +21,11 @@ module Mcp
             to set, and omit the rest.
           DESC
           annotations: {
+            title: 'Create or update work item',
             readOnlyHint: false,
-            destructiveHint: false
+            destructiveHint: true,
+            idempotentHint: false,
+            openWorldHint: false
           },
           input_schema: {
             type: 'object',
@@ -60,6 +63,28 @@ module Mcp
                   'beginning with "/" are rejected to avoid triggering quick actions. Use add_labels, ' \
                   'assignee_ids, and the other fields instead.',
                 maxLength: Concerns::Constants::MARKDOWN_TEXT_MAX_LENGTH
+              },
+              description_edits: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    old_str: {
+                      type: 'string',
+                      description: 'Existing text to replace in the description. Must match exactly once.'
+                    },
+                    new_str: {
+                      type: 'string',
+                      description: 'Replacement text for old_str.'
+                    }
+                  },
+                  required: %w[old_str new_str],
+                  additionalProperties: false
+                },
+                minItems: 1,
+                maxItems: 100,
+                description: 'Update only. Targeted replacements applied to the current description in sequence. ' \
+                  'Mutually exclusive with description. Each old_str must match exactly once.'
               },
               assignee_ids: {
                 type: 'array',
@@ -162,7 +187,9 @@ module Mcp
           tool = tool_class(arguments).new(
             current_user: current_user,
             params: arguments,
-            version: version
+            version: version,
+            access_token: access_token,
+            request: request
           )
 
           tool.execute

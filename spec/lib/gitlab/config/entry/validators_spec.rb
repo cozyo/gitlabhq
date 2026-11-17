@@ -248,6 +248,269 @@ RSpec.describe Gitlab::Config::Entry::Validators, feature_category: :pipeline_co
     end
   end
 
+  describe described_class::ArrayOfIntegersOrIntegerValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      1        | true
+      0        | true
+      [1, 2]   | true
+      []       | true
+      '1'      | false
+      1.5      | false
+      nil      | false
+      [1, '2'] | false
+      [[1]]    | false
+      { a: 1 } | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, array_of_integers_or_integer: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be an array of integers or an integer')
+        end
+      end
+    end
+  end
+
+  describe described_class::BooleanValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      true   | true
+      false  | true
+      nil    | false
+      'true' | false
+      0      | false
+      {}     | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, boolean: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be a boolean value')
+        end
+      end
+    end
+  end
+
+  describe described_class::HashOrBooleanValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      true     | true
+      false    | true
+      {}       | true
+      { a: 1 } | true
+      nil      | false
+      'true'   | false
+      []       | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, hash_or_boolean: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be a hash or a boolean value')
+        end
+      end
+    end
+  end
+
+  describe described_class::StringValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      'string' | true
+      ''       | true
+      :symbol  | true
+      nil      | false
+      1        | false
+      true     | false
+      []       | false
+      {}       | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, string: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be a string or symbol')
+        end
+      end
+    end
+  end
+
+  describe described_class::KeyValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :error_message) do
+      'key'     | nil
+      :key      | nil
+      '.key'    | nil
+      'a/b'     | 'cannot contain the "/" character'
+      'a%2Fb'   | 'cannot contain the "/" character'
+      '.'       | 'cannot be "." or ".."'
+      '..'      | 'cannot be "." or ".."'
+      '%2E%2E'  | 'cannot be "." or ".."'
+      nil       | 'should be a string or symbol'
+      1         | 'should be a string or symbol'
+      ['key']   | 'should be a string or symbol'
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, key: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(error_message.nil?)
+
+        expect(instance.errors.messages_for(:config)).to contain_exactly(error_message) if error_message
+      end
+    end
+  end
+
+  describe described_class::ArrayOfStringsValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      %w[a b]    | true
+      ['a', :b]  | true
+      []         | true
+      'a'        | false
+      nil        | false
+      ['a', 1]   | false
+      ['a', nil] | false
+      [['a']]    | false
+      { a: 'b' } | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, array_of_strings: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be an array of strings')
+        end
+      end
+    end
+
+    context 'with a format' do
+      where(:config, :error_message) do
+        %w[a1 b2] | nil
+        %w[a1 b]  | 'contains elements that do not match the format'
+        ['a1', 1] | 'should be an array of strings'
+      end
+
+      with_them do
+        before do
+          klass.instance_eval do
+            validates :config, array_of_strings: { with: /\d/ }
+          end
+
+          allow(instance).to receive(:config).and_return(config)
+        end
+
+        it 'validates the instance' do
+          expect(instance.valid?).to be(error_message.nil?)
+
+          expect(instance.errors.messages_for(:config)).to contain_exactly(error_message) if error_message
+        end
+      end
+    end
+  end
+
+  describe described_class::ArrayOfStringsOrStringValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      'a'        | true
+      :a         | true
+      %w[a b]    | true
+      []         | true
+      nil        | false
+      1          | false
+      ['a', 1]   | false
+      [['a']]    | false
+      { a: 'b' } | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, array_of_strings_or_string: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be an array of strings or a string')
+        end
+      end
+    end
+  end
+
   describe described_class::DurationValidator do
     using RSpec::Parameterized::TableSyntax
 

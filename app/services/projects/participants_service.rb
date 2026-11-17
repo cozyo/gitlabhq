@@ -10,6 +10,7 @@ module Projects
 
       participants =
         noteable_owner +
+        assignees_and_reviewers +
         participants_in_noteable +
         project_members +
         mentioned_users(project_members_relation)

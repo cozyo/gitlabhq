@@ -19,6 +19,8 @@ RSpec.describe AuthorizedProjectsWorker, feature_category: :permissions do
 
   it_behaves_like "refreshes user's project authorizations"
 
+  it_behaves_like 'schedules a safety-net refresh when the job is given up'
+
   it_behaves_like 'defers on database health signal behind a feature flag',
     feature_flag: :defer_primary_auth_refresh_on_wal_rate,
     gitlab_schema: :gitlab_main_org,

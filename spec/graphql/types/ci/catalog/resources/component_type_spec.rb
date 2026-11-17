@@ -75,15 +75,133 @@ RSpec.describe Types::Ci::Catalog::Resources::ComponentType, feature_category: :
             name: 'environment',
             required?: true,
             default: nil,
+            options: nil,
             description: 'Deployment target',
             regex: nil,
             type: 'string',
             rules: nil
           },
           {
+            name: 'n',
+            required?: true,
+            default: nil,
+            options: nil,
+            description: nil,
+            regex: nil,
+            type: 'number',
+            rules: nil
+          },
+          {
             name: 'stage',
             required?: false,
             default: 'test',
+            options: nil,
+            description: nil,
+            regex: nil,
+            type: 'string',
+            rules: nil
+          }
+        )
+      end
+    end
+
+    context 'when an input declares options' do
+      let(:spec) { { 'inputs' => { 'stage' => { 'default' => 'test', 'options' => %w[build test] } } } }
+
+      it 'returns the options' do
+        expect(component_type.inputs.first[:options]).to eq(%w[build test])
+      end
+    end
+
+    context 'when an input declares options that are not an array' do
+      let(:spec) { { 'inputs' => { 'stage' => { 'default' => 'test', 'options' => 'test' } } } }
+
+      it 'returns no options' do
+        expect(component_type.inputs.first[:options]).to be_nil
+      end
+    end
+
+    context 'when an input takes its options from rules' do
+      let(:rules) do
+        [
+          { 'if' => '$[[ inputs.env ]] == "prod"', 'options' => %w[us-east eu-west], 'default' => 'us-east' },
+          { 'options' => %w[local], 'default' => 'local' }
+        ]
+      end
+
+      let(:spec) { { 'inputs' => { 'region' => { 'rules' => rules } } } }
+
+      it 'returns the rules' do
+        expect(component_type.inputs.first[:rules]).to eq(rules)
+      end
+
+      it 'marks the input as optional' do
+        expect(component_type.inputs.first[:required?]).to be(false)
+      end
+    end
+
+    context 'when an input declares rules that are not an array' do
+      let(:spec) { { 'inputs' => { 'region' => { 'rules' => 'prod' } } } }
+
+      it 'returns no rules' do
+        expect(component_type.inputs.first[:rules]).to be_nil
+      end
+    end
+
+    context 'when an input declares rules that are not hashes' do
+      let(:spec) { { 'inputs' => { 'region' => { 'rules' => ['prod', 1] } } } }
+
+      it 'returns no rules' do
+        expect(component_type.inputs.first[:rules]).to be_empty
+      end
+    end
+
+    context 'when a rule declares options that are not an array' do
+      let(:rules) do
+        [
+          { 'if' => '$[[ inputs.env ]] == "prod"', 'options' => 'us-east', 'default' => 'us-east' },
+          { 'options' => %w[local], 'default' => 'local' }
+        ]
+      end
+
+      let(:spec) { { 'inputs' => { 'region' => { 'rules' => rules } } } }
+
+      it 'returns the rule without its options' do
+        expect(component_type.inputs.first[:rules]).to eq(
+          [
+            { 'if' => '$[[ inputs.env ]] == "prod"', 'default' => 'us-east' },
+            { 'options' => %w[local], 'default' => 'local' }
+          ]
+        )
+      end
+    end
+
+    context 'when the rules of an input provide no default' do
+      let(:spec) { { 'inputs' => { 'region' => { 'rules' => [{ 'options' => %w[local] }] } } } }
+
+      it 'marks the input as required' do
+        expect(component_type.inputs.first[:required?]).to be(true)
+      end
+    end
+
+    context 'when an input declares an unsupported type' do
+      let(:spec) { { 'inputs' => { 'website' => { 'type' => 'unicorn' }, 'stage' => { 'default' => 'test' } } } }
+
+      it 'returns the other inputs' do
+        expect(component_type.inputs.pluck(:name)).to contain_exactly('stage')
+      end
+    end
+
+    context 'when an input has no configuration' do
+      let(:spec) { { 'inputs' => { 'website' => nil } } }
+
+      it 'returns the input with default values' do
+        expect(component_type.inputs).to contain_exactly(
+          {
+            name: 'website',
+            required?: true,
+            default: nil,
+            options: nil,
             description: nil,
             regex: nil,
             type: 'string',

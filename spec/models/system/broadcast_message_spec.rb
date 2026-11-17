@@ -30,12 +30,12 @@ RSpec.describe System::BroadcastMessage, feature_category: :notifications do
     it { is_expected.not_to allow_value(nil).for(:target_access_levels) }
     it { is_expected.not_to allow_value(nil).for(:show_in_cli) }
 
-    it do
+    it 'restricts target_access_levels to the allowed access levels' do
       is_expected.to validate_inclusion_of(:target_access_levels)
                  .in_array(described_class::ALLOWED_TARGET_ACCESS_LEVELS)
     end
 
-    it do
+    it 'restricts show_in_cli to a boolean' do
       is_expected.to validate_inclusion_of(:show_in_cli)
                        .in_array([true, false])
     end

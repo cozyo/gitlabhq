@@ -159,17 +159,6 @@
   }
 }
 
-.pikaday-container {
-  .pika-single {
-    margin-top: 2px;
-    width: 250px;
-  }
-
-  .dropdown-menu-toggle {
-    line-height: 20px;
-  }
-}
-
 .sidebar-collapsed-icon {
   font-size: 12px;
 }
@@ -594,10 +583,6 @@
       }
     }
 
-    .issuable-header-btn {
-      display: none;
-    }
-
     .multiple-users {
       .btn-link {
         padding: 0;
@@ -744,10 +729,6 @@
 
 .time-tracker {
   .sidebar-collapsed-icon {
-    > .stopwatch-svg {
-      display: inline-block;
-    }
-
     svg {
       width: 16px;
       height: 16px;

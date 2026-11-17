@@ -28,7 +28,7 @@ module Banzai
 
       def nodes_visible_to_user(user, nodes)
         group_attr = 'data-group'
-        groups = lazy { grouped_objects_for_nodes(nodes, Group, group_attr) }
+        groups = lazy { grouped_objects_for_nodes(nodes, reference_resolver.groups, group_attr) }
         visible = []
         remaining = []
 
@@ -56,7 +56,7 @@ module Banzai
         author_attr = 'data-author'
 
         projects = lazy { projects_for_nodes(nodes) }
-        users = lazy { grouped_objects_for_nodes(nodes, User, author_attr) }
+        users = lazy { grouped_objects_for_nodes(nodes, reference_resolver.users, author_attr) }
 
         nodes.select do |node|
           project_id = node.attr(project_attr)
@@ -95,14 +95,14 @@ module Banzai
       def find_users(ids)
         return [] if ids.empty?
 
-        collection_objects_for_ids(User, ids)
+        collection_objects_for_ids(reference_resolver.users, ids)
       end
 
       def find_user_ids_for_groups(group_ids)
         return [] if group_ids.empty?
 
         GroupMember
-          .of_groups(Group.id_in(group_ids).where('mentions_disabled IS NOT TRUE'))
+          .of_groups(reference_resolver.groups.id_in(group_ids).where('mentions_disabled IS NOT TRUE'))
           .non_request
           .non_invite
           .non_minimal_access

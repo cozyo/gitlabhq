@@ -47,6 +47,8 @@ module Gitlab
           with_lock_retries(partition_name: pg_partition.name) do
             connection.transaction(requires_new: false) do
               if lock_first
+                # FINALIZE takes SHARE ROW EXCLUSIVE on the tables the partition references, and writers take those
+                # before the partition, so we take them first to wait for writers instead of deadlocking with them.
                 lock_referenced_tables(tables_to_lock)
                 lock_parent_table(pg_partition)
 
@@ -70,8 +72,6 @@ module Gitlab
 
         private
 
-        # FINALIZE takes SHARE ROW EXCLUSIVE on the tables the partition references, and writers take those
-        # before the partition, so we take them first to wait for writers instead of deadlocking with them.
         def lock_referenced_tables(tables)
           return if tables.empty?
 

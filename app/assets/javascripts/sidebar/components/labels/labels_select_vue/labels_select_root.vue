@@ -214,8 +214,8 @@ export default {
         const filterTouchedLabelsFn = (label) => label.touched;
         const filterSetLabelsFn = (label) => label.set;
         const labels = this.isDropdownVariantEmbedded
-          ? state.labels.filter(filterSetLabelsFn)
-          : state.labels.filter(filterTouchedLabelsFn);
+          ? state.labels.filter((label) => filterSetLabelsFn(label))
+          : state.labels.filter((label) => filterTouchedLabelsFn(label));
         this.handleDropdownClose(labels);
       }
     },

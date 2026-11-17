@@ -106,4 +106,60 @@ RSpec.describe Todos::SnoozingService, feature_category: :team_planning, factory
       expect(response).to match_array [todo1.id, todo2.id]
     end
   end
+
+  describe 'mobile badge sync' do
+    let_it_be(:time) { 8.hours.from_now }
+    let_it_be_with_reload(:todo) { create(:todo, :pending, user: user) }
+    let_it_be_with_reload(:snoozed_todo) { create(:todo, :pending, user: user, snoozed_until: 1.day.from_now) }
+
+    before do
+      create(:mobile_device_push_subscription, user: user)
+      allow(::Todos::BadgeSyncWorker).to receive(:perform_in)
+    end
+
+    it 'schedules a badge re-send when a todo is snoozed' do
+      service.snooze_todo(todo, time)
+
+      expect(::Todos::BadgeSyncWorker).to have_received(:perform_in).with(anything, user.id)
+    end
+
+    it 'schedules a badge re-send when a snoozed todo is un-snoozed' do
+      service.un_snooze_todo(snoozed_todo)
+
+      expect(::Todos::BadgeSyncWorker).to have_received(:perform_in).with(anything, user.id)
+    end
+
+    it 'schedules nothing when un-snoozing a todo that is not snoozed' do
+      service.un_snooze_todo(todo)
+
+      expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
+    end
+
+    it 'schedules once for a bulk snooze and once for a bulk un-snooze' do
+      service.snooze_todos(Todo.where(id: [todo.id, snoozed_todo.id]), time)
+      service.unsnooze_todos(Todo.where(id: [todo.id, snoozed_todo.id]))
+
+      expect(::Todos::BadgeSyncWorker).to have_received(:perform_in).with(anything, user.id).twice
+    end
+
+    it 'runs no user query for a bulk snooze while the feature is off' do
+      stub_feature_flags(mobile_push_badge_sync: false)
+      todos = Todo.where(id: [todo.id, snoozed_todo.id])
+
+      recorder = ActiveRecord::QueryRecorder.new { service.snooze_todos(todos, time) }
+
+      expect(recorder.log).not_to include(a_string_matching(/SELECT DISTINCT "todos"."user_id"/))
+      expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
+    end
+
+    it 'schedules nothing when the update fails' do
+      errors = ActiveModel::Errors.new(todo)
+      errors.add(:base, 'An error occurred')
+      allow(todo).to receive_messages(update: false, errors: errors)
+
+      service.snooze_todo(todo, time)
+
+      expect(::Todos::BadgeSyncWorker).not_to have_received(:perform_in)
+    end
+  end
 end

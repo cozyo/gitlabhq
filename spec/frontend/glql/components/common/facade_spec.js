@@ -1,6 +1,7 @@
 import { GlAlert, GlButton, GlIntersectionObserver } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import GlqlFacade from '~/glql/components/common/facade.vue';
 import GlqlActions from '~/glql/components/common/actions.vue';
 import GlqlResolver from '~/glql/components/common/resolver.vue';
@@ -29,11 +30,13 @@ const MOCK_PARSE_OUTPUT = {
 
 describe('GlqlFacade', () => {
   let wrapper;
+  let toastShow;
 
   // numGlqlBlocks is a module-level counter shared across instances. Reset it so
   // each test starts fresh and the suite stays independent of test count/order.
   beforeEach(() => {
     GlqlFacade.numGlqlBlocks.reset();
+    toastShow = jest.fn();
   });
 
   const createComponent = async (props = {}, glFeatures = {}) => {
@@ -45,6 +48,9 @@ describe('GlqlFacade', () => {
       },
       provide: {
         glFeatures,
+      },
+      mocks: {
+        $toast: { show: toastShow },
       },
       stubs: {
         GlqlResolver: true,
@@ -246,6 +252,24 @@ describe('GlqlFacade', () => {
       expect(copyToClipboard).toHaveBeenCalledWith('```glql\nassignee = "foo"\n```', document.body);
     });
 
+    it('shows a success toast after copying the source', async () => {
+      copyToClipboard.mockResolvedValueOnce();
+
+      wrapper.findComponent(GlqlActions).vm.$emit('copy-source');
+      await waitForPromises();
+
+      expect(toastShow).toHaveBeenCalledWith('Source copied to clipboard');
+    });
+
+    it('shows an error toast when copying the source fails', async () => {
+      copyToClipboard.mockRejectedValueOnce(new Error('copy failed'));
+
+      wrapper.findComponent(GlqlActions).vm.$emit('copy-source');
+      await waitForPromises();
+
+      expect(toastShow).toHaveBeenCalledWith('Failed to copy source to clipboard');
+    });
+
     it('renders a footer text', () => {
       expect(wrapper.text()).toContain('Embedded view powered by GLQL');
     });
@@ -321,6 +345,188 @@ describe('GlqlFacade', () => {
       expect(alert.exists()).toBe(true);
       expect(alert.props('variant')).toBe('danger');
       expect(alert.text()).toContain('You do not have permission to view this embedded view.');
+    });
+  });
+
+  describe('when the query is paused after repeated timeouts', () => {
+    const findAlert = () => wrapper.findComponent(GlAlert);
+
+    beforeEach(async () => {
+      await createComponent();
+      await triggerIntersectionObserver();
+      await emitResolverChange({
+        error: {
+          networkError: {
+            statusCode: 403,
+            result: {
+              errors: [
+                {
+                  message:
+                    'Query temporarily blocked due to repeated timeouts. Please try again later or narrow your search scope.',
+                },
+              ],
+            },
+          },
+        },
+      });
+    });
+
+    it('explains the pause and offers a retry', () => {
+      expect(findAlert().props()).toMatchObject({ variant: 'warning', primaryButtonText: 'Retry' });
+      expect(findAlert().text()).toContain(
+        'This embedded view timed out too often and is paused for up to 15 minutes. Add filters to narrow it, or try again later.',
+      );
+    });
+  });
+
+  describe('when the query is rate limited', () => {
+    const findAlert = () => wrapper.findComponent(GlAlert);
+    const rateLimited = (retryAfter) => ({
+      networkError: { statusCode: 429, response: { headers: { get: () => retryAfter } } },
+    });
+
+    beforeEach(async () => {
+      await createComponent();
+      await triggerIntersectionObserver();
+    });
+
+    describe.each`
+      description                  | error
+      ${'with a long Retry-After'} | ${rateLimited('900')}
+      ${'without a Retry-After'}   | ${rateLimited(null)}
+    `('$description', ({ error }) => {
+      beforeEach(async () => {
+        await emitResolverChange({ error });
+      });
+
+      it('displays a rate limit alert with a retry action', () => {
+        expect(findAlert().props()).toMatchObject({
+          variant: 'warning',
+          primaryButtonText: 'Retry',
+        });
+        expect(findAlert().text()).toContain('Embedded view was rate limited. Try again later.');
+      });
+
+      it('creates a new resolver when the retry action is triggered', async () => {
+        const oldResolver = findResolver();
+
+        findAlert().vm.$emit('primary-action');
+        await nextTick();
+
+        expect(oldResolver.exists()).toBe(false);
+        expect(findResolver().exists()).toBe(true);
+      });
+
+      it('drops the alert and runs the new query when the query changes', async () => {
+        await wrapper.setProps({ queryYaml: 'assignee = "bar"' });
+
+        expect(findAlert().exists()).toBe(false);
+        expect(findResolver().props('glqlQuery')).toBe('assignee = "bar"');
+      });
+    });
+
+    describe('with a short Retry-After', () => {
+      beforeEach(async () => {
+        await emitResolverChange({ error: rateLimited('2'), data: undefined });
+      });
+
+      it('shows no alert while it waits', () => {
+        expect(findAlert().exists()).toBe(false);
+      });
+
+      it('shows a loading skeleton and no count while it waits', async () => {
+        expect(wrapper.findByTestId('retry-skeleton-loader').exists()).toBe(true);
+        expect(wrapper.findByTestId('crud-count').exists()).toBe(false);
+
+        jest.advanceTimersByTime(2000);
+        await nextTick();
+
+        expect(wrapper.findByTestId('retry-skeleton-loader').exists()).toBe(false);
+      });
+
+      it('creates a new resolver once the delay has passed', async () => {
+        jest.advanceTimersByTime(1999);
+        await nextTick();
+        expect(findResolver().exists()).toBe(false);
+
+        jest.advanceTimersByTime(1);
+        await nextTick();
+        expect(findResolver().exists()).toBe(true);
+      });
+
+      describe('when the automatic retry is rate limited again', () => {
+        beforeEach(async () => {
+          jest.advanceTimersByTime(2000);
+          await nextTick();
+          await emitResolverChange({ loading: true, data: undefined });
+          await emitResolverChange({ error: rateLimited('2'), data: undefined });
+        });
+
+        it('displays the rate limit alert instead of retrying again', () => {
+          expect(findAlert().text()).toContain('Embedded view was rate limited. Try again later.');
+          expect(jest.getTimerCount()).toBe(0);
+        });
+      });
+
+      describe('when a later query is rate limited after a success', () => {
+        beforeEach(async () => {
+          jest.advanceTimersByTime(2000);
+          await nextTick();
+          await emitResolverChange();
+          wrapper.findComponent(GlqlActions).vm.$emit('reload');
+          await nextTick();
+          await emitResolverChange({ error: rateLimited('2'), data: undefined });
+        });
+
+        it('retries automatically again', () => {
+          expect(findAlert().exists()).toBe(false);
+          expect(jest.getTimerCount()).toBe(1);
+        });
+      });
+
+      describe('when the query changes during the wait', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({ queryYaml: 'assignee = "bar"' });
+        });
+
+        it('drops the pending retry and runs the new query', () => {
+          expect(jest.getTimerCount()).toBe(0);
+          expect(wrapper.findByTestId('retry-skeleton-loader').exists()).toBe(false);
+          expect(findResolver().props('glqlQuery')).toBe('assignee = "bar"');
+        });
+
+        it('retries the new query automatically when it is rate limited', async () => {
+          await emitResolverChange({ error: rateLimited('2'), data: undefined });
+
+          expect(jest.getTimerCount()).toBe(1);
+        });
+      });
+
+      describe('when the view is reloaded during the wait', () => {
+        beforeEach(async () => {
+          wrapper.findComponent(GlqlActions).vm.$emit('reload');
+          await nextTick();
+        });
+
+        it('cancels the automatic retry', async () => {
+          const reloadedResolver = findResolver();
+
+          jest.advanceTimersByTime(2000);
+          await nextTick();
+
+          expect(reloadedResolver.exists()).toBe(true);
+        });
+      });
+
+      describe('when the view is destroyed during the wait', () => {
+        beforeEach(() => {
+          wrapper.destroy();
+        });
+
+        it('cancels the automatic retry', () => {
+          expect(jest.getTimerCount()).toBe(0);
+        });
+      });
     });
   });
 

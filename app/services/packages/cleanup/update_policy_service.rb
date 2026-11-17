@@ -27,7 +27,13 @@ module Packages
       end
 
       def policy_params
-        params.slice(*ALLOWED_ATTRIBUTES)
+        params.slice(*allowed_attributes)
+      end
+
+      def allowed_attributes
+        return ALLOWED_ATTRIBUTES unless Feature.enabled?(:packages_cleanup_delete_generic_not_downloaded, project)
+
+        ALLOWED_ATTRIBUTES + %i[delete_generic_packages_not_downloaded_in_days]
       end
     end
   end

@@ -9,7 +9,7 @@ RSpec.describe Resolvers::ErrorTracking::SentryErrorsResolver do
   let_it_be(:current_user) { create(:user) }
   let_it_be(:error_collection) { Gitlab::ErrorTracking::ErrorCollection.new(project: project) }
 
-  let(:list_issues_service) { instance_double('ErrorTracking::ListIssuesService') }
+  let(:list_issues_service) { instance_double(ErrorTracking::ListIssuesService) }
 
   let(:issues) { nil }
   let(:pagination) { nil }
@@ -50,6 +50,17 @@ RSpec.describe Resolvers::ErrorTracking::SentryErrorsResolver do
             .and_return list_issues_service
 
           resolve_errors({ after: after })
+        end
+      end
+
+      context 'when the Sentry cache entry limit is reached' do
+        it 'raises a resource not available error' do
+          allow(list_issues_service).to receive(:execute)
+            .and_return(status: :error, message: 'Too many', http_status: :too_many_requests)
+
+          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable, 'Too many') do
+            resolve_errors
+          end
         end
       end
 

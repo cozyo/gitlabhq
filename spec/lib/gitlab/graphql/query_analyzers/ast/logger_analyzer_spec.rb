@@ -106,6 +106,26 @@ RSpec.describe Gitlab::Graphql::QueryAnalyzers::AST::LoggerAnalyzer, feature_cat
       end
     end
 
+    context 'when variables carry camelCase keys' do
+      let(:query) do
+        GraphQL::Query.new(
+          GitlabSchema,
+          document: document,
+          context: {},
+          variables: { 'input' => { 'apiKey' => 'a', 'privateKey' => 'b', 'clientKey' => 'c' } },
+          operation_name: 'createNote'
+        )
+      end
+
+      it 'redacts their values' do
+        GraphQL::Analysis::AST.analyze_query(query, [described_class], multiplex_analyzers: [])
+
+        expect(RequestStore.store[:graphql_logs].first[:variables]).to eq(
+          { 'input' => { 'apiKey' => '[FILTERED]', 'privateKey' => '[FILTERED]', 'clientKey' => '[FILTERED]' } }.to_s
+        )
+      end
+    end
+
     it 'does not crash when #analyze_query returns []' do
       stub_const('Gitlab::Graphql::QueryAnalyzers::AST::LoggerAnalyzer::ALL_ANALYZERS', [])
       results = GraphQL::Analysis::AST.analyze_query(query, [described_class], multiplex_analyzers: [])

@@ -86,135 +86,31 @@ RSpec.describe Gitlab::Database::Aggregation::ParameterizedDefinition, feature_c
     end
   end
 
-  describe '#validate_part' do
-    let(:part_class) do
-      Class.new do
-        include ActiveModel::Validations
+  # Pins keys built by the engines' real parameter shapes. Response fields look values up by
+  # these keys, so a change here breaks existing requests.
+  describe '#instance_key with engine parameter shapes' do
+    let(:click_house) { Gitlab::Database::Aggregation::ClickHouse }
 
-        attr_reader :configuration
+    it 'keeps date bucket keys stable' do
+      dimension = click_house::DateBucketDimension.new(:created_at, :date)
 
-        def initialize(configuration)
-          @configuration = configuration
-        end
-
-        def self.human_attribute_name(attr, _options = {})
-          attr.to_s
-        end
-      end
+      expect(dimension.instance_key(parameters: { granularity: '30d' })).to eq('created_at_granularity_30d')
+      expect(dimension.instance_key(parameters: { granularity: '30d', origin: Time.utc(2026, 1, 1) }))
+        .to eq('created_at_402f0')
     end
 
-    def build_part(configuration)
-      part_class.new(configuration)
+    it 'keeps quantile keys stable' do
+      quantile = click_house::Quantile.new(:duration, :float, nil, parameters: { quantile: { type: :float } })
+
+      expect(quantile.instance_key(parameters: { quantile: 0.5 })).to eq('duration_quantile_d2cba')
     end
 
-    context 'with a scalar parameter constrained by in:' do
-      let(:definition_with_in) do
-        definition_class.new(:foo, :string, nil, parameters: { status: { type: :string, in: %w[success failed] } })
-      end
+    it 'keeps parameterized count keys stable' do
+      count = click_house::Count.new(parameters: {
+        source: { type: :string, array: true }, status: { type: :string, array: true }
+      })
 
-      it 'adds no errors when the value is in the allowed list' do
-        part = build_part({ parameters: { status: 'success' } })
-        definition_with_in.validate_part(part)
-        expect(part.errors).to be_empty
-      end
-
-      it 'adds an error when the value is not in the allowed list' do
-        part = build_part({ parameters: { status: 'unknown' } })
-        definition_with_in.validate_part(part)
-        expect(part.errors[:status]).to include(a_string_matching(/Invalid value.*unknown/))
-      end
-
-      it 'adds no errors when the parameter is not provided' do
-        part = build_part({})
-        definition_with_in.validate_part(part)
-        expect(part.errors).to be_empty
-      end
-    end
-
-    context 'with an array: true parameter constrained by in:' do
-      let(:definition_with_array_in) do
-        definition_class.new(:foo, :string, nil,
-          parameters: { status: { type: :string, in: %w[success failed cancelled], array: true } })
-      end
-
-      it 'adds no errors when all values are in the allowed list' do
-        part = build_part({ parameters: { status: %w[success failed] } })
-        definition_with_array_in.validate_part(part)
-        expect(part.errors).to be_empty
-      end
-
-      it 'adds no errors when a scalar value is in the allowed list' do
-        part = build_part({ parameters: { status: 'success' } })
-        definition_with_array_in.validate_part(part)
-        expect(part.errors).to be_empty
-      end
-
-      it 'adds an error listing only the invalid elements' do
-        part = build_part({ parameters: { status: %w[success unknown bogus] } })
-        definition_with_array_in.validate_part(part)
-        expect(part.errors[:status]).to include(a_string_matching(/unknown.*bogus|bogus.*unknown/))
-        expect(part.errors[:status].first).not_to match(/success/)
-      end
-    end
-
-    context 'with Regexp entries in the in: allowlist' do
-      let(:definition_with_regexp_in) do
-        definition_class.new(:foo, :string, nil,
-          parameters: { granularity: { type: :string, in: ['monthly', /\A\d+d\z/] } })
-      end
-
-      it 'adds no errors when the value equals a String entry' do
-        part = build_part({ parameters: { granularity: 'monthly' } })
-        definition_with_regexp_in.validate_part(part)
-        expect(part.errors).to be_empty
-      end
-
-      it 'adds no errors when the value matches a Regexp entry' do
-        part = build_part({ parameters: { granularity: '30d' } })
-        definition_with_regexp_in.validate_part(part)
-        expect(part.errors).to be_empty
-      end
-
-      it 'adds an error when the value neither equals a String entry nor matches a Regexp entry' do
-        part = build_part({ parameters: { granularity: '30days' } })
-        definition_with_regexp_in.validate_part(part)
-        expect(part.errors[:granularity]).to include(a_string_matching(/Invalid value.*30days/))
-      end
-
-      it 'accepts Gitlab::UntrustedRegexp entries' do
-        definition = definition_class.new(:foo, :string, nil,
-          parameters: { granularity: { type: :string, in: [Gitlab::UntrustedRegexp.new('\A\d+d\z')] } })
-
-        part = build_part({ parameters: { granularity: '30d' } })
-        definition.validate_part(part)
-        expect(part.errors).to be_empty
-      end
-    end
-
-    context 'with a Range in: constraint' do
-      let(:definition_with_range_in) do
-        definition_class.new(:foo, :float, nil, parameters: { quantile: { type: :float, in: 0.0..1.0 } })
-      end
-
-      it 'adds no errors when the value is covered by the range' do
-        part = build_part({ parameters: { quantile: 0.5 } })
-        definition_with_range_in.validate_part(part)
-        expect(part.errors).to be_empty
-      end
-
-      it 'adds an error when the value is outside the range' do
-        part = build_part({ parameters: { quantile: 1.5 } })
-        definition_with_range_in.validate_part(part)
-        expect(part.errors[:quantile]).to include(a_string_matching(/Invalid value.*1\.5/))
-      end
-    end
-
-    context 'without an in: constraint' do
-      it 'adds no errors regardless of the value' do
-        part = build_part({ parameters: { bar: 'anything' } })
-        definition.validate_part(part)
-        expect(part.errors).to be_empty
-      end
+      expect(count.instance_key(parameters: { source: %w[push web] })).to eq('total_count_source_push_web')
     end
   end
 end

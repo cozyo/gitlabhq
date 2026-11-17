@@ -16,6 +16,7 @@ export default {
     state: {
       query: autoMergeEnabledQuery,
       fetchPolicy: fetchPolicies.NETWORK_ONLY,
+      context: { batchKey: 'MRWidgetData' },
       variables() {
         return this.mergeRequestQueryVariables;
       },

@@ -754,6 +754,34 @@ RSpec.describe GlobalPolicy, feature_category: :shared do
     end
   end
 
+  describe 'webhook permissions' do
+    let(:webhook_permissions) do
+      %i[
+        read_webhook create_webhook update_webhook delete_webhook test_webhook
+        update_webhook_url_variable delete_webhook_url_variable
+        update_webhook_custom_header delete_webhook_custom_header
+      ]
+    end
+
+    context 'with an admin' do
+      let(:current_user) { admin_user }
+
+      context 'when admin mode is enabled', :enable_admin_mode do
+        it { is_expected.to be_allowed(*webhook_permissions) }
+      end
+
+      context 'when admin mode is disabled' do
+        it { is_expected.to be_disallowed(*webhook_permissions) }
+      end
+    end
+
+    context 'with a regular user' do
+      let(:current_user) { user }
+
+      it { is_expected.to be_disallowed(*webhook_permissions) }
+    end
+  end
+
   describe 'use_quick_actions' do
     HasUserType::BOT_USER_TYPES.each do |bot|
       context "with #{bot}" do

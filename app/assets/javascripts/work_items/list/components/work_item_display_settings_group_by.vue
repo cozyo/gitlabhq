@@ -34,7 +34,6 @@ import {
 } from '~/work_items/board/grouping/ordering';
 import { getGroupId } from '~/work_items/board/grouping/identity';
 import { I18N_GROUP_MOVED } from '~/work_items/board/constants';
-import { persistMetadataPreference, alertPreferenceError } from '../display_settings_preferences';
 
 export default {
   name: 'WorkItemDisplaySettingsGroupBy',
@@ -65,24 +64,10 @@ export default {
       type: String,
       required: true,
     },
-    workItemTypeId: {
-      type: String,
-      required: true,
-    },
-    sortKey: {
-      type: String,
-      required: false,
-      default: '',
-    },
     namespacePreferences: {
       type: Object,
       required: false,
       default: () => ({}),
-    },
-    isSavedView: {
-      type: Boolean,
-      required: false,
-      default: false,
     },
   },
   emits: ['update-settings'],
@@ -110,10 +95,11 @@ export default {
       return this.$apollo.queries.groupByValues.loading;
     },
     visibleGroups() {
-      return effectiveVisibleGroups(
-        this.namespacePreferences.visibleGroups ?? SHOW_ALL_GROUPS,
-        this.groupByValues.length,
-      );
+      return effectiveVisibleGroups({
+        visibleGroups: this.namespacePreferences.visibleGroups ?? SHOW_ALL_GROUPS,
+        groupBy: this.groupBy,
+        values: this.sortedGroupByValues,
+      });
     },
     shownCount() {
       return this.visibleGroups === SHOW_ALL_GROUPS
@@ -252,7 +238,7 @@ export default {
         groupOrder: groupSort === GROUP_SORT.MANUAL ? this.currentGroupOrder : [],
       });
     },
-    async onGroupMove({ oldIndex, newIndex }) {
+    onGroupMove({ oldIndex, newIndex }) {
       if (oldIndex == null || newIndex == null || oldIndex === newIndex) {
         return;
       }
@@ -262,7 +248,7 @@ export default {
       visibleValues.splice(newIndex, 0, moved);
 
       this.trackEvent('configure_columns_on_work_item_board', { label: 'reorder_drawer' });
-      const saved = await this.persist({
+      this.persist({
         groupSort: GROUP_SORT.MANUAL,
         groupOrder: reorderGroupIds({
           visibleValues,
@@ -270,33 +256,10 @@ export default {
           currentOrder: this.currentGroupOrder,
         }),
       });
-
-      if (saved) {
-        this.$toast.show(sprintf(I18N_GROUP_MOVED, { groupName: moved.name }, false));
-      }
+      this.$toast.show(sprintf(I18N_GROUP_MOVED, { groupName: moved.name }, false));
     },
-    async persist(partialSettings) {
-      const input = { ...this.namespacePreferences, ...partialSettings };
-
-      if (this.isSavedView) {
-        this.$emit('update-settings', input);
-        return true;
-      }
-
-      try {
-        await persistMetadataPreference({
-          apolloClient: this.$apollo,
-          namespace: this.fullPath,
-          workItemTypeId: this.workItemTypeId,
-          userPreferencesOnly: false,
-          displaySettings: input,
-          sort: this.sortKey,
-        });
-        return true;
-      } catch (error) {
-        alertPreferenceError(error);
-        return false;
-      }
+    persist(partialSettings) {
+      this.$emit('update-settings', { ...this.namespacePreferences, ...partialSettings });
     },
   },
 };

@@ -29,11 +29,9 @@ RSpec.shared_context 'ProjectPolicy context' do
   let_it_be_with_reload(:non_member) { create(:user) }
 
   let_it_be_with_reload(:inherited_guest) { create(:user, guest_of: group) }
-  let_it_be_with_reload(:inherited_planner) { create(:user, planner_of: group) }
   let_it_be_with_reload(:inherited_reporter) { create(:user, reporter_of: group) }
   let_it_be_with_reload(:inherited_security_manager) { create(:user, security_manager_of: group) }
   let_it_be_with_reload(:inherited_developer) { create(:user, developer_of: group) }
-  let_it_be_with_reload(:inherited_maintainer) { create(:user, maintainer_of: group) }
   let_it_be_with_reload(:inherited_owner) { create(:user, owner_of: group) }
 
   let(:base_guest_permissions) do
@@ -72,15 +70,19 @@ RSpec.shared_context 'ProjectPolicy context' do
         admin_wiki
         admin_work_item
         create_label
+        create_milestone
         create_wiki
         delete_label
+        delete_milestone
         destroy_issue
         download_wiki_code
+        promote_milestone
         read_confidential_issues
         read_internal_note
         reopen_issue
         update_issue
         update_label
+        update_milestone
       ]
   end
 
@@ -94,13 +96,16 @@ RSpec.shared_context 'ProjectPolicy context' do
       create_incident
       create_label
       create_merge_request_in
+      create_milestone
       create_snippet
       daily_statistics
       delete_label
+      delete_milestone
       download_code
       download_wiki_code
       fork_project
       metrics_dashboard
+      promote_milestone
       read_build
       read_commit_status
       read_confidential_issues
@@ -116,6 +121,7 @@ RSpec.shared_context 'ProjectPolicy context' do
       read_sentry_issue
       update_issue
       update_label
+      update_milestone
     ]
   end
 
@@ -140,7 +146,6 @@ RSpec.shared_context 'ProjectPolicy context' do
     %i[
       access_security_and_compliance
       admin_merge_request
-      admin_tag
       cancel_build
       create_build
       create_commit_status
@@ -150,7 +155,9 @@ RSpec.shared_context 'ProjectPolicy context' do
       create_merge_request_from
       create_pipeline
       create_release
+      create_repository_tag
       create_wiki
+      delete_repository_tag
       destroy_container_image
       destroy_container_image_tag
       destroy_release
@@ -169,6 +176,7 @@ RSpec.shared_context 'ProjectPolicy context' do
       update_merge_request
       update_pipeline
       update_release
+      update_repository_tag
       update_resource_group
     ]
   end
@@ -179,7 +187,6 @@ RSpec.shared_context 'ProjectPolicy context' do
       admin_build
       admin_cicd_variables
       admin_container_image
-      admin_deployment
       admin_environment
       admin_integrations
       admin_member_access_request
@@ -189,24 +196,35 @@ RSpec.shared_context 'ProjectPolicy context' do
       admin_project_member
       admin_protected_branch
       admin_push_rules
-      admin_runners
-      admin_snippet
       admin_terraform_state
       admin_upload
       admin_wiki
+      create_branch_rule
+      create_container_repository_protection_rule
       create_deploy_token
       create_protected_branch
+      create_squash_option
+      delete_branch_rule
+      delete_container_repository_protection_rule
+      delete_snippet
+      delete_squash_option
       destroy_deploy_token
       destroy_upload
       manage_deploy_tokens
       manage_merge_request_settings
       manage_protected_tags
       push_to_delete_protected_branch
+      read_branch_rule
+      read_container_repository_protection_rule
       read_deploy_token
       read_member_access_request
       rename_project
       read_runners
+      read_squash_option
+      update_branch_rule
+      update_container_repository_protection_rule
       update_snippet
+      update_squash_option
     ]
   end
 

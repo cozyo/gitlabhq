@@ -31,31 +31,10 @@ module Onboarding
                .uniq
       end
 
-      def ai_execute
-        return [] unless VALID_PANELS.include?(panel)
-
-        ai_gateway_ids(normalize(query))
-      end
-
-      # Overridden in EE
-      def ai_search_enabled?
-        false
-      end
-
-      # Overridden in EE
-      def ai_search_available?
-        false
-      end
-
       private
 
       attr_reader :query, :panel, :user, :resource
       attr_accessor :tracking_label
-
-      # Overridden in EE
-      def ai_gateway_ids(_normalized_query)
-        []
-      end
 
       def normalize(query)
         query.to_s.downcase.strip
@@ -88,7 +67,7 @@ module Onboarding
         (exact + starts + contains)
       end
 
-      # Tier 2: No stemming: morphological variants (e.g. "branches" vs "branch") fall through to Tier 3.
+      # Tier 2: No stemming: morphological variants (e.g. "branches" vs "branch") do not match.
       def keyword_entries(normalized_query)
         tokens = normalized_query.split
                                  .reject { |t| Gitlab::Search::AbuseDetection::STOP_WORDS.include?(t) }

@@ -38,6 +38,10 @@ RSpec.describe Ci::Components::FetchService, feature_category: :pipeline_composi
     project.add_developer(user)
   end
 
+  around do |example|
+    ::Gitlab::Ci::Config::FeatureFlags.with_actor(nil) { example.run }
+  end
+
   describe '#execute', :aggregate_failures do
     subject(:result) { service.execute }
 
@@ -247,6 +251,40 @@ RSpec.describe Ci::Components::FetchService, feature_category: :pipeline_composi
           expect(result).to be_error
           expect(result.reason).to eq(:content_not_found)
         end
+      end
+    end
+
+    context 'when the component is bundled' do
+      let(:address) { "#{Gitlab.config.gitlab.server_fqdn}/components/sast/scan@1.2.0" }
+
+      before do
+        stub_object_storage_uploader(
+          config: Gitlab.config.ci_catalog_bundles.object_store,
+          uploader: ::Ci::Catalog::BundledResources::ComponentUploader
+        )
+
+        bundled_version = create(:ci_catalog_bundled_resource_version, semver: '1.2.0',
+          bundled_resource: create(:ci_catalog_bundled_resource,
+            server_fqdn: Gitlab.config.gitlab.server_fqdn, full_path: 'components/sast'))
+
+        create(:ci_catalog_bundled_resource_component, :remote_store, version: bundled_version, name: 'scan',
+          file: ::CarrierWaveStringFile.new_file(
+            file_content: Gitlab::Ci::Catalog::Bundle::Format.dump(
+              name: 'scan', version: '1.2.0', sha: 'bundle-sha', entry_path: 'templates/scan.yml',
+              files: { 'templates/scan.yml' => content }
+            ),
+            filename: 'scan', content_type: 'application/json'
+          ))
+      end
+
+      it 'returns the bundle in place of the project and sha' do
+        expect(result).to be_success
+        expect(result.payload).to match(
+          content: content,
+          path: 'templates/scan.yml',
+          bundle: have_attributes(name: 'scan', version: '1.2.0', sha: 'bundle-sha'),
+          reference: '1.2.0'
+        )
       end
     end
   end

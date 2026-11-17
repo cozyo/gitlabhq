@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Upgrading PostgreSQL for Auto DevOps
 ---
 
@@ -115,7 +115,6 @@ being modified after the database dump is created.
    - `SERVICE_NAME` is the service name obtained in a previous step.
    - `USERNAME` is the username you have configured for PostgreSQL. The default is `user`.
    - `DATABASE_NAME` is usually the environment name.
-
    - When prompted for the database password, the default is `testing-password`.
 
      ```shell

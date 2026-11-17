@@ -185,6 +185,40 @@ RSpec.describe SlackIntegration, feature_category: :integrations do
   describe 'feature_available?' do
     subject(:slack_integration) { integration }
 
+    describe ':duo' do
+      let(:duo_scopes) { described_class::DUO_SCOPES + described_class::AGENT_APP_SCOPES }
+
+      it 'is true with the Duo and agent app scopes' do
+        slack_integration.update!(authorized_scope_names: duo_scopes)
+
+        expect(slack_integration).to be_feature_available(:duo)
+      end
+
+      it 'is false with only the base scopes' do
+        slack_integration.update!(authorized_scope_names: described_class::SCOPES)
+
+        expect(slack_integration).not_to be_feature_available(:duo)
+      end
+
+      it 'is false without the agent app scopes' do
+        slack_integration.update!(authorized_scope_names: described_class::DUO_SCOPES)
+
+        expect(slack_integration).not_to be_feature_available(:duo)
+      end
+
+      context 'when the slack_duo_agent_app release flag is disabled' do
+        before do
+          stub_feature_flags(slack_duo_agent_app: false)
+        end
+
+        it 'is true without the agent app scopes' do
+          slack_integration.update!(authorized_scope_names: described_class::DUO_SCOPES)
+
+          expect(slack_integration).to be_feature_available(:duo)
+        end
+      end
+    end
+
     context 'without any scopes' do
       it 'is always true for :commands' do
         expect(slack_integration).to be_feature_available(:commands)
@@ -237,7 +271,7 @@ RSpec.describe SlackIntegration, feature_category: :integrations do
     subject(:slack_integration) { integration }
 
     it 'includes the correct attributes' do
-      expect(slack_integration.to_database_hash.keys).to contain_exactly(*described_class::DATABASE_ATTRIBUTES)
+      expect(slack_integration.to_database_hash.keys).to match_array(described_class::DATABASE_ATTRIBUTES)
     end
   end
 
@@ -277,6 +311,68 @@ RSpec.describe SlackIntegration, feature_category: :integrations do
         integration = legacy_slack_integration.integration
 
         expect(described_class.by_integration(integration)).to contain_exactly(legacy_slack_integration)
+      end
+    end
+  end
+
+  describe 'workspaces of a hierarchy' do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:group) { create(:group, organization: organization) }
+    let_it_be(:subgroup) { create(:group, parent: group) }
+    let_it_be(:project) { create(:project, group: subgroup) }
+    let_it_be(:other_group) { create(:group, organization: organization) }
+
+    let_it_be(:instance_install) do
+      create(:slack_integration, :instance, organization: organization, team_id: 'T_INSTANCE', team_name: 'Old',
+        alias: 'a-instance')
+    end
+
+    let_it_be(:group_install) do
+      create(:slack_integration, :group, group: subgroup, team_id: 'T_SUB', team_name: 'Sub', alias: 'a-sub')
+    end
+
+    let_it_be(:project_install) do
+      create(:slack_integration, :project, project: project, team_id: 'T_INSTANCE', team_name: 'New',
+        alias: 'b-project')
+    end
+
+    let_it_be(:other_install) do
+      create(:slack_integration, :group, group: other_group, team_id: 'T_SUB', alias: 'b-other')
+    end
+
+    it 'finds installs by level' do
+      expect(described_class.instance_level).to include(instance_install)
+      expect(described_class.instance_level).not_to include(group_install, project_install)
+      expect(described_class.instance_level_in(organization)).to contain_exactly(instance_install)
+      expect(described_class.for_groups_in(group)).to contain_exactly(group_install)
+      expect(described_class.for_projects_in(group)).to contain_exactly(project_install)
+    end
+
+    it 'lists team IDs' do
+      expect(described_class.by_team(%w[T_INSTANCE T_SUB]).team_ids).to eq(%w[T_INSTANCE T_SUB])
+    end
+
+    describe '.team_names' do
+      it 'names each workspace after its first install by alias, in the current scope' do
+        expect(described_class.team_names(%w[T_INSTANCE T_SUB T_NONE])).to eq('T_INSTANCE' => 'Old', 'T_SUB' => 'Sub')
+        expect(described_class.for_projects_in(group).team_names(%w[T_INSTANCE])).to eq('T_INSTANCE' => 'New')
+        expect(described_class.team_names([])).to eq({})
+      end
+    end
+
+    describe '.sampled_team_ids_with_scope' do
+      let(:scope_name) { described_class::SCOPE_APP_MENTIONS_READ }
+
+      it 'lists the workspaces whose first install by alias was granted the scope' do
+        group_install.update!(authorized_scope_names: [scope_name])
+
+        expect(described_class.sampled_team_ids_with_scope(%w[T_INSTANCE T_SUB], scope_name)).to eq(%w[T_SUB])
+      end
+
+      it 'does not look past the first install' do
+        other_install.update!(authorized_scope_names: [scope_name])
+
+        expect(described_class.sampled_team_ids_with_scope(%w[T_SUB], scope_name)).to be_empty
       end
     end
   end

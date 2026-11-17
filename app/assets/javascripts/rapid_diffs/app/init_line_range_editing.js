@@ -186,13 +186,8 @@ export function initLineRangeEditing(appElement, store = useMergeRequestDiscussi
       side,
     });
     highlight();
-    const handle = session.handles[type];
-    handle.style.transition = 'none';
     placeControls();
-    handle.focus();
-    requestAnimationFrame(() => {
-      handle.style.transition = '';
-    });
+    session.handles[type].focus();
   }
 
   function onKeydown(event) {

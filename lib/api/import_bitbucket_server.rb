@@ -2,6 +2,10 @@
 
 module API
   class ImportBitbucketServer < ::API::Base
+    before do
+      authenticate!
+    end
+
     feature_category :importers
     urgency :low
 
@@ -26,14 +30,19 @@ module API
 
     desc 'Import repository from Bitbucket Server' do
       detail 'Imports a repository from Bitbucket Server to GitLab. The Bitbucket Project Key is only used for ' \
-        'finding the repository in Bitbucket. You must specify a `target_namespace` if you want to import the ' \
-        'repository to a GitLab group.'
+        'finding the repository in Bitbucket. You must specify a `new_namespace` if you want to import the ' \
+        'repository to a GitLab group. If you do not specify `new_namespace`, the project imports to your ' \
+        'personal user namespace. ' \
+        'This endpoint shares a rate limit with starting imports from the UI and with file-based project imports. ' \
+        'By default, the limit is six requests per minute for each user. An administrator can change this ' \
+        'limit in the application settings.'
       success ::ProjectEntity
       failure [
         { code: 400, message: 'Bad request' },
         { code: 401, message: 'Unauthorized' },
         { code: 403, message: 'Forbidden' },
         { code: 422, message: 'Unprocessable entity' },
+        { code: 429, message: 'Too many requests' },
         { code: 503, message: 'Service unavailable' }
       ]
       tags ['project_import']
@@ -61,6 +70,8 @@ module API
 
     route_setting :authorization, permissions: :create_bitbucket_server_import, boundary_type: :instance
     post 'import/bitbucket_server' do
+      check_rate_limit!(:project_import, scope: { user: current_user, action: :project_import })
+
       import_service = Import::BitbucketServerService.new(client, current_user,
         params.merge(organization_id: Current.organization.id))
       import_service.request_channel = ::Gitlab::Import::RequestChannel.detect(request)

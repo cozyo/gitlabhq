@@ -1,16 +1,24 @@
 <script>
 import { GlFormCheckbox } from '@gitlab/ui';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import { COLUMN_TITLE } from '../constants';
+import { COLUMN_ASSIGNEES, COLUMN_LABELS, COLUMN_TITLE } from '../constants';
+import WorkItemAssigneesCell from './work_item_assignees_cell.vue';
+import WorkItemLabelsCell from './work_item_labels_cell.vue';
 import WorkItemTableCell from './work_item_table_cell.vue';
 import WorkItemTitleCell from './work_item_title_cell.vue';
+
+// Columns with a cell component of their own. Every other column is rendered by
+// WorkItemTableCell, which needs to be told the column.
+const CELL_COMPONENTS = {
+  [COLUMN_TITLE]: WorkItemTitleCell,
+  [COLUMN_ASSIGNEES]: WorkItemAssigneesCell,
+  [COLUMN_LABELS]: WorkItemLabelsCell,
+};
 
 export default {
   name: 'WorkItemTableRow',
   components: {
     GlFormCheckbox,
-    WorkItemTableCell,
-    WorkItemTitleCell,
   },
   props: {
     item: {
@@ -19,10 +27,6 @@ export default {
     },
     columns: {
       type: Array,
-      required: true,
-    },
-    rootPageFullPath: {
-      type: String,
       required: true,
     },
     activeItem: {
@@ -57,32 +61,29 @@ export default {
     isRowClickable() {
       return this.detailPanelEnabled && !this.showCheckbox;
     },
-    // Decides element and role once per column, so the template doesn't re-derive them
-    // per cell. The title names the row, so it is the row's header cell, not a data cell.
+    // Decides element, role and cell once per column, so the template doesn't re-derive them
+    // per cell. Inline-editable cells manage their own padding so the entire cell is clickable.
     normalizedColumns() {
       return this.columns.map((column) => {
-        const isTitle = column.key === COLUMN_TITLE;
-        return { ...column, tag: isTitle ? 'th' : 'td', scope: isTitle ? 'row' : null, isTitle };
+        const cell = CELL_COMPONENTS[column.key];
+        return {
+          ...column,
+          tag: column.rowHeader ? 'th' : 'td',
+          scope: column.rowHeader ? 'row' : null,
+          cell: cell ?? WorkItemTableCell,
+          cellProps: this.cellPropsFor(column, Boolean(cell)),
+        };
       });
     },
   },
   methods: {
-    handleRowClick(event) {
-      if (!this.isRowClickable) {
-        return;
+    // Every cell takes the item. The row header also opens the work item, so it gets the
+    // row's state, and the shared read-only cell needs to know which column it renders.
+    cellPropsFor(column, hasOwnCell) {
+      if (column.rowHeader) {
+        return { isActive: this.isActive, detailPanelEnabled: this.isRowClickable };
       }
-
-      if (event.metaKey || event.ctrlKey || event.shiftKey) {
-        return;
-      }
-      // Every other link in a row, an assignee or a milestone, points somewhere else and is
-      // that link's own business. The title link is the one pointing at this work item.
-      const link = event.target.closest('a');
-      if (link && link.getAttribute('href') !== this.item.webPath) {
-        return;
-      }
-      event.preventDefault();
-      this.$emit('set-active-item', this.isActive ? null : this.item);
+      return hasOwnCell ? {} : { columnKey: column.key };
     },
   },
 };
@@ -97,7 +98,6 @@ export default {
     }"
     :aria-current="isActive ? 'true' : undefined"
     data-testid="work-item-table-row"
-    @click="handleRowClick"
   >
     <td
       v-if="showCheckbox"
@@ -117,14 +117,14 @@ export default {
       v-for="column in normalizedColumns"
       :key="column.key"
       :scope="column.scope"
-      class="gl-border-r gl-truncate gl-px-4 gl-py-3 gl-text-left gl-align-middle gl-font-normal last:gl-border-r-0"
+      class="gl-border-r gl-truncate gl-text-left gl-align-middle gl-font-normal last:gl-border-r-0"
+      :class="{ 'gl-px-4 gl-py-3': !column.inlineEditable }"
     >
-      <work-item-title-cell v-if="column.isTitle" :item="item" />
-      <work-item-table-cell
-        v-else
+      <component
+        :is="column.cell"
         :item="item"
-        :column-key="column.key"
-        :root-page-full-path="rootPageFullPath"
+        v-bind="column.cellProps"
+        @set-active-item="$emit('set-active-item', $event)"
       />
     </component>
   </tr>

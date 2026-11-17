@@ -10,6 +10,7 @@ module API
 
     MAX_BATCH_BLOBS_FILES = 20
     BATCH_BLOB_SIZE_LIMIT = 1.megabyte
+    COMPARE_TIMED_OUT_EXPIRY = 10.minutes
 
     content_type :txt, 'text/plain'
 
@@ -31,18 +32,21 @@ module API
         requires :version,
           type: String,
           regexp: Gitlab::Regex.unbounded_semver_regex,
-          desc: 'Version to generate the changelog for. Must follow [semantic versioning](https://semver.org/) format.',
+          desc: 'Version to generate the changelog for. Must follow [semantic versioning](https://semver.org/) format. ' \
+            'Can include or omit the `v` prefix: `1.0.0` and `v1.0.0` give the same result.',
           documentation: { example: '1.0.0' },
           allow_blank: false
 
         optional :from,
           type: String,
-          desc: 'First commit in the range of commits, as a SHA, to use for the changelog. This commit is not included in the changelog. If omitted, the most recent stable version tag before `version` is used.',
+          desc: 'First commit in the range of commits, as a SHA, to use for the changelog. This commit is not included in the changelog. If omitted, the most recent stable version tag before `version` is used. ' \
+            'Tags in `X.Y.Z` or `vX.Y.Z` format are recognized, and pre-release tags such as `v1.0.0-pre1` are ignored. ' \
+            'If no such tag exists, an error is returned and you must set `from`.',
           documentation: { example: 'ed899a2f4b50b4370feeea94676502b42383c746' }
 
         optional :to,
           type: String,
-          desc: 'Last commit in the range of commits, as a SHA, to use for the changelog. This commit is included in the changelog. If omitted, uses the latest commit on the default branch. For the Add changelog data to file operation, uses the latest commit on `branch` instead. The range can contain at most 15,000 commits.',
+          desc: 'Last commit in the range of commits, as a SHA or a branch or tag name, to use for the changelog. This commit is included in the changelog. If omitted, uses the latest commit on the default branch. For the Add changelog data to file operation, uses the latest commit on `branch` instead. The range can contain at most 15,000 commits.',
           documentation: { example: '6104942438c14ec7bd21c6cd5bd995272b3faff6' }
 
         optional :date,
@@ -63,7 +67,8 @@ module API
 
         optional :config_file_ref,
           type: String,
-          desc: 'Git reference, for example a branch, where the changelog configuration file is defined. Defaults to the default branch of the repository.',
+          desc: 'Git reference, for example a branch, where the changelog configuration file is defined. Defaults to the default branch of the repository. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/426108) in GitLab 18.2.',
           documentation: { example: 'main' }
       end
     end
@@ -111,16 +116,66 @@ module API
             .execute(include_routes: true).find_by_id(params[:from_project_id])
         end
 
-        def compare_cache_key(current_user, user_project, target_project, params)
+        # Nil or whitespace-padded refs resolve differently in the comparison than in the key (CrossRepo does
+        # not strip, Gitlab::Git::Compare does), so those requests bypass both caches rather than risk a wrong hit.
+        def compare_cacheable?(params)
+          params.values_at(:from, :to).all? { |ref| ref.present? && !ref.match?(/\s/) }
+        end
+
+        def compare_range(user_project, target_project, params)
           [
-            user_project,
-            target_project,
-            current_user,
-            :repository_compare,
-            target_project.repository.commit(params[:from]),
-            user_project.repository.commit(params[:to]),
-            params
+            target_project.repository.commit(params[:from])&.sha,
+            user_project.repository.commit(params[:to])&.sha,
+            params[:straight]
           ]
+        end
+
+        # Authorization runs before cache_action, so the key holds only what changes the body: the resolved range,
+        # the presentation options, and commits_limit, which keeps capped anonymous bodies apart from full ones.
+        def compare_cache_key(user_project, target_project, range, params, commits_limit: nil)
+          [user_project, target_project, :repository_compare, *range, params[:unidiff], commits_limit]
+        end
+
+        def compare_timed_out_key(user_project, target_project, range)
+          [user_project, target_project, :repository_compare_timed_out, *range]
+        end
+
+        # Rails.cache.fetch caches nothing when the block raises, so a CommitDiff timeout is remembered
+        # separately to stop retries each paying the full Gitaly deadline. The diff stream is read lazily
+        # outside wrapped_gitaly_errors, so the deadline surfaces as a raw GRPC::DeadlineExceeded.
+        # Only applies to cacheable requests: cache_action renders the entity inside the block, so the lazy
+        # diff stream raises here. Uncached requests render after the block returns and keep today's 500.
+        def with_compare_timeout_cache(user_project, target_project, range)
+          return yield unless range && Feature.enabled?(:compare_api_diff_timeout_cache, user_project)
+
+          timed_out_key = compare_timed_out_key(user_project, target_project, range)
+          expires_at = Rails.cache.read(timed_out_key)
+
+          compare_timed_out!(expires_at) if expires_at
+
+          begin
+            yield
+          rescue Gitlab::Git::CommandTimedOut, GRPC::DeadlineExceeded
+            expires_at = COMPARE_TIMED_OUT_EXPIRY.from_now.to_i
+            Rails.cache.write(timed_out_key, expires_at, expires_in: COMPARE_TIMED_OUT_EXPIRY)
+
+            compare_timed_out!(expires_at)
+          end
+        end
+
+        # The marker stores its expiry so repeat requests get the remaining wait, not the full TTL.
+        def compare_timed_out!(expires_at)
+          header 'Retry-After', [expires_at - Time.current.to_i, 1].max
+
+          service_unavailable!('503 Service Unavailable - Comparison timed out, retry later')
+        end
+
+        # Mirrors Projects::CompareController#gitaly_commits_limit: anonymous callers get a bounded ListCommits RPC.
+        def compare_commits_limit(current_user, user_project)
+          return if current_user
+          return unless Feature.enabled?(:compare_api_anonymous_commits_limit, user_project)
+
+          MergeRequestDiff::COMMITS_SAFE_SIZE
         end
       end
 
@@ -195,7 +250,10 @@ module API
 
       desc 'Retrieve a blob from a repository' do
         detail 'Retrieves information, such as size and content, about blobs in a repository. Blob content is Base64 ' \
-          'encoded. This endpoint can be accessed without authentication, if the repository is publicly accessible.'
+          'encoded. This endpoint can be accessed without authentication, if the repository is publicly accessible. ' \
+          'For blobs larger than 10 MB, this endpoint has a rate limit of 5 requests per minute. For text files not ' \
+          'stored as valid UTF-8 in Git, `content` is converted to UTF-8 before Base64 encoding, and `size` is the raw ' \
+          'blob size, which might differ from the length of the decoded content.'
         tags ['repositories']
       end
       params do
@@ -233,7 +291,10 @@ module API
           desc: 'Commit SHA to download. Accepts a tag, branch reference, or SHA. If omitted, defaults to the tip of the default branch.',
           documentation: { example: '7d70e02340bac451f281cecf0a980907974bd8be' }
         optional :ref_type, type: String, values: %w[heads tags], desc: 'Type of ref in `sha`. Use to select the correct ref when a branch and tag share a name.'
-        optional :format, type: String, desc: 'Archive format.', documentation: { example: 'tar.gz' }
+        optional :format, type: String,
+          desc: 'Archive format, added as a suffix to the path, for example `archive.zip`. One of `bz2`, `gz`, `tar`, ' \
+            '`tar.bz2`, `tar.gz`, `tb2`, `tbz`, `tbz2`, `tgz`, or `zip`. Default is `tar.gz`.',
+          documentation: { example: 'tar.gz' }
         optional :path, type: String,
           desc: 'Subpath of the repository to download. An empty string returns the whole repository.', documentation: { example: 'files/archives' }
         optional :include_lfs_blobs, type: Boolean, default: true,
@@ -248,10 +309,6 @@ module API
         job_token_policies: :read_repositories,
         allow_public_access_for_enabled_project_features: :repository
       get ':id/repository/archive', requirements: { format: Gitlab::PathRegex.archive_formats_regex } do
-        check_archive_rate_limit!(current_user, user_project) do
-          render_api_error!({ error: _('This archive has been requested too many times. Try again later.') }, 429)
-        end
-
         not_acceptable! if Gitlab::HotlinkingDetector.intercept_hotlinking?(request)
 
         # Enforce the download ban before any caching/conditional-request logic, so a
@@ -270,12 +327,15 @@ module API
           include_lfs_blobs: params[:include_lfs_blobs], exclude_paths: params[:exclude_paths]
         )
 
+        if !request.head? && archive_rate_limit_reached?(current_user, user_project)
+          render_api_error!({ error: _('This archive has been requested too many times. Try again later.') }, 429)
+        end
+
         set_repository_archive_cache_headers!(
           user_project, archive_builder,
           ref: params[:sha], include_lfs_blobs: params[:include_lfs_blobs], exclude_paths: params[:exclude_paths]
         )
 
-        # Return early for HEAD requests to avoid generating archives.
         if request.head?
           send_git_archive_head(
             user_project.repository,
@@ -283,6 +343,11 @@ module API
             ref_type: params[:ref_type], builder: archive_builder
           )
         else
+          check_archive_rate_limit!(current_user, user_project) do
+            reset_archive_cache_headers!
+            render_api_error!({ error: _('This archive has been requested too many times. Try again later.') }, 429)
+          end
+
           # Reached only for a real transfer (a matching conditional request has
           # already returned 304 above), so audit the download here.
           audit_repository_archive_download(user_project.repository)
@@ -299,8 +364,17 @@ module API
 
       desc 'Compare branches, tags, or commits' do
         detail 'Compares branches, tags, or commits. Retrieves the differences between two branches, tags, or ' \
-          'commits in a specified project.'
+          'commits in a specified project. This endpoint can be accessed without authentication if the repository ' \
+          'is publicly accessible. When `compare_timeout` is `true`, the comparison exceeded size limits: the ' \
+          '`commits` array is still complete, but the `diffs` array might be incomplete, and individual diff ' \
+          'objects might have empty `diff` strings.'
         success Entities::Compare
+        failure [
+          { code: 400, message: 'Bad Request' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not Found' },
+          { code: 503, message: 'Service Unavailable' }
+        ]
         tags ['repositories']
       end
       params do
@@ -326,15 +400,21 @@ module API
           forbidden!("You don't have access to this fork's parent project")
         end
 
-        cache_key = compare_cache_key(current_user, user_project, target_project, declared_params)
+        commits_limit = compare_commits_limit(current_user, user_project)
+        cacheable = compare_cacheable?(declared_params)
+        range = compare_range(user_project, target_project, declared_params) if cacheable
+        cache_key = compare_cache_key(user_project, target_project, range, declared_params, commits_limit: commits_limit) if cacheable
 
-        cache_action(cache_key, expires_in: 1.minute) do
-          compare = CompareService.new(user_project, params[:to]).execute(target_project, params[:from], straight: params[:straight])
+        with_compare_timeout_cache(user_project, target_project, range) do
+          cache_action_if(cacheable, cache_key, expires_in: 1.minute) do
+            compare = CompareService.new(user_project, params[:to]).execute(target_project, params[:from], straight: params[:straight])
 
-          if compare
-            present compare, with: Entities::Compare, current_user: current_user, enable_unidiff: declared_params[:unidiff]
-          else
-            not_found!("Ref")
+            if compare
+              present compare, with: Entities::Compare, current_user: current_user, enable_unidiff: declared_params[:unidiff],
+                commits_limit: commits_limit
+            else
+              not_found!("Ref")
+            end
           end
         end
       end
@@ -342,7 +422,7 @@ module API
       desc 'Retrieve repository health statistics' do
         detail 'Retrieves statistics related to the health of a project repository. This endpoint is rate-limited to ' \
           '5 requests/hour per project when `generate` is `true`. Available only to users with push ' \
-          'access to the repository.'
+          'access to the repository. This feature was introduced in GitLab 17.10.'
         success Entities::RepositoryHealth
         tags ['repositories']
       end
@@ -370,14 +450,16 @@ module API
       end
 
       desc 'Retrieve contributors metrics' do
-        detail 'Retrieves a list of contributors to a specified repository.'
+        detail 'Retrieves a list of contributors to a specified repository. This endpoint can be accessed without ' \
+          'authentication if the repository is publicly accessible. The commit count does not include merge commits.'
         success Entities::Contributor
         tags ['repositories']
       end
       params do
         use :pagination
         optional :ref, type: String,
-          desc: 'Name of a repository branch or tag. If omitted, uses the default branch.',
+          desc: 'Name of a repository branch or tag. If omitted, uses the default branch. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/156852) in GitLab 17.4.',
           documentation: { example: 'main' }
         optional :order_by, type: String, values: %w[email name commits], default: 'commits', desc: 'Sort results by the specified field.'
         optional :sort, type: String, values: %w[asc desc], default: 'asc', desc: 'Sort results in ascending or descending order.'
@@ -391,7 +473,8 @@ module API
       end
 
       desc 'Retrieve a merge base' do
-        detail 'Retrieves the merge base for two specified commits.'
+        detail 'Retrieves the merge base, the common ancestor, of two or more refs, such as commit SHAs, branch ' \
+          'names, or tags.'
         success Entities::Commit
         tags ['repositories']
       end
@@ -433,7 +516,13 @@ module API
         before { authenticate! }
 
         desc 'Get contents of multiple files in a single request' do
-          detail 'Each blob is truncated to the first 1 MB; the `truncated` field indicates when this happens.'
+          detail 'Blob content is Base64 encoded. Each blob is truncated to the first 1 MB; the `truncated` field ' \
+            'indicates when this happens. ' \
+            '`size` is the full blob size in bytes. Files that do not exist at the requested reference are omitted ' \
+            'from the response. This endpoint requires authentication. It is rate limited per user and project, to ' \
+            '5 requests per minute by default, set by the `project_repositories_blobs_batch_limit` application ' \
+            'setting. This endpoint is behind the `repository_blobs_batch_api` feature flag, disabled by default. ' \
+            'This feature was introduced in GitLab 19.3.'
           success code: 200, model: Entities::BatchBlob, is_array: true
           failure [[400, 'Bad Request'], [401, 'Unauthorized'], [403, 'Forbidden'], [404, 'Not Found']]
           tags ['repositories']
@@ -479,7 +568,9 @@ module API
         end
 
         desc 'List files changed between two commits' do
-          detail 'Returns the path, change status, and file modes for every path that differs between two refs.'
+          detail 'Returns the path, change status, and file modes for every path that differs between two refs. ' \
+            'This endpoint requires authentication. This endpoint is behind the `repository_changed_paths_api` ' \
+            'feature flag, disabled by default. This feature was introduced in GitLab 19.4.'
           success code: 200, model: Entities::ChangedPath, is_array: true
           failure [[400, 'Bad Request'], [401, 'Unauthorized'], [403, 'Forbidden'], [404, 'Not Found'],
             [429, 'Too Many Requests']]
@@ -518,6 +609,11 @@ module API
         end
 
         desc 'Retrieve diverging commit counts between two refs' do
+          detail 'Retrieves the number of commits by which the `to` ref is ahead of and behind the `from` ref. ' \
+            '`behind` is the number of commits in `from` that are not in `to`, and `ahead` is the number of commits ' \
+            'in `to` that are not in `from`. This endpoint requires authentication. This endpoint is behind the ' \
+            '`repository_diverging_commits_api` feature flag, disabled by default. This feature was introduced in ' \
+            'GitLab 19.3.'
           success Entities::DivergingCommitCount
           failure [{ code: 400, message: 'Bad request' }, { code: 401, message: 'Unauthorized' }, { code: 403, message: 'Forbidden' }, { code: 404, message: 'Not found' }, { code: 429, message: 'Too many requests' }]
           tags ['repositories']
@@ -547,7 +643,9 @@ module API
         end
 
         desc 'Get diff statistics between two commits' do
-          detail 'Returns the number of added and deleted lines for every file that differs between two refs.'
+          detail 'Returns the number of added and deleted lines for every file that differs between two refs. ' \
+            'This endpoint requires authentication. This endpoint is behind the `repository_diff_stats_api` feature ' \
+            'flag, disabled by default. This feature was introduced in GitLab 19.4.'
           success code: 200, model: Entities::DiffStat, is_array: true
           failure [{ code: 400, message: 'Bad request' }, { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' }, { code: 404, message: 'Not found' },
@@ -584,7 +682,9 @@ module API
       desc 'Generate changelog data' do
         detail 'Generates changelog data based on commits in a repository, without committing them to a changelog ' \
           'file. Works exactly like `POST /projects/:id/repository/changelog`, except the changelog data is not ' \
-          'committed to any changelog file.'
+          'committed to any changelog file. Add a `.txt` suffix to the path, as in ' \
+          '`GET /projects/:id/repository/changelog.txt`, to return the changelog as plain text Markdown instead of ' \
+          'JSON.'
         success Entities::Changelog
         tags ['repositories']
       end
@@ -617,7 +717,11 @@ module API
       end
 
       desc 'Add changelog data to file' do
-        detail 'Adds changelog data to file.'
+        detail 'Generates changelog data based on commits in a repository and commits it to a changelog file. ' \
+          'Given a semantic version and a range of commits, GitLab generates a changelog for all commits that use ' \
+          'a specific Git trailer, and adds a new Markdown section to the changelog file. The output format can be ' \
+          'customized. Parsing the changelog configuration is limited to 2 seconds. If the request times out, ' \
+          'reduce the size of the changelog configuration file.'
         success code: 200
         tags ['repositories']
       end

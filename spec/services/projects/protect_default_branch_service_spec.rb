@@ -187,7 +187,7 @@ RSpec.describe Projects::ProtectDefaultBranchService, feature_category: :source_
 
       allow(create_service)
         .to receive(:execute)
-              .with(skip_authorization: true)
+              .with(skip_authorization: true, skip_rate_limit: true)
 
       service.create_protected_branch
 

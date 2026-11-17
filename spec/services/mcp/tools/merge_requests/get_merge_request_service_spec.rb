@@ -27,7 +27,12 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestService, feature_catego
     end
 
     it 'is read-only' do
-      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq({ readOnlyHint: true })
+      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq({
+        title: 'Get merge request',
+        readOnlyHint: true,
+        idempotentHint: true,
+        openWorldHint: false
+      })
     end
   end
 
@@ -35,7 +40,7 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestService, feature_catego
     it 'locks the full input schema for version 0.1.0' do
       expect(described_class.version_metadata('0.1.0')[:description]).to eq(
         'Get a merge request and optionally its diffs, commits, notes, pipelines, discussions, ' \
-          'approvals, or conflicts. By default only the base merge request metadata is returned; request ' \
+          'approvals, or conflicts. Without `include`, only the base merge request metadata is returned; request ' \
           'associated data through the `include` parameter so nothing extra is fetched unless asked for.'
       )
 
@@ -58,9 +63,12 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestService, feature_catego
           },
           include: {
             type: 'array',
-            description: 'Associated facets to fetch inline, one per call. diffs returns aggregate change ' \
-              'stats and a per-file breakdown by default; set detail=full_patch for raw per-file patch ' \
-              'text or detail=none for summary counts only. conflicts returns raw conflict file content ' \
+            description: 'Associated facets to fetch inline. You can request several in one call. ' \
+              'notes and discussions return the same notes, as a list or as threads, so request one of them. ' \
+              'diffs returns aggregate change ' \
+              'stats and a per-file breakdown; set detail=full_patch for raw per-file patch ' \
+              'text or detail=none for summary counts only. detail=full_patch must be requested with ' \
+              'diffs alone. conflicts returns raw conflict file content ' \
               '(Git conflict markers), only when the merge request cannot be merged and the caller can ' \
               'push to the source branch. diffs, notes, commits, and pipelines support pagination ' \
               '(diffs_*, notes_*, commits_*, pipelines_*); for the newest notes, use notes_last ' \
@@ -72,13 +80,14 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestService, feature_catego
               type: 'string',
               enum: %w[diffs commits notes pipelines discussions approvals conflicts]
             },
-            maxItems: 1
+            maxItems: 7
           },
           detail: {
             type: 'string',
             description: 'Level of diff detail, applies only when diffs is in include. ' \
-              'none: summary counts only; stats: per-file additions and deletions (default); ' \
-              'full_patch: per-file patch text (raw diff), plus the per-file stats.',
+              'none: summary counts only; stats: per-file additions and deletions; ' \
+              'full_patch: per-file patch text (raw diff), plus the per-file stats; ' \
+              'it must be requested with diffs alone, not with other include facets.',
             enum: %w[none stats full_patch]
           },
           diffs_after: {
@@ -148,7 +157,7 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestService, feature_catego
   end
 
   describe '#execute' do
-    let(:request) { instance_double(ActionDispatch::Request) }
+    let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
     let(:params) do
       { arguments: { project_id: project.id.to_s, merge_request_iid: merge_request.iid } }
     end
@@ -165,7 +174,9 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestService, feature_catego
       expect(Mcp::Tools::MergeRequests::GetMergeRequestTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)
@@ -184,12 +195,33 @@ RSpec.describe Mcp::Tools::MergeRequests::GetMergeRequestService, feature_catego
     end
 
     context 'when include requests more than one facet' do
+      it 'returns every requested facet', :aggregate_failures do
+        arguments = params[:arguments].merge(include: %w[diffs commits notes pipelines discussions approvals conflicts])
+        result = service.execute(request: request, params: { arguments: arguments })
+
+        expect(result[:isError]).to be(false)
+        expect(result[:structuredContent]).to have_key('notes')
+        expect(result[:structuredContent]).to have_key('commits')
+      end
+    end
+
+    context 'when include has more items than there are facets' do
       it 'returns a validation error naming the limit', :aggregate_failures do
-        arguments = params[:arguments].merge(include: %w[notes commits])
+        arguments = params[:arguments].merge(include: %w[diffs] * 8)
         result = service.execute(request: request, params: { arguments: arguments })
 
         expect(result[:isError]).to be(true)
-        expect(result[:content].first[:text]).to include('include cannot contain more than 1 items')
+        expect(result[:content].first[:text]).to include('include cannot contain more than 7 items')
+      end
+    end
+
+    context 'when detail is full_patch and include has other facets' do
+      it 'returns a validation error', :aggregate_failures do
+        arguments = params[:arguments].merge(include: %w[diffs notes], detail: 'full_patch')
+        result = service.execute(request: request, params: { arguments: arguments })
+
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text]).to include('detail=full_patch cannot be combined with other include')
       end
     end
 

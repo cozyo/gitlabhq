@@ -29,7 +29,7 @@ module Gitlab
           # branches, so we skip the authorization check in this service class.
           imported_protected_branch = ProtectedBranches::CreateService
             .new(project, project.creator, params)
-            .execute(skip_authorization: true)
+            .execute(skip_authorization: true, skip_rate_limit: true)
 
           update_project_settings if default_branch?
 

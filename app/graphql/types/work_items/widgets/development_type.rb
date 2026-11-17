@@ -34,7 +34,10 @@ module Types
           calls_gitaly: true,
           description: 'Branches that have referred to the work item, but do not have an associated merge request.',
           null: true,
-          complexity: 10 do
+          complexity: 10,
+          directives: granular_scope_directive(
+            permissions: :read_branch, boundary: :project, boundary_type: :project
+          ) do
             extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
           end
         field :related_merge_requests, # rubocop:disable GraphQL/ExtractType -- no need to extract to related

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: AI Governance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Monitor AI agent sessions, audit logs, and developer exposure across your organization from a central dashboard.
 title: AI Governance Dashboard
 ---
@@ -9,7 +9,7 @@ title: AI Governance Dashboard
 {{< details >}}
 
 - Tier: Ultimate
-- Offering: GitLab.com
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 - Status: Limited availability
 
 {{< /details >}}
@@ -19,11 +19,13 @@ title: AI Governance Dashboard
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/603776) in GitLab 19.4 in [beta](../../policy/development_stages_support.md) with a [feature flag](../../administration/feature_flags/_index.md) named `ai_governance_dashboard`. Enabled by default.
 - The **Show** control's **All agents** and **Connected** options [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/618950) in GitLab 19.4 [with a feature flag](../../administration/feature_flags/_index.md) named `ai_governance_connected_agents_filter`. Disabled by default.
 - Date range filter with 7-day and 30-day windows [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/610984) in GitLab 19.5.
-- **Total number of tool calls** tile and **Top tools used by agents** card [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/618956) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `ai_governance_tool_calls`. Enabled by default.
-- **Tool calls by risk** card [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259004) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `ai_governance_tool_calls`. Enabled by default.
-- **Which AI agents developers are using** card [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/629071) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `ai_governance_dashboard_charts`. Enabled by default.
-- Sessions from connected agents and the audit event count on the **Most recent sessions** card [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/630095) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `ai_governance_sessions_api`. Enabled by default.
+- **Total number of tool calls** tile and **Top tools by calls** card [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/618956) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `ai_governance_tool_calls`. Enabled by default.
+- **Tool calls by action** card [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259004) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `ai_governance_tool_calls`. Enabled by default.
+- **Agents by provider** card [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/629071) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `ai_governance_dashboard_charts`. Enabled by default.
+- Sessions from connected agents and the audit event count on the **Recent agent sessions** card [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/630095) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `ai_governance_sessions_api`. Enabled by default.
 - The **Show** control's **All agents** and **Connected** options [enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260271) in GitLab 19.5.
+- **Which AI agents developers are using** card [renamed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269916) to **Agents by provider** in GitLab 19.6.
+- Per-tab permissions [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264808) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -53,8 +55,12 @@ Cursor, and OpenCode that report their sessions to GitLab. By default, the dashb
 
 Prerequisites:
 
-- You have the Owner role for the top-level group, or a custom role with the
-  `read_agent_artifacts` ability.
+- You have the Owner or Security Manager role for the top-level group or project, or a custom role
+  with the `read_agent_artifacts` permission.
+  Without it, the **Dashboard** tab shows a message instead of the dashboard.
+- On GitLab Self-Managed and GitLab Dedicated, [ClickHouse is configured and enabled for analytics](../../integration/clickhouse.md#enable-clickhouse-for-analytics).
+  Without it, the **Total number of tool calls** tile, the tool call cards, and the
+  **Agents by provider** card show an empty state.
 
 ## View the dashboard
 
@@ -70,7 +76,6 @@ Two controls at the top of the dashboard filter the tiles and most cards:
   - **All agents** (default): GitLab Duo Agent Platform agents and connected agents.
   - **DAP**: GitLab Duo Agent Platform agents.
   - **Connected**: Connected agents.
-
 - **Date range**: **Last 7 days** (default) or **Last 30 days**.
 
 Each card that ignores the date range says so below its list.
@@ -107,13 +112,13 @@ that report them, such as Claude Code.
 
 Below the KPI tiles, data cards provide breakdowns of agent activity.
 
-### Which AI agents developers are using
+### Agents by provider
 
-The **Which AI agents developers are using** card shows a ring chart of the
+The **Agents by provider** card shows a ring chart of the
 distinct developers who used AI agents in the selected date range. The total is
 in the center of the chart. The slices depend on the **Show** control:
 
-- With **All agents**, one slice per agent product, such as **GitLab Duo**, **Claude Code**,
+- With **All agents**, one slice per agent product, such as **GitLab Duo**, **Claude**,
   **Cursor**, or **OpenCode**.
 - With **DAP**, one slice per GitLab Duo Agent Platform flow type, such as chat, code review, or
   software development.
@@ -125,39 +130,43 @@ to more than 100%.
 
 Select **View all agents** to open the group's **Agents** page.
 
-### Top tools used by agents
+### Top tools by calls
 
-The **Top tools used by agents** card lists the 10 tools that agents invoked most
+The **Top tools by calls** card lists the 10 tools that agents invoked most
 often in the selected date range, with the number of calls for each. The card
 follows the **Show** control and the date range.
 
 Select **View tool management** to open the **Tool management** tab, where you set
 what each tool is allowed to do.
 
-### Tool calls by risk
+### Tool calls by action
 
-The **Tool calls by risk** card shows a ring chart of the tool calls in the
-selected date range, grouped by the risk level of the tool, as set in
-**Tool management**:
+The **Tool calls by action** card shows a ring chart of the tool calls in the
+selected date range, grouped by the action type of the tool:
 
 - **Read**
 - **Write**
 - **Destructive**
-- **Unclassified**, for tools that the tool registry does not know.
+- **Unclassified**, for tools with no known action type.
+
+For GitLab Duo agents, the action type comes from **Tool management**. For
+connected agents such as Claude Code, Cursor, Codex, and OpenCode, the action type comes from
+a reviewed list of each agent's known tools. Tools that are not on that list are
+**Unclassified**.
 
 The total number of calls is in the center of the chart. The legend shows each
-level's share.
+action's share.
 
 Select **View tool registry** to open the **Tool management** tab.
 
-### Most recent sessions
+### Recent agent sessions
 
-The **Most recent sessions** card lists the latest agent sessions, newest first.
+The **Recent agent sessions** card lists the latest agent sessions from the last 180 days, newest first.
 It ignores the date range. It follows the **Show** control.
 
 The card lists sessions from GitLab Duo and from connected agents. Each row
-shows the agent that ran the session, such as **GitLab Duo**, **Claude Code (glab)**,
-**Cursor (glab)**, or **Claude Code (Compliance API)**, and the number of audit
+shows the agent that ran the session, such as **GitLab Duo**, **Claude (glab)**,
+**Cursor (glab)**, or **Claude (Compliance API)**, and the number of audit
 events the session produced.
 
 Select a GitLab Duo session to open it in the
@@ -177,9 +186,9 @@ The **Most active developers using agents** card shows the top users by agent se
 over the selected date range. Use this to understand which developers are most
 actively using AI agents.
 
-### Projects with the most active agent sessions
+### Top projects by agent sessions
 
-The **Projects with the most active agent sessions** card shows the top projects
+The **Top projects by agent sessions** card shows the top projects
 by agent session count over the selected date range. Use this to identify which
 projects have the highest volume of AI agent activity.
 

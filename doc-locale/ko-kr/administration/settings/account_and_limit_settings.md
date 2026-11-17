@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: "GitLab Self-Managed에서 사용자가 만들 수 있는 최대 프로젝트 수를 구성합니다. 첨부 파일, 푸시 및 리포지토리 크기에 대한 크기 제한을 구성합니다."
 title: 계정과 제한 설정

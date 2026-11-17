@@ -44,7 +44,7 @@ export default {
   emits: ['click'],
   computed: {
     copyCommitShaTitle() {
-      return sprintf(__('Copy commit SHA %{sha}'), { sha: this.commit.sha });
+      return sprintf(__('Copy full SHA for %{sha}'), { sha: this.commit.shortId });
     },
     browseFilesPath() {
       return getBrowseFilesPath({

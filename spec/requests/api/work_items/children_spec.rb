@@ -7,7 +7,8 @@ RSpec.describe API::WorkItems::Children, feature_category: :portfolio_management
   let_it_be(:project) { create(:project, :private, reporters: user) }
   let_it_be_with_reload(:parent_work_item) { create(:work_item, :issue, project: project) }
 
-  let_it_be(:first_child) { create(:work_item, :task, project: project, title: 'First child') }
+  # Creating a note touches the noteable, which fails on a frozen record once it is over a minute old.
+  let_it_be_with_reload(:first_child) { create(:work_item, :task, project: project, title: 'First child') }
   let_it_be(:second_child) { create(:work_item, :task, project: project, title: 'Second child') }
   let_it_be(:closed_child) do
     create(:work_item, :task, project: project, title: 'Closed child', state: :closed)
@@ -22,6 +23,8 @@ RSpec.describe API::WorkItems::Children, feature_category: :portfolio_management
   before do
     stub_feature_flags(work_item_rest_api: true)
   end
+
+  it_behaves_like 'work item list routes declaring cursor pagination', 'children'
 
   shared_examples 'children GET endpoint' do
     it 'returns children of the parent work item in relative-position order' do
@@ -68,7 +71,17 @@ RSpec.describe API::WorkItems::Children, feature_category: :portfolio_management
       end
     end
 
+    it_behaves_like 'a work item endpoint paginated by cursor'
+
     context 'with field and feature selection' do
+      it 'returns 400 for unknown fields or features values', :aggregate_failures do
+        get api(api_request_path, user), params: { fields: 'bogus', features: 'description,bogus' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error'])
+          .to eq('fields does not have a valid value: bogus, features does not have a valid value: bogus')
+      end
+
       it 'returns the requested base fields and feature payloads' do
         get api(api_request_path, user), params: { fields: 'reference', features: 'description' }
 
@@ -79,15 +92,47 @@ RSpec.describe API::WorkItems::Children, feature_category: :portfolio_management
           'features' => a_hash_including('description')
         )
       end
+
+      it 'returns has_children for each child when requested' do
+        get api(api_request_path, user), params: { fields: 'has_children' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.size).to eq(3)
+        expect(json_response).to all(include('has_children' => false))
+      end
+
+      it 'returns preloaded count fields for each child when requested' do
+        create(:discussion_note_on_work_item, noteable: first_child, project: project)
+
+        get api(api_request_path, user), params: { fields: 'user_discussions_count' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        counts = json_response.to_h { |item| [item['id'], item['user_discussions_count']] }
+        expect(counts).to eq(first_child.id => 1, second_child.id => 0, closed_child.id => 0)
+      end
+
+      it 'returns an empty list when has_children is requested for a work item without children' do
+        childless_work_item = create(:work_item, :issue, project: project)
+        path = api_request_path
+          .sub("/-/work_items/#{parent_work_item.iid}/", "/-/work_items/#{childless_work_item.iid}/")
+
+        get api(path, user), params: { fields: 'has_children' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to eq([])
+      end
     end
 
     context 'when a child is not readable by the current user' do
       let_it_be(:other_project) { create(:project, :private) }
       let_it_be(:hidden_child) { create(:work_item, :task, project: other_project, title: 'Hidden') }
+      let(:unreadable_record_id) { hidden_child.id }
 
       before_all do
         create(:parent_link, work_item: hidden_child, work_item_parent: parent_work_item, relative_position: 50)
       end
+
+      it_behaves_like 'a work item endpoint keeping the cursor on a short page'
 
       it 'omits the unreadable child from the response' do
         get api(api_request_path, user)
@@ -112,7 +157,17 @@ RSpec.describe API::WorkItems::Children, feature_category: :portfolio_management
       end
     end
 
-    it 'returns forbidden when the user cannot read the parent' do
+    it_behaves_like 'allows access with the ai_workflows scope' do
+      let(:api_request) { get api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'returns the children' do
+        api_request
+
+        expect(json_response.pluck('id')).to eq([first_child.id, second_child.id, closed_child.id])
+      end
+    end
+
+    it 'returns not_found when the user cannot read the parent' do
       other_user = create(:user)
 
       get api(api_request_path, other_user)
@@ -145,6 +200,43 @@ RSpec.describe API::WorkItems::Children, feature_category: :portfolio_management
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response.pluck('id')).to include(extra_child.id)
+    end
+
+    # A move always lands in another namespace and Issues::DuplicateService accepts a target in
+    # any project, so each added target is in a new project the user can read. A read check on
+    # the targets that isn't batched shows up as extra queries.
+    it 'does not issue N+1 queries for moved and duplicate targets in different projects' do
+      linked_fields_params = { fields: 'moved_to_id,duplicated_to_work_item_url' }
+      add_moved_and_duplicate_children
+
+      get api(api_request_path, user), params: linked_fields_params
+
+      baseline = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        get api(api_request_path, user), params: linked_fields_params
+      end
+
+      add_moved_and_duplicate_children
+
+      # Settle any first-touch costs for the records created above.
+      get api(api_request_path, user), params: linked_fields_params
+
+      expect { get api(api_request_path, user), params: linked_fields_params }
+        .to issue_same_number_of_queries_as(baseline)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.filter_map { |child| child['moved_to_id'] }.size).to eq(2)
+      expect(json_response.filter_map { |child| child['duplicated_to_work_item_url'] }.size).to eq(2)
+    end
+
+    def add_moved_and_duplicate_children
+      moved_child = create(:work_item, :task, project: project,
+        moved_to: create(:work_item, :task, project: create(:project, :private, reporters: user)))
+      duplicate_child = create(:work_item, :task, project: project,
+        duplicated_to: create(:work_item, :task, project: create(:project, :private, reporters: user)))
+
+      [moved_child, duplicate_child].each do |child|
+        create(:parent_link, work_item: child, work_item_parent: parent_work_item)
+      end
     end
   end
 
@@ -198,6 +290,19 @@ RSpec.describe API::WorkItems::Children, feature_category: :portfolio_management
     end
 
     it_behaves_like 'attach child work item endpoint'
+
+    it_behaves_like 'denies access with the ai_workflows scope' do
+      let(:api_request) do
+        post api(path_for.call(work_item_iid: parent_work_item.iid, child_id: child.id),
+          oauth_access_token: oauth_token)
+      end
+
+      it 'does not attach the child' do
+        api_request
+
+        expect(child.reload.work_item_parent).to be_nil
+      end
+    end
   end
 
   describe 'POST /namespaces/:id/-/work_items/:work_item_iid/children/:child_id' do
@@ -267,6 +372,19 @@ RSpec.describe API::WorkItems::Children, feature_category: :portfolio_management
     end
 
     it_behaves_like 'detach child work item endpoint'
+
+    it_behaves_like 'denies access with the ai_workflows scope' do
+      let(:api_request) do
+        delete api(path_for.call(work_item_iid: parent_work_item.iid, child_id: attached_child.id),
+          oauth_access_token: oauth_token)
+      end
+
+      it 'keeps the child attached' do
+        api_request
+
+        expect(attached_child.reload.work_item_parent).to eq(parent_work_item)
+      end
+    end
   end
 
   describe 'DELETE /namespaces/:id/-/work_items/:work_item_iid/children/:child_id' do
@@ -326,6 +444,17 @@ RSpec.describe API::WorkItems::Children, feature_category: :portfolio_management
     end
 
     it_behaves_like 'reorder child work item endpoint'
+
+    it_behaves_like 'denies access with the ai_workflows scope' do
+      let(:api_request) do
+        put api(path_for.call(work_item_iid: parent_work_item.iid, child_id: second_child.id),
+          oauth_access_token: oauth_token), params: { move_after_id: first_child.id }
+      end
+
+      it 'does not reorder the child' do
+        expect { api_request }.not_to change { second_child.reload.parent_link.relative_position }
+      end
+    end
   end
 
   describe 'PUT /namespaces/:id/-/work_items/:work_item_iid/children/:child_id' do

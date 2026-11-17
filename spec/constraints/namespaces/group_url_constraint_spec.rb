@@ -26,8 +26,61 @@ RSpec.describe Namespaces::GroupUrlConstraint do
       it { expect(subject.matches?(request)).to be_truthy }
     end
 
+    context 'when the path is invalid according to NamespacePathValidator' do
+      let(:request) { build_request('') }
+
+      it { expect(subject.matches?(request)).to be_falsey }
+
+      context 'existence_check is false' do
+        it { expect(subject.matches?(request, existence_check: false)).to be_falsey }
+      end
+    end
+
     context 'invalid request' do
       let(:request) { build_request('foo') }
+
+      it { expect(subject.matches?(request)).to be_falsey }
+
+      context 'existence_check is false' do
+        it { expect(subject.matches?(request, existence_check: false)).to be_truthy }
+      end
+    end
+
+    context 'valid request for an organization-scoped group' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:scoped_group) do
+        create(:group, path: 'scoped', organization: organization).tap do |scoped_group|
+          scoped_group.route.update!(path: "o/#{organization.path}/scoped")
+        end
+      end
+
+      let(:request) { build_request(scoped_group.route.path) }
+
+      it { expect(subject.matches?(request)).to be_truthy }
+    end
+
+    context 'when the path is not a group but a query or body param names one' do
+      let(:request) do
+        build_request('api/v4/todos').tap do |request|
+          allow(request).to receive(:params).and_return(id: 'api/v4/todos', group_id: group.path)
+        end
+      end
+
+      it { expect(subject.matches?(request)).to be_falsey }
+    end
+
+    context 'when the path names the group in group_id and another record in id' do
+      let(:request) do
+        instance_double(ActionDispatch::Request,
+          get?: true,
+          path_parameters: { group_id: group.path, id: 'not-a-group' })
+      end
+
+      it { expect(subject.matches?(request)).to be_truthy }
+    end
+
+    context 'request for an organization scope without a group' do
+      let(:request) { build_request('o/acme') }
 
       it { expect(subject.matches?(request)).to be_falsey }
     end
@@ -60,8 +113,6 @@ RSpec.describe Namespaces::GroupUrlConstraint do
   end
 
   def build_request(path, method = 'GET')
-    double(:request,
-      get?: (method == 'GET'),
-      params: { id: path })
+    instance_double(ActionDispatch::Request, get?: (method == 'GET'), path_parameters: { id: path })
   end
 end

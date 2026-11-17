@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Manage groups
 ---
 
@@ -113,6 +113,8 @@ Additionally, archived groups:
 - Display an `Archived` badge on the group page
 - Appear in the **Inactive** tab on the **Your work** page, and **Explore** page
 - Cannot be transferred to another namespace
+- Cannot have webhooks added or edited, integrations changed, or the visibility changed
+- Can still have webhooks deleted and integrations turned off with the API
 
 ### Known limitations
 

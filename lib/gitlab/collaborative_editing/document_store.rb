@@ -9,6 +9,8 @@ module Gitlab
       SEED_CLAIM_TTL = 30.seconds
       COMPACTION_CLAIM_TTL = 30.seconds
       MAX_LOG_LENGTH = COMPACTION_THRESHOLD * 4
+      MAX_LOG_BYTES = 16.megabytes
+      COMPACTION_BYTES = MAX_LOG_BYTES / 2
 
       FULL = 'full'
 
@@ -21,20 +23,27 @@ module Gitlab
       end
 
       APPEND_SCRIPT = <<~LUA
-        local updates_key, claim_key = KEYS[1], KEYS[2]
+        local updates_key, claim_key, bytes_key, snapshot_bytes_key = KEYS[1], KEYS[2], KEYS[3], KEYS[4]
         local update, token = ARGV[1], ARGV[2]
         local ttl, threshold, claim_ttl = tonumber(ARGV[3]), tonumber(ARGV[4]), tonumber(ARGV[5])
-        local max_length = tonumber(ARGV[6])
+        local max_length, max_bytes, compact_bytes = tonumber(ARGV[6]), tonumber(ARGV[7]), tonumber(ARGV[8])
 
         local length = redis.call('llen', updates_key)
-        local full = length >= max_length
+        local bytes = tonumber(redis.call('get', bytes_key)) or 0
+        local full = length >= max_length or bytes + string.len(update) > max_bytes
 
         if not full then
           length = redis.call('rpush', updates_key, update)
+          bytes = bytes + string.len(update)
           redis.call('expire', updates_key, ttl)
+          local expires_at = redis.call('pexpiretime', updates_key)
+          redis.call('set', bytes_key, bytes, 'PXAT', expires_at)
+          redis.call('pexpireat', snapshot_bytes_key, expires_at)
         end
 
-        if not full and length < threshold then
+        local snapshot_bytes = tonumber(redis.call('get', snapshot_bytes_key)) or 0
+        local compact_at = math.max(compact_bytes, math.min(snapshot_bytes * 2, (snapshot_bytes + max_bytes) / 2))
+        if not full and length < threshold and bytes < compact_at then
           return {}
         end
 
@@ -46,8 +55,8 @@ module Gitlab
       LUA
 
       REPLACE_SCRIPT = <<~LUA
-        local updates_key, claim_key = KEYS[1], KEYS[2]
-        local snapshot, token, ttl = ARGV[1], ARGV[2], tonumber(ARGV[3])
+        local updates_key, claim_key, bytes_key, snapshot_bytes_key = KEYS[1], KEYS[2], KEYS[3], KEYS[4]
+        local snapshot, token, ttl, max_bytes = ARGV[1], ARGV[2], tonumber(ARGV[3]), tonumber(ARGV[4])
 
         local claim = redis.call('get', claim_key)
         if not claim then
@@ -59,9 +68,21 @@ module Gitlab
           return 0
         end
 
+        local suffix = redis.call('lrange', updates_key, tonumber(claimed_length), -1)
+        local bytes = string.len(snapshot)
+        for _, update in ipairs(suffix) do
+          bytes = bytes + string.len(update)
+        end
+        if bytes > max_bytes then
+          return -1
+        end
+
         redis.call('ltrim', updates_key, tonumber(claimed_length), -1)
         redis.call('lpush', updates_key, snapshot)
         redis.call('expire', updates_key, ttl)
+        local expires_at = redis.call('pexpiretime', updates_key)
+        redis.call('set', bytes_key, bytes, 'PXAT', expires_at)
+        redis.call('set', snapshot_bytes_key, string.len(snapshot), 'PXAT', expires_at)
         redis.call('del', claim_key)
 
         return 1
@@ -83,9 +104,10 @@ module Gitlab
         full, claimed = with_redis do |redis|
           redis.eval(
             APPEND_SCRIPT,
-            keys: [updates_key, compaction_key],
+            keys: [updates_key, compaction_key, bytes_key, snapshot_bytes_key],
             argv: [
-              update, token, TTL.to_i, COMPACTION_THRESHOLD, COMPACTION_CLAIM_TTL.to_i, MAX_LOG_LENGTH
+              update, token, TTL.to_i, COMPACTION_THRESHOLD, COMPACTION_CLAIM_TTL.to_i,
+              MAX_LOG_LENGTH, MAX_LOG_BYTES, COMPACTION_BYTES
             ]
           )
         end
@@ -97,17 +119,17 @@ module Gitlab
         raise ArgumentError, 'snapshot must be a String' unless snapshot.is_a?(String)
         raise ArgumentError, 'token must be a String' unless token.is_a?(String)
 
-        return false if token.empty?
+        return :invalid_claim if token.empty?
 
         result = with_redis do |redis|
           redis.eval(
             REPLACE_SCRIPT,
-            keys: [updates_key, compaction_key],
-            argv: [snapshot, token, TTL.to_i]
+            keys: [updates_key, compaction_key, bytes_key, snapshot_bytes_key],
+            argv: [snapshot, token, TTL.to_i, MAX_LOG_BYTES]
           )
         end
 
-        result == 1
+        { -1 => :full, 0 => :invalid_claim, 1 => :replaced }.fetch(result)
       end
 
       def claim_seed
@@ -130,6 +152,14 @@ module Gitlab
 
       def compaction_key
         "collaborative_editing:{#{document_key}}:compaction"
+      end
+
+      def bytes_key
+        "collaborative_editing:{#{document_key}}:bytes"
+      end
+
+      def snapshot_bytes_key
+        "collaborative_editing:{#{document_key}}:snapshot_bytes"
       end
 
       def with_redis(&block)

@@ -31,7 +31,7 @@ RSpec.describe AlertManagement::AlertPresenter do
     subject { presenter.issue_description }
 
     context 'with an empty payload' do
-      it do
+      it 'lists only the start time, severity, and alert link' do
         is_expected.to eq(
           <<~MARKDOWN.chomp
             **Start time:** #{presenter.start_time}#{markdown_line_break}
@@ -55,7 +55,7 @@ RSpec.describe AlertManagement::AlertPresenter do
         allow(alert.parsed_payload).to receive(:full_query).and_return('metric > 1')
       end
 
-      it do
+      it 'lists each optional attribute between the severity and the alert link' do
         is_expected.to eq(
           <<~MARKDOWN.chomp
             **Start time:** #{presenter.start_time}#{markdown_line_break}
@@ -77,7 +77,7 @@ RSpec.describe AlertManagement::AlertPresenter do
         allow(alert.parsed_payload).to receive(:alert_markdown).and_return('**`markdown example`**')
       end
 
-      it do
+      it 'appends the alert markdown after a horizontal rule' do
         is_expected.to eq(
           <<~MARKDOWN.chomp
             **Start time:** #{presenter.start_time}#{markdown_line_break}

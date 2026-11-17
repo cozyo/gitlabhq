@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Developer Clients
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use the GitLab for VS Code extension to handle common GitLab tasks directly in VS Code.
 title: Install and set up the GitLab for VS Code extension
 ---
@@ -124,6 +124,65 @@ for your token. If you have multiple accounts or projects, you can choose the on
 > you can configure the extension to support self-signed certificates. For more information, see
 > [using the extension with self-signed certificates](ssl.md#use-a-self-signed-ssl-certificate).
 
+### Configure with environment variables
+
+{{< history >}}
+
+- Support for `GITLAB_HOST` and `GITLAB_TOKEN` [introduced](https://gitlab.com/gitlab-org/gitlab-vscode-extension/-/releases/v7.4.3) in GitLab for VS Code 7.4.3, during the GitLab 19.6 release.
+
+{{< /history >}}
+
+Use environment variables to configure the extension when you:
+
+- Delete your VS Code storage often, such as in Gitpod containers.
+  Environment variables persist across storage deletions.
+- Configure developer machines centrally and want to use the same variables as the
+  [GitLab CLI](https://docs.gitlab.com/cli/).
+
+The extension reads two sets of variables. The extension does not combine variables from
+different sets. For example, the extension never sends `GITLAB_TOKEN` to
+`GITLAB_WORKFLOW_INSTANCE_URL`. If you set variables from both sets, the `GITLAB_WORKFLOW_*`
+variables take priority.
+
+The extension, the GitLab CLI, and the GitLab Duo plugin for JetBrains IDEs all read
+`GITLAB_HOST` and `GITLAB_TOKEN`, so one configuration covers all three tools on your machine.
+Use these variables when you can.
+
+The shared variables:
+
+| Variable       | Description |
+| -------------- | ----------- |
+| `GITLAB_HOST`  | Your GitLab instance URL or hostname. For example, `https://gitlab.example.com`. If you omit `http://` or `https://`, the extension uses `https://`. |
+| `GITLAB_TOKEN` | Your personal access token for `GITLAB_HOST`. |
+
+The variables that only the extension reads:
+
+| Variable                       | Description |
+| ------------------------------ | ----------- |
+| `GITLAB_WORKFLOW_INSTANCE_URL` | Your GitLab instance URL, including `http://` or `https://`. For example, `https://gitlab.com`. |
+| `GITLAB_WORKFLOW_TOKEN`        | Your personal access token for `GITLAB_WORKFLOW_INSTANCE_URL`. |
+| `GITLAB_WORKFLOW_TOKEN_FILE`   | The path to a file with your personal access token on the first line. The extension uses the file only when `GITLAB_WORKFLOW_TOKEN` is not set. |
+
+To configure the extension with environment variables:
+
+1. Choose the shared variables or the extension-only variables.
+1. In your shell, system, or container, set the variables:
+   - For the shared variables, set `GITLAB_HOST` and `GITLAB_TOKEN`.
+   - For the extension-only variables, set `GITLAB_WORKFLOW_INSTANCE_URL` and either
+     `GITLAB_WORKFLOW_TOKEN` or `GITLAB_WORKFLOW_TOKEN_FILE`.
+1. Start or restart VS Code.
+
+After you start VS Code, the extension behaves as follows:
+
+- If you add an account in the extension, for any GitLab instance, the extension stops using
+  `GITLAB_TOKEN`.
+- The account from the `GITLAB_WORKFLOW_*` variables stays available, even for the same GitLab instance.
+  If both accounts are for the same instance, the extension cannot choose between them.
+  The status bar shows **Multiple GitLab Accounts** until you select one.
+  To choose which account to use, see [switch accounts](#switch-accounts).
+
+To avoid sharing a personal access token with other tools, [authenticate with OAuth](#authenticate-with-gitlab) instead.
+
 ### Connect to your repository
 
 To connect to your GitLab repository from VS Code:
@@ -159,28 +218,14 @@ The extension shows information in the VS Code status bar if both:
 
 ## Configure the extension
 
-To configure settings, go to **Settings** > **Extensions** > **GitLab**.
+Configure which account and project the extension uses, GitLab Duo features, and telemetry.
+To change extension settings, go to **Settings** > **Extensions** > **GitLab**.
 
 ### Configure accounts and projects
 
 After you authenticate and connect to your repository, the extension automatically associates your
 GitLab account and project based on your Git repository configuration.
-
-In some environments, you might need additional configuration to persist your credentials.
-
-#### Store tokens in environment variables
-
-If you often delete your VS Code storage, such as in Gitpod containers, store your authentication
-tokens in [VS Code environment variables](https://code.visualstudio.com/docs/editor/variables-reference#_environment-variables).
-Environment variables persist when you delete your VS Code storage.
-
-Set these variables before you start VS Code:
-
-- `GITLAB_WORKFLOW_INSTANCE_URL`: Your GitLab instance URL. For example, `https://gitlab.com`.
-- `GITLAB_WORKFLOW_TOKEN`: Your personal access token.
-
-If you configure a token for the same GitLab instance in the extension, the extension token
-overrides the environment variable.
+If you use multiple accounts or projects, you can switch accounts and select or change the project.
 
 #### Switch accounts
 

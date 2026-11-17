@@ -89,7 +89,7 @@ RSpec.describe ::Gitlab::LetsEncrypt::Client, feature_category: :pages do
     subject { client.load_order(url) }
 
     before do
-      acme_order = instance_double('Acme::Client::Resources::Order')
+      acme_order = instance_double(Acme::Client::Resources::Order)
       allow(stub_client).to receive(:order).with(url: url).and_return(acme_order)
     end
 

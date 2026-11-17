@@ -37,6 +37,9 @@ export default {
   },
   apollo: {
     status: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return escalationStatusQuery;
       },

@@ -30,8 +30,9 @@ RSpec.describe Projects::BlameController, feature_category: :source_code_managem
     context 'valid branch, binary file' do
       let(:id) { 'master/files/images/logo-black.png' }
 
-      it 'redirects' do
+      it 'redirects with a notice' do
         expect(subject).to redirect_to("/#{project.full_path}/-/blob/master/files/images/logo-black.png")
+        expect(flash[:notice]).to eq(_('Blame for binary files is not supported.'))
       end
     end
 
@@ -80,7 +81,6 @@ RSpec.describe Projects::BlameController, feature_category: :source_code_managem
 
         expect(response.body).to include("/#{project.full_path}/-/blob/master/files/ruby/popen.rb?blame=1")
         expect(response.body).to include('window.location.replace')
-        expect(response.body).not_to include('blame-table')
       end
 
       context 'when ref_type is given' do

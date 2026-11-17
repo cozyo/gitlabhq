@@ -132,7 +132,7 @@ RSpec.describe Ml::Candidate, factory_default: :keep, feature_category: :mlops d
     context 'when candidate belongs to model' do
       let(:tested_candidate) { candidate_for_model }
 
-      it do
+      it 'uses the model name in the artifact root' do
         is_expected.to eq("/#{existing_model.name}/candidate_#{tested_candidate.iid}/")
       end
     end
@@ -210,11 +210,38 @@ RSpec.describe Ml::Candidate, factory_default: :keep, feature_category: :mlops d
     end
   end
 
+  shared_examples 'a lookup that skips runs of experiments marked for deletion' do
+    context 'when the experiment is marked for deletion' do
+      let(:deleted_experiment) { create(:ml_experiments, deleted_on: Time.current) }
+      let(:candidate_of_deleted) do
+        create(:ml_candidates, experiment: deleted_experiment, project: deleted_experiment.project)
+      end
+
+      let(:project_id) { candidate_of_deleted.project_id }
+      let(:key) { candidate_of_deleted.public_send(attribute) }
+
+      it { is_expected.to be_nil }
+
+      context 'when ml_delete_experiments_in_batches is disabled' do
+        before do
+          stub_feature_flags(ml_delete_experiments_in_batches: false)
+        end
+
+        it { is_expected.to eq(candidate_of_deleted) }
+      end
+    end
+  end
+
   describe '#by_project_id_and_eid' do
     let(:project_id) { candidate.experiment.project_id }
     let(:eid) { candidate.eid }
 
     subject { described_class.with_project_id_and_eid(project_id, eid) }
+
+    it_behaves_like 'a lookup that skips runs of experiments marked for deletion' do
+      let(:attribute) { :eid }
+      let(:eid) { key }
+    end
 
     context 'when eid exists', 'and belongs to project' do
       it { is_expected.to eq(candidate) }
@@ -224,6 +251,14 @@ RSpec.describe Ml::Candidate, factory_default: :keep, feature_category: :mlops d
       let(:project_id) { non_existing_record_id }
 
       it { is_expected.to be_nil }
+    end
+
+    context 'when another project has a candidate with the same eid' do
+      let_it_be(:other_candidate) { create(:ml_candidates, eid: candidate.eid) }
+
+      let(:project_id) { other_candidate.project_id }
+
+      it { is_expected.to eq(other_candidate) }
     end
 
     context 'when eid does not exist' do
@@ -238,6 +273,11 @@ RSpec.describe Ml::Candidate, factory_default: :keep, feature_category: :mlops d
     let(:iid) { candidate.iid }
 
     subject { described_class.with_project_id_and_iid(project_id, iid) }
+
+    it_behaves_like 'a lookup that skips runs of experiments marked for deletion' do
+      let(:attribute) { :iid }
+      let(:iid) { key }
+    end
 
     context 'when internal_id exists', 'and belongs to project' do
       it { is_expected.to eq(candidate) }
@@ -261,6 +301,11 @@ RSpec.describe Ml::Candidate, factory_default: :keep, feature_category: :mlops d
     let(:id) { candidate.id }
 
     subject { described_class.with_project_id_and_id(project_id, id) }
+
+    it_behaves_like 'a lookup that skips runs of experiments marked for deletion' do
+      let(:attribute) { :id }
+      let(:id) { key }
+    end
 
     context 'when internal_id exists', 'and belongs to project' do
       it { is_expected.to eq(candidate) }
@@ -292,6 +337,15 @@ RSpec.describe Ml::Candidate, factory_default: :keep, feature_category: :mlops d
     end
   end
 
+  describe '#without_preloads' do
+    subject { described_class.including_relationships.preload(:metadata).without_preloads.find_by(id: candidate.id) }
+
+    it 'does not load associations', :aggregate_failures do
+      expect(subject.association_cached?(:latest_metrics)).to be(false)
+      expect(subject.association_cached?(:metadata)).to be(false)
+    end
+  end
+
   describe "#including_relationships" do
     subject { described_class.including_relationships.find_by(id: candidate.id) }
 
@@ -302,6 +356,29 @@ RSpec.describe Ml::Candidate, factory_default: :keep, feature_category: :mlops d
       expect(subject.association_cached?(:project)).to be(true)
       expect(subject.association_cached?(:package)).to be(true)
       expect(subject.association_cached?(:ci_build)).to be(true)
+    end
+  end
+
+  describe '.including_ci_build_user_and_project' do
+    let_it_be(:ci_candidate) do
+      create(:ml_candidates, experiment: candidate.experiment, project: candidate.project,
+        ci_build: create(:ci_build, project: candidate.project))
+    end
+
+    subject(:loaded_candidate) { described_class.including_ci_build_user_and_project.find_by(id: ci_candidate.id) }
+
+    it 'loads the user and the project of the CI job', :aggregate_failures do
+      expect(loaded_candidate.association_cached?(:ci_build)).to be(true)
+      expect(loaded_candidate.ci_build.association_cached?(:user)).to be(true)
+      expect(loaded_candidate.ci_build.association_cached?(:project)).to be(true)
+    end
+  end
+
+  describe '.including_metadata' do
+    subject { described_class.including_metadata.find_by(id: candidate.id) }
+
+    it 'loads metadata' do
+      expect(subject.association_cached?(:metadata)).to be(true)
     end
   end
 
@@ -342,6 +419,12 @@ RSpec.describe Ml::Candidate, factory_default: :keep, feature_category: :mlops d
     end
   end
 
+  describe '.for_model_version_ids' do
+    subject { described_class.for_model_version_ids([existing_model_version.id]) }
+
+    it { is_expected.to contain_exactly(candidate2) }
+  end
+
   describe 'from_ci?' do
     subject { candidate }
 
@@ -360,24 +443,100 @@ RSpec.describe Ml::Candidate, factory_default: :keep, feature_category: :mlops d
 
   describe '#order_by_metric' do
     let_it_be(:auc_metrics) do
+      create(:ml_candidate_metrics, name: 'auc', value: 0.9, candidate: candidate)
       create(:ml_candidate_metrics, name: 'auc', value: 0.4, candidate: candidate)
       create(:ml_candidate_metrics, name: 'auc', value: 0.8, candidate: candidate2)
+      create(:ml_candidate_metrics, name: 'auc', value: 0.6, candidate: candidate_with_generic)
     end
 
+    let(:relation) { described_class.all }
     let(:direction) { 'desc' }
+    let(:lateral) { true }
 
-    subject { described_class.order_by_metric('auc', direction) }
+    subject(:ordered) { relation.order_by_metric('auc', direction, lateral: lateral) }
 
-    it 'orders correctly' do
-      expect(subject).to eq([candidate2, candidate])
+    shared_examples 'ordering by the latest value of the metric' do
+      it 'orders by the latest value and skips candidates without the metric', :aggregate_failures do
+        expect(ordered).to eq([candidate2, candidate_with_generic, candidate])
+        expect(ordered.map(&:metric_value)).to eq([0.8, 0.6, 0.4])
+      end
+
+      context 'when direction is asc' do
+        let(:direction) { 'asc' }
+
+        it { is_expected.to eq([candidate, candidate_with_generic, candidate2]) }
+      end
+
+      context 'when the relation is scoped to an experiment' do
+        let(:relation) { candidate.experiment.candidates }
+
+        it { is_expected.to eq([candidate2, candidate]) }
+      end
+
+      context 'when the latest value of the metric is NULL for some candidates' do
+        let_it_be(:null_metrics) do
+          create(:ml_candidate_metrics, name: 'auc', value: 0.9, candidate: candidate_with_no_package)
+          create(:ml_candidate_metrics, name: 'auc', value: nil, candidate: candidate_with_no_package)
+          create(:ml_candidate_metrics, name: 'auc', value: nil, candidate: candidate_for_model)
+        end
+
+        let(:null_candidates) { [candidate_with_no_package, candidate_for_model].sort_by(&:id).reverse }
+
+        it 'sorts them last', :aggregate_failures do
+          expect(ordered).to eq([candidate2, candidate_with_generic, candidate] + null_candidates)
+          expect(ordered.map(&:metric_value)).to eq([0.8, 0.6, 0.4, nil, nil])
+        end
+
+        context 'when direction is asc' do
+          let(:direction) { 'asc' }
+
+          it { is_expected.to eq([candidate, candidate_with_generic, candidate2] + null_candidates) }
+        end
+
+        %w[desc asc].each do |sort|
+          context "when keyset paginated with direction #{sort}" do
+            let(:direction) { sort }
+
+            it 'returns every candidate once across the pages' do
+              page = ordered.keyset_paginate(per_page: 2)
+              paginated = page.records.to_a
+
+              while page.has_next_page? && paginated.size <= ordered.size
+                page = ordered.keyset_paginate(cursor: page.cursor_for_next_page, per_page: 2)
+                paginated.concat(page.records.to_a)
+              end
+
+              expect(paginated).to eq(ordered.to_a)
+            end
+
+            it 'returns every candidate once when walking the pages backwards' do
+              first_page = ordered.keyset_paginate(per_page: 2)
+              page = ordered.keyset_paginate(cursor: first_page.cursor_for_last_page, per_page: 2)
+              paginated = page.records.to_a
+
+              while page.has_previous_page? && paginated.size <= ordered.size
+                page = ordered.keyset_paginate(cursor: page.cursor_for_previous_page, per_page: 2)
+                paginated.unshift(*page.records.to_a)
+              end
+
+              expect(paginated).to eq(ordered.to_a)
+            end
+          end
+        end
+      end
     end
 
-    context 'when direction is asc' do
-      let(:direction) { 'asc' }
+    it_behaves_like 'ordering by the latest value of the metric'
 
-      it 'orders correctly' do
-        expect(subject).to eq([candidate, candidate2])
-      end
+    it 'looks up the metric for each candidate of the relation' do
+      expect(ordered.to_sql).to include('INNER JOIN LATERAL')
+        .and include('"ml_candidate_metrics"."candidate_id" = "ml_candidates"."id"')
+    end
+
+    context 'when lateral is false' do
+      let(:lateral) { false }
+
+      it_behaves_like 'ordering by the latest value of the metric'
     end
   end
 

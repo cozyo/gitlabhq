@@ -5,7 +5,7 @@ import axios from '~/lib/utils/axios_utils';
 import { __, sprintf } from '~/locale';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import CommitChangesModal from '~/repository/components/commit_changes_modal.vue';
-import { getParameterByName, visitUrl } from '~/lib/utils/url_utility';
+import { getParameterByName, removeParams, visitUrl } from '~/lib/utils/url_utility';
 import { buildApiUrl } from '~/api/api_utils';
 import getRefMixin from '../mixins/get_ref';
 import {
@@ -14,11 +14,13 @@ import {
   prepareDataForApiEdit,
 } from '../utils/edit_form_data_utils';
 import {
+  buildBlobViewPath,
   getUrlToExistingMergeRequest,
   redirectToExistingMergeRequest,
   redirectToCreateMergeRequest,
   redirectToForkMergeRequest,
   redirectToBlobWithAlert,
+  saveCommitSuccessAlert,
 } from '../utils/blob_edit_redirect_utils';
 
 export default {
@@ -50,6 +52,7 @@ export default {
     'targetProjectId',
     'targetProjectPath',
     'nextForkBranchName',
+    'forkStartProjectId',
   ],
   data() {
     return {
@@ -78,6 +81,9 @@ export default {
     isEditBlob() {
       return this.action === 'update';
     },
+    isForkEdit() {
+      return this.targetProjectId !== this.projectId;
+    },
     updateModalCommitMessage() {
       return this.isEditBlob
         ? sprintf(__('Edit %{name}'), { name: this.blobName })
@@ -95,18 +101,15 @@ export default {
         : __('An error occurred creating the blob');
     },
     successMessageForAlert() {
-      return (isNewBranch, createMergeRequestNotChosen) => {
+      return (isNewBranch, showMergeRequestHint) => {
         let message = __(
           'Your %{changesLinkStart}changes%{changesLinkEnd} have been committed successfully.',
         );
 
-        if (isNewBranch && createMergeRequestNotChosen) {
-          // Use canPushToBranch to determine if user is working on a fork
-          const mrMessage = this.canPushToBranch
-            ? __('You can now submit a merge request to get this change into the original branch.')
-            : __(
-                'You can now submit a merge request to get this change into the original project.',
-              );
+        if (isNewBranch && showMergeRequestHint) {
+          const mrMessage = this.isForkEdit
+            ? __('You can now submit a merge request to get this change into the original project.')
+            : __('You can now submit a merge request to get this change into the original branch.');
           message += ` ${mrMessage}`;
         }
 
@@ -139,9 +142,10 @@ export default {
     editBlob(originalFormData) {
       const filePathChanged = originalFormData.file_path !== this.originalFilePath;
 
-      if (filePathChanged) {
-        // Use Commits API for file rename/move operations
-        return this.editBlobWithCommitsApi(originalFormData);
+      if (filePathChanged || (this.isForkEdit && this.forkStartProjectId)) {
+        // Use Commits API for file rename/move operations, and for direct fork edits
+        // so the new branch can start from the upstream project
+        return this.editBlobWithCommitsApi(originalFormData, { filePathChanged });
       }
 
       // Use Repository Files API for content-only updates
@@ -162,13 +166,13 @@ export default {
 
       return axios.put(url, data);
     },
-    editBlobWithCommitsApi(originalFormData) {
+    editBlobWithCommitsApi(originalFormData, { filePathChanged = true } = {}) {
       const url = buildApiUrl(this.$options.COMMIT_FILE_PATH).replace(':id', this.targetProjectId);
 
       const action = {
-        action: 'move',
+        action: filePathChanged ? 'move' : 'update',
         file_path: originalFormData.file_path,
-        previous_path: this.originalFilePath,
+        ...(filePathChanged && { previous_path: this.originalFilePath }),
         content: originalFormData.file,
         last_commit_id: originalFormData.last_commit_sha,
       };
@@ -177,6 +181,13 @@ export default {
         ...prepareDataForApiEdit(originalFormData),
         actions: [action],
       };
+
+      // The fork may be behind the upstream project, so start the new branch
+      // from the upstream branch the user was editing.
+      if (this.isForkEdit && this.forkStartProjectId) {
+        data.start_branch = originalFormData.original_branch;
+        data.start_project = this.forkStartProjectId;
+      }
 
       return axios.post(url, data);
     },
@@ -264,6 +275,7 @@ export default {
         redirectToExistingMergeRequest({ url, projectPath, fromMergeRequestIid });
       } else if (!this.canPushToBranch) {
         if (shouldCreateNewMR) {
+          this.saveMergeRequestSuccessAlert(url, resultingBranch, formData);
           redirectToForkMergeRequest({
             url,
             forkProjectPath: targetProjectPath,
@@ -283,6 +295,7 @@ export default {
           });
         }
       } else if (shouldCreateNewMR) {
+        this.saveMergeRequestSuccessAlert(url, resultingBranch, formData);
         redirectToCreateMergeRequest({ newMergeRequestPath, sourceBranch: resultingBranch });
       } else {
         redirectToBlobWithAlert({
@@ -295,6 +308,15 @@ export default {
           successMessageFn: this.successMessageForAlert,
         });
       }
+    },
+    saveMergeRequestSuccessAlert(url, resultingBranch, formData) {
+      const changesLink = buildBlobViewPath(removeParams(['from_merge_request_iid'], url), {
+        targetPath: this.targetProjectPath,
+        branch: resultingBranch,
+        filePath: formData.file_path,
+      });
+
+      saveCommitSuccessAlert({ message: this.successMessageForAlert(true, true), changesLink });
     },
     shouldRedirectToExistingMR(resultingBranch) {
       return (
@@ -320,11 +342,6 @@ export default {
       this.error = errorCode === 403 ? this.errorMessage : message;
     },
   },
-  i18n: {
-    cancelButtonText: __('Cancel'),
-    commitButtonText: __('Commit changes'),
-    confirmationMessage: __('Leave edit mode? All unsaved changes will be lost.'),
-  },
 };
 </script>
 
@@ -333,19 +350,19 @@ export default {
     <page-heading :heading="headerText" class="gl-mb-3">
       <template #actions>
         <gl-button
-          :data-confirm="$options.i18n.confirmationMessage"
+          :data-confirm="__('Leave edit mode? All unsaved changes will be lost.')"
           :href="cancelEditBlobUrl"
           data-confirm-btn-variant="danger"
           data-testid="blob-edit-header-cancel-button"
           @click="handleCancelButtonClick"
-          >{{ $options.i18n.cancelButtonText }}</gl-button
+          >{{ __('Cancel') }}</gl-button
         >
         <gl-button
           variant="confirm"
           data-testid="blob-edit-header-commit-button"
           @click="openModal"
         >
-          {{ $options.i18n.commitButtonText }}
+          {{ __('Commit changes') }}
         </gl-button>
       </template>
     </page-heading>

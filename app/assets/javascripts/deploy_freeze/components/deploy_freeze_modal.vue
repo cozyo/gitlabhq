@@ -1,11 +1,10 @@
 <script>
 import { GlFormGroup, GlFormInput, GlModal, GlSprintf, GlLink } from '@gitlab/ui';
 import { isValidCron } from 'cron-validator';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapState } from 'vuex';
+import { mapActions, mapState, mapWritableState } from 'pinia';
 import { __ } from '~/locale';
 import TimezoneDropdown from '~/vue_shared/components/timezone_dropdown/timezone_dropdown.vue';
-import { mapComputed } from '~/vuex_shared/bindings';
+import { useDeployFreeze } from '../store';
 
 export default {
   name: 'DeployFreezeModal',
@@ -28,24 +27,10 @@ export default {
   },
   i18n: {
     cronPlaceholder: '* * * * *',
-    cronSyntaxInstructions: __(
-      'Define a custom deploy freeze pattern with %{cronSyntaxStart}cron syntax%{cronSyntaxEnd}.',
-    ),
-    addTitle: __('Add deploy freeze'),
-    editTitle: __('Edit deploy freeze'),
   },
   computed: {
-    ...mapState([
-      'selectedId',
-      'selectedTimezone',
-      'timezoneData',
-      'freezeStartCron',
-      'freezeEndCron',
-    ]),
-    ...mapComputed([
-      { key: 'freezeStartCron', updateFn: 'setFreezeStartCron' },
-      { key: 'freezeEndCron', updateFn: 'setFreezeEndCron' },
-    ]),
+    ...mapState(useDeployFreeze, ['selectedId', 'selectedTimezone', 'timezoneData']),
+    ...mapWritableState(useDeployFreeze, ['freezeStartCron', 'freezeEndCron']),
     addDeployFreezeButton() {
       return {
         text: this.isEditing ? __('Save deploy freeze') : __('Add deploy freeze'),
@@ -82,11 +67,16 @@ export default {
       return Boolean(this.selectedId);
     },
     modalTitle() {
-      return this.isEditing ? this.$options.i18n.editTitle : this.$options.i18n.addTitle;
+      return this.isEditing ? __('Edit deploy freeze') : __('Add deploy freeze');
     },
   },
   methods: {
-    ...mapActions(['addFreezePeriod', 'updateFreezePeriod', 'setSelectedTimezone', 'resetModal']),
+    ...mapActions(useDeployFreeze, [
+      'addFreezePeriod',
+      'updateFreezePeriod',
+      'setSelectedTimezone',
+      'resetModal',
+    ]),
     resetModalHandler() {
       this.resetModal();
     },
@@ -124,7 +114,13 @@ export default {
     @change="focusFirstInput"
   >
     <p>
-      <gl-sprintf :message="$options.i18n.cronSyntaxInstructions">
+      <gl-sprintf
+        :message="
+          __(
+            'Define a custom deploy freeze pattern with %{cronSyntaxStart}cron syntax%{cronSyntaxEnd}.',
+          )
+        "
+      >
         <template #cronSyntax="{ content }">
           <gl-link href="https://crontab.guru/" target="_blank">{{ content }}</gl-link>
         </template>

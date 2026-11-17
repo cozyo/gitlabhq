@@ -11,10 +11,14 @@ RSpec.describe 'admin/application_settings/_ci_cd' do
     {
       ci_instance_level_variables: 5,
       ci_pipeline_size: 10,
+      ci_pipeline_variables_count: 11,
+      ci_variable_value_size: 12,
+      ci_variable_file_value_size: 13,
       ci_active_jobs: 20,
       ci_project_subscriptions: 30,
       ci_pipeline_schedules: 40,
       ci_needs_size_limit: 50,
+      ci_job_variables_count: 51,
       ci_registered_group_runners: 60,
       ci_registered_project_runners: 70,
       dotenv_size: 80,
@@ -31,7 +35,7 @@ RSpec.describe 'admin/application_settings/_ci_cd' do
   before do
     assign(:application_setting, application_setting)
     allow(view).to receive(:current_user) { admin }
-    allow(view).to receive(:expanded) { true }
+    allow(view).to receive(:expanded).and_return(true)
   end
 
   subject { render partial: 'admin/application_settings/ci_cd' }
@@ -39,6 +43,12 @@ RSpec.describe 'admin/application_settings/_ci_cd' do
   context 'with limits' do
     before do
       assign(:plans, [default_plan_limits.plan])
+    end
+
+    it 'renders the release evidence size limit field' do
+      subject
+
+      expect(page.find_field('Maximum release evidence size (bytes)').value).to eq(2.megabytes.to_s)
     end
 
     it 'has fields for CI/CD limits', :aggregate_failures do
@@ -57,6 +67,15 @@ RSpec.describe 'admin/application_settings/_ci_cd' do
       expect(rendered).to have_field('Maximum number of jobs in a single pipeline', type: 'number')
       expect(page.find_field('Maximum number of jobs in a single pipeline').value).to eq('10')
 
+      expect(rendered).to have_field('Maximum number of pipeline variables in a single pipeline', type: 'number')
+      expect(page.find_field('Maximum number of pipeline variables in a single pipeline').value).to eq('11')
+
+      expect(rendered).to have_field('Maximum size of a CI/CD variable value in bytes', type: 'number')
+      expect(page.find_field('Maximum size of a CI/CD variable value in bytes').value).to eq('12')
+
+      expect(rendered).to have_field('Maximum size of a file type CI/CD variable value in bytes', type: 'number')
+      expect(page.find_field('Maximum size of a file type CI/CD variable value in bytes').value).to eq('13')
+
       expect(rendered).to have_field('Total number of jobs in currently active pipelines', type: 'number')
       expect(page.find_field('Total number of jobs in currently active pipelines').value).to eq('20')
 
@@ -68,6 +87,9 @@ RSpec.describe 'admin/application_settings/_ci_cd' do
 
       expect(rendered).to have_field('Maximum number of needs dependencies that a job can have', type: 'number')
       expect(page.find_field('Maximum number of needs dependencies that a job can have').value).to eq('50')
+
+      expect(rendered).to have_field('Maximum number of job variables in a single job', type: 'number')
+      expect(page.find_field('Maximum number of job variables in a single job').value).to eq('51')
 
       expect(rendered).to have_field(
         'Maximum number of runners created or active in a group during the past seven days', type: 'number')
@@ -86,6 +108,17 @@ RSpec.describe 'admin/application_settings/_ci_cd' do
       )
       expect(page.find_field("Maximum number of downstream pipelines in a pipeline's hierarchy tree").value)
       .to eq('300')
+    end
+
+    it 'keeps each help note inside the form group it describes', :aggregate_failures do
+      subject
+
+      needs_group = page.find('.form-group', text: 'Maximum number of needs dependencies that a job can have')
+      expect(needs_group).to have_text('Set to 0 to block all job (needs) dependencies.')
+
+      group = page.find('.form-group', text: 'Maximum number of job variables in a single job')
+      expect(group).to have_text('Set to 0 to disable the limit.')
+      expect(group).not_to have_text('job (needs) dependencies')
     end
 
     it 'renders the plan_name_uid hidden field and no plan_id field', :aggregate_failures do
@@ -122,6 +155,18 @@ RSpec.describe 'admin/application_settings/_ci_cd' do
 
         expect(rendered).not_to have_field(label, type: 'checkbox')
       end
+    end
+  end
+
+  context 'for the CI Lint API authentication checkbox' do
+    before do
+      assign(:plans, [default_plan_limits.plan])
+    end
+
+    it 'renders the checkbox' do
+      subject
+
+      expect(rendered).to have_field('Require authentication for the CI Lint API', type: 'checkbox')
     end
   end
 

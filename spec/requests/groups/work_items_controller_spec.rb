@@ -16,10 +16,11 @@ RSpec.describe 'Group Level Work Items', feature_category: :team_planning do
     context 'when the user can read the group' do
       let(:current_user) { developer }
 
-      it 'renders index' do
+      it 'renders index', :aggregate_failures do
         get work_items_path
 
         expect(response).to have_gitlab_http_status(:ok)
+        expect(response).to have_request_urgency(:low)
         expect(response.body).to have_pushed_frontend_feature_flags(useWorkItemUrl: true)
       end
 
@@ -46,6 +47,24 @@ RSpec.describe 'Group Level Work Items', feature_category: :team_planning do
             expect(response).to have_gitlab_http_status(:ok)
             expect(response.body).to have_pushed_frontend_feature_flags(workItemsClientSideBoards: false)
           end
+        end
+      end
+
+      context 'for todo_for_comment feature flag' do
+        it 'provides the feature flag set to true' do
+          stub_feature_flags(todo_for_comment: current_user)
+
+          get work_items_path
+
+          expect(response.body).to have_pushed_frontend_feature_flags(todoForComment: true)
+        end
+
+        it 'provides the feature flag set to false when disabled' do
+          stub_feature_flags(todo_for_comment: false)
+
+          get work_items_path
+
+          expect(response.body).to have_pushed_frontend_feature_flags(todoForComment: false)
         end
       end
     end

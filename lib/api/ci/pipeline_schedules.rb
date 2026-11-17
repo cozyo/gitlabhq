@@ -3,9 +3,13 @@
 module API
   module Ci
     class PipelineSchedules < ::API::Base
+      include ::API::Concerns::McpAccess
       include PaginationParams
+      include APIGuard
 
       before { authenticate! }
+
+      allow_mcp_access_read
 
       feature_category :continuous_integration
       urgency :low
@@ -16,7 +20,8 @@ module API
       end
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc 'List all pipeline schedules' do
-          detail 'Lists all pipeline schedules for a project.'
+          detail 'Lists all pipeline schedules for a project. The `inputs` field is included only for users with ' \
+            'the Maintainer or Owner role, or for the schedule owner.'
           success code: 200, model: Entities::Ci::PipelineSchedule
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -34,6 +39,13 @@ module API
         end
 
         # rubocop: disable CodeReuse/ActiveRecord
+        route_setting :mcp,
+          tool_name: :list_pipeline_schedules,
+          toolset: :ci,
+          params: [:id, :scope, :page, :per_page],
+          annotations: { title: 'List pipeline schedules', readOnlyHint: true, idempotentHint: true,
+                         openWorldHint: false },
+          resource_name: 'project'
         route_setting :authorization, permissions: :read_pipeline_schedule, boundary_type: :project
         get ':id/pipeline_schedules' do
           authorize! :read_pipeline_schedule, user_project
@@ -45,7 +57,8 @@ module API
         # rubocop: enable CodeReuse/ActiveRecord
 
         desc 'Retrieve a pipeline schedule' do
-          detail 'Retrieves a pipeline schedule for a project.'
+          detail 'Retrieves a pipeline schedule for a project. The `inputs` and `variables` fields are included ' \
+            'only for users with the Maintainer or Owner role, or for the schedule owner.'
           success code: 200, model: Entities::Ci::PipelineScheduleDetails
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -114,7 +127,8 @@ module API
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too Many Requests' }
           ]
           tags %w[pipeline_schedules]
         end
@@ -124,7 +138,7 @@ module API
           requires :cron, type: String, desc: 'Cron schedule, for example `0 1 * * *`.', documentation: { example: '* * * * *' }
           optional :cron_timezone, type: String, default: 'UTC', desc: 'Time zone supported by `ActiveSupport::TimeZone`, for example `Pacific Time (US & Canada)`, or `TZInfo::Timezone`, for example `America/Los_Angeles`.', documentation: { example: 'Asia/Tokyo' }
           optional :active, type: Boolean, default: true, desc: 'If `true`, activates the pipeline schedule. If `false`, the pipeline schedule is initially deactivated.', documentation: { example: true }
-          optional :inputs, type: Array, desc: 'Array of inputs to pass to the pipeline schedule. Each input has a `name` and a `value`, which can be a string, array, number, or boolean. To delete an existing input, include the `name` field and set `destroy` to `true`.', documentation: { example: [{ name: 'array_input', value: [1, 2] }, { name: 'boolean_input', value: true }] } do
+          optional :inputs, type: Array, desc: 'Array of inputs to pass to the pipeline schedule. Each input has a `name` and a `value`, which can be a string, array, number, or boolean. To delete an existing input, include the `name` field and set `destroy` to `true`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/525504) in GitLab 17.11.', documentation: { example: [{ name: 'array_input', value: [1, 2] }, { name: 'boolean_input', value: true }] } do
             requires :name, type: String, desc: 'Name of the input.', documentation: { example: 'deploy_strategy' }
             requires :value, types: [String, Array, Numeric, TrueClass, FalseClass], desc: 'Value of the input.', documentation: { example: 'blue-green' }
           end
@@ -152,6 +166,8 @@ module API
 
           if response.success?
             present pipeline_schedule, with: Entities::Ci::PipelineScheduleDetails
+          elsif response.reason == :rate_limited
+            render_rate_limited!(response)
           else
             render_validation_error!(pipeline_schedule)
           end
@@ -164,7 +180,8 @@ module API
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too Many Requests' }
           ]
           tags %w[pipeline_schedules]
         end
@@ -204,6 +221,8 @@ module API
 
           if response.success?
             present pipeline_schedule, with: Entities::Ci::PipelineScheduleDetails
+          elsif response.reason == :rate_limited
+            render_rate_limited!(response)
           else
             render_validation_error!(pipeline_schedule)
           end
@@ -216,7 +235,8 @@ module API
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too Many Requests' }
           ]
           tags %w[pipeline_schedules]
         end
@@ -231,10 +251,18 @@ module API
           if pipeline_schedule.owned_by?(current_user)
             status(:ok) # Set response code to 200 if schedule is already owned by current user
             present pipeline_schedule, with: Entities::Ci::PipelineScheduleDetails
-          elsif pipeline_schedule.own!(current_user)
-            present pipeline_schedule, with: Entities::Ci::PipelineScheduleDetails
           else
-            render_validation_error!(pipeline_schedule)
+            response = ::Ci::PipelineSchedules::TakeOwnershipService
+              .new(pipeline_schedule, current_user)
+              .execute
+
+            if response.success?
+              present pipeline_schedule, with: Entities::Ci::PipelineScheduleDetails
+            elsif response.reason == :rate_limited
+              render_rate_limited!(response)
+            else
+              render_validation_error!(pipeline_schedule)
+            end
           end
         end
 
@@ -242,10 +270,12 @@ module API
           detail 'Deletes a pipeline schedule for a project.'
           success code: 204
           failure [
+            { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not found' },
-            { code: 412, message: 'Precondition Failed' }
+            { code: 412, message: 'Precondition Failed' },
+            { code: 429, message: 'Too Many Requests' }
           ]
           tags %w[pipeline_schedules]
         end
@@ -257,16 +287,30 @@ module API
         delete ':id/pipeline_schedules/:pipeline_schedule_id' do
           authorize! :admin_pipeline_schedule, pipeline_schedule
 
-          destroy_conditionally!(pipeline_schedule)
+          destroy_conditionally!(pipeline_schedule) do |schedule|
+            response = ::Ci::PipelineSchedules::DestroyService.new(schedule, current_user).execute
+
+            next if response.success?
+
+            if response.reason == :rate_limited
+              render_rate_limited!(response)
+            elsif response.reason == :forbidden
+              forbidden!(response.message)
+            else
+              bad_request!(response.message)
+            end
+          end
         end
 
         desc 'Run a pipeline schedule' do
-          detail 'Runs a pipeline schedule immediately. The next scheduled run of this pipeline is not affected.'
+          detail 'Runs a pipeline schedule immediately. The next scheduled run of this pipeline is not affected. ' \
+            'This endpoint has a rate limit of one request per minute for each user for a given pipeline schedule.'
           success code: 201
           failure [
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too Many Requests' }
           ]
           tags %w[pipeline_schedules]
         end
@@ -278,12 +322,16 @@ module API
         post ':id/pipeline_schedules/:pipeline_schedule_id/play' do
           authorize! :play_pipeline_schedule, pipeline_schedule
 
-          job_id = ::Ci::PipelineSchedules::PlayService
+          response = ::Ci::PipelineSchedules::PlayService
           .new(pipeline_schedule.project, current_user)
           .execute(pipeline_schedule)
 
-          if job_id
+          if response.success?
             created!
+          elsif response.reason == :rate_limited
+            too_many_requests!(
+              response.message, retry_after: ::Gitlab::ApplicationRateLimiter.period_for(:play_pipeline_schedule)
+            )
           else
             render_api_error!('Unable to schedule pipeline run immediately', 500)
           end
@@ -328,7 +376,7 @@ module API
         end
 
         desc 'Retrieve a variable for a pipeline schedule' do
-          detail 'Retrieves a specified variable for a pipeline schedule.'
+          detail 'Retrieves a specified variable for a pipeline schedule. This feature was introduced in GitLab 18.7.'
           success code: 200, model: Entities::Ci::Variable
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -411,6 +459,12 @@ module API
       end
 
       helpers do
+        def render_rate_limited!(response)
+          retry_after = ::Gitlab::ApplicationRateLimiter.period_for(::Ci::PipelineScheduleRateLimitable::RATE_LIMIT_KEY)
+
+          too_many_requests!(response.message, retry_after: retry_after)
+        end
+
         # rubocop: disable CodeReuse/ActiveRecord
         def pipeline_schedule
           @pipeline_schedule ||=

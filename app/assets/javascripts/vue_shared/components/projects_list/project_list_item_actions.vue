@@ -52,6 +52,16 @@ export default {
       type: Object,
       required: true,
     },
+    icon: {
+      type: String,
+      required: false,
+      default: 'ellipsis_v',
+    },
+    size: {
+      type: String,
+      required: false,
+      default: 'medium',
+    },
   },
   emits: ['action'],
   data() {
@@ -263,6 +273,8 @@ export default {
       data-testid="projects-list-item-actions"
       :actions="actions"
       :available-actions="project.availableActions"
+      :icon="icon"
+      :size="size"
     />
     <delete-modal
       v-if="hasActionDelete"

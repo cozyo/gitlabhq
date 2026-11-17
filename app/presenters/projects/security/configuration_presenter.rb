@@ -121,8 +121,14 @@ module Projects
 
       def scan_types
         types = Enums::Security.analyzer_types.keys + ::Security::LicenseComplianceJobsFinder.allowed_job_types
-        types -= [:business_logic] unless ::Feature.enabled?(:bl_security_analyzer, project.root_ancestor)
+        types -= [:business_logic] unless business_logic_available?
+        types -= [:skillguard] unless ::Feature.enabled?(:skillguard_analyzer, project.root_ancestor)
         types
+      end
+
+      # Runs as a GitLab Duo flow, which only EE provides.
+      def business_logic_available?
+        Gitlab.ee? && ::Feature.enabled?(:bl_security_analyzer, project.root_ancestor)
       end
 
       def project_settings

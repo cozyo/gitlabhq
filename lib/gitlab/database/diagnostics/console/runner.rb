@@ -50,8 +50,8 @@ module Gitlab
             @interactive
           end
 
-          # DatabaseInformation forces the primary only for its vacuum and timeout
-          # queries, so the report could otherwise describe a replica. The admin
+          # DatabaseInformation forces the primary, but SearchPathInformation does not,
+          # so the search path report could otherwise describe a replica. The admin
           # page does not do this.
           def with_primary_reads(&block)
             ::Gitlab::Database::LoadBalancing::SessionMap
@@ -66,7 +66,7 @@ module Gitlab
           end
 
           def run_view(view_class, body_printer)
-            view_class.new(databases: databases, printer: body_printer).run
+            view_class.new(databases: databases(view_class.collector), printer: body_printer).run
           rescue StandardError => e
             body_printer.status(view_class.title, FAILED, Findings::ERROR)
             body_printer.detail("#{e.class}: #{e.message}")
@@ -108,8 +108,10 @@ module Gitlab
             end
           end
 
-          def databases
-            @databases ||= DatabaseInformation.execute(database_names: database_names)[:databases]
+          # Each collector runs once, however many views read it.
+          def databases(collector)
+            @databases ||= {}
+            @databases[collector] ||= collector.execute(database_names: database_names)[:databases]
           end
 
           def print_header

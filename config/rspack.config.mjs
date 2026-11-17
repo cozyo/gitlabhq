@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { RsdoctorRspackPlugin } from '@rsdoctor/rspack-plugin';
+import { RsdoctorRspackPlugin } from '@rsdoctor/core';
 import rspack from '@rspack/core';
 import gqlTag from 'graphql-tag';
 
@@ -12,15 +12,16 @@ import { buildOutput } from './helpers/output.js';
 import { aliases } from './helpers/aliases.js';
 import { supportedBrowsersHash } from './helpers/supported_browsers.js';
 import vendorDllHash from './helpers/vendor_dll_hash.js';
-import { VUE_VERSION, VUE_COMPILER_VERSION, logVueVersion } from './vue3migration/version.js';
+import { VUE_VERSION, VUE_COMPILER_VERSION } from './vue3migration/version.js';
 import { cacheGroups } from './rspack/cache_groups.js';
 import { define } from './rspack/define.js';
 import { entries } from './rspack/entries.js';
 import GraphqlKnownOperationsPlugin from './plugins/graphql_known_operations_plugin.js';
 import GzipAssetsPlugin from './plugins/gzip_assets_plugin.js';
 import Vue3MigrationManifestPlugin from './vue3migration/plugins/manifest.js';
-import { buildLoaderRules } from './rspack/loader_rules.js';
+import { buildLoaderRules, BROWSERSLIST_QUERIES } from './rspack/loader_rules.js';
 import { slimManifest } from './rspack/manifest_plugin.js';
+import { buildStylesheetEntries, buildStylesheetRules, urlResolve } from './rspack/stylesheets.mjs';
 import {
   DEVTOOL,
   HASHED_CHUNKS,
@@ -50,8 +51,7 @@ import {
 
 const configPath = fileURLToPath(import.meta.url);
 const require = createRequire(import.meta.url);
-
-logVueVersion('[Rspack]');
+const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin');
 
 gqlTag.disableFragmentWarnings();
 
@@ -89,6 +89,19 @@ const plugins = [
     }
   }),
   new rspack.DefinePlugin(define),
+  new MonacoWebpackPlugin({
+    filename: '[name].[contenthash:8].worker.js',
+    customLanguages: [
+      {
+        label: 'yaml',
+        entry: 'monaco-yaml',
+        worker: {
+          id: 'monaco-yaml/yamlWorker',
+          entry: 'monaco-yaml/yaml.worker',
+        },
+      },
+    ],
+  }),
   new rspack.IgnorePlugin({ resourceRegExp: /moment/, contextRegExp: /pikaday/ }),
   IS_PRODUCTION && COMPRESSION !== false && new GzipAssetsPlugin(),
   RSDOCTOR &&
@@ -97,7 +110,6 @@ const plugins = [
         ? {
             output: { mode: 'brief' },
             features: ['bundle'],
-            supports: { generateTileGraph: false },
           }
         : {},
     ),
@@ -107,7 +119,12 @@ const plugins = [
 // routes the runtime through output.filename, entry code through chunkFilename). The dev
 // server keeps the defaults — renaming entry chunks there breaks persistent-cache/HMR.
 const output = (() => {
-  const base = buildOutput({ hashChunks: HASHED_CHUNKS });
+  const hashed = IS_PRODUCTION && HASHED_CHUNKS !== false;
+  const base = {
+    ...buildOutput({ hashChunks: HASHED_CHUNKS }),
+    cssFilename: hashed ? '[name].[contenthash:8].css' : '[name].css',
+    cssChunkFilename: hashed ? '[name].[contenthash:8].chunk.css' : '[name].chunk.css',
+  };
   if (IS_DEV_SERVER) return base;
   return {
     ...base,
@@ -122,7 +139,7 @@ export default {
   context: path.join(ROOT_PATH, 'app/assets/javascripts'),
   target: 'web',
   devtool: DEVTOOL,
-  entry: entries,
+  entry: { ...entries, ...buildStylesheetEntries() },
   output,
   resolve: {
     extensions: ['.mjs', '.js'],
@@ -138,7 +155,8 @@ export default {
         'node_modules/@vue/compat/dist/vue.runtime.esm-bundler.js',
       ),
     },
-    fallback: { fs: false, path: false, 'graphql-ws': false },
+    fallback: { path: false, 'graphql-ws': false },
+    byDependency: { url: urlResolve },
   },
   module: {
     rules: [
@@ -146,6 +164,7 @@ export default {
       ...buildLoaderRules({
         vueLoaderOptions: { ...vue.vueRule.options, __loaderModule: vue.VUE_LOADER_MODULE },
       }),
+      ...buildStylesheetRules({ sourceMap: DEVTOOL !== false }),
     ].filter(Boolean),
   },
   optimization: {
@@ -160,7 +179,13 @@ export default {
       new rspack.SwcJsMinimizerRspackPlugin({
         minimizerOptions: { mangle: { disableCharFreq: true } },
       }),
-      new rspack.LightningCssMinimizerRspackPlugin(),
+      new rspack.LightningCssMinimizerRspackPlugin({
+        // Error recovery silently drops rules it can't parse, along with valid declarations
+        // next to the invalid one. Fail the build instead.
+        // Queries, not resolved versions: Rspack resolves them with its own browser data, which
+        // lags caniuse-lite and fails the build on a version it doesn't know.
+        minimizerOptions: { targets: BROWSERSLIST_QUERIES, errorRecovery: false },
+      }),
     ],
     splitChunks: {
       maxInitialRequests: 20,
@@ -224,6 +249,9 @@ export default {
     children: false,
     chunks: false,
     modules: false,
+  },
+  performance: {
+    hints: false,
   },
   infrastructureLogging: {
     level: 'warn',

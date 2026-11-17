@@ -6,7 +6,6 @@ import {
   getTypeFromGraphQLId,
   convertToGraphQLId,
   convertToGraphQLIds,
-  convertFromGraphQLIds,
   convertNodeIdsFromGraphQLIds,
   getNodesOrDefault,
   setupQueryPollingByVisibility,
@@ -86,22 +85,6 @@ describe('convertToGraphQLIds', () => {
     ${null}     | ${[mockId]}       | ${'type must be a string; got object'}
   `('throws TypeError with "$message" if a param is missing', ({ type, ids, message }) => {
     expect(() => convertToGraphQLIds(type, ids)).toThrow(new TypeError(message));
-  });
-});
-
-describe('convertFromGraphQLIds', () => {
-  it.each`
-    ids                        | expected
-    ${[mockGid]}               | ${[mockId]}
-    ${[mockGid, 'invalid id']} | ${[mockId, null]}
-  `('converts $ids from GraphQL Ids', ({ ids, expected }) => {
-    expect(convertFromGraphQLIds(ids)).toEqual(expected);
-  });
-
-  it("throws TypeError if `ids` parameter isn't an array", () => {
-    expect(() => convertFromGraphQLIds('invalid')).toThrow(
-      new TypeError('ids must be an array; got string'),
-    );
   });
 });
 
@@ -193,21 +176,8 @@ describe('etagQueryHeaders', () => {
     'X-Requested-With': 'XMLHttpRequest',
   };
 
-  it('returns headers necessary for etag caching with a GET request', () => {
-    expect(etagQueryHeaders('myFeature', 'myResource')).toEqual({
-      fetchOptions: { method: 'GET' },
-      headers,
-    });
-  });
-
-  describe('when etagCachingPostRequests is enabled', () => {
-    beforeEach(() => {
-      window.gon = { features: { etagCachingPostRequests: true } };
-    });
-
-    it('returns headers without forcing a GET request', () => {
-      expect(etagQueryHeaders('myFeature', 'myResource')).toEqual({ headers });
-    });
+  it('returns headers necessary for etag caching', () => {
+    expect(etagQueryHeaders('myFeature', 'myResource')).toEqual({ headers });
   });
 });
 

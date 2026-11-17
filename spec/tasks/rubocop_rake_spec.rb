@@ -12,6 +12,7 @@ require_relative '../support/matchers/abort_matcher'
 require_relative '../../rubocop/formatter/todo_formatter'
 require_relative '../../rubocop/todo_dir'
 require_relative '../../rubocop/check_graceful_task'
+require_relative '../../rubocop/omniscient_classes_baseline'
 
 RSpec.describe 'rubocop rake tasks', :silence_stdout, feature_category: :tooling do
   include NextInstanceOf
@@ -180,13 +181,30 @@ RSpec.describe 'rubocop rake tasks', :silence_stdout, feature_category: :tooling
         .map { |path| path.delete_prefix("#{rubocop_todo_dir}/") }
     end
 
+    # The task adds acronyms to the global inflections. Restore them so they don't leak into other specs.
     def with_inflections
-      original = ActiveSupport::Inflector::Inflections.instance_variable_get(:@__instance__)[:en]
-      ActiveSupport::Inflector::Inflections.instance_variable_set(:@__instance__, en: original.dup)
+      inflections = ActiveSupport::Inflector.inflections(:en)
+      original_acronyms = inflections.acronyms.values
 
       yield
     ensure
-      ActiveSupport::Inflector::Inflections.instance_variable_set(:@__instance__, en: original)
+      inflections.clear(:acronyms)
+      original_acronyms.each { |word| inflections.acronym(word) }
+    end
+  end
+
+  describe 'omniscient_classes:baseline' do
+    subject(:run_task) { run_rake_task('rubocop:omniscient_classes:baseline') }
+
+    it 'adds the classes from the cop Include list to the baseline' do
+      baseline = instance_double(RuboCop::OmniscientClassesBaseline)
+
+      expect(RuboCop::OmniscientClassesBaseline).to receive(:new)
+        .with(hash_including(paths: include('app/models/project.rb', 'ee/app/models/ee/project.rb')))
+        .and_return(baseline)
+      expect(baseline).to receive(:add_missing_classes)
+
+      run_task
     end
   end
 

@@ -67,8 +67,10 @@ export default {
     },
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     issuable: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query: getMergeRequestReviewersQuery,
       variables() {
         return {
@@ -105,6 +107,8 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (mergeRequestReviewersUpdated) {
             this.store.setReviewersFromRealtime(
               mergeRequestReviewersUpdated.reviewers.nodes.map((r) => ({
@@ -119,6 +123,7 @@ export default {
   },
   data() {
     return {
+      issuable: undefined,
       loading: false,
       initialLoading: true,
       drawerOpen: false,
@@ -133,6 +138,9 @@ export default {
     },
     canUpdate() {
       return this.issuable?.userPermissions?.adminMergeRequest || false;
+    },
+    canRerequest() {
+      return this.issuable?.userPermissions?.updateMergeRequest || false;
     },
     isReviewer() {
       const { username } = this.store?.currentUser || {};
@@ -264,6 +272,7 @@ export default {
       v-if="!initialLoading"
       :users="reviewers"
       :editable="canUpdate"
+      :can-rerequest="canRerequest"
       :issuable-type="issuableType"
       class="gl-pt-2"
       @request-review="requestReview"

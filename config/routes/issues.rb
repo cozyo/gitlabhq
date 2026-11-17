@@ -23,7 +23,6 @@ resources :issues, concerns: :awardable, constraints: { id: /\d+/ } do
   collection do
     get :service_desk
     post :bulk_update
-    post :import_csv
     post :export_csv
 
     scope :incident do

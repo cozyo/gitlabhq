@@ -1,29 +1,39 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Compares the HTTP Router's committed routing snapshot with this branch's.
+# Checks that the HTTP Router's committed routing snapshot has every route this
+# branch adds or changes.
 #
 # GitLab owns config/routing/gitlab_routes.json. The HTTP Router mirrors it at
 # test/routes/gitlab_routes.json and replays every example against its own
 # routing table, so a route GitLab knows about and the router does not can be
 # classified to the wrong cell.
 #
+# Only the routes that differ from the snapshot on the target branch must be in
+# the router. Requiring the whole file to match forced route changes from
+# different merge requests to merge one at a time.
+#
 # Exit codes are distinct so CI can treat a download problem differently from
 # real drift:
 #
-#   0  the router has every route template on this branch
-#   1  the router lacks a route template on this branch
-#   2  the router's snapshot could not be downloaded, or was not a snapshot
+#   0  in sync
+#   1  the router does not have a route this branch adds or changes
+#   2  a snapshot could not be downloaded, or was not a snapshot
 #
-# The snapshot is read through the Repository Files API rather than /-/raw,
+# The snapshots are read through the Repository Files API rather than /-/raw,
 # whose unauthenticated rate limit is low enough to fail the job under load.
-# In CI the request carries CI_JOB_TOKEN so it counts as authenticated.
+# In CI the requests carry CI_JOB_TOKEN so they count as authenticated.
 #
 # Overridable for local runs and fork branches:
 #
 #   CELLS_ROUTER_PROJECT       default gitlab-org/cells/http-router
 #   CELLS_ROUTER_REF           default main
 #   CELLS_ROUTER_SNAPSHOT_URL  bypasses both of the above
+#   CELLS_ROUTES_BASE_REF      default CI_MERGE_REQUEST_TARGET_BRANCH_SHA, then
+#                              CI_MERGE_REQUEST_DIFF_BASE_SHA, then master. On a
+#                              local run of an old branch, set it to
+#                              $(git merge-base HEAD origin/master).
+#   CELLS_ROUTES_BASE_URL      bypasses the base ref and project
 #   CI_API_V4_URL              default https://gitlab.com/api/v4
 #
 # Runs on plain Ruby with no bundle: the gem it loads has no runtime
@@ -33,20 +43,19 @@ require "cgi"
 require "net/http"
 require "openssl"
 require "uri"
-require "open3"
-require "tmpdir"
 
 require_relative "../../gems/gitlab-cells-http_router/lib/gitlab/cells/http_router"
 
 module CheckRouterRoutesSync
   RouterSnapshot = Gitlab::Cells::HttpRouter::RouterSnapshot
+  BaseSnapshot = Gitlab::Cells::HttpRouter::BaseSnapshot
+  SnapshotComparison = Gitlab::Cells::HttpRouter::SnapshotComparison
 
   LOCAL_SNAPSHOT = "config/routing/gitlab_routes.json"
   DOCS_URL = "https://docs.gitlab.com/development/cells/http_router/#check-the-http-router-is-in-sync"
   ROUTER_DOCS_URL = "https://gitlab.com/gitlab-org/cells/http-router/-/blob/main/docs/adding-gitlab-routes.md"
 
   MAX_LISTED_TEMPLATES = 20
-  MAX_DIFF_LINES = 100
   OPEN_TIMEOUT = 10
   READ_TIMEOUT = 60
   MAX_ATTEMPTS = 3
@@ -69,20 +78,19 @@ module CheckRouterRoutesSync
       local_payload = read_local_snapshot
       return report_missing_local unless local_payload
 
-      router_payload = download
-
-      comparison = Gitlab::Cells::HttpRouter::SnapshotComparison.new(
+      comparison = SnapshotComparison.new(
         gitlab_payload: local_payload,
-        router_payload: router_payload
+        base_payload: download(base_snapshot_url),
+        router_payload: download(snapshot_url)
       )
 
-      return report_in_sync if comparison.covered?
+      return report_in_sync if comparison.in_sync?
 
-      report_drift(comparison, local_payload, router_payload)
+      report_drift(comparison)
       DRIFT
-    rescue Gitlab::Cells::HttpRouter::SnapshotComparison::InvalidSnapshotError => e
+    rescue SnapshotComparison::InvalidSnapshotError => e
       warn "cells-routes: #{e.message}"
-      e.source == :router ? report_download_failed : report_invalid_local
+      e.source == :gitlab ? report_invalid_local : report_download_failed
     rescue DownloadError => e
       warn "cells-routes: #{e.message}"
       report_download_failed
@@ -110,14 +118,18 @@ module CheckRouterRoutesSync
       @snapshot_url ||= RouterSnapshot.url_from_env
     end
 
-    def download
+    def base_snapshot_url
+      @base_snapshot_url ||= BaseSnapshot.url_from_env
+    end
+
+    def download(url)
       attempt = 0
 
       begin
         attempt += 1
-        fetch(URI.parse(snapshot_url))
+        fetch(URI.parse(url))
       rescue RetryableDownloadError, *TRANSPORT_ERRORS => e
-        raise DownloadError, "could not download #{snapshot_url}: #{e.message}" if attempt >= MAX_ATTEMPTS
+        raise DownloadError, "could not download #{url}: #{e.message}" if attempt >= MAX_ATTEMPTS
 
         sleep(attempt)
         retry
@@ -136,9 +148,9 @@ module CheckRouterRoutesSync
       when Net::HTTPSuccess
         response.body
       when Net::HTTPServerError
-        raise RetryableDownloadError, "#{snapshot_url} returned HTTP #{response.code}"
+        raise RetryableDownloadError, "#{uri} returned HTTP #{response.code}"
       else
-        raise DownloadError, "#{snapshot_url} returned HTTP #{response.code} #{response.message}"
+        raise DownloadError, "#{uri} returned HTTP #{response.code} #{response.message}"
       end
     end
 
@@ -150,8 +162,9 @@ module CheckRouterRoutesSync
     end
 
     def report_in_sync
-      puts "cells-routes: #{snapshot_url}"
-      puts "cells-routes: has every route template in #{LOCAL_SNAPSHOT} on this branch."
+      puts "cells-routes: HTTP Router snapshot: #{snapshot_url}"
+      puts "cells-routes: target branch snapshot: #{base_snapshot_url}"
+      puts "cells-routes: the HTTP Router has every route that this branch adds or changes."
       IN_SYNC
     end
 
@@ -177,22 +190,22 @@ module CheckRouterRoutesSync
 
         DOWNLOAD FAILED - this is not route drift.
 
-        The HTTP Router's snapshot could not be downloaded, so nothing was compared.
-        Retry the job.
+        A routing snapshot could not be downloaded, or the downloaded file is not a valid
+        snapshot, so nothing was compared. The message above names the file and the problem.
+        If the download failed, retry the job. If the file is not valid, retrying does not
+        help. Fix the file in its repository.
       MESSAGE
 
       DOWNLOAD_FAILED
     end
 
-    def report_drift(comparison, local_payload, router_payload)
-      warn "cells-routes: #{snapshot_url}"
-      warn "cells-routes: lacks route templates from #{LOCAL_SNAPSHOT} on this branch."
+    def report_drift(comparison)
+      warn "cells-routes: HTTP Router snapshot: #{snapshot_url}"
+      warn "cells-routes: target branch snapshot: #{base_snapshot_url}"
 
-      report_side(comparison.gitlab_only, "exist only in GitLab (the router has not seen them)")
-      report_side(comparison.router_only,
-        "exist only in the HTTP Router (allowed: removed from GitLab, or from open merge requests)")
+      report_side(comparison.missing, "added or changed on this branch are not in the HTTP Router")
+      report_side(comparison.outdated, "added or changed on this branch have different fields in the HTTP Router")
 
-      report_diff(local_payload, router_payload)
       warn drift_guidance
     end
 
@@ -208,32 +221,12 @@ module CheckRouterRoutesSync
       warn "  ... and #{templates.size - MAX_LISTED_TEMPLATES} more"
     end
 
-    # Shells out to diff rather than reimplementing it: the unified format is
-    # what a reader expects from a drift report.
-    def report_diff(local_payload, router_payload)
-      lines = Dir.mktmpdir do |dir|
-        router_file = File.join(dir, "router.json")
-        local_file = File.join(dir, "gitlab.json")
-        File.write(router_file, router_payload)
-        File.write(local_file, local_payload)
-
-        stdout, = Open3.capture2("diff", "-u", router_file, local_file)
-
-        # Drops the two header lines, which name the temporary files.
-        stdout.lines.drop(2)
-      end
-
-      warn ""
-      warn "Byte diff, '-' is the HTTP Router and '+' is this branch:"
-      lines.first(MAX_DIFF_LINES).each { |line| warn line.chomp }
-
-      warn "... truncated, #{lines.size} diff lines in total" if lines.size > MAX_DIFF_LINES
-    end
-
     def drift_guidance
       <<~MESSAGE
 
-        The HTTP Router's committed route snapshot lacks some routes on this branch.
+        The HTTP Router's committed route snapshot does not have every route that this
+        branch adds or changes. Routes that only the HTTP Router has do not cause this
+        failure.
 
         Open a paired merge request in gitlab-org/cells/http-router that runs:
           npm run download-gitlab-routes -- <this-branch-name>

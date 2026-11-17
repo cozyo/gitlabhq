@@ -24,8 +24,8 @@ module Gitlab
         end
 
         # Reads without initializing: every request and every Sidekiq job calls
-        # this, and only the rack middleware ever tracks, so writing here would
-        # allocate for nothing on most of them.
+        # this, and most of them track nothing, so writing here would allocate
+        # for nothing.
         def payload
           tracked = ::Gitlab::SafeRequestStore[STATE]
           return {} if tracked.blank?

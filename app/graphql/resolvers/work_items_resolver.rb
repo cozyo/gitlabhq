@@ -48,6 +48,9 @@ module Resolvers
     private
 
     def choose_finder(args)
+      # The advanced finder receives the raw arguments, so resolve relative dates before it sees them.
+      apply_relative_date_filters!(args)
+
       if ::Feature.enabled?(:glql_es_integration, current_user) ||
           ::Feature.enabled?(:work_items_list_es_integration, current_user)
         advanced_finder = advanced_finder(args)

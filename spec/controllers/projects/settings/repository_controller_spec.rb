@@ -169,10 +169,76 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
         expect { subject }.to raise_error(ActiveRecord::StatementInvalid)
       end
     end
+
+    context 'when the project is archived' do
+      let_it_be(:project) { create(:project_empty_repo, :public, :archived, maintainers: user) }
+      let(:deploy_token_params) { good_deploy_token_params }
+
+      it 'does not create a deploy token' do
+        expect { subject }.not_to change { DeployToken.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
   end
 
   describe 'PUT update' do
     let(:project) { create(:project, :repository, maintainers: user) }
+
+    context 'with Git throttle overrides' do
+      let_it_be(:column) { :throttle_authenticated_git_http_requests_per_period }
+
+      let(:owner) { project.first_owner }
+      let(:maintainer) { create(:user, maintainer_of: project) }
+
+      def update_override(user, value)
+        sign_in(user)
+        put :update, params: base_params.merge(project: { project_setting_attributes: { column => value } })
+        project.reload.project_setting&.public_send(column)
+      end
+
+      it 'lets an Owner set the override' do
+        expect(update_override(owner, 42)).to eq(42)
+      end
+
+      # A blank field is the only way back to the instance-wide limit.
+      it 'lets an Owner clear the override' do
+        update_override(owner, 42)
+
+        expect(update_override(owner, '')).to be_nil
+      end
+
+      # The override changes a project's own rate limit, so it must not be reachable by mass
+      # assignment from a role that was never granted it.
+      it 'ignores the parameter from a Maintainer' do
+        expect(update_override(maintainer, 42)).to be_nil
+      end
+
+      using RSpec::Parameterized::TableSyntax
+
+      # The form's min and max are only a hint to the browser.
+      where(:value, :error) do
+        0 | 'must be greater than 0'
+        (ProjectSetting::MAX_GIT_THROTTLE_OVERRIDE_VALUE + 1) | 'must be less than or equal to 1000000'
+      end
+
+      with_them do
+        it 'rejects an out-of-range override from an Owner' do
+          expect(update_override(owner, value)).to be_nil
+          expect(flash[:alert]).to eq("Project setting throttle authenticated git http requests per period #{error}")
+        end
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(project_git_throttle_overrides: false)
+        end
+
+        it 'ignores the parameter even from an Owner' do
+          expect(update_override(owner, 42)).to be_nil
+        end
+      end
+    end
 
     context 'when updating default branch' do
       let!(:previous_default_branch) { project.default_branch }

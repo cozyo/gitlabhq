@@ -89,7 +89,7 @@ under the topmost `properties` key.
       "properties": {
         "retry": {
           "$ref": "#/definitions/retry"
-        },
+        }
       }
     }
   },
@@ -99,7 +99,7 @@ under the topmost `properties` key.
         "retry": {
           "$ref": "#/definitions/retry"
         }
-      },
+      }
     }
   }
 }

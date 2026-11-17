@@ -6,7 +6,7 @@ module API
       module JobRequest
         class Service < Grape::Entity
           expose :name, :entrypoint
-          expose :ports, using: Entities::Ci::JobRequest::Port
+          expose :ports, using: Entities::Ci::JobRequest::Port, documentation: { is_array: true }
 
           expose :executor_opts
           expose :pull_policy

@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Work items
 ---
 
@@ -50,6 +50,7 @@ Use these fields in the `query` parameter to filter your results.
 | [Milestone](#workitem-milestone)                               | `milestone`                                  | `=`, `in`, `!=`            | All                |
 | [My reaction emoji](#workitem-my-reaction-emoji)               | `myReaction`, `myReactionEmoji`              | `=`, `!=`                  | All                |
 | [Parent](#workitem-parent)                                     | `parent`                                     | `=`, `!=`                  | All except Epic    |
+| [Search](#workitem-search)                                     | `search`                                     | `=`                        | All                |
 | [State](#workitem-state)                                       | `state`                                      | `=`                        | All                |
 | [Status](#workitem-status)                                     | `status`                                     | `=`                        | All except Epic    |
 | [Subscribed](#workitem-subscribed)                             | `subscribed`                                 | `=`, `!=`                  | All                |
@@ -231,6 +232,7 @@ Use these fields in the `query` parameter to filter your results.
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab-query-language/glql-rust/-/issues/30) in GitLab 18.1.
+- Values that are not an epic reference [changed](https://gitlab.com/gitlab-org/glql/-/merge_requests/550) to return an error in GitLab 19.6.
 
 {{< /history >}}
 
@@ -390,6 +392,12 @@ Use these fields in the `query` parameter to filter your results.
 
 ### Parent {#workitem-parent}
 
+{{< history >}}
+
+- Values that are not a work item or epic reference [changed](https://gitlab.com/gitlab-org/glql/-/merge_requests/550) to return an error in GitLab 19.6.
+
+{{< /history >}}
+
 **Description**: Query work items, except epics, by their parent work item or epic.
 
 **Allowed value types**:
@@ -398,6 +406,22 @@ Use these fields in the `query` parameter to filter your results.
 - `String` (containing a reference like `#123`)
 - `WorkItem` (for example, `#123`, `gitlab-org/gitlab#123`)
 - `Epic` (for example, `&123`, `gitlab-org&123`)
+
+### Search {#workitem-search}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/glql/-/merge_requests/547) in GitLab 19.6.
+
+{{< /history >}}
+
+**Description**: Query work items by text in their title or description.
+
+**Allowed value types**: `String`
+
+**Notes**:
+
+- Queries that use `search` count toward the [search rate limit](../../../administration/instance_limits.md#search-rate-limit).
 
 ### State {#workitem-state}
 
@@ -565,6 +589,16 @@ Use these fields in the `query` parameter to filter your results.
   fields: state, title, updated
   sort: title asc
   query: project = "gitlab-org/gitlab" and type = Issue
+  ```
+  ````
+
+- List open issues in the `gitlab-org/gitlab` project that mention `flaky` in their title or description:
+
+  ````yaml
+  ```glql
+  display: table
+  fields: title, author, updated
+  query: project = "gitlab-org/gitlab" and type = Issue and state = opened and search = "flaky"
   ```
   ````
 

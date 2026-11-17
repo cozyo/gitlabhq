@@ -12,7 +12,10 @@ FactoryBot.define do
   end
 
   trait :group_owned do
-    owner_type { 'Group' }
+    # Group-owned applications are persisted with the polymorphic base class
+    # name, matching what Rails stores when the owner is assigned through
+    # Group#oauth_applications.
+    owner_type { 'Namespace' }
     owner { association(:group) }
   end
 

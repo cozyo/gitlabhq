@@ -161,6 +161,23 @@ RSpec.describe Gitlab::GitAccessWiki do
             'with the following project permissions: [Wiki: Create].')
       end
     end
+
+    context 'when the project is public and the token has no wiki permissions' do
+      let_it_be(:public_project) { create(:project, :public, :wiki_repo, developers: user) }
+
+      let(:wiki) { create(:project_wiki, project: public_project) }
+      let(:permissions) { [] }
+
+      it 'allows git pull, as anonymous users can' do
+        expect { pull_access_check }.not_to raise_error
+      end
+
+      it 'denies git push' do
+        expect { push_access_check }.to raise_error(Gitlab::GitAccess::ForbiddenError,
+          'Access denied: This operation requires a fine-grained personal access token ' \
+            'with the following project permissions: [Wiki: Create].')
+      end
+    end
   end
 
   describe '#check_download_access!' do

@@ -131,32 +131,8 @@ RSpec.describe Resolvers::Ci::ConfigResolver, feature_category: :pipeline_compos
           .and_return(true)
       end
 
-      context 'when ci_enforce_ci_lint_rate_limit is enabled' do
-        it 'returns a ResourceNotAvailable error' do
-          expect(response).to be_instance_of(::Gitlab::Graphql::Errors::ResourceNotAvailable)
-        end
-      end
-
-      context 'when ci_enforce_ci_lint_rate_limit is disabled (log-only mode)' do
-        let(:fake_result) do
-          ::Gitlab::Ci::Lint::Result.new(
-            merged_yaml: content, jobs: [], errors: [], warnings: [], includes: []
-          )
-        end
-
-        before do
-          stub_feature_flags(ci_enforce_ci_lint_rate_limit: false)
-
-          # Stub the real YAML validation so the example only exercises the rate-limit gate.
-          allow_next_instance_of(::Gitlab::Ci::Lint) do |lint|
-            allow(lint).to receive(:legacy_static_validation).and_return(fake_result)
-          end
-        end
-
-        it 'does not block the request and lints the config', :aggregate_failures do
-          expect(response).not_to be_instance_of(::Gitlab::Graphql::Errors::ResourceNotAvailable)
-          expect(response[:status]).to eq(:valid)
-        end
+      it 'returns a ResourceNotAvailable error' do
+        expect(response).to be_instance_of(::Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

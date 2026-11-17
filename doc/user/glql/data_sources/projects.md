@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Projects
 ---
 
@@ -39,6 +39,7 @@ Use these fields in the `query` parameter to filter your results.
 | [Include subgroups](#project-include-subgroups)          | `includeSubgroups`     | `=`, `!=`  |
 | [Issues enabled](#project-issues-enabled)                | `issuesEnabled`        | `=`, `!=`  |
 | [Merge requests enabled](#project-merge-requests-enabled)| `mergeRequestsEnabled` | `=`, `!=`  |
+| [Search](#project-search)                                | `search`               | `=`        |
 
 ### Archived only {#project-archived-only}
 
@@ -95,6 +96,18 @@ Use these fields in the `query` parameter to filter your results.
 **Description**: Filter projects by whether they have merge requests enabled.
 
 **Allowed value types**: `Boolean` (either `true` or `false`)
+
+### Search {#project-search}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/glql/-/merge_requests/547) in GitLab 19.6.
+
+{{< /history >}}
+
+**Description**: Filter projects by text in their name, path, or description.
+
+**Allowed value types**: `String`
 
 ## Display fields
 

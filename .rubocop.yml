@@ -51,7 +51,6 @@ AllCops:
     - 'builds/**/*'
     - 'file_hooks/**/*'
     - 'workhorse/**/*'
-    - 'cells-mailroom/**/*'
     - 'shared/packages/**/*'
     - 'spec/support/*.git/**/*'  # e.g. spec/support/gitlab-git-test.git
     # projects_controller.rb is used for testing LLM response and is very sensitive to whitespaces.
@@ -735,9 +734,11 @@ Gitlab/OmniscientClassMethods:
   Enabled: true
   Include:
     - 'app/models/group.rb'
+    - 'app/models/organizations/organization.rb'
     - 'app/models/project.rb'
     - 'app/models/user.rb'
     - 'ee/app/models/ee/group.rb'
+    - 'ee/app/models/ee/organizations/organization.rb'
     - 'ee/app/models/ee/project.rb'
     - 'ee/app/models/ee/user.rb'
 
@@ -754,8 +755,6 @@ Gitlab/RSpec/AvoidSetup:
     - 'ee/spec/features/registrations/saas/**/*'
     - 'ee/spec/features/gitlab_subscriptions/trials/creation_*'
     - 'ee/spec/features/gitlab_subscriptions/trials/access_denied_spec.rb'
-    - 'ee/spec/features/gitlab_subscriptions/trials/duo_pro/**/*'
-    - 'ee/spec/features/gitlab_subscriptions/trials/duo_enterprise/**/*'
 
 # WIP: See https://gitlab.com/gitlab-org/gitlab/-/issues/543719
 Gitlab/RSpec/MisplacedEeSpecFile:
@@ -1025,6 +1024,12 @@ API/LifecycleInDescription:
     - 'lib/**/api/**/*.rb'
     - 'ee/lib/**/api/**/*.rb'
 
+API/TierInDescription:
+  Enabled: true
+  Include:
+    - 'lib/**/api/**/*.rb'
+    - 'ee/lib/**/api/**/*.rb'
+
 API/DescriptionSuccessResponse:
   Enabled: true
   Include:
@@ -1082,6 +1087,12 @@ API/ParameterType:
     - 'ee/lib/**/api/**/*.rb'
 
 API/ParameterValuesProc:
+  Enabled: true
+  Include:
+    - 'lib/**/api/**/*.rb'
+    - 'ee/lib/**/api/**/*.rb'
+
+API/HiddenEndpointReason:
   Enabled: true
   Include:
     - 'lib/**/api/**/*.rb'
@@ -1330,6 +1341,14 @@ Mcp/UseApiService:
 
 Mcp/UseGraphqlQueryFile:
   Enabled: true
+  Include:
+    - 'app/services/mcp/tools/**/*'
+    - 'ee/app/services/mcp/tools/**/*'
+    - 'ee/app/services/ee/mcp/tools/**/*'
+
+Mcp/VersionedMethodNaming:
+  Enabled: true
+  SafeAutoCorrect: false
   Include:
     - 'app/services/mcp/tools/**/*'
     - 'ee/app/services/mcp/tools/**/*'
@@ -1858,6 +1877,12 @@ Gitlab/Authz/AvoidHighestRoleUsage:
     - 'app/policies/**/*.rb'
     - 'ee/app/policies/**/*.rb'
 
+Gitlab/Authz/UseGranularTokenDirective:
+  Enabled: true
+  Include:
+    - 'app/graphql/**/*.rb'
+    - 'ee/app/graphql/**/*.rb'
+
 Gitlab/AvoidProjectIssuableUrlHelpers:
   Enabled: true
   Exclude:
@@ -1865,3 +1890,9 @@ Gitlab/AvoidProjectIssuableUrlHelpers:
     - 'ee/spec/**/*.rb'
     - 'app/helpers/routing/projects_helper.rb'
     - 'ee/app/helpers/ee/routing/projects_helper.rb'
+
+Gitlab/CommentLength:
+  Enabled: true
+  Exclude:
+    - 'Dangerfile'
+    - 'Gemfile'

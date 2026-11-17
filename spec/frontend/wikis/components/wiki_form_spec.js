@@ -550,6 +550,19 @@ describe('WikiForm', () => {
           ['wiki[content]', '---\nfoo: bar\ntitle: new title\n---\nfoo bar'],
         ]);
       });
+
+      it.each(['yes', 'on', '2026-01-01', '1:30'])(
+        'quotes the title "%s", which YAML 1.1 does not read as a string',
+        async (title) => {
+          await findTitle().setValue(title);
+          await findForm().trigger('submit');
+
+          expect([...getFormData().entries()]).toContainEqual([
+            'wiki[content]',
+            `---\nfoo: bar\ntitle: '${title}'\n---\nfoo bar`,
+          ]);
+        },
+      );
     });
   });
 

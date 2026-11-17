@@ -857,6 +857,36 @@ RSpec.describe 'Rack Attack global throttles', :use_clean_rails_memory_store_cac
       end
     end
 
+    context 'with a deploy token on info/refs without .git' do
+      let_it_be(:deploy_token) { create(:deploy_token, projects: [project]) }
+      let_it_be(:other_deploy_token) { create(:deploy_token, projects: [project]) }
+
+      let(:url) { "/#{project.full_path}/info/refs?service=git-upload-pack" }
+
+      before do
+        settings_to_set[:throttle_authenticated_git_http_requests_per_period] = requests_per_period
+        settings_to_set[:throttle_authenticated_git_http_period_in_seconds] = period_in_seconds
+        settings_to_set[:throttle_authenticated_git_http_enabled] = true
+        stub_application_setting(settings_to_set)
+      end
+
+      def headers_for(deploy_token)
+        WorkhorseHelpers.workhorse_internal_api_request_header.merge(deploy_token_headers(deploy_token))
+      end
+
+      it 'counts the request against the deploy token', :aggregate_failures do
+        requests_per_period.times do
+          get url, headers: headers_for(deploy_token)
+          expect(response).not_to have_gitlab_http_status(:too_many_requests)
+        end
+
+        expect_rejection('throttle_authenticated_git_http') { get url, headers: headers_for(deploy_token) }
+
+        get url, headers: headers_for(other_deploy_token)
+        expect(response).not_to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
     context 'when rate limit is disabled' do
       before do
         settings_to_set[:throttle_authenticated_git_http_requests_per_period] = requests_per_period
@@ -910,6 +940,87 @@ RSpec.describe 'Rack Attack global throttles', :use_clean_rails_memory_store_cac
           do_request
           expect(response).to have_gitlab_http_status(:ok)
         end
+      end
+    end
+  end
+
+  describe 'git http requests with a CI job token' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:project) { create(:project, :repository, :private) }
+    let_it_be(:user, freeze: false) { create(:user, developer_of: project) }
+    let_it_be(:token, freeze: false) { create(:personal_access_token, user: user) }
+    let_it_be(:job) { create(:ci_build, :running, project: project, user: user) }
+
+    let(:job_token_headers) do
+      WorkhorseHelpers.workhorse_internal_api_request_header.merge(
+        'HTTP_AUTHORIZATION' => ActionController::HttpAuthentication::Basic.encode_credentials(
+          Gitlab::Auth::CI_JOB_USER, job.token
+        )
+      )
+    end
+
+    let(:token_headers) do
+      WorkhorseHelpers.workhorse_internal_api_request_header.merge(basic_auth_headers(user, token))
+    end
+
+    before do
+      allow(Gitlab.config.lfs).to receive(:enabled).and_return(true)
+
+      settings_to_set.merge!(
+        throttle_authenticated_git_http_requests_per_period: requests_per_period,
+        throttle_authenticated_git_http_period_in_seconds: period_in_seconds,
+        throttle_authenticated_git_http_enabled: true,
+        throttle_authenticated_git_lfs_requests_per_period: requests_per_period,
+        throttle_authenticated_git_lfs_period_in_seconds: period_in_seconds,
+        throttle_authenticated_git_lfs_enabled: true,
+        throttle_unauthenticated_git_http_requests_per_period: requests_per_period,
+        throttle_unauthenticated_git_http_period_in_seconds: period_in_seconds,
+        throttle_unauthenticated_git_http_enabled: true
+      )
+      stub_application_setting(settings_to_set)
+    end
+
+    where(:throttle_name, :path) do
+      'throttle_authenticated_git_http' | '.git/info/refs?service=git-upload-pack'
+      'throttle_authenticated_git_http' | '/info/refs?service=git-upload-pack'
+      'throttle_authenticated_git_lfs'  | '.git/info/lfs/locks'
+    end
+
+    with_them do
+      let(:url) { "/#{project.full_path}#{path}" }
+
+      it 'counts the request against the job user', :aggregate_failures do
+        requests_per_period.times do
+          get url, headers: job_token_headers
+          expect(response).not_to have_gitlab_http_status(:too_many_requests)
+        end
+
+        expect_rejection(throttle_name) { get url, headers: token_headers }
+      end
+
+      it 'does not count the request against the IP as unauthenticated' do
+        get url, headers: job_token_headers
+        get "/#{project.full_path}.git/info/refs?service=git-upload-pack",
+          headers: WorkhorseHelpers.workhorse_internal_api_request_header
+
+        expect(response).not_to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
+    context 'with an LFS object download' do
+      let(:url) { "/#{project.full_path}.git/gitlab-lfs/objects/#{'a' * 64}" }
+
+      it 'counts the request per IP as unauthenticated git http, not against the job user', :aggregate_failures do
+        requests_per_period.times do
+          get url, headers: job_token_headers
+          expect(response).not_to have_gitlab_http_status(:too_many_requests)
+        end
+
+        expect_rejection('throttle_unauthenticated_git_http') { get url, headers: job_token_headers }
+
+        get "/#{project.full_path}.git/info/lfs/locks", headers: token_headers
+        expect(response).not_to have_gitlab_http_status(:too_many_requests)
       end
     end
   end

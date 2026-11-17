@@ -262,8 +262,8 @@ export default {
     <div v-else class="gl-text-subtle" data-testid="no_triggers_content">
       {{ s__('Pipelines|No trigger tokens have been created yet. Add one using the form above.') }}
     </div>
+    <!-- Kept mounted so it is already listening when the edit button's `v-gl-modal` fires. -->
     <edit-trigger-modal
-      v-if="currentTrigger"
       :modal-id="$options.editModalId"
       :trigger="currentTrigger"
       @submit="onSubmit"

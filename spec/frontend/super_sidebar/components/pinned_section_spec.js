@@ -94,6 +94,13 @@ describe('PinnedSection component', () => {
           expires: SIDEBAR_COOKIE_EXPIRATION,
         });
       });
+
+      it('emits collapse-toggle when collapsing the section', async () => {
+        findToggle().trigger('click');
+        await nextTick();
+
+        expect(wrapper.emitted('collapse-toggle')).toEqual([[false]]);
+      });
     });
 
     describe('when a pinned nav item was used before', () => {
@@ -242,7 +249,7 @@ describe('PinnedSection component', () => {
   describe('supportsPins', () => {
     describe('when pins are supported', () => {
       beforeEach(() => {
-        createWrapper({ supportsPins: true, stubs: { Draggable: stubComponent(Draggable) } });
+        createWrapper({ supportsPins: true, stubs: { DraggableCompat: stubComponent(Draggable) } });
       });
 
       it('wraps the pinned items in a draggable list', () => {
@@ -275,7 +282,7 @@ describe('PinnedSection component', () => {
         createWrapper({
           items: pins,
           supportsPins: true,
-          stubs: { Draggable: stubComponent(Draggable) },
+          stubs: { DraggableCompat: stubComponent(Draggable) },
         });
         wrapper.findComponent(Draggable).vm.$emit('input', [pins[1], pins[0]]);
       });
@@ -359,6 +366,14 @@ describe('PinnedSection component', () => {
       wrapper.findComponent(NavItem).vm.$emit('nav-link-click');
       expect(window.sessionStorage.getItem(PINNED_NAV_STORAGE_KEY)).toBe('true');
     });
+
+    it('does not throw when sessionStorage access is denied', () => {
+      jest.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+        throw new DOMException('Access is denied for this document.', 'SecurityError');
+      });
+
+      expect(() => wrapper.findComponent(NavItem).vm.$emit('nav-link-click')).not.toThrow();
+    });
   });
 
   describe('when rendered as a category group', () => {
@@ -380,6 +395,10 @@ describe('PinnedSection component', () => {
       expect(wrapper.findComponent(MenuSection).props('boldTitle')).toBe(true);
     });
 
+    it('reveals the chevron only on hover or focus', () => {
+      expect(wrapper.findComponent(MenuSection).props('revealChevronOnHover')).toBe(true);
+    });
+
     it('labels the pinned list with the category title', () => {
       expect(findList().attributes('aria-label')).toBe('Code');
     });
@@ -399,6 +418,10 @@ describe('PinnedSection component', () => {
 
     it('does not render the header in a heavier font weight', () => {
       expect(wrapper.findComponent(MenuSection).props('boldTitle')).toBe(false);
+    });
+
+    it('always shows the chevron', () => {
+      expect(wrapper.findComponent(MenuSection).props('revealChevronOnHover')).toBe(false);
     });
   });
 });

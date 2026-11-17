@@ -33,6 +33,9 @@ export default {
   },
   apollo: {
     participants: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return participantsQueries[this.issuableType].query;
       },

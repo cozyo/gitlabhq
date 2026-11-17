@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab application limits
 description: Configure limits on an instance.
 ---
@@ -36,8 +36,8 @@ information that is relevant to them.
 
 To visit the instance configuration page:
 
-1. In the left sidebar, select **Help** ({{< icon name="question-o" >}}) > **Help**.
-1. On the Help page, select **Check the current instance configuration**.
+1. In the left sidebar, select {{< ui text="Help" >}} ({{< icon name="question-o" >}}) > {{< ui text="Help" >}}.
+1. On the Help page, select {{< ui text="Check the current instance configuration." >}}
 
 The direct URL is `<gitlab_url>/help/instance_configuration`. For GitLab.com,
 you can visit <https://gitlab.com/help/instance_configuration>.
@@ -79,7 +79,7 @@ Read more about [protected path rate limits](settings/protected_paths.md).
 
 ### Import and export
 
-These settings limit file imports and exports for groups and projects.
+These settings limit file imports and exports for groups and projects, and imports from other sources.
 
 | Limit                   | Default (per minute per user) |
 |:------------------------|:------------------------------|
@@ -89,6 +89,7 @@ These settings limit file imports and exports for groups and projects.
 | Group import            | 6 import requests             |
 | Group export            | 6 export requests             |
 | Group export download   | 1 download request            |
+| GitHub gists import     | 6 import requests             |
 
 These settings [can be configured](settings/import_export_rate_limits.md).
 
@@ -99,6 +100,8 @@ The following limits apply on migration by direct transfer.
 | Limit                                                                      | Default     | Configurable |
 |:---------------------------------------------------------------------------|:------------|:-------------|
 | Number of migrations by a destination GitLab instance per minute per user. | 6           | {{< no >}}   |
+| Relations export requests per minute per user for each project or group.   | 6           | {{< yes >}}  |
+| Relations export downloads per minute per user for each project or group.  | 100         | {{< yes >}}  |
 | Time to wait for decompressing an archive file.                            | 210 seconds | {{< no >}}   |
 | Length of an NDJSON row.                                                   | 50 MB       | {{< no >}}   |
 | Time until an empty export status on source instance is raised.            | 5 minutes   | {{< no >}}   |
@@ -106,7 +109,8 @@ The following limits apply on migration by direct transfer.
 | Size of a decompressed archive.                                            | 10 GiB      | {{< yes >}}  |
 
 For more information on changing configurable limits, see
-[import and export settings](settings/import_and_export_settings.md).
+[import and export settings](settings/import_and_export_settings.md) and
+[import and export rate limits](settings/import_export_rate_limits.md).
 
 ### Member Invitations
 
@@ -120,6 +124,10 @@ Limit the maximum daily member invitations allowed per group hierarchy.
 Limit the number of times each minute that webhooks in a top-level namespace can be called.
 All project and group webhooks in the namespace share this limit.
 
+System hooks managed by [organization](../user/organization/_index.md) administrators use the same
+limit, counted for each organization. All system hooks in an organization share this limit.
+System hooks managed by instance administrators are not rate limited.
+
 Calls that exceed the rate limit are logged in `auth.log`.
 
 To set this limit for a GitLab Self-Managed instance, use the [Plan Limits API](../api/plan_limits.md)
@@ -130,6 +138,44 @@ Plan.default.actual_limits.update!(web_hook_calls: 10)
 ```
 
 Set the limit to `0` to disable it.
+
+- **Default rate limit**: Disabled (unlimited).
+
+### Integration execution rate limit
+
+{{< history >}}
+
+- Introduced as a [beta](../policy/development_stages_support.md#beta) in GitLab 19.6 [with a feature flag](feature_flags/_index.md) named `integration_execution_budget`. Disabled by default.
+
+{{< /history >}}
+
+This setting is in beta and might be changed or removed without notice.
+
+Limit the number of times each minute that integration events in a top-level namespace
+are enqueued for execution. All project and group integrations in the namespace share this limit,
+including integrations inherited from an instance-level or group-level integration.
+[Datadog](../integration/datadog.md) has its own, separate limit, because it
+receives every pipeline and job event.
+
+The limits are:
+
+- `integration_executions`: all integrations except Datadog.
+- `integration_executions_datadog`: Datadog only.
+
+Events that exceed a limit are dropped and are not retried.
+
+To set these limits for a GitLab Self-Managed instance, use the [Plan Limits API](../api/plan_limits.md)
+or run the following in the [GitLab Rails console](operations/rails_console.md#starting-a-rails-console-session):
+
+```ruby
+Plan.default.actual_limits.update!(integration_executions: 500, integration_executions_datadog: 3000)
+```
+
+Set a limit to `0` to disable it.
+
+By default, the feature only counts events that exceed a limit and logs them, without dropping
+anything. Events are dropped only when the `enforce_integration_execution_budget` (or, for Datadog,
+`enforce_integration_execution_budget_datadog`) feature flag is also enabled.
 
 - **Default rate limit**: Disabled (unlimited).
 
@@ -279,6 +325,25 @@ When you rebase commits, commit messages that exceed the size limit are truncate
 This limit is separate from the size limits for commit titles and descriptions.
 
 - **Limit**: 10,240 bytes (10 KB).
+
+## Number of child items added in one request
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266141) in GitLab 19.6 [with a feature flag](feature_flags/_index.md) named `work_item_hierarchy_add_children_limits`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+A single request can add at most 50 child items to a work item or epic.
+The limit applies when you add existing items in the UI, use the `/add_child` quick action,
+or use the GraphQL API.
+Requests that exceed the limit fail, and no child items are added.
+
+- **Max limit**: 50 child items.
 
 ## Number of issues in the milestone overview
 
@@ -518,7 +583,7 @@ Also see [Webhook rate limits](#webhook-rate-limit).
 
 ### Number of webhooks
 
-To set the maximum number of group or project webhooks for a GitLab Self-Managed instance,
+To set the maximum number of webhooks for a GitLab Self-Managed instance,
 run the following in the [GitLab Rails console](operations/rails_console.md#starting-a-rails-console-session):
 
 ```ruby
@@ -527,11 +592,18 @@ Plan.default.actual_limits.update!(project_hooks: 200)
 
 # For group webhooks
 Plan.default.actual_limits.update!(group_hooks: 100)
+
+# For system hooks managed by organization administrators
+Plan.default.actual_limits.update!(organization_hooks: 100)
 ```
 
 Set the limit to `0` to disable it.
 
 The default maximum number of webhooks is `100` per project and `50` per group. Webhooks in a subgroup do not count towards the webhook limit of their parent group.
+
+The default maximum number of [system hooks](system_hooks.md) managed by organization administrators
+is `50` per organization. System hooks in the default organization, managed by instance administrators,
+have no limit.
 
 For GitLab.com, see the [webhook limits for GitLab.com](../user/gitlab_com/_index.md#webhooks).
 
@@ -605,7 +677,7 @@ The [minimum wait time between pull refreshes](../user/project/repository/mirror
 defaults to 300 seconds (5 minutes). For example, a pull refresh only runs once in a given 300 second period, regardless of how many times you trigger it.
 
 This setting applies in the context of pull refreshes invoked by using the [projects API](../api/project_pull_mirroring.md#start-the-pull-mirroring-process-for-a-project),
-or when forcing an update by selecting **Update now** ({{< icon name="retry" >}}) in **Settings** > **Repository** > **Mirroring repositories**.
+or when forcing an update by selecting {{< ui text="Update now" >}} ({{< icon name="retry" >}}) in {{< ui text="Settings" >}} > {{< ui text="Repository" >}} > {{< ui text="Mirroring repositories" >}}.
 This setting has no effect on the automatic 30 minute interval schedule used by Sidekiq for [pull mirroring](../user/project/repository/mirror/pull.md).
 
 To change this limit for a GitLab Self-Managed instance, run the following in the
@@ -666,7 +738,7 @@ The total number of custom domains per GitLab Pages website is limited to `150` 
 
 The default limit for [GitLab Self-Managed](../subscriptions/manage_subscription.md) is `0` (unlimited).
 To set a limit on your instance, use the
-[**Admin** area](pages/_index.md#set-maximum-number-of-gitlab-pages-custom-domains-for-a-project).
+[{{< ui text="Navigation|Admin" >}} area](pages/_index.md#set-maximum-number-of-gitlab-pages-custom-domains-for-a-project).
 
 ### Number of parallel Pages deployments
 
@@ -709,6 +781,50 @@ See [Environment Dashboard](../ci/environments/environments_dashboard.md#adding-
 Pods and Deployments. However, data over 10 MB for a certain environment read from
 Kubernetes aren't shown.
 
+## Release evidence size limit
+
+{{< details >}}
+
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269740) in GitLab 19.6 [with a feature flag](feature_flags/_index.md) named `release_evidence_size_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Large [release evidence](../user/project/releases/release_evidence.md) can put significant load on your instance.
+To protect against this, you can limit the size of each release evidence.
+
+The limit:
+
+- Applies to every release evidence, including the evidence collected when a release is created
+  or on the date of an upcoming release.
+- Defaults to `2097152` bytes (2 MiB).
+- Can be set to `0` to disable the limit.
+
+To stay within the limit, GitLab stores fewer issues in the evidence. If the rest of the
+evidence still exceeds the limit, no evidence is collected for the release. For more information, see
+[release evidence size limit](../user/project/releases/release_evidence.md#release-evidence-size-limit).
+
+To change the limit:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. In the **Maximum release evidence size (bytes)** text box, enter a value.
+1. Select **Save changes**.
+
+You can also set the limit with the [application settings API](../api/settings.md)
+attribute `release_evidence_max_size_bytes`.
+
 ## Merge requests
 
 ### Diff limits
@@ -744,6 +860,26 @@ close the affected merge request and create a new merge request.
 
 To configure this limit, see [diff limits administration](diff_limits.md).
 
+### Draft notes per merge request
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/636471) in GitLab 19.6.
+
+{{< /history >}}
+
+Each user can have up to 200 unpublished [draft notes](../user/project/merge_requests/reviews/_index.md)
+on a merge request. To add more draft notes, submit or discard the review first.
+
+To set the maximum number of draft notes for a GitLab Self-Managed instance,
+run the following in the [GitLab Rails console](operations/rails_console.md#starting-a-rails-console-session):
+
+```ruby
+Plan.default.actual_limits.update!(draft_notes_per_merge_request: 500)
+```
+
+Set the limit to `0` to disable it.
+
 ### Merge request reports size limit
 
 Reports that go over the 20 MB limit aren't loaded. Affected reports:
@@ -751,6 +887,49 @@ Reports that go over the 20 MB limit aren't loaded. Affected reports:
 - [Merge request security reports](../ci/testing/_index.md#security-reports)
 - [CI/CD parameter `artifacts:expose_as`](../ci/yaml/_index.md#artifactsexpose_as)
 - [Unit test reports](../ci/testing/unit_test_reports.md)
+
+## Scanned resources CSV limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/637250) in GitLab 19.6 [with a feature flag](feature_flags/_index.md) named `scanned_resources_csv_limits`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+When you download the scanned resources CSV for a pipeline, GitLab parses the pipeline's
+DAST reports, including those in child pipelines. The download fails if the reports:
+
+- Total more than 20 MB.
+- Number more than 100.
+
+If the download fails, download the DAST report artifact instead.
+
+For the rate limit on these downloads, see [non-configurable rate limits](../rate_limits/non_configurable.md).
+
+## Scanned resources GraphQL limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/637250) in GitLab 19.6 [with a feature flag](feature_flags/_index.md) named `scanned_resources_graphql_limits`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+When you request the `scannedResources` or `scannedResourcesCount` GraphQL fields for DAST or
+API fuzzing reports, GitLab parses the pipeline's DAST and API fuzzing reports, including those
+in child pipelines. The fields return `null` with an error if the reports:
+
+- Total more than 20 MB.
+- Number more than 100.
+
+For the rate limit on these fields, see [non-configurable rate limits](../rate_limits/non_configurable.md).
 
 ## Advanced search limits
 
@@ -868,7 +1047,7 @@ More information can be found in the [Push event activities limit and bulk push 
 
 The default maximum file size for a package that's uploaded to the [GitLab package registry](../user/packages/package_registry/_index.md) varies by format:
 
-- Cargo: 5 GB
+- Cargo: 5 GB. Each crate is also limited to 10 MB. You can't change this limit.
 - Conan: 3 GB
 - Generic: 5 GB
 - Helm: 5 MB
@@ -881,7 +1060,7 @@ The default maximum file size for a package that's uploaded to the [GitLab packa
 The [maximum file sizes on GitLab.com](../user/gitlab_com/_index.md#package-registry-limits)
 might be different.
 
-To set these limits for a GitLab Self-Managed instance, you can do it [through the **Admin** area](settings/continuous_integration.md#set-package-file-size-limits)
+To set these limits for a GitLab Self-Managed instance, you can do it [through the {{< ui text="Navigation|Admin" >}} area](settings/continuous_integration.md#set-package-file-size-limits)
 or run the following in the
 [GitLab Rails console](operations/rails_console.md#starting-a-rails-console-session):
 
@@ -943,8 +1122,13 @@ Issues and merge requests enforce these maximums:
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/606182) in GitLab 19.5 [with a feature flag](feature_flags/_index.md) named `limit_labels_per_work_item`. Disabled by default.
+- [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/issues/634342) in GitLab 19.6.
 
 {{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
 
 Work items (issues, epics, and tasks) can have a maximum of 100 labels.
 Work items that already have more than 100 labels are not affected. You can
@@ -1002,19 +1186,41 @@ The [changelog API](../api/repositories.md#add-changelog-data-to-file) enforces 
 - Each namespace (such as a group or a project) can have a maximum of 50 value streams.
 - Each value stream can have a maximum of 15 stages.
 
+### Stages per top-level namespace
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267098) in GitLab 19.6 [with a feature flag](feature_flags/_index.md) named `vsa_hierarchy_stage_limit`. Disabled by default.
+- Feature flag `vsa_hierarchy_stage_limit` [enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/638599) in GitLab 19.6.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+A top-level group or personal namespace, including all of its subgroups and projects,
+can have a maximum of 750 stages across all of its value streams. Existing stages are
+kept when a hierarchy is at the limit. You can still edit or remove them, but you cannot
+add more.
+
 ## Audit events streaming destination limits
 
-### Custom HTTP Endpoint
+{{< history >}}
 
-- Each top-level group can have a maximum of 5 custom HTTP streaming destinations.
+- Total destination limit and rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267270) in GitLab 19.6 [with a feature flag](feature_flags/_index.md) named `enforce_audit_streaming_destination_limits`. Disabled by default.
 
-### Google Cloud Logging
+{{< /history >}}
 
-- Each top-level group can have a maximum of 5 Google Cloud Logging streaming destinations.
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
 
-### Amazon S3
+Each top-level group can have a maximum of 5 active streaming destinations in total. This limit counts HTTP, Google Cloud Logging, and Amazon S3 destinations together.
 
-- Each top-level group can have a maximum of 5 Amazon S3 streaming destinations.
+Each top-level group can also have a maximum of 50 streaming destinations in total, including inactive ones. This limit is checked only when you create a destination. Groups that are already over it can still update, deactivate, and delete destinations.
+
+The GraphQL mutations that create and update group streaming destinations share a limit of 10 calls per user per minute. This includes `groupAuditEventStreamingDestinationsCreate`, `groupAuditEventStreamingDestinationsUpdate`, and the deprecated `externalAuditEventDestinationCreate`, `externalAuditEventDestinationUpdate`, `googleCloudLoggingConfigurationCreate`, `googleCloudLoggingConfigurationUpdate`, `auditEventsAmazonS3ConfigurationCreate`, and `auditEventsAmazonS3ConfigurationUpdate` mutations.
 
 ## Dependency scanning using SBOM limits
 

@@ -9,6 +9,7 @@ module API
     module Slack
       class Events < ::API::Base
         include Slack::Concerns::VerifiesRequest
+        include Slack::Concerns::LimitsWorkspaceRequests
 
         feature_category :integrations
 
@@ -18,6 +19,7 @@ module API
 
         namespace 'integrations/slack' do
           desc 'Receive Slack events' do
+            detail 'Receives and processes events sent by the GitLab for Slack app. Requires a valid Slack signature.'
             success [
               { code: 200, message: 'Successfully processed event' },
               { code: 204, message: 'Failed to process event' }
@@ -44,9 +46,11 @@ module API
 
           route_setting :authorization, skip_granular_token_authorization: :slack_signature_auth
           post :events do
-            response = ::Integrations::SlackEventService.new(params).execute
-
             status :ok
+
+            next {} if slack_workspace_throttled?(:slack_app_events, params[:team_id])
+
+            response = ::Integrations::SlackEventService.new(params).execute
 
             response.payload
           rescue StandardError => e

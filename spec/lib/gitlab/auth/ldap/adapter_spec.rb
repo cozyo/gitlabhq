@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Auth::Ldap::Adapter do
+RSpec.describe Gitlab::Auth::Ldap::Adapter, feature_category: :system_access do
   include LdapHelpers
 
   let(:ldap) { double(:ldap) }

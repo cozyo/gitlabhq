@@ -71,7 +71,7 @@ RSpec.describe Gitlab::UserAccess, feature_category: :system_access do
         end
 
         with_them do
-          it do
+          it 'allows the push only when the default branch protection permits developer pushes' do
             expect(empty_project.namespace).to receive(:default_branch_protection_settings).and_return(default_branch_protection_level).at_least(:once)
 
             expect(project_access.can_push_to_branch?('master')).to eq(result)
@@ -342,6 +342,14 @@ RSpec.describe Gitlab::UserAccess, feature_category: :system_access do
         project.add_member(user, :maintainer)
 
         expect(access.can_delete_branch?(branch.name)).to be_truthy
+      end
+
+      it 'returns false if a maintainer cannot delete protected branches' do
+        project.add_member(user, :maintainer)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :delete_protected_branch, project).and_return(false)
+
+        expect(access.can_delete_branch?(branch.name)).to be_falsey
       end
 
       it 'returns false if user is a developer' do

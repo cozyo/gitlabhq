@@ -1,5 +1,6 @@
 import { GlCollapsibleListbox, GlLoadingIcon, GlKeysetPagination } from '@gitlab/ui';
 import { createMockSubscription } from 'mock-apollo-client';
+import { print } from 'graphql';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import Visibility from 'visibilityjs';
@@ -9,8 +10,11 @@ import { mockTracking } from 'helpers/tracking_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import waitForPromises from 'helpers/wait_for_promises';
+import setWindowLocation from 'helpers/set_window_location_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import NavigationTabs from '~/vue_shared/components/navigation_tabs.vue';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
 import PipelinesApp from '~/ci/pipelines_page/pipelines_app.vue';
 import NavigationControls from '~/ci/pipelines_page/components/nav_controls.vue';
 import NoCiEmptyState from '~/ci/pipelines_page/components/empty_state/no_ci_empty_state.vue';
@@ -157,6 +161,8 @@ describe('Pipelines App', () => {
   const findPipelineErrorState = () => wrapper.findComponent(PipelinesErrorState);
   const findNoCiEmptyState = () => wrapper.findComponent(NoCiEmptyState);
   const findTabs = () => wrapper.findComponent(NavigationTabs);
+  const findIndexLayout = () => wrapper.findComponent(IndexLayout);
+  const findPanelActionsPortal = () => wrapper.findComponent(PanelActionsPortal);
   const findNavControls = () => wrapper.findComponent(NavigationControls);
   const findFilteredSearch = () => wrapper.findComponent(PipelinesFilteredSearch);
   const findPagination = () => wrapper.findComponent(GlKeysetPagination);
@@ -169,6 +175,16 @@ describe('Pipelines App', () => {
   };
 
   describe('default', () => {
+    it('renders the index layout with a screen reader only heading', async () => {
+      createComponent();
+      await waitForPromises();
+
+      expect(findIndexLayout().props()).toMatchObject({
+        heading: 'Pipelines',
+        pageHeadingSrOnly: true,
+      });
+    });
+
     it('initializes filterParams via getInitialFilterParams with props params', async () => {
       createComponent({ props: { params: { status: 'failed' } } });
       await waitForPromises();
@@ -394,6 +410,29 @@ describe('Pipelines App', () => {
       });
     });
 
+    it('limits the All tab count to its display threshold', async () => {
+      const limitedCountHandler = jest.fn().mockResolvedValue({
+        data: {
+          project: {
+            ...mockPipelinesCount.data.project,
+            pipelines: { ...mockPipelinesCount.data.project.pipelines, count: 1001 },
+          },
+        },
+      });
+
+      createComponent({
+        requestHandlers: [
+          [getPipelinesQuery, successHandler],
+          [getAllPipelinesCountQuery, limitedCountHandler],
+        ],
+      });
+
+      await waitForPromises();
+
+      expect(print(getAllPipelinesCountQuery)).toContain('count(limit: 1000)');
+      expect(findTabs().props('tabs')[0].count).toBe('1,000+');
+    });
+
     it.each`
       scope         | params
       ${'all'}      | ${{ scope: null }}
@@ -432,6 +471,14 @@ describe('Pipelines App', () => {
       await waitForPromises();
 
       expect(findNavControls().exists()).toBe(true);
+    });
+
+    it('renders navigation controls in the panel actions portal', async () => {
+      createComponent();
+
+      await waitForPromises();
+
+      expect(findPanelActionsPortal().findComponent(NavigationControls).exists()).toBe(true);
     });
 
     it('clears runner cache', async () => {
@@ -485,6 +532,44 @@ describe('Pipelines App', () => {
   });
 
   describe('pipelines filtered search', () => {
+    it('removes a cleared status from the URL while preserving the ref filter', async () => {
+      setWindowLocation(`${TEST_HOST}/?status=failed&ref=main&scope=all`);
+      createComponent({ props: { params: { status: 'failed', ref: 'main' } } });
+      await waitForPromises();
+
+      findFilteredSearch().vm.$emit('filter-pipelines', [
+        { type: 'ref', value: { data: 'main', operator: '=' } },
+      ]);
+      await waitForPromises();
+
+      expect(Object.fromEntries(new URL(window.location.href).searchParams)).toEqual({
+        ref: 'main',
+        scope: 'all',
+      });
+      expect(successHandler.mock.lastCall[0]).not.toHaveProperty('status');
+      expect(countHandler).toHaveBeenLastCalledWith({ fullPath: 'gitlab-org/gitlab', ref: 'main' });
+    });
+
+    it('preserves a ref called Any while omitting the Any trigger author', async () => {
+      createComponent();
+      await waitForPromises();
+
+      findFilteredSearch().vm.$emit('filter-pipelines', [
+        { type: 'ref', value: { data: 'Any', operator: '=' } },
+        { type: 'username', value: { data: 'Any', operator: '=' } },
+      ]);
+      await waitForPromises();
+
+      expect(findFilteredSearch().props('params')).toEqual({ ref: 'Any' });
+      expect(successHandler).toHaveBeenLastCalledWith(expect.objectContaining({ ref: 'Any' }));
+      expect(successHandler.mock.lastCall[0]).not.toHaveProperty('username');
+      expect(countHandler).toHaveBeenLastCalledWith({
+        fullPath: 'gitlab-org/gitlab',
+        ref: 'Any',
+      });
+      expect(new URL(window.location.href).searchParams.get('ref')).toBe('Any');
+    });
+
     describe('getInitialFilterParams / validated params', () => {
       it('uses getInitialFilterParams with props params and passes result to filtered search', async () => {
         const propsParams = { status: 'failed' };
@@ -692,6 +777,130 @@ describe('Pipelines App', () => {
     });
   });
 
+  describe('pagination URL state', () => {
+    afterEach(() => {
+      pipelineDetailsUtils.getInitialFilterParams
+        .mockReset()
+        .mockImplementation((params) => ({ ...params }));
+    });
+
+    it.each(['after', 'before'])(
+      'restores an %s cursor when opening the list',
+      async (direction) => {
+        const cursor = 'cursor+/=';
+        setWindowLocation(`${TEST_HOST}/?${new URLSearchParams({ [direction]: cursor })}`);
+        createComponent();
+        await waitForPromises();
+
+        expect(successHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            after: direction === 'after' ? cursor : null,
+            before: direction === 'before' ? cursor : null,
+            first: direction === 'after' ? 15 : null,
+            last: direction === 'before' ? 15 : null,
+          }),
+        );
+      },
+    );
+
+    it.each`
+      event     | cursorKey   | cursor
+      ${'next'} | ${'after'}  | ${mockPageInfo.endCursor}
+      ${'prev'} | ${'before'} | ${mockPageInfo.startCursor}
+    `(
+      'persists the cursor and filters when selecting $event',
+      async ({ event, cursorKey, cursor }) => {
+        setWindowLocation(`${TEST_HOST}/?ref=feature%2Btest&scope=branches&after=old&before=old`);
+        createComponent({ props: { params: { ref: 'feature+test' } } });
+        await waitForPromises();
+
+        findPagination().vm.$emit(event);
+        await waitForPromises();
+
+        expect(Object.fromEntries(new URL(window.location.href).searchParams)).toEqual({
+          ref: 'feature+test',
+          scope: 'branches',
+          [cursorKey]: cursor,
+        });
+      },
+    );
+
+    it.each(['tab', 'filter'])('clears the cursor when changing the %s', async (change) => {
+      setWindowLocation(`${TEST_HOST}/?after=old`);
+      createComponent();
+      await waitForPromises();
+
+      if (change === 'tab') {
+        findTabs().vm.$emit('on-change-tab', 'finished');
+      } else {
+        findFilteredSearch().vm.$emit('filter-pipelines', [
+          { type: 'status', value: { data: 'failed', operator: '=' } },
+        ]);
+      }
+      await waitForPromises();
+
+      expect(new URL(window.location.href).searchParams.has('after')).toBe(false);
+      expect(new URL(window.location.href).searchParams.has('before')).toBe(false);
+      expect(successHandler).toHaveBeenLastCalledWith(
+        expect.objectContaining({ after: null, before: null, first: 15, last: null }),
+      );
+    });
+
+    it('restores the page, tab and filters when navigating browser history', async () => {
+      createComponent();
+      await waitForPromises();
+      const pushState = jest.spyOn(window.history, 'pushState');
+      const filteredSearch = findFilteredSearch().vm;
+
+      setWindowLocation(
+        `${TEST_HOST}/?before=previous&scope=finished&status=failed&ref=feature%2Btest`,
+      );
+      pipelineDetailsUtils.getInitialFilterParams.mockReturnValueOnce({
+        status: 'failed',
+        ref: 'feature+test',
+      });
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitForPromises();
+
+      expect(successHandler).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          before: 'previous',
+          after: null,
+          first: null,
+          last: 15,
+          scope: 'FINISHED',
+          status: 'FAILED',
+          ref: 'feature+test',
+        }),
+      );
+      expect(findFilteredSearch().props('params')).toEqual({
+        status: 'failed',
+        ref: 'feature+test',
+      });
+      expect(pipelineDetailsUtils.getInitialFilterParams).toHaveBeenLastCalledWith({
+        before: 'previous',
+        scope: 'finished',
+        status: 'failed',
+        ref: 'feature+test',
+      });
+      expect(findFilteredSearch().vm).not.toBe(filteredSearch);
+      expect(pushState).not.toHaveBeenCalled();
+    });
+
+    it('keeps the filtered search mounted when applying filters', async () => {
+      createComponent();
+      await waitForPromises();
+      const filteredSearch = findFilteredSearch().vm;
+
+      findFilteredSearch().vm.$emit('filter-pipelines', [
+        { type: 'username', value: { data: 'Any', operator: '=' } },
+      ]);
+      await waitForPromises();
+
+      expect(findFilteredSearch().vm).toBe(filteredSearch);
+    });
+  });
+
   describe('events', () => {
     describe('successful events', () => {
       beforeEach(async () => {
@@ -792,6 +1001,55 @@ describe('Pipelines App', () => {
 
       expect(subscriptionHandler).not.toHaveBeenCalled();
     });
+
+    it.each(['status', 'page'])(
+      'keeps the pending %s query intact when a subscription event arrives',
+      async (change) => {
+        let resolvePipelines;
+        const pendingPipelines = new Promise((resolve) => {
+          resolvePipelines = resolve;
+        });
+        const pipelinesHandler = jest
+          .fn()
+          .mockResolvedValueOnce(mockGetPipelinesResponse)
+          .mockReturnValueOnce(pendingPipelines);
+
+        createComponent({
+          requestHandlers: [
+            [getPipelinesQuery, pipelinesHandler],
+            [getAllPipelinesCountQuery, countHandler],
+          ],
+        });
+        await waitForPromises();
+
+        if (change === 'page') {
+          findPagination().vm.$emit('next');
+        } else {
+          findFilteredSearch().vm.$emit('filter-pipelines', [
+            { type: 'status', value: { data: 'failed', operator: '=' } },
+          ]);
+        }
+        await waitForPromises();
+
+        expect(pipelinesHandler).toHaveBeenCalledTimes(2);
+        expect(findLoadingIcon().exists()).toBe(true);
+
+        const writeQuerySpy = jest.spyOn(apolloProvider.defaultClient.cache, 'writeQuery');
+        mockSubscription.next({ data: { ciPipelineStatusesUpdated: { id: mockOlderPipelineId } } });
+        await waitForPromises();
+
+        expect(writeQuerySpy).not.toHaveBeenCalled();
+        expect(findLoadingIcon().exists()).toBe(true);
+        resolvePipelines(mockGetPipelinesResponse);
+        await waitForPromises();
+
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findTable().props('pipelines')).toEqual(
+          mockGetPipelinesResponse.data.project.pipelines.nodes,
+        );
+        expect(createAlert).not.toHaveBeenCalled();
+      },
+    );
 
     it('calls debounced batch query when subscription fires for visible pipelines', async () => {
       createComponent({

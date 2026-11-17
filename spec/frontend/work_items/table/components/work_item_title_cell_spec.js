@@ -2,8 +2,10 @@ import { GlFormInput } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import { visitUrl } from '~/lib/utils/url_utility';
 import WorkItemTitleCell from '~/work_items/table/components/work_item_title_cell.vue';
 import WorkItemTypeIcon from '~/work_items/components/work_item_type_icon.vue';
 import updateWorkItemMutation from '~/work_items/graphql/update_work_item.mutation.graphql';
@@ -12,24 +14,31 @@ import { updateWorkItemMutationResponse } from '../../mock_data';
 
 Vue.use(VueApollo);
 
+jest.mock('~/lib/utils/url_utility', () => ({
+  ...jest.requireActual('~/lib/utils/url_utility'),
+  visitUrl: jest.fn(),
+}));
+
 describe('WorkItemTitleCell', () => {
   let wrapper;
 
   const item = buildWorkItemNode(1, {
     title: 'Original title',
-    userPermissions: { updateWorkItem: true },
-  });
-  const itemWithoutEditPermission = buildWorkItemNode(2, {
-    title: 'Read-only title',
-    userPermissions: { updateWorkItem: false },
   });
 
   const defaultMutationHandler = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
   const mockToast = { show: jest.fn() };
 
-  const findPencilButton = () => wrapper.findByTestId('edit-title-button');
+  afterEach(() => {
+    wrapper?.destroy();
+  });
+
+  const findCellWrapper = () => wrapper.find('span');
+  const findPencilButton = () => wrapper.findByTestId('cell-edit-button');
   const findTitleInput = () => wrapper.findComponent(GlFormInput);
   const findTitleLink = () => wrapper.findByTestId('work-item-link');
+  const findTitle = () => wrapper.findByTestId('work-item-title');
+  const findConfidentialIcon = () => wrapper.findComponentByTestId('confidential-icon');
   const findWorkItemTypeIcon = () => wrapper.findComponent(WorkItemTypeIcon);
 
   const createComponent = ({ props = {}, mutationHandler = defaultMutationHandler } = {}) => {
@@ -37,6 +46,9 @@ describe('WorkItemTitleCell', () => {
 
     wrapper = mountExtended(WorkItemTitleCell, {
       apolloProvider,
+      directives: {
+        TooltipOnTruncate: createMockDirective('tooltip-on-truncate'),
+      },
       propsData: {
         item,
         ...props,
@@ -49,7 +61,7 @@ describe('WorkItemTitleCell', () => {
 
   describe('display mode', () => {
     beforeEach(() => {
-      createComponent();
+      createComponent({ props: { detailPanelEnabled: true } });
     });
 
     it('renders the work item type icon', () => {
@@ -64,7 +76,7 @@ describe('WorkItemTitleCell', () => {
       expect(findTitleLink().attributes('href')).toBe(item.webPath);
     });
 
-    it('renders the pencil button when user has update permission', () => {
+    it('renders the pencil button', () => {
       expect(findPencilButton().exists()).toBe(true);
       expect(findPencilButton().attributes('aria-label')).toBe('Edit title');
     });
@@ -74,13 +86,34 @@ describe('WorkItemTitleCell', () => {
     });
   });
 
-  describe('when user cannot update the work item', () => {
-    beforeEach(() => {
-      createComponent({ props: { item: itemWithoutEditPermission } });
+  describe('title', () => {
+    it('renders the title HTML without nested links', () => {
+      createComponent({
+        props: {
+          item: buildWorkItemNode(1, {
+            title: 'Fix `code` in #2',
+            titleHtml: 'Fix <code>code</code> in <a href="/issues/2">#2</a>',
+          }),
+        },
+      });
+
+      expect(findTitle().element.innerHTML).toBe('Fix <code>code</code> in #2');
+      expect(getBinding(findTitle().element, 'tooltip-on-truncate').value).toBe('Fix `code` in #2');
+    });
+  });
+
+  describe('confidential icon', () => {
+    it('is shown when the item is confidential', () => {
+      createComponent({ props: { item: buildWorkItemNode(1, { confidential: true }) } });
+
+      expect(findConfidentialIcon().props('name')).toBe('eye-slash');
+      expect(findConfidentialIcon().attributes('aria-label')).toBe('Confidential');
     });
 
-    it('does not render the pencil button', () => {
-      expect(findPencilButton().exists()).toBe(false);
+    it('is not shown when the item is not confidential', () => {
+      createComponent();
+
+      expect(findConfidentialIcon().exists()).toBe(false);
     });
   });
 
@@ -97,7 +130,7 @@ describe('WorkItemTitleCell', () => {
 
   describe('entering edit mode', () => {
     beforeEach(async () => {
-      createComponent();
+      createComponent({ props: { detailPanelEnabled: true } });
       await findPencilButton().trigger('click');
     });
 
@@ -110,11 +143,17 @@ describe('WorkItemTitleCell', () => {
       expect(findTitleInput().exists()).toBe(true);
       expect(findTitleInput().props('value')).toBe(item.title);
     });
+
+    it('does not open the panel when clicking inside the title input while editing', async () => {
+      await findTitleInput().trigger('click');
+
+      expect(wrapper.emitted('set-active-item')).toBeUndefined();
+    });
   });
 
   describe('canceling edit', () => {
     beforeEach(async () => {
-      createComponent();
+      createComponent({ props: { detailPanelEnabled: true } });
       await findPencilButton().trigger('click');
     });
 
@@ -141,7 +180,7 @@ describe('WorkItemTitleCell', () => {
 
   describe('validation', () => {
     beforeEach(async () => {
-      createComponent();
+      createComponent({ props: { detailPanelEnabled: true } });
       await findPencilButton().trigger('click');
     });
 
@@ -168,6 +207,10 @@ describe('WorkItemTitleCell', () => {
   });
 
   describe('saving title', () => {
+    beforeEach(() => {
+      visitUrl.mockClear();
+    });
+
     it('calls mutation with correct variables when saving via Enter key', async () => {
       const mutationHandler = jest.fn().mockResolvedValue({
         data: {
@@ -181,7 +224,7 @@ describe('WorkItemTitleCell', () => {
           },
         },
       });
-      createComponent({ mutationHandler });
+      createComponent({ mutationHandler, props: { detailPanelEnabled: true } });
 
       await findPencilButton().trigger('click');
       await nextTick();
@@ -197,13 +240,13 @@ describe('WorkItemTitleCell', () => {
           id: item.id,
           title: 'New title',
         },
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
 
     it('calls mutation with correct variables when saving via blur', async () => {
       const mutationHandler = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
-      createComponent({ mutationHandler });
+      createComponent({ mutationHandler, props: { detailPanelEnabled: true } });
 
       await findPencilButton().trigger('click');
       await nextTick();
@@ -219,26 +262,27 @@ describe('WorkItemTitleCell', () => {
           id: item.id,
           title: 'Changed title',
         },
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
     });
 
     it('does not call mutation when title unchanged', async () => {
       const mutationHandler = jest.fn();
-      createComponent({ mutationHandler });
+      createComponent({ mutationHandler, props: { detailPanelEnabled: true } });
 
       await findPencilButton().trigger('click');
       await findTitleInput().trigger('keydown', { key: 'Enter' });
       await nextTick();
 
       expect(mutationHandler).not.toHaveBeenCalled();
+      await waitForPromises();
     });
 
-    it('does not emit when mutation returns errors', async () => {
+    it('stays in edit mode with the typed title and shows toast when mutation returns errors', async () => {
       const mutationHandler = jest.fn().mockResolvedValue({
         data: { workItemUpdate: { workItem: null, errors: ['Error updating title'] } },
       });
-      createComponent({ mutationHandler });
+      createComponent({ mutationHandler, props: { detailPanelEnabled: true } });
 
       await findPencilButton().trigger('click');
       await nextTick();
@@ -251,11 +295,12 @@ describe('WorkItemTitleCell', () => {
 
       expect(mutationHandler).toHaveBeenCalled();
       expect(mockToast.show).toHaveBeenCalledWith('Something went wrong while updating the title.');
+      expect(findTitleInput().element.value).toBe('New title');
     });
 
-    it('does not emit when mutation throws error', async () => {
+    it('stays in edit mode with the typed title and shows toast when mutation throws error', async () => {
       const mutationHandler = jest.fn().mockRejectedValue(new Error('Network error'));
-      createComponent({ mutationHandler });
+      createComponent({ mutationHandler, props: { detailPanelEnabled: true } });
 
       await findPencilButton().trigger('click');
       await nextTick();
@@ -268,11 +313,12 @@ describe('WorkItemTitleCell', () => {
 
       expect(mutationHandler).toHaveBeenCalled();
       expect(mockToast.show).toHaveBeenCalledWith('Something went wrong while updating the title.');
+      expect(findTitleInput().element.value).toBe('New title');
     });
 
     it('does not save when Escape is pressed', async () => {
       const mutationHandler = jest.fn();
-      createComponent({ mutationHandler });
+      createComponent({ mutationHandler, props: { detailPanelEnabled: true } });
 
       await findPencilButton().trigger('click');
       await nextTick();
@@ -284,6 +330,82 @@ describe('WorkItemTitleCell', () => {
       await nextTick();
 
       expect(mutationHandler).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('detail panel drawer opening', () => {
+    describe('when detail panel is enabled', () => {
+      beforeEach(() => {
+        createComponent({ props: { detailPanelEnabled: true } });
+      });
+
+      it('opens the panel when cell is clicked', async () => {
+        await findCellWrapper().trigger('click');
+
+        expect(wrapper.emitted('set-active-item')).toEqual([[item]]);
+      });
+
+      it('prevents default navigation when opening the panel', () => {
+        const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+        const preventDefaultSpy = jest.spyOn(event, 'preventDefault');
+
+        findCellWrapper().element.dispatchEvent(event);
+
+        expect(preventDefaultSpy).toHaveBeenCalled();
+      });
+
+      it.each(['metaKey', 'ctrlKey', 'shiftKey'])(
+        'does not prevent default when %s is pressed, allowing browser to open in new tab',
+        (modifier) => {
+          const event = new MouseEvent('click', {
+            bubbles: true,
+            cancelable: true,
+            [modifier]: true,
+          });
+          const preventDefaultSpy = jest.spyOn(event, 'preventDefault');
+
+          findCellWrapper().element.dispatchEvent(event);
+
+          expect(wrapper.emitted('set-active-item')).toBeUndefined();
+          expect(preventDefaultSpy).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    describe('when detail panel is disabled', () => {
+      beforeEach(() => {
+        createComponent({ props: { detailPanelEnabled: false } });
+      });
+
+      it('link works as a normal href link', () => {
+        expect(findTitleLink().attributes('href')).toBe(item.webPath);
+      });
+
+      it('does not emit set-active-item or navigate on regular click', async () => {
+        await findTitleLink().trigger('click');
+
+        expect(wrapper.emitted('set-active-item')).toBeUndefined();
+        expect(visitUrl).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the work item is already active', () => {
+      beforeEach(() => {
+        createComponent({ props: { detailPanelEnabled: true, isActive: true } });
+      });
+
+      it('closes the panel when cell is clicked again', async () => {
+        await findCellWrapper().trigger('click');
+
+        expect(wrapper.emitted('set-active-item')).toEqual([[null]]);
+      });
+
+      it('does not close the panel when clicking inside the title input while editing', async () => {
+        await findPencilButton().trigger('click');
+        await findTitleInput().trigger('click');
+
+        expect(wrapper.emitted('set-active-item')).toEqual(undefined);
+      });
     });
   });
 });

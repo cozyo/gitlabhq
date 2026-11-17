@@ -4,6 +4,7 @@ import { __, s__ } from '~/locale';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_action';
 import { ignoreWhilePending } from '~/lib/utils/ignore_while_pending';
 import { clearDraft } from '~/lib/utils/autosave';
+import { showQuickActionMessages } from './quick_actions';
 import LineRangeHeadline from './line_range_headline.vue';
 import NoteForm from './note_form.vue';
 
@@ -59,7 +60,7 @@ export default {
     'discussion.shouldFocus': function focusOnRequest(shouldFocus) {
       if (!shouldFocus) return;
       this.$nextTick(() => {
-        this.$el.querySelector('textarea')?.focus();
+        this.$refs.noteForm.focus();
         this.store.setNewLineDiscussionFormAutofocus(this.discussion, false);
       });
     },
@@ -91,11 +92,13 @@ export default {
       this.store.startLineRangeEditing(this.discussion);
     },
     async saveNote(noteBody) {
-      await this.store.createLineDiscussion({
-        discussion: this.discussion,
-        noteBody,
-        showWhitespace: this.showWhitespace,
-      });
+      showQuickActionMessages(
+        await this.store.createLineDiscussion({
+          discussion: this.discussion,
+          noteBody,
+          showWhitespace: this.showWhitespace,
+        }),
+      );
     },
     async saveDraft(noteBody) {
       await this.store.createDraftLineDiscussion({
@@ -127,6 +130,7 @@ export default {
       />
     </line-range-headline>
     <note-form
+      ref="noteForm"
       :autosave-key="autosaveKey"
       :autofocus="discussion.shouldFocus"
       :note-body="discussion.noteBody"

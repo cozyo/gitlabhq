@@ -17,9 +17,7 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
   end
 
   def create_merge_request(source_branch)
-    create(:merge_request, source_branch: source_branch, target_branch: 'conflict-start', source_project: project, merge_status: :unchecked, reviewers: [user]) do |mr|
-      mr.mark_as_unmergeable
-    end
+    create(:merge_request, source_branch: source_branch, target_branch: 'conflict-start', source_project: project, merge_status: :unchecked, reviewers: [user], &:mark_as_unmergeable)
   end
 
   # Resolving conflicts commits to the source branch, so each example works on
@@ -28,6 +26,13 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
     "conflict-resolvable-#{SecureRandom.hex(4)}".tap do |name|
       project.repository.create_branch(name, 'conflict-resolvable')
     end
+  end
+
+  # Page requests share this thread's DB connection. A save that joins one of their transactions
+  # loses its after_commit callbacks, including the one that marks the new diff as the latest.
+  def reload_diff_once_requests_settle
+    wait_for_all_requests
+    block_and_wait_for_requests_complete { merge_request.reload_diff }
   end
 
   shared_examples 'conflicts are resolved in Interactive mode' do
@@ -45,7 +50,7 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
       find_button('Commit to source branch').send_keys(:return)
 
       expect(page).to have_content('All merge conflicts were resolved')
-      merge_request.reload_diff
+      reload_diff_once_requests_settle
 
       wait_for_requests
 
@@ -89,7 +94,7 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
       find_button('Commit to source branch').send_keys(:return)
 
       expect(page).to have_content('All merge conflicts were resolved')
-      merge_request.reload_diff
+      reload_diff_once_requests_settle
 
       wait_for_requests
 
@@ -163,8 +168,7 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
         end
       end
 
-      # TODO: https://gitlab.com/gitlab-org/gitlab-foss/issues/48034
-      xit 'conflicts are resolved in Edit inline mode' do
+      it 'conflicts are resolved in Edit inline mode', skip: 'https://gitlab.com/gitlab-org/gitlab-foss/issues/48034' do
         within find('.files-wrapper .diff-file', text: 'files/markdown/ruby-style-guide.md') do
           wait_for_requests
           find('.files-wrapper .diff-file pre')

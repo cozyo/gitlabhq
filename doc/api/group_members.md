@@ -1,7 +1,7 @@
 ---
 stage: Runtime
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Groups members API
 ---
 
@@ -256,7 +256,8 @@ To update or remove a custom role from a group member, pass an empty `member_rol
 curl --request PUT \
   --header "Content-Type: application/json" \
   --header "Authorization: Bearer <your_access_token>" \
-  --data '{"member_role_id": null, "access_level": 10}' "https://gitlab.example.com/api/v4/groups/<group_id>/members/<user_id>"
+  --data '{"member_role_id": null, "access_level": 10}' \
+  --url "https://gitlab.example.com/api/v4/groups/<group_id>/members/<user_id>"
 ```
 
 Example response:
@@ -564,6 +565,12 @@ Example response:
 
 ## Remove a billable group member
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269434) in GitLab 19.7.
+
+{{< /history >}}
+
 Removes a specified billable member from a group and its subgroups and projects.
 
 The user does not need to be a group member to qualify for removal.
@@ -572,6 +579,12 @@ still use this API endpoint to remove them.
 
 > [!note]
 > Member removal is handled asynchronously, so the changes complete in a few minutes.
+
+This endpoint is [rate limited](../rate_limits/api/groups.md#configure-rate-limits-on-deleting-group-members).
+By default, each user can make 60 requests every minute for each group.
+Requests over the limit return `429 Too Many Requests`, and the user is not scheduled for removal.
+To remove the remaining users, wait for the time in the `Retry-After` header,
+then retry only the requests that returned `429`.
 
 ```plaintext
 DELETE /groups/:id/billable_members/:user_id
@@ -633,7 +646,7 @@ POST /groups/:id/members
 | `id`             | integer or string | yes                                | The ID or [URL-encoded path of the group](rest/_index.md#namespaced-paths). |
 | `user_id`        | integer or string | yes, if `username` is not provided | The user ID of the new member or multiple IDs separated by commas. |
 | `username`       | string            | yes, if `user_id` is not provided  | The username of the new member or multiple usernames separated by commas. |
-| `access_level`   | integer           | yes                                | A valid [access level](../user/permissions.md#default-roles) Possible values: `0` (No access), `5` (Minimal access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), `50` (Owner). Default: `30`. |
+| `access_level`   | integer           | yes                                | A valid [access level](../user/permissions.md#default-roles). Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). On Premium and Ultimate, `5` (Minimal access) is also valid when `id` is a top-level group. |
 | `expires_at`     | string            | no                                 | A date string in the format `YEAR-MONTH-DAY`. |
 | `invite_source`  | string            | no                                 | The source of the invitation that starts the member creation process. GitLab team members can view more information in this confidential issue: `https://gitlab.com/gitlab-org/gitlab/-/issues/327120>`. |
 | `member_role_id` | integer           | no                                 | Ultimate only. The ID of a custom member role. |
@@ -641,7 +654,8 @@ POST /groups/:id/members
 ```shell
 curl --request POST \
      --header "PRIVATE-TOKEN: <your_access_token>" \
-     --data "user_id=1&access_level=30" "https://gitlab.example.com/api/v4/groups/:id/members"
+     --data "user_id=1&access_level=30" \
+     --url "https://gitlab.example.com/api/v4/groups/:id/members"
 ```
 
 Example response:
@@ -681,7 +695,8 @@ Example of queueing a single user:
 ```shell
 curl --request POST \
      --header "PRIVATE-TOKEN: <your_access_token>" \
-     --data "user_id=1&access_level=30" "https://gitlab.example.com/api/v4/groups/:id/members"
+     --data "user_id=1&access_level=30" \
+     --url "https://gitlab.example.com/api/v4/groups/:id/members"
 ```
 
 ```json
@@ -697,10 +712,12 @@ Example of queueing multiple users:
 ```shell
 curl --request POST \
      --header "PRIVATE-TOKEN: <your_access_token>" \
-     --data "user_id=1,2&access_level=30" "https://gitlab.example.com/api/v4/groups/:id/members"
+     --data "user_id=1,2&access_level=30" \
+     --url "https://gitlab.example.com/api/v4/groups/:id/members"
 curl --request POST \
      --header "PRIVATE-TOKEN: <your_access_token>" \
-     --data "user_id=1,2&access_level=30" "https://gitlab.example.com/api/v4/projects/:id/members"
+     --data "user_id=1,2&access_level=30" \
+     --url "https://gitlab.example.com/api/v4/projects/:id/members"
 ```
 
 ```json
@@ -725,7 +742,7 @@ PUT /groups/:id/members/:user_id
 | ---------------- | ----------------- | -------- | ----------- |
 | `id`             | integer or string | yes      | The ID or [URL-encoded path of the group](rest/_index.md#namespaced-paths). |
 | `user_id`        | integer           | yes      | The user ID of the member. |
-| `access_level`   | integer           | yes       | A valid [access level](../user/permissions.md#default-roles) Possible values: `0` (No access), `5` (Minimal access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), `50` (Owner), `60` (Admin). Default: `30`. |
+| `access_level`   | integer           | yes       | A valid [access level](../user/permissions.md#default-roles). Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). On Premium and Ultimate, `5` (Minimal access) is also valid when `id` is a top-level group. |
 | `expires_at`     | string            | no       | A date string in the format `YEAR-MONTH-DAY`. |
 | `member_role_id` | integer           | no       | Ultimate only. The ID of a custom member role. If no value is specified, removes all roles. |
 

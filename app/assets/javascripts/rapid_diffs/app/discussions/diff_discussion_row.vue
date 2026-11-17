@@ -36,7 +36,7 @@ export default {
       default: false,
     },
   },
-  emits: ['empty', 'highlight', 'clear-highlight', 'start-thread'],
+  emits: ['empty', 'hide', 'highlight', 'clear-highlight', 'start-thread'],
   computed: {
     positions() {
       if (!this.parallel || (this.oldLine && this.newLine && !this.changed)) {
@@ -89,6 +89,9 @@ export default {
     },
     allResolved(resolved) {
       this.setHidden(resolved);
+    },
+    allHidden(hidden) {
+      if (hidden) this.$emit('hide');
     },
   },
   mounted() {

@@ -161,7 +161,7 @@ export default {
     <slot name="prepend"></slot>
     <gl-button
       v-if="!isEmpty && showCopyButton"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :aria-label="$options.BTN_COPY_CONTENTS_TITLE"
       :title="$options.BTN_COPY_CONTENTS_TITLE"
       :disabled="copyDisabled"
@@ -175,7 +175,7 @@ export default {
     />
     <gl-button
       v-if="!isEmpty && !isBinary"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :aria-label="$options.BTN_RAW_TITLE"
       :title="$options.BTN_RAW_TITLE"
       :href="rawPath"
@@ -186,7 +186,7 @@ export default {
     />
     <gl-disclosure-dropdown
       v-if="showDownloadDropdown"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :title="$options.BTN_DOWNLOAD_TITLE"
       :aria-label="$options.BTN_DOWNLOAD_TITLE"
       :items="downloadDropdownItems"
@@ -197,7 +197,7 @@ export default {
     />
     <gl-button
       v-else-if="!isEmpty && canDownloadCode"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :aria-label="$options.BTN_DOWNLOAD_TITLE"
       :title="$options.BTN_DOWNLOAD_TITLE"
       :href="downloadUrl"
@@ -209,7 +209,7 @@ export default {
     />
     <gl-button
       v-if="!isEmpty && isPdfFile"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :aria-label="s__('BlobViewer|Open in a new window')"
       :title="s__('BlobViewer|Open in a new window')"
       :href="openInNewWindowUrl"
@@ -222,7 +222,7 @@ export default {
     />
     <gl-button
       v-if="environmentName && environmentPath"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :aria-label="environmentTitle"
       :title="environmentTitle"
       :href="environmentPath"

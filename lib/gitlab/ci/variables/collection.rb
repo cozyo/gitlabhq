@@ -5,6 +5,11 @@ module Gitlab
     module Variables
       class Collection
         include Enumerable
+        include Gitlab::Utils::StrongMemoize
+
+        MAX_EXPANDED_SIZE = 10.megabytes
+
+        ExpandedSizeLimitError = Class.new(StandardError)
 
         attr_reader :errors
 
@@ -23,10 +28,29 @@ module Gitlab
           end
         end
 
+        def self.expanded_size_limit_enabled?
+          Gitlab::SafeRequestStore.fetch(:ci_variable_expansion_size_limit_enabled) do
+            Feature.enabled?(:ci_variable_expansion_size_limit, :instance)
+          end
+        end
+
+        def self.check_expanded_size!(size)
+          raise ExpandedSizeLimitError if size > MAX_EXPANDED_SIZE && expanded_size_limit_enabled?
+        end
+
+        def self.log_expanded_size_limit_exceeded(**attributes)
+          Gitlab::AppJsonLogger.info(
+            message: 'CI variable expansion size limit exceeded',
+            expanded_size_limit: MAX_EXPANDED_SIZE,
+            **attributes
+          )
+        end
+
         def initialize(variables = [], errors = nil)
           @variables = []
           @variables_by_key = Hash.new { |h, k| h[k] = [] }
           @errors = errors
+          @expanded_size = 0
 
           variables.each { |variable| append(variable) }
         end
@@ -121,9 +145,21 @@ module Gitlab
 
             # expand variables as they are added
             variable = item.to_runner_variable
-            variable[:value] = new_collection.expand_value(variable[:value], keep_undefined: keep_undefined,
-              expand_file_refs: expand_file_refs,
-              expand_raw_refs: expand_raw_refs)
+
+            begin
+              variable[:value] = new_collection.expand_value(variable[:value], keep_undefined: keep_undefined,
+                expand_file_refs: expand_file_refs,
+                expand_raw_refs: expand_raw_refs)
+            rescue ExpandedSizeLimitError
+              self.class.log_expanded_size_limit_exceeded(
+                expanded_size: new_collection.expanded_size, variable_key: variable[:key]
+              )
+              limit = ActiveSupport::NumberHelper.number_to_human_size(MAX_EXPANDED_SIZE)
+
+              return self.class.new(self,
+                "expanded variables exceed the limit of #{limit} at variable `#{variable[:key]}`")
+            end
+
             new_collection.append(variable)
           end
 
@@ -136,9 +172,10 @@ module Gitlab
 
         protected
 
+        attr_reader :expanded_size
+
         def expand_value(value, keep_undefined: false, expand_file_refs: true, expand_raw_refs: true)
-          value.gsub(Item::VARIABLES_REGEXP) do
-            match = Regexp.last_match # it is either a valid variable definition or a ($$ / %%)
+          gsub_within_limit(value) do |match| # it is either a valid variable definition or a ($$ / %%)
             full_match = match[0]
             variable_name = match[:key]
 
@@ -182,6 +219,27 @@ module Gitlab
         private
 
         attr_reader :variables
+
+        def gsub_within_limit(value)
+          return value.gsub(Item::VARIABLES_REGEXP) { yield(Regexp.last_match) } unless expanded_size_limit_enabled?
+
+          value.gsub(Item::VARIABLES_REGEXP) do
+            replacement = yield(Regexp.last_match)
+            track_and_check_expanded_size(replacement)
+            replacement
+          end
+        end
+
+        def expanded_size_limit_enabled?
+          self.class.expanded_size_limit_enabled?
+        end
+        strong_memoize_attr :expanded_size_limit_enabled?
+
+        def track_and_check_expanded_size(replacement)
+          @expanded_size += replacement.to_s.bytesize
+
+          self.class.check_expanded_size!(@expanded_size)
+        end
       end
     end
   end

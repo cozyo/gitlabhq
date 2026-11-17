@@ -109,8 +109,7 @@ RSpec.describe API::OfflineTransfers, feature_category: :importers do
             bucket: bucket,
             provider: provider,
             credentials: expected_credentials
-          },
-          current_organization.id
+          }
         )
 
         request
@@ -145,8 +144,7 @@ RSpec.describe API::OfflineTransfers, feature_category: :importers do
               bucket: bucket,
               provider: provider,
               credentials: credentials
-            },
-            current_organization.id
+            }
           )
 
           request
@@ -167,8 +165,7 @@ RSpec.describe API::OfflineTransfers, feature_category: :importers do
               bucket: bucket,
               provider: provider,
               credentials: credentials
-            },
-            current_organization.id
+            }
           )
 
           request

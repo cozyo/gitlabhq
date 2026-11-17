@@ -24,9 +24,9 @@ ENV["GITLAB_LOAD_WIP_CUSTOM_ABILITIES"] = 'true'
 
 require_relative '../config/environment'
 
-# Rails 8 draws routes lazily, so API::API may not be loaded when grape-path-helpers
-# memoizes its api_v4_*_path helpers. Draw them at boot as Rails 7.2 does.
-Rails.application.reload_routes_unless_loaded if Gitlab.next_rails?
+# Rails draws routes lazily, so API::API may not be loaded when grape-path-helpers
+# memoizes its api_v4_*_path helpers. Draw them at boot instead.
+Rails.application.reload_routes_unless_loaded
 
 require 'rspec/mocks'
 require 'rspec/rails'
@@ -39,6 +39,8 @@ require 'parslet/rig/rspec'
 require 'axe-rspec'
 
 require 'gitlab/rspec_flaky'
+require 'gitlab/utils/eq_html_matcher'
+require 'gitlab/utils/malicious_regexp_shared_examples'
 
 branch_can_be_profiled = ENV['CI_COMMIT_REF_NAME'] == 'master' || ENV['CI_COMMIT_REF_NAME']&.include?('rspec-profile')
 
@@ -64,6 +66,10 @@ Dir[Rails.root.join("spec/support/helpers/*.rb")].each { |f| require f }
 Dir[Rails.root.join("spec/support/shared_contexts/*.rb")].each { |f| require f }
 Dir[Rails.root.join("spec/support/shared_examples/*.rb")].each { |f| require f }
 Dir[Rails.root.join("spec/support/**/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/spec/support/helpers/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/spec/support/shared_contexts/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/spec/support/shared_examples/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/spec/support/**/*.rb")].each { |f| require f }
 
 require_relative '../tooling/quality/test_level'
 
@@ -311,6 +317,14 @@ RSpec.configure do |config|
       # breaking feature specs that interact with sidebar sections.
       stub_feature_flags(hide_unpinned_sidebar_items: false)
 
+      # The frontend does not mount #js-repository-app yet (work_items/630951);
+      # enabling it by default would break repository feature specs.
+      stub_feature_flags(repository_single_vue_app: false)
+
+      # The Duo Chat MFE POC replaces the native agentic chat in the AI panel;
+      # enabling it by default would break the Duo Chat feature specs.
+      stub_feature_flags(mfe_duo_chat_poc: false)
+
       # Handle dynamic partitions creation
       stub_feature_flags(disallow_database_ddl_feature_flags: false)
 
@@ -433,14 +447,12 @@ RSpec.configure do |config|
   # previous test runs may have left some resources throttled
   config.before do
     ::Gitlab::ExclusiveLease.reset_all!("el:throttle:*")
-    # data_isolation is checked on every organizations query, and attr_encrypted_multi_key_decrypt
-    # on every attr_encrypted read, causing them to appear in exception payloads via
-    # feature_flag_states. Suppress them to avoid polluting exception log assertions.
+    # data_isolation is checked on every organizations query, causing it to appear in exception
+    # payloads via feature_flag_states. Suppress it to avoid polluting exception log assertions.
     # See: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226037
     RequestStore.delete(:feature_flag_events)
     allow(Feature).to receive(:log_feature_flag_states?).and_call_original
     allow(Feature).to receive(:log_feature_flag_states?).with(:data_isolation).and_return(false)
-    allow(Feature).to receive(:log_feature_flag_states?).with(:attr_encrypted_multi_key_decrypt).and_return(false)
   end
 
   config.before(:example, :assume_throttled) do |example|
@@ -455,7 +467,7 @@ RSpec.configure do |config|
   end
 
   config.around do |example|
-    # Wrap each example in it's own context to make sure the contexts don't
+    # Wrap each example in its own context to make sure the contexts don't
     # leak
     Gitlab::ApplicationContext.with_raw_context { example.run }
   end
@@ -496,7 +508,7 @@ RSpec.configure do |config|
     Gitlab::QueryLimiting.enable!
 
     # Reset ActiveSupport::CurrentAttributes models
-    ActiveSupport::CurrentAttributes.reset_all
+    ActiveSupport::CurrentAttributes.clear_all
   end
 
   config.before(:example, :mailer) do

@@ -557,6 +557,52 @@ RSpec.describe Gitlab::ContentSecurityPolicy::ConfigLoader, feature_category: :s
       end
     end
 
+    describe 'MFE dev server origin' do
+      let(:mfe_server_origin) { 'http://localhost:4001' }
+      let(:mfe_directive_names) { %w[connect_src script_src style_src font_src] }
+      let(:mfe_directives) { directives.values_at(*mfe_directive_names) }
+
+      before do
+        stub_env('MFE_SERVER_ORIGIN', mfe_server_origin)
+      end
+
+      context 'when in development' do
+        before do
+          stub_rails_env('development')
+        end
+
+        it 'adds MFE_SERVER_ORIGIN to connect-src, script-src, style-src and font-src' do
+          expect(mfe_directives).to all(include(mfe_server_origin))
+        end
+
+        it 'does not add MFE_SERVER_ORIGIN to default-src' do
+          expect(directives['default_src']).to eq("'self'")
+        end
+
+        context 'when MFE_SERVER_ORIGIN is blank' do
+          let(:mfe_server_origin) { '' }
+
+          it 'leaves the directives unchanged' do
+            expected = mfe_directives
+
+            stub_env('MFE_SERVER_ORIGIN', nil)
+
+            expect(described_class.default_directives.values_at(*mfe_directive_names)).to eq(expected)
+          end
+        end
+      end
+
+      context 'when in production' do
+        before do
+          stub_rails_env('production')
+        end
+
+        it 'does not add MFE_SERVER_ORIGIN to CSP' do
+          expect(mfe_directives).to all(exclude(mfe_server_origin))
+        end
+      end
+    end
+
     context 'Snowplow Micro event collector' do
       let(:snowplow_micro_hostname) { 'localhost:9091' }
       let(:snowplow_micro_url) { "http://#{snowplow_micro_hostname}/" }

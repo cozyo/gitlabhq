@@ -18,6 +18,13 @@ module Integrations
 
     TAG_KEY_VALUE_RE = %r{\A [\w-]+ : .*\S.* \z}x
 
+    # Datadog receives every pipeline and job event, so it has its own budget
+    # and cannot exhaust the shared one.
+    override :execution_budget_key
+    def execution_budget_key
+      :integration_executions_datadog
+    end
+
     # The config is divided in two sections:
     # - General account configuration, which allows setting up a Datadog site and API key
     # - CI Visibility configuration, which is specific to job & pipeline events

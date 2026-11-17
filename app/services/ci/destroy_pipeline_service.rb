@@ -41,7 +41,6 @@ module Ci
 
     def check_rate_limit(pipeline)
       return unless current_user
-      return unless Feature.enabled?(:rate_limit_pipeline_delete, pipeline.project)
 
       limit = throttled_limit(pipeline)
       return unless limit
@@ -120,15 +119,24 @@ module Ci
     # ci_builds records are deleted using ON DELETE CASCADE from ci_pipelines
     #
     def destroy_all_records(pipeline)
-      pipeline.destroy!
+      destroy_pipeline(pipeline)
     rescue ActiveRecord::StaleObjectError
       force_destroy_all_records(pipeline)
     end
 
     def force_destroy_all_records(pipeline)
-      pipeline.reset.destroy!
+      pipeline.reset
+      destroy_pipeline(pipeline)
     rescue ActiveRecord::RecordNotFound
       # concurrent destroy, carry on
+    end
+
+    def destroy_pipeline(pipeline)
+      # Primary, so artifacts uploaded just before the delete are not missed on a lagging replica
+      # and cascade-deleted without a Ci::DeletedObject.
+      ::Gitlab::Database::LoadBalancing::SessionMap.current(::Ci::ApplicationRecord.load_balancer).use_primary do
+        pipeline.destroy_with_job_artifacts_first!
+      end
     end
   end
 end

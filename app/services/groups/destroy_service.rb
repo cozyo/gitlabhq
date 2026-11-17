@@ -3,8 +3,12 @@
 module Groups
   class DestroyService < Groups::BaseService
     include Namespaces::DeletionFailureTracking
+    include Gitlab::HandlesRemovalOf
 
     DestroyError = Class.new(StandardError)
+
+    # Deleted by the EE `before_group_destroy`. Without EE the tables stay empty.
+    handles_removal_of :workforce_hierarchies, :workforce_people
 
     def async_execute
       return UnauthorizedError unless authorize_group_deletion
@@ -49,6 +53,7 @@ module Groups
 
       destroy_associated_users
       ::Import::BulkImports::RemoveExportUploadsService.new(group).execute
+      before_group_destroy
 
       # Not dead code: closes a silent-failure path where a before_destroy
       # callback aborts without raising. Errors can be blank (some abort
@@ -67,6 +72,9 @@ module Groups
     # rubocop: enable CodeReuse/ActiveRecord
 
     private
+
+    # Overridden in EE
+    def before_group_destroy; end
 
     def authorize_group_deletion
       raise DestroyError, "You can't delete this group because you're blocked." if current_user.blocked?
@@ -116,7 +124,12 @@ module Groups
       end
     end
 
+    # The share delete triggers queue refreshes for both kinds of share, so this is only needed while either
+    # group's Sidekiq producers are on.
     def prepare_authorization_refresh
+      return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects) &&
+        Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:memberships)
+
       project_ids = obtain_project_ids_for_authorization_refresh
       return if project_ids.blank?
 

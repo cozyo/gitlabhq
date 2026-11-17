@@ -15,7 +15,6 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
   end
 
   before do
-    stub_feature_flags(granular_personal_access_tokens: true)
     sign_in(user)
     visit granular_new_user_settings_personal_access_tokens_path
   end

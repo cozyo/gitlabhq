@@ -57,6 +57,13 @@ describe('MenuSection component', () => {
     expect(findNavItems()).toHaveLength(2);
   });
 
+  it('emits `nav-link-click` when a subitem link is clicked', () => {
+    createWrapper({ title: 'Asdf', items: [{ title: 'Item1', href: '/item1' }] });
+    findNavItems().at(0).vm.$emit('nav-link-click');
+
+    expect(wrapper.emitted('nav-link-click')).toHaveLength(1);
+  });
+
   it('associates button with list with aria-controls', () => {
     createWrapper({ title: 'Asdf' });
     expect(findNavItem().attributes('aria-controls')).toBe('asdf');
@@ -68,6 +75,40 @@ describe('MenuSection component', () => {
       it('is expanded', () => {
         createWrapper({ title: 'Asdf', is_active: true });
         expect(findNavItem().props('expanded')).toBe(true);
+        expect(findCollapse().props('visible')).toBe(true);
+      });
+    });
+
+    describe('when active and set to collapse', () => {
+      beforeEach(() => {
+        createWrapper({ title: 'Asdf', is_active: true }, { collapseActive: true });
+      });
+
+      it('is not expanded', () => {
+        expect(findNavItem().props('expanded')).toBe(false);
+        expect(findCollapse().props('visible')).toBe(false);
+      });
+
+      it('shows the section header as active', () => {
+        expect(findNavItem().props('selected')).toBe(true);
+      });
+
+      it('expands when no longer set to collapse', async () => {
+        wrapper.setProps({ collapseActive: false });
+        await nextTick();
+
+        expect(findCollapse().props('visible')).toBe(true);
+        expect(findNavItem().props('selected')).toBe(false);
+      });
+    });
+
+    describe('when not active and collapseActive changes', () => {
+      it('keeps its own expanded state', async () => {
+        createWrapper({ title: 'Asdf' }, { expanded: true, collapseActive: false });
+
+        wrapper.setProps({ collapseActive: true });
+        await nextTick();
+
         expect(findCollapse().props('visible')).toBe(true);
       });
     });
@@ -93,6 +134,7 @@ describe('MenuSection component', () => {
         createWrapper({ title: 'Asdf' }, { expanded: true }, { isIconOnly: true });
         expect(findNavItem().props('isIconOnly')).toBe(true);
         expect(findCollapse().classes()).toContain('gl-hidden');
+        expect(findCollapse().props('visible')).toBe(true);
       });
     });
 
@@ -105,6 +147,7 @@ describe('MenuSection component', () => {
         await nextTick();
 
         expect(findCollapse().classes()).not.toContain('gl-hidden');
+        expect(findCollapse().props('visible')).toBe(true);
       });
     });
 
@@ -166,6 +209,21 @@ describe('MenuSection component', () => {
       createWrapper({ title: 'Asdf' });
 
       expect(findTitleLabel().classes()).not.toContain('gl-font-bold');
+    });
+  });
+
+  describe('revealChevronOnHover prop', () => {
+    it('marks the header as the hover context when true', () => {
+      createWrapper({ title: 'Asdf' }, { revealChevronOnHover: true });
+
+      expect(findNavItem().classes()).toContain('super-sidebar-category-toggle');
+      expect(wrapper.findByTestId('nav-item-chevron').exists()).toBe(true);
+    });
+
+    it('does not mark the header as the hover context by default', () => {
+      createWrapper({ title: 'Asdf' });
+
+      expect(findNavItem().classes()).not.toContain('super-sidebar-category-toggle');
     });
   });
 

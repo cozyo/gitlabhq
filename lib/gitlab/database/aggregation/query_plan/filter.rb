@@ -5,8 +5,18 @@ module Gitlab
     module Aggregation
       class QueryPlan
         class Filter < BasePart
+          # Values as given in the request. The formatter can drop values it does not
+          # recognize, so validation must run against these rather than the formatted ones.
+          attr_reader :raw_values
+
           def initialize(definition, configuration, query_plan:)
+            @raw_values = configuration[:values]
             super(definition, format_configuration(definition, configuration), query_plan: query_plan)
+          end
+
+          # Values after the formatter, the ones the query uses.
+          def values
+            configuration[:values]
           end
 
           private

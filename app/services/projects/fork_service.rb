@@ -19,7 +19,7 @@ module Projects
     end
 
     def valid_fork_target?(namespace = target_namespace)
-      return true if current_user.admin?
+      return true if current_user.can_admin_all_resources?
 
       valid_fork_targets.include?(namespace)
     end
@@ -56,6 +56,17 @@ module Projects
     end
 
     def fork_new_project
+      if object_pool_required? && @project.repository.mvcc_reference_backend?
+        return ServiceResponse.error(
+          message: _(
+            "This project can't be forked because the source repository uses the MVCC " \
+              "reference backend, which doesn't support the object pools that forks use. " \
+              "Contact your administrator."
+          ),
+          reason: :mvcc_reference_backend
+        )
+      end
+
       new_project = CreateService.new(current_user, new_fork_params).execute
 
       unless new_project.persisted?
@@ -104,15 +115,17 @@ module Projects
 
       new_params[:mr_default_target_self] = target_mr_default_target_self unless target_mr_default_target_self.nil?
 
-      if !@project.forked? && @project.git_objects_poolable? && @project.pool_repository_reusable?
-        new_params[:pool_repository] = @project.ensure_pool_repository
-      end
+      new_params[:pool_repository] = @project.ensure_pool_repository if object_pool_required?
 
       new_params
     end
 
+    def object_pool_required?
+      !@project.forked? && @project.git_objects_poolable? && @project.pool_repository_reusable?
+    end
+
     def allowed_fork?
-      current_user.can?(:fork_project, @project)
+      Ability.allowed?(current_user, :fork_project, @project)
     end
 
     def fork_network

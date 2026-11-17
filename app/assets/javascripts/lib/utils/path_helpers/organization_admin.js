@@ -122,3 +122,94 @@ export const editOrganizationAdminSettingsIntegrationPath = /*#__PURE__*/ __jsr.
  */
 export const organizationAdminSettingsIntegrationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"settings"],[2,[7,"/"],[2,[6,"integrations"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/admin/settings/hooks/:id/test(.:format)`
+ * - Path helper: `test_organization_admin_settings_hook_path`
+ * - URL helper: `test_organization_admin_settings_hook_url`
+ * - controller#action: `admin/organizations/hooks#test`
+ *
+ * @param {any} organizationPath
+ * @param {any} id
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const testOrganizationAdminSettingsHookPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"settings"],[2,[7,"/"],[2,[6,"hooks"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"test"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/admin/settings/hooks/:hook_id/hook_logs/:id/retry(.:format)`
+ * - Path helper: `retry_organization_admin_settings_hook_hook_log_path`
+ * - URL helper: `retry_organization_admin_settings_hook_hook_log_url`
+ * - controller#action: `admin/organizations/hook_logs#retry`
+ *
+ * @param {any} organizationPath
+ * @param {any} hookId
+ * @param {any} id
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const retryOrganizationAdminSettingsHookHookLogPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"hook_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"settings"],[2,[7,"/"],[2,[6,"hooks"],[2,[7,"/"],[2,[3,"hook_id"],[2,[7,"/"],[2,[6,"hook_logs"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"retry"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/admin/settings/hooks/:hook_id/hook_logs/:id(.:format)`
+ * - Path helper: `organization_admin_settings_hook_hook_log_path`
+ * - URL helper: `organization_admin_settings_hook_hook_log_url`
+ * - controller#action: `admin/organizations/hook_logs#show`
+ *
+ * @param {any} organizationPath
+ * @param {any} hookId
+ * @param {any} id
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const organizationAdminSettingsHookHookLogPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"hook_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"settings"],[2,[7,"/"],[2,[6,"hooks"],[2,[7,"/"],[2,[3,"hook_id"],[2,[7,"/"],[2,[6,"hook_logs"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/admin/settings/hooks(.:format)`
+ * - Path helper: `organization_admin_settings_hooks_path`
+ * - URL helper: `organization_admin_settings_hooks_url`
+ * - controller#action: `admin/organizations/hooks#index`
+ *
+ * @param {any} organizationPath
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const organizationAdminSettingsHooksPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"settings"],[2,[7,"/"],[2,[6,"hooks"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/admin/settings/hooks/:id/edit(.:format)`
+ * - Path helper: `edit_organization_admin_settings_hook_path`
+ * - URL helper: `edit_organization_admin_settings_hook_url`
+ * - controller#action: `admin/organizations/hooks#edit`
+ *
+ * @param {any} organizationPath
+ * @param {any} id
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const editOrganizationAdminSettingsHookPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"settings"],[2,[7,"/"],[2,[6,"hooks"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/admin/settings/hooks/:id(.:format)`
+ * - Path helper: `organization_admin_settings_hook_path`
+ * - URL helper: `organization_admin_settings_hook_url`
+ * - controller#action: `admin/organizations/hooks#update`
+ *
+ * @param {any} organizationPath
+ * @param {any} id
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const organizationAdminSettingsHookPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"settings"],[2,[7,"/"],[2,[6,"hooks"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
+

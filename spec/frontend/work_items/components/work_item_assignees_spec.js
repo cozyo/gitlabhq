@@ -17,7 +17,7 @@ import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_help
 import { mockTracking } from 'helpers/tracking_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import {
-  updateWorkItemMutationResponse,
+  updateWorkItemMutationResponseFactory,
   workItemResponseFactory,
   projectMembersAutocompleteResponseWithCurrentUser,
   mockAssignees,
@@ -29,6 +29,8 @@ import {
 } from 'ee_else_ce_jest/work_items/mock_data';
 import { i18n, TRACKING_CATEGORY_SHOW, NEW_WORK_ITEM_IID } from '~/work_items/constants';
 import { ISSUE_MR_CHANGE_ASSIGNEE } from '~/behaviors/shortcuts/keybindings';
+
+const updateWorkItemMutationResponse = updateWorkItemMutationResponseFactory();
 
 describe('WorkItemAssignees component', () => {
   Vue.use(VueApollo);
@@ -297,7 +299,7 @@ describe('WorkItemAssignees component', () => {
             assigneeIds: [currentUser.id],
           },
         },
-        useWorkItemFeatures: false,
+        useWorkItemFeatures: true,
       });
 
       expect(findAssigneeList().props('users')).toHaveLength(1);
@@ -498,33 +500,6 @@ describe('WorkItemAssignees component', () => {
 
       expect(findSidebarDropdownWidget().props('showFooter')).toBe(true);
       expect(findInviteMembersTrigger().exists()).toBe(true);
-    });
-  });
-
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    beforeEach(async () => {
-      createComponent({
-        assignees: [],
-        canUpdate: true,
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-      await waitForPromises();
-    });
-
-    it('passes useWorkItemFeatures as true to the mutation', async () => {
-      const { currentUser } = currentUserResponse.data;
-      findAssignSelfButton().vm.$emit('click', new MouseEvent('click'));
-      await nextTick();
-
-      expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          assigneesWidget: {
-            assigneeIds: [currentUser.id],
-          },
-        },
-        useWorkItemFeatures: true,
-      });
     });
   });
 });

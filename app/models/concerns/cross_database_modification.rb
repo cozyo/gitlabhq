@@ -36,9 +36,10 @@ module CrossDatabaseModification
     end
 
     def initialize(subject, gitlab_schema)
-      @subject = subject
       @gitlab_schema = gitlab_schema
-      @subject.gitlab_transactions_stack.push(gitlab_schema)
+      # Keep the pushing thread's stack: specs that share a connection can finish this record on another thread.
+      @gitlab_transactions_stack = subject.gitlab_transactions_stack
+      @gitlab_transactions_stack.push(gitlab_schema)
 
       self.class.log_gitlab_transactions_stack(action: :after_push)
     end
@@ -48,7 +49,7 @@ module CrossDatabaseModification
         @done = true
 
         self.class.log_gitlab_transactions_stack(action: :before_pop)
-        @subject.gitlab_transactions_stack.pop
+        @gitlab_transactions_stack.pop
       end
 
       true

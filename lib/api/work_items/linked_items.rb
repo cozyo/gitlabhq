@@ -3,7 +3,9 @@
 module API
   module WorkItems
     class LinkedItems < ::API::Base
-      include PaginationParams
+      include APIGuard
+
+      allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
       before { authenticate! }
       before { check_work_item_rest_api_feature_flag! }
@@ -12,6 +14,7 @@ module API
       urgency :low
 
       helpers ::API::Helpers::WorkItems::ShowParams
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::WorkItems::Authorization
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
@@ -24,7 +27,7 @@ module API
             desc: 'Filter linked items by state. Supported values: opened, closed.'
           optional :link_type, type: String, values: ::WorkItems::RelatedWorkItemLink.available_link_types,
             desc: 'Filter by link type. Returns all link types if omitted.'
-          use :pagination
+          use :work_items_cursor_pagination_params
         end
       end
 
@@ -35,7 +38,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List linked items of a work item.' do
-            detail 'Get a paginated list of items linked to a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of items linked to a work item in a namespace. ' \
               'Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::WorkItems::LinkedWorkItem
@@ -66,7 +70,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List linked items of a work item in a project.' do
-            detail 'Get a paginated list of items linked to a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of items linked to a work item in a project.'
             hidden true
             success ::API::Entities::WorkItems::LinkedWorkItem
             failure FAILURE_RESPONSES
@@ -81,7 +86,7 @@ module API
             permissions: :read_work_item,
             boundary_type: :project
           get ':work_item_iid/linked_items' do
-            parent_work_item = work_item_for!(find_project!(params[:id]), params[:work_item_iid])
+            parent_work_item = work_item_for!(user_project, params[:work_item_iid])
 
             render_linked_items_for(parent_work_item, link_type: params[:link_type])
           end
@@ -95,7 +100,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List linked items of a work item in a group.' do
-            detail 'Get a paginated list of items linked to a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of items linked to a work item in a group.'
             hidden true
             success ::API::Entities::WorkItems::LinkedWorkItem
             failure FAILURE_RESPONSES

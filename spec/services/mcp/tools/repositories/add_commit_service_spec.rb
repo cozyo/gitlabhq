@@ -24,7 +24,13 @@ RSpec.describe Mcp::Tools::Repositories::AddCommitService, feature_category: :mc
     end
 
     it 'identifies the tool as a destructive write operation' do
-      expect(service.annotations).to eq({ readOnlyHint: false, destructiveHint: true })
+      expect(service.annotations).to eq({
+        title: 'Create commit',
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true
+      })
     end
 
     it 'keeps the tool it replaces working through an alias' do
@@ -278,6 +284,61 @@ RSpec.describe Mcp::Tools::Repositories::AddCommitService, feature_category: :mc
         expect(result[:isError]).to be(true)
         expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
         expect(result.dig(:content, 0, :text)).to include('not supported with start_project')
+      end
+    end
+
+    context 'when old_str holds only whitespace' do
+      let(:params) do
+        {
+          arguments: {
+            project_id: project.full_path,
+            branch: project.default_branch,
+            commit_message: 'x',
+            actions: [{
+              action: 'update', file_path: 'README.md',
+              old_str: "\n\n\n", new_str: '', content: 'whole file'
+            }]
+          }
+        }
+      end
+
+      it 'still counts as a partial edit instead of committing content blindly', :aggregate_failures do
+        result = service.execute(params: params)
+
+        expect(result[:isError]).to be(true)
+        expect(result.dig(:content, 0, :text)).to include('not both')
+      end
+    end
+
+    context 'when an update has neither content nor a partial edit' do
+      where(:empty_fields) do
+        [
+          [{ old_str: '', new_str: '' }],
+          [{ content: '', old_str: '', new_str: '' }]
+        ]
+      end
+
+      with_them do
+        let(:params) do
+          {
+            arguments: {
+              project_id: project.full_path,
+              branch: project.default_branch,
+              commit_message: 'x',
+              actions: [{ action: 'update', file_path: 'README.md' }.merge(empty_fields)]
+            }
+          }
+        end
+
+        it 'refuses it instead of emptying the file', :aggregate_failures do
+          head_sha = project.repository.commit(project.default_branch).sha
+
+          result = service.execute(params: params)
+
+          expect(result[:isError]).to be(true)
+          expect(result.dig(:content, 0, :text)).to include('Provide content, or old_str and new_str')
+          expect(project.repository.commit(project.default_branch).sha).to eq(head_sha)
+        end
       end
     end
 
@@ -588,6 +649,18 @@ RSpec.describe Mcp::Tools::Repositories::AddCommitService, feature_category: :mc
         .to raise_error(ArgumentError, 'URL must identify a project')
     end
 
+    it 'passes the access token to the blobs tool' do
+      access_token = build_stubbed(:personal_access_token, user: user)
+      service.set_cred(current_user: user, access_token: access_token)
+
+      expect(Mcp::Tools::Repositories::BlobsTool).to receive(:new)
+        .with(hash_including(access_token: access_token))
+        .and_return(instance_double(Mcp::Tools::Repositories::BlobsTool, execute: blob_result))
+      expect(service).to receive(:execute_graphql_tool).and_return(Mcp::Tools::Base::Response.success([]))
+
+      service.send(:perform_v0_1_0, base_arguments)
+    end
+
     it 'reads from branch, not start_branch, when branch already exists' do
       base_arguments[:start_branch] = 'nonexistent-start-branch'
 
@@ -609,6 +682,187 @@ RSpec.describe Mcp::Tools::Repositories::AddCommitService, feature_category: :mc
       expect(service).to receive(:execute_graphql_tool).and_return(Mcp::Tools::Base::Response.success([]))
 
       service.send(:perform_v0_1_0, base_arguments)
+    end
+
+    it 'treats empty-string old_str and new_str as absent' do
+      arguments = {
+        project_id: project.full_path,
+        branch: project.default_branch,
+        commit_message: 'Create file with GPT defaults',
+        actions: [{
+          action: 'create', file_path: 'gpt-default.txt', content: 'hello',
+          old_str: '', new_str: '', previous_path: '', last_commit_id: '', execute_filemode: false
+        }]
+      }
+
+      expect(service).to receive(:execute_graphql_tool).with(hash_including(
+        actions: [hash_including(action: 'create', file_path: 'gpt-default.txt', content: 'hello')]
+      )).and_return(Mcp::Tools::Base::Response.success([]))
+
+      service.send(:perform_v0_1_0, arguments)
+    end
+
+    it 'treats an empty-string content as absent on a partial edit' do
+      base_arguments[:actions][0][:content] = ''
+
+      expect(service).to receive(:execute_graphql_tool).with(hash_including(
+        actions: [hash_including(content: 'before new after')]
+      )).and_return(Mcp::Tools::Base::Response.success([]))
+
+      service.send(:perform_v0_1_0, base_arguments)
+    end
+  end
+
+  describe 'commit size limits' do
+    # The commit message and file path add 11 bytes, so content of N bytes totals N + 11.
+    let(:content) { 'a' * 10 }
+    let(:arguments) do
+      {
+        project_id: project.full_path,
+        branch: project.default_branch,
+        commit_message: 'Add',
+        actions: [{ action: 'create', file_path: 'file.txt', content: content }]
+      }
+    end
+
+    let(:success) { Mcp::Tools::Base::Response.success([]) }
+
+    before do
+      stub_const('Repositories::CommitsUploader::MAX_RATE_LIMITED_REQUEST_SIZE', 30)
+      stub_env('GITLAB_COMMITS_MAX_REQUEST_SIZE_BYTES', 100)
+      allow(service).to receive(:execute_graphql_tool).and_return(success)
+    end
+
+    def perform
+      service.send(:perform_v0_1_0, arguments)
+    end
+
+    context 'when the commit is at or under the large-commit threshold' do
+      let(:content) { 'a' * 19 }
+
+      it 'commits without calling the rate limiter' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+
+        expect(perform).to eq(success)
+      end
+    end
+
+    context 'when several actions together are over the large-commit threshold' do
+      before do
+        arguments[:actions] = %w[a.txt b.txt c.txt].map do |path|
+          { action: 'create', file_path: path, content: content }
+        end
+      end
+
+      it 'counts every action' do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(false)
+
+        expect(perform).to eq(success)
+      end
+    end
+
+    context 'when the commit is over the large-commit threshold and within the cap' do
+      let(:content) { 'a' * 20 }
+
+      it 'checks the large-commit rate limit and commits when not throttled' do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:user_large_commit_request, scope: { user: user }).and_return(false)
+
+        expect(perform).to eq(success)
+      end
+
+      it 'returns a rate-limited error without committing when throttled', :aggregate_failures do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+        expect(service).not_to receive(:execute_graphql_tool)
+
+        result = perform
+
+        expect(result[:isError]).to be(true)
+        expect(result.dig(:structuredContent, :error)).to include(
+          type: 'rate_limited', limit: 'user_large_commit_request'
+        )
+      end
+
+      context 'when the content is base64 encoded' do
+        let(:content) { Base64.strict_encode64('a' * 15) }
+
+        it 'counts the encoded length' do
+          arguments[:actions][0][:encoding] = 'base64'
+
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(false)
+
+          perform
+        end
+      end
+
+      context 'when the commit is exactly at the request size cap' do
+        let(:content) { 'a' * 89 }
+
+        it 'checks the large-commit rate limit instead of rejecting it' do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(false)
+
+          expect(perform).to eq(success)
+        end
+      end
+    end
+
+    context 'when the commit is over the request size cap' do
+      let(:content) { 'a' * 90 }
+
+      it 'returns a bad request error without calling the limiter or committing', :aggregate_failures do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+        expect(service).not_to receive(:execute_graphql_tool)
+
+        result = perform
+
+        expect(result[:isError]).to be(true)
+        expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
+        expect(result.dig(:content, 0, :text)).to eq('The commit exceeds the 100 B request size limit')
+      end
+    end
+
+    context 'when a partial edit expands into large content' do
+      let(:blob_content) { "old#{'a' * 90}" }
+      let(:arguments) do
+        {
+          project_id: project.full_path,
+          branch: project.default_branch,
+          commit_message: 'Add',
+          actions: [{ action: 'update', file_path: 'file.txt', old_str: 'old', new_str: 'new' }]
+        }
+      end
+
+      before do
+        blob_result = Mcp::Tools::Base::Response.success([], {
+          'repository' => {
+            'blobs' => { 'nodes' => [{
+              'path' => 'file.txt', 'size' => blob_content.bytesize, 'rawTextBlob' => blob_content
+            }] }
+          }
+        })
+        blobs_tool = instance_double(Mcp::Tools::Repositories::BlobsTool, execute: blob_result)
+        allow(Mcp::Tools::Repositories::BlobsTool).to receive(:new).and_return(blobs_tool)
+      end
+
+      it 'counts the expanded content' do
+        expect(service).not_to receive(:execute_graphql_tool)
+
+        expect(Mcp::Tools::Base::Response.error_reason(perform)).to eq(:bad_request)
+      end
+    end
+
+    context 'with the real rate limiter', :clean_gitlab_redis_rate_limiting do
+      let(:content) { 'a' * 20 }
+
+      it 'rate limits the fourth large commit in a row', :aggregate_failures do
+        3.times { expect(perform).to eq(success) }
+
+        result = perform
+
+        expect(result[:isError]).to be(true)
+        expect(result.dig(:structuredContent, :error, :type)).to eq('rate_limited')
+      end
     end
   end
 end

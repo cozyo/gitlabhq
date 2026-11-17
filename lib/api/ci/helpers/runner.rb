@@ -12,6 +12,8 @@ module API
         JOB_TOKEN_PARAM = :token
         LEGACY_SYSTEM_XID = '<legacy>'
         RUNNER_TOKEN_HEADER = 'Runner-Token'
+        RUNNER_MANAGER_CREATION_CEILING_MESSAGE = 'This runner has too many runner managers. ' \
+          'Reuse the system ID of an existing runner manager, or delete unused runner managers.'
 
         def authenticate_runner!(ensure_runner_manager: true, creation_state: nil)
           track_runner_authentication
@@ -76,8 +78,86 @@ module API
         def current_runner_manager
           strong_memoize(:current_runner_manager) do
             system_xid = params.fetch(:system_id, LEGACY_SYSTEM_XID)
-            current_runner&.ensure_manager(system_xid)
+
+            # A runner has at most one legacy manager, so it doesn't count toward the limit,
+            # and requests without a system_id, such as token resets, aren't rejected by it.
+            if current_runner && system_xid.to_s != LEGACY_SYSTEM_XID &&
+                (runner_manager_creation_ceiling_enabled? || runner_manager_creation_limit_enabled?)
+              current_runner.ensure_manager(
+                system_xid,
+                before_creating: -> { check_runner_manager_creation_allowed!(system_xid) }
+              )
+            else
+              current_runner&.ensure_manager(system_xid)
+            end
           end
+        end
+
+        def check_runner_manager_creation_allowed!(system_xid)
+          check_runner_manager_creation_ceiling!(system_xid) if runner_manager_creation_ceiling_enabled?
+          check_runner_manager_creation_limit!(system_xid) if runner_manager_creation_limit_enabled?
+        end
+
+        def runner_manager_creation_ceiling_enabled?
+          Gitlab::CurrentSettings.ci_runner_manager_creation_ceiling > 0 &&
+            (Feature.enabled?(:log_runner_manager_cap, :instance) ||
+              Feature.enabled?(:enforce_runner_manager_ceiling, current_runner))
+        end
+
+        def check_runner_manager_creation_ceiling!(system_xid)
+          return unless ::Ci::Runners::RunnerManagerCreationCeiling.reached?(current_runner)
+
+          enforced = Feature.enabled?(:enforce_runner_manager_ceiling, current_runner)
+
+          Gitlab::AppJsonLogger.info(
+            Labkit::Fields::CLASS_NAME => self.class.name,
+            message: 'Runner manager creation ceiling exceeded',
+            runner_id: current_runner.id,
+            runner_type: current_runner.runner_type,
+            system_xid: system_xid.to_s.truncate(64),
+            path: request.path,
+            limit: Gitlab::CurrentSettings.ci_runner_manager_creation_ceiling,
+            enforced: enforced
+          )
+
+          return unless enforced
+
+          too_many_requests!(
+            { error: RUNNER_MANAGER_CREATION_CEILING_MESSAGE },
+            retry_after: ::Ci::Runners::RunnerManagerCreationCeiling::RETRY_AFTER
+          )
+        end
+
+        def runner_manager_creation_limit_enabled?
+          Feature.enabled?(:log_runner_manager_creation_limit, :instance) ||
+            Feature.enabled?(:enforce_runner_manager_creation_limit, current_runner)
+        end
+
+        def check_runner_manager_creation_limit!(system_xid)
+          return unless ::Gitlab::ApplicationRateLimiter.throttled?(
+            :runner_manager_creation, scope: { ci_runner: current_runner }
+          )
+
+          enforced = Feature.enabled?(:enforce_runner_manager_creation_limit, current_runner)
+
+          Gitlab::AppJsonLogger.info(
+            message: 'Runner manager creation limit exceeded',
+            runner_id: current_runner.id,
+            runner_type: current_runner.runner_type,
+            system_xid: system_xid.to_s.truncate(64),
+            path: request.path,
+            limit: Gitlab::CurrentSettings.runner_manager_creation_limit,
+            enforced: enforced
+          )
+
+          return unless enforced
+
+          ::Gitlab::ApplicationRateLimiter.log_request(request, :runner_manager_creation_request_limit, nil)
+
+          too_many_requests!(
+            { error: ::Gitlab::ApplicationRateLimiter.throttled_error_message },
+            retry_after: ::Gitlab::ApplicationRateLimiter.period_for(:runner_manager_creation)
+          )
         end
 
         def track_runner_authentication
@@ -171,7 +251,8 @@ module API
         def current_job
           id = params[:id]
 
-          load_balancer_stick_request(::Ci::Build, :build, id) if id
+          # The before hooks see the raw String and the endpoint the coerced Integer; both must build one entry.
+          load_balancer_stick_request(::Ci::Build, :build, id.to_s) if id
 
           strong_memoize(:current_job) do
             ::Ci::Build.find_by_id(id)

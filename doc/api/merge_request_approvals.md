@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for merge request approvals in GitLab.
 title: Merge request approvals API
 ---
@@ -144,15 +144,6 @@ Example response from GitLab Enterprise Edition:
 
 ### Prevent approval resets in automated merge requests
 
-{{< history >}}
-
-- Record the approved version with `sha` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/395506) in GitLab 19.5 [with a feature flag](../administration/feature_flags/_index.md) named `patch_id_sha_fallback_when_diff_missing`. Disabled by default.
-
-{{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
-
 If you use the API to create and immediately approve a merge request, your automation
 might approve the merge request before the commit is fully processed. By default, adding
 a new commit to a merge request
@@ -242,15 +233,15 @@ Supported attributes:
 
 ```json
 {
-  "approvers": [], // Deprecated in GitLab 12.3, always returns empty
-  "approver_groups": [], // Deprecated in GitLab 12.3, always returns empty
-  "approvals_before_merge": 2, // Deprecated in GitLab 12.3, use Approval Rules instead
+  "approvers": [], // Always returns empty
+  "approver_groups": [], // Always returns empty
+  "approvals_before_merge": 2, // Use `approval_rules` instead
   "reset_approvals_on_push": true,
   "selective_code_owner_removals": false,
   "disable_overriding_approvers_per_merge_request": false,
   "merge_requests_author_approval": true,
   "merge_requests_disable_committers_approval": false,
-  "require_password_to_approve": true, // Deprecated in 16.9, use require_reauthentication_to_approve instead
+  "require_password_to_approve": true, // Use `require_reauthentication_to_approve` instead
   "require_reauthentication_to_approve": true
 }
 ```
@@ -280,7 +271,7 @@ Supported attributes:
 
 ```json
 {
-  "approvals_before_merge": 2, // Use Approval Rules instead
+  "approvals_before_merge": 2, // Use `approval_rules` instead
   "reset_approvals_on_push": true,
   "selective_code_owner_removals": false,
   "disable_overriding_approvers_per_merge_request": false,
@@ -840,6 +831,20 @@ Supported attributes:
 ## Approval rules for a merge request
 
 These endpoints apply to individual merge requests. All endpoints require authentication.
+
+If the project prevents editing approval rules in merge requests, an open merge request uses the project
+approval rules instead of its own `regular` and `any_approver` rules.
+For more information, see [edit or override merge request approval rules](../user/project/merge_requests/approvals/rules.md#edit-or-override-merge-request-approval-rules).
+
+To get the rules that apply, use `GET /projects/:id/merge_requests/:merge_request_iid/approval_state`.
+
+For an open merge request, requests to list all approval rules or retrieve an approval rule
+return only rules stored on the merge request.
+The response can include stored rules that do not apply, and does not include project approval rules
+that the merge request uses.
+
+If the project prevents editing, requests to create, update, or delete an approval rule for the merge request
+return `403 Forbidden`.
 
 ### Retrieve approval state for a merge request
 

@@ -237,23 +237,6 @@ RSpec.describe Oauth::TokensController, feature_category: :system_access do
           expect(response).to have_gitlab_http_status(:bad_request)
         end
       end
-
-      context 'when the stick_new_oauth_tokens_to_primary feature flag is disabled' do
-        let_it_be(:oauth_token) { create(:oauth_access_token, application: oauth_application, scopes: 'api', use_refresh_token: true) }
-
-        before do
-          stub_feature_flags(stick_new_oauth_tokens_to_primary: false)
-        end
-
-        it 'issues the token without sticking it' do
-          expect(::OauthAccessToken.sticking).not_to receive(:bulk_stick)
-
-          token_request(grant_type: 'refresh_token', refresh_token: oauth_token.plaintext_refresh_token)
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response.parsed_body['access_token']).to be_present
-        end
-      end
     end
 
     describe 'refresh token hash logging' do
@@ -517,6 +500,109 @@ RSpec.describe Oauth::TokensController, feature_category: :system_access do
     end
   end
 
+  describe 'POST /oauth/token for a granular application', :aggregate_failures do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group) }
+    let_it_be(:oauth_application) do
+      create(:oauth_application, :granular, boundary: Authz::Boundary.for(group), permissions: :read_group)
+    end
+
+    let_it_be_with_reload(:consent_grant) do
+      create(:oauth_consent_grant, user: user, application: oauth_application,
+        boundary: Authz::Boundary.for(group), permissions: :read_group)
+    end
+
+    let(:boundary) { Authz::Boundary.for(group) }
+    let(:client_params) { { client_id: oauth_application.uid, client_secret: oauth_application.secret } }
+
+    def minted_token
+      OauthAccessToken.by_token(response.parsed_body['access_token'])
+    end
+
+    context 'when exchanging an authorization code' do
+      let_it_be(:oauth_access_grant) do
+        create(:oauth_access_grant, resource_owner_id: user.id, application: oauth_application,
+          organization: user.organization, scopes: 'granular')
+      end
+
+      it 'mints a token carrying only the granular scope whose permissions resolve through the consent grant' do
+        post '/oauth/token', params: client_params.merge(
+          grant_type: 'authorization_code',
+          redirect_uri: oauth_application.redirect_uri,
+          code: oauth_access_grant.plaintext_token
+        )
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.parsed_body['scope']).to eq('granular')
+        expect(minted_token).to be_granular
+        expect(minted_token.granular_scopes).to match_array(consent_grant.granular_scopes)
+        expect(minted_token.permitted_for_boundary?(boundary, :read_group)).to be(true)
+      end
+    end
+
+    context 'when refreshing' do
+      let(:oauth_token) do
+        create(:oauth_access_token, :granular, resource_owner: user, application: oauth_application,
+          use_refresh_token: true)
+      end
+
+      def refresh(extra_params = {})
+        post '/oauth/token', params: client_params.merge(
+          grant_type: 'refresh_token', refresh_token: oauth_token.plaintext_refresh_token
+        ).merge(extra_params)
+      end
+
+      it 'keeps the granular scope when no scope is requested' do
+        refresh
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.parsed_body['scope']).to eq('granular')
+        expect(minted_token).to be_granular
+        expect(minted_token.granular_scopes).to match_array(consent_grant.granular_scopes)
+        expect(oauth_token.reload).to be_revoked
+      end
+
+      it 'rejects widening the scope' do
+        refresh(scope: 'granular api')
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(response.parsed_body['error']).to eq('invalid_scope')
+      end
+
+      it 'rejects swapping to a legacy scope' do
+        refresh(scope: 'api')
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(response.parsed_body['error']).to eq('invalid_scope')
+      end
+
+      it 'resolves no permissions once the consent grant is revoked' do
+        consent_grant.revoked!
+
+        refresh
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(minted_token).to be_granular
+        expect(minted_token.granular_scopes).to be_empty
+        expect(minted_token.permitted_for_boundary?(boundary, :read_group)).to be(false)
+      end
+
+      context 'when the application does not list the granular scope' do
+        let_it_be(:oauth_application) { create(:oauth_application, scopes: 'api') }
+
+        # Doorkeeper intersects the old token scopes with the application scopes on refresh, so declaring
+        # granular scopes must also add the granular scope to the application
+        it 'refreshes into a token without any scope' do
+          refresh
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(minted_token.scopes.to_a).to be_empty
+          expect(minted_token).not_to be_granular
+        end
+      end
+    end
+  end
+
   describe 'POST /oauth/token when the client_id is missing', feature_category: :system_access do
     let(:docs_anchor) { 'reuse-a-single-oauth-application' }
 
@@ -688,6 +774,193 @@ RSpec.describe Oauth::TokensController, feature_category: :system_access do
       end
 
       it_behaves_like 'an OAuth token request blocked by organization maintenance mode'
+    end
+  end
+
+  describe 'POST /oauth/introspect for a replicated refresh token' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:oauth_application) { create(:oauth_application, owner: nil, scopes: 'api') }
+    let_it_be_with_reload(:oauth_token) do
+      create(:oauth_access_token, resource_owner_id: user.id, application: oauth_application,
+        scopes: 'api', use_refresh_token: true, expires_in: 2.hours)
+    end
+
+    let(:grpc_client) { instance_double(Authn::IamService::GrpcClient) }
+    let(:token_type_hint) { 'refresh_token' }
+    let(:introspected_token) { oauth_token.plaintext_refresh_token }
+    let(:headers) do
+      {
+        'Authorization' => ActionController::HttpAuthentication::Basic.encode_credentials(
+          oauth_application.uid, oauth_application.secret
+        )
+      }
+    end
+
+    subject(:request) do
+      post oauth_introspect_path,
+        params: { token: introspected_token, token_type_hint: token_type_hint }.compact,
+        headers: headers
+    end
+
+    before do
+      stub_config_cell(id: 7)
+      allow(Authn::IamService::GrpcClient).to receive(:new)
+        .with(timeout: 2, report_transient_errors: false, report_not_found: false)
+        .and_return(grpc_client)
+    end
+
+    shared_examples 'an introspection that does not ask IAM' do |active:|
+      it "reports active: #{active} without calling IAM", :aggregate_failures do
+        expect(grpc_client).not_to receive(:oauth_refresh_token_active?)
+
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.parsed_body['active']).to be(active)
+      end
+    end
+
+    context 'when IAM reports the replica active' do
+      before do
+        allow(grpc_client).to receive(:oauth_refresh_token_active?)
+          .with(owning_cell_id: 7, source_id: oauth_token.id).and_return(true)
+      end
+
+      it 'reports the token active', :aggregate_failures do
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.parsed_body['active']).to be(true)
+        expect(response.parsed_body['client_id']).to eq(oauth_application.uid)
+      end
+
+      context 'without a token_type_hint' do
+        let(:token_type_hint) { nil }
+
+        it 'asks IAM and reports the token active', :aggregate_failures do
+          request
+
+          expect(grpc_client).to have_received(:oauth_refresh_token_active?)
+          expect(response.parsed_body['active']).to be(true)
+        end
+      end
+    end
+
+    context 'when IAM reports the replica consumed or revoked' do
+      before do
+        allow(grpc_client).to receive(:oauth_refresh_token_active?).and_return(false)
+      end
+
+      it 'reports the token inactive', :aggregate_failures do
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.parsed_body).to eq('active' => false)
+      end
+    end
+
+    context 'when IAM cannot answer' do
+      where(reason: %i[not_found unavailable timeout])
+
+      with_them do
+        before do
+          allow(grpc_client).to receive(:oauth_refresh_token_active?)
+            .and_raise(Authn::IamService::GrpcClient::RequestError.new('failed', reason: reason))
+        end
+
+        it 'reports the token inactive and logs the reason', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+          expect(Gitlab::AuthLogger).to receive(:warn).with(
+            message: 'IAM refresh token state lookup failed',
+            oauth_access_token_id: oauth_token.id,
+            Labkit::Fields::ERROR_TYPE => reason.to_s,
+            Labkit::Fields::ERROR_MESSAGE => 'failed'
+          )
+
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.parsed_body).to eq('active' => false)
+        end
+      end
+    end
+
+    context 'when the lookup raises an unexpected error' do
+      let(:error) { Google::Protobuf::TypeError.new('bad field') }
+
+      before do
+        allow(grpc_client).to receive(:oauth_refresh_token_active?).and_raise(error)
+      end
+
+      it 'tracks the error and reports the token inactive', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error)
+
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.parsed_body).to eq('active' => false)
+      end
+    end
+
+    context 'when the client credentials are invalid' do
+      let(:headers) do
+        { 'Authorization' => ActionController::HttpAuthentication::Basic.encode_credentials(oauth_application.uid, 'x') }
+      end
+
+      it 'responds unauthorized without calling IAM', :aggregate_failures do
+        expect(grpc_client).not_to receive(:oauth_refresh_token_active?)
+
+        request
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+        expect(response.parsed_body['error']).to eq('invalid_client')
+        expect(response.headers['WWW-Authenticate']).to be_present
+      end
+    end
+
+    context 'when introspecting the access token' do
+      let(:token_type_hint) { nil }
+      let(:introspected_token) { oauth_token.plaintext_token }
+
+      it_behaves_like 'an introspection that does not ask IAM', active: true
+    end
+
+    context 'when Rails already reports the token revoked' do
+      before do
+        oauth_token.revoke
+      end
+
+      it_behaves_like 'an introspection that does not ask IAM', active: false
+    end
+
+    context 'when the refresh token has no application' do
+      let_it_be(:token_without_application) do
+        create(:oauth_access_token, resource_owner_id: user.id, application: nil,
+          scopes: 'api', use_refresh_token: true, expires_in: 2.hours)
+      end
+
+      let(:introspected_token) { token_without_application.plaintext_refresh_token }
+
+      it_behaves_like 'an introspection that does not ask IAM', active: true
+    end
+
+    context 'when the feature flag is disabled' do
+      before do
+        stub_feature_flags(iam_introspect_replicated_refresh_tokens: false)
+      end
+
+      it_behaves_like 'an introspection that does not ask IAM', active: true
+    end
+
+    describe 'POST /oauth/revoke' do
+      it 'revokes the refresh token without calling IAM', :aggregate_failures do
+        expect(grpc_client).not_to receive(:oauth_refresh_token_active?)
+
+        post oauth_revoke_path, params: { token: introspected_token, token_type_hint: token_type_hint }, headers: headers
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(oauth_token.reload).to be_revoked
+      end
     end
   end
 end

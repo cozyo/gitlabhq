@@ -5,7 +5,7 @@ require_relative '../../../../../rubocop/cop/gitlab/ai/avoid_direct_checkpoint_t
 
 RSpec.describe RuboCop::Cop::Gitlab::Ai::AvoidDirectCheckpointTableRead, feature_category: :duo_agent_platform do
   offense_message = 'Avoid reading the full-row `Ai::DuoWorkflows::Checkpoint` table directly outside the ' \
-    'Workflow/Checkpoint models -- `duo_workflow_write_incremental_only` stops writing this table, ' \
+    'Workflow/Checkpoint models -- incremental workflows do not write this table, ' \
     'so this will silently return nil/empty. Use `Workflow#checkpoint_headers`, ' \
     '`#latest_checkpoint_header`, or `#reconstructed_channel_values` instead. ' \
     'See https://gitlab.com/gitlab-org/gitlab/-/work_items/612557.'

@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Install the Linux package on openSUSE and SLES
 title: Install the Linux package on openSUSE and SLES
 ---
@@ -21,7 +21,6 @@ title: Install the Linux package on openSUSE and SLES
 
 - OS requirements:
   - openSUSE Leap 15.6
-  - SLES 12
   - SLES 15 SP6
 - See the [installation requirements](../requirements.md) to learn about the
   minimum hardware requirements.

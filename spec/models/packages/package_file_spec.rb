@@ -231,6 +231,12 @@ RSpec.describe Packages::PackageFile, feature_category: :package_registry do
     end
   end
 
+  describe '.created_before_id' do
+    it 'returns package files with a lower id' do
+      expect(described_class.created_before_id(package_file3.id)).to contain_exactly(package_file1, package_file2)
+    end
+  end
+
   describe '.for_package_ids' do
     it 'returns matching packages' do
       expect(described_class.for_package_ids([package_file1.package.id, package_file2.package.id]))
@@ -584,6 +590,41 @@ RSpec.describe Packages::PackageFile, feature_category: :package_registry do
 
       it 'does not return them' do
         expect(most_recent_files).to contain_exactly(package_file4_3)
+      end
+    end
+
+    context 'when packages is a relation' do
+      let_it_be(:package_without_channel_file) { create(:helm_package, project: project) }
+      let_it_be(:other_channel_file) { create(:helm_package_file, package: package_without_channel_file) }
+
+      let(:packages) { project.packages.helm.installable }
+
+      it 'returns the most recent file of each package that has a file in the channel' do
+        expect(most_recent_files).to eq([
+          package_file4_3,
+          package_file3_3,
+          package_file2_3,
+          package_file1_2
+        ])
+      end
+
+      it 'keeps the conditions of the relation' do
+        files = described_class.most_recent_for_helm_with_channel(packages.id_in([package2, package3]), 'alpha')
+
+        expect(files).to eq([package_file3_3, package_file2_3])
+      end
+
+      it 'keeps the limit of the relation on the packages' do
+        limited = packages.id_in([package2, package3, package_without_channel_file]).order(id: :desc).limit(2)
+
+        expect(described_class.most_recent_for_helm_with_channel(limited, 'alpha')).to eq([package_file3_3])
+      end
+
+      it 'can preload the helm file metadata' do
+        files = most_recent_files.preload_helm_file_metadata.to_a
+
+        expect(files.map(&:helm_file_metadatum)).to all(have_attributes(channel: 'alpha'))
+        expect(files).to all(satisfy { |file| file.association(:helm_file_metadatum).loaded? })
       end
     end
   end

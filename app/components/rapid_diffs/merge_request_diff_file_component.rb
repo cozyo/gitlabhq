@@ -90,6 +90,7 @@ module RapidDiffs
       {
         text: _('Edit single file'),
         href: editor_path,
+        icon: 'pencil',
         position: 2
       }
     end

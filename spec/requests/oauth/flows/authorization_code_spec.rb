@@ -118,6 +118,15 @@ RSpec.describe 'Gitlab OAuth2 Authorization Code Flow', feature_category: :syste
         expect(json_response).to include('access_token', 'token_type', 'expires_in', 'refresh_token')
         expect(json_response['expires_in']).to be_within(1).of(Gitlab::CurrentSettings.oauth_access_token_expires_in)
       end
+
+      it 'issues a routable access token for the user', :aggregate_failures do
+        token_response = fetch_token_response(fetch_authorization_code)
+        access_token = OauthAccessToken.by_token(token_response['access_token'])
+
+        expect(Authn::TokenField::Decoders::V1::RoutablePayload.new(token_response['access_token']).decode)
+          .to include('o' => access_token.organization_id, 'u' => user.id)
+        expect(token_response['refresh_token']).to match(/\A\h{64}\z/)
+      end
     end
 
     context 'with invalid authorization code' do
@@ -181,6 +190,16 @@ RSpec.describe 'Gitlab OAuth2 Authorization Code Flow', feature_category: :syste
         expect(refreshed_response).to include('access_token', 'token_type', 'expires_in', 'refresh_token')
         expect(json_response['expires_in']).to be_within(1).of(Gitlab::CurrentSettings.oauth_access_token_expires_in)
         expect(refreshed_response['access_token']).not_to eq(initial_access_token)
+      end
+
+      it 'issues a routable access token on refresh' do
+        initial_token_response
+
+        refreshed_response = refresh_access_token(initial_refresh_token)
+        access_token = OauthAccessToken.by_token(refreshed_response['access_token'])
+
+        expect(Authn::TokenField::Decoders::V1::RoutablePayload.new(refreshed_response['access_token']).decode)
+          .to include('o' => access_token.organization_id, 'u' => user.id)
       end
 
       it 'allows access to protected resources with refreshed token' do

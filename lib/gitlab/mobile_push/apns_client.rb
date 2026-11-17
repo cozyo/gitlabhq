@@ -97,16 +97,28 @@ module Gitlab
         end
       end
 
+      # A payload without alert text (BadgePayload) becomes a badge-only
+      # notification: no `alert`, no `sound`, so iOS updates the icon's number
+      # silently, and priority 5, Apple's non-immediate tier, which no
+      # notification the user will see needs. Alert payloads keep APNs'
+      # default priority (10).
       def build_notification(subscription, payload)
         notification = Apnotic::Notification.new(subscription.device_token)
         notification.topic = subscription.bundle_identifier.presence || topic
-        notification.alert = {
+        alert = {
           'title' => payload.title,
           'subtitle' => payload.subtitle,
           'body' => payload.body
         }.compact
+
+        if alert.empty?
+          notification.priority = 5
+        else
+          notification.alert = alert
+          notification.sound = 'default'
+        end
+
         notification.badge = payload.badge
-        notification.sound = 'default'
         notification.thread_id = payload.thread_id if payload.thread_id
         notification.apns_collapse_id = payload.collapse_id
         notification.mutable_content = true if payload.mutable_content?

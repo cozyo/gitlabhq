@@ -118,6 +118,7 @@ export default {
       default: () => [],
     },
   },
+  emits: ['shown', 'hidden'],
   computed: {
     httpLabel() {
       const protocol = getHTTPProtocol(this.httpUrl)?.toUpperCase();
@@ -275,6 +276,7 @@ export default {
   methods: {
     onDropdownShown() {
       this.trackEvent(CODE_DROPDOWN_CLICK);
+      this.$emit('shown');
     },
     closeDropdown() {
       this.$refs.dropdown.close();
@@ -327,6 +329,7 @@ export default {
     :auto-close="false"
     data-testid="code-dropdown"
     @shown="onDropdownShown"
+    @hidden="$emit('hidden')"
   >
     <gl-disclosure-dropdown-group v-if="groups.sshUrl.show" :bordered="groups.sshUrl.bordered">
       <code-dropdown-clone-item

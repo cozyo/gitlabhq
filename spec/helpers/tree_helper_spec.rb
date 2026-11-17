@@ -65,6 +65,13 @@ RSpec.describe TreeHelper, feature_category: :source_code_management do
     it 'returns a list of breadcrumb attributes' do
       expect(helper.breadcrumb_data_attributes).to eq(base_attributes)
     end
+
+    it 'prefers the passed project and ref over instance variables' do
+      helper.instance_variable_set(:@project, build_stubbed(:project))
+      helper.instance_variable_set(:@ref, 'other-ref')
+
+      expect(helper.breadcrumb_data_attributes(project, ref)).to eq(base_attributes)
+    end
   end
 
   describe '#compare_path' do
@@ -184,6 +191,7 @@ RSpec.describe TreeHelper, feature_category: :source_code_management do
 
     before do
       helper.instance_variable_set(:@ref_type, 'heads')
+      allow(helper).to receive(:current_user).and_return(user)
     end
 
     context 'when there is no ignore revs file' do
@@ -222,8 +230,216 @@ RSpec.describe TreeHelper, feature_category: :source_code_management do
         ref: sha,
         escaped_ref: sha,
         full_name: project.name_with_namespace,
-        ref_type: 'heads'
+        ref_type: 'heads',
+        can_download_code: 'false'
       )
+    end
+
+    context 'when a user can download code' do
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :download_code, project).and_return(true)
+      end
+
+      it 'returns true for `can_download_code` value' do
+        expect(helper.vue_file_list_data(project, sha)).to include(
+          can_download_code: 'true'
+        )
+      end
+    end
+  end
+
+  describe '#repository_single_vue_app_enabled?' do
+    it 'returns true when the flag is enabled for the project' do
+      stub_feature_flags(repository_single_vue_app: project)
+
+      expect(helper.repository_single_vue_app_enabled?(project)).to be(true)
+    end
+
+    it 'returns false when the flag is disabled' do
+      stub_feature_flags(repository_single_vue_app: false)
+
+      expect(helper.repository_single_vue_app_enabled?(project)).to be(false)
+    end
+  end
+
+  describe '#vue_repository_app_data' do
+    let(:ref) { 'master' }
+    let(:blob) { nil }
+    let(:fork_keys) do
+      %i[source_name source_path source_default_branch can_sync_branch ahead_compare_path
+        behind_compare_path create_mr_path view_mr_path]
+    end
+
+    before do
+      helper.instance_variable_set(:@project, project)
+      helper.instance_variable_set(:@ref, ref)
+      allow(helper).to receive_messages(
+        can?: false,
+        can_collaborate_with_project?: true,
+        user_access: instance_double(Gitlab::UserAccess, can_push_to_branch?: false),
+        current_user: user,
+        ssh_enabled?: true,
+        http_enabled?: true,
+        show_xcode_link?: false
+      )
+    end
+
+    subject(:data) { helper.vue_repository_app_data(project, repository, ref, 'heads', blob: blob) }
+
+    it 'returns the deduplicated attributes' do
+      is_expected.to include(
+        project_id: project.id,
+        project_path: project.full_path,
+        project_short_path: project.path,
+        project_root_path: project_path(project),
+        full_name: project.name_with_namespace,
+        resource_id: project.to_global_id,
+        ref: ref,
+        escaped_ref: ref,
+        ref_type: 'heads',
+        root_ref: repository.root_ref,
+        history_link: project_commits_path(project, ref),
+        can_download_code: 'false',
+        has_revs_file: 'false',
+        compare_path: helper.compare_path(project, repository, ref),
+        ssh_url: ssh_clone_url_to_repo(project),
+        http_url: http_clone_url_to_repo(project),
+        xcode_url: '',
+        download_links: Gitlab::Json.generate(helper.download_links(project, ref, "#{project.path}-#{ref}", 'heads')),
+        web_ide_button_options: helper.repository_header_web_ide_button_options(nil),
+        can_view_branch_rules: 'false',
+        branch_rules_path: project_settings_repository_path(project, anchor: 'branch-rules'),
+        forked: 'false'
+      )
+    end
+
+    it 'does not emit duplicated ref keys' do
+      expect(data.keys).not_to include(:selected_branch, :original_branch, :branch)
+      expect(data[:breadcrumbs]).not_to have_key(:selected_branch)
+      expect(data[:breadcrumbs]).to eq(helper.breadcrumb_data_attributes.except(:selected_branch))
+    end
+
+    it 'does not include blob-only keys' do
+      expect(data.keys).not_to include(:blob_path, :is_binary)
+    end
+
+    it 'derives project-scoped values from the project argument, not @project' do
+      helper.instance_variable_set(:@project, build_stubbed(:project))
+      helper.instance_variable_set(:@ref, 'other-ref')
+      allow(helper).to receive(:repository_header_web_ide_button_options).and_return('{}')
+
+      expect(data).to include(
+        branch_rules_path: project_settings_repository_path(project, anchor: 'branch-rules')
+      )
+      expect(data[:breadcrumbs]).to include(
+        new_blob_path: project_new_blob_path(project, ref),
+        new_branch_path: new_project_branch_path(project)
+      )
+    end
+
+    describe 'suggested_target_branch' do
+      it 'uses @branch_name when set' do
+        helper.instance_variable_set(:@branch_name, 'my-target-branch')
+
+        expect(data).to include(ref: ref, suggested_target_branch: 'my-target-branch')
+      end
+
+      it 'uses the generated patch branch name when the user can edit the tree' do
+        allow(helper).to receive(:can_edit_tree?).and_return(true)
+        allow(helper).to receive(:patch_branch_name).with(ref).and_return('user-master-patch-12345')
+
+        expect(data).to include(ref: ref, suggested_target_branch: 'user-master-patch-12345')
+      end
+
+      it 'is nil when the user cannot edit the tree' do
+        allow(helper).to receive(:can_edit_tree?).and_return(false)
+
+        expect(data).to include(ref: ref, suggested_target_branch: nil)
+      end
+    end
+
+    context 'with a blob' do
+      let(:blob) { project.repository.blob_at(ref, 'test.txt') }
+
+      it 'includes blob-only keys and builds web IDE options from the blob' do
+        is_expected.to include(
+          blob_path: blob.path,
+          is_binary: blob.binary?.to_s,
+          web_ide_button_options: helper.repository_header_web_ide_button_options(blob)
+        )
+      end
+    end
+
+    context 'when the project has no visible fork source' do
+      it 'does not include fork keys' do
+        expect(data.keys).not_to include(*fork_keys)
+      end
+
+      context 'when the project is a fork' do
+        before do
+          allow(project).to receive(:forked?).and_return(true)
+        end
+
+        it 'marks the project as forked without fork keys' do
+          expect(data).to include(forked: 'true')
+          expect(data.keys).not_to include(*fork_keys)
+        end
+      end
+    end
+
+    context 'when the project has a visible fork source' do
+      let(:fork_data) do
+        fork_keys.index_with { |key| "#{key}-value" }.merge(project_path: 'fork/path', selected_branch: ref)
+      end
+
+      before do
+        allow(helper).to receive(:vue_fork_divergence_data).with(project, ref).and_return(fork_data)
+      end
+
+      it 'includes fork keys without duplicating project_path or ref' do
+        is_expected.to include(fork_data.except(:project_path, :selected_branch))
+        expect(data[:project_path]).to eq(project.full_path)
+        expect(data.keys).not_to include(:selected_branch)
+      end
+    end
+
+    context 'when ssh is disabled' do
+      before do
+        allow(helper).to receive(:ssh_enabled?).and_return(false)
+      end
+
+      it 'does not include ssh data' do
+        is_expected.to include(ssh_url: '', show_no_ssh_key_message: '', user_settings_ssh_keys_path: '')
+      end
+    end
+
+    context 'when http is disabled' do
+      before do
+        allow(helper).to receive(:http_enabled?).and_return(false)
+      end
+
+      it 'does not include http_url' do
+        expect(data[:http_url]).to be_empty
+      end
+    end
+
+    context 'when Xcode link should be shown' do
+      before do
+        allow(helper).to receive(:show_xcode_link?).and_return(true)
+      end
+
+      it 'includes xcode_url' do
+        expect(data[:xcode_url]).to eq(helper.xcode_uri_to_repo(project))
+      end
+    end
+
+    context 'with a ref containing special characters' do
+      let(:ref) { 'feature/#branch' }
+
+      it 'escapes the ref' do
+        is_expected.to include(ref: ref, escaped_ref: 'feature/%23branch')
+      end
     end
   end
 

@@ -57,11 +57,11 @@ RSpec.describe DeployKeys::BasicDeployKeyEntity, feature_category: :continuous_d
       it { expect(entity.as_json).to include(can_edit: true) }
       it { expect(entity.as_json).to include(edit_path: edit_project_deploy_key_path(options[:project], deploy_key)) }
 
-      it do
+      it 'includes the project enable path' do
         expect(entity.as_json).to include(enable_path: enable_project_deploy_key_path(options[:project], deploy_key))
       end
 
-      it do
+      it 'includes the project disable path' do
         expect(entity.as_json).to include(disable_path: disable_project_deploy_key_path(options[:project], deploy_key))
       end
     end

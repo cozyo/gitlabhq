@@ -41,9 +41,7 @@ describe('CommitListItemActionButtons', () => {
     it('passes correct props to clipboard button', () => {
       const clipboardButton = findClipboardButton();
       expect(clipboardButton.props('text')).toBe(mockCommit.sha);
-      expect(clipboardButton.props('title')).toBe(
-        'Copy commit SHA 8e3336548a7aa36b7cae362fbd8c694793ecc110',
-      );
+      expect(clipboardButton.props('title')).toBe('Copy full SHA for 8e333654');
       expect(clipboardButton.props('category')).toBe('tertiary');
     });
   });

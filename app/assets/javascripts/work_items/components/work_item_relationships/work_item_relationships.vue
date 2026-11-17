@@ -4,7 +4,6 @@ import { GlAlert, GlButton, GlBadge, GlTooltipDirective, GlToastMixin } from '@g
 import { cloneDeep } from 'lodash-es';
 
 import { s__, n__, sprintf } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 
 import workItemLinkedItemsQuery from '../../graphql/work_item_linked_items.query.graphql';
@@ -48,7 +47,7 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin(), GlToastMixin],
+  mixins: [GlToastMixin],
   provide() {
     return {
       preventRouterNav: true,
@@ -111,7 +110,7 @@ export default {
         return {
           fullPath: this.workItemFullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+          useWorkItemFeatures: true,
         };
       },
       skip() {
@@ -313,7 +312,7 @@ export default {
               variables: {
                 fullPath: this.workItemFullPath,
                 iid: this.workItemIid,
-                useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
+                useWorkItemFeatures: true,
               },
             };
             const sourceData = cache.readQuery(queryArgs);

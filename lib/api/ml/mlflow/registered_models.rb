@@ -33,6 +33,8 @@ module API
           end
           route_setting :authorization, permissions: :create_ml_model, boundary_type: :project
           post 'create', urgency: :low do
+            check_tags_limit!
+
             service_result = ::Ml::CreateModelService.new(
               user_project,
               params[:name],
@@ -63,8 +65,12 @@ module API
           end
           route_setting :authorization, permissions: :read_ml_model, boundary_type: :project
           get 'get', urgency: :low do
-            present find_model(user_project, params[:name]), with: Entities::Ml::Mlflow::RegisteredModel,
-              root: :registered_model
+            model = find_model(user_project, params[:name])
+            latest_version_only = bounded_list_responses?
+            preload_registered_models(model, latest_version_only: latest_version_only)
+
+            present model, with: Entities::Ml::Mlflow::RegisteredModel, root: :registered_model,
+              latest_version_only: latest_version_only
           end
 
           desc 'Update a Registered Model by Name' do
@@ -84,10 +90,13 @@ module API
           end
           route_setting :authorization, permissions: :update_ml_model, boundary_type: :project
           patch 'update', urgency: :low do
-            present ::Ml::UpdateModelService.new(
-              find_model(user_project, params[:name]), params[:description]
-            ).execute.payload,
-              with: Entities::Ml::Mlflow::RegisteredModel, root: :registered_model
+            model = ::Ml::UpdateModelService.new(find_model(user_project, params[:name]), params[:description])
+              .execute.payload
+            latest_version_only = bounded_list_responses?
+            preload_registered_models(model, latest_version_only: latest_version_only)
+
+            present model, with: Entities::Ml::Mlflow::RegisteredModel, root: :registered_model,
+              latest_version_only: latest_version_only
           end
 
           desc 'Fetch the latest Model Version for the given Registered Model Name' do
@@ -138,7 +147,7 @@ module API
           end
 
           desc 'Search Registered Models within a project' do
-            success Entities::Ml::Mlflow::RegisteredModel
+            success Entities::Ml::Mlflow::ListRegisteredModels
             detail 'https://mlflow.org/docs/2.19.0/rest-api.html#search-registeredmodels'
             tags ['mlops']
           end
@@ -151,10 +160,11 @@ module API
               desc: 'Maximum number of models to fetch in a page. The maximum is 1000.',
               default: 200
             optional :order_by,
-              type: String,
+              types: [String, Array[String]],
               desc: 'Column and direction to sort registered models by, for example `name`, `name DESC`, or ' \
-                    '`last_updated_timestamp DESC`. Supported columns are `name` and `last_updated_timestamp`. ' \
-                    'Sorting by model metadata is not supported.',
+                    '`last_updated_timestamp DESC`. Supported columns are `name`, `created_at`, `updated_at`, ' \
+                    '`last_updated_timestamp` and `id`. A list uses its first entry. Sorting by model metadata is ' \
+                    'not supported.',
               default: 'name ASC'
             optional :page_token,
               type: String,
@@ -162,8 +172,6 @@ module API
           end
           route_setting :authorization, permissions: :read_ml_model, boundary_type: :project
           get 'search', urgency: :low do
-            max_results = [params[:max_results], 1000].min
-
             finder_params = model_order_params(params)
             filter_params = model_filter_params(params)
 
@@ -172,14 +180,17 @@ module API
             end
 
             finder = ::Projects::Ml::ModelFinder.new(user_project, finder_params.merge(filter_params))
-            paginator = finder.execute.keyset_paginate(cursor: params[:page_token], per_page: max_results)
+            paginator = keyset_paginator_for(finder.execute)
+            latest_version_only = bounded_list_responses?
+            preload_registered_models(paginator.records, latest_version_only: latest_version_only)
 
             result = {
               registered_models: paginator.records,
               next_page_token: paginator.cursor_for_next_page
             }
+            track_mlflow_event('search_mlflow_registered_models')
 
-            present result, with: Entities::Ml::Mlflow::ListRegisteredModels
+            present result, with: Entities::Ml::Mlflow::ListRegisteredModels, latest_version_only: latest_version_only
           end
 
           params do

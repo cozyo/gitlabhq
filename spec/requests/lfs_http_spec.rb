@@ -211,7 +211,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
 
         context 'when build is authorized as' do
           let(:authorization) { authorize_ci_project }
-          let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+          let(:pipeline) { create(:ci_pipeline, project: project) }
           let(:build) { create(:ci_build, :running, pipeline: pipeline, user: user) }
 
           shared_examples 'can download LFS only from own projects' do
@@ -230,7 +230,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
             end
 
             context 'for other project' do
-              let(:pipeline) { create(:ci_empty_pipeline, project: other_project) }
+              let(:pipeline) { create(:ci_pipeline, project: other_project) }
 
               it 'rejects downloading code' do
                 expect(response).to have_gitlab_http_status(:not_found)
@@ -284,9 +284,9 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
               end
 
               it 'generates only one new token per each request' do
-                authorizations = lfs_actions.map do |action|
+                authorizations = lfs_actions.filter_map do |action|
                   authorization_in_action(action)
-                end.compact
+                end
 
                 expect(authorizations.uniq.count).to eq 1
               end
@@ -300,7 +300,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
           end
 
           def lfs_actions
-            json_response['objects'].map { |a| a['actions'] }.compact
+            json_response['objects'].filter_map { |a| a['actions'] }
           end
 
           def authorization_in_action(action)
@@ -562,7 +562,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
 
             shared_examples 'can download LFS only from own projects' do
               context 'for own project' do
-                let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+                let(:pipeline) { create(:ci_pipeline, project: project) }
 
                 before do
                   authorize_download
@@ -572,7 +572,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
               end
 
               context 'for other project' do
-                let(:pipeline) { create(:ci_empty_pipeline, project: other_project) }
+                let(:pipeline) { create(:ci_pipeline, project: other_project) }
 
                 it 'rejects downloading code' do
                   expect(response).to have_gitlab_http_status(:not_found)
@@ -783,7 +783,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
 
             context 'when build is authorized' do
               let(:authorization) { authorize_ci_project }
-              let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+              let(:pipeline) { create(:ci_pipeline, project: project) }
 
               context 'build has an user' do
                 let(:build) { create(:ci_build, :running, pipeline: pipeline, user: user) }
@@ -805,7 +805,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
                 end
 
                 context 'tries to push to other project' do
-                  let(:pipeline) { create(:ci_empty_pipeline, project: other_project) }
+                  let(:pipeline) { create(:ci_pipeline, project: other_project) }
 
                   context 'when the project is public' do
                     it_behaves_like 'LFS http 403 response'
@@ -879,7 +879,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
         subject { post_lfs_json(batch_url(project), body, headers) }
 
         before do
-          allow(Gitlab::Database).to receive(:read_only?) { true }
+          allow(Gitlab::Database).to receive(:read_only?).and_return(true)
 
           project.add_maintainer(user)
 
@@ -1263,7 +1263,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
 
           context 'when build is authorized' do
             let(:authorization) { authorize_ci_project }
-            let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+            let(:pipeline) { create(:ci_pipeline, project: project) }
 
             context 'build has an user' do
               let(:build) { create(:ci_build, :running, pipeline: pipeline, user: user) }
@@ -1333,7 +1333,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
               end
 
               context 'tries to push to other project' do
-                let(:pipeline) { create(:ci_empty_pipeline, project: other_project) }
+                let(:pipeline) { create(:ci_pipeline, project: other_project) }
 
                 before do
                   put_authorize
@@ -1507,7 +1507,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
 
           context 'when build is authorized' do
             let(:authorization) { authorize_ci_project }
-            let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+            let(:pipeline) { create(:ci_pipeline, project: project) }
 
             before do
               put_authorize
@@ -1521,7 +1521,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
               end
 
               context 'tries to push to other project' do
-                let(:pipeline) { create(:ci_empty_pipeline, project: other_project) }
+                let(:pipeline) { create(:ci_pipeline, project: other_project) }
 
                 context 'when the project is public' do
                   it_behaves_like 'LFS http 403 response'
@@ -1701,23 +1701,27 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
       end
     end
 
-    context 'when the granular_personal_access_tokens feature flag is disabled' do
-      let(:permissions) { [:download_code, :push_code] }
+    context 'when the project is public and the token has no code permissions' do
+      let_it_be(:public_project) { create(:project, :public, :empty_repo) }
 
-      before do
-        stub_feature_flags(granular_personal_access_tokens: false)
+      let(:permissions) { [] }
+
+      before_all do
+        public_project.add_developer(user)
+        public_project.lfs_objects << lfs_object
       end
 
-      it 'denies LFS download' do
-        download_batch
+      it 'allows LFS download, as anonymous users can' do
+        post_lfs_json(batch_url(public_project), download_body(existing_object), headers)
 
-        expect(response).to have_gitlab_http_status(:not_found)
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['objects'].first['actions']).to have_key('download')
       end
 
       it 'denies LFS upload' do
-        upload_batch
+        post_lfs_json(batch_url(public_project), upload_body(new_object), headers)
 
-        expect(response).to have_gitlab_http_status(:not_found)
+        expect(response).to have_gitlab_http_status(:forbidden)
       end
     end
   end

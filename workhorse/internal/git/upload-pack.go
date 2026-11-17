@@ -61,7 +61,7 @@ func handleUploadPack(w *HTTPResponseWriter, r *http.Request, a *api.Response) (
 	defer cancel()
 
 	limited := newContextReader(readerCtx, r.Body)
-	cr, cw := newWriteAfterReader(limited, w)
+	cr, cw := newWriteAfterReader(limited, newFlushWriter(w))
 	defer func() {
 		if err := cw.Flush(); err != nil {
 			log.WithError(err).Error("Could not flush upload-pack response")

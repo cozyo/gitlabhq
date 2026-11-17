@@ -36,18 +36,11 @@ Holds the **operation reference** and the **variable mapping**. Subclass of
   you need a named reference for EE overrides.
 - `build_variables` → maps incoming `params` → the `$variables` in the operation;
   end with `.compact` so unset optional vars are dropped.
-- **`build_variables_v0_1_0` protected method** — add a `protected def build_variables_v0_1_0`
-  that delegates to `build_variables`. This is required by the versioning framework:
-  ```ruby
-  protected
-
-  def build_variables_v0_1_0
-    build_variables
-  end
-  ```
-  The method suffix is the version with dots replaced by underscores and a `v` prefix
-  (e.g. `0.1.0` → `v0_1_0`). `Versionable#version_method_suffix` owns this prefix;
-  callers build `"perform_#{version_method_suffix}"` and
+- **`build_variables_v<X>_<Y>_<Z>` is optional.** `Versionable#build_variables_for_version`
+  calls it when it exists and falls back to `build_variables`, so add one only when a version
+  maps variables differently. The method suffix is the version with dots replaced by
+  underscores and a `v` prefix (e.g. `0.1.0` → `v0_1_0`). `Versionable#version_method_suffix`
+  owns this prefix; callers build `"perform_#{version_method_suffix}"` and
   `"build_variables_#{version_method_suffix}"`. For a non-`0.1.0` version, apply the
   same rule: `1.0.0` → `v1_0_0`.
 - optional `process_result` → reshape `GitlabSchema.execute` output. Call `super`
@@ -68,11 +61,19 @@ moved under `Mcp::Tools::Base`; write `class <Name>Service < Base::GraphqlServic
     explicitly if you deliberately want `true` (a passthrough tool) — an explicit
     value is never overwritten. (Composition schemas using `oneOf`/`anyOf`/`allOf`/
     `$ref` are skipped, since a top-level `false` can't see subschema properties.)
-  - `annotations: { readOnlyHint: true }` for read tools. **This flag changes
+  - `readOnlyHint` on every tool: `true` for reads, `false` for writes.
+    `annotation_coverage_spec.rb` enforces this requirement. **This flag changes
     behavior, it is not just documentation:** the pre-approved MCP tool list is
     derived at runtime from `readOnlyHint` (!231431). A write tool wrongly marked
     `readOnlyHint: true` would be auto-approved to run without confirmation — get
     it right.
+  - `title`, `idempotentHint`, and `openWorldHint` on every tool, also enforced by
+    `annotation_coverage_spec.rb`. `title` is a sentence-case display name.
+    `idempotentHint` is `true` for read-only tools; a write tool sets `true` only
+    when a repeated call has no extra effect, otherwise `false`. `openWorldHint` is
+    `true` when one call can start or complete a CI pipeline or an agent session,
+    otherwise `false`. These three are informational for MCP clients; they do not
+    affect governance or pre-approval.
 - `graphql_tool_class` → points at the Tool class.
 - `perform_v0_1_0` / `perform_default` → `execute_graphql_tool(arguments)`.
 
@@ -133,7 +134,7 @@ Then in the Tool class:
   `parse_parent_url(url)` returns `{ type: :project/:group, path: 'full/path' }`,
   handling both plain project URLs and `groups/`-prefixed group URLs automatically.
 
-See `app/services/mcp/tools/labels/search_tool.rb` + `app/graphql/queries/mcp/labels/search.query.graphql` as the canonical example.
+See `app/services/mcp/tools/labels/search_tool.rb` + `app/graphql/queries/mcp/labels/search.v0_1_0.query.graphql` as the canonical example.
 
 ## Mapping cheat-sheet (explorer query → code)
 
@@ -156,15 +157,20 @@ Same two-class shape; a mutation just changes a few specifics:
   `current_user` (e.g. `MergeRequestsFinder`) → `record.to_global_id.to_s` → feed
   it as `noteableId` (or whatever the `*Input` type names). Build the input as a
   hash and `.compact` optional keys.
-- **Annotations flip:** `annotations: { readOnlyHint: false, destructiveHint: <bool> }`
-  (a create/reply is typically non-destructive; a delete/close is destructive).
+- **Annotations flip:** `annotations: { title: '<Title>', readOnlyHint: false,
+  destructiveHint: <bool>, idempotentHint: <bool>, openWorldHint: <bool> }`
+  (`destructiveHint: true` if any action closes, deletes, replaces or clears state, or lets an
+  agent act without further confirmation; `false` only when every action is additive).
+  A write tool sets `idempotentHint: true` only when a repeated call has no extra
+  effect, otherwise `false`, and `openWorldHint: true` only when one call can start
+  or complete a CI pipeline or an agent session, otherwise `false`.
 - **Check the payload `errors`.** Mutations return validation failures *in-band*
   under `data.<root>.errors`, not as a thrown exception — select `errors` in the
   query and inspect it in `process_result`, returning
   `::Mcp::Tools::Base::Response.error(msg, reason: Response::Reason::BAD_REQUEST)` when present. Otherwise the
   tool reports "success" on a no-op.
-- **Specs:** in the CE `list_tools_spec`, add the tool to the **`write_tools`** list
-  (not `read_only_tools`); the EE entry's annotations must match the Service.
+- **Specs:** in both `list_tools` specs, put the entry under the `# write, non-destructive` or
+  `# write, destructive` bucket of `expected_annotations` (`SKILL.md` step 9).
 - **Safety:** mirror existing write tools — reject quick actions in free-text bodies
   via `include Mcp::Tools::Concerns::ContentValidation` and calling
   `validate_no_quick_actions!(params[:body], field_name: 'note body')` at the top of

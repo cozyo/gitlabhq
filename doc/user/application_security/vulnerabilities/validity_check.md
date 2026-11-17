@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Validity checks
 ---
 
@@ -55,7 +55,7 @@ GitLab checks the status of detected secrets when the `secret_detection` CI/CD j
 To view a secret's status, view the vulnerability details page. To update the status of a secret,
 for example after revoking it, re-run the `secret_detection` CI/CD job.
 
-To turn on validity checks at the group level, as a Maintainer or higher role, use a [GraphQL API mutation](../../../api/graphql/reference/_index.md#mutationsetgroupvaliditychecks):
+To turn on validity checks at the group level, as a user with the Security Manager, Maintainer, or Owner role, use a [GraphQL API mutation](../../../api/graphql/reference/mutations.md#setgroupvaliditychecks):
 
 ```graphql
 mutation {
@@ -105,23 +105,57 @@ Validity checks support the following secret types:
 - Anthropic API keys
 - Asana personal access tokens
 - AWS IAM long-term access key IDs (beginning with `AKIA`)
+- Beamer API tokens
+- Brevo API keys
+- Contentful personal access tokens
 - Datadog API keys
+- DigitalOcean OAuth access tokens
+- DigitalOcean personal access tokens
+- Doppler personal tokens
+- Doppler service tokens
+- Dropbox app access tokens
+- Dropbox short-lived access tokens
 - EasyPost API tokens
 - EasyPost test API tokens
+- Fastly API tokens
+- Flutterwave live secret keys
+- Flutterwave test secret keys
+- GC Notify API keys
 - GitHub App installation tokens
 - GitHub fine-grained personal access tokens
 - GitHub OAuth access tokens
 - GitHub personal access tokens (classic)
+- GoCardless API tokens
 - Google Cloud API keys
+- Grafana Cloud access policy tokens
 - HashiCorp Terraform user and organization API tokens
 - Heroku API keys
+- Highnote live secret keys
+- Highnote test secret keys
+- HubSpot private app access tokens and service keys
+- Hugging Face user access tokens
+- Intercom access tokens
+- Ionic personal access tokens
+- LangChain API keys
+- Linear personal API keys
+- Lob API keys
+- Mailgun private API keys
+- MessageBird access keys
+- New Relic user API keys
 - npm access tokens
+- Onfido live API tokens
 - OpenAI admin API keys
 - OpenAI project API keys
 - OpenAI service account keys
 - OpenAI user API keys
+- PostHog personal API keys
 - Postman API tokens
+- Pulumi access tokens
+- RubyGems API keys
+- Segment public API tokens
 - SendGrid API tokens
+- Shippo live API tokens
+- Shippo test API tokens
 - Stripe live publishable keys
 - Stripe live restricted keys
 - Stripe live secret keys
@@ -130,6 +164,8 @@ Validity checks support the following secret types:
 - Stripe test restricted keys
 - Stripe test secret keys
 - Stripe test short secret keys
+- Tailscale API access tokens
+- Typeform personal access tokens
 
 Validity checks for AWS IAM access key IDs, Google Cloud API keys, and Postman API tokens
 work with any secret detection analyzer.
@@ -137,6 +173,19 @@ GitLab validates all other external service token types, including token types a
 future, only when
 [GitLab Secret Scanning for Source Code](../secret_detection/gitlab_secret_scanner/_index.md)
 detects the secret.
+
+Beamer API tokens are verified with requests that count against the key owner's monthly Beamer API
+quota, which is 1,000 requests on free plans. When the quota is used up, Beamer rate limits the check
+and the token shows as possibly active until the quota resets.
+
+HashiCorp Terraform tokens are verified against [HCP Terraform](https://app.terraform.io) only.
+A token that HCP Terraform rejects shows as possibly active, because it might belong to a self-hosted Terraform Enterprise instance.
+
+Mailgun private API keys are verified from GitLab IP addresses. If your Mailgun account restricts
+API access with an IP allowlist, a live key might show as inactive because Mailgun rejects the request.
+
+A Brevo API key on an account that restricts API access to authorized IP addresses shows as possibly
+active, because Brevo rejects requests from other addresses.
 
 ### Configure outbound network access
 
@@ -148,21 +197,60 @@ for each partner's validation API.
 The supported URLs are:
 
 - `https://api.anthropic.com/v1/models`
+- `https://api.brevo.com/v3/account`
+- `https://api.ca.onfido.com/v3.6/applicants`
+- `https://api.contentful.com/users/me`
 - `https://api.datadoghq.com/api/v1/validate`
+- `https://api.digitalocean.com/v2/account`
+- `https://api.doppler.com/v3/me`
+- `https://api.dropboxapi.com/2/users/get_current_account`
 - `https://api.easypost.com/v2/addresses`
+- `https://api.eu.contentful.com/users/me`
+- `https://api.eu.newrelic.com/v2/applications.json`
+- `https://api.eu.onfido.com/v3.6/applicants`
+- `https://api.fastly.com/tokens/self`
+- `https://api.flutterwave.com/v3/balances`
+- `https://api.getbeamer.com/v0/ping`
 - `https://api.getpostman.com/me`
 - `https://api.github.com/installation/repositories`
 - `https://api.github.com/user`
+- `https://api.gocardless.com/creditors`
+- `https://api.goshippo.com/addresses/`
 - `https://api.heroku.com/account`
+- `https://api.hubapi.com/account-info/v3/details`
+- `https://api.intercom.io/me`
+- `https://api.ionicjs.com/users/self`
+- `https://api.linear.app/graphql`
+- `https://api.lob.com/v1/addresses`
+- `https://api.mailgun.net/v4/domains`
+- `https://api.newrelic.com/v2/applications.json`
+- `https://api.notification.canada.ca/v2/notifications`
 - `https://api.openai.com/v1/models`
 - `https://api.openai.com/v1/organization/admin_api_keys`
+- `https://api.pulumi.com/api/user`
+- `https://api.segmentapis.com/echo`
 - `https://api.sendgrid.com/v3/scopes`
+- `https://api.smith.langchain.com/api/v1/sessions`
 - `https://api.stripe.com/v1/balance`
+- `https://api.tailscale.com/api/v2/tailnet/-/devices`
+- `https://api.typeform.com/me`
+- `https://api.typeform.eu/me`
+- `https://api.us.highnote.com/graphql`
+- `https://api.us.onfido.com/v3.6/applicants`
+- `https://api.us.test.highnote.com/graphql`
 - `https://app.asana.com/api/1.0/users/me`
 - `https://app.terraform.io/api/v2/account/details`
+- `https://eu.api.smith.langchain.com/api/v1/sessions`
+- `https://eu.posthog.com/api/users/@me/`
+- `https://eu1.api.segmentapis.com/echo`
+- `https://grafana.com/api/stack-regions`
+- `https://huggingface.co/api/whoami-v2`
 - `https://io.adafruit.com/api/v2/user`
 - `https://registry.npmjs.org/-/whoami`
+- `https://rest.messagebird.com/balance`
+- `https://rubygems.org/api/v1/gems.json`
 - `https://sts.amazonaws.com/`
+- `https://us.posthog.com/api/users/@me/`
 - `https://www.googleapis.com/discovery/v1/apis`
 
 If you cannot allow outbound access to these endpoints, do not enable this feature.
@@ -179,6 +267,9 @@ the secret with its vendor, and assigns the detection one of the following statu
 - Inactive: The secret is expired or revoked and cannot be used for authentication.
 
 You should rotate active and possibly active secrets as soon as possible.
+
+For an active GitLab personal access token, you can
+[rotate the token and fix the code with GitLab Duo](../../../ci/secrets/secrets_manager/rotate-leaked-tokens.md).
 
 ```mermaid
 %%{init: { "fontFamily": "GitLab Sans" }}%%

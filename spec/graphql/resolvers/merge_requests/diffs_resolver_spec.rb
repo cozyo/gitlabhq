@@ -26,9 +26,62 @@ RSpec.describe Resolvers::MergeRequests::DiffsResolver, feature_category: :code_
 
   it { expect(described_class).to have_nullable_graphql_type(Types::MergeRequests::DiffConnectionType) }
 
+  it 'accepts an optional path string' do
+    expect(described_class.arguments['path']).to have_nullable_graphql_type(GraphQL::Types::String)
+  end
+
   describe '#resolve' do
     it 'returns the per-file diffs' do
       expect(resolved.to_a).to all(be_a(Gitlab::Git::Diff))
+    end
+
+    context 'with a path' do
+      let(:args) { { path: 'files/ruby/popen.rb' } }
+
+      it 'returns only the matching file without pagination', :aggregate_failures do
+        expect(resolved.map(&:new_path)).to contain_exactly('files/ruby/popen.rb')
+        expect(resolved.start_cursor).to be_nil
+        expect(resolved.end_cursor).to be_nil
+        expect(resolved.has_next_page).to be(false)
+      end
+
+      context 'with first' do
+        let(:args) { super().merge(first: 0) }
+
+        it 'creates an argument error' do
+          expect_graphql_error_to_be_created(
+            Gitlab::Graphql::Errors::ArgumentError, 'The path argument cannot be combined with first'
+          ) { resolved }
+        end
+      end
+
+      context 'with after' do
+        let(:args) { super().merge(after: GitlabSchema.cursor_encoder.encode('2')) }
+
+        it 'creates an argument error' do
+          expect_graphql_error_to_be_created(
+            Gitlab::Graphql::Errors::ArgumentError, 'The path argument cannot be combined with after'
+          ) { resolved }
+        end
+      end
+
+      context 'with an empty after cursor' do
+        let(:args) { super().merge(after: '') }
+
+        it 'returns the matching file' do
+          expect(resolved.map(&:new_path)).to contain_exactly('files/ruby/popen.rb')
+        end
+      end
+
+      context 'when the path is blank' do
+        let(:args) { { path: '' } }
+
+        it 'creates an argument error' do
+          expect_graphql_error_to_be_created(
+            Gitlab::Graphql::Errors::ArgumentError, 'The path argument must not be blank'
+          ) { resolved }
+        end
+      end
     end
 
     context 'when the merge request has no diff record' do
@@ -37,6 +90,50 @@ RSpec.describe Resolvers::MergeRequests::DiffsResolver, feature_category: :code_
 
       it 'returns an empty connection' do
         expect(resolved.to_a).to be_empty
+      end
+
+      context 'with a path' do
+        let(:args) { { path: 'files/ruby/popen.rb' } }
+
+        it 'returns an empty connection' do
+          expect(resolved.to_a).to be_empty
+        end
+      end
+    end
+
+    context 'when stored diff files were cleaned' do
+      let(:project) { create(:project, :repository) }
+      let(:merge_request) { create(:merge_request, source_project: project) }
+      let(:developer) { create(:user, developer_of: project) }
+      let(:args) { { path: 'files/ruby/popen.rb' } }
+
+      before do
+        diff = merge_request.merge_request_diff
+        diff.clean!
+        MergeRequestDiffFile.where(merge_request_diff_id: diff.id).delete_all
+      end
+
+      context 'when diff_refs is nil' do
+        before do
+          merge_request.merge_request_diff.update!(start_commit_sha: nil, base_commit_sha: nil)
+        end
+
+        it 'returns an empty connection for the nil receiver of diff_refs&.start_sha' do
+          expect(merge_request.merge_request_diff.diff_refs).to be_nil
+          expect(resolved.to_a).to be_empty
+        end
+      end
+
+      context 'when compare_in returns nil' do
+        it 'returns an empty connection for the nil result of compare_in&.changed_paths' do
+          expect(merge_request.merge_request_diff.diff_refs).to be_present
+
+          allow_next_instance_of(CompareService) do |service|
+            allow(service).to receive(:execute).and_return(nil)
+          end
+
+          expect(resolved.to_a).to be_empty
+        end
       end
     end
 

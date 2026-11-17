@@ -454,6 +454,41 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
     it { is_expected.to eq("<Gitlab::Git::Repository: #{project.full_path}>") }
   end
 
+  describe '#mvcc_reference_backend?' do
+    subject(:mvcc_reference_backend?) { repository.mvcc_reference_backend? }
+
+    where(:reference_backend, :expected) do
+      :REFERENCE_BACKEND_FILES    | false
+      :REFERENCE_BACKEND_REFTABLE | false
+      :REFERENCE_BACKEND_MVCC     | true
+    end
+
+    with_them do
+      before do
+        refs = Gitaly::RepositoryInfoResponse::ReferencesInfo.new(reference_backend: reference_backend)
+        allow(repository.gitaly_repository_client).to receive(:repository_info)
+                                                        .and_return(Gitaly::RepositoryInfoResponse.new(references: refs))
+      end
+
+      it { is_expected.to be(expected) }
+    end
+
+    context 'when the Gitaly call fails' do
+      before do
+        allow(repository.gitaly_repository_client).to receive(:repository_info)
+          .and_raise(GRPC::Unavailable)
+      end
+
+      it { is_expected.to be(false) }
+
+      it 'tracks the exception' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(an_instance_of(GRPC::Unavailable))
+
+        mvcc_reference_backend?
+      end
+    end
+  end
+
   describe '#object_directory_size' do
     before do
       allow(repository.gitaly_repository_client)
@@ -3247,6 +3282,23 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
 
       it 'returns an empty set' do
         expect(generated_files).to eq Set.new
+      end
+    end
+
+    context 'when an attributes revision is given' do
+      subject(:generated_files) { repository.detect_generated_files(base, head, paths, attributes_revision: head) }
+
+      before do
+        project.repository.update_file(
+          project.creator,
+          '.gitattributes',
+          "file1.txt gitlab-generated\n",
+          message: 'Mark file1.txt as generated',
+          branch_name: branch)
+      end
+
+      it 'reads the attributes from that revision' do
+        expect(generated_files).to contain_exactly('file1.txt')
       end
     end
 

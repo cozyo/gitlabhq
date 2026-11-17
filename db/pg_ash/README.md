@@ -22,6 +22,11 @@ To refresh to a new upstream version:
 3. Update `Gitlab::Database::PgAsh::VENDORED_VERSION` to match. The version
    string is the default value of the `version` column in the `ash.config` table
    definition inside `ash-install.sql`.
+4. Run `gitlab:db:pg_ash:uninstall` and `gitlab:db:pg_ash:install` locally, then
+   call the three `admin/database_diagnostics/active_session_history*.json`
+   endpoints (the queries one needs `?wait_event_type=IO`). Their specs stub
+   pg_ash, so a reader that changed its arguments or columns only fails against
+   a real install.
 
 Automated license checks do not cover files copied into the tree by hand, so any
 refresh needs a manual license check as well. See
@@ -64,7 +69,10 @@ both on every tick, so a change needs no restart, but each process picks it up
 within its application settings cache window.
 
 The sampler writes the interval back into `ash.config`, because pg_ash uses its
-own copy for missed-sample bookkeeping.
+own copy for missed-sample bookkeeping. When the interval in `ash.config` is
+different, it first truncates `ash.sample`, `ash.rollup_1m` and `ash.rollup_1h`
+and clears the rollup watermarks in the same transaction, because pg_ash weighs
+every sample by the current interval.
 
 Upstream schedules rollup and retention (`ash.rollup_minute`,
 `ash.rollup_hour`, `ash.rotate`, `ash.rollup_cleanup`) with pg_cron. GitLab

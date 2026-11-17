@@ -2,6 +2,14 @@
 
 module DraftNotes
   class CreateService < DraftNotes::BaseService
+    prepend RateLimitedService
+
+    # Publishing charges notes_create, so creating drafts has its own key to avoid counting a review twice.
+    rate_limit key: :draft_notes_create, opts: {
+      scope: { user: :current_user },
+      users_allowlist: -> { Gitlab::CurrentSettings.notes_create_limit_allowlist }
+    }
+
     attr_accessor :in_reply_to_discussion_id
 
     def initialize(merge_request, current_user, params = nil)

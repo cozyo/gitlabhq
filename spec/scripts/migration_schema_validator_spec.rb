@@ -212,6 +212,134 @@ RSpec.describe MigrationSchemaValidator, feature_category: :database do
         expect { validator.send(:validate_ignore_columns!) }.to raise_error(SystemExit)
       end
     end
+
+    context 'when the model ignores the removed column in a directive written in another form' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:case_name, :directive) do
+        'symbols over several lines'    | "ignore_columns :bar_baz,\n    :foo,\n    remove_with: '16.0'"
+        'word array over several lines' | "ignore_columns %i[\n      bar_baz\n      foo\n    ], remove_with: '16.0'"
+        'symbol array'                  | "ignore_columns [:bar_baz, :foo], remove_with: '16.0'"
+        'parenthesized call'            | "ignore_columns(:bar_baz, :foo, remove_with: '16.0')"
+      end
+
+      with_them do
+        let(:model_body) do
+          <<~RUBY
+            class User < ApplicationRecord
+              #{directive}
+            end
+          RUBY
+        end
+
+        it 'does not terminate the execution' do
+          expect { validator.send(:validate_ignore_columns!) }.not_to raise_error
+        end
+      end
+    end
+
+    context 'when the removed column is i and the model only ignores other columns through %i[]' do
+      let(:migration_content) do
+        <<~RUBY
+          class RemoveI < Gitlab::Database::Migration[2.2]
+            def up
+              remove_column :users, :i
+            end
+          end
+        RUBY
+      end
+
+      let(:model_body) do
+        <<~RUBY
+          class User < ApplicationRecord
+            ignore_columns %i[foo], remove_with: '16.0', remove_after: '2024-01-01'
+          end
+        RUBY
+      end
+
+      it 'terminates the execution' do
+        expect { validator.send(:validate_ignore_columns!) }.to raise_error(SystemExit)
+      end
+    end
+
+    context 'when the model ignores another column and mentions the removed column elsewhere' do
+      let(:model_body) do
+        <<~RUBY
+          class User < ApplicationRecord
+            ignore_column :bar, remove_with: '16.0', remove_after: '2024-01-01'
+
+            # foo is still read here
+            def label
+              foo.to_s
+            end
+          end
+        RUBY
+      end
+
+      it 'terminates the execution and names the model and column' do
+        expect { validator.send(:validate_ignore_columns!) }
+          .to raise_error(SystemExit).and output(/User: foo/).to_stdout
+      end
+    end
+
+    context 'when the model ignores a column whose name ends with the removed column' do
+      let(:model_body) do
+        <<~RUBY
+          class User < ApplicationRecord
+            ignore_column :other_foo, remove_with: '16.0', remove_after: '2024-01-01'
+          end
+        RUBY
+      end
+
+      it 'terminates the execution' do
+        expect { validator.send(:validate_ignore_columns!) }.to raise_error(SystemExit)
+      end
+    end
+
+    context 'when the removed column is only named in a commented-out directive' do
+      let(:model_body) do
+        <<~RUBY
+          class User < ApplicationRecord
+            ignore_column :bar, remove_with: '16.0', remove_after: '2024-01-01'
+            # ignore_column :foo, remove_with: '16.0', remove_after: '2024-01-01'
+          end
+        RUBY
+      end
+
+      it 'terminates the execution' do
+        expect { validator.send(:validate_ignore_columns!) }.to raise_error(SystemExit)
+      end
+    end
+  end
+
+  describe '#diff_target' do
+    subject(:diff_target) { validator.send(:diff_target) }
+
+    before do
+      allow(validator).to receive(:run)
+    end
+
+    context 'in a merge request pipeline' do
+      before do
+        stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', 'main')
+      end
+
+      it 'uses the target branch without resolving a merge base' do
+        expect(diff_target).to eq('main')
+        expect(validator).not_to have_received(:run)
+      end
+    end
+
+    context 'when not in a merge request pipeline' do
+      before do
+        stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', nil)
+        stub_env('TARGET', 'origin/master')
+        stub_env('CI_COMMIT_SHA', nil)
+        allow(validator).to receive(:run).with('git merge-base origin/master HEAD').and_return('abc123')
+      end
+
+      it { is_expected.to eq('abc123') }
+    end
   end
 
   describe '#partition_manager_config_changes?' do

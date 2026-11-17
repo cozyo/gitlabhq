@@ -55,5 +55,44 @@ RSpec.describe Ci::PipelineTriggers::DestroyService, feature_category: :continuo
         end
       end
     end
+
+    context 'with rate limiting', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      let(:unauthorized_user) { developer }
+
+      def grant_access(member)
+        project.add_maintainer(member)
+      end
+
+      def execute_service(actor = user, target_project = project)
+        trigger = create(:ci_trigger, project: target_project, owner: actor || user)
+
+        described_class.new(user: actor, trigger: trigger).execute
+      end
+
+      it_behaves_like 'a rate limited pipeline trigger management action'
+
+      context 'when the rate limit is reached' do
+        before do
+          stub_application_setting(pipeline_trigger_management_limit_per_user: 1)
+        end
+
+        it 'keeps the trigger token once the allowance is spent' do
+          execute_service
+
+          described_class.new(user: user, trigger: pipeline_trigger).execute
+
+          expect(Ci::Trigger.exists?(pipeline_trigger.id)).to be(true)
+        end
+
+        it 'shares the allowance with creating a trigger token', :aggregate_failures do
+          create_response = Ci::PipelineTriggers::CreateService
+            .new(project: project, user: user, description: 'desc')
+            .execute
+          expect(create_response).to be_success
+
+          expect(execute_service.reason).to eq(:rate_limited)
+        end
+      end
+    end
   end
 end

@@ -70,6 +70,20 @@ RSpec.describe Ci::Workloads::WorkloadDefinition, feature_category: :continuous_
       })
     end
 
+    it 'adds artifacts_access to the artifacts' do
+      definition.artifacts_reports = { 'sast' => ['gl-sast-report.json'] }
+      definition.artifacts_access = 'developer'
+      expect(definition.to_job_hash[:artifacts]).to eq({
+        reports: { 'sast' => ['gl-sast-report.json'] },
+        access: 'developer'
+      })
+    end
+
+    it 'does not include artifacts when only artifacts_access is set' do
+      definition.artifacts_access = 'developer'
+      expect(definition.to_job_hash).not_to have_key(:artifacts)
+    end
+
     it 'does not include artifacts when neither paths nor reports are set' do
       expect(definition.to_job_hash).not_to have_key(:artifacts)
     end
@@ -123,6 +137,15 @@ RSpec.describe Ci::Workloads::WorkloadDefinition, feature_category: :continuous_
     it 'does not include id_tokens when empty' do
       definition.id_tokens = {}
       expect(definition.to_job_hash).not_to have_key(:id_tokens)
+    end
+
+    it 'includes allow_failure exit codes when present' do
+      definition.allow_failure_exit_codes = [75]
+      expect(definition.to_job_hash[:allow_failure]).to eq({ exit_codes: [75] })
+    end
+
+    it 'does not include allow_failure when nil' do
+      expect(definition.to_job_hash).not_to have_key(:allow_failure)
     end
 
     it 'raises ArgumentError if image is not present' do

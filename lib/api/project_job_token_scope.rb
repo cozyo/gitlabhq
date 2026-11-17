@@ -31,7 +31,9 @@ module API
       end
 
       desc 'Update the CI/CD job token access settings for a project' do
-        detail 'Updates the **Authorized groups and projects** setting (job token scope) of a specified project.'
+        detail 'Updates the **Authorized groups and projects** setting (job token scope) of a specified project. ' \
+          'If the **Enforce job token allowlist** instance setting is enabled, setting `enabled` to `false` ' \
+          'returns `400 Bad Request` with an error message.'
         failure [
           { code: 400, message: 'Bad Request' },
           { code: 401, message: 'Unauthorized' },
@@ -47,7 +49,9 @@ module API
           type: Boolean,
           as: :ci_inbound_job_token_scope_enabled,
           allow_blank: false,
-          desc: "Indicates CI/CD job tokens generated in other projects have restricted access to this project."
+          desc: "Indicates CI/CD job tokens generated in other projects have restricted access to this project. " \
+            "Set to `false` to allow access from all projects. The **Enforce job token allowlist** instance " \
+            "setting can override this parameter."
       end
 
       route_setting :authorization, permissions: :update_job_token_scope, boundary_type: :project
@@ -70,6 +74,7 @@ module API
           { code: 404, message: 'Not found' }
         ]
         success status: 200, model: Entities::BasicProjectDetails
+        is_array true
         tags %w[projects_job_token_scope]
       end
       params do
@@ -93,6 +98,7 @@ module API
           { code: 404, message: 'Not found' }
         ]
         success status: 200, model: Entities::BasicGroupDetails
+        is_array true
         tags %w[projects_job_token_scope]
       end
       params do

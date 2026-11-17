@@ -18,6 +18,7 @@ module Packages
       COUNTS_KEYS = %i[
         marked_package_files_total_count
         unique_package_id_and_file_name_total_count
+        marked_packages_total_count
       ].freeze
 
       def perform_work

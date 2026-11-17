@@ -14,6 +14,10 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
   let(:login_stub) { instance_double(::Gitlab::Iam::Auth::V1::LoginService::Stub) }
   let(:consent_stub) { instance_double(::Gitlab::Iam::Auth::V1::ConsentService::Stub) }
   let(:oauth_clients_stub) { instance_double(::Gitlab::Iam::Auth::V1::InternalOAuthClientsService::Stub) }
+  let(:oauth_tokens_stub) { instance_double(::Gitlab::Iam::Auth::V1::InternalOAuthTokensService::Stub) }
+  let(:oauth_doorkeeper_refresh_tokens_stub) do
+    instance_double(::Gitlab::Iam::Auth::V1::InternalOAuthDoorkeeperRefreshTokensService::Stub)
+  end
 
   before do
     allow(Authn::IamAuthService).to receive_messages(
@@ -26,12 +30,16 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
     allow(::Gitlab::Iam::Auth::V1::LoginService::Stub).to receive(:new).and_return(login_stub)
     allow(::Gitlab::Iam::Auth::V1::ConsentService::Stub).to receive(:new).and_return(consent_stub)
     allow(::Gitlab::Iam::Auth::V1::InternalOAuthClientsService::Stub).to receive(:new).and_return(oauth_clients_stub)
+    allow(::Gitlab::Iam::Auth::V1::InternalOAuthTokensService::Stub).to receive(:new).and_return(oauth_tokens_stub)
+    allow(::Gitlab::Iam::Auth::V1::InternalOAuthDoorkeeperRefreshTokensService::Stub).to receive(:new)
+      .and_return(oauth_doorkeeper_refresh_tokens_stub)
   end
 
   describe 'gRPC calls' do
     where(:method, :rpc_method, :stub_let, :request_class, :response_class, :params) do
       :health                   | :health | :auth_stub    | ::Gitlab::Iam::Auth::V1::HealthRequest               | ::Gitlab::Iam::Auth::V1::HealthResponse               | {}
-      :accept_login_challenge   | :accept | :login_stub   | ::Gitlab::Iam::Auth::V1::LoginServiceAcceptRequest   | ::Gitlab::Iam::Auth::V1::LoginServiceAcceptResponse   | { challenge: 'test-challenge', subject: '42', name: 'Jane Doe', email: 'jane.doe@example.com' }
+      :accept_login_challenge   | :accept | :login_stub   | ::Gitlab::Iam::Auth::V1::LoginServiceAcceptRequest   | ::Gitlab::Iam::Auth::V1::LoginServiceAcceptResponse   | { challenge: 'test-challenge', subject: '42' }
+      :reject_login_challenge   | :reject | :login_stub   | ::Gitlab::Iam::Auth::V1::LoginServiceRejectRequest   | ::Gitlab::Iam::Auth::V1::LoginServiceRejectResponse   | { challenge: 'test-challenge' }
       :get_consent_challenge    | :get    | :consent_stub | ::Gitlab::Iam::Auth::V1::ConsentServiceGetRequest    | ::Gitlab::Iam::Auth::V1::ConsentServiceGetResponse    | { challenge: 'test-challenge' }
       :accept_consent_challenge | :accept | :consent_stub | ::Gitlab::Iam::Auth::V1::ConsentServiceAcceptRequest | ::Gitlab::Iam::Auth::V1::ConsentServiceAcceptResponse | { challenge: 'test-challenge', granted_scopes: %w[openid profile] }
       :reject_consent_challenge | :reject | :consent_stub | ::Gitlab::Iam::Auth::V1::ConsentServiceRejectRequest | ::Gitlab::Iam::Auth::V1::ConsentServiceRejectResponse | { challenge: 'test-challenge' }
@@ -40,6 +48,10 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
       :get_oauth_application    | :get_client    | :oauth_clients_stub | ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceGetClientRequest    | ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceGetClientResponse    | { client_id: 'test-client-id' }
       :delete_oauth_application | :delete_client | :oauth_clients_stub | ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceDeleteClientRequest | ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceDeleteClientResponse | { client_id: 'test-client-id' }
       :upsert_oauth_application | :upsert_client | :oauth_clients_stub | ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceUpsertClientRequest | ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceUpsertClientResponse | { client_id: 'test-client-id' }
+      :bulk_upsert_oauth_applications | :bulk_upsert_clients | :oauth_clients_stub | ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceBulkUpsertClientsRequest | ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceBulkUpsertClientsResponse | { clients: [{ client_id: 'test-client-id' }] }
+      :revoke_user_client_tokens | :revoke_user_client_tokens | :oauth_tokens_stub | ::Gitlab::Iam::Auth::V1::InternalOAuthTokensServiceRevokeUserClientTokensRequest | ::Gitlab::Iam::Auth::V1::InternalOAuthTokensServiceRevokeUserClientTokensResponse | { subject: '42', client_id: 'test-client-id' }
+      :upsert_oauth_refresh_token | :upsert | :oauth_doorkeeper_refresh_tokens_stub | ::Gitlab::Iam::Auth::V1::InternalOAuthDoorkeeperRefreshTokensServiceUpsertRequest | ::Gitlab::Iam::Auth::V1::InternalOAuthDoorkeeperRefreshTokensServiceUpsertResponse | { client_id: 'test-client-id' }
+      :bulk_upsert_oauth_refresh_tokens | :bulk_upsert | :oauth_doorkeeper_refresh_tokens_stub | ::Gitlab::Iam::Auth::V1::InternalOAuthDoorkeeperRefreshTokensServiceBulkUpsertRequest | ::Gitlab::Iam::Auth::V1::InternalOAuthDoorkeeperRefreshTokensServiceBulkUpsertResponse | { tokens: [{ client_id: 'test-client-id' }] }
       # rubocop:enable Layout/LineLength
     end
 
@@ -63,6 +75,7 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
     let(:updated_at) { Google::Protobuf::Timestamp.new(seconds: Time.current.to_i) }
     let(:organization_id) { Gitlab::Utils.uuid_v7 }
     let(:owning_cell_id) { 1 }
+    let(:source_id) { 42 }
 
     it 'forwards every client field on the request', :aggregate_failures do
       expect(oauth_clients_stub).to receive(:create_client) do |request, **|
@@ -80,6 +93,7 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
         expect(request.updated_at).to eq(updated_at)
         expect(request.organization_id).to eq(organization_id)
         expect(request.owning_cell_id).to eq(owning_cell_id)
+        expect(request.source_id).to eq(source_id)
 
         ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceCreateClientResponse.new
       end
@@ -98,7 +112,8 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
         created_at: created_at,
         updated_at: updated_at,
         organization_id: organization_id,
-        owning_cell_id: owning_cell_id
+        owning_cell_id: owning_cell_id,
+        source_id: source_id
       )
     end
   end
@@ -108,6 +123,7 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
     let(:updated_at) { Google::Protobuf::Timestamp.new(seconds: Time.current.to_i) }
     let(:organization_id) { Gitlab::Utils.uuid_v7 }
     let(:owning_cell_id) { 1 }
+    let(:source_id) { 42 }
 
     it 'forwards every client field on the request', :aggregate_failures do
       expect(oauth_clients_stub).to receive(:upsert_client) do |request, **|
@@ -125,6 +141,7 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
         expect(request.updated_at).to eq(updated_at)
         expect(request.organization_id).to eq(organization_id)
         expect(request.owning_cell_id).to eq(owning_cell_id)
+        expect(request.source_id).to eq(source_id)
 
         ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceUpsertClientResponse.new
       end
@@ -143,19 +160,86 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
         created_at: created_at,
         updated_at: updated_at,
         organization_id: organization_id,
-        owning_cell_id: owning_cell_id
+        owning_cell_id: owning_cell_id,
+        source_id: source_id
+      )
+    end
+  end
+
+  describe '#bulk_upsert_oauth_applications' do
+    it 'sends one request record per client, in order', :aggregate_failures do
+      expect(oauth_clients_stub).to receive(:bulk_upsert_clients) do |request, **|
+        expect(request.clients.map(&:client_id)).to eq(%w[first second])
+        expect(request.clients[0].source_id).to eq(42)
+        expect(request.clients[1].owner).to eq('')
+
+        ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceBulkUpsertClientsResponse.new
+      end
+
+      client.bulk_upsert_oauth_applications(clients: [
+        { client_id: 'first', source_id: 42 },
+        { client_id: 'second', owner: nil }
+      ])
+    end
+  end
+
+  describe '#bulk_upsert_oauth_refresh_tokens' do
+    it 'sends one request record per token, in order', :aggregate_failures do
+      expect(oauth_doorkeeper_refresh_tokens_stub).to receive(:bulk_upsert) do |request, **|
+        expect(request.tokens.map(&:source_id)).to eq([7, 8])
+        expect(request.tokens[0].client_id).to eq('client-id')
+
+        ::Gitlab::Iam::Auth::V1::InternalOAuthDoorkeeperRefreshTokensServiceBulkUpsertResponse.new
+      end
+
+      client.bulk_upsert_oauth_refresh_tokens(tokens: [
+        { client_id: 'client-id', source_id: 7 },
+        { client_id: 'client-id', source_id: 8 }
+      ])
+    end
+  end
+
+  describe '#upsert_oauth_refresh_token' do
+    let(:signature) { Digest::SHA512.hexdigest('refresh-token') }
+    let(:revoked_at) { Google::Protobuf::Timestamp.new(seconds: Time.current.to_i) }
+    let(:created_at) { Google::Protobuf::Timestamp.new(seconds: 1.day.ago.to_i) }
+
+    it 'forwards every refresh token field on the request', :aggregate_failures do
+      expect(oauth_doorkeeper_refresh_tokens_stub).to receive(:upsert) do |request, **|
+        expect(request.signature).to eq(signature)
+        expect(request.client_id).to eq('client-id')
+        expect(request.subject).to eq('42')
+        expect(request.scopes.to_a).to eq(%w[api read_user])
+        expect(request.revoked_at).to eq(revoked_at)
+        expect(request.created_at).to eq(created_at)
+        expect(request.owning_cell_id).to eq(1)
+        expect(request.source_id).to eq(7)
+
+        ::Gitlab::Iam::Auth::V1::InternalOAuthDoorkeeperRefreshTokensServiceUpsertResponse.new
+      end
+
+      client.upsert_oauth_refresh_token(
+        signature: signature,
+        client_id: 'client-id',
+        subject: '42',
+        scopes: %w[api read_user],
+        revoked_at: revoked_at,
+        created_at: created_at,
+        owning_cell_id: 1,
+        source_id: 7
       )
     end
   end
 
   describe '#accept_login_challenge' do
+    let(:auth_time) { Google::Protobuf::Timestamp.new(seconds: 1_767_323_045, nanos: 123_456_000) }
+
     it 'sends all expected fields on the request' do
       expect(login_stub).to receive(:accept) do |request, **|
         expect(request.challenge).to eq('test-challenge')
         expect(request.subject).to eq('42')
-        expect(request.name).to eq('Jane Doe')
-        expect(request.email).to eq('jane.doe@example.com')
         expect(request.cell_id).to eq(7)
+        expect(request.auth_time).to eq(auth_time)
 
         ::Gitlab::Iam::Auth::V1::LoginServiceAcceptResponse.new
       end
@@ -163,10 +247,64 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
       client.accept_login_challenge(
         challenge: 'test-challenge',
         subject: '42',
-        name: 'Jane Doe',
-        email: 'jane.doe@example.com',
-        cell_id: 7
+        cell_id: 7,
+        auth_time: auth_time
       )
+    end
+  end
+
+  describe '#token_revoked?' do
+    let(:jti) { SecureRandom.uuid }
+
+    where(revoked: [true, false])
+
+    with_them do
+      it 'sends the jti and returns the revoked flag' do
+        expect(oauth_tokens_stub).to receive(:is_revoked) do |request, **|
+          expect(request.jti).to eq(jti)
+
+          ::Gitlab::Iam::Auth::V1::InternalOAuthTokensServiceIsRevokedResponse.new(revoked: revoked)
+        end
+
+        expect(client.token_revoked?(jti: jti)).to be(revoked)
+      end
+    end
+  end
+
+  describe '#oauth_refresh_token_active?' do
+    where(active: [true, false])
+
+    with_them do
+      it 'sends the token key and returns the active flag' do
+        expect(oauth_doorkeeper_refresh_tokens_stub).to receive(:get_state) do |request, **|
+          expect(request.owning_cell_id).to eq(1)
+          expect(request.source_id).to eq(42)
+
+          ::Gitlab::Iam::Auth::V1::InternalOAuthDoorkeeperRefreshTokensServiceGetStateResponse.new(active: active)
+        end
+
+        expect(client.oauth_refresh_token_active?(owning_cell_id: 1, source_id: 42)).to be(active)
+      end
+    end
+
+    it 'raises a not_found error when IAM holds no replica' do
+      allow(oauth_doorkeeper_refresh_tokens_stub).to receive(:get_state)
+        .and_raise(GRPC::NotFound.new('no token'))
+
+      expect { client.oauth_refresh_token_active?(owning_cell_id: 1, source_id: 42) }
+        .to raise_error(described_class::RequestError) { |e| expect(e.reason).to eq(:not_found) }
+    end
+  end
+
+  describe '#call' do
+    # REQUEST_TYPES and dispatch are synchronized in production; stub to test when they diverge.
+    it 'raises for a request type with no dispatch entry' do
+      stub_const(
+        "#{described_class}::REQUEST_TYPES",
+        described_class::REQUEST_TYPES.merge(unknown: ::Gitlab::Iam::Auth::V1::HealthRequest)
+      )
+
+      expect { client.send(:call, :unknown, {}) }.to raise_error(ArgumentError, 'Unknown gRPC method: unknown')
     end
   end
 
@@ -223,14 +361,16 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
 
     context 'when the gRPC stub raises GRPC::BadStatus' do
       where(:error_class, :expected_reason) do
-        GRPC::Unavailable      | :unavailable
-        GRPC::Unauthenticated  | :unauthenticated
-        GRPC::InvalidArgument  | :invalid_request
-        GRPC::PermissionDenied | :permission_denied
-        GRPC::DeadlineExceeded | :timeout
-        GRPC::Internal         | :unknown
-        GRPC::NotFound         | :not_found
-        GRPC::AlreadyExists    | :already_exists
+        GRPC::Unavailable        | :unavailable
+        GRPC::Unauthenticated    | :unauthenticated
+        GRPC::InvalidArgument    | :invalid_request
+        GRPC::PermissionDenied   | :permission_denied
+        GRPC::DeadlineExceeded   | :timeout
+        GRPC::Internal           | :unknown
+        GRPC::NotFound           | :not_found
+        GRPC::AlreadyExists      | :already_exists
+        GRPC::Aborted            | :conflict
+        GRPC::FailedPrecondition | :failed_precondition
       end
 
       with_them do
@@ -247,6 +387,94 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
           expect { client.health }.to raise_error(described_class::RequestError)
 
           expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(error)
+        end
+      end
+    end
+
+    context 'when report_transient_errors is false' do
+      subject(:client) { described_class.new(report_transient_errors: false) }
+
+      where(:error_class, :tracked) do
+        GRPC::Unavailable      | false
+        GRPC::DeadlineExceeded | false
+        GRPC::Internal         | true
+        GRPC::Unauthenticated  | true
+      end
+
+      with_them do
+        let(:error) { error_class.new('upstream details') }
+
+        it 'still raises, and tracks only non-transient errors', :aggregate_failures do
+          expect { client.health }.to raise_error(described_class::RequestError)
+
+          if tracked
+            expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(error)
+          else
+            expect(Gitlab::ErrorTracking).not_to have_received(:track_exception)
+          end
+        end
+      end
+    end
+
+    context 'when report_invalid_requests is false' do
+      subject(:client) { described_class.new(report_invalid_requests: false) }
+
+      where(:error_class, :tracked) do
+        GRPC::InvalidArgument | false
+        GRPC::Unavailable     | true
+        GRPC::Internal        | true
+      end
+
+      with_them do
+        let(:error) { error_class.new('upstream details') }
+
+        it 'still raises, and does not track invalid requests', :aggregate_failures do
+          expect { client.health }.to raise_error(described_class::RequestError)
+
+          if tracked
+            expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(error)
+          else
+            expect(Gitlab::ErrorTracking).not_to have_received(:track_exception)
+          end
+        end
+      end
+    end
+
+    context 'when report_not_found is false' do
+      subject(:client) { described_class.new(report_not_found: false) }
+
+      where(:error_class, :tracked) do
+        GRPC::NotFound    | false
+        GRPC::Unavailable | true
+        GRPC::Internal    | true
+      end
+
+      with_them do
+        let(:error) { error_class.new('upstream details') }
+
+        it 'still raises, and does not track not-found errors', :aggregate_failures do
+          expect { client.health }.to raise_error(described_class::RequestError)
+
+          if tracked
+            expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(error)
+          else
+            expect(Gitlab::ErrorTracking).not_to have_received(:track_exception)
+          end
+        end
+      end
+    end
+
+    # A failed check must surface as an error, never as "not revoked".
+    context 'when IsRevoked fails' do
+      let(:error) { GRPC::Unavailable.new('upstream details') }
+
+      before do
+        allow(oauth_tokens_stub).to receive(:is_revoked).and_raise(error)
+      end
+
+      it 'raises a RequestError instead of returning false' do
+        expect { client.token_revoked?(jti: SecureRandom.uuid) }.to raise_error(described_class::RequestError) do |e|
+          expect(e.reason).to eq(:unavailable)
         end
       end
     end
@@ -284,6 +512,18 @@ RSpec.describe Authn::IamService::GrpcClient, feature_category: :system_access d
           timeout: described_class::TIMEOUT_SECONDS
         )
       end
+    end
+  end
+
+  describe 'stub reuse' do
+    before do
+      allow(auth_stub).to receive(:health).and_return(::Gitlab::Iam::Auth::V1::HealthResponse.new)
+    end
+
+    it 'builds the stub once per client' do
+      2.times { client.health }
+
+      expect(::Gitlab::Iam::Auth::V1::AuthService::Stub).to have_received(:new).once
     end
   end
 

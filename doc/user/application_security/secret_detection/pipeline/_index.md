@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Pipeline secret detection
 ---
 
@@ -150,6 +150,14 @@ When additional commits are needed beyond this initial clone, the analyzer autom
 
 - For merge requests, the analyzer retrieves only changes committed after the merge base, which minimizes data transfer.
 - If log options are specified, like `--since` or `--max-count`, the analyzer fetches only the required commits.
+- For a commit range, the analyzer fetches the commits made after the base commit of the range. For example:
+  - The commits that a branch adds after it diverges from the default branch.
+  - The commits of a push to the default branch.
+  - A range between two commit SHAs in `SECRET_DETECTION_LOG_OPTIONS`.
+
+  In analyzer version `v7.41.0` and later, a merge commit in the range can bring in commits that are older than
+  the base commit. To include them, the analyzer fetches up to 1023 older commits from the project repository.
+  In analyzer version `v7.41.1` and later, the analyzer stops fetching older commits after 1 minute.
 - During a historic scan, the analyzer fetches the complete repository history. If the repository was shallowly cloned, the analyzer uses the `--unshallow` option.
 
 If the analyzer cannot fetch the required commits, it falls back to scanning available data:
@@ -157,12 +165,18 @@ If the analyzer cannot fetch the required commits, it falls back to scanning ava
 - After a force push, the analyzer scans only the current state of the repository.
 - If there are network failures, the analyzer scans commits available after the initial clone.
 - If there are timeouts, the analyzer continues the scan with a partial commit history.
+- If a commit range still has missing commits after the analyzer fetches 1023 older commits from the project
+  repository, the analyzer scans only the latest commit. It does the same when it reaches the time limit.
+  If the latest commit is a merge commit, the scan also includes the commits of the merged branch that the analyzer fetched.
+  For a range between two commit SHAs in `SECRET_DETECTION_LOG_OPTIONS`, the analyzer instead
+  [scans only the first-parent history](#warning-gaps-remain-in-commit-range) of the range.
 
-These fallbacks ensure your pipeline completes successfully, even in restricted environments.
+Except where noted in the troubleshooting section, these fallbacks ensure your pipeline completes successfully,
+even in restricted environments.
 
 ### Initial repository clone depth
 
-The runner's [`GIT_DEPTH`](../../../../ci/runners/configure_runners.md#shallow-cloning) controls how many commits are initially cloned. Pipeline secret detection automatically fetches additional commits when needed, so you typically don't need to adjust this setting.
+The runner's [`GIT_DEPTH`](../../../../ci/runners/configure_runners.md#shallow-cloning) controls the depth of the initial clone. Pipeline secret detection automatically fetches additional commits when needed, so you typically don't need to adjust this setting.
 
 If you experience persistent issues with missing commits in restricted network environments, see the troubleshooting for workarounds.
 
@@ -190,6 +204,39 @@ To run a historic scan:
    1. In the **Input variable key** box, enter `SECRET_DETECTION_HISTORIC_SCAN`.
    1. In the **Input variable value** box, enter `true`.
 1. Select **New pipeline**.
+
+### Secrets removed from the code
+
+{{< details >}}
+
+- Tier: Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240112) in GitLab 19.2.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258552) to mark secrets as removed from the code only after full scans in GitLab 19.5.
+
+{{< /history >}}
+
+When a full scan no longer detects a secret, GitLab hides the secret's location and file
+contents in:
+
+- The [vulnerability details page](../../vulnerabilities/_index.md).
+- The [REST API](../../../../api/vulnerabilities.md).
+- The [GraphQL API](../../../../api/graphql/reference/_index.md).
+- [CSV exports](../../vulnerability_report/_index.md#exporting).
+
+A full scan is either a [historic scan](#run-a-historic-scan) or a scan of the default branch's
+Git working tree, which runs in scheduled pipelines, manually run pipelines, and the pipeline for
+the first commit.
+
+A scan that covers only some commits, like a default branch pipeline that scans only new
+commits, does not hide secrets, because the secret might still be in the code. To show a secret
+that is still in the code, [run a pipeline manually](../../../../ci/pipelines/_index.md#run-a-pipeline-manually)
+on the default branch, or wait for a [scheduled pipeline](../../../../ci/pipelines/schedules.md).
 
 ### Duplicate vulnerability tracking
 
@@ -441,7 +488,7 @@ To resolve this issue:
   ```yaml
   secret_detection:
     variables:
-      GIT_DEPTH: 100  # or 0 to clone everything
+      GIT_DEPTH: "100"  # or 0 to clone everything
   ```
 
 - For large repositories, limit the scan scope:
@@ -521,16 +568,17 @@ secret_detection:
     SECRET_DETECTION_LOG_OPTIONS: "--since=2.weeks"
 ```
 
-To scan only commits from `HEAD~10` to `HEAD`:
+To scan the 10 most recent commits using a range:
 
 ```yaml
 secret_detection:
   variables:
-    # Scan commits from HEAD~10 to HEAD
+    # Scan the 10 commits after HEAD~10, up to and including HEAD
     SECRET_DETECTION_LOG_OPTIONS: "HEAD~10..HEAD"
 ```
 
 For a full list of options, see the [Git log options](https://git-scm.com/docs/git-log) documentation.
+For range syntax, see [scan a commit range](configure.md#scan-a-commit-range).
 
 #### Force push detection
 
@@ -541,6 +589,33 @@ Failed to retrieve all the commits from the last Git push event due to a force p
 ```
 
 This is expected behavior. The scan continues using the current repository state.
+
+#### Warning: `Gaps remain in commit range`
+
+In analyzer version `v7.41.0` and later, you might see:
+
+```plaintext
+Gaps remain in commit range <base>..<head>, scanning its first-parent history only
+```
+
+This message appears when `SECRET_DETECTION_LOG_OPTIONS` is a range between two commit SHAs. A merge commit in the
+range brings in commits that are older than the base commit, and the analyzer can't fetch all of them. This usually
+happens when you merge a branch that is far behind, or merge the default branch into it.
+
+The analyzer then scans only the first-parent history of the range. Each merge commit in that history includes all
+the changes it brings in. However, a secret that was added and later removed on the merged branch is not detected.
+To scan every commit, [run a historic scan](#run-a-historic-scan).
+
+#### Error: `could not fetch enough history of commit range`
+
+In analyzer version `v7.41.0` and later, the `secret_detection` job can fail with this error. It fails when
+`SECRET_DETECTION_LOG_OPTIONS` is a range between two commit SHAs and the
+[first-parent history](#warning-gaps-remain-in-commit-range) of the range also has missing commits.
+This can happen when the first-parent history includes commits that are older than the base commit, for example,
+after a `git pull` that merges local commits.
+
+To work around this issue, [run a historic scan](#run-a-historic-scan), or set `SECRET_DETECTION_LOG_OPTIONS`
+to a range that starts at an older base commit.
 
 #### Repository trust configuration
 

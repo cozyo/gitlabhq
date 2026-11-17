@@ -139,7 +139,7 @@ describe('Repository last commit component', () => {
     expect(findPipelineStatus().exists()).toBe(false);
   });
 
-  it('renders without pipeline components when the response has no project', async () => {
+  it('renders no commit widget when the response has no project', async () => {
     createComponent(
       {},
       subscriptionHandler,
@@ -148,8 +148,7 @@ describe('Repository last commit component', () => {
 
     await waitForPromises();
 
-    expect(findCommitInfo().exists()).toBe(true);
-    expect(findPipelineStatus().exists()).toBe(false);
+    expect(findCommitInfo().exists()).toBe(false);
   });
 
   it('renders pipeline components when pipeline exists', async () => {

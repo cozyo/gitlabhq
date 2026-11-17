@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: REST API resources
 description: "GitLab REST API resources organized by context (project, group, standalone, and templates) with endpoint paths."
 ---
@@ -173,6 +173,7 @@ The following API resources are available in the group context:
 | [Epic links](epic_links.md)                                    | `/groups/:id/epics/.../epics` |
 | [Epics](epics.md)                                              | `/groups/:id/epics` |
 | [Groups](groups.md)                                            | `/groups`, `/groups/.../subgroups` |
+| [Group applications](group_applications.md)                    | `/groups/:id/applications` |
 | [Group badges](group_badges.md)                                | `/groups/:id/badges` |
 | [Group enterprise users](group_enterprise_users.md)            | `/groups/:id/enterprise_users` |
 | [Group epic boards](group_epic_boards.md)                      | `/groups/:id/epic_boards` |
@@ -264,7 +265,7 @@ The following API resources are available outside of project and group contexts 
 | [Mobile push subscriptions](mobile_push_subscriptions.md)                                    | `/user/push_subscriptions` |
 | [Namespaces](namespaces.md)                                                                  | `/namespaces` |
 | [Notification settings](notification_settings.md)                                            | `/notification_settings` (also available for groups and projects) |
-| [Orbit](orbit.md)                                                                            | `/orbit/query` |
+| [Orbit](orbit.md)                                                                            | `/orbit` |
 | [Organizations](organizations.md)                                                            | `/organizations` |
 | [Pages domains](pages_domains.md)                                                            | `/pages/domains` (also available for projects) |
 | [Personal access tokens](personal_access_tokens.md)                                          | `/personal_access_tokens` |

@@ -114,10 +114,16 @@ RSpec.describe Gitlab::Vue3Migration, feature_category: :tooling do
       expect(described_class.entry_name_for(file)).to eq('duo_panel')
     end
 
-    it 'rejects main, which has no bundle of its own' do
+    it 'names main after its wrapper in entrypoints/' do
+      file = js_root.join('entrypoints/main.vue3_migration.yml')
+
+      expect(described_class.entry_name_for(file)).to eq('main')
+    end
+
+    it 'rejects main.js itself, which is not the entry module' do
       file = js_root.join('main.vue3_migration.yml')
 
-      expect { described_class.entry_name_for(file) }.to raise_error(/Option 2/)
+      expect { described_class.entry_name_for(file) }.to raise_error(/not a bundler entry/)
     end
 
     it 'rejects a module that is not a bundler entry' do
@@ -138,18 +144,21 @@ RSpec.describe Gitlab::Vue3Migration, feature_category: :tooling do
 
     context 'in development and test (integration with the on-disk YAML files)' do
       it 'maps rollout entry names to their feature flag' do
-        result = described_class.definitions
+        js_root = Rails.root.join('app/assets/javascripts/pages/projects')
+        rollout_file = js_root.join('merge_requests/show/vue3_migration.yml').to_s
+        migrated_file = js_root.join('issues/show/vue3_migration.yml').to_s
 
-        expect(result).to be_a(Hash)
-        expect(result).not_to be_empty
-        expect(result.keys).to all(be_present)
-        expect(result.values).to all(be_a(String))
-      end
+        allow(Dir).to receive(:glob).and_call_original
+        allow(Dir).to receive(:glob)
+          .with(File.join(described_class::ROOT_PATH, described_class::VUE3_MIGRATION_GLOB))
+          .and_return([rollout_file, migrated_file])
+        allow(YAML).to receive(:safe_load_file).and_call_original
+        allow(YAML).to receive(:safe_load_file).with(rollout_file)
+          .and_return({ 'status' => 'rollout', 'feature_flag' => fake_flag })
+        allow(YAML).to receive(:safe_load_file).with(migrated_file)
+          .and_return({ 'status' => 'migrated' })
 
-      # Global bundles are keyed on the bare entry name, so the prefix is not
-      # universal. Page entries must still carry it.
-      it 'names page entries after their route' do
-        expect(described_class.definitions.keys).to include(a_string_starting_with('pages.'))
+        expect(described_class.definitions).to eq('pages.projects.merge_requests.show' => fake_flag)
       end
 
       it 'excludes migrated entries' do

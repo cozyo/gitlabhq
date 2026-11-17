@@ -132,6 +132,7 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
         },
         gitlab_com_and_canary: Gitlab.com_and_canary?,
         pinned_items: %w[foo bar],
+        sidebar_navigation_mode: 'compact',
         shortcut_links: global_shortcut_links,
         work_items: nil,
         has_multiple_organizations: false,
@@ -161,7 +162,7 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
           allow(helper).to receive(:display_whats_new?).and_return(true)
         end
 
-        it do
+        it 'includes the release items count, version digest, and read articles' do
           is_expected.to include({
             whats_new_most_recent_release_items_count: helper.whats_new_most_recent_release_items_count,
             whats_new_version_digest: helper.whats_new_version_digest,
@@ -175,7 +176,7 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
           allow(helper).to receive(:display_whats_new?).and_return(false)
         end
 
-        it do
+        it 'omits the release items count and version digest' do
           is_expected.not_to have_key(:whats_new_most_recent_release_items_count)
           is_expected.not_to have_key(:whats_new_version_digest)
         end
@@ -188,7 +189,7 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
           allow(helper).to receive(:show_version_check?).and_return(true)
         end
 
-        it do
+        it 'includes the GitLab version and version check' do
           is_expected.to include({
             gitlab_version: Gitlab.version_info,
             gitlab_version_check: helper.gitlab_version_check
@@ -201,26 +202,43 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
           allow(helper).to receive(:show_version_check?).and_return(false)
         end
 
-        it do
+        it 'omits the GitLab version and version check' do
           is_expected.not_to have_key(:gitlab_version)
           is_expected.not_to have_key(:gitlab_version_check)
         end
       end
     end
 
-    describe 'ai_search_available' do
-      it { is_expected.to include(ai_search_available: false) }
+    describe 'explore_pages_available' do
+      let(:builder) { Onboarding::FeatureLibrary::ExplorePagesBuilder }
+      let(:group) { build_stubbed(:group) }
 
-      context 'without a project or group' do
-        let(:group) { nil }
+      it 'checks the group for the user' do
+        expect(builder).to receive(:available?).with(user: user, resource: group).and_return(true)
 
-        it { is_expected.to include(ai_search_available: false) }
+        is_expected.to include(explore_pages_available: true)
+      end
+
+      it 'returns false when the group is not available' do
+        allow(builder).to receive(:available?).with(user: user, resource: group).and_return(false)
+
+        is_expected.to include(explore_pages_available: false)
       end
 
       context 'with a project' do
         let(:project) { build_stubbed(:project) }
 
-        it { is_expected.to include(ai_search_available: false) }
+        it 'checks the project rather than its group' do
+          expect(builder).to receive(:available?).with(user: user, resource: project).and_return(true)
+
+          is_expected.to include(explore_pages_available: true)
+        end
+      end
+
+      context 'without a project or group' do
+        let(:group) { nil }
+
+        it { is_expected.to include(explore_pages_available: false) }
       end
     end
 
@@ -591,9 +609,7 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
       project_context_data = {
         current_user: nil,
         container: project,
-        can_view_pipeline_editor: false,
-        learn_gitlab_enabled: false,
-        show_get_started_menu: false
+        can_view_pipeline_editor: false
       }
 
       allow(helper).to receive_messages(
@@ -837,6 +853,121 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
     end
   end
 
+  describe 'tailored navigation callout gates' do
+    let_it_be(:user) { build_stubbed(:user) }
+
+    before do
+      stub_feature_flags(hide_unpinned_sidebar_items: true)
+      allow(helper).to receive(:current_user).and_return(user)
+    end
+
+    def stub_dismissed(feature_name)
+      allow(user).to receive(:dismissed_callout?).and_call_original
+      allow(user).to receive(:dismissed_callout?)
+        .with(feature_name: feature_name)
+        .and_return(true)
+    end
+
+    describe '#show_tailored_navigation_onboarding?' do
+      let(:panel_type) { 'project' }
+
+      subject { helper.send(:show_tailored_navigation_onboarding?, user, panel_type) }
+
+      it { is_expected.to be(true) }
+
+      context 'when the panel is a group' do
+        let(:panel_type) { 'group' }
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when the panel type is not group or project' do
+        let(:panel_type) { 'your_work' }
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(hide_unpinned_sidebar_items: false)
+        end
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when the user has dismissed the callout' do
+        before do
+          stub_dismissed('tailored_navigation_onboarding')
+        end
+
+        it { is_expected.to be(false) }
+      end
+    end
+
+    describe '#merge_default_pins?' do
+      subject { helper.send(:merge_default_pins?, user) }
+
+      it { is_expected.to be(true) }
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(hide_unpinned_sidebar_items: false)
+        end
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when the defaults were already merged' do
+        before do
+          stub_dismissed('tailored_navigation_default_pins_merged')
+        end
+
+        it { is_expected.to be(false) }
+      end
+
+      # Page loads only merge in memory, so Geo secondaries match the primary.
+      # MergeDefaultsService#execute still skips the write on read-only databases.
+      context 'when the database is read-only' do
+        before do
+          allow(Gitlab::Database).to receive(:read_only?).and_return(true)
+        end
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    describe '#pins_with_merged_defaults' do
+      let(:defaults_by_panel) do
+        {
+          'group' => helper.send(:super_sidebar_default_pins, 'group'),
+          'project' => helper.send(:super_sidebar_default_pins, 'project')
+        }
+      end
+
+      subject(:pins) { helper.send(:pins_with_merged_defaults, user) }
+
+      before do
+        allow(user).to receive(:pinned_nav_items).and_return({ 'project' => %w[pipelines] })
+      end
+
+      it 'returns the merged pins without saving them' do
+        expect(Users::Pins::MergeDefaultsService).not_to receive(:new)
+
+        expect(pins).to eq('project' => %w[pipelines] + (defaults_by_panel['project'] - %w[pipelines]))
+      end
+
+      context 'when the defaults were already merged' do
+        before do
+          stub_dismissed('tailored_navigation_default_pins_merged')
+        end
+
+        it 'returns the saved pins' do
+          expect(pins).to eq('project' => %w[pipelines])
+        end
+      end
+    end
+  end
+
   describe '#manage_organization_link' do
     let_it_be(:user) { build_stubbed(:user) }
 
@@ -853,8 +984,9 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
 
       context 'when the user can access the organization admin area' do
         before do
-          allow(user).to receive(:can?)
-            .with(:access_organization_admin_area, current_organization)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(user, :access_organization_admin_area, current_organization)
             .and_return(true)
         end
 
@@ -890,8 +1022,9 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
 
       context 'when the user cannot access the organization admin area' do
         before do
-          allow(user).to receive(:can?)
-            .with(:access_organization_admin_area, current_organization)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(user, :access_organization_admin_area, current_organization)
             .and_return(false)
         end
 

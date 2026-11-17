@@ -19,12 +19,14 @@ import { useFileBrowser } from '~/diffs/stores/file_browser';
 
 jest.mock('~/rapid_diffs/app/file_browser/file_browser.vue', () => ({
   props: jest.requireActual('~/rapid_diffs/app/file_browser/file_browser.vue').default.props,
+  inject: { providedValue: { default: null } },
   render(h) {
     return h('div', {
       attrs: {
         'data-file-browser-component': true,
         'data-group-blobs-list-items': JSON.stringify(this.groupBlobsListItems),
         'data-linked-file-path': this.linkedFilePath,
+        'data-provided-value': this.providedValue,
       },
       on: {
         click: () => {
@@ -37,12 +39,14 @@ jest.mock('~/rapid_diffs/app/file_browser/file_browser.vue', () => ({
 
 jest.mock('~/rapid_diffs/app/file_browser/file_browser_drawer.vue', () => ({
   props: jest.requireActual('~/rapid_diffs/app/file_browser/file_browser_drawer.vue').default.props,
+  inject: { providedValue: { default: null } },
   render(h) {
     return h('div', {
       attrs: {
         'data-file-browser-drawer-component': true,
         'data-group-blobs-list-items': JSON.stringify(this.groupBlobsListItems),
         'data-linked-file-path': this.linkedFilePath,
+        'data-provided-value': this.providedValue,
       },
       on: {
         click: () => {
@@ -126,11 +130,12 @@ describe('Init file browser', () => {
     };
   };
 
-  const init = () => {
+  const init = ({ provide } = {}) => {
     return initFileBrowser({
       toggleTarget: getFileBrowserToggleTarget(),
       browserTarget: getFileBrowserTarget(),
       appData,
+      provide,
     });
   };
 
@@ -229,6 +234,11 @@ describe('Init file browser', () => {
         expect(document.querySelector('[data-group-blobs-list-items="true"]')).not.toBe(null);
       });
 
+      it('provides values to components', async () => {
+        await init({ provide: { providedValue: 'value' } });
+        expect(getBrowserElement().dataset.providedValue).toBe('value');
+      });
+
       it('disables sorting when configured', async () => {
         initAppData({ shouldSortMetadataFiles: false });
         await init();
@@ -258,6 +268,14 @@ describe('Init file browser', () => {
     expect(diffFiles[0].href).toContain('#6e9c59ba18901dfd9c99bb432c515d498f49690d');
     expect(diffFiles[1].href).toContain('file_path=.gitlab%2Fci%2Fsetup.gitlab-ci.yml');
     expect(diffFiles[1].href).toContain('#12dc3d87e90313d83a236a944f8a4869f1dc97e2');
+  });
+
+  it('applies the auto-hide visibility heuristic after loading files', async () => {
+    const spy = jest.spyOn(useFileBrowser(), 'initFileBrowserVisibility');
+
+    await init();
+
+    expect(spy).toHaveBeenCalledWith({ autoHide: true });
   });
 
   it('hides drawer toggle when app is hidden', async () => {

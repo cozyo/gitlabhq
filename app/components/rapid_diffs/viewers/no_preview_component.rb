@@ -61,14 +61,21 @@ module RapidDiffs
         return if @diff_file.empty?
         return :too_large if @diff_file.too_large?
         return :stored_externally if @diff_file.stored_externally?
-        return :generated_collapsed if @diff_file.collapsed? && @diff_file.generated?
-        return :collapsed if @diff_file.collapsed?
+        return collapsed_reason if @diff_file.collapsed?
         return :not_diffable unless @diff_file.diffable?
         return :whitespace_only if @diff_file.whitespace_only?
 
         :file_type if @diff_file.new_file? || @diff_file.content_changed?
       end
       strong_memoize_attr :matched_no_preview_reason
+
+      def collapsed_reason
+        return :generated_collapsed if @diff_file.generated?
+        # "File deleted." already explains why there is nothing to show.
+        return if collapsed_for_deletion?
+
+        :collapsed
+      end
 
       def no_preview_reasons
         {
@@ -110,6 +117,11 @@ module RapidDiffs
         )
       end
 
+      # A generated file keeps its own message and style, even when it is deleted.
+      def collapsed_for_deletion?
+        @diff_file.collapsed_for_deletion? && !@diff_file.generated?
+      end
+
       def expandable_inline?
         (@diff_file.collapsed? && expandable?) || (@diff_file.whitespace_only? && !@diff_file.too_large?)
       end
@@ -122,8 +134,9 @@ module RapidDiffs
         !@diff_file.new_file? && @diff_file.content_changed?
       end
 
+      # A deletion is an expected change, so it does not get the warning style.
       def important?
-        @diff_file.collapsed? || @diff_file.too_large?
+        (@diff_file.collapsed? && !collapsed_for_deletion?) || @diff_file.too_large?
       end
 
       def old_blob_path

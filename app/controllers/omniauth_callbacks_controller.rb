@@ -530,7 +530,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     auth_user = build_auth_user(auth_user_class)
 
     return fail_admin_mode_invalid_credentials unless omniauth_identity_matches_current_user?
-    return fail_admin_mode_invalid_credentials unless admin_access_after_saml_sync?(auth_user)
+    return fail_admin_mode_invalid_credentials unless admin_access_after_sync?(auth_user)
 
     if current_user.two_factor_enabled? && !auth_user.bypass_two_factor?
       admin_mode_prompt_for_two_factor(current_user)
@@ -549,7 +549,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
   end
 
   # Overridden in EE
-  def admin_access_after_saml_sync?(_auth_user)
+  def admin_access_after_sync?(_auth_user)
     true
   end
 

@@ -18,7 +18,8 @@ module API
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
-          { code: 404, message: 'Not found' }
+          { code: 404, message: 'Not found' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags %w[usage_data]
       end
@@ -28,6 +29,8 @@ module API
       end
       route_setting :authorization, permissions: :increment_usage_data_metric, boundary_type: :instance
       post 'increment_counter' do
+        check_track_internal_events_rate_limit!
+
         event_name = params[:event]
 
         increment_counter(event_name)
@@ -36,10 +39,12 @@ module API
       end
 
       desc 'Track usage data event for the current user' do
+        detail 'Tracks a unique-user event for the current user in Service Ping.'
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
-          { code: 404, message: 'Not found' }
+          { code: 404, message: 'Not found' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags %w[usage_data]
       end
@@ -49,6 +54,8 @@ module API
       end
       route_setting :authorization, permissions: :increment_usage_data_metric, boundary_type: :instance
       post 'increment_unique_users', urgency: :low do
+        check_track_internal_events_rate_limit!
+
         event_name = params[:event]
 
         increment_unique_values(event_name, current_user.id)
@@ -62,7 +69,8 @@ module API
         success code: 200
         failure [
           { code: 400, message: 'Validation error' },
-          { code: 401, message: 'Unauthorized' }
+          { code: 401, message: 'Unauthorized' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags %w[usage_data]
       end
@@ -77,6 +85,8 @@ module API
         if params[:events].count > MAXIMUM_TRACKED_EVENTS
           render_api_error!("Maximum #{MAXIMUM_TRACKED_EVENTS} events allowed in one request.", :bad_request)
         else
+          check_track_internal_events_rate_limit!(cost: params[:events].count)
+
           # Collect unique project_paths and resolve them once
           project_paths = params[:events]
             .filter_map { |e| e[:project_path] }
@@ -103,7 +113,8 @@ module API
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
-          { code: 404, message: 'Not found' }
+          { code: 404, message: 'Not found' },
+          { code: 429, message: 'Too many requests' }
         ]
         produces ['application/yaml']
         tags %w[metrics]
@@ -114,6 +125,9 @@ module API
       end
       route_setting :authorization, skip_granular_token_authorization: :usage_data_auth
       get 'metric_definitions', urgency: :low do
+        # user: nil keeps the endpoint public: resolving current_user rejects invalid tokens.
+        check_rate_limit!(:metric_definitions_download, scope: { ip: ip_address }, user: nil)
+
         content_type 'application/yaml'
         env['api.format'] = :binary
 

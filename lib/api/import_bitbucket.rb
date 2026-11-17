@@ -17,13 +17,19 @@ module API
 
     desc 'Import repository from Bitbucket Cloud' do
       detail 'Imports a repository from Bitbucket Cloud to GitLab. Prerequisites: - The prerequisites for ' \
-        'Bitbucket Cloud importer. This feature was introduced in GitLab 17.0.'
+        'Bitbucket Cloud importer. You must have a Bitbucket Cloud API token with the ' \
+        '`read:repository:bitbucket` and `read:pullrequest:bitbucket` scopes. ' \
+        'This endpoint shares a rate limit with starting imports from the UI and with file-based project imports. ' \
+        'By default, the limit is six requests per minute for each user. An administrator can change this ' \
+        'limit in the application settings. ' \
+        'This feature was introduced in GitLab 17.0.'
       success ::ProjectImportEntity
       failure [
         { code: 400, message: 'Bad request' },
         { code: 401, message: 'Unauthorized' },
         { code: 403, message: 'Forbidden' },
         { code: 422, message: 'Unprocessable entity' },
+        { code: 429, message: 'Too many requests' },
         { code: 503, message: 'Service unavailable' }
       ]
       tags ['project_import']
@@ -44,6 +50,8 @@ module API
       boundary: -> { bitbucket_import_boundary },
       boundaries: [{ boundary_type: :group }, { boundary_type: :user }]
     post 'import/bitbucket' do
+      check_rate_limit!(:project_import, scope: { user: current_user, action: :project_import })
+
       import_service = Import::BitbucketService.new(
         current_user,
         params.merge(organization_id: Current.organization.id)

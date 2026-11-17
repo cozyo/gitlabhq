@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ConfirmationsController, :with_current_organization, type: :request, feature_category: :system_access do
+RSpec.describe ConfirmationsController, :with_current_organization, feature_category: :system_access do
   describe '#show' do
     let_it_be_with_reload(:user) { create(:user, :unconfirmed) }
     let(:expected_context) do
@@ -73,6 +73,27 @@ RSpec.describe ConfirmationsController, :with_current_organization, type: :reque
 
         expect(response).to be_ok
         expect(response.body).to include('Organization is invalid')
+      end
+    end
+
+    context 'when user belongs to a non-default organization', :without_current_organization do
+      let_it_be(:non_default_organization) { create(:organization) }
+      let_it_be_with_reload(:user) do
+        create(:user, :unconfirmed, organization: non_default_organization)
+      end
+
+      subject(:perform_request) do
+        get user_confirmation_path(organization_path: non_default_organization.path),
+          params: { confirmation_token: confirmation_token }
+      end
+
+      it 'confirms the user and redirects to the unscoped sign in page' do
+        expect { perform_request }.to change { resource.reload.confirmed? }.from(false).to(true)
+
+        expect(response).to redirect_to(
+          new_user_session_path(organization_path: nil, invite_email: user.email, anchor: 'login-pane')
+        )
+        expect(flash[:notice]).to include('has been successfully confirmed')
       end
     end
 

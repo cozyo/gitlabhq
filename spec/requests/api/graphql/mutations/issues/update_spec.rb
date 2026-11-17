@@ -99,7 +99,9 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
     context 'setting labels' do
       before do
         # Was 106. Storing the label event reference adds two queries.
-        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(108)
+        # 108 -> 112: inserting the dates source row before save adds four queries.
+        # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266079
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(112)
       end
 
       let(:mutation) do
@@ -176,9 +178,10 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
           let(:input_params) { input.merge(extra_params).merge({ labelIds: [label1.to_global_id.to_s, label2.to_global_id.to_s] }) }
 
           it 'resets labels' do
-            # 106 -> 107: extra work_item_positions read from the position write-cutover (MR !254713).
-            # 107 -> 109: storing the label event reference adds two queries.
-            allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(109)
+            # 106 -> 107: the position write-cutover reads work_item_positions (MR !254713); 107 -> 109: the label
+            # event reference adds two queries; 109 -> 113: the dates source row insert adds four.
+            # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266079
+            allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(113)
 
             post_graphql_mutation(mutation, current_user: current_user)
 
@@ -221,6 +224,18 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
     it_behaves_like 'updating time estimate' do
       let(:resource) { issue }
       let(:mutation_name) { 'updateIssue' }
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :work_item_update, graphql: true do
+      let_it_be(:other_reporter) { create(:user, reporter_of: project) }
+
+      def request
+        post_graphql_mutation(mutation, current_user: reporter)
+      end
+
+      def request_with_second_scope
+        post_graphql_mutation(mutation, current_user: other_reporter)
+      end
     end
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', :update_issue do

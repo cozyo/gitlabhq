@@ -10,13 +10,13 @@ import {
   GlAvatarLabeled,
 } from '@gitlab/ui';
 import SafeHtml from '~/vue_shared/directives/safe_html';
-import { glEmojiTag } from '~/emoji';
+import { buildGlEmojiTag } from '~/emoji/gl_emoji_tag';
 import { createAlert } from '~/alert';
 import { followUser, unfollowUser } from '~/rest_api';
 import { isUserBusy } from '~/set_status_modal/utils';
 import Tracking from '~/tracking';
-import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
+import UserStatusBubble from '~/vue_shared/components/user_status_bubble.vue';
 import {
   I18N_ERROR_FOLLOW,
   I18N_ERROR_UNFOLLOW,
@@ -47,7 +47,7 @@ export default {
     GlButton,
     GlAvatarLabeled,
     HelpIcon,
-    TimeAgoTooltip,
+    UserStatusBubble,
   },
   directives: {
     SafeHtml,
@@ -85,31 +85,29 @@ export default {
     };
   },
   computed: {
-    statusHtml() {
-      if (!this.user.status) {
-        return '';
-      }
+    hasStatus() {
+      return Boolean(this.user.status?.emoji || this.user.status?.message_html);
+    },
+    statusEmojiHtml() {
+      return this.user.status?.emoji ? buildGlEmojiTag(this.user.status.emoji) : '';
+    },
+    hasDetails() {
+      const { email, bioHtml, workInformation, location, localTime, bot, websiteUrl } = this.user;
 
-      if (this.user.status.emoji && this.user.status.message_html) {
-        return `${glEmojiTag(this.user.status.emoji)} ${this.user.status.message_html}`;
-      }
-      if (this.user.status.message_html) {
-        return this.user.status.message_html;
-      }
-      if (this.user.status.emoji) {
-        return glEmojiTag(this.user.status.emoji);
-      }
-
-      return '';
+      return Boolean(
+        email ||
+        bioHtml ||
+        workInformation ||
+        location ||
+        (localTime && !bot) ||
+        (bot && websiteUrl),
+      );
     },
     userCannotMerge() {
       return this.target.dataset.cannotMerge;
     },
     recommendationReason() {
       return this.target.dataset.recommendationReason;
-    },
-    recommendationCreatedAt() {
-      return this.target.dataset.recommendationCreatedAt;
     },
     recommendationReasonIconVariant() {
       return this.isBusy ? 'subtle' : 'info';
@@ -254,20 +252,7 @@ export default {
           class="gl-mr-2 gl-mt-1 gl-shrink-0"
           :variant="recommendationReasonIconVariant"
         />
-        <span>
-          {{ recommendationReason }}
-          <span
-            v-if="recommendationCreatedAt"
-            class="gl-mt-2 gl-block gl-text-sm gl-text-subtle"
-            data-testid="user-popover-recommendation-created-at"
-          >
-            <gl-sprintf :message="__('Created %{timeAgo}')">
-              <template #timeAgo>
-                <time-ago-tooltip :time="recommendationCreatedAt" />
-              </template>
-            </gl-sprintf>
-          </span>
-        </span>
+        <span>{{ recommendationReason }}</span>
       </div>
     </template>
     <div class="gl-mb-3">
@@ -294,16 +279,14 @@ export default {
             <span class="gl-mt-4 gl-italic">{{ $options.I18N_USER_BLOCKED }}</span>
           </template>
           <template v-else>
-            <gl-button
-              v-if="shouldRenderToggleFollowButton"
-              class="gl-mt-3 gl-self-start"
-              :variant="toggleFollowButtonVariant"
-              :loading="toggleFollowLoading"
-              size="small"
-              data-testid="toggle-follow-button"
-              @click="toggleFollow"
-              >{{ toggleFollowButtonText }}</gl-button
-            >
+            <user-status-bubble v-if="hasStatus" class="gl-mt-3" data-testid="user-popover-status">
+              <span
+                v-if="statusEmojiHtml"
+                v-safe-html:[$options.safeHtmlConfig]="statusEmojiHtml"
+                class="gl-tracking-normal"
+              ></span>
+              <span v-if="user.status.message_html" v-safe-html="user.status.message_html"></span>
+            </user-status-bubble>
           </template>
 
           <template #meta>
@@ -347,9 +330,8 @@ export default {
               <gl-icon name="mail" class="gl-shrink-0" />
               <span ref="email" class="gl-ml-2">{{ user.email }}</span>
             </div>
-            <div v-if="user.bioHtml" class="gl-mb-2 gl-flex">
-              <gl-icon name="profile" class="gl-shrink-0" />
-              <span ref="bio" v-safe-html="user.bioHtml" class="gl-ml-2"></span>
+            <div v-if="user.bioHtml" class="gl-mb-3">
+              <span ref="bio" v-safe-html="user.bioHtml"></span>
             </div>
             <div v-if="user.workInformation" class="gl-mb-2 gl-flex">
               <gl-icon name="work" class="gl-shrink-0" />
@@ -368,9 +350,6 @@ export default {
               <span class="gl-ml-2">{{ user.localTime }}</span>
             </div>
           </div>
-          <div v-if="statusHtml" class="gl-mb-2" data-testid="user-popover-status">
-            <span v-safe-html:[$options.safeHtmlConfig]="statusHtml"></span>
-          </div>
           <div v-if="user.bot && user.websiteUrl" class="gl-text-blue-500">
             <help-icon />
             <gl-link data-testid="user-popover-bot-docs-link" :href="user.websiteUrl">
@@ -378,6 +357,20 @@ export default {
                 <template #name>{{ user.name }}</template>
               </gl-sprintf>
             </gl-link>
+          </div>
+          <div
+            v-if="shouldRenderToggleFollowButton"
+            class="gl-mb-2"
+            :class="hasDetails ? 'gl-mt-3' : 'gl-mt-4'"
+          >
+            <gl-button
+              :variant="toggleFollowButtonVariant"
+              :loading="toggleFollowLoading"
+              size="small"
+              data-testid="toggle-follow-button"
+              @click="toggleFollow"
+              >{{ toggleFollowButtonText }}</gl-button
+            >
           </div>
         </template>
       </template>

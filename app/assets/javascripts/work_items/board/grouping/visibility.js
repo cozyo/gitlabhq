@@ -13,10 +13,12 @@ const showAllGroups = (visibleGroups) => !Array.isArray(visibleGroups);
 
 export const exceedsGroupLimit = (groupCount) => groupCount > MAX_VISIBLE_GROUPS;
 
-// "Show all" only makes sense while there are few enough groups to show. Past the limit,
-// nothing shows until the user picks, so the board and the picker never disagree.
-export const effectiveVisibleGroups = (visibleGroups, totalGroupCount) =>
-  showAllGroups(visibleGroups) && exceedsGroupLimit(totalGroupCount) ? [] : visibleGroups;
+// Past the limit, "show all" means the first MAX_VISIBLE_GROUPS of `values` (in their current
+// order), so the board and the picker never disagree.
+export const effectiveVisibleGroups = ({ visibleGroups, groupBy, values }) =>
+  showAllGroups(visibleGroups) && exceedsGroupLimit(values.length)
+    ? values.slice(0, MAX_VISIBLE_GROUPS).map((value) => getGroupId({ groupBy, value }))
+    : visibleGroups;
 
 export const isGroupVisible = (visibleGroups, groupBy, value) =>
   showAllGroups(visibleGroups) || visibleGroups.includes(getGroupId({ groupBy, value }));

@@ -7,7 +7,6 @@ class ApplicationSetting < ApplicationRecord
   include ChronicDurationAttribute
   include Sanitizable
   include Gitlab::EncryptedAttribute
-  include IgnorableColumns
   include SafelyChangeColumnDefault
 
   columns_changing_default :tool_approval_for_session_enabled, :ai_gateway_timeout_seconds
@@ -15,6 +14,11 @@ class ApplicationSetting < ApplicationRecord
   ignore_column :model_prompt_cache_enabled, remove_with: '18.5', remove_after: '2025-10-05'
   ignore_column :lock_model_prompt_cache_enabled, remove_with: '18.5', remove_after: '2025-10-05'
   ignore_column :suggest_pipeline_enabled, remove_with: '19.4', remove_after: '2026-08-21' # https://gitlab.com/groups/gitlab-org/-/work_items/20607
+  ignore_columns %i[search_max_shard_size_gb search_max_docs_denominator search_min_docs_before_rollover],
+    remove_with: '19.8', remove_after: '2026-12-17'
+  # Migrated into the diff_limits JSONB column, see https://gitlab.com/gitlab-org/gitlab/-/issues/596618
+  ignore_columns %i[diff_max_patch_bytes diff_max_files diff_max_lines],
+    remove_with: '19.8', remove_after: '2026-12-17'
 
   INSTANCE_REVIEW_MIN_USERS = 50
 
@@ -424,7 +428,7 @@ class ApplicationSetting < ApplicationRecord
     instance_token_prefix: [:string, { default: '' }]
 
   validates :instance_token_prefix,
-    format: { with: %r{\A[a-zA-Z0-9]+\z} },
+    format: { with: /\A#{Authn::TokenField::PrefixHelper::INSTANCE_PREFIX_PATTERN.source}\z/ },
     length: { maximum: 20, message: N_('is too long (maximum is %{count} characters)') },
     allow_blank: true
 
@@ -633,7 +637,17 @@ class ApplicationSetting < ApplicationRecord
       ci_delete_pipelines_in_seconds_limit: [:integer, { default: ChronicDuration.parse('1 year') }],
       git_push_pipeline_limit: [:integer, { default: 4 }],
       ci_max_caches_per_job: [:integer, { default: 4 }],
-      block_jwt_for_reclaimed_paths: [:boolean, { default: true }]
+      block_jwt_for_reclaimed_paths: [:boolean, { default: true }],
+      # Provisional defaults, to be tuned after the log-only rollout: https://gitlab.com/gitlab-org/gitlab/-/work_items/638591
+      ci_max_runner_managers_per_runner: [:integer, { default: 100_000 }],
+      ci_runner_manager_cap_deletions_per_run: [:integer, { default: 1_000 }],
+      ci_runner_manager_cap_cleanup_backlog_limit: [:integer, { default: 10_000 }],
+      # Provisional default, to be tuned after the log-only rollout: https://gitlab.com/gitlab-org/gitlab/-/work_items/638868
+      ci_runner_manager_creation_ceiling: [:integer, { default: 150_000 }],
+      ci_stale_runner_managers_cleanup_deletions_per_run: [:integer, { default: 500 }],
+      ci_stale_runner_managers_cleanup_backlog_limit: [:integer, { default: 5_000 }],
+      ci_lint_api_require_authentication: [:boolean, { default: false }],
+      release_evidence_max_size_bytes: [:integer, { default: 2.megabytes }]
     }
   end
 
@@ -663,6 +677,17 @@ class ApplicationSetting < ApplicationRecord
   validates :ci_delete_pipelines_in_seconds_limit, presence: true,
     numericality: { only_integer: true, greater_than_or_equal_to: 1.day }
   validates :ci_max_caches_per_job,
+    numericality: { only_integer: true, greater_than: 0 },
+    presence: true
+  validates :ci_max_runner_managers_per_runner,
+    :ci_runner_manager_creation_ceiling,
+    :release_evidence_max_size_bytes,
+    numericality: { only_integer: true, greater_than_or_equal_to: 0 },
+    presence: true
+  validates :ci_runner_manager_cap_deletions_per_run,
+    :ci_runner_manager_cap_cleanup_backlog_limit,
+    :ci_stale_runner_managers_cleanup_deletions_per_run,
+    :ci_stale_runner_managers_cleanup_backlog_limit,
     numericality: { only_integer: true, greater_than: 0 },
     presence: true
 
@@ -695,12 +720,30 @@ class ApplicationSetting < ApplicationRecord
 
   jsonb_accessor :integrations,
     jira_connect_additional_audience_url: :string,
-    jira_forge_app_id: :string
+    jira_forge_app_id: :string,
+    jira_connect_domain_allowlist: [:string, { array: true, default: [] }]
 
   validates :jira_connect_additional_audience_url,
     length: { maximum: 255, message: N_('is too long (maximum is %{count} characters)') },
     allow_blank: true,
     public_url: ADDRESSABLE_URL_VALIDATION_OPTIONS
+
+  JIRA_CONNECT_DOMAIN_REGEX = %r{
+    \A
+    (?!-)[a-z0-9-]{1,63}(?<!-)
+    (?:\.(?!-)[a-z0-9-]{1,63}(?<!-))+
+    \z
+  }ix
+
+  validates_each :jira_connect_domain_allowlist do |record, attr, value|
+    # Leading "http://" or "https://" and trailing "/" are removed in
+    # ApplicationSettingImplementation#coerce_jira_connect_domain_allowlist.
+    value.each do |entry|
+      unless JIRA_CONNECT_DOMAIN_REGEX.match?(entry)
+        record.errors.add(attr, format(_("'%{entry}' is not a valid domain name"), entry:))
+      end
+    end
+  end
 
   JIRA_FORGE_APP_ID_REGEX = %r{\Aari:cloud:ecosystem::app/[0-9a-fA-F-]{36}\z}
 
@@ -796,22 +839,36 @@ class ApplicationSetting < ApplicationRecord
       :decompress_archive_file_timeout,
       :dependency_proxy_ttl_group_policy_worker_capacity,
       :downstream_pipeline_trigger_limit_per_project_user_sha,
+      :environment_delete_rows_limit_per_user,
+      :feature_flag_user_list_write_bytes_limit_per_user,
+      :git_push_per_project_limit,
+      :github_gists_import_limit,
       :gitlab_shell_operation_limit,
+      :gitlab_shell_operation_per_actor_limit,
+      :glql_db_seconds_per_ip_limit,
+      :glql_db_seconds_per_query_limit,
+      :glql_db_seconds_per_user_limit,
+      :glql_duo_db_seconds_per_user_limit,
       :group_api_limit,
       :group_create_limit,
       :group_deletion_jobs_concurrency_limit,
       :group_archive_unarchive_api_limit,
       :group_invited_groups_api_limit,
       :group_projects_api_limit,
+      :group_relations_export_download_limit,
+      :group_relations_export_limit,
       :group_shared_groups_api_limit,
       :groups_api_limit,
+      :issuable_csv_import_limit,
       :project_members_api_limit,
       :inactive_projects_min_size_mb,
       :issues_create_limit,
+      :job_cancel_limit_per_user_project,
       :job_erase_limit_per_user_project,
       :job_play_limit_per_user_project,
       :job_retry_limit_per_user_project,
       :jobs_per_stage_page_size,
+      :label_delete_limit,
       :max_decompressed_archive_size,
       :max_export_size,
       :max_github_response_size_limit,
@@ -825,35 +882,57 @@ class ApplicationSetting < ApplicationRecord
       :max_import_size,
       :max_pages_custom_domains_per_project,
       :max_terraform_state_size_bytes,
+      :markdown_upload_limit_megabytes_per_day,
       :members_delete_limit,
+      :milestone_destroy_limit,
       :notes_create_limit,
       :create_organization_api_limit,
+      :cross_reference_checks_limit,
       :package_registry_cleanup_policies_worker_capacity,
       :packages_cleanup_package_file_worker_capacity,
+      :pages_deployments_api_limit,
       :pages_extra_deployments_default_expiry_seconds,
       :pipeline_cancel_limit_per_user_project,
       :pipeline_delete_limit_per_user_project,
       :pipeline_limit_per_project_user_sha,
       :pipeline_limit_per_user,
       :pipeline_retry_limit_per_user_project,
+      :pipeline_schedule_management_limit_per_user,
+      :pipeline_trigger_management_limit_per_user,
       :project_api_limit,
       :project_create_limit,
       :project_deletion_jobs_concurrency_limit,
       :project_invited_groups_api_limit,
+      :project_relations_export_download_limit,
+      :project_relations_export_limit,
+      :project_repositories_archive_limit,
+      :project_repositories_archive_unauthenticated_limit,
+      :project_repositories_blame_limit,
+      :project_repositories_blame_unauthenticated_limit,
       :project_repositories_blobs_batch_limit,
+      :project_repository_commits_api_limit,
       :projects_api_limit,
       :projects_api_rate_limit_unauthenticated,
+      :protected_branch_write_limit,
       :raw_blob_request_limit,
       :raw_blob_request_limit_unauthenticated,
+      :release_evidence_collections_limit_per_user,
+      :release_writes_limit_per_project,
+      :release_writes_limit_per_user,
       :runner_jobs_request_api_limit,
       :runner_jobs_patch_trace_api_limit,
       :runner_jobs_endpoints_api_limit,
+      :runner_job_list_completed_statuses_limit_per_user,
+      :runner_job_list_project_filtered_limit_per_user,
+      :runner_manager_creation_limit,
+      :runner_manager_list_limit_per_user,
       :search_rate_limit,
       :search_rate_limit_unauthenticated,
       :sidekiq_job_limiter_compression_threshold_bytes,
       :sidekiq_job_limiter_limit_bytes,
       :tags_create_limit,
       :terminal_max_session_time,
+      :todos_list_api_limit,
       :user_contributed_projects_api_limit,
       :user_projects_api_limit,
       :user_starred_projects_api_limit,
@@ -865,10 +944,30 @@ class ApplicationSetting < ApplicationRecord
       :users_api_limit_ssh_key,
       :users_api_limit_gpg_keys,
       :users_api_limit_gpg_key,
+      :work_item_hierarchy_add_children_limit,
+      :work_item_move_limit,
+      :work_item_update_limit,
       :git_push_pipeline_limit,
+      :group_hooks_create_limit,
+      :discussions_resolve_limit,
+      :merge_requests_create_limit,
+      :merge_requests_rebase_limit,
+      :draft_notes_create_limit,
+      :pages_domain_create_limit,
+      :pages_domain_verify_limit,
+      :project_hooks_create_limit,
+      :system_hooks_create_limit,
       :web_hook_event_resend_limit,
-      :web_hook_test_limit
+      :web_hook_test_limit,
+      :wiki_read_request_limit_unauthenticated,
+      :merge_request_diffs_page_request_limit,
+      :merge_request_diff_resources_request_limit
   end
+
+  # 48 is the largest normal end-site allocation. A shorter prefix would share one
+  # counter across unrelated customers of one ISP.
+  validates :ipv6_rate_limit_prefix_length,
+    numericality: { only_integer: true, greater_than_or_equal_to: 48, less_than_or_equal_to: 128 }
 
   attribute :resource_usage_limits, ::Gitlab::Database::Type::IndifferentJsonb.new, default: -> { {} }
   validates :resource_usage_limits, json_schema: { filename: 'resource_usage_limits' }
@@ -932,15 +1031,39 @@ class ApplicationSetting < ApplicationRecord
     top_level_group_creation_enabled: [:boolean, { default: true }],
     disable_invite_members: [:boolean, { default: false }],
     group_deletion_jobs_concurrency_limit: [:integer, { default: 0 }],
-    project_deletion_jobs_concurrency_limit: [:integer, { default: 0 }]
+    project_deletion_jobs_concurrency_limit: [:integer, { default: 0 }],
+    transitive_sharing_cutoff_at: :datetime
 
   validates :group_settings,
     json_schema: { filename: "application_setting_group_settings" }
+
+  jsonb_accessor :project_defaults,
+    default_remove_source_branch_after_merge: [:boolean, { default: true }]
+
+  validates :project_defaults,
+    json_schema: { filename: 'application_setting_project_defaults', size_limit: 64.kilobytes },
+    if: -> { has_attribute?(:project_defaults) }
+  validates :default_remove_source_branch_after_merge, inclusion: { in: [true, false] }
 
   jsonb_accessor :clickhouse,
     use_clickhouse_for_analytics: [:boolean, { default: false }]
 
   validates :clickhouse, json_schema: { filename: "application_setting_clickhouse" }
+
+  jsonb_accessor :o11y_settings,
+    o11y_provisioner_url: [:string, { default: '' }]
+
+  validates :o11y_settings, json_schema: { filename: 'application_setting_o11y_settings', size_limit: 64.kilobytes }
+  validates :o11y_provisioner_url,
+    addressable_url: ADDRESSABLE_URL_VALIDATION_OPTIONS.merge({ schemes: %w[https] }),
+    allow_blank: true
+
+  encrypts :o11y_provisioner_api_key
+
+  validates :o11y_provisioner_api_key,
+    json_schema: { filename: 'application_setting_o11y_provisioner_api_key', size_limit: 64.kilobytes },
+    allow_nil: true
+  validates :o11y_provisioner_api_key, length: { maximum: 510 }
 
   jsonb_accessor :response_limits,
     max_http_response_size_limit: [:integer, { default: 100 }],
@@ -1303,7 +1426,7 @@ class ApplicationSetting < ApplicationRecord
 
   validates_each :iframe_rendering_allowlist,
     on: :update, if: :iframe_rendering_allowlist_changed? do |record, attr, value|
-    known_ids = Gitlab::Markdown::IframeProviders.known_providers.map(&:id)
+    known_ids = Banzai::IframeProviders.known_providers.map(&:id)
 
     (value - known_ids).each do |entry|
       record.errors.add(attr, format(_("'%{entry}' is not a known embed provider"), entry:))
@@ -1356,6 +1479,7 @@ class ApplicationSetting < ApplicationRecord
   before_validation :ensure_uuid!
   before_validation :coerce_repository_storages_weighted, if: :repository_storages_weighted_changed?
   before_validation :normalize_default_branch_name
+  before_validation :coerce_jira_connect_domain_allowlist, if: :jira_connect_domain_allowlist_changed?
 
   before_save :ensure_runners_registration_token
   before_save :ensure_health_check_access_token
@@ -1484,33 +1608,65 @@ class ApplicationSetting < ApplicationRecord
       concurrent_bitbucket_server_import_jobs_limit: [:integer, { default: 100 }],
       concurrent_pull_request_import_jobs_limit: [:integer, { default: 200 }],
       concurrent_github_import_jobs_limit: [:integer, { default: 1000 }],
+      git_push_per_project_limit: [:integer, { default: 600 }],
+      github_gists_import_limit: [:integer, { default: 6 }],
+      gitlab_shell_operation_per_actor_limit: [:integer, { default: 6000 }],
+      ipv6_rate_limit_prefix_length: [:integer, { default: Gitlab::RateLimit::IpBucket::DEFAULT_IPV6_PREFIX_LENGTH }],
       concurrent_relation_batch_export_limit: [:integer, { default: 8 }],
       ci_lint_limit_per_user: [:integer, { default: 0 }],
       downstream_pipeline_trigger_limit_per_project_user_sha: [:integer, { default: 0 }],
+      glql_db_seconds_per_ip_limit: [:integer, { default: 0 }],
+      glql_db_seconds_per_query_limit: [:integer, { default: 0 }],
+      glql_db_seconds_per_user_limit: [:integer, { default: 0 }],
+      glql_duo_db_seconds_per_user_limit: [:integer, { default: 0 }],
       group_api_limit: [:integer, { default: 400 }],
       group_invited_groups_api_limit: [:integer, { default: 60 }],
       group_projects_api_limit: [:integer, { default: 600 }],
+      group_relations_export_download_limit: [:integer, { default: 100 }],
+      group_relations_export_limit: [:integer, { default: 6 }],
       group_shared_groups_api_limit: [:integer, { default: 60 }],
       groups_api_limit: [:integer, { default: 200 }],
+      issuable_csv_import_limit: [:integer, { default: 20 }],
+      job_cancel_limit_per_user_project: [:integer, { default: 150 }],
       job_erase_limit_per_user_project: [:integer, { default: 400 }],
       job_play_limit_per_user_project: [:integer, { default: 200 }],
       job_retry_limit_per_user_project: [:integer, { default: 320 }],
+      label_delete_limit: [:integer, { default: 120 }],
+      markdown_upload_limit_megabytes_per_day: [:integer, { default: 10_240 }],
       members_delete_limit: [:integer, { default: 60 }],
+      milestone_destroy_limit: [:integer, { default: 10 }],
       create_organization_api_limit: [:integer, { default: 10 }],
+      pages_deployments_api_limit: [:integer, { default: 2000 }],
+      cross_reference_checks_limit: [:integer, { default: 800 }],
       pipeline_cancel_limit_per_user_project: [:integer, { default: 120 }],
       pipeline_retry_limit_per_user_project: [:integer, { default: 200 }],
+      runner_job_list_completed_statuses_limit_per_user: [:integer, { default: 330 }],
+      runner_job_list_project_filtered_limit_per_user: [:integer, { default: 330 }],
+      runner_manager_list_limit_per_user: [:integer, { default: 300_000 }],
+      pipeline_schedule_management_limit_per_user: [:integer, { default: 300 }],
+      pipeline_trigger_management_limit_per_user: [:integer, { default: 300 }],
       pipeline_delete_limit_per_user_project: [:integer, { default: 400 }],
       project_create_limit: [:integer, { default: 200 }],
       group_create_limit: [:integer, { default: 200 }],
       project_api_limit: [:integer, { default: 400 }],
       group_archive_unarchive_api_limit: [:integer, { default: 60 }],
       project_invited_groups_api_limit: [:integer, { default: 60 }],
+      project_repositories_archive_limit: [:integer, { default: 200 }],
+      project_repositories_archive_unauthenticated_limit: [:integer, { default: 100 }],
+      project_repositories_blame_limit: [:integer, { default: 400 }],
+      project_repositories_blame_unauthenticated_limit: [:integer, { default: 400 }],
       project_repositories_blobs_batch_limit: [:integer, { default: 5 }],
+      project_repository_commits_api_limit: [:integer, { default: 5000 }],
       projects_api_limit: [:integer, { default: 2000 }],
       project_members_api_limit: [:integer, { default: 200 }],
+      project_relations_export_download_limit: [:integer, { default: 100 }],
+      project_relations_export_limit: [:integer, { default: 6 }],
+      protected_branch_write_limit: [:integer, { default: 5000 }],
       runner_jobs_request_api_limit: [:integer, { default: 2000 }],
       runner_jobs_patch_trace_api_limit: [:integer, { default: 200 }],
       runner_jobs_endpoints_api_limit: [:integer, { default: 200 }],
+      # Provisional default, to be tuned after the log-only rollout: https://gitlab.com/gitlab-org/gitlab/-/work_items/637761
+      runner_manager_creation_limit: [:integer, { default: 1000 }],
       tags_create_limit: [:integer, { default: 100 }],
       throttle_authenticated_git_http_enabled: [:boolean, { default: false }],
       throttle_authenticated_git_http_requests_per_period:
@@ -1525,6 +1681,7 @@ class ApplicationSetting < ApplicationRecord
         [:integer, { default: DEFAULT_AUTHENTICATED_DEPENDENCY_PROXY_LIMIT }],
       throttle_authenticated_dependency_proxy_period_in_seconds:
         [:integer, { default: DEFAULT_AUTHENTICATED_DEPENDENCY_PROXY_PERIOD }],
+      todos_list_api_limit: [:integer, { default: 300 }],
       user_contributed_projects_api_limit: [:integer, { default: 100 }],
       user_projects_api_limit: [:integer, { default: 300 }],
       user_starred_projects_api_limit: [:integer, { default: 100 }],
@@ -1537,8 +1694,28 @@ class ApplicationSetting < ApplicationRecord
       users_api_limit_gpg_key: [:integer, { default: 120 }],
       pipeline_limit_per_user: [:integer, { default: 0 }],
       raw_blob_request_limit_unauthenticated: [:integer, { default: DEFAULT_RAW_BLOB_UNAUTHENTICATED_REQUEST_LIMIT }],
+      release_evidence_collections_limit_per_user: [:integer, { default: 10 }],
+      release_writes_limit_per_project: [:integer, { default: 300 }],
+      release_writes_limit_per_user: [:integer, { default: 600 }],
+      group_hooks_create_limit: [:integer, { default: 10 }],
+      discussions_resolve_limit: [:integer, { default: 120 }],
+      merge_requests_create_limit: [:integer, { default: 0 }],
+      environment_delete_rows_limit_per_user: [:integer, { default: 20_000 }],
+      feature_flag_user_list_write_bytes_limit_per_user: [:integer, { default: 16.megabytes }],
+      merge_requests_rebase_limit: [:integer, { default: 30 }],
+      draft_notes_create_limit: [:integer, { default: 0 }],
+      pages_domain_create_limit: [:integer, { default: 20 }],
+      pages_domain_verify_limit: [:integer, { default: 5 }],
+      project_hooks_create_limit: [:integer, { default: 5 }],
+      system_hooks_create_limit: [:integer, { default: 5 }],
       web_hook_event_resend_limit: [:integer, { default: 5 }],
-      web_hook_test_limit: [:integer, { default: 5 }]
+      web_hook_test_limit: [:integer, { default: 5 }],
+      wiki_read_request_limit_unauthenticated: [:integer, { default: 500 }],
+      merge_request_diffs_page_request_limit: [:integer, { default: 120 }],
+      merge_request_diff_resources_request_limit: [:integer, { default: 360 }],
+      work_item_hierarchy_add_children_limit: [:integer, { default: 300 }],
+      work_item_move_limit: [:integer, { default: 30 }],
+      work_item_update_limit: [:integer, { default: 1000 }]
     }
   end
 
@@ -1598,8 +1775,6 @@ class ApplicationSetting < ApplicationRecord
   end
 
   def granular_tokens_enforced?
-    return false unless Feature.enabled?(:granular_personal_access_tokens_enforcement, :instance)
-
     enforce_granular_tokens? && granular_tokens_enforced_after <= Date.current
   end
 

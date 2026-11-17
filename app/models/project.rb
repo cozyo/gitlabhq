@@ -37,7 +37,6 @@ class Project < ApplicationRecord
   include FromUnion
   include IdInOrdered
   include ::Repositories::CanHousekeepRepository
-  include EachBatch
   include GitlabRoutingHelper
   include BulkMemberAccessLoad
   include BulkUsersByEmailLoad
@@ -141,7 +140,7 @@ class Project < ApplicationRecord
   attribute :repository_storage, default: -> { Repository.pick_storage_shard }
   attribute :shared_runners_enabled, default: -> { Gitlab::CurrentSettings.shared_runners_enabled }
   attribute :only_allow_merge_if_all_discussions_are_resolved, default: false
-  attribute :remove_source_branch_after_merge, default: true
+  attribute :remove_source_branch_after_merge, default: -> { Gitlab::CurrentSettings.default_remove_source_branch_after_merge }
   attribute :autoclose_referenced_issues, default: true
   attribute :ci_config_path, default: -> { Gitlab::CurrentSettings.default_ci_config_path }
 
@@ -715,6 +714,9 @@ class Project < ApplicationRecord
   validate :validate_pages_https_only, if: -> { changes.has_key?(:pages_https_only) }
   validate :changing_shared_runners_enabled_is_allowed
   validate :parent_organization_match
+  validate unless: -> { @topic_list.nil? } do
+    Projects::TopicList.new(self, @topic_list).validate_new_topics
+  end
   validates :repository_storage, presence: true, inclusion: { in: ->(_) { Gitlab.config.repositories.storages.keys } }
   validates :variables, nested_attributes_duplicates: { scope: :environment_scope }
   validates :bfg_object_map, file_size: { maximum: :max_attachment_size }
@@ -917,7 +919,9 @@ class Project < ApplicationRecord
   scope :joined, ->(user) { where.not(namespace_id: user.namespace_id) }
   scope :starred_by, ->(user) { joins(:users_star_projects).where('users_star_projects.user_id': user.id) }
   scope :visible_to_user, ->(user) { where(id: user.authorized_projects.select(:id).reorder(nil)) }
-  scope :visible_to_user_and_access_level, ->(user, access_level) { where(id: user.authorized_projects.where('project_authorizations.access_level >= ?', access_level).select(:id).reorder(nil)) }
+  scope :visible_to_user_and_access_level, ->(user, access_level) do
+    where(id: user.project_authorizations.where('project_authorizations.access_level >= ?', access_level).select(:project_id))
+  end
 
   scope :archived, -> { self_or_ancestors_archived }
   scope :self_or_ancestors_archived, -> do
@@ -1181,7 +1185,7 @@ class Project < ApplicationRecord
   # read_admin_projects. In EE, a regular user can read_admin_projects through
   # custom admin roles.
   def self.visibility_levels_for_user(user)
-    can_read_all_projects = user&.can_read_all_resources? || user&.can?(:read_admin_projects)
+    can_read_all_projects = user&.can_read_all_resources? || Ability.allowed?(user, :read_admin_projects)
 
     return ::Gitlab::VisibilityLevel::LEVELS_FOR_ADMINS if can_read_all_projects
 
@@ -1211,12 +1215,6 @@ class Project < ApplicationRecord
 
   def self.with_feature_available_for_user(feature, user)
     with_project_feature.merge(ProjectFeature.with_feature_available_for_user(feature, user))
-  end
-
-  def self.projects_user_can(projects, user, action)
-    DeclarativePolicy.user_scope do
-      projects.select { |project| Ability.allowed?(user, action, project) }
-    end
   end
 
   def self.filter_out_public_projects_with_unauthorized_private_repos(projects, user)
@@ -2370,7 +2368,7 @@ class Project < ApplicationRecord
   def execute_hooks(data, hooks_scope = :push_hooks)
     run_after_commit_or_now do
       triggered_hooks(hooks_scope, data).execute
-      SystemHooksService.new.execute_hooks(data, hooks_scope)
+      SystemHooksService.new.execute_hooks(data, hooks_scope, organization: organization)
     end
   end
   # rubocop: enable CodeReuse/ServiceClass
@@ -2408,7 +2406,7 @@ class Project < ApplicationRecord
     return @has_active_hooks[hooks_scope] if @has_active_hooks.key?(hooks_scope)
 
     @has_active_hooks[hooks_scope] = hooks.hooks_for(hooks_scope).any? ||
-      SystemHook.hooks_for(hooks_scope).any? ||
+      SystemHook.for_organization(organization).hooks_for(hooks_scope).any? ||
       Gitlab::FileHook.any?
   end
 
@@ -2586,7 +2584,9 @@ class Project < ApplicationRecord
   def after_repository_change_head
     ProjectCacheWorker.perform_async(self.id, [], %w[commit_count])
 
-    super
+    # Callers such as import workers have no project in their context, so jobs queued by the
+    # DefaultBranchChangedEvent subscribers would not log meta.project or meta.root_namespace.
+    Gitlab::ApplicationContext.with_context(project: self) { super }
   end
 
   def forked_from?(other_project)
@@ -2614,15 +2614,6 @@ class Project < ApplicationRecord
 
   def share_with_group_enabled?
     !parent.share_with_group_lock?
-  end
-
-  def latest_successful_pipeline_for_default_branch
-    if defined?(@latest_successful_pipeline_for_default_branch)
-      return @latest_successful_pipeline_for_default_branch
-    end
-
-    @latest_successful_pipeline_for_default_branch =
-      ci_pipelines.latest_successful_for_ref(default_branch)
   end
 
   def feature_available?(feature, user = nil)
@@ -2819,7 +2810,11 @@ class Project < ApplicationRecord
 
     DetectRepositoryLanguagesWorker.perform_async(id)
     ProjectCacheWorker.perform_async(self.id, [], %w[repository_size wiki_size])
-    AuthorizedProjectUpdate::ProjectRecalculateWorker.perform_async(id)
+
+    unless Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+      AuthorizedProjectUpdate::ProjectRecalculateWorker.perform_async(id)
+    end
+
     Issues::PlacementWorker.perform_async({ 'namespace_id' => project_namespace.work_item_positioning_root.id })
 
     enqueue_record_project_target_platforms
@@ -3415,11 +3410,13 @@ class Project < ApplicationRecord
 
   # After repository is moved from shard to shard, disconnect it from the previous object pool and connect to the new pool
   def swap_pool_repository!
-    return unless repository_exists?
-
     old_pool_repository = pool_repository
     return if old_pool_repository.blank?
     return if pool_repository_shard_matches_repository?(old_pool_repository)
+
+    # With no repository there is nothing to link or disconnect, but keeping the
+    # membership would stop the source pool from ever being marked obsolete.
+    return old_pool_repository.remove_member(self) unless repository_exists?
 
     new_pool_repository = PoolRepository.by_disk_path_and_shard_name(old_pool_repository.disk_path, repository_storage).take!
     update!(pool_repository: new_pool_repository)
@@ -3721,22 +3718,6 @@ class Project < ApplicationRecord
     group&.work_item_tasks_on_boards_feature_flag_enabled? || Feature.enabled?(:work_item_tasks_on_boards, type: :wip)
   end
 
-  def glql_load_on_click_feature_flag_enabled?
-    group&.glql_load_on_click_feature_flag_enabled? || Feature.enabled?(:glql_load_on_click, self, type: :ops)
-  end
-
-  def markdown_placeholders_feature_flag_enabled?
-    group&.markdown_placeholders_feature_flag_enabled? || Feature.enabled?(:markdown_placeholders, self, type: :gitlab_com_derisk)
-  end
-
-  def allow_iframes_in_markdown_feature_flag_enabled?
-    group&.allow_iframes_in_markdown_feature_flag_enabled? || Feature.enabled?(:allow_iframes_in_markdown, self, type: :wip)
-  end
-
-  def use_mermaid_v12_feature_flag_enabled?
-    group&.use_mermaid_v12_feature_flag_enabled? || Feature.enabled?(:use_mermaid_v12, self, type: :gitlab_com_derisk)
-  end
-
   def use_work_item_url?
     return false if Feature.enabled?(:work_item_legacy_url, self, type: :gitlab_com_derisk)
     return true if group.blank?
@@ -3967,18 +3948,11 @@ class Project < ApplicationRecord
   def update_topics
     return if @topic_list.nil?
 
-    @topic_list = @topic_list.split(',') if @topic_list.instance_of?(String)
-    @topic_list = @topic_list.map(&:strip).uniq.reject(&:empty?)
+    assigned = Projects::TopicList.new(self, @topic_list)
 
-    if @topic_list != self.topic_list
+    if assigned.names != self.topic_list
       self.topics.delete_all
-      self.topics = @topic_list.map do |topic_name|
-        Projects::Topic
-          .in_organization(organization_id)
-          .where('lower(name) = ?', topic_name.downcase)
-          .order(total_projects_count: :desc)
-          .first_or_create(name: topic_name, title: topic_name, slug: Gitlab::Slug::Path.new(topic_name).generate)
-      end
+      self.topics = assigned.topics
     end
 
     @topic_list = nil
@@ -4144,7 +4118,7 @@ class Project < ApplicationRecord
           next false unless target_project.merge_requests_access_level >= ProjectFeature::ENABLED
           next false unless target_project.repository_access_level >= ProjectFeature::ENABLED
 
-          merge_request.author.can?(:push_code, self) &&
+          Ability.allowed?(merge_request.author, :push_code, self) &&
             merge_request.can_be_merged_by?(user, skip_collaboration_check: true)
         end
       end
@@ -4273,9 +4247,12 @@ class Project < ApplicationRecord
   end
 
   # Overriding of Namespaces::AdjournedDeletable method
+  # Callers iterating projects should preload namespace: :namespace_settings_with_ancestors_inherited_settings,
+  # so a preloaded `false` for the namespace chain skips the query.
   override :ancestors_scheduled_for_deletion
   def ancestors_scheduled_for_deletion
     return [] unless namespace.is_a?(Group)
+    return [] if association(:namespace).loaded? && namespace.preloaded_self_or_ancestors_deletion_scheduled == false
 
     cache_key = "ancestors_scheduled_for_deletion:#{namespace.traversal_ids.join(',')}"
 

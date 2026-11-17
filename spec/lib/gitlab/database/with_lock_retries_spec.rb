@@ -3,9 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Database::WithLockRetries, feature_category: :database do
+  subject do
+    described_class.new(
+      connection: connection,
+      env: env,
+      logger: logger,
+      allow_savepoints: allow_savepoints,
+      timing_configuration: timing_configuration
+    )
+  end
+
   let(:env) { {} }
   let(:logger) { Gitlab::Database::WithLockRetries::NULL_LOGGER }
-  let(:subject) { described_class.new(connection: connection, env: env, logger: logger, allow_savepoints: allow_savepoints, timing_configuration: timing_configuration) }
   let(:allow_savepoints) { true }
   let(:connection) { ActiveRecord::Base.retrieve_connection }
 
@@ -249,11 +258,11 @@ RSpec.describe Gitlab::Database::WithLockRetries, feature_category: :database do
   end
 
   context 'restore local database variables' do
-    it do
+    it 'restores lock_timeout' do
       expect { subject.run {} }.not_to change { connection.execute("SHOW lock_timeout").to_a }
     end
 
-    it do
+    it 'restores idle_in_transaction_session_timeout' do
       expect { subject.run {} }.not_to change { connection.execute("SHOW idle_in_transaction_session_timeout").to_a }
     end
   end

@@ -7,11 +7,19 @@ import {
   BROADCAST_CHANNEL_SESSION_EXPIRE_MODAL_SHOWN,
   BROADCAST_CHANNEL_SESSION_EXPIRY,
   INTERVAL_SESSION_MODAL,
+  KEEP_ALIVE_LEAD,
+  SESSION_EXPIRES_AT_HEADER,
 } from '~/authentication/sessions/constants';
+import { broadcastSessionExpiry } from '~/authentication/sessions/session_expiry';
 import { refreshCurrentPage, visitUrl } from '~/lib/utils/url_utility';
 
 jest.useFakeTimers();
-jest.mock('~/lib/utils/url_utility');
+jest.mock('~/lib/utils/url_utility', () => ({
+  ...jest.requireActual('~/lib/utils/url_utility'),
+  refreshCurrentPage: jest.fn(),
+  visitUrl: jest.fn(),
+}));
+jest.mock('~/authentication/sessions/session_expiry');
 
 describe('SessionExpireModal', () => {
   const message = 'Modal message';
@@ -206,6 +214,130 @@ describe('SessionExpireModal', () => {
 
       expect(findModal().props('visible')).toBe(true);
       expect(onShown).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('keeping a remembered session alive', () => {
+    // Legacy fake timers do not move Date.now(), so the clock is advanced by hand.
+    let now;
+    const sessionDeadline = 10 * 60 * 1000;
+    const newDeadlineSeconds = '1800000000';
+
+    const advance = async (ms) => {
+      now += ms;
+      jest.advanceTimersByTime(ms);
+      await waitForPromises();
+    };
+    const advanceToKeepAliveWindow = () => advance(sessionDeadline - KEEP_ALIVE_LEAD);
+
+    beforeEach(() => {
+      now = 0;
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+      window.gon = { api_version: 'v4' };
+      global.fetch = jest.fn().mockResolvedValue({
+        headers: {
+          get: (name) => (name === SESSION_EXPIRES_AT_HEADER ? newDeadlineSeconds : null),
+        },
+      });
+    });
+
+    afterEach(() => {
+      window.gon = {};
+      delete global.fetch;
+    });
+
+    it('sends one request inside the window and rebroadcasts its deadline', async () => {
+      createComponent({
+        sessionTimeout: sessionDeadline,
+        rememberMeExpiresAt: sessionDeadline + 1,
+      });
+
+      await advance(sessionDeadline - KEEP_ALIVE_LEAD - INTERVAL_SESSION_MODAL);
+      expect(global.fetch).not.toHaveBeenCalled();
+
+      await advance(INTERVAL_SESSION_MODAL);
+      await advance(INTERVAL_SESSION_MODAL * 5);
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch).toHaveBeenCalledWith('/api/v4/version', { cache: 'no-store' });
+      expect(broadcastSessionExpiry).toHaveBeenCalledWith(newDeadlineSeconds);
+    });
+
+    it('does not send a request when the cookie expires before the session', async () => {
+      createComponent({
+        sessionTimeout: sessionDeadline,
+        rememberMeExpiresAt: sessionDeadline - 1,
+      });
+
+      await advanceToKeepAliveWindow();
+
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('does not send a request without a remember me cookie', async () => {
+      createComponent({ sessionTimeout: sessionDeadline });
+
+      await advanceToKeepAliveWindow();
+
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('shows the modal instead when the deadline has already passed', async () => {
+      now = sessionDeadline + 1;
+      createComponent({
+        sessionTimeout: sessionDeadline,
+        rememberMeExpiresAt: sessionDeadline * 2,
+      });
+      await waitForPromises();
+
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(findModal().props('visible')).toBe(true);
+    });
+
+    it('does not send another request while one is in flight', async () => {
+      global.fetch.mockReturnValue(new Promise(() => {}));
+      createComponent({
+        sessionTimeout: sessionDeadline,
+        rememberMeExpiresAt: sessionDeadline + 1,
+      });
+
+      await advanceToKeepAliveWindow();
+      await advance(INTERVAL_SESSION_MODAL);
+      await advance(INTERVAL_SESSION_MODAL);
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries on the next check after a failed request', async () => {
+      global.fetch.mockRejectedValueOnce(new Error('offline'));
+      createComponent({
+        sessionTimeout: sessionDeadline,
+        rememberMeExpiresAt: sessionDeadline + 1,
+      });
+
+      await advanceToKeepAliveWindow();
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(broadcastSessionExpiry).not.toHaveBeenCalled();
+
+      await advance(INTERVAL_SESSION_MODAL);
+
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      expect(broadcastSessionExpiry).toHaveBeenCalledWith(newDeadlineSeconds);
+    });
+
+    it('still shows the modal at the deadline when every request fails', async () => {
+      global.fetch.mockRejectedValue(new Error('offline'));
+      createComponent({
+        sessionTimeout: sessionDeadline,
+        rememberMeExpiresAt: sessionDeadline + 1,
+      });
+
+      await advanceToKeepAliveWindow();
+      await advance(INTERVAL_SESSION_MODAL);
+      await advance(KEEP_ALIVE_LEAD);
+
+      expect(broadcastSessionExpiry).not.toHaveBeenCalled();
+      expect(findModal().props('visible')).toBe(true);
     });
   });
 });

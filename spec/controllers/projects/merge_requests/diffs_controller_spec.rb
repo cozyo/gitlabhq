@@ -135,7 +135,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
     end
   end
 
-  let(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository) }
   let(:maintainer) { true }
   let(:merge_request) { create(:merge_request_with_diffs, target_project: project, source_project: project) }
 
@@ -143,7 +143,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
   let_it_be(:other_project) { create(:project, maintainers: user) }
 
   before do
-    project.add_maintainer(user) if maintainer
+    project.add_maintainer(user) if maintainer # rubocop:disable RSpec/BeforeAllRoleAssignment -- maintainer is a per-example let overridden by nested contexts, not available in before_all
     sign_in(user)
   end
 
@@ -737,40 +737,6 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
         end
 
         go
-      end
-    end
-
-    context 'when ck param is present' do
-      let(:cache_key) { 'abc123' }
-
-      before do
-        create(:merge_request_diff, :merge_head, merge_request: merge_request)
-      end
-
-      it 'sets Cache-Control with max-age' do
-        go(ck: cache_key, diff_head: true)
-
-        expect(response.headers['Cache-Control']).to eq('max-age=86400, private')
-      end
-
-      context 'when diffs_batch_cache_with_max_age feature flag is disabled' do
-        before do
-          stub_feature_flags(diffs_batch_cache_with_max_age: false)
-        end
-
-        it 'does not set Cache-Control with max-age' do
-          go(ck: cache_key, diff_head: true)
-
-          expect(response.headers['Cache-Control']).not_to eq('max-age=86400, private')
-        end
-      end
-
-      context 'when not rendering merge head diff' do
-        it 'does not set Cache-Control with max-age' do
-          go(ck: cache_key, diff_head: false)
-
-          expect(response.headers['Cache-Control']).not_to eq('max-age=86400, private')
-        end
       end
     end
 

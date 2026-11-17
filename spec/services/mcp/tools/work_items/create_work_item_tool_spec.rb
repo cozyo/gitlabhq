@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::WorkItems::CreateWorkItemTool, feature_category: :mcp
   let_it_be(:label) { create(:label, project: project) }
 
   let(:params) { { project_id: project.id.to_s, title: 'New item', type_name: 'Issue' } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -33,7 +33,7 @@ RSpec.describe Mcp::Tools::WorkItems::CreateWorkItemTool, feature_category: :mcp
 
   describe '#build_variables' do
     let(:issue_type_gid) do
-      WorkItems::TypesFramework::Provider.new(project).find_by_name('Issue').to_global_id.to_s
+      build(:work_item_system_defined_type, :issue).to_global_id.to_s
     end
 
     context 'with minimal params' do
@@ -156,7 +156,8 @@ RSpec.describe Mcp::Tools::WorkItems::CreateWorkItemTool, feature_category: :mcp
         remove_label_ids: ['1'],
         todo_action: 'add',
         todo_id: '1',
-        clear_weight: true
+        clear_weight: true,
+        description_edits: [{ old_str: 'a', new_str: 'b' }]
       }
 
       update_only.each do |param, value|

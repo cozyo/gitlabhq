@@ -3,6 +3,7 @@
 require 'simplecov'
 require 'simplecov-cobertura'
 require 'simplecov-lcov'
+require 'undercover/simplecov_formatter'
 
 module SimpleCovEnvCore
   extend self
@@ -15,10 +16,11 @@ module SimpleCovEnvCore
 
   def configure_profile
     SimpleCov.configure do
-      enable_coverage :branch
+      # Per-test coverage only keeps line hits; branch tracking makes every per-example read very slow.
+      enable_coverage :branch unless ENV['GLCI_PER_TEST_COVERAGE'] == 'true'
 
       # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/194688#note_2595596467
-      skip %r{^(ee/|jh/)?spec/}
+      skip %r{^(domains/[^/]+/)?(ee/|jh/)?spec/}
 
       skip %r{^(ee/)?(bin|gems|vendor)}
       skip %r{^(ee/)?db/fixtures/development}
@@ -64,7 +66,9 @@ module SimpleCovEnvCore
     formatters = [
       SimpleCov::Formatter::SimpleFormatter,
       SimpleCov::Formatter::CoberturaFormatter,
-      SimpleCov::Formatter::LcovFormatter
+      SimpleCov::Formatter::LcovFormatter,
+      # Unlike LCOV, keeps `simplecov:disable` lines as ignored, for scripts/undercoverage.
+      SimpleCov::Formatter::Undercover
     ]
 
     # Skip HTMLFormatter in MRs for performance.

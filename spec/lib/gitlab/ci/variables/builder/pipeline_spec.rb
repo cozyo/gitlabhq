@@ -6,7 +6,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
   let_it_be(:project, freeze: false) { create_default(:project, :repository, create_tag: 'test').freeze }
   let_it_be(:user, freeze: false) { create(:user) }
 
-  let(:pipeline) { build(:ci_empty_pipeline, :created, project: project) }
+  let(:pipeline) { build(:ci_pipeline, :created, project: project) }
 
   describe '#predefined_variables' do
     subject { described_class.new(pipeline).predefined_variables }
@@ -66,7 +66,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
 
         let(:pipeline) do
           build(
-            :ci_empty_pipeline,
+            :ci_pipeline,
             :created,
             project: project,
             ref: 'test-commit-message',
@@ -104,7 +104,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
 
         let(:pipeline) do
           build(
-            :ci_empty_pipeline,
+            :ci_pipeline,
             :created,
             project: project,
             ref: "test-long-message-#{branch_suffix}",
@@ -156,7 +156,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
     end
 
     context 'when the pipeline is running for a tag' do
-      let(:pipeline) { build(:ci_empty_pipeline, :created, project: project, ref: 'test', tag: true) }
+      let(:pipeline) { build(:ci_pipeline, :created, project: project, ref: 'test', tag: true) }
 
       it 'includes all predefined variables in a valid order' do
         keys = subject.pluck(:key)
@@ -202,7 +202,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
         MESSAGE
       end
 
-      let(:pipeline) { build(:ci_empty_pipeline, :created, project: project, ref: tag_name, tag: true) }
+      let(:pipeline) { build(:ci_pipeline, :created, project: project, ref: tag_name, tag: true) }
 
       before do
         allow(project.repository).to receive(:find_tag).with(tag_name).and_return(
@@ -647,7 +647,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
       end
 
       context 'when pipeline is for a tag' do
-        let(:pipeline) { build(:ci_empty_pipeline, :created, project: project, ref: 'v1.0', tag: true) }
+        let(:pipeline) { build(:ci_pipeline, :created, project: project, ref: 'v1.0', tag: true) }
 
         it 'does not include the variable' do
           expect(subject.to_hash).not_to have_key('CI_COMMIT_DEFAULT_BRANCH_BASE_SHA')
@@ -688,7 +688,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
       end
 
       context 'when the pipeline is for a tag' do
-        let(:pipeline) { build(:ci_empty_pipeline, :created, project: project, ref: 'test', tag: true) }
+        let(:pipeline) { build(:ci_pipeline, :created, project: project, ref: 'test', tag: true) }
 
         it 'uses the tag ref path' do
           expect(subject.to_hash['CI_CONFIG_REF_URI']).to end_with('@refs/tags/test')
@@ -802,7 +802,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
         )
       end
 
-      context 'for tag pipelines' do
+      context 'for tag pipelines', :clean_gitlab_redis_repository_cache do
         let(:pipeline) do
           build(:ci_pipeline, project: project, ref: 'test', tag: true)
         end
@@ -824,6 +824,51 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
 
           hash.fetch('CI_COMMIT_TAG_MESSAGE')
           expect(project.repository).to have_received(:find_tag).once
+        end
+
+        it 'calls Gitaly tag lookup once across jobs in the pipeline' do
+          tag_message = project.repository.find_tag('test').message
+          allow(project.repository).to receive(:find_tag).and_call_original
+
+          hashes = Array.new(2) { described_class.new(pipeline).predefined_variables.to_hash }
+
+          expect(hashes.pluck('CI_COMMIT_TAG')).to eq(%w[test test])
+          expect(hashes.pluck('CI_COMMIT_TAG_MESSAGE')).to eq([tag_message, tag_message])
+          expect(project.repository).to have_received(:find_tag).once
+        end
+
+        context 'when the tag no longer exists' do
+          let(:pipeline) do
+            build(:ci_pipeline, project: project, ref: 'deleted-tag', tag: true)
+          end
+
+          it 'does not set the tag variables' do
+            expect(subject.to_hash).not_to include('CI_COMMIT_TAG', 'CI_COMMIT_TAG_MESSAGE')
+          end
+        end
+
+        context 'when a cached tag is deleted by a push' do
+          let_it_be(:tag_project) { create(:project, :repository) }
+
+          let(:pipeline) do
+            build(:ci_pipeline, project: tag_project, ref: 'pushed-tag', tag: true)
+          end
+
+          before do
+            stub_feature_flags(ref_cache_with_rebuild_queue: true)
+            tag_project.repository.add_tag(user, 'pushed-tag', tag_project.commit.id, 'Release notes')
+          end
+
+          it 'does not set the tag variables', :aggregate_failures do
+            expect(described_class.new(pipeline).predefined_variables.to_hash)
+              .to include('CI_COMMIT_TAG' => 'pushed-tag', 'CI_COMMIT_TAG_MESSAGE' => 'Release notes')
+
+            tag_project.repository.raw_repository.rm_tag('pushed-tag', user: user)
+            tag_project.repository.incremental_ref_cache_update('refs/tags/pushed-tag', true)
+
+            expect(described_class.new(pipeline).predefined_variables.to_hash)
+              .not_to include('CI_COMMIT_TAG', 'CI_COMMIT_TAG_MESSAGE')
+          end
         end
       end
 
@@ -889,7 +934,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
     end
 
     context 'without a commit' do
-      let(:pipeline) { build(:ci_empty_pipeline, :created, sha: nil) }
+      let(:pipeline) { build(:ci_pipeline, :created, sha: nil) }
 
       it 'does not expose commit variables' do
         expect(subject.to_hash.keys)

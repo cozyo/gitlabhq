@@ -34,6 +34,10 @@ RSpec.describe 'User creates work items', :js, feature_category: :team_planning 
         work-item-labels work-item-milestone work-item-due-dates work-item-parent]
     end
 
+    it 'focuses the title' do
+      expect(page).to have_css('[data-testid="work-item-title-input"]:focus')
+    end
+
     with_them do
       it 'creates a work item with expected widgets', :aggregate_failures do
         select_work_item_type(type)
@@ -74,6 +78,16 @@ RSpec.describe 'User creates work items', :js, feature_category: :team_planning 
       send_keys :escape
 
       expect(page).to have_text(discard_prompt).or(have_no_css('.create-work-item-modal'))
+    end
+  end
+
+  context 'when visiting the new work item page' do
+    before do
+      visit new_project_issue_path(project)
+    end
+
+    it 'focuses the title' do
+      expect(page).to have_css('[data-testid="work-item-title-input"]:focus')
     end
   end
 end

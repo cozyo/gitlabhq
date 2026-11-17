@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Portfolio Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Connect and track relationships between work items in GitLab. Manage dependencies, link strategic goals to execution, and coordinate cross-functional initiatives."
 title: Linked items
 ---
@@ -112,14 +112,14 @@ Prerequisites:
 The general process for adding linked items is similar across all work item types:
 
 1. Go to the work item you want to modify.
-1. At the bottom of the description, find the **Linked items** section of the work item.
-1. Select **Add**.
-1. Select the relationship type: **relates to**, **blocks**, or **is blocked by**.
+1. At the bottom of the description, find the {{< ui text="WorkItem|Linked items" >}} section of the work item.
+1. Select {{< ui text="WorkItem|Add item" >}} ({{< icon name="plus" >}}).
+1. Select the relationship type: {{< ui text="WorkItem|relates to" >}}, {{< ui text="WorkItem|blocks" >}}, or {{< ui text="WorkItem|is blocked by" >}}.
 1. Enter the reference for the item to link. You can:
    - Enter `#` or `&` (depending on item type) followed by the item's number.
    - Enter text to search for the item by title.
    - Paste the full URL of the item.
-1. Select **Add** to confirm.
+1. Select {{< ui text="Add" >}} to confirm.
 
 Alternatively, you can add linked items using [quick actions](../project/quick_actions.md):
 
@@ -143,8 +143,8 @@ Prerequisites:
 To remove a linked item:
 
 1. Go to the work item you want to modify.
-1. At the bottom of the description, find the **Linked items** section of the work item.
-1. For each linked item, select **Remove** ({{< icon name="close" >}}).
+1. At the bottom of the description, find the {{< ui text="WorkItem|Linked items" >}} section of the work item.
+1. For each linked item, select {{< ui text="WorkItem|Remove" >}} ({{< icon name="close" >}}).
 
 The bi-directional relationship is removed from both items.
 
@@ -158,28 +158,28 @@ Alternatively, you can remove a linked item using the [`/unlink` quick action](.
 
 {{< /history >}}
 
-You can configure what information is displayed in the **Linked items** section, so that you can focus on what matters most for your workflow.
+You can configure what information is displayed in the {{< ui text="WorkItem|Linked items" >}} section, so that you can focus on what matters most for your workflow.
 
 > [!note]
 > When you change the information displayed in a work item, you change it for all work items in your projects and groups.
 
-1. At the top-right corner of the **Linked items** section header, select **Display options** ({{< icon name="preferences" >}}).
+1. At the top-right corner of the {{< ui text="WorkItem|Linked items" >}} section header, select {{< ui text="WorkItem|Display options" >}} ({{< icon name="preferences" >}}).
 
    By default, all options and fields are visible.
 1. To change the displayed information, turn the following toggles on or off:
 
    - For display options:
-     - **Show closed items**
+     - {{< ui text="WorkItem|Show closed items" >}}
    - For fields displayed:
-     - **Status**
-     - **Assignee**
-     - **Labels**
-     - **Weight**
-     - **Milestone**
-     - **Iteration**
-     - **Dates**
-     - **Health**
-     - **Blocked/Blocking**
+     - {{< ui text="Status" >}}
+     - {{< ui text="Assignee" >}}
+     - {{< ui text="Labels" >}}
+     - {{< ui text="Weight" >}}
+     - {{< ui text="Milestone" >}}
+     - {{< ui text="Iteration" >}}
+     - {{< ui text="Dates" >}}
+     - {{< ui text="Health" >}}
+     - {{< ui text="WorkItems|Blocked/Blocking" >}}
 
 ## Related topics
 

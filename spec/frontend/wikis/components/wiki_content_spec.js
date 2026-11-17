@@ -1,13 +1,14 @@
 import { GlSkeletonLoader, GlAlert } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import WikiContent from '~/wikis/components/wiki_content.vue';
 import * as printTableScale from '~/wikis/utils/print_table_scale';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import axios from '~/lib/utils/axios_utils';
 import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import waitForPromises from 'helpers/wait_for_promises';
+import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { handleLocationHash } from '~/lib/utils/common_utils';
 
 jest.mock('~/behaviors/markdown/render_gfm');
@@ -18,8 +19,8 @@ describe('wikis/components/wiki_content', () => {
   let wrapper;
   let mock;
 
-  function buildWrapper(propsData = {}) {
-    wrapper = shallowMountExtended(WikiContent, {
+  function buildWrapper(propsData = {}, mountFn = shallowMountExtended) {
+    wrapper = mountFn(WikiContent, {
       provide: {
         contentApi: PATH,
       },
@@ -82,6 +83,37 @@ describe('wikis/components/wiki_content', () => {
       await nextTick();
 
       expect(handleLocationHash).toHaveBeenCalled();
+    });
+  });
+
+  describe('when content has headings', () => {
+    const content = '<h2><a href="#first">First</a></h2><h3><a href="#second">Second</a></h3>';
+    const findToc = () => document.querySelector('.js-wiki-toc');
+
+    beforeEach(() => {
+      setHTMLFixture('<div class="js-wiki-toc"><span>stale</span></div>');
+      mock.onGet(PATH, { params: { render_html: true } }).replyOnce(HTTP_STATUS_OK, { content });
+      // The table of contents is a separate app, and shallow mounting stubs it on Vue 3
+      buildWrapper({}, mountExtended);
+      return waitForPromises();
+    });
+
+    afterEach(() => {
+      resetHTMLFixture();
+    });
+
+    it('renders the table of contents in the sidebar', () => {
+      const links = [...findToc().querySelectorAll('a')].map((a) => [
+        a.textContent.trim(),
+        a.getAttribute('href'),
+      ]);
+
+      expect(findToc().textContent).toContain('On this page');
+      expect(findToc().textContent).not.toContain('stale');
+      expect(links).toEqual([
+        ['First', '#first'],
+        ['Second', '#second'],
+      ]);
     });
   });
 

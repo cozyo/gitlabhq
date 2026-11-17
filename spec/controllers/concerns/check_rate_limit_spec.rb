@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe CheckRateLimit, feature_category: :rate_limiting do
   let(:key) { :some_key }
-  let(:request) { instance_double('Rack::Request') }
+  let(:request) { instance_double(Rack::Request) }
   let(:user) { build_stubbed(:user) }
   let(:scope) { { user: user } }
 

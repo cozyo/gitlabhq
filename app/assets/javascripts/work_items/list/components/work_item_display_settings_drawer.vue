@@ -2,9 +2,7 @@
 import { GlButton, GlDrawer, GlIcon } from '@gitlab/ui';
 import { __, s__ } from '~/locale';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { groupingStrategyFor } from '~/work_items/board/grouping';
-import { hasBoardViewMode } from 'ee_else_ce/work_items/view_modes';
 import {
   DISPLAY_SETTINGS_PAGE_GROUP_BY,
   DISPLAY_SETTINGS_PAGE_ROOT,
@@ -29,7 +27,6 @@ export default {
     WorkItemDisplaySettingsGroupBy,
     WorkItemDisplaySettingsEmptyGroups,
   },
-  mixins: [glFeatureFlagMixin()],
   i18n: {
     title: s__('WorkItems|Display options'),
     groupBy: s__('WorkItems|Group by'),
@@ -78,6 +75,11 @@ export default {
       required: false,
       default: () => ({}),
     },
+    isBoardEnabled: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     isServiceDeskList: {
       type: Boolean,
       required: false,
@@ -88,25 +90,26 @@ export default {
       required: false,
       default: false,
     },
+    isSignedIn: {
+      type: Boolean,
+      required: true,
+    },
     page: {
       type: String,
       required: false,
       default: DISPLAY_SETTINGS_PAGE_ROOT,
     },
   },
-  emits: ['close', 'sort', 'update-settings', 'page-change'],
+  emits: ['close', 'sort', 'update-settings', 'update-common-settings', 'page-change'],
   computed: {
     hasSortOptions() {
       return this.viewMode !== VIEW_MODE_BOARD && this.sortOptions.length > 0;
-    },
-    isPlanningViewBoardEnabled() {
-      return hasBoardViewMode && Boolean(this.glFeatures.planningViewBoards);
     },
     isGroupByPage() {
       return this.page === DISPLAY_SETTINGS_PAGE_GROUP_BY;
     },
     isBoardMode() {
-      return this.isPlanningViewBoardEnabled && this.viewMode === VIEW_MODE_BOARD;
+      return this.isBoardEnabled && this.viewMode === VIEW_MODE_BOARD;
     },
     groupByLabel() {
       return groupingStrategyFor('status')?.label ?? '';
@@ -162,10 +165,7 @@ export default {
       <work-item-display-settings-group-by
         v-if="isGroupByPage"
         :full-path="fullPath"
-        :work-item-type-id="workItemTypeId"
-        :sort-key="sortKey"
         :namespace-preferences="namespacePreferences"
-        :is-saved-view="isSavedView"
         @update-settings="onSettingsUpdate"
       />
       <div v-else class="gl-flex gl-h-full gl-flex-col !gl-p-0">
@@ -192,21 +192,14 @@ export default {
         <work-item-display-settings-empty-groups
           v-if="isBoardMode"
           class="gl-pb-3"
-          :full-path="fullPath"
-          :work-item-type-id="workItemTypeId"
-          :sort-key="sortKey"
           :namespace-preferences="namespacePreferences"
-          :is-saved-view="isSavedView"
           @update-settings="onSettingsUpdate"
         />
         <div class="gl-border-t gl-p-2 gl-pt-5">
           <work-item-display-settings-metadata
+            :is-signed-in="isSignedIn"
             :namespace-preferences="namespacePreferences"
-            :full-path="fullPath"
             :is-service-desk-list="isServiceDeskList"
-            :is-saved-view="isSavedView"
-            :work-item-type-id="workItemTypeId"
-            :sort-key="sortKey"
             :view-mode="viewMode"
             @update-settings="onSettingsUpdate"
           />
@@ -215,7 +208,9 @@ export default {
             :common-preferences="commonPreferences"
             :full-path="fullPath"
             :is-saved-view="isSavedView"
+            :is-signed-in="isSignedIn"
             :work-item-type-id="workItemTypeId"
+            @update-common-settings="$emit('update-common-settings', $event)"
           />
         </div>
       </div>

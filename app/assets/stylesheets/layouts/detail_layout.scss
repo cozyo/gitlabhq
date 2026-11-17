@@ -43,6 +43,9 @@ $detail-layout-gap: 2rem;
       grid-area: sidebar;
       position: sticky;
       top: var(--detail-layout-sidebar-top, var(--layout-sticky-header-height, 0));
+      // Keep in sync with the .gl-base-layout-sticky-header transition in base_layout.scss
+      transition: top $gl-transition-duration-medium $gl-easing-out-cubic;
+      @include gl-prefers-reduced-motion-transition;
       align-self: start;
       // Cap (not force) the height so a short sidebar can't cause a phantom scrollbar.
       // --detail-layout-sidebar-space is set in detail_layout.vue.
@@ -62,6 +65,10 @@ $detail-layout-gap: 2rem;
       // Adding top spacing and aligning it back to the baseline with the negative margin
       @apply gl-py-4;
       @apply -gl-mt-4;
+
+      &.gl-detail-layout-sidebar-no-animation {
+        transition: none;
+      }
     }
 
     > .gl-detail-layout-widgets {

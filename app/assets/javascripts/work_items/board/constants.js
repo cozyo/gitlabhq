@@ -1,10 +1,16 @@
-import { s__ } from '~/locale';
+import { n__, s__ } from '~/locale';
 
 // Shared sortablejs group so cards can be dragged between every column.
 export const BOARD_DND_GROUP = 'work-item-board';
 
 // Class applied to each draggable card so the load-more row stays fixed.
 export const BOARD_CARD_CLASS = 'js-board-card';
+
+// Classes on each column's card list and each card's link, used to move focus
+// between cards with the arrow keys.
+export const BOARD_CARD_LIST_CLASS = 'js-board-card-list';
+export const BOARD_CARD_LINK_CLASS = 'js-board-card-link';
+export const BOARD_COLUMN_BODY_CLASS = 'js-board-column-body';
 
 // Class applied to the card left behind in the target slot while dragging,
 // restyled from a card into an insertion line (see page_bundles/work_items.scss).
@@ -33,7 +39,24 @@ export const I18N_MOVE_ERROR = s__(
 
 export const I18N_MOVE_SUCCESS = s__('WorkItemBoard|Moved %{reference} to %{targetGroup}');
 
+export const I18N_MOVE_TO_START_SUCCESS = s__(
+  'WorkItemBoard|Moved %{reference} to the start of %{groupName}',
+);
+
+export const I18N_MOVE_TO_END_SUCCESS = s__(
+  'WorkItemBoard|Moved %{reference} to the end of %{groupName}',
+);
+
 export const I18N_GROUP_MOVED = s__('WorkItemBoard|Moved %{groupName}');
+
+export const I18N_GROUP_HIDDEN = s__('WorkItemBoard|%{groupName} list hidden');
+
+export const i18nItemsLoaded = (count) =>
+  n__(
+    'WorkItemBoard|Loaded %{count} more item in %{groupName}',
+    'WorkItemBoard|Loaded %{count} more items in %{groupName}',
+    count,
+  );
 
 export const I18N_GROUP_MOVED_LEFT = s__('WorkItemBoard|Moved %{groupName} left');
 

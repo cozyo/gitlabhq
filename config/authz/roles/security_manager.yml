@@ -7,6 +7,8 @@ project:
   permissions: []
   raw_permissions:
   - _contribute_security_policy_project
+  - _create_dismissal_vulnerability_feedback
+  - _destroy_dismissal_vulnerability_feedback
   - _read_security_report_job_artifact
   - access_security_and_compliance
   - admin_security_attributes
@@ -15,12 +17,15 @@ project:
   - admin_vulnerability_issue_link
   - apply_security_scan_profiles
   - cancel_build
+  - confirm_vulnerability
   - create_build
   - create_on_demand_dast_scan
+  - create_security_ai_flow_feedback
   - create_security_scan_profiles
   - create_vulnerability_archive_export
   - create_vulnerability_export
   - delete_security_scan_profiles
+  - dismiss_vulnerability
   - edit_on_demand_dast_scan
   - enable_container_scanning_for_registry
   - enable_secret_push_protection
@@ -29,11 +34,15 @@ project:
   - manage_project_security_exclusions
   - read_agent_artifacts
   - read_any_audit_event
+  - read_ascp_component
+  - read_ascp_scan
+  - read_ascp_security_context
   - read_audit_event
   - read_compliance_adherence_report
   - read_compliance_dashboard
   - read_compliance_framework
   - read_compliance_violations_report
+  - read_govern_policy
   - read_on_demand_dast_scan
   - read_project_security_dashboard
   - read_project_security_exclusions
@@ -48,15 +57,21 @@ project:
   - read_security_scan_profiles
   - read_security_settings
   - read_vulnerability
+  - resolve_vulnerability
+  - revert_vulnerability
   - toggle_license_scanning_for_cyclonedx
   - update_compliance_violations_report
   - update_cvs_for_container_scanning
   - update_cvs_for_dependency_scanning
   - update_on_demand_dast_scan
   - update_sec_ai_workflow_settings
+  - update_secret_detection_validity_check
+  - update_secret_detection_validity_check_status
   - update_security_scan_profiles
   - update_security_setting
   - update_storage_ai_audit_events
+  - update_vulnerability_severity
+  - verify_secret_detection_raw_token
 group:
   permissions: []
   raw_permissions:
@@ -65,9 +80,11 @@ group:
   - admin_security_attributes
   - admin_vulnerability
   - apply_security_scan_profiles
+  - confirm_vulnerability
   - create_security_scan_profiles
   - create_vulnerability_export
   - delete_security_scan_profiles
+  - dismiss_vulnerability
   - enable_secret_push_protection
   - read_advanced_dependency_management
   - read_agent_artifacts
@@ -88,6 +105,10 @@ group:
   - read_security_scan_profiles
   - read_vulnerability
   - read_vulnerability_statistics
+  - resolve_vulnerability
+  - revert_vulnerability
   - update_compliance_violations_report
+  - update_secret_detection_validity_check
   - update_security_scan_profiles
   - update_storage_ai_audit_events
+  - update_vulnerability_severity

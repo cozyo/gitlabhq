@@ -1,2 +1,1 @@
-status: rollout
-feature_flag: vue3_migrate_dashboard_merge_requests
+status: migrated

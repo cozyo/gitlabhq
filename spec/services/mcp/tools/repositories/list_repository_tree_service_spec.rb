@@ -84,7 +84,7 @@ RSpec.describe Mcp::Tools::Repositories::ListRepositoryTreeService, feature_cate
   end
 
   describe '#execute' do
-    let(:request) { instance_double(ActionDispatch::Request) }
+    let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
     let(:params) { { arguments: { project_id: project.full_path } } }
 
     it 'returns the merged entries with pagination info', :aggregate_failures do
@@ -99,7 +99,9 @@ RSpec.describe Mcp::Tools::Repositories::ListRepositoryTreeService, feature_cate
       expect(Mcp::Tools::Repositories::ListRepositoryTreeTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)

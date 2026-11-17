@@ -3,38 +3,28 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Database::DatabaseInformation, feature_category: :database do
+  # Stub checks by class: a renamed class raises NameError, while a stub on a
+  # renamed private method silently matches nothing (partial doubles are not verified).
+  def stub_checks(*check_classes)
+    check_classes.each do |check_class|
+      allow_next_instance_of(check_class) do |check|
+        allow(check).to receive(:execute).and_return({})
+      end
+    end
+  end
+
   describe '.execute' do
     subject(:result) { described_class.execute }
 
-    it 'returns a snapshot for the main database by default', :aggregate_failures do
-      expect(result[:databases]).to have_key('main')
+    it 'returns the timeout, vacuum, autovacuum and statistics snapshots for the main database by default',
+      :aggregate_failures do
+      expect(result[:databases].keys).to eq(%w[main])
 
       payload = result[:databases]['main']
-      expect(payload[:current_user]).to be_a(String).and(be_present)
-      expect(payload[:search_path]).to be_a(String).and(be_present)
-      expect(payload[:schemas]).to be_an(Array).and(be_present)
-    end
-
-    it 'embeds the verdict the search path check reached', :aggregate_failures do
-      payload = result[:databases]['main']
-
-      expect(payload).to include(:severity, :counts)
-      expect(payload[:findings]).to be_an(Array)
-    end
-
-    it 'merges the check result with the timeout, vacuum and autovacuum snapshots', :aggregate_failures do
-      check_result = { search_path: 'public', findings: [], severity: nil, counts: {} }
-
-      expect_next_instance_of(Gitlab::Database::Diagnostics::Checks::SchemaResolution) do |check|
-        expect(check).to receive(:execute).and_return(check_result)
-      end
-
-      payload = result[:databases]['main']
-
-      expect(payload).to include(check_result)
       expect(payload[:timeouts]).to include(:settings, :overrides, :findings)
       expect(payload[:vacuums]).to eq([])
       expect(payload[:autovacuum_config]).to include(:settings)
+      expect(payload[:planner_statistics]).to include(:stats_reset, :relations, :findings)
     end
 
     context 'with vacuum progress' do
@@ -80,9 +70,11 @@ RSpec.describe Gitlab::Database::DatabaseInformation, feature_category: :databas
 
         # Keep this context focused on vacuum progress: stub the sibling
         # collections so their queries don't hit the real DB.
-        allow_next_instance_of(described_class) do |info|
-          allow(info).to receive_messages(collect_autovacuum_config: {}, collect_timeouts: {})
-        end
+        stub_checks(
+          Gitlab::Database::Diagnostics::Checks::Timeouts,
+          Gitlab::Database::Diagnostics::Checks::AutovacuumSettings,
+          Gitlab::Database::Diagnostics::Checks::PlannerStatistics
+        )
       end
 
       it 'maps each in-progress vacuum into a typed hash', :aggregate_failures do
@@ -233,11 +225,10 @@ RSpec.describe Gitlab::Database::DatabaseInformation, feature_category: :databas
       subject(:config) { described_class.execute[:databases]['main'][:autovacuum_config] }
 
       before do
-        # Keep this context focused on autovacuum config: stub the sibling
-        # collections so their queries don't hit the real DB.
-        allow_next_instance_of(described_class) do |info|
-          allow(info).to receive_messages(collect_vacuums: [], collect_timeouts: {})
-        end
+        stub_checks(
+          Gitlab::Database::Diagnostics::Checks::Timeouts,
+          Gitlab::Database::Diagnostics::Checks::PlannerStatistics
+        )
       end
 
       it 'embeds the autovacuum settings check result' do
@@ -247,6 +238,51 @@ RSpec.describe Gitlab::Database::DatabaseInformation, feature_category: :databas
 
         expect(config).to eq(check_result)
       end
+    end
+
+    context 'with planner statistics' do
+      let(:check_result) { { stats_reset: nil, relations: [], findings: [], severity: nil, counts: {} } }
+
+      subject(:statistics) { described_class.execute[:databases]['main'][:planner_statistics] }
+
+      before do
+        stub_checks(
+          Gitlab::Database::Diagnostics::Checks::Timeouts,
+          Gitlab::Database::Diagnostics::Checks::AutovacuumSettings
+        )
+      end
+
+      it 'embeds the planner statistics check result' do
+        expect_next_instance_of(Gitlab::Database::Diagnostics::Checks::PlannerStatistics) do |check|
+          expect(check).to receive(:execute).and_return(check_result)
+        end
+
+        expect(statistics).to eq(check_result)
+      end
+    end
+
+    it 'runs the timeouts, autovacuum settings and planner statistics checks on the primary' do
+      Gitlab::Database::LoadBalancing::SessionMap.clear_session
+      session = Gitlab::Database::LoadBalancing::SessionMap.current(ApplicationRecord.load_balancer)
+      checks = [
+        Gitlab::Database::Diagnostics::Checks::Timeouts,
+        Gitlab::Database::Diagnostics::Checks::AutovacuumSettings,
+        Gitlab::Database::Diagnostics::Checks::PlannerStatistics
+      ]
+      on_primary = {}
+
+      checks.each do |check_class|
+        allow_next_instance_of(check_class) do |check|
+          allow(check).to receive(:execute) do
+            on_primary[check_class] = session.use_primary?
+            {}
+          end
+        end
+      end
+
+      described_class.execute
+
+      expect(on_primary).to eq(checks.index_with(true))
     end
 
     context 'when a database name does not map to a known model' do

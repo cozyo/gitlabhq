@@ -688,6 +688,95 @@ describe('AdminRunnersApp', () => {
     });
   });
 
+  describe('when the user navigates back or forward in the browser history', () => {
+    const navigateInHistory = async (query) => {
+      setWindowLocation(query);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitForPromises();
+    };
+
+    beforeEach(async () => {
+      setWindowLocation('/admin/runners');
+      await createComponent({
+        mountFn: mountExtended,
+        provide: { glFeatures: { filterRunnersByProjectAndGroup: true } },
+      });
+      await navigateInHistory(`?status[]=${STATUS_ONLINE}&runner_type[]=${INSTANCE_TYPE}`);
+    });
+
+    it('sets the filters from the url in the search bar', () => {
+      expect(findRunnerFilteredSearchBar().props('value')).toEqual({
+        runnerType: INSTANCE_TYPE,
+        membership: DEFAULT_MEMBERSHIP,
+        filters: [{ type: PARAM_KEY_STATUS, value: { data: STATUS_ONLINE, operator: '=' } }],
+        sort: DEFAULT_SORT,
+        pagination: {},
+      });
+    });
+
+    it('requests the runners with the filters from the url', () => {
+      expect(mockRunnersHandler).toHaveBeenLastCalledWith({
+        status: STATUS_ONLINE,
+        type: INSTANCE_TYPE,
+        membership: DEFAULT_MEMBERSHIP,
+        sort: DEFAULT_SORT,
+        first: RUNNER_PAGE_SIZE,
+      });
+    });
+
+    it('does not add a browser history entry', () => {
+      expect(updateHistory).not.toHaveBeenCalled();
+    });
+
+    it('does not add a browser history entry when the url spells out a default value', async () => {
+      await navigateInHistory(`?runner_type[]=${INSTANCE_TYPE}&sort=${DEFAULT_SORT}`);
+
+      expect(updateHistory).not.toHaveBeenCalled();
+    });
+
+    it('adds a browser history entry for the next change by the user', async () => {
+      findRunnerFilteredSearchBar().vm.$emit('input', {
+        runnerType: null,
+        membership: DEFAULT_MEMBERSHIP,
+        filters: [],
+        sort: CREATED_ASC,
+      });
+      await nextTick();
+
+      expect(updateHistory).toHaveBeenCalledTimes(1);
+      expect(updateHistory).toHaveBeenLastCalledWith({
+        title: expect.any(String),
+        url: expect.stringContaining('sort=CREATED_ASC'),
+      });
+    });
+
+    it('disables the group filter when the url has a project filter', async () => {
+      const getGroupToken = () =>
+        findRunnerFilteredSearchBar()
+          .props('tokens')
+          .find((t) => t?.type === PARAM_KEY_GROUP);
+
+      expect(getGroupToken().disabled).toBe(false);
+
+      await navigateInHistory(`?${PARAM_KEY_PROJECT}[]=toolBox`);
+
+      expect(getGroupToken().disabled).toBe(true);
+    });
+  });
+
+  it('removes the popstate listener when destroyed', async () => {
+    const addEventListenerSpy = jest.spyOn(window, 'addEventListener');
+    const removeEventListenerSpy = jest.spyOn(window, 'removeEventListener');
+
+    await createComponent();
+
+    const [, onPopState] = addEventListenerSpy.mock.calls.find(([type]) => type === 'popstate');
+
+    wrapper.destroy();
+
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('popstate', onPopState);
+  });
+
   it('when runners have not loaded, shows a loading state', () => {
     createComponent();
     expect(findRunnerList().props('loading')).toBe(true);
@@ -775,11 +864,10 @@ describe('AdminRunnersApp', () => {
       expect(findRunnerListEmptyState().props()).toEqual({
         newRunnerPath,
         isSearchFiltered: false,
-        registrationToken: null,
       });
     });
 
-    it('shows an empty state with a legacy registration token', async () => {
+    it('passes the expected props to the empty state', async () => {
       await createComponent({
         props: { registrationToken: mockRegistrationToken },
       });
@@ -787,7 +875,6 @@ describe('AdminRunnersApp', () => {
       expect(findRunnerListEmptyState().props()).toEqual({
         newRunnerPath,
         isSearchFiltered: false,
-        registrationToken: mockRegistrationToken,
       });
     });
 

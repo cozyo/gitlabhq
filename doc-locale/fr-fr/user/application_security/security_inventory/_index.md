@@ -1,7 +1,7 @@
 ---
-stage: Security Risk Management
-group: Security Platform Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Governance
+group: Security Controls
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Inventaire de sécurité
 description: "Visibilité au niveau du groupe des ressources, de la couverture par les scanners et des vulnérabilités."
 ---
@@ -21,7 +21,7 @@ description: "Visibilité au niveau du groupe des ressources, de la couverture p
 
 {{< /history >}}
 
-Utilisez l'inventaire de sécurité pour visualiser les ressources que vous devez sécuriser et comprendre les actions à entreprendre pour améliorer la sécurité. Une expression courante en sécurité est : « vous ne pouvez pas sécuriser ce que vous ne pouvez pas voir ». L'inventaire de sécurité offre une visibilité sur la posture de sécurité des groupes principaux de votre organisation, vous aide à identifier les lacunes de couverture et vous permet de prendre des décisions de priorisation efficaces et basées sur les risques.
+Utilisez l'inventaire de sécurité pour visualiser les ressources que vous devez sécuriser et comprendre les actions à entreprendre pour améliorer la sécurité. Une expression courante en sécurité est : « On ne peut pas sécuriser ce qu'on ne peut pas voir. » L'inventaire de sécurité offre une visibilité sur la posture de sécurité des groupes principaux de votre organisation, vous aide à identifier les lacunes de couverture et vous permet de prendre des décisions de priorisation efficaces fondées sur les risques.
 
 L'inventaire de sécurité affiche :
 
@@ -71,7 +71,8 @@ Le statut du scanner de sécurité est évalué lorsqu'un pipeline de branche pa
 {{< history >}}
 
 - [Introduction](https://gitlab.com/gitlab-org/gitlab/-/issues/552224) dans GitLab 18.5 [avec le feature flag](../../../administration/feature_flags/_index.md) `security_inventory_filtering`. Activés par défaut.
-- Le feature flag `security_inventory_filtering` a été supprimé dans GitLab 19.4.
+- Feature flag `security_inventory_filtering` supprimé dans GitLab 19.4.
+- La persistance des filtres dans l'URL [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/580024) dans GitLab 19.5.
 
 {{< /history >}}
 
@@ -82,6 +83,8 @@ Vous pouvez filtrer les projets dans l'inventaire de sécurité pour vous concen
 - **Nom du projet** : recherchez des projets spécifiques par nom.
 
 Ces filtres vous permettent d'affiner les résultats dans les inventaires volumineux et facilitent l'identification des projets nécessitant une attention immédiate.
+
+L'URL conserve les filtres que vous appliquez. Vous pouvez partager ou mettre en signet une vue filtrée en copiant l'URL depuis votre navigateur.
 
 ## Sujets connexes {#related-topics}
 

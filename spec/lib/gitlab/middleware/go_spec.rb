@@ -241,8 +241,6 @@ RSpec.describe Gitlab::Middleware::Go, feature_category: :source_code_management
                     before do
                       project.team.add_maintainer(current_user)
 
-                      stub_feature_flags(granular_personal_access_tokens_enforcement_saas: root_group)
-
                       root_group.namespace_settings.update!(
                         enforce_granular_tokens: true,
                         granular_tokens_enforced_after: Date.current
@@ -311,18 +309,6 @@ RSpec.describe Gitlab::Middleware::Go, feature_category: :source_code_management
                   context 'when the permission applies to a different project' do
                     let(:boundary) { Authz::Boundary.for(create(:project, namespace: group)) }
                     let(:permissions) { :download_code }
-
-                    it 'returns 404' do
-                      expect_404_response(go)
-                    end
-                  end
-
-                  context 'when granular personal access tokens are disabled' do
-                    let(:permissions) { :download_code }
-
-                    before do
-                      stub_feature_flags(granular_personal_access_tokens: false)
-                    end
 
                     it 'returns 404' do
                       expect_404_response(go)

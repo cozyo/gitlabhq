@@ -49,7 +49,7 @@ module Snippets
     end
 
     def user_can_delete_snippet?
-      can?(current_user, :admin_snippet, snippet)
+      can?(current_user, :delete_snippet, snippet)
     end
 
     def service_response_error(message, reason)

@@ -3,7 +3,9 @@
 module API
   module WorkItems
     class LinkedResources < ::API::Base
-      include PaginationParams
+      include APIGuard
+
+      allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
       before { authenticate! }
       before { check_work_item_rest_api_feature_flag! }
@@ -12,17 +14,19 @@ module API
       urgency :low
 
       helpers ::API::Helpers::WorkItems::Authorization
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
 
       helpers do
         def render_linked_resources_for(parent_work_item)
           authorize_work_item_feature!(parent_work_item)
+          check_pagination_param!
 
           widget = parent_work_item.get_widget(:linked_resources)
           resources = widget ? widget.zoom_meetings : ZoomMeeting.none
 
-          present paginate(resources), with: ::API::Entities::WorkItems::LinkedResource
+          present paginate_with_offset_cursor(resources.order_id_asc), with: ::API::Entities::WorkItems::LinkedResource
         end
       end
 
@@ -33,7 +37,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List linked resources of a work item.' do
-            detail 'Get a paginated list of resources linked to a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of resources linked to a work item in a namespace. ' \
               'Project and group namespaces are supported.'
             hidden true
             success ::API::Entities::WorkItems::LinkedResource
@@ -43,7 +48,7 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,
@@ -65,7 +70,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List linked resources of a work item in a project.' do
-            detail 'Get a paginated list of resources linked to a work item in a project.'
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of resources linked to a work item in a project.'
             hidden true
             success ::API::Entities::WorkItems::LinkedResource
             failure FAILURE_RESPONSES
@@ -74,14 +80,14 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
             boundary_type: :project
           get ':work_item_iid/linked_resources' do
-            parent_work_item = work_item_for!(find_project!(params[:id]), params[:work_item_iid])
+            parent_work_item = work_item_for!(user_project, params[:work_item_iid])
 
             render_linked_resources_for(parent_work_item)
           end
@@ -95,7 +101,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List linked resources of a work item in a group.' do
-            detail 'Get a paginated list of resources linked to a work item in a group.'
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of resources linked to a work item in a group.'
             hidden true
             success ::API::Entities::WorkItems::LinkedResource
             failure FAILURE_RESPONSES
@@ -104,7 +111,7 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
           route_setting :lifecycle, :experiment
           route_setting :authorization,

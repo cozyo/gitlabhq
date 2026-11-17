@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Compliance frameworks
 ---
 
@@ -64,6 +64,7 @@ The following templates are available:
 | CSA CCM v4 | Cloud Security Alliance Cloud Controls Matrix v4 framework for cloud security assurance. |
 | Cyber Essentials | UK government-backed Cyber Essentials scheme covering five key technical controls. |
 | DORA | Digital Operational Resilience Act framework for financial sector ICT risk management. |
+| EU AI Act | EU Artificial Intelligence Act framework covering data governance, record-keeping, human oversight, and robustness requirements for AI systems. |
 | FedRAMP High | Federal Risk and Authorization Management Program High baseline for US federal cloud services. |
 | FedRAMP Low | Federal Risk and Authorization Management Program Low baseline for US federal cloud services. |
 | FedRAMP Moderate | Federal Risk and Authorization Management Program Moderate baseline for US federal cloud services. |
@@ -175,7 +176,7 @@ You can apply multiple compliance frameworks to a project but cannot apply compl
 To apply a compliance framework to a project, apply the compliance framework through the
 [compliance projects report](../compliance_center/compliance_projects_report.md#apply-a-compliance-framework-to-projects-in-a-group).
 
-You can use the [GraphQL API](../../../api/graphql/reference/_index.md#mutationprojectupdatecomplianceframeworks) to apply one or many
+You can use the [GraphQL API](../../../api/graphql/reference/mutations.md#projectupdatecomplianceframeworks) to apply one or many
 compliance frameworks to a project.
 
 If you create compliance frameworks on subgroups with GraphQL, the framework is created on the root ancestor if the user
@@ -380,7 +381,7 @@ Combine GitLab compliance controls to help you meet
 | API security running                                     | `scanner_api_security_running`                             | Ensures that [API security scanning](../../application_security/api_security/_index.md) is configured and running in the project's default branch pipeline. |
 | At least one approval                                    | `minimum_approvals_required_1`                             | Ensures that merge requests [require at least one approvals](../../project/merge_requests/approvals/_index.md) before merging. |
 | At least two approvals                                   | `minimum_approvals_required_2`                             | Ensures that merge requests [require at least two approvals](../../project/merge_requests/approvals/_index.md) before merging. |
-| Auth SSO enabled                                         | `auth_sso_enabled`                                         | Ensures that [Single Sign-On (SSO) authentication](../../group/saml_sso/_index.md) is enabled for the project. |
+| Auth SSO enabled                                         | `auth_sso_enabled`                                         | Ensures that [group SAML SSO](../../group/saml_sso/_index.md) or [instance SAML SSO](../../../integration/saml.md) is enabled for the project. |
 | Author approved merge request is forbidden               | `merge_request_prevent_author_approval`                    | Ensures that the author of a merge request [cannot approve their own changes](../../project/merge_requests/approvals/_index.md). |
 | Branch deletion disabled                                 | `branch_deletion_disabled`                                 | Ensures that [branches can't be deleted](../../project/repository/branches/protected.md). |
 | CI/CD job token scope enabled                            | `cicd_job_token_scope_enabled`                             | Ensures that [CI/CD job token](../../../ci/jobs/ci_job_token.md) scope restrictions are enabled. |
@@ -394,8 +395,9 @@ Combine GitLab compliance controls to help you meet
 | Default branch protected from direct push                | `default_branch_protected_from_direct_push`                | [Prevents direct pushes to the default branch](../../project/repository/branches/protected.md). |
 | Default branch users can merge                           | `default_branch_users_can_merge`                           | Controls [whether users can merge changes to the default branch](../../project/repository/branches/protected.md). |
 | Default branch users can push                            | `default_branch_users_can_push`                            | Controls [whether users can push directly to the default branch](../../project/repository/branches/protected.md). |
-| Duo Agentic Flow audit events streaming                  | `duo_agentic_flow_audit_events_streaming`                  | Ensures that an active [audit event streaming destination](../audit_event_streaming.md) at the group level captures GitLab Duo Agent Platform events. Passes when the Agent Platform is disabled for the group. |
 | Dependency scanning running                              | `scanner_dep_scanning_running`                             | Ensures that [dependency scanning](../../application_security/dependency_scanning/_index.md) is configured and running in the project's default branch pipeline. **Note**: On GitLab Self-Managed instances (from 18.4), this control may fail when using [SBOM-based dependency scanning](../../application_security/dependency_scanning/dependency_scanning_sbom/_index.md) due to artifact differences. See [compatibility considerations](../../application_security/dependency_scanning/dependency_scanning_sbom/troubleshooting_ds_sbom_analyzer.md#compliance-framework-compatibility). |
+| Duo Agentic Flow audit events streaming                  | `duo_agentic_flow_audit_events_streaming`                  | Ensures that an active [audit event streaming destination](../audit_event_streaming.md) at the group level captures GitLab Duo Agent Platform events. Passes when the Agent Platform is disabled for the group. |
+| Duo agentic flow governance oversight configured         | `duo_agentic_flow_governance_oversight_configured`         | Ensures that [Duo Agent Platform](../../duo_agent_platform/_index.md) flows have human oversight controls: at least one active flow trigger applies to the project, the MCP enabled setting is explicitly set at the group level, and an approval policy gates any scheduled automation or any pipeline trigger that runs on all branches. The policy must require at least one approval on every merge request to all protected branches, with no branch exceptions, no branch bypass, and no bypass for the flow's service account. Bypass settings for roles, groups, and custom roles are not evaluated. Not applicable for projects in a personal namespace, or when the Agent Platform is unavailable for the project. |
 | Ensure two administrators per repository                 | `ensure_2_admins_per_repo`                                 | Ensures that [at least two Owners](../../project/members/_index.md) are assigned to each project. |
 | Error tracking enabled                                   | `error_tracking_enabled`                                   | Ensures that [error tracking](../../../operations/error_tracking.md) is enabled for the project. |
 | Force push disabled                                      | `force_push_disabled`                                      | Prevents [force pushing](../../project/repository/branches/protected.md) to repositories. |
@@ -447,6 +449,7 @@ Combine GitLab compliance controls to help you meet
 {{< history >}}
 
 - External control name [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/192177) in GitLab 18.1.
+- `not_applicable` status [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259352) in GitLab 19.5.
 
 {{< /history >}}
 
@@ -486,13 +489,13 @@ To add an external control when creating or editing a framework:
 
 The **Ping enabled** setting controls whether GitLab requests external control status updates from external systems every 12 hours.
 
-- Enabled (default): GitLab automatically sends HTTP requests to the external service URL every 12 hours and updates the external control status based on the response.
+- Enabled (default): GitLab sends an HTTP request to the external service URL every 12 hours to request a status update.
 - Disabled: GitLab does not send notifications to the external service and the external control displays a **Disabled** badge in the compliance framework UI. To request
   the status of an external control, you must manually use the [External Controls API](../../../api/external_controls.md).
 
 #### External control lifecycle
 
-External controls have an asynchronous workflow. [Compliance scans](../compliance_center/compliance_status_report.md#scan-timing-and-triggers) emit a payload to an external service whenever.
+External controls have an asynchronous workflow. [Compliance scans](../compliance_center/compliance_status_report.md#scan-timing-and-triggers) send a payload to an external service when they run.
 
 ```mermaid
 %%{init: { "fontFamily": "GitLab Sans" }}%%
@@ -505,18 +508,20 @@ sequenceDiagram
     Note over External service,GitLab: Response includes SHA at HEAD
 ```
 
-After the payload is received, the external service can run any required processes. The external service can then post
-its response back to the merge request by using the REST API.
+After the external service receives the payload, it can run any required processes and set the control status through the REST API.
 
-External controls can have one of three statuses.
+External controls can have one of four statuses.
 
-| Status    | Description |
-|:----------|:------------|
-| `pending` | Default status. No response received from the external service. |
-| `pass`  | Response received from the external service and the external control was approved by the external service. |
-| `fail`  | Response received from the external service and the external control was denied by the external service. |
+| Status           | Description |
+|:-----------------|:------------|
+| `pending`        | Default status. No response received from the external service. |
+| `pass`           | Response received from the external service and the external control was approved by the external service. |
+| `fail`           | Response received from the external service and the external control was denied by the external service. |
+| `not_applicable` | The external service reports that the control does not apply to the project. This status is not counted as passed or failed. |
 
-If something changes outside of GitLab, you can set the [status of an external control by using the API](../../../api/external_controls.md). You don't need to wait for a payload to be sent first.
+The external service can set `pass`, `fail`, or `not_applicable` through the [External Controls API](../../../api/external_controls.md).
+A ping requests a status update but does not set `not_applicable` itself.
+You can set a status through the API without waiting for a ping.
 
 #### External control payload example
 

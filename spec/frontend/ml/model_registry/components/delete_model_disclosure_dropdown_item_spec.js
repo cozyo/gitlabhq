@@ -2,7 +2,7 @@ import { GlModal, GlDisclosureDropdownItem } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import DeleteModelDisclosureDropdownItem from '~/ml/model_registry/components/delete_model_disclosure_dropdown_item.vue';
 
-describe('DeleteButton', () => {
+describe('DeleteModelDisclosureDropdownItem', () => {
   let wrapper;
 
   const findModal = () => wrapper.findComponent(GlModal);

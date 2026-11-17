@@ -30,6 +30,8 @@ class PipelineTestReportBuilder
 
   MAX_RETRIES = 3
 
+  RSPEC_BRIDGE_PREFIX = 'rspec'
+
   RateLimitError = Class.new(StandardError)
 
   def initialize(options)
@@ -111,8 +113,17 @@ class PipelineTestReportBuilder
     @pipelines_for_mr ||= fetch("#{target_project_api_base_url}/merge_requests/#{mr_iid}/pipelines")
   end
 
-  def failed_builds_for_pipeline
-    fetch("#{pipeline_project_api_base_url(pipeline)}/pipelines/#{pipeline['id']}/jobs?scope=failed&per_page=100")
+  def failed_builds_for_pipeline(test_pipeline)
+    url = "#{pipeline_project_api_base_url(test_pipeline)}/pipelines/#{test_pipeline['id']}/jobs"
+
+    fetch("#{url}?scope=failed&per_page=100")
+  end
+
+  def rspec_child_pipelines
+    fetch("#{pipeline_project_api_base_url(pipeline)}/pipelines/#{pipeline['id']}/bridges?per_page=100")
+      .select { |bridge| bridge['name'].start_with?(RSPEC_BRIDGE_PREFIX) }
+      .filter_map { |bridge| bridge['downstream_pipeline'] }
+      .select { |child| child['status'] == 'failed' }
   end
 
   # Method uses the test suite endpoint to gather test results for a particular build.
@@ -137,13 +148,15 @@ class PipelineTestReportBuilder
 
     puts "[PipelineTestReportBuilder] Discovered #{pipeline_index} failed pipeline (##{pipeline['id']}) for MR!#{mr_iid}"
 
-    failed_builds_for_pipeline.each do |failed_build|
-      next if failed_build['stage'] != 'test'
-      # Allowed-to-fail jobs never block a pipeline, so their failures aren't worth
-      # re-running. In bulk they also exhaust the rate limit before the real failures are fetched.
-      next if failed_build['allow_failure']
+    [pipeline, *rspec_child_pipelines].each do |test_pipeline|
+      failed_builds_for_pipeline(test_pipeline).each do |failed_build|
+        next if failed_build['stage'] != 'test'
+        # Allowed-to-fail jobs never block a pipeline, so their failures aren't worth
+        # re-running. In bulk they also exhaust the rate limit before the real failures are fetched.
+        next if failed_build['allow_failure']
 
-      test_report['suites'] << test_report_for_build(pipeline['web_url'], failed_build['id'])
+        test_report['suites'] << test_report_for_build(test_pipeline['web_url'], failed_build['id'])
+      end
     end
 
     test_report['suites'].compact!

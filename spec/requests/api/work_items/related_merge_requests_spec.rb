@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe API::WorkItems::RelatedMergeRequests, feature_category: :portfolio_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :repository, :private, reporters: user) }
-  let_it_be(:work_item) { create(:work_item, :issue, project: project) }
+  let_it_be_with_reload(:work_item) { create(:work_item, :issue, project: project) }
 
   let_it_be(:referenced_mr) do
     create(:merge_request, source_project: project, source_branch: 'csv').tap do |merge_request|
@@ -37,6 +37,8 @@ RSpec.describe API::WorkItems::RelatedMergeRequests, feature_category: :portfoli
     create(:note, :system, project: project, noteable: work_item, author: user,
       note: mr.to_reference(full: true))
   end
+
+  it_behaves_like 'work item list routes declaring cursor pagination', 'related_merge_requests'
 
   shared_examples 'related_merge_requests endpoint' do
     it_behaves_like 'a work item development feature endpoint'
@@ -73,19 +75,6 @@ RSpec.describe API::WorkItems::RelatedMergeRequests, feature_category: :portfoli
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response.pluck('id')).to contain_exactly(referenced_mr.id, other_mr.id, explicitly_related_mr.id)
-      end
-
-      context 'when the explicit_mr_work_item_relations feature flag is disabled' do
-        before do
-          stub_feature_flags(explicit_mr_work_item_relations: false)
-        end
-
-        it 'returns only the referenced merge requests' do
-          get api(api_request_path, user)
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(json_response.pluck('id')).to contain_exactly(referenced_mr.id, other_mr.id)
-        end
       end
     end
 
@@ -125,6 +114,16 @@ RSpec.describe API::WorkItems::RelatedMergeRequests, feature_category: :portfoli
       let(:boundary_object) { project }
       let(:request) do
         get api(api_request_path, personal_access_token: pat)
+      end
+    end
+
+    it_behaves_like 'allows access with the ai_workflows scope' do
+      let(:api_request) { get api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'returns the related merge requests' do
+        api_request
+
+        expect(json_response.pluck('id')).to contain_exactly(referenced_mr.id, other_mr.id)
       end
     end
 
