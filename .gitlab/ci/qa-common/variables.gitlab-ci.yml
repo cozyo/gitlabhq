@@ -17,7 +17,7 @@ variables:
   # Helm chart ref used by test-on-cng pipeline
   GITLAB_HELM_CHART_REF: "0e3f8af51b8b15cef5790352139c7c0714531524"
   # Specific ref for cng-mirror project to trigger builds for
-  GITLAB_CNG_MIRROR_REF: "5d1ffb6c609aee892d530a4b0bf57c5294a142c3"
+  GITLAB_CNG_MIRROR_REF: "ac78b9c0b43795bcbb0d3ce85131e63c64d51443"
   CAPRONI_VERSION: "4.37.1"
   K3D_VERSION: "v5.9.0"
   # Makes sure some of the common scripts from pipeline-common use bundler to execute commands
