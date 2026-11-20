@@ -2,6 +2,12 @@
 documentation](doc/development/changelog.md) for instructions on adding your own
 entry.
 
+## 19.6.1 (2026-11-19)
+
+### Security (1 change)
+
+- [Validate OpenPGP input before passing it to GPGME](https://gitlab.com/gitlab-org/security/gitlab/-/commit/0beb02ede19c730fa16d8092e36e719ba4add6dd) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7264))
+
 ## 19.6.0 (2026-11-18)
 
 ### Added (417 changes)

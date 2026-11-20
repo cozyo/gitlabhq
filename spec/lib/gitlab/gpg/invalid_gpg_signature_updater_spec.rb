@@ -126,6 +126,30 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
           verification_status: 'unknown_key'
         )
       end
+
+      context 'when the cached signature is rejected by the packet guard', feature_category: :source_code_management do
+        let(:signature) do
+          super().merge(
+            signature: GpgHelpers::User1.signed_commit_signature.sub(
+              "\n\n", "\nComment: #{'x' * Gitlab::Gpg::PacketGuard::MAX_SIGNATURE_SIZE}\n\n"
+            )
+          )
+        end
+
+        it 'skips the rejected cached signature when its key is uploaded #security', :aggregate_failures do
+          expect(Gitlab::Gpg::PacketGuard.dearmor_signature(signature[:signature])).to be_nil
+
+          expect do
+            create(:gpg_key, key: GpgHelpers::User1.public_key, user: user)
+          end.not_to raise_error
+
+          expect(invalid_gpg_signature.reload).to have_attributes(
+            gpg_key: nil,
+            gpg_key_primary_keyid: GpgHelpers::User1.fingerprint,
+            verification_status: 'unknown_key'
+          )
+        end
+      end
     end
 
     context 'gpg signature did have an associated unverified gpg key' do
