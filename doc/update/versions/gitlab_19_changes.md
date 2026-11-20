@@ -50,6 +50,7 @@ Before upgrading to GitLab 19.6, review the following:
 - [19.6.0] - [NGINX update might break custom NGINX configuration](#nginx-update-might-break-custom-nginx-configuration) (Linux package, Docker)
 - [19.6.0] - [Geo secondary sites store the location of synced files](#geo-secondary-sites-store-the-location-of-synced-files) (Geo)
 - [19.6.0] - [Service Ping internal API secret on multi-node installations](#service-ping-internal-api-secret-on-multi-node-installations) (Linux package)
+- [19.6.0] - [New rate limits and resource limits enabled by default](#new-rate-limits-and-resource-limits-enabled-by-default)
 
 Also review the [GitLab 19.6 release notes](../../releases/19/gitlab-19-6-released/index.md)
 and the [deprecations and removals for GitLab 19.6](../deprecations.md#gitlab-196).
@@ -383,6 +384,95 @@ If you already upgraded every node and the secrets differ:
    ```shell
    sudo gitlab-ctl reconfigure
    ```
+
+### New rate limits and resource limits enabled by default
+
+- Affects: All installation methods
+- Affected versions: 19.6.0 and later
+
+GitLab 19.6 adds or tightens limits that protect your instance.
+After you upgrade, you might see:
+
+- REST API requests rejected with `429 Too Many Requests`.
+- GraphQL requests that return an error in the response.
+- Pipelines that fail to be created, with the reason shown on the pipeline.
+
+#### Rate limits you can change
+
+Change these limits with the [application settings API](../../api/settings.md).
+Some are also in {{< ui text="Navigation|Admin" >}} > {{< ui text="Settings" >}} > {{< ui text="Network" >}}.
+Set a limit to `0` to turn it off.
+
+| Limit | Setting | Default | Where to change it |
+|-------|---------|---------|--------------------|
+| Repository file blame through the REST API and GraphQL, for each user and project | `project_repositories_blame_limit` | 400 requests per minute | Application settings API |
+| Repository file blame for unauthenticated requests, for each IP address | `project_repositories_blame_unauthenticated_limit` | 400 requests per minute | Application settings API |
+| Member removal, for each user and group. Now includes billable members. | `members_delete_limit` | 60 requests per minute | Admin area or application settings API |
+| Comment creation, for each user. Now includes each draft comment published when you submit a review, through the draft notes API, when you approve with `publish_review`, or with `/submit_review` or `/approve`. | `notes_create_limit` | 300 requests per minute | Admin area or application settings API |
+
+#### Limits you can turn off with a feature flag
+
+To turn off one of these limits,
+start a [Rails console session](../../administration/operations/rails_console.md)
+and run `Feature.disable(:<flag_name>)`.
+To turn it back on, run `Feature.enable(:<flag_name>)`.
+
+| Limit | Default | When the limit is reached | Feature flag |
+|-------|---------|---------------------------|--------------|
+| Time to evaluate job `rules` when a pipeline is created | 900 seconds | The pipeline fails with `Pipeline creation timed out while evaluating rules`. | `ci_pipeline_seed_timeout` |
+| Dependency scanning SBOM scan reuse requests, for each project (Ultimate) | 12,000 requests per hour | `429 Too Many Requests`. Dependency scanning analyzer 2.5.27 and later handle this response. If you mirror analyzer images in an offline environment, update them to 2.5.27 or later, or scan jobs might fail. | `sbom_scan_reuse_limits` |
+| Bulk edits to work items, for each user | 30 requests per minute | A GraphQL error, or `429 Too Many Requests` for bulk edit on issue and epic lists. | `work_item_bulk_update_rate_limit` |
+| Reorders of work items and epics in a hierarchy, for each user | 120 requests per minute | A GraphQL error. | `work_item_hierarchy_reorder_rate_limit` |
+
+You can also change the job `rules` timeout with the `GITLAB_CI_PIPELINE_SEED_TIMEOUT_SECONDS`
+[environment variable](../../administration/environment_variables.md), from 1 to 1800 seconds.
+
+#### Pipeline variable size checks
+
+Typical pipelines stay below these limits.
+The checks protect your instance, so do not turn them off.
+
+- Variables passed in when a pipeline is created through the API, a trigger token,
+  or {{< ui text="Pipeline|New pipeline" >}} are limited to 10 MiB in total.
+  Previously, GitLab silently dropped variables over this size.
+  Now the pipeline fails with
+  `Failed to build pipeline variables: total size exceeds the limit of 10 MiB`.
+  Variables from pipeline schedules and `.gitlab-ci.yml` do not count toward this limit.
+- Variable expansion can add up to 10 MiB to a job.
+  Over that, the pipeline fails with
+  `<job name>: expanded variables exceed the limit of 10 MiB at variable <name>`.
+
+#### Other new limits
+
+You cannot turn off these limits, except where noted:
+
+- AI Catalog: each item keeps up to 1,000 versions, and GitLab rejects new versions at the limit.
+  The `versions` GraphQL field returns versions for one item for each request,
+  up to 20 for each page.
+  Enabling and disabling items are limited separately, to 30 requests per minute for each user.
+- AI governance: the session count for each agent stops at 1,000 and shows as `1,000+`.
+  Session lists cover at most 180 days, ending now unless you set `sessionStartedBefore`.
+- Analytics: contribution analytics JSON requests are limited to 93 days,
+  and the Value Streams Dashboard usage overview is limited to 400 days.
+- Business logic security scans: each group can run up to 20 at a time,
+  and GitLab rejects new scans over the limit.
+  To change the limit, set the
+  `DUO_WORKFLOW_MAX_CONCURRENT_BL_SECURITY_SCANS_PER_GROUP` environment variable.
+  Set it to `0` to turn off the limit.
+- GitLab MCP server `add_commit` tool: applies the same limits as the REST commits API.
+  Commits larger than 300 MiB are rejected,
+  and commits larger than 20 MiB are limited to 3 every 30 seconds for each user.
+  To change the size limit, set the `GITLAB_COMMITS_MAX_REQUEST_SIZE_BYTES`
+  [environment variable](../../administration/instance_limits.md#commits-and-files-api-limits).
+- Machine learning: experiment run pages show the 1,000 most recent metric rows for each run.
+- Merge requests: the `MergeRequest.stack` GraphQL field returns no merge requests
+  if the stack has more than 20,
+  and returns an error if all `stack` fields in one request return more than 420 in total.
+- Pipeline schedules: you can run a schedule manually once per minute for each user and schedule,
+  in the UI, the REST API, and GraphQL.
+  The REST API returns `429 Too Many Requests` with a `Retry-After` header.
+
+For more information about rate limits, see [rate limits](../../rate_limits/_index.md).
 
 ### Agent for Kubernetes address defaults to native gRPC
 
