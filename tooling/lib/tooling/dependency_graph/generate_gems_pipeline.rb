@@ -11,6 +11,11 @@ module Tooling
     class GenerateGemsPipeline
       NO_GEMS_JOB_NAME = 'no-gems-to-test'
 
+      # Without workflow:rules, the jobs get the default `only: [branches, tags]`. The child
+      # pipeline of a merge request pipeline is then empty, unless the project setting
+      # "Skip branch pipelines for merge requests" is on.
+      WORKFLOW = { 'rules' => [{ 'when' => 'always' }] }.freeze
+
       # @param changed_files_path [String, nil] file with the changed files separated by whitespace.
       #   When it is not given, missing or empty, all gems are tested.
       def initialize(output_path:, parent_pipeline_id:, changed_files_path: nil, root: Dir.pwd)
@@ -24,7 +29,7 @@ module Tooling
         jobs = gem_dirs.to_h { |dir| ["gems #{File.basename(dir)}", trigger_job(dir)] }
         jobs = { NO_GEMS_JOB_NAME => no_gems_job } if jobs.empty?
 
-        File.write(output_path, jobs.to_yaml)
+        File.write(output_path, { 'workflow' => WORKFLOW, **jobs }.to_yaml)
       end
 
       private

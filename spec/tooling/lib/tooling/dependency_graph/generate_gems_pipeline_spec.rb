@@ -21,6 +21,7 @@ RSpec.describe Tooling::DependencyGraph::GenerateGemsPipeline, feature_category:
   let(:output_path) { File.join(root, 'gems-pipeline.yml') }
   let(:changed_files_path) { File.join(root, 'changed_files.txt') }
   let(:pipeline) { YAML.safe_load_file(output_path) }
+  let(:jobs) { pipeline.except('workflow') }
 
   def write_file(path, content = '')
     FileUtils.mkdir_p(File.join(root, File.dirname(path)))
@@ -48,6 +49,12 @@ RSpec.describe Tooling::DependencyGraph::GenerateGemsPipeline, feature_category:
     FileUtils.rm_rf(root)
   end
 
+  it 'has workflow rules, so that the jobs run in the child of a merge request pipeline' do
+    generate
+
+    expect(pipeline['workflow']).to eq('rules' => [{ 'when' => 'always' }])
+  end
+
   context 'when a gem changes' do
     before do
       write_file('changed_files.txt', "app/models/user.rb\nvendor/gems/gem-b/lib/gem_b.rb")
@@ -56,7 +63,7 @@ RSpec.describe Tooling::DependencyGraph::GenerateGemsPipeline, feature_category:
     it 'triggers the pipelines of the changed gem and of the gems that depend on it' do
       generate
 
-      expect(pipeline.keys).to match_array(['gems gem-a', 'gems gem-b'])
+      expect(jobs.keys).to match_array(['gems gem-a', 'gems gem-b'])
       expect(pipeline['gems gem-b']).to eq(
         'trigger' => { 'include' => 'vendor/gems/gem-b/.gitlab-ci.yml', 'strategy' => 'depend' },
         'inherit' => { 'variables' => false },
@@ -77,7 +84,7 @@ RSpec.describe Tooling::DependencyGraph::GenerateGemsPipeline, feature_category:
     it 'triggers only the pipeline of the changed gem' do
       generate
 
-      expect(pipeline.keys).to eq(['gems gem-a'])
+      expect(jobs.keys).to eq(['gems gem-a'])
     end
   end
 
@@ -89,7 +96,7 @@ RSpec.describe Tooling::DependencyGraph::GenerateGemsPipeline, feature_category:
     it 'generates a job that does nothing' do
       generate
 
-      expect(pipeline.keys).to eq([described_class::NO_GEMS_JOB_NAME])
+      expect(jobs.keys).to eq([described_class::NO_GEMS_JOB_NAME])
     end
   end
 
@@ -99,7 +106,7 @@ RSpec.describe Tooling::DependencyGraph::GenerateGemsPipeline, feature_category:
     it 'triggers the pipelines of all the gems' do
       generate
 
-      expect(pipeline.keys).to match_array(['gems gem-a', 'gems gem-b'])
+      expect(jobs.keys).to match_array(['gems gem-a', 'gems gem-b'])
     end
   end
 
@@ -107,7 +114,7 @@ RSpec.describe Tooling::DependencyGraph::GenerateGemsPipeline, feature_category:
     it 'triggers the pipelines of all the gems' do
       generate
 
-      expect(pipeline.keys).to match_array(['gems gem-a', 'gems gem-b'])
+      expect(jobs.keys).to match_array(['gems gem-a', 'gems gem-b'])
     end
   end
 
@@ -119,7 +126,7 @@ RSpec.describe Tooling::DependencyGraph::GenerateGemsPipeline, feature_category:
     it 'triggers the pipelines of all the gems' do
       generate
 
-      expect(pipeline.keys).to match_array(['gems gem-a', 'gems gem-b'])
+      expect(jobs.keys).to match_array(['gems gem-a', 'gems gem-b'])
     end
   end
 end
